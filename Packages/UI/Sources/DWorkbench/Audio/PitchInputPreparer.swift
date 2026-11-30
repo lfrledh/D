@@ -13,7 +13,7 @@ public enum PitchInputPreparer {
         guard before.contentSHA256 == source.contentSHA256,
               before.format.sampleRate == source.sampleRate, before.format.frameCount == source.frameCount,
               before.format.channelCount == 1 else {
-            throw AudioMediaError.invalidMedia("本识别配置只接收已验证的单声部单声道原声；原件未改变")
+            throw AudioMediaError.invalidMedia("本识别配置只接收已验证的单声部单声道原声；原件未改变", presentationCode: "media.audio.invalidMedia.pitchSourceFormatRequired")
         }
         let expected = Double(source.endFrame - source.startFrame) * 16000 / source.sampleRate
         guard expected >= 256, expected <= 1_920_000 else { throw AudioMediaError.limitExceeded }
@@ -22,7 +22,7 @@ public enum PitchInputPreparer {
                                         channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: file.processingFormat, to: target),
               let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 4096) else {
-            throw AudioMediaError.unavailable("无法准备16kHz音高分析输入")
+            throw AudioMediaError.unavailable("无法准备16kHz音高分析输入", presentationCode: "media.audio.unavailable.pitchInputPreparationFailed")
         }
         converter.primeMethod = .normal
         converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
@@ -42,10 +42,10 @@ public enum PitchInputPreparer {
                         try Task.checkCancellation()
                         let frames = AVAudioFrameCount(min(Int64(requested), min(4096, state.remaining)))
                         guard let input = AVAudioPCMBuffer(pcmFormat: state.file.processingFormat, frameCapacity: frames) else {
-                            throw AudioMediaError.unavailable("无法分配分析输入缓冲")
+                            throw AudioMediaError.unavailable("无法分配分析输入缓冲", presentationCode: "media.audio.unavailable.pitchInputBufferAllocationFailed")
                         }
                         try state.file.read(into: input, frameCount: frames)
-                        guard input.frameLength > 0 else { throw AudioMediaError.invalidMedia("原声在选区结束前中断") }
+                        guard input.frameLength > 0 else { throw AudioMediaError.invalidMedia("原声在选区结束前中断", presentationCode: "media.audio.invalidMedia.sourceAudioEndedBeforeSelection") }
                         state.remaining -= Int64(input.frameLength)
                         status.pointee = .haveData
                         return input
@@ -53,25 +53,25 @@ public enum PitchInputPreparer {
                 }
             }
             if let failure = inputState.state.withLock({ $0.failure }) { throw failure }
-            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription) }
-            guard status != .error else { throw AudioMediaError.invalidMedia("分析重采样失败") }
+            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription, presentationCode: "media.audio.io.conversionCause", arguments: WorkflowIssue.causeArguments(for: conversionError)) }
+            guard status != .error else { throw AudioMediaError.invalidMedia("分析重采样失败", presentationCode: "media.audio.invalidMedia.pitchInputResamplingFailed") }
             let count = Int(output.frameLength)
             guard bytes.count / 4 + count <= maximumOutput, let channel = output.floatChannelData?[0] else {
-                throw AudioMediaError.invalidMedia("Converter produced \(bytes.count / 4)+\(count) samples; expected \(expected), status \(status.rawValue)")
+                throw AudioMediaError.invalidMedia("Converter produced \(bytes.count / 4)+\(count) samples; expected \(expected), status \(status.rawValue)", presentationCode: "media.audio.invalidMedia.resampledSampleCountMismatch", arguments: ["existingSamples": String(describing: bytes.count / 4), "newSamples": String(describing: count), "expectedSamples": String(describing: expected), "status": String(describing: status.rawValue)])
             }
             for i in 0..<count {
                 let value = channel[i]
-                guard value.isFinite else { throw AudioMediaError.invalidMedia("分析输入包含非有限值") }
+                guard value.isFinite else { throw AudioMediaError.invalidMedia("分析输入包含非有限值", presentationCode: "media.audio.invalidMedia.nonfiniteAnalysisInput") }
                 var bits = value.bitPattern.littleEndian
                 withUnsafeBytes(of: &bits) { bytes.append(contentsOf: $0) }
             }
             noProgress = count == 0 ? noProgress + 1 : 0
-            guard noProgress < 8 else { throw AudioMediaError.invalidMedia("分析重采样没有继续输出") }
+            guard noProgress < 8 else { throw AudioMediaError.invalidMedia("分析重采样没有继续输出", presentationCode: "media.audio.invalidMedia.resamplingStoppedProducingOutput") }
             if status == .endOfStream { break }
         }
         guard inputState.state.withLock({ $0.remaining }) == 0, abs(Double(bytes.count / 4) - expected) <= 1,
               bytes.count / 4 >= 256, bytes.count / 4 <= 1_920_000 else {
-            throw AudioMediaError.invalidMedia("分析重采样长度与原帧范围不一致")
+            throw AudioMediaError.invalidMedia("分析重采样长度与原帧范围不一致", presentationCode: "media.audio.invalidMedia.resampledLengthMismatch")
         }
         let after = try AudioMediaInspector.inspect(at: snapshot)
         guard after.contentSHA256 == before.contentSHA256, after.format == before.format else {

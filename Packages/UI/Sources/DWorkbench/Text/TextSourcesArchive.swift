@@ -6,27 +6,27 @@ public enum TextSourcesArchive {
 
     public static func validate(_ notebook: TextSourcesNotebook) throws {
         guard notebook.question.utf8.count <= TextSourcesLimits.questionBytes else {
-            throw TextSourcesError.limit("问题超过 16 KiB 限制。")
+            throw TextSourcesError.limit("问题超过 16 KiB 限制。", presentationCode: "media.sources.limit.questionTooLarge")
         }
         guard notebook.sources.count <= TextSourcesLimits.sources,
               notebook.excerpts.count <= TextSourcesLimits.excerpts,
               notebook.records.count <= TextSourcesLimits.records else {
-            throw TextSourcesError.limit("资料问答记录超过数量限制。")
+            throw TextSourcesError.limit("资料问答记录超过数量限制。", presentationCode: "media.sources.limit.sourceQuestionRecordLimit")
         }
-        try unique(notebook.sources.map(\.id), "资料 ID 重复。")
-        try unique(notebook.excerpts.map(\.id), "片段 ID 重复。")
-        try unique(notebook.records.map(\.id), "回答 ID 重复。")
+        try unique(notebook.sources.map(\.id), "资料 ID 重复。", code: "media.sources.duplicate.sources")
+        try unique(notebook.excerpts.map(\.id), "片段 ID 重复。", code: "media.sources.duplicate.excerpts")
+        try unique(notebook.records.map(\.id), "回答 ID 重复。", code: "media.sources.duplicate.answers")
         try validateSources(notebook.sources, excerpts: notebook.excerpts)
         for record in notebook.records {
             guard record.completedAt.timeIntervalSinceReferenceDate.isFinite else {
-                throw TextSourcesError.invalid("历史回答时间无效。")
+                throw TextSourcesError.invalid("历史回答时间无效。", presentationCode: "media.sources.invalid.historicalAnswerTimeInvalid")
             }
             try validateMetrics(record.metrics)
             try validateSubmission(record.submission)
         }
         let data = try JSONEncoder().encode(Envelope(schema_version: schemaVersion, notebook: notebook))
         guard data.count <= TextSourcesLimits.archiveBytes else {
-            throw TextSourcesError.limit("资料归档超过 8 MiB 限制。")
+            throw TextSourcesError.limit("资料归档超过 8 MiB 限制。", presentationCode: "media.sources.limit.sourceArchiveTooLarge")
         }
     }
 
@@ -34,26 +34,26 @@ public enum TextSourcesArchive {
         try validate(notebook)
         let data = try JSONEncoder().encode(Envelope(schema_version: schemaVersion, notebook: notebook))
         guard data.count <= TextSourcesLimits.archiveBytes else {
-            throw TextSourcesError.limit("资料归档超过 8 MiB 限制。")
+            throw TextSourcesError.limit("资料归档超过 8 MiB 限制。", presentationCode: "media.sources.limit.sourceArchiveTooLarge")
         }
         return data
     }
 
     public static func decode(_ data: Data) throws -> TextSourcesNotebook {
-        guard data.count <= TextSourcesLimits.archiveBytes else { throw TextSourcesError.limit("资料归档超过 8 MiB 限制。") }
-        guard jsonDepth(data) <= 32 else { throw TextSourcesError.invalid("资料归档嵌套过深。") }
+        guard data.count <= TextSourcesLimits.archiveBytes else { throw TextSourcesError.limit("资料归档超过 8 MiB 限制。", presentationCode: "media.sources.limit.sourceArchiveTooLarge") }
+        guard jsonDepth(data) <= 32 else { throw TextSourcesError.invalid("资料归档嵌套过深。", presentationCode: "media.sources.invalid.sourceArchiveTooDeep") }
         let object: Any
         do { object = try JSONSerialization.jsonObject(with: data, options: []) }
-        catch { throw TextSourcesError.invalid("资料归档不是有效 JSON。") }
+        catch { throw TextSourcesError.invalid("资料归档不是有效 JSON。", presentationCode: "media.sources.invalid.sourceArchiveJSONInvalid") }
         guard let dictionary = object as? [String: Any], let version = dictionary["schema_version"] as? NSNumber,
               CFGetTypeID(version) != CFBooleanGetTypeID(), isIntegerJSONNumber(version),
               version.intValue == schemaVersion else {
-            throw TextSourcesError.invalid("资料归档 schema_version 无效或不受支持。")
+            throw TextSourcesError.invalid("资料归档 schema_version 无效或不受支持。", presentationCode: "media.sources.invalid.sourceArchiveSchemaInvalid")
         }
         let envelope: Envelope
         do { envelope = try JSONDecoder().decode(Envelope.self, from: data) }
-        catch { throw TextSourcesError.invalid("资料归档缺少必需字段或字段类型无效。") }
-        guard envelope.schema_version == schemaVersion else { throw TextSourcesError.invalid("资料归档版本不受支持。") }
+        catch { throw TextSourcesError.invalid("资料归档缺少必需字段或字段类型无效。", presentationCode: "media.sources.invalid.sourceArchiveFieldsInvalid") }
+        guard envelope.schema_version == schemaVersion else { throw TextSourcesError.invalid("资料归档版本不受支持。", presentationCode: "media.sources.invalid.sourceArchiveVersionUnsupported") }
         try validate(envelope.notebook)
         return envelope.notebook
     }
@@ -64,10 +64,10 @@ public enum TextSourcesArchive {
               submission.sources.count <= TextSourcesLimits.sources,
               submission.excerpts.count <= TextSourcesLimits.excerpts,
               !submission.sources.isEmpty, !submission.excerpts.isEmpty else {
-            throw TextSourcesError.invalid("历史提交缺少问题、资料或片段。")
+            throw TextSourcesError.invalid("历史提交缺少问题、资料或片段。", presentationCode: "media.sources.invalid.historicalSubmissionMissingInputs")
         }
-        try unique(submission.sources.map(\.id), "历史资料 ID 重复。")
-        try unique(submission.excerpts.map(\.id), "历史片段 ID 重复。")
+        try unique(submission.sources.map(\.id), "历史资料 ID 重复。", code: "media.sources.duplicate.historicalSources")
+        try unique(submission.excerpts.map(\.id), "历史片段 ID 重复。", code: "media.sources.duplicate.historicalExcerpts")
         try validateSources(submission.sources, excerpts: submission.excerpts)
         try TextSourcesContext.validateModelIdentity(submission.modelID, revision: submission.modelRevision)
         let rebuilt = try TextSourcesContext.makePrompt(question: submission.question, sources: submission.sources,
@@ -80,7 +80,7 @@ public enum TextSourcesArchive {
               submission.request.execution?.maximumPromptTokens ?? 0 > 0,
               validExecutionProfileIdentifier(submission.request.execution?.profile.identifier),
               submission.request.execution?.profile.revision ?? 0 > 0 else {
-            throw TextSourcesError.invalid("历史提交的请求与冻结资料不一致。")
+            throw TextSourcesError.invalid("历史提交的请求与冻结资料不一致。", presentationCode: "media.sources.invalid.historicalRequestMismatch")
         }
     }
 
@@ -88,13 +88,13 @@ public enum TextSourcesArchive {
         var map: [UUID: TextSourceSnapshot] = [:]
         for source in sources { _ = try source.validatedText(); map[source.id] = source }
         for excerpt in excerpts {
-            guard let source = map[excerpt.sourceID] else { throw TextSourcesError.invalid("片段没有对应资料。") }
+            guard let source = map[excerpt.sourceID] else { throw TextSourcesError.invalid("片段没有对应资料。", presentationCode: "media.sources.invalid.excerptSourceMissing") }
             try excerpt.validate(against: source)
         }
     }
 
-    private static func unique(_ ids: [UUID], _ message: String) throws {
-        guard Set(ids).count == ids.count else { throw TextSourcesError.invalid(message) }
+    private static func unique(_ ids: [UUID], _ message: String, code: String) throws {
+        guard Set(ids).count == ids.count else { throw TextSourcesError.invalid(message, presentationCode: code) }
     }
 
     private static func validateMetrics(_ metrics: [String: String]) throws {
@@ -105,7 +105,7 @@ public enum TextSourcesArchive {
         ]
         guard metrics.keys.allSatisfy(allowed.contains),
               metrics.allSatisfy({ $0.key.utf8.count <= 512 && $0.value.utf8.count <= 512 }) else {
-            throw TextSourcesError.invalid("历史执行指标包含未允许或过长字段。")
+            throw TextSourcesError.invalid("历史执行指标包含未允许或过长字段。", presentationCode: "media.sources.invalid.historicalMetricsInvalid")
         }
     }
 

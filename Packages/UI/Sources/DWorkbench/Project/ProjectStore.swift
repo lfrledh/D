@@ -1222,7 +1222,7 @@ public actor ProjectStore {
             guard inspection.format.container == .wav, inspection.format.sampleRate == Double(audio.outputSampleRate),
                   inspection.format.channelCount == 2, inspection.format.floatingPoint,
                   inspection.format.bitDepth == 32, inspection.format.frameCount == expectedFrames else {
-                throw AudioMediaError.invalidMedia("生成音频格式或帧数与固定请求不一致")
+                throw AudioMediaError.invalidMedia("生成音频格式或帧数与固定请求不一致", presentationCode: "media.audio.invalidMedia.generatedAudioMismatch")
             }
             let metadata = AudioAssetMetadata(format: inspection.format,
                                               contentSHA256: inspection.contentSHA256,
@@ -1595,7 +1595,7 @@ public actor ProjectStore {
         guard capture.id == id else { throw ProjectStoreError.unsafePath("capture identity") }
         try verifyCapture(capture, expectedFingerprint: nil)
         _ = try capture.sealAndFingerprint()
-        if let error = capture.synchronize() { throw AudioMediaError.io(error) }
+        if let issue = capture.synchronizeIssue() { throw AudioMediaError.io(issue.reason, presentationCode: issue.code, arguments: issue.arguments ?? [:]) }
         let reservation = manifest.pendingAudioCaptures[reservationIndex]
         let descriptor = try capture.duplicateDescriptor()
         defer { Darwin.close(descriptor) }
@@ -1762,7 +1762,7 @@ public actor ProjectStore {
                   output.format.bitDepth == 32, output.format.sampleRate == audio.format.sampleRate,
                   output.format.channelCount == audio.format.channelCount,
                   output.format.frameCount == range.endFrame - range.startFrame else {
-                throw AudioMediaError.invalidMedia("选区导出文件的格式或帧数验证失败")
+                throw AudioMediaError.invalidMedia("选区导出文件的格式或帧数验证失败", presentationCode: "media.audio.invalidMedia.selectionExportValidationFailed")
             }
         }) { target in
             try AudioMediaInspector.writeFloat32WAV(from: source, registered: audio,
@@ -2191,7 +2191,7 @@ public actor ProjectStore {
                           inspection.format.channelCount == 2,
                           inspection.format.floatingPoint, inspection.format.bitDepth == 32,
                           inspection.format.frameCount == (try ProjectFiles.expectedAudioFrames(audio)) else {
-                        throw AudioMediaError.invalidMedia("恢复的生成音频与固定请求不一致")
+                        throw AudioMediaError.invalidMedia("恢复的生成音频与固定请求不一致", presentationCode: "media.audio.invalidMedia.recoveredAudioMismatch")
                     }
                     let audioMetadata = AudioAssetMetadata(format: inspection.format,
                                                            contentSHA256: inspection.contentSHA256,

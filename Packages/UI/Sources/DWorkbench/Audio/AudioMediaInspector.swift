@@ -18,7 +18,7 @@ public enum AudioMediaInspector {
                   format.bitDepth == layout.bitDepth,
                   format.floatingPoint == layout.floatingPoint,
                   format.sampleRate == layout.sampleRate else {
-                throw AudioMediaError.invalidMedia("容器声明、PCM 数据长度与解码格式不一致")
+                throw AudioMediaError.invalidMedia("容器声明、PCM 数据长度与解码格式不一致", presentationCode: "media.audio.invalidMedia.pcmDeclarationMismatch")
             }
             let bucketCount = min(AudioLimits.maximumWaveformBuckets, Int(format.frameCount))
             var minima = [Float](repeating: .infinity, count: bucketCount)
@@ -30,12 +30,12 @@ public enum AudioMediaInspector {
                 let requested = AVAudioFrameCount(min(4_096, format.frameCount - decodedFrames))
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                                     frameCapacity: requested) else {
-                    throw AudioMediaError.invalidMedia("无法分配有界 PCM 解码缓冲区")
+                    throw AudioMediaError.invalidMedia("无法分配有界 PCM 解码缓冲区", presentationCode: "media.audio.invalidMedia.boundedPCMBufferUnavailable")
                 }
                 try file.read(into: buffer, frameCount: requested)
                 let count = Int(buffer.frameLength)
                 guard count > 0, let channels = buffer.floatChannelData else {
-                    throw AudioMediaError.invalidMedia("音频在声明的帧数前结束")
+                    throw AudioMediaError.invalidMedia("音频在声明的帧数前结束", presentationCode: "media.audio.invalidMedia.audioEndedEarly")
                 }
                 for frame in 0..<count {
                     let absoluteFrame = decodedFrames + Int64(frame)
@@ -44,7 +44,7 @@ public enum AudioMediaInspector {
                     for channel in 0..<format.channelCount {
                         let sample = channels[channel][frame]
                         guard sample.isFinite else {
-                            throw AudioMediaError.invalidMedia("PCM 包含非有限采样值")
+                            throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples")
                         }
                         minima[bucket] = min(minima[bucket], sample)
                         maxima[bucket] = max(maxima[bucket], sample)
@@ -52,11 +52,11 @@ public enum AudioMediaInspector {
                 }
                 decodedFrames += Int64(count)
                 guard decodedFrames <= format.frameCount else {
-                    throw AudioMediaError.invalidMedia("解码帧数超过格式声明")
+                    throw AudioMediaError.invalidMedia("解码帧数超过格式声明", presentationCode: "media.audio.invalidMedia.decodedAudioFramesExceeded")
                 }
             }
             guard decodedFrames == format.frameCount else {
-                throw AudioMediaError.invalidMedia("实际帧数与格式声明不符")
+                throw AudioMediaError.invalidMedia("实际帧数与格式声明不符", presentationCode: "media.audio.invalidMedia.audioFrameCountMismatch")
             }
             let waveform = zip(minima, maxima).map { AudioPeak(minimum: $0, maximum: $1) }
             return AudioInspection(format: format, contentSHA256: contentSHA256, waveform: waveform)
@@ -80,7 +80,7 @@ public enum AudioMediaInspector {
         guard layout.container == .caf, layout.channelCount > 0,
               layout.bitDepth == 32, layout.floatingPoint, !layout.bigEndian,
               layout.bytesPerFrame == layout.channelCount * 4 else {
-            throw AudioMediaError.invalidMedia("录音不是受支持的 float32 PCM CAF")
+            throw AudioMediaError.invalidMedia("录音不是受支持的 float32 PCM CAF", presentationCode: "media.audio.invalidMedia.recordingPCMFormatUnsupported")
         }
         let contentSHA256 = try AudioSafeFile.sha256(descriptor: descriptor,
                                                      byteCount: identity.size)
@@ -105,7 +105,7 @@ public enum AudioMediaInspector {
                         | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
                     let sample = Float(bitPattern: bits)
                     guard sample.isFinite else {
-                        throw AudioMediaError.invalidMedia("PCM 包含非有限采样值")
+                        throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples")
                     }
                     minima[bucket] = min(minima[bucket], sample)
                     maxima[bucket] = max(maxima[bucket], sample)
@@ -117,7 +117,7 @@ public enum AudioMediaInspector {
                                        maximumBytes: AudioLimits.maximumBytes)
         let finalFingerprint = try AudioSafeFile.captureFingerprint(descriptor)
         guard finalFingerprint == initialFingerprint else {
-            throw AudioMediaError.unavailable("录音在读取期间发生改变")
+            throw AudioMediaError.unavailable("录音在读取期间发生改变", presentationCode: "media.audio.unavailable.recordingChangedDuringRead")
         }
         let format = AudioFormatInfo(container: .caf, sampleRate: layout.sampleRate,
                                      channelCount: layout.channelCount,
@@ -147,13 +147,13 @@ public enum AudioMediaInspector {
             try Task.checkCancellation()
             let count = Darwin.pread(source, &buffer, min(buffer.count, byteCount - total), off_t(total))
             if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw AudioMediaError.io("复制原始音频时提前结束") }
+            guard count > 0 else { throw AudioMediaError.io("复制原始音频时提前结束", presentationCode: "media.audio.io.audioCopyEndedEarly") }
             try buffer.withUnsafeBytes {
                 try AudioSafeFile.writeAll(UnsafeRawBufferPointer(rebasing: $0[..<count]), to: destination)
             }
             total += count
         }
-        guard total == byteCount else { throw AudioMediaError.io("原始音频复制不完整") }
+        guard total == byteCount else { throw AudioMediaError.io("原始音频复制不完整", presentationCode: "media.audio.io.audioCopyIncomplete") }
     }
 
     /// Writes one validated half-open range as interleaved IEEE float32 WAV without resampling.
@@ -188,7 +188,7 @@ public enum AudioMediaInspector {
         try AudioSafeFile.withOpen(source, maximumBytes: AudioLimits.maximumBytes) { _, _ in
             let file = try AVAudioFile(forReading: source, commonFormat: .pcmFormatFloat32, interleaved: false)
             let actual = try validatedFormat(file.fileFormat, container: format.container, frameCount: file.length)
-            guard actual == format else { throw AudioMediaError.invalidMedia("导出前音频格式已改变") }
+            guard actual == format else { throw AudioMediaError.invalidMedia("导出前音频格式已改变", presentationCode: "media.audio.invalidMedia.audioFormatChangedBeforeExport") }
             file.framePosition = range.startFrame
             var writtenFrames: Int64 = 0
             while writtenFrames < frames {
@@ -196,19 +196,19 @@ public enum AudioMediaInspector {
                 let requested = AVAudioFrameCount(min(4_096, frames - writtenFrames))
                 guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                                     frameCapacity: requested) else {
-                    throw AudioMediaError.io("无法分配导出缓冲区")
+                    throw AudioMediaError.io("无法分配导出缓冲区", presentationCode: "media.audio.io.exportBufferUnavailable")
                 }
                 try file.read(into: buffer, frameCount: requested)
                 let count = Int(buffer.frameLength)
                 guard count > 0, let channelData = buffer.floatChannelData else {
-                    throw AudioMediaError.invalidMedia("选定范围无法完整解码")
+                    throw AudioMediaError.invalidMedia("选定范围无法完整解码", presentationCode: "media.audio.invalidMedia.selectionDecodeIncomplete")
                 }
                 var interleaved = Data(capacity: count * format.channelCount * 4)
                 for frame in 0..<count {
                     for channel in 0..<format.channelCount {
                         let sample = channelData[channel][frame]
                         guard sample.isFinite else {
-                            throw AudioMediaError.invalidMedia("PCM 包含非有限采样值")
+                            throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples")
                         }
                         var bits = sample.bitPattern.littleEndian
                         Swift.withUnsafeBytes(of: &bits) { interleaved.append(contentsOf: $0) }
@@ -216,15 +216,15 @@ public enum AudioMediaInspector {
                 }
                 try interleaved.withUnsafeBytes { try AudioSafeFile.writeAll($0, to: descriptor) }
                 writtenFrames += Int64(count)
-                guard writtenFrames <= frames else { throw AudioMediaError.invalidMedia("导出帧数超出选区") }
+                guard writtenFrames <= frames else { throw AudioMediaError.invalidMedia("导出帧数超出选区", presentationCode: "media.audio.invalidMedia.exportFramesExceeded") }
             }
-            guard writtenFrames == frames else { throw AudioMediaError.invalidMedia("选区导出不完整") }
+            guard writtenFrames == frames else { throw AudioMediaError.invalidMedia("选区导出不完整", presentationCode: "media.audio.invalidMedia.selectionExportIncomplete") }
         }
 
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
               info.st_size == off_t(44 + dataBytes64) else {
-            throw AudioMediaError.io("导出文件长度验证失败")
+            throw AudioMediaError.io("导出文件长度验证失败", presentationCode: "media.audio.io.exportedFileLengthMismatch")
         }
     }
 
@@ -297,7 +297,7 @@ private struct AudioFileIdentity: Equatable {
     init(_ info: stat) throws {
         guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
               info.st_size >= 0, info.st_size <= off_t(Int.max) else {
-            throw AudioMediaError.invalidMedia("音频必须是单链接普通文件")
+            throw AudioMediaError.invalidMedia("音频必须是单链接普通文件", presentationCode: "media.audio.invalidMedia.audioFileLinkCountInvalid")
         }
         device = info.st_dev; inode = info.st_ino; size = Int(info.st_size)
         modificationSeconds = Int(info.st_mtimespec.tv_sec)
@@ -330,13 +330,13 @@ private enum AudioSafeFile {
         catch { result = .failure(error) }
         let (verification, finalIdentity) = try open(url)
         Darwin.close(verification)
-        guard finalIdentity == identity else { throw AudioMediaError.unavailable("所选音频在读取期间发生改变") }
+        guard finalIdentity == identity else { throw AudioMediaError.unavailable("所选音频在读取期间发生改变", presentationCode: "media.audio.unavailable.audioChangedDuringRead") }
         return try result.get()
     }
 
     static func layout(descriptor: Int32, byteCount: Int) throws -> AudioContainerLayout {
         let signature = try readExact(descriptor, offset: 0, count: min(12, byteCount))
-        guard signature.count >= 4 else { throw AudioMediaError.invalidMedia("文件头不完整") }
+        guard signature.count >= 4 else { throw AudioMediaError.invalidMedia("文件头不完整", presentationCode: "media.audio.invalidMedia.fileHeaderIncomplete") }
         if signature.count >= 12, Array(signature[0..<4]) == Array("RIFF".utf8),
            Array(signature[8..<12]) == Array("WAVE".utf8) {
             return try wavLayout(descriptor, byteCount: byteCount, header: signature)
@@ -350,20 +350,20 @@ private enum AudioSafeFile {
     private static func wavLayout(_ descriptor: Int32, byteCount: Int,
                                   header: [UInt8]) throws -> AudioContainerLayout {
         guard byteCount >= 12, Int(little32(header, 4)) + 8 == byteCount else {
-            throw AudioMediaError.invalidMedia("RIFF 声明长度与文件长度不一致")
+            throw AudioMediaError.invalidMedia("RIFF 声明长度与文件长度不一致", presentationCode: "media.audio.invalidMedia.riffLengthMismatch")
         }
         var offset = 12
         var format: (Double, Int, Int, Bool, Int)?
         var dataBytes: Int?
         while offset < byteCount {
-            guard byteCount - offset >= 8 else { throw AudioMediaError.invalidMedia("WAV 数据块头被截断") }
+            guard byteCount - offset >= 8 else { throw AudioMediaError.invalidMedia("WAV 数据块头被截断", presentationCode: "media.audio.invalidMedia.wavBoxHeaderTruncated") }
             let chunk = try readExact(descriptor, offset: offset, count: 8)
             let size = Int(little32(chunk, 4))
             let payload = offset + 8
-            guard size <= byteCount - payload else { throw AudioMediaError.invalidMedia("WAV 数据块被截断") }
+            guard size <= byteCount - payload else { throw AudioMediaError.invalidMedia("WAV 数据块被截断", presentationCode: "media.audio.invalidMedia.wavBoxTruncated") }
             let type = String(bytes: chunk[0..<4], encoding: .ascii)
             if type == "fmt " {
-                guard format == nil, size >= 16 else { throw AudioMediaError.invalidMedia("WAV fmt 数据块无效") }
+                guard format == nil, size >= 16 else { throw AudioMediaError.invalidMedia("WAV fmt 数据块无效", presentationCode: "media.audio.invalidMedia.wavFormatBoxInvalid") }
                 let bytes = try readExact(descriptor, offset: payload, count: min(size, 40))
                 var tag = little16(bytes, 0)
                 let channels = Int(little16(bytes, 2))
@@ -372,7 +372,7 @@ private enum AudioSafeFile {
                 let blockAlign = Int(little16(bytes, 12))
                 let bits = Int(little16(bytes, 14))
                 if tag == 0xfffe {
-                    guard size >= 40, bytes.count >= 40 else { throw AudioMediaError.invalidMedia("WAV extensible fmt 被截断") }
+                    guard size >= 40, bytes.count >= 40 else { throw AudioMediaError.invalidMedia("WAV extensible fmt 被截断", presentationCode: "media.audio.invalidMedia.wavExtensibleFormatTruncated") }
                     tag = little16(bytes, 24)
                 }
                 guard tag == 1 || tag == 3, channels > 0, rate > 0, bits > 0,
@@ -382,15 +382,15 @@ private enum AudioSafeFile {
                 }
                 format = (Double(rate), channels, bits, tag == 3, blockAlign)
             } else if type == "data" {
-                guard dataBytes == nil else { throw AudioMediaError.invalidMedia("WAV 包含多个 PCM data 数据块") }
+                guard dataBytes == nil else { throw AudioMediaError.invalidMedia("WAV 包含多个 PCM data 数据块", presentationCode: "media.audio.invalidMedia.wavHasMultipleDataBoxes") }
                 dataBytes = size
             }
             let padding = size & 1
-            guard payload + size + padding <= byteCount else { throw AudioMediaError.invalidMedia("WAV 数据块填充被截断") }
+            guard payload + size + padding <= byteCount else { throw AudioMediaError.invalidMedia("WAV 数据块填充被截断", presentationCode: "media.audio.invalidMedia.wavPaddingTruncated") }
             offset = payload + size + padding
         }
         guard offset == byteCount, let format, let dataBytes, dataBytes > 0,
-              dataBytes % format.4 == 0 else { throw AudioMediaError.invalidMedia("WAV PCM 帧未完整对齐") }
+              dataBytes % format.4 == 0 else { throw AudioMediaError.invalidMedia("WAV PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.wavPCMFrameAlignmentInvalid") }
         return .init(container: .wav, sampleRate: format.0, channelCount: format.1,
                      frameCount: Int64(dataBytes / format.4), bitDepth: format.2,
                      floatingPoint: format.3, audioDataOffset: 0,
@@ -398,23 +398,23 @@ private enum AudioSafeFile {
     }
 
     private static func cafLayout(_ descriptor: Int32, byteCount: Int) throws -> AudioContainerLayout {
-        guard byteCount >= 8 else { throw AudioMediaError.invalidMedia("CAF 文件头被截断") }
+        guard byteCount >= 8 else { throw AudioMediaError.invalidMedia("CAF 文件头被截断", presentationCode: "media.audio.invalidMedia.cafHeaderTruncated") }
         var offset = 8
         var format: (Double, Int, Int, Bool, Int, Int, Bool)?
         var audioBytes: Int?
         var audioDataOffset: Int?
         while offset < byteCount {
-            guard byteCount - offset >= 12 else { throw AudioMediaError.invalidMedia("CAF 数据块头被截断") }
+            guard byteCount - offset >= 12 else { throw AudioMediaError.invalidMedia("CAF 数据块头被截断", presentationCode: "media.audio.invalidMedia.cafBoxHeaderTruncated") }
             let chunk = try readExact(descriptor, offset: offset, count: 12)
             let type = String(bytes: chunk[0..<4], encoding: .ascii)
             let unsignedSize = big64(chunk, 4)
             guard unsignedSize <= UInt64(byteCount - offset - 12) else {
-                throw AudioMediaError.invalidMedia("CAF 数据块声明长度无效或被截断")
+                throw AudioMediaError.invalidMedia("CAF 数据块声明长度无效或被截断", presentationCode: "media.audio.invalidMedia.cafBoxLengthInvalid")
             }
             let size = Int(unsignedSize)
             let payload = offset + 12
             if type == "desc" {
-                guard format == nil, size == 32 else { throw AudioMediaError.invalidMedia("CAF desc 数据块无效") }
+                guard format == nil, size == 32 else { throw AudioMediaError.invalidMedia("CAF desc 数据块无效", presentationCode: "media.audio.invalidMedia.cafDescriptionInvalid") }
                 let bytes = try readExact(descriptor, offset: payload, count: 32)
                 let rate = Double(bitPattern: big64(bytes, 0))
                 let formatID = String(bytes: bytes[8..<12], encoding: .ascii)
@@ -430,7 +430,7 @@ private enum AudioSafeFile {
                 format = (rate, channels, bits, flags & 1 != 0,
                           bytesPerPacket, framesPerPacket, flags & 2 == 0)
             } else if type == "data" {
-                guard audioBytes == nil, size >= 4 else { throw AudioMediaError.invalidMedia("CAF data 数据块无效") }
+                guard audioBytes == nil, size >= 4 else { throw AudioMediaError.invalidMedia("CAF data 数据块无效", presentationCode: "media.audio.invalidMedia.cafDataInvalid") }
                 audioBytes = size - 4
                 audioDataOffset = payload + 4
             }
@@ -440,7 +440,7 @@ private enum AudioSafeFile {
               format.4 % format.5 == 0,
               format.4 / format.5 == format.1 * ((format.2 + 7) / 8),
               audioBytes % format.4 == 0 else {
-            throw AudioMediaError.invalidMedia("CAF PCM 帧未完整对齐")
+            throw AudioMediaError.invalidMedia("CAF PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.cafPCMFrameAlignmentInvalid")
         }
         let packets = audioBytes / format.4
         guard packets <= Int(Int64.max) / format.5 else { throw AudioMediaError.limitExceeded }
@@ -452,7 +452,7 @@ private enum AudioSafeFile {
     }
 
     private static func readExact(_ descriptor: Int32, offset: Int, count: Int) throws -> [UInt8] {
-        guard count >= 0 else { throw AudioMediaError.invalidMedia("无效读取长度") }
+        guard count >= 0 else { throw AudioMediaError.invalidMedia("无效读取长度", presentationCode: "media.audio.invalidMedia.readLengthInvalid") }
         var result = [UInt8](repeating: 0, count: count)
         var completed = 0
         while completed < count {
@@ -461,7 +461,7 @@ private enum AudioSafeFile {
                              off_t(offset + completed))
             }
             if readCount < 0, errno == EINTR { continue }
-            guard readCount > 0 else { throw AudioMediaError.invalidMedia("容器结构被截断") }
+            guard readCount > 0 else { throw AudioMediaError.invalidMedia("容器结构被截断", presentationCode: "media.audio.invalidMedia.containerStructureTruncated") }
             completed += readCount
         }
         return result
@@ -470,7 +470,7 @@ private enum AudioSafeFile {
     static func readExact(descriptor: Int32, offset: Int,
                           into buffer: inout [UInt8], count: Int) throws {
         guard count >= 0, count <= buffer.count else {
-            throw AudioMediaError.invalidMedia("无效读取长度")
+            throw AudioMediaError.invalidMedia("无效读取长度", presentationCode: "media.audio.invalidMedia.readLengthInvalid")
         }
         var completed = 0
         while completed < count {
@@ -479,7 +479,7 @@ private enum AudioSafeFile {
                              off_t(offset + completed))
             }
             if readCount < 0, errno == EINTR { continue }
-            guard readCount > 0 else { throw AudioMediaError.invalidMedia("容器结构被截断") }
+            guard readCount > 0 else { throw AudioMediaError.invalidMedia("容器结构被截断", presentationCode: "media.audio.invalidMedia.containerStructureTruncated") }
             completed += readCount
         }
     }
@@ -487,7 +487,7 @@ private enum AudioSafeFile {
     static func identity(descriptor: Int32, maximumBytes: Int) throws -> AudioFileIdentity {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else {
-            throw AudioMediaError.io(String(cString: strerror(errno)))
+            throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)])
         }
         let identity = try AudioFileIdentity(info)
         guard identity.size <= maximumBytes else { throw AudioMediaError.limitExceeded }
@@ -497,7 +497,7 @@ private enum AudioSafeFile {
     static func captureFingerprint(_ descriptor: Int32) throws -> AudioCaptureFingerprint {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else {
-            throw AudioMediaError.io(String(cString: strerror(errno)))
+            throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)])
         }
         return AudioCaptureFingerprint(info)
     }
@@ -525,7 +525,7 @@ private enum AudioSafeFile {
             try Task.checkCancellation()
             let count = Darwin.pread(descriptor, &buffer, min(buffer.count, byteCount - offset), off_t(offset))
             if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw AudioMediaError.invalidMedia("读取原始字节时提前结束") }
+            guard count > 0 else { throw AudioMediaError.invalidMedia("读取原始字节时提前结束", presentationCode: "media.audio.invalidMedia.rawByteReadEndedEarly") }
             hasher.update(data: Data(buffer[..<count]))
             offset += count
         }
@@ -537,28 +537,28 @@ private enum AudioSafeFile {
         while offset < bytes.count {
             let count = Darwin.write(descriptor, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
             if count < 0, errno == EINTR { continue }
-            guard count > 0 else { throw AudioMediaError.io(String(cString: strerror(errno))) }
+            guard count > 0 else { throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
             offset += count
         }
     }
 
     private static func open(_ url: URL) throws -> (Int32, AudioFileIdentity) {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.lastPathComponent.isEmpty,
-              url.standardizedFileURL.path == url.path else { throw AudioMediaError.unavailable("文件路径不安全") }
+              url.standardizedFileURL.path == url.path else { throw AudioMediaError.unavailable("文件路径不安全", presentationCode: "media.audio.unavailable.unsafeFilePath") }
         let components = url.path.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !components.isEmpty,
               components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") && !$0.contains("\0") }) else {
-            throw AudioMediaError.unavailable("文件路径不安全")
+            throw AudioMediaError.unavailable("文件路径不安全", presentationCode: "media.audio.unavailable.unsafeFilePath")
         }
         var current = Darwin.open("/", O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
-        guard current >= 0 else { throw AudioMediaError.io(String(cString: strerror(errno))) }
+        guard current >= 0 else { throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
         for component in components.dropLast() {
             let next = openat(current, component, O_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             let failure = errno
             Darwin.close(current)
             guard next >= 0 else {
-                if failure == ELOOP || failure == ENOTDIR { throw AudioMediaError.unavailable("文件路径包含符号链接") }
-                throw AudioMediaError.io(String(cString: strerror(failure)))
+                if failure == ELOOP || failure == ENOTDIR { throw AudioMediaError.unavailable("文件路径包含符号链接", presentationCode: "media.audio.unavailable.filePathHasSymbolicLink") }
+                throw AudioMediaError.io(String(cString: strerror(failure)), presentationCode: "media.audio.io.system", arguments: ["code": String(failure)])
             }
             current = next
         }
@@ -566,12 +566,12 @@ private enum AudioSafeFile {
         let failure = errno
         Darwin.close(current)
         guard descriptor >= 0 else {
-            if failure == ELOOP { throw AudioMediaError.unavailable("文件路径包含符号链接") }
-            throw AudioMediaError.io(String(cString: strerror(failure)))
+            if failure == ELOOP { throw AudioMediaError.unavailable("文件路径包含符号链接", presentationCode: "media.audio.unavailable.filePathHasSymbolicLink") }
+            throw AudioMediaError.io(String(cString: strerror(failure)), presentationCode: "media.audio.io.system", arguments: ["code": String(failure)])
         }
         do {
             var info = stat()
-            guard fstat(descriptor, &info) == 0 else { throw AudioMediaError.io(String(cString: strerror(errno))) }
+            guard fstat(descriptor, &info) == 0 else { throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
             return (descriptor, try AudioFileIdentity(info))
         } catch {
             Darwin.close(descriptor)

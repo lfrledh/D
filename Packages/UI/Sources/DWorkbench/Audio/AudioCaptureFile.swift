@@ -43,7 +43,7 @@ final class AudioCaptureFile: @unchecked Sendable {
     private let lock = NSLock()
     private var fileDescriptor: Int32
     private var directoryDescriptor: Int32
-    private var firstCallbackError: String?
+    private var firstCallbackError: WorkflowIssue?
     private var sealed = false
     private let synchronizeFile: (Int32) -> Int32
     private let synchronizeDirectory: (Int32) -> Int32
@@ -77,9 +77,9 @@ final class AudioCaptureFile: @unchecked Sendable {
 
     func duplicateDescriptor() throws -> Int32 {
         try lock.withLock {
-            guard fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经关闭") }
+            guard fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经关闭", presentationCode: "media.audio.io.recordingFileClosed") }
             let result = dup(fileDescriptor)
-            guard result >= 0 else { throw AudioMediaError.io(String(cString: strerror(errno))) }
+            guard result >= 0 else { throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)]) }
             return result
         }
     }
@@ -87,15 +87,15 @@ final class AudioCaptureFile: @unchecked Sendable {
     func currentIdentities() throws -> (AudioCaptureIdentity, AudioCaptureIdentity) {
         try lock.withLock {
             guard fileDescriptor >= 0, directoryDescriptor >= 0 else {
-                throw AudioMediaError.io("录音文件已经关闭")
+                throw AudioMediaError.io("录音文件已经关闭", presentationCode: "media.audio.io.recordingFileClosed")
             }
             var fileInfo = stat(), directoryInfo = stat()
             guard fstat(fileDescriptor, &fileInfo) == 0,
                   fstat(directoryDescriptor, &directoryInfo) == 0 else {
-                throw AudioMediaError.io(String(cString: strerror(errno)))
+                throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)])
             }
             guard fileInfo.st_mode & S_IFMT == S_IFREG, fileInfo.st_nlink == 1 else {
-                throw AudioMediaError.invalidMedia("录音必须是单链接普通文件")
+                throw AudioMediaError.invalidMedia("录音必须是单链接普通文件", presentationCode: "media.audio.invalidMedia.recordingFileLinkCountInvalid")
             }
             return (AudioCaptureIdentity(directoryInfo), AudioCaptureIdentity(fileInfo))
         }
@@ -104,13 +104,13 @@ final class AudioCaptureFile: @unchecked Sendable {
     func sealAndFingerprint() throws -> AudioCaptureFingerprint {
         try lock.withLock {
             sealed = true
-            guard fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经关闭") }
+            guard fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经关闭", presentationCode: "media.audio.io.recordingFileClosed") }
             var info = stat()
             guard fstat(fileDescriptor, &info) == 0 else {
-                throw AudioMediaError.io(String(cString: strerror(errno)))
+                throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)])
             }
             guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
-                throw AudioMediaError.invalidMedia("录音必须是单链接普通文件")
+                throw AudioMediaError.invalidMedia("录音必须是单链接普通文件", presentationCode: "media.audio.invalidMedia.recordingFileLinkCountInvalid")
             }
             return AudioCaptureFingerprint(info)
         }
@@ -119,11 +119,11 @@ final class AudioCaptureFile: @unchecked Sendable {
     func fingerprint() throws -> AudioCaptureFingerprint {
         try lock.withLock {
             guard sealed, fileDescriptor >= 0 else {
-                throw AudioMediaError.io("录音尚未完成封存")
+                throw AudioMediaError.io("录音尚未完成封存", presentationCode: "media.audio.io.recordingNotSealed")
             }
             var info = stat()
             guard fstat(fileDescriptor, &info) == 0 else {
-                throw AudioMediaError.io(String(cString: strerror(errno)))
+                throw AudioMediaError.io(String(cString: strerror(errno)), presentationCode: "media.audio.io.system", arguments: ["code": String(errno)])
             }
             return AudioCaptureFingerprint(info)
         }
@@ -131,7 +131,7 @@ final class AudioCaptureFile: @unchecked Sendable {
 
     func initializeAudioFile(format: inout AudioStreamBasicDescription) throws -> AudioFileID {
         try lock.withLock {
-            guard !sealed, fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经封存") }
+            guard !sealed, fileDescriptor >= 0 else { throw AudioMediaError.io("录音文件已经封存", presentationCode: "media.audio.io.recordingFileSealed") }
         }
         var result: AudioFileID?
         let status = AudioFileInitializeWithCallbacks(
@@ -140,53 +140,55 @@ final class AudioCaptureFile: @unchecked Sendable {
             kAudioFileCAFType, &format, [], &result
         )
         guard status == noErr, let result else {
-            throw AudioMediaError.io("无法在已持有录音文件上初始化 CAF（\(status)）")
+            throw AudioMediaError.io("无法在已持有录音文件上初始化 CAF（\(status)）", presentationCode: "media.audio.io.recordingCAFInitializationFailed", arguments: ["status": String(describing: status)])
         }
         return result
     }
 
-    func synchronize() -> String? {
+    func synchronize() -> String? { synchronizeIssue()?.reason }
+
+    func synchronizeIssue() -> WorkflowIssue? {
         lock.withLock {
-            var failures: [String] = []
+            var failures: [WorkflowIssue] = []
             if let firstCallbackError { failures.append(firstCallbackError) }
             if fileDescriptor >= 0 {
                 if synchronizeFile(fileDescriptor) != 0 {
-                    failures.append("录音文件同步失败：\(String(cString: strerror(errno)))")
+                    failures.append(WorkflowIssue("录音文件同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingFileSyncFailed", arguments: ["code": String(errno)]))
                 }
             } else {
-                failures.append("录音文件已经关闭")
+                failures.append(WorkflowIssue("录音文件已经关闭", code: "media.audio.io.recordingFileClosed"))
             }
             if directoryDescriptor >= 0 {
                 if synchronizeDirectory(directoryDescriptor) != 0 {
-                    failures.append("录音目录同步失败：\(String(cString: strerror(errno)))")
+                    failures.append(WorkflowIssue("录音目录同步失败：\(String(cString: strerror(errno)))", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": String(errno)]))
                 }
             } else {
-                failures.append("录音目录已经关闭")
+                failures.append(WorkflowIssue("录音目录已经关闭", code: "media.audio.recordingDirectoryClosed"))
             }
-            return failures.isEmpty ? nil : failures.joined(separator: "；")
+            return audioIssues(failures)
         }
     }
 
     func injectCallbackErrorForTesting(_ message: String) {
-        lock.withLock { if firstCallbackError == nil { firstCallbackError = message } }
+        lock.withLock { if firstCallbackError == nil { firstCallbackError = WorkflowIssue(message, code: "workflow.stepStatus.failed") } }
     }
 
     fileprivate func read(at position: Int64, count: UInt32, into buffer: UnsafeMutableRawPointer,
                           actualCount: UnsafeMutablePointer<UInt32>) -> OSStatus {
         lock.withLock {
             actualCount.pointee = 0
-            guard !sealed else { return fail("录音文件已经封存") }
+            guard !sealed else { return fail("录音文件已经封存", code: "media.audio.recordingFileSealed") }
             guard fileDescriptor >= 0, position >= 0,
                   position <= Int64(AudioLimits.maximumBytes),
                   Int64(count) <= Int64(AudioLimits.maximumBytes) - position else {
-                return fail("录音读取越过 64 MiB 边界")
+                return fail("录音读取越过 64 MiB 边界", code: "media.audio.recordingReadLimit")
             }
             var completed = 0
             while completed < Int(count) {
                 let amount = pread(fileDescriptor, buffer.advanced(by: completed),
                                    Int(count) - completed, off_t(position) + off_t(completed))
                 if amount < 0, errno == EINTR { continue }
-                if amount < 0 { return fail(String(cString: strerror(errno))) }
+                if amount < 0 { return fail(String(cString: strerror(errno)), code: "media.audio.io.system", arguments: ["code": String(errno)]) }
                 if amount == 0 { break }
                 completed += amount
             }
@@ -199,18 +201,18 @@ final class AudioCaptureFile: @unchecked Sendable {
                            actualCount: UnsafeMutablePointer<UInt32>) -> OSStatus {
         lock.withLock {
             actualCount.pointee = 0
-            guard !sealed else { return fail("录音文件已经封存") }
+            guard !sealed else { return fail("录音文件已经封存", code: "media.audio.recordingFileSealed") }
             guard fileDescriptor >= 0, position >= 0,
                   position <= Int64(AudioLimits.maximumBytes),
                   Int64(count) <= Int64(AudioLimits.maximumBytes) - position else {
-                return fail("录音写入越过 64 MiB 边界")
+                return fail("录音写入越过 64 MiB 边界", code: "media.audio.recordingWriteLimit")
             }
             var completed = 0
             while completed < Int(count) {
                 let amount = pwrite(fileDescriptor, buffer.advanced(by: completed),
                                     Int(count) - completed, off_t(position) + off_t(completed))
                 if amount < 0, errno == EINTR { continue }
-                if amount <= 0 { return fail(String(cString: strerror(errno))) }
+                if amount <= 0 { return fail(String(cString: strerror(errno)), code: "media.audio.io.system", arguments: ["code": String(errno)]) }
                 completed += amount
             }
             actualCount.pointee = count
@@ -224,7 +226,7 @@ final class AudioCaptureFile: @unchecked Sendable {
             var info = stat()
             guard fstat(fileDescriptor, &info) == 0, info.st_size >= 0,
                   info.st_size <= AudioLimits.maximumBytes else {
-                _ = fail("无法读取录音文件长度")
+                _ = fail("无法读取录音文件长度", code: "media.audio.recordingLengthUnavailable")
                 return 0
             }
             return Int64(info.st_size)
@@ -234,17 +236,17 @@ final class AudioCaptureFile: @unchecked Sendable {
     fileprivate func resize(to size: Int64) -> OSStatus {
         lock.withLock {
             guard !sealed, fileDescriptor >= 0, size >= 0, size <= Int64(AudioLimits.maximumBytes) else {
-                return fail("录音文件大小越过 64 MiB 边界")
+                return fail("录音文件大小越过 64 MiB 边界", code: "media.audio.recordingSizeLimit")
             }
             guard ftruncate(fileDescriptor, off_t(size)) == 0 else {
-                return fail(String(cString: strerror(errno)))
+                return fail(String(cString: strerror(errno)), code: "media.audio.io.system", arguments: ["code": String(errno)])
             }
             return noErr
         }
     }
 
-    private func fail(_ message: String) -> OSStatus {
-        if firstCallbackError == nil { firstCallbackError = message }
+    private func fail(_ message: String, code: String, arguments: [String: String] = [:]) -> OSStatus {
+        if firstCallbackError == nil { firstCallbackError = WorkflowIssue(message, code: code, arguments: arguments) }
         return kAudioFileUnspecifiedError
     }
 }

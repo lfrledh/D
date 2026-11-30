@@ -9,10 +9,11 @@ import Observation
     public private(set) var name = ""
     public private(set) var issue: String?
     public private(set) var issueCode: String?
+    public private(set) var issueArguments: [String: String] = [:]
     private var generation = UUID()
     public init(transport: AudioTransport = AudioTransport()) { self.transport = transport }
     public func stop() {
-        generation = UUID(); transport.stopPlayback(); reference = nil; format = nil; name = ""; issue = nil; issueCode = nil
+        generation = UUID(); transport.stopPlayback(); reference = nil; format = nil; name = ""; issue = nil; issueCode = nil; issueArguments = [:]
     }
     public func select(_ reference: WorkflowAssetReference, store: ProjectStore) async {
         stop()
@@ -28,7 +29,8 @@ import Observation
             self.reference = reference; self.format = format; name = asset.name
         } catch {
             guard generation == ticket, !Task.isCancelled else { return }
-            issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code
+            let presentation = audioIssue(error)
+            issue = error.localizedDescription; issueCode = presentation.code; issueArguments = presentation.arguments ?? [:]
         }
     }
 }

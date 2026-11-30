@@ -14,16 +14,26 @@ public enum TextSourcesLimits {
 }
 
 public enum TextSourcesError: Error, Sendable, Equatable, LocalizedError {
-    case invalid(String)
-    case limit(String)
+    case invalid(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case limit(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     case stale
     case busy
-    case file(String)
+    case file(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     public var errorDescription: String? {
         switch self {
-        case .invalid(let value), .limit(let value), .file(let value): value
+        case .invalid(let value, _, _), .limit(let value, _, _), .file(let value, _, _): value
         case .stale: "问题、资料或正文已经改变；旧回答仍可查看，请重新生成后再采用。"
         case .busy: "请先等待当前任务停止并释放资源。"
+        }
+    }
+
+    var presentation: WorkflowIssue {
+        switch self {
+        case .invalid(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.sources.invalid", arguments: arguments)
+        case .limit(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.sources.limit", arguments: arguments)
+        case .file(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.sources.file", arguments: arguments)
+        case .stale: return .init(localizedDescription, code: "media.sources.stale")
+        case .busy: return .init(localizedDescription, code: "media.sources.busy")
         }
     }
 }
@@ -38,7 +48,7 @@ public struct TextSourceSnapshot: Codable, Sendable, Equatable, Identifiable {
 
     public init(id: UUID = UUID(), revision: UUID = UUID(), displayName: String, bytes: Data) throws {
         guard !bytes.isEmpty, bytes.count <= TextSourcesLimits.sourceBytes else {
-            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。")
+            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
         self.id = id; self.revision = revision; self.displayName = displayName; self.bytes = bytes
         sha256 = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -47,7 +57,7 @@ public struct TextSourceSnapshot: Codable, Sendable, Equatable, Identifiable {
 
     public func validatedText() throws -> String {
         guard !bytes.isEmpty, bytes.count <= TextSourcesLimits.sourceBytes else {
-            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。")
+            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
         guard !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               displayName.utf8.count <= 512,
@@ -57,15 +67,15 @@ public struct TextSourceSnapshot: Codable, Sendable, Equatable, Identifiable {
                   (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value) ||
                   [0x061C, 0x200E, 0x200F].contains($0.value)
               }) else {
-            throw TextSourcesError.invalid("资料名称无效；这里只保存文件名，不保存绝对路径。")
+            throw TextSourcesError.invalid("资料名称无效；这里只保存文件名，不保存绝对路径。", presentationCode: "media.sources.invalid.textSourceNameInvalid")
         }
         guard sha256 == SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() else {
-            throw TextSourcesError.invalid("资料摘要与原始内容不符。")
+            throw TextSourcesError.invalid("资料摘要与原始内容不符。", presentationCode: "media.sources.invalid.textSourceDigestMismatch")
         }
         let content = bytes.starts(with: [0xEF, 0xBB, 0xBF]) ? bytes.dropFirst(3) : bytes[...]
         guard let text = String(data: Data(content), encoding: .utf8), !text.isEmpty,
               !text.unicodeScalars.contains(where: { $0.value == 0 }) else {
-            throw TextSourcesError.invalid("资料不是有效的非空 UTF-8 文本。")
+            throw TextSourcesError.invalid("资料不是有效的非空 UTF-8 文本。", presentationCode: "media.sources.invalid.textSourceUTF8Invalid")
         }
         return text
     }
@@ -94,7 +104,7 @@ public struct TextSourceExcerpt: Codable, Sendable, Equatable, Identifiable {
         guard sourceID == actual.sourceID, sourceRevision == actual.sourceRevision,
               sourceSHA256 == actual.sourceSHA256,
               text.utf8.elementsEqual(actual.text.utf8) else {
-            throw TextSourcesError.invalid("引用片段的位置、修订或内容与资料不符。")
+            throw TextSourcesError.invalid("引用片段的位置、修订或内容与资料不符。", presentationCode: "media.sources.invalid.excerptIdentityMismatch")
         }
     }
 }

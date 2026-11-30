@@ -181,7 +181,7 @@ public final class TextDraftSession {
             case .cancelled:
                 throw CancellationError()
             case .failed(let failure):
-                throw TextDraftError.inferenceFailed(failure.localizedDescription)
+                throw TextDraftError.inferenceFailed(failure.localizedDescription, presentationCode: WorkflowIssue.presentation(for: failure)?.code, arguments: WorkflowIssue.presentation(for: failure)?.arguments ?? [:])
             }
         } catch {
             if activeRun == nil { finishRun(operationID: request.id) }

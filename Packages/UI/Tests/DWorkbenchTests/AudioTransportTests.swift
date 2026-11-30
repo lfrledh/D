@@ -87,16 +87,16 @@ private final class FakeRecordingDevice: AudioRecordingDevice {
         return startResult
     }
 
-    func stop(error: String?) -> AudioRecordingResult {
+    func stop(error: WorkflowIssue?) -> AudioRecordingResult {
         guard !closed else {
             return AudioRecordingResult(
                 url: returnedURL,
-                error: error ?? stopError ?? "already closed"
+                error: error?.reason ?? stopError ?? "already closed"
             )
         }
         closed = true
         log.entries.append("close:\(name)")
-        return AudioRecordingResult(url: returnedURL, error: error ?? stopError)
+        return AudioRecordingResult(url: returnedURL, error: error?.reason ?? stopError)
     }
 
     func finishFromDevice(error: String? = nil, callback index: Int = 0) {
@@ -803,4 +803,23 @@ struct AudioTransportTests {
         try await store.close()
     }
 
+}
+
+
+extension AudioTransportTests {
+    @Test func permissionFailureCarriesPresentationWithoutCreatingARecording() async throws {
+        let factory = FakeAudioFactory(); factory.permissionResult = false
+        let subject = AudioTransport(recordingEnabled: true, deviceFactory: factory)
+        let root = try uniqueDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("permission.caf")
+        do {
+            try await subject.requestAndStartRecording(to: target, revalidate: {})
+            Issue.record("Denied microphone permission must not start recording")
+        } catch { #expect(error is AudioMediaError) }
+        #expect(subject.state == .failed)
+        #expect(subject.errorCode == "media.audio.microphonePermissionMissing")
+        #expect(subject.errorMessage == "没有麦克风使用许可")
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
 }

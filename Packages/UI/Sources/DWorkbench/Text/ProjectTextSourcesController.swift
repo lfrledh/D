@@ -11,7 +11,13 @@ public final class ProjectTextSourcesController {
     public private(set) var isRunning = false
     public private(set) var isCancelling = false
     public private(set) var isSaving = false
-    public private(set) var errorMessage: String?
+    public private(set) var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:] } }
+    public private(set) var errorCode: String?
+    public private(set) var errorArguments: [String: String] = [:]
+    private func present(_ raw: String, code: String, cause: (any Error)? = nil) {
+        errorMessage = raw; errorCode = code
+        errorArguments = cause.map { WorkflowIssue.causeArguments(for: $0) } ?? [:]
+    }
     public private(set) var unsavedCompletedRecord: TextSourceAnswerRecord?
     public var isDirty: Bool { notebook.revision != persistedRevision || unsavedCompletedRecord != nil }
     public var canAsk: Bool {
@@ -52,7 +58,7 @@ public final class ProjectTextSourcesController {
     }
 
     public func changeQuestion(_ value: String) {
-        guard !isSaving else { errorMessage = "正在保存，请稍后修改问题。"; return }
+        guard !isSaving else { present("正在保存，请稍后修改问题。", code: "text.edit.questionSaveBusy"); return }
         guard !value.utf8.elementsEqual(notebook.question.utf8) else { return }
         changeInput { $0.question = value }
     }
@@ -81,13 +87,13 @@ public final class ProjectTextSourcesController {
     }
 
     private func changeInput(_ change: (inout TextSourcesNotebook) throws -> Void) {
-        guard !isSaving else { errorMessage = "正在保存，请稍后修改资料。"; return }
+        guard !isSaving else { present("正在保存，请稍后修改资料。", code: "text.edit.sourcesSaveBusy"); return }
         do {
             var changed = notebook; try change(&changed)
             changed.revision = UUID(); changed.inputRevision = UUID()
             try TextSourcesArchive.validate(changed)
             notebook = changed; errorMessage = nil
-        } catch { errorMessage = "资料未改变：\(error.localizedDescription)" }
+        } catch { present("资料未改变：\(error.localizedDescription)", code: "text.edit.sourcesUnchanged", cause: error) }
     }
 
     public func canAccept(_ record: TextSourceAnswerRecord) -> Bool {
@@ -128,7 +134,7 @@ public final class ProjectTextSourcesController {
             if cancelled || Task.isCancelled { cancelled = true; await sendCancellation() }
             var answer = ""
             var streamError: (any Error)?
-            if run.id != request.id { streamError = TextSourcesError.invalid("运行编号与提交记录不符。"); await sendCancellation() }
+            if run.id != request.id { streamError = TextSourcesError.invalid("运行编号与提交记录不符。", presentationCode: "media.sources.invalid.runSubmissionMismatch"); await sendCancellation() }
             do {
                 for try await event in run.events {
                     if cancelled || Task.isCancelled { cancelled = true; await sendCancellation(); continue }
@@ -166,10 +172,10 @@ public final class ProjectTextSourcesController {
             unsavedCompletedRecord = .init(submission: submission, answer: answer, metrics: metrics)
             // The task remains busy until both runtime outcome and this save have resolved.
             do { try await flush() }
-            catch { errorMessage = "回答已生成，但尚未保存；原文未改变，请重试保存：\(error.localizedDescription)" }
+            catch { present("回答已生成，但尚未保存；原文未改变，请重试保存：\(error.localizedDescription)", code: "text.edit.answerSavePending", cause: error) }
         } catch is CancellationError {
-            errorMessage = "已取消，原文和已有记录保持不变。"
-        } catch { errorMessage = "回答未完成，原文已保留：\(error.localizedDescription)" }
+            present("已取消，原文和已有记录保持不变。", code: "text.edit.cancelled")
+        } catch { present("回答未完成，原文已保留：\(error.localizedDescription)", code: "text.edit.answerIncomplete", cause: error) }
     }
 
     public func cancel() async {
@@ -206,12 +212,12 @@ public final class ProjectTextSourcesController {
             let snapshot = notebook
             try await persist(snapshot, persistedRevision, nil, document.revision)
             persistedRevision = snapshot.revision; errorMessage = nil
-        } catch { errorMessage = "资料/回答尚未保存，当前内容已保留：\(error.localizedDescription)"; throw error }
+        } catch { present("资料/回答尚未保存，当前内容已保留：\(error.localizedDescription)", code: "text.edit.sourcesAndAnswerSavePending", cause: error); throw error }
     }
 
     public func accept(id: UUID) async {
         guard let index = notebook.records.firstIndex(where: { $0.id == id }), canAccept(notebook.records[index]) else {
-            errorMessage = "回答已过期或引用未验证；原文未改变。"; return
+            present("回答已过期或引用未验证；原文未改变。", code: "text.edit.answerStale"); return
         }
         do {
             try await flush()
@@ -223,7 +229,7 @@ public final class ProjectTextSourcesController {
             var updated = notebook; updated.records[index].disposition = .accepted; updated.revision = UUID()
             try await commitDecision(updated, replacement: accepted)
             if document.revision == accepted.revision { undoRecord = (id, accepted.revision, previous) }
-        } catch { errorMessage = "未采用回答，原文已保留：\(error.localizedDescription)" }
+        } catch { present("未采用回答，原文已保留：\(error.localizedDescription)", code: "text.edit.answerNotAdopted", cause: error) }
     }
 
     public func reject(id: UUID) async {
@@ -233,7 +239,7 @@ public final class ProjectTextSourcesController {
             try await flush()
             var updated = notebook; updated.records[index].disposition = .rejected; updated.revision = UUID()
             try await commitDecision(updated, replacement: nil)
-        } catch { errorMessage = "拒绝状态尚未保存，原文和记录已保留：\(error.localizedDescription)" }
+        } catch { present("拒绝状态尚未保存，原文和记录已保留：\(error.localizedDescription)", code: "text.edit.rejectionSavePending", cause: error) }
     }
 
     public func undo() async {
@@ -247,7 +253,7 @@ public final class ProjectTextSourcesController {
             var updated = notebook; updated.records[index].disposition = .undone; updated.revision = UUID()
             try await commitDecision(updated, replacement: restored)
             self.undoRecord = nil
-        } catch { errorMessage = "无法撤销，现有正文已保留：\(error.localizedDescription)" }
+        } catch { present("无法撤销，现有正文已保留：\(error.localizedDescription)", code: "text.edit.answerUndoFailed", cause: error) }
     }
 
     private func commitDecision(_ updated: TextSourcesNotebook, replacement: TextDraftDocument?) async throws {

@@ -9,7 +9,13 @@ public final class ProjectTextController {
     public var instruction = ""
     public private(set) var selection = NSRange(location: 0, length: 0)
     public private(set) var isSaving = false
-    public private(set) var errorMessage: String?
+    public private(set) var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:] } }
+    public private(set) var errorCode: String?
+    public private(set) var errorArguments: [String: String] = [:]
+    private func present(_ raw: String, code: String, cause: (any Error)? = nil) {
+        errorMessage = raw; errorCode = code
+        errorArguments = cause.map { WorkflowIssue.causeArguments(for: $0) } ?? [:]
+    }
     public private(set) var canUndo = false
     public private(set) var isRecordingRewrite = false
     private var selectionVersion = UUID()
@@ -58,7 +64,7 @@ public final class ProjectTextController {
             canUndo = false
             errorMessage = nil
             scheduleSave()
-        } catch { errorMessage = "正文未改变：\(error.localizedDescription)" }
+        } catch { present("正文未改变：\(error.localizedDescription)", code: "text.edit.draftUnchanged", cause: error) }
     }
 
     public func updateGenerationSettings(_ settings: TextGenerationSettings) {
@@ -71,7 +77,7 @@ public final class ProjectTextController {
             errorMessage = nil
             scheduleSave()
         } catch {
-            errorMessage = "生成设置未改变：\(error.localizedDescription)"
+            present("生成设置未改变：\(error.localizedDescription)", code: "text.edit.settingsUnchanged", cause: error)
         }
     }
 
@@ -102,9 +108,10 @@ public final class ProjectTextController {
             candidateSelectionVersion = nil
         } catch {
             if pendingRewriteRecord == nil { candidateSelectionVersion = nil }
-            errorMessage = pendingRewriteRecord == nil
+            present(pendingRewriteRecord == nil
                 ? "改写未完成，原文已保留：\(error.localizedDescription)"
-                : "候选已生成但来源记录尚未保存；原文未改。请点击保存重试，或明确拒绝候选：\(error.localizedDescription)"
+                : "候选已生成但来源记录尚未保存；原文未改。请点击保存重试，或明确拒绝候选：\(error.localizedDescription)",
+                code: pendingRewriteRecord == nil ? "text.edit.rewriteIncomplete" : "text.edit.rewriteSavePending", cause: error)
         }
     }
 
@@ -126,7 +133,7 @@ public final class ProjectTextController {
     }
 
     public func accept() {
-        guard canAccept else { errorMessage = "原稿或选区已改变，请拒绝旧候选后重新生成。"; return }
+        guard canAccept else { present("原稿或选区已改变，请拒绝旧候选后重新生成。", code: "text.edit.selectionChanged"); return }
         do {
             try editor.acceptCandidate()
             selection = NSRange(location: 0, length: 0)
@@ -135,7 +142,7 @@ public final class ProjectTextController {
             canUndo = true
             errorMessage = nil
             scheduleSave()
-        } catch { errorMessage = "未采用候选：\(error.localizedDescription)" }
+        } catch { present("未采用候选：\(error.localizedDescription)", code: "text.edit.candidateNotAdopted", cause: error) }
     }
 
     public func reject() {
@@ -152,7 +159,7 @@ public final class ProjectTextController {
             selectionVersion = UUID()
             errorMessage = nil
             scheduleSave()
-        } catch { errorMessage = "无法撤销：\(error.localizedDescription)" }
+        } catch { present("无法撤销：\(error.localizedDescription)", code: "text.edit.undoFailed", cause: error) }
     }
 
     private func scheduleSave() {
@@ -178,7 +185,7 @@ public final class ProjectTextController {
                 persistedRevision = snapshot.revision
                 errorMessage = nil
             } catch {
-                errorMessage = "正文尚未保存，已保留在当前窗口。请恢复磁盘访问后重试：\(error.localizedDescription)"
+                present("正文尚未保存，已保留在当前窗口。请恢复磁盘访问后重试：\(error.localizedDescription)", code: "text.edit.bodySavePending", cause: error)
                 throw error
             }
         }

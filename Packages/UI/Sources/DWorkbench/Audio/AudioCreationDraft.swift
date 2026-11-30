@@ -90,12 +90,12 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
         let seconds: Double
         if operation == .generate {
             guard let value = Double(durationText) else {
-                throw InferenceFailure.invalidRequest("请输入有效的音频时长；输入保持不变。")
+                throw InferenceFailure.invalidRequest("请输入有效的音频时长；输入保持不变。", presentationCode: "media.request.invalidRequest.audioDurationInputInvalid")
             }
             seconds = value
         } else {
             guard let format = sourceFormat, format.sampleRate.isFinite, format.sampleRate > 0 else {
-                throw InferenceFailure.invalidRequest("无法读取原声时长；原件保持不变。")
+                throw InferenceFailure.invalidRequest("无法读取原声时长；原件保持不变。", presentationCode: "media.request.invalidRequest.sourceAudioDurationUnavailable")
             }
             seconds = Double(format.frameCount) / format.sampleRate
         }
@@ -105,10 +105,10 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
     public func makeRequest(source: AudioSourceReference?) throws -> AudioRequest {
         if profile == .conditionedMusic {
             guard operation == .generate, source == nil, editRegion == nil, let music else {
-                throw InferenceFailure.invalidRequest("旋律条件会生成新的完整片段；不接受参考重绘区间。")
+                throw InferenceFailure.invalidRequest("旋律条件会生成新的完整片段；不接受参考重绘区间。", presentationCode: "media.request.invalidRequest.melodyRepaintUnsupported")
             }
             guard let seed = UInt64(seedText), seed <= UInt64(UInt32.max) else {
-                throw InferenceFailure.invalidRequest("音乐 Seed 需要 0 到 4294967295 的整数。")
+                throw InferenceFailure.invalidRequest("音乐 Seed 需要 0 到 4294967295 的整数。", presentationCode: "media.request.invalidRequest.musicSeedOutOfRange")
             }
             let sequence = try music.makeSequence(durationText: durationText)
             let request = AudioRequest(prompt: prompt, seed: seed, noteSequence: sequence)
@@ -116,12 +116,12 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
             return request
         }
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw InferenceFailure.invalidRequest("Audio prompt must not be blank.")
+            throw InferenceFailure.invalidRequest("Audio prompt must not be blank.", presentationCode: "media.request.invalidRequest.audioPromptEmpty")
         }
         guard let seed = UInt64(seedText), seed <= UInt64(UInt32.max) - 1,
               let steps = Int(stepsText), (1...100).contains(steps),
               let guidance = Float(guidanceText), guidance.isFinite, (1...15).contains(guidance) else {
-            throw InferenceFailure.invalidRequest("Invalid current audio profile parameters.")
+            throw InferenceFailure.invalidRequest("Invalid current audio profile parameters.", presentationCode: "media.request.invalidRequest.audioProfileInvalid")
         }
 
         let duration: Double
@@ -130,22 +130,22 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
         switch operation {
         case .generate:
             guard source == nil, editRegion == nil else {
-                throw InferenceFailure.invalidRequest("Generation does not accept a source or edit region.")
+                throw InferenceFailure.invalidRequest("Generation does not accept a source or edit region.", presentationCode: "media.request.invalidRequest.generationHasSourceOrRegion")
             }
             guard let requestedDuration = Double(durationText), requestedDuration.isFinite,
                   requestedDuration > 0 else {
-                throw InferenceFailure.invalidRequest("Invalid generation duration.")
+                throw InferenceFailure.invalidRequest("Invalid generation duration.", presentationCode: "media.request.invalidRequest.generationDurationInvalid")
             }
             duration = requestedDuration
             strength = 1
             region = nil
         case .variation:
             guard let source, editRegion == nil else {
-                throw InferenceFailure.invalidRequest("Variation requires a source and no edit region.")
+                throw InferenceFailure.invalidRequest("Variation requires a source and no edit region.", presentationCode: "media.request.invalidRequest.variationSourceOrRegionInvalid")
             }
             guard let requestedStrength = Float(strengthText), requestedStrength.isFinite,
                   requestedStrength > 0, requestedStrength <= 1 else {
-                throw InferenceFailure.invalidRequest("Invalid variation strength.")
+                throw InferenceFailure.invalidRequest("Invalid variation strength.", presentationCode: "media.request.invalidRequest.variationStrengthInvalid")
             }
             duration = Double(source.frameCount) / Double(source.sampleRate)
             strength = requestedStrength
@@ -154,18 +154,18 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
             guard let source, let editRegion,
                   editRegion.startFrame >= 0, editRegion.startFrame < editRegion.endFrame,
                   editRegion.endFrame <= source.frameCount else {
-                throw InferenceFailure.invalidRequest("Inpainting requires a valid half-open source region.")
+                throw InferenceFailure.invalidRequest("Inpainting requires a valid half-open source region.", presentationCode: "media.request.invalidRequest.inpaintRegionInvalid")
             }
             guard let requestedStrength = Float(strengthText), requestedStrength.isFinite,
                   requestedStrength > 0, requestedStrength <= 1 else {
-                throw InferenceFailure.invalidRequest("Invalid inpaint strength.")
+                throw InferenceFailure.invalidRequest("Invalid inpaint strength.", presentationCode: "media.request.invalidRequest.inpaintStrengthInvalid")
             }
             duration = Double(source.frameCount) / Double(source.sampleRate)
             strength = requestedStrength
             region = AudioEditRegion(startFrame: editRegion.startFrame, endFrame: editRegion.endFrame)
         }
         guard duration.isFinite, duration > 0 else {
-            throw InferenceFailure.invalidRequest("Invalid audio duration.")
+            throw InferenceFailure.invalidRequest("Invalid audio duration.", presentationCode: "media.request.invalidRequest.audioDurationInvalid")
         }
         let request = AudioRequest(operation: operation, prompt: prompt, durationSeconds: duration,
                                    seed: seed, steps: steps, guidanceScale: guidance,

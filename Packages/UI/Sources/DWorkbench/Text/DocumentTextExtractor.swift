@@ -79,6 +79,25 @@ public enum DocumentTextExtractionError: Error, LocalizedError, Sendable, Equata
         case .ocrFailed(let page): "PDF 第\(page)页本地 OCR 未能完成。"
         }
     }
+
+    var presentation: WorkflowIssue {
+        switch self {
+        case .invalidLimits: return .init(localizedDescription, code: "text.extraction.invalidLimits")
+        case .emptyInput: return .init(localizedDescription, code: "text.extraction.emptyInput")
+        case .inputTooLarge: return .init(localizedDescription, code: "text.extraction.inputTooLarge")
+        case .outputTooLarge: return .init(localizedDescription, code: "text.extraction.outputTooLarge")
+        case .tooManyPages: return .init(localizedDescription, code: "text.extraction.tooManyPages")
+        case .ocrPageTooLarge(let page): return .init(localizedDescription, code: "text.extraction.ocrPageTooLarge", arguments: ["page": String(page)])
+        case .unsupportedFormat: return .init(localizedDescription, code: "text.extraction.unsupportedFormat")
+        case .formatMismatch: return .init(localizedDescription, code: "text.extraction.formatMismatch")
+        case .invalidUTF8: return .init(localizedDescription, code: "text.extraction.invalidUTF8")
+        case .binaryText: return .init(localizedDescription, code: "text.extraction.binaryText")
+        case .invalidPDF: return .init(localizedDescription, code: "text.extraction.invalidPDF")
+        case .encryptedPDF: return .init(localizedDescription, code: "text.extraction.encryptedPDF")
+        case .noText(let page): return .init(localizedDescription, code: "text.extraction.noText", arguments: ["page": String(page)])
+        case .ocrFailed(let page): return .init(localizedDescription, code: "text.extraction.ocrFailed", arguments: ["page": String(page)])
+        }
+    }
 }
 
 public enum DocumentTextExtractor {

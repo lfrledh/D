@@ -19,17 +19,17 @@ public enum TextSourcesContext {
         try TextSourcesArchive.validate(notebook)
         guard !notebook.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !notebook.sources.isEmpty, !notebook.excerpts.isEmpty else {
-            throw TextSourcesError.invalid("提交需要问题、资料和至少一个非空片段。")
+            throw TextSourcesError.invalid("提交需要问题、资料和至少一个非空片段。", presentationCode: "media.sources.invalid.questionSourcesExcerptsRequired")
         }
         try validateModelIdentity(modelID, revision: modelRevision)
         let prompt = try makePrompt(question: notebook.question, sources: notebook.sources,
                                     excerpts: notebook.excerpts, template: .v2)
         guard prompt.utf8.count <= TextSourcesLimits.promptBytes else {
-            throw TextSourcesError.limit("资料问答提示词超过 512 KiB 限制。")
+            throw TextSourcesError.limit("资料问答提示词超过 512 KiB 限制。", presentationCode: "media.sources.limit.sourceQuestionPromptTooLarge")
         }
         let settings = target.generationSettings
         guard settings.maximumPromptTokens > 0, settings.maximumOutputTokens > 0 else {
-            throw TextSourcesError.invalid("正文的生成额度无效。")
+            throw TextSourcesError.invalid("正文的生成额度无效。", presentationCode: "media.sources.invalid.bodyGenerationBudgetInvalid")
         }
         let request = TextRequest(prompt: prompt, maxTokens: settings.maximumOutputTokens,
                                   temperature: 0.2, topP: 0.95,
@@ -68,7 +68,7 @@ public enum TextSourcesContext {
     static func makePrompt(question: String, sources: [TextSourceSnapshot], excerpts: [TextSourceExcerpt],
                            template: TextSourcesPromptTemplate = .v1) throws -> String {
         guard question.utf8.count <= TextSourcesLimits.questionBytes else {
-            throw TextSourcesError.limit("问题超过 16 KiB 限制。")
+            throw TextSourcesError.limit("问题超过 16 KiB 限制。", presentationCode: "media.sources.limit.questionTooLarge")
         }
         var sourceByID: [UUID: TextSourceSnapshot] = [:]
         for source in sources { sourceByID[source.id] = source }
@@ -86,7 +86,7 @@ public enum TextSourcesContext {
         }
         for (offset, excerpt) in excerpts.enumerated() {
             guard let source = sourceByID[excerpt.sourceID] else {
-                throw TextSourcesError.invalid("片段引用了未提交的资料。")
+                throw TextSourcesError.invalid("片段引用了未提交的资料。", presentationCode: "media.sources.invalid.excerptSourceNotSubmitted")
             }
             try excerpt.validate(against: source)
             prompt += "[S\(offset + 1)] 资料名称：\(source.displayName)\n"
@@ -105,7 +105,7 @@ public enum TextSourcesContext {
             !value.contains("://") && !value.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
         }
         guard valid(modelID), revision.map(valid) ?? true else {
-            throw TextSourcesError.invalid("模型身份必须是非路径、非 URL 的有限标识。")
+            throw TextSourcesError.invalid("模型身份必须是非路径、非 URL 的有限标识。", presentationCode: "media.sources.invalid.modelIdentityInvalid")
         }
     }
 

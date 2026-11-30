@@ -1,7 +1,7 @@
 import Foundation
 
 public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedError {
-    case invalidRequest(String)
+    case invalidRequest(String, presentationCode: String? = nil, arguments: [String: String]? = nil)
     case unknownBackend(String)
     case unsupportedCapability(InferenceCapability)
     case duplicateRun
@@ -22,7 +22,7 @@ public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedErro
 
     public var errorDescription: String? {
         switch self {
-        case .invalidRequest(let reason): reason
+        case .invalidRequest(let reason, _, _): reason
         case .unknownBackend(let id): "Unknown inference backend: \(id)"
         case .unsupportedCapability(let capability): "Unsupported capability: \(capability.rawValue)"
         case .duplicateRun: "This run ID is already active or queued."

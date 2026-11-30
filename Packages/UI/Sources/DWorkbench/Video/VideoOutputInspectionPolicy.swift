@@ -15,7 +15,7 @@ public enum VideoOutputInspectionPolicy: Sendable, Equatable {
             return .wanSilent
         }
         guard let external = ExternalVideoExecutionProfile(rawValue: request.executionProfile.identifier) else {
-            throw VideoInspectionError.invalid("未知视频执行配方")
+            throw VideoInspectionError.invalid("未知视频执行配方", presentationCode: "media.video.invalid.unknownVideoExecutionRecipe")
         }
         try external.validate(request) // Includes the exact revision and typed adapter options.
         switch external {

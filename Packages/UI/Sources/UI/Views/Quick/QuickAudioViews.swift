@@ -136,7 +136,7 @@ struct QuickAudioPlayer: View {
     @Bindable var playback: QuickAudioPlayback
     let beforePlay: () -> Void
     @Environment(\.dLanguageStore) private var language
-    @State private var issue: String?
+    @State private var issue: WorkflowIssue?
     var body: some View {
         VStack(spacing: 8) {
             if let format = playback.format {
@@ -163,11 +163,18 @@ struct QuickAudioPlayer: View {
                         .accessibilityLabel(audioText(language, "volume"))
                 }.frame(maxWidth: 180).help(audioText(language, "volume"))
             } else if playback.issue == nil { ProgressView() }
-            if let error = issue ?? playback.issue ?? playback.transport.errorMessage {
-                WorkbenchIssueText(raw: error, key: issue == nil && playback.issue != nil ? playback.issueCode : nil).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            if let issue {
+                WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
+                    .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            } else if let error = playback.issue {
+                WorkbenchIssueText(raw: error, key: playback.issueCode, arguments: playback.issueArguments)
+                    .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+            } else if let error = playback.transport.errorMessage {
+                WorkbenchIssueText(raw: error, key: playback.transport.errorCode, arguments: playback.transport.errorArguments)
+                    .font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
         }.frame(maxWidth: 520).onChange(of: playback.reference) { _, _ in issue = nil }
     }
     private func time(_ seconds: Double) -> String { String(format: "%d:%05.2f", Int(seconds) / 60, seconds.truncatingRemainder(dividingBy: 60)) }
-    private func perform(_ action: () throws -> Void) { do { try action(); issue = nil } catch { issue = error.localizedDescription } }
+    private func perform(_ action: () throws -> Void) { do { try action(); issue = nil } catch { issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") } }
 }

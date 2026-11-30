@@ -38,7 +38,7 @@ public struct VideoCreationDraft: Codable, Sendable, Equatable {
               let numerator = Int32(fpsNumeratorText), let denominator = Int32(fpsDenominatorText),
               let steps = Int(stepsText), let guidance = Float(guidanceText),
               let shift = Float(shiftText), let seed = UInt64(seedText) else {
-            throw InferenceFailure.invalidRequest("请输入有效的视频参数；未完成的输入已保留。")
+            throw InferenceFailure.invalidRequest("请输入有效的视频参数；未完成的输入已保留。", presentationCode: "media.request.invalidRequest.invalidVideoParameters")
         }
         let value = VideoRequest(prompt: prompt, negativePrompt: negativePrompt, width: width, height: height,
             frameCount: frames, frameRate: .init(numerator: numerator, denominator: denominator),
@@ -53,7 +53,7 @@ public struct VideoCreationDraft: Codable, Sendable, Equatable {
         guard memoryBudgetMiBText.utf8.allSatisfy({ (48...57).contains($0) }),
               let value = UInt64(memoryBudgetMiBText), value > 0,
               value <= UInt64(Int64.max) / 1_048_576 else {
-            throw InferenceFailure.invalidRequest("内存预算请输入正整数 MiB，或清空以使用自动预算。")
+            throw InferenceFailure.invalidRequest("内存预算请输入正整数 MiB，或清空以使用自动预算。", presentationCode: "media.request.invalidRequest.invalidMemoryBudgetMiB")
         }
         return value * 1_048_576
     }
@@ -75,7 +75,7 @@ enum WorkflowVideoDraftParameters {
         guard let numerator = Int32(exactly: parameters["frameRate"]?.integer ?? 16),
               let denominator = Int32(exactly: parameters["frameRateDenominator"]?.integer ?? 1),
               numerator > 0, denominator > 0 else {
-            throw InferenceFailure.invalidRequest("请输入有效的视频参数；未完成的输入已保留。")
+            throw InferenceFailure.invalidRequest("请输入有效的视频参数；未完成的输入已保留。", presentationCode: "media.request.invalidRequest.invalidVideoParameters")
         }
         return .init(numerator: numerator, denominator: denominator)
     }
@@ -83,7 +83,7 @@ enum WorkflowVideoDraftParameters {
         let original = try WorkflowLanguageMessageForm.memoryBudgetBytes(parameters)
         guard let value = parameters["memoryBudgetMiBText"] else { return original }
         guard let raw = value.string, original == nil else {
-            throw InferenceFailure.invalidRequest("内存预算请输入正整数 MiB，或清空以使用自动预算。")
+            throw InferenceFailure.invalidRequest("内存预算请输入正整数 MiB，或清空以使用自动预算。", presentationCode: "media.request.invalidRequest.invalidMemoryBudgetMiB")
         }
         return try VideoCreationDraft(memoryBudgetMiBText: raw).selectedMemoryBudgetBytes()
     }

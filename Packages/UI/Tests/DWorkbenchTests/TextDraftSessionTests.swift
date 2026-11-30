@@ -295,7 +295,7 @@ struct TextDraftSessionTests {
 
         let failedEngine = ImmediateTextDraftEngine(outputs: [.textDelta("partial")], outcome: .failed(.backendFailed("fixture failure")))
         let failed = TextDraftSession(document: try TextDraftDocument(text: "draft"), engine: failedEngine, backendID: "fixture")
-        await #expect(throws: TextDraftError.inferenceFailed("fixture failure")) {
+        await #expect(throws: TextDraftError.inferenceFailed("fixture failure", presentationCode: "workflow.failure.backendFailed")) {
             try await failed.requestRewrite(selection: try failed.selection(inUTF16: NSRange(location: 0, length: 5)), instruction: "Change", model: model)
         }
         #expect(failed.candidate == nil)

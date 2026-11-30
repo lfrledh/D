@@ -85,7 +85,7 @@ struct WorkbenchIssueText: View {
 // Captures diagnostics without translating business identity or matching sentences.
 extension WorkflowIssue {
     init(presenting error: any Error, fallbackCode: String) {
-        self = error as? WorkflowIssue ?? WorkflowIssue(error.localizedDescription)
+        self = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
         if code == nil { code = fallbackCode }
     }
 }

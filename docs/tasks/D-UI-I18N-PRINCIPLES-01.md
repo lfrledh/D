@@ -94,3 +94,9 @@
 - 本批组件：Quick 38 项、模型/导入 UI 40 项、项目状态/就绪/Quick 79 项、语言 20 项通过。普通 App、双语截图及 ja 启动仍待最终候选；未重跑模型。
 - 现行计数：raw UI 304、无 code 中文 issue 46、反查 225、哈希 key 0、双语句 60、语言包问题 0；专用分支 13 未增加。剩余 Audio/Video/Text、UI 消费和默认命名继续。
 - 原始检查：`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261130-ui-i18n-principles/{quick-model-followup-tests,project-state-tests}.log`。这是增量组件证据，不是阶段完成或用户接纳。
+
+### Audio / Video / Text 增量
+
+- 原有媒体与文稿错误保留类型及原始诊断，新增稳定 code/参数；录音停止、CAF 关闭与同步的多个原因按原顺序保留，先完成清理再回调的边界不变。Quick 候选逐项显示其具体失败，不以计数摘要遮住原因；项目命名、音高选择和音频播放消费者补齐参数。
+- 组件：首轮 10 项 UI 导入、64 项录音/项目音频/视频/归档通过；补充语言 21 项、文稿/资料/录音 65 项中的 64 项通过，1 项旧错误等值断言更新为新元数据后定向复验通过。最后语言 21 项、项目音频/媒体 29 项通过。新增检查包括旧 InferenceFailure JSON 冷读、多原因双语呈现、麦克风拒绝零录音文件、同步成功不误报。两次错误测试预期及修正保存在日志，未改生产保护来迁就测试。
+- 证据：本轮目录 `media-tests.log`、`media-metadata-tests-fixed.log`、`text-draft-metadata-recheck.log`、`media-final-check.log`。普通 App 尚未验；当前 raw UI 298，其余待迁移项继续，不称阶段完成。

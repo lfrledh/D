@@ -479,7 +479,7 @@ public struct AudioWorkbenchView: View {
             let saved = await productionActions.saveNote(contextID, document.id)
             guard matches(controller: controller, contextID: contextID, documentID: document.id),
                   controller.editorRevision == editorRevision else { return }
-            actionStatus = saved ? "注释已保存。" : nil
+            actionStatus = saved ? "remaining.notesSaved" : nil
         }
     }
 
@@ -509,7 +509,7 @@ public struct AudioWorkbenchView: View {
             let acknowledgedOriginalInput = controller.editorRevision == editorRevision + 1
                 && controller.clipNameInput.isEmpty && controller.clipRangeInput == nil
             guard controller.editorRevision == editorRevision || acknowledgedOriginalInput else { return }
-            actionStatus = saved ? "片段已保存。" : nil
+            actionStatus = saved ? "remaining.clipSaved" : nil
         }
     }
 
@@ -591,7 +591,7 @@ public struct AudioWorkbenchView: View {
         guard let controller, let productionActions,
               productionActions.discardInput(controller.contextID, document.id) else { return }
         setDisplayedRange(selectedRange(document: document, format: format))
-        actionStatus = "未提交输入已放弃；原件和已保存内容未改变。"
+        actionStatus = "remaining.unsubmittedInputDiscardedTheOriginalAndSavedContentAreUnchanged"
     }
 
     private func importOriginal() {
@@ -702,15 +702,13 @@ public struct AudioWorkbenchView: View {
     }
 
     private var statusText: String {
-        if let message = controller?.errorMessage ?? transport.errorMessage { return message }
-        if let actionStatus {
-            switch actionStatus {
-            case "注释已保存。": return consistencyText(consistencyLanguage, "remaining.notesSaved")
-            case "片段已保存。": return consistencyText(consistencyLanguage, "remaining.clipSaved")
-            case "未提交输入已放弃；原件和已保存内容未改变。": return consistencyText(consistencyLanguage, "remaining.unsubmittedInputDiscardedTheOriginalAndSavedContentAreUnchanged")
-            default: return actionStatus
-            }
+        if let controller, let message = controller.errorMessage {
+            return controller.errorCode.map { workflowText(consistencyLanguage, $0, arguments: controller.errorArguments) } ?? message
         }
+        if let message = transport.errorMessage {
+            return transport.errorCode.map { workflowText(consistencyLanguage, $0, arguments: transport.errorArguments) } ?? message
+        }
+        if let actionStatus { return consistencyText(consistencyLanguage, actionStatus) }
         return switch transport.state {
         case .requestingPermission: consistencyText(consistencyLanguage, "remaining.waitingForRecordingPermission")
         case .recording: consistencyText(consistencyLanguage, "remaining.recording")

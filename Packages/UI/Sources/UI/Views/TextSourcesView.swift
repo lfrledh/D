@@ -218,6 +218,8 @@ public struct TextSourcesView: View {
     private let canAsk: Bool
     private let canUndo: Bool
     private let errorMessage: String?
+    private let errorCode: String?
+    private let errorArguments: [String: String]
     private let canAccept: (TextSourceAnswerRecord) -> Bool
     private let citationSummary: (TextSourceAnswerRecord) -> String
     private let actions: TextSourcesViewActions
@@ -227,7 +229,7 @@ public struct TextSourcesView: View {
 
     public init(notebook: TextSourcesNotebook, partialAnswer: String, isRunning: Bool,
                 isCancelling: Bool, isSaving: Bool, canAsk: Bool, canUndo: Bool,
-                errorMessage: String?, canAccept: @escaping (TextSourceAnswerRecord) -> Bool,
+                errorMessage: String?, errorCode: String? = nil, errorArguments: [String: String] = [:], canAccept: @escaping (TextSourceAnswerRecord) -> Bool,
                 citationSummary: @escaping (TextSourceAnswerRecord) -> String,
                 actions: TextSourcesViewActions) {
         self.notebook = notebook
@@ -237,7 +239,7 @@ public struct TextSourcesView: View {
         self.isSaving = isSaving
         self.canAsk = canAsk
         self.canUndo = canUndo
-        self.errorMessage = errorMessage
+        self.errorMessage = errorMessage; self.errorCode = errorCode; self.errorArguments = errorArguments
         self.canAccept = canAccept
         self.citationSummary = citationSummary
         self.actions = actions
@@ -380,7 +382,7 @@ public struct TextSourcesView: View {
                     Spacer()
                 }
                 if let errorMessage {
-                    Text(errorMessage).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    WorkbenchIssueText(raw: errorMessage, key: errorCode, arguments: errorArguments).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("text-sources-error")
                 }
                 if isRunning && !partialAnswer.isEmpty {

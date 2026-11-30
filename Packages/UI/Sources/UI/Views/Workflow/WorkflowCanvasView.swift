@@ -93,13 +93,17 @@ func workflowText(
 ) -> String {
     let language = store ?? WorkflowLanguageDefaults.chinese
     func resolve(_ values: [String: String], depth: Int) -> [String: String] {
-        guard depth < 8, let cause = values["causeCode"] else { return values }
+        guard depth < 8 else { return values }
         var result = values
-        let nested = values.reduce(into: [String: String]()) { result, item in
-            if item.key.hasPrefix("cause.") { result[String(item.key.dropFirst(6))] = item.value }
+        for name in ["cause", "additionalCause"] {
+            guard let cause = values[name + "Code"] else { continue }
+            let prefix = name + "."
+            let nested = values.reduce(into: [String: String]()) { result, item in
+                if item.key.hasPrefix(prefix) { result[String(item.key.dropFirst(prefix.count))] = item.value }
+            }
+            result[name] = language.text(cause, fallback: language.sourceFallback(cause, fallback: "—"),
+                arguments: resolve(nested, depth: depth + 1))
         }
-        result["cause"] = language.text(cause, fallback: language.sourceFallback(cause, fallback: "—"),
-            arguments: resolve(nested, depth: depth + 1))
         return result
     }
     return language.text(key, fallback: language.sourceFallback(key, fallback: fallback.isEmpty ? "—" : fallback), arguments: resolve(arguments, depth: 0))

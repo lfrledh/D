@@ -32,11 +32,11 @@ final class AudioRecordingAdmissionGate: @unchecked Sendable {
                 state = .active(token)
                 return token
             case .active:
-                throw AudioMediaError.unavailable("另一原生录音仍持有进程级输入所有权")
+                throw AudioMediaError.unavailable("另一原生录音仍持有进程级输入所有权", presentationCode: "media.audio.unavailable.recordingInputOwnershipHeld")
             case .terminationUnknown:
                 throw AudioMediaError.unavailable(
                     "先前录音回调是否终止仍未知；已保留录音文件，请重启应用后再录音"
-                )
+                , presentationCode: "media.audio.unavailable.previousRecordingTerminationUnknown")
             }
         }
     }
@@ -71,9 +71,9 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
     private var acceptsWrites = true
     private var reenqueues = true
     private var nextPacket: Int64 = 0
-    private var firstError: String?
+    private var firstError: WorkflowIssue?
     private var terminalReported = false
-    private var terminal: (@Sendable (String?) -> Void)?
+    private var terminal: (@Sendable (WorkflowIssue?) -> Void)?
 
     init(capture: AudioCaptureFile, audioFile: AudioFileID) {
         self.capture = capture
@@ -82,7 +82,7 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
 
     var recordedFrames: Int64 { lock.withLock { nextPacket } }
 
-    func setTerminal(_ terminal: @escaping @Sendable (String?) -> Void) {
+    func setTerminal(_ terminal: @escaping @Sendable (WorkflowIssue?) -> Void) {
         lock.withLock { self.terminal = terminal }
     }
 
@@ -95,7 +95,7 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
         }
     }
 
-    func callbacksDidTerminate() -> String? {
+    func callbacksDidTerminate() -> WorkflowIssue? {
         lock.withLock {
             acceptsWrites = false
             reenqueues = false
@@ -105,8 +105,8 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
     }
 
     func consume(queue: AudioQueueRef, buffer: AudioQueueBufferRef, packetCount: UInt32) {
-        var report: (@Sendable (String?) -> Void)?
-        var reportError: String?
+        var report: (@Sendable (WorkflowIssue?) -> Void)?
+        var reportError: WorkflowIssue?
         lock.lock()
         if acceptsWrites {
             let available = Int64(buffer.pointee.mAudioDataByteSize / captureBytesPerFrame)
@@ -121,14 +121,14 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
                 if status == noErr, packets == UInt32(frames) {
                     nextPacket += frames
                 } else {
-                    firstError = "录音写入失败（\(status)）"
+                    firstError = WorkflowIssue("录音写入失败（\(status)）", code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
                     acceptsWrites = false
                 }
             }
             if acceptsWrites, reenqueues, nextPacket < captureMaximumFrames {
                 let status = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
                 if status != noErr {
-                    firstError = "录音缓冲区回收失败（\(status)）"
+                    firstError = WorkflowIssue("录音缓冲区回收失败（\(status)）", code: "media.audio.recordingReenqueueFailed", arguments: ["status": String(status)])
                     acceptsWrites = false
                 }
             } else if nextPacket >= captureMaximumFrames {
@@ -158,7 +158,7 @@ private final class AudioQueueCaptureContext: @unchecked Sendable {
             if status == noErr, packets == UInt32(copy.count) {
                 nextPacket += Int64(copy.count)
             } else if firstError == nil {
-                firstError = "录音写入失败（\(status)）"
+                firstError = WorkflowIssue("录音写入失败（\(status)）", code: "media.audio.recordingWriteFailed", arguments: ["status": String(status)])
             }
             return status
         }
@@ -212,13 +212,13 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
 
     var activeQueue: AudioQueueRef? { lock.withLock { queue } }
 
-    func shutdown() -> [String] {
+    func shutdown() -> [WorkflowIssue] {
         lock.lock()
-        var failures: [String] = []
+        var failures: [WorkflowIssue] = []
         context.beginDrain()
         if let queue {
             let stopStatus = lifecycle.stop(queue, true)
-            if stopStatus != noErr { failures.append("录音停止失败（\(stopStatus)）") }
+            if stopStatus != noErr { failures.append(WorkflowIssue("录音停止失败（\(stopStatus)）", code: "media.audio.recordingStopFailed", arguments: ["status": String(stopStatus)])) }
             if let callbackError = context.callbacksDidTerminate() { failures.append(callbackError) }
             let disposeStatus = lifecycle.dispose(queue, true)
             if disposeStatus == noErr {
@@ -230,7 +230,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
                 }
             } else {
                 admissionGate.markTerminationUnknown(admissionToken)
-                failures.append("录音资源释放失败（\(disposeStatus)）；回调与文件所有权已保留")
+                failures.append(WorkflowIssue("录音资源释放失败（\(disposeStatus)）；回调与文件所有权已保留", code: "media.audio.recordingDisposeFailed", arguments: ["status": String(disposeStatus)]))
             }
         } else {
             _ = context.callbacksDidTerminate()
@@ -240,14 +240,14 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
                 admissionGate.markTerminationUnknown(admissionToken)
             }
         }
-        if let synchronizationError = capture.synchronize() { failures.append(synchronizationError) }
+        if let synchronizationError = capture.synchronizeIssue() { failures.append(synchronizationError) }
         lock.unlock()
         return failures
     }
 
-    private func closeFileAndReleaseOwner(failures: inout [String]) -> Bool {
+    private func closeFileAndReleaseOwner(failures: inout [WorkflowIssue]) -> Bool {
         if fileCloseUncertain {
-            failures.append("CAF 关闭结果仍不确定；保留回调与文件所有权，重启后再录音")
+            failures.append(WorkflowIssue("CAF 关闭结果仍不确定；保留回调与文件所有权，重启后再录音", code: "media.audio.recordingCAFCloseUnknown"))
             return false
         }
         if let audioFile {
@@ -256,7 +256,7 @@ private final class AudioQueueOwnedResources: @unchecked Sendable {
                 // Close can report an error after partially releasing its native object.
                 // Never retry an uncertain AudioFileID or release its unretained callback data.
                 fileCloseUncertain = true
-                failures.append("CAF 关闭失败（\(closeStatus)）；文件已保留，重启后再录音")
+                failures.append(WorkflowIssue("CAF 关闭失败（\(closeStatus)）；文件已保留，重启后再录音", code: "media.audio.recordingCAFClosingFailed", arguments: ["status": String(closeStatus)]))
                 return false
             }
             self.audioFile = nil
@@ -302,10 +302,10 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
         let file: AudioFileID
         do { file = try capture.initializeAudioFile(format: &format) }
         catch {
-            let syncError = capture.synchronize()
+            let syncError = capture.synchronizeIssue()
             admissionGate.releaseAfterKnownTermination(admissionToken)
             if let syncError {
-                throw AudioMediaError.io("\(error.localizedDescription)；\(syncError)")
+                throw AudioMediaError.io("\(error.localizedDescription)；\(syncError.reason)", presentationCode: "media.audio.multipleCauses", arguments: WorkflowIssue.causeArguments(for: error).merging(WorkflowIssue.causeArguments(for: syncError, name: "additionalCause")) { _, value in value })
             }
             throw error
         }
@@ -322,10 +322,10 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
             // Even the nil-queue path owns a possibly partially written CAF. Apply the same
             // close/uncertainty/durability policy used after a fully initialized recording.
             let failures = resources.shutdown()
-            throw AudioMediaError.unavailable(
-                "无法创建 48 kHz 单声道输入队列（\(status)）"
-                    + (failures.isEmpty ? "" : "；\(failures.joined(separator: "；"))")
-            )
+            let primary = WorkflowIssue("无法创建 48 kHz 单声道输入队列（\(status)）",
+                code: "media.audio.unavailable.recordingInputQueueCreationFailed", arguments: ["status": String(status)])
+            let combined = audioIssues([primary] + failures)!
+            throw AudioMediaError.unavailable(combined.reason, presentationCode: combined.code, arguments: combined.arguments ?? [:])
         }
         do {
             var actual = AudioStreamBasicDescription()
@@ -338,25 +338,24 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
                   actual.mChannelsPerFrame == 1, actual.mBitsPerChannel == 32,
                   actual.mBytesPerFrame == captureBytesPerFrame,
                   actual.mFormatFlags & kAudioFormatFlagIsFloat != 0 else {
-                throw AudioMediaError.unavailable("输入队列不能提供要求的 48 kHz 单声道 float32 PCM")
+                throw AudioMediaError.unavailable("输入队列不能提供要求的 48 kHz 单声道 float32 PCM", presentationCode: "media.audio.unavailable.recordingInputFormatUnavailable")
             }
             for _ in 0..<3 {
                 var buffer: AudioQueueBufferRef?
                 let allocation = AudioQueueAllocateBuffer(candidate, 32 * 1_024, &buffer)
                 guard allocation == noErr, let buffer else {
-                    throw AudioMediaError.unavailable("无法分配录音缓冲区（\(allocation)）")
+                    throw AudioMediaError.unavailable("无法分配录音缓冲区（\(allocation)）", presentationCode: "media.audio.unavailable.recordingBufferAllocationFailed", arguments: ["allocationStatus": String(describing: allocation)])
                 }
                 let enqueue = AudioQueueEnqueueBuffer(candidate, buffer, 0, nil)
                 guard enqueue == noErr else {
-                    throw AudioMediaError.unavailable("无法准备录音缓冲区（\(enqueue)）")
+                    throw AudioMediaError.unavailable("无法准备录音缓冲区（\(enqueue)）", presentationCode: "media.audio.unavailable.recordingBufferPreparationFailed", arguments: ["enqueueStatus": String(describing: enqueue)])
                 }
             }
         } catch {
             let failures = resources.shutdown()
             if !failures.isEmpty {
-                throw AudioMediaError.unavailable(
-                    "\(error.localizedDescription)；\(failures.joined(separator: "；"))"
-                )
+                let combined = audioIssues([audioIssue(error)] + failures)!
+                throw AudioMediaError.unavailable(combined.reason, presentationCode: combined.code, arguments: combined.arguments ?? [:])
             }
             throw error
         }
@@ -379,10 +378,10 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
         let file: AudioFileID
         do { file = try capture.initializeAudioFile(format: &format) }
         catch {
-            let syncError = capture.synchronize()
+            let syncError = capture.synchronizeIssue()
             admissionGate.releaseAfterKnownTermination(admissionToken)
             if let syncError {
-                throw AudioMediaError.io("\(error.localizedDescription)；\(syncError)")
+                throw AudioMediaError.io("\(error.localizedDescription)；\(syncError.reason)", presentationCode: "media.audio.multipleCauses", arguments: WorkflowIssue.causeArguments(for: error).merging(WorkflowIssue.causeArguments(for: syncError, name: "additionalCause")) { _, value in value })
             }
             throw error
         }
@@ -409,24 +408,23 @@ final class AudioQueueRecordingDevice: AudioRecordingDevice {
         guard status == noErr else {
             self.completion = nil
             context.beginDrain()
-            throw AudioMediaError.unavailable("录音设备未能启动（\(status)）")
+            throw AudioMediaError.unavailable("录音设备未能启动（\(status)）", presentationCode: "media.audio.unavailable.recordingDeviceStartFailed", arguments: ["status": String(describing: status)])
         }
         return true
     }
 
-    func stop(error requestedError: String?) -> AudioRecordingResult {
+    func stop(error requestedError: WorkflowIssue?) -> AudioRecordingResult {
         if let settledResult { return settledResult }
         completion = nil
-        var failures: [String] = []
+        var failures: [WorkflowIssue] = []
         if let requestedError { failures.append(requestedError) }
         failures.append(contentsOf: resources.shutdown())
-        let result = AudioRecordingResult(url: url,
-                                          error: failures.isEmpty ? nil : failures.joined(separator: "；"))
+        let result = AudioRecordingResult(url: url, issue: audioIssues(failures))
         settledResult = result
         return result
     }
 
-    private func finishFromDevice(error: String?) {
+    private func finishFromDevice(error: WorkflowIssue?) {
         guard let callback = completion else { return }
         let result = stop(error: error)
         callback(result)

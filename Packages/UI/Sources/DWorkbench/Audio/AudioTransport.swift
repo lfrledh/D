@@ -11,6 +11,17 @@ public enum AudioTransportState: Sendable, Equatable {
 struct AudioRecordingResult: Sendable, Equatable {
     let url: URL?
     let error: String?
+    let presentation: WorkflowIssue?
+    init(url: URL?, error: String?, presentation: WorkflowIssue? = nil) {
+        self.url = url; self.error = error; self.presentation = presentation
+    }
+    init(url: URL?, issue: WorkflowIssue?) {
+        self.init(url: url, error: issue?.reason, presentation: issue)
+    }
+    var issue: WorkflowIssue? {
+        if let presentation { return presentation }
+        return error.map { WorkflowIssue($0, code: "workflow.stepStatus.failed") }
+    }
 }
 
 @MainActor protocol AudioPlaybackDevice: AnyObject {
@@ -33,7 +44,7 @@ struct AudioRecordingResult: Sendable, Equatable {
     func start(
         completion: @escaping @MainActor @Sendable (AudioRecordingResult) -> Void
     ) throws -> Bool
-    func stop(error: String?) -> AudioRecordingResult
+    func stop(error: WorkflowIssue?) -> AudioRecordingResult
 }
 
 @MainActor protocol AudioTransportDeviceFactory: AnyObject {
@@ -47,7 +58,11 @@ public final class AudioTransport: NSObject {
     public private(set) var state: AudioTransportState = .idle
     public private(set) var positionFrame: Int64 = 0
     public private(set) var recordingSeconds: Double = 0
-    public private(set) var errorMessage: String?
+    public private(set) var errorMessage: String? {
+        didSet { errorCode = nil; errorArguments = [:] }
+    }
+    public private(set) var errorCode: String?
+    public private(set) var errorArguments: [String: String] = [:]
     public private(set) var volume: Float = 1
     public func setVolume(_ value: Float) {
         guard value.isFinite else { return }
@@ -92,7 +107,7 @@ public final class AudioTransport: NSObject {
         policy: AudioInspectionPolicy = .original
     ) throws {
         guard recording == nil, state != .requestingPermission else {
-            throw AudioMediaError.unavailable("录音正在进行")
+            throw AudioMediaError.unavailable("录音正在进行", presentationCode: "media.audio.unavailable.recordingInProgress")
         }
         try validatePlayback(url: url, format: format, range: range, policy: policy)
 
@@ -115,7 +130,7 @@ public final class AudioTransport: NSObject {
     public func play() throws {
         guard recording == nil, state != .requestingPermission,
               let playback, let range = playbackRange else {
-            throw AudioMediaError.unavailable("尚未准备音频")
+            throw AudioMediaError.unavailable("尚未准备音频", presentationCode: "media.audio.unavailable.audioNotPrepared")
         }
         if positionFrame >= range.endFrame {
             positionFrame = range.startFrame
@@ -147,7 +162,7 @@ public final class AudioTransport: NSObject {
                    ObjectIdentifier(current) == playbackID {
                     state = priorState == .playing || priorState == .failed ? .paused : priorState
                 }
-                throw AudioMediaError.unavailable("播放设备未能启动")
+                throw AudioMediaError.unavailable("播放设备未能启动", presentationCode: "media.audio.unavailable.playbackDeviceStartFailed")
             }
             if playbackEpoch == epoch,
                let current = self.playback,
@@ -180,7 +195,7 @@ public final class AudioTransport: NSObject {
 
     public func seek(toFrame frame: Int64) throws {
         guard let playback, let range = playbackRange else {
-            throw AudioMediaError.unavailable("尚未准备音频")
+            throw AudioMediaError.unavailable("尚未准备音频", presentationCode: "media.audio.unavailable.audioNotPrepared")
         }
         guard frame >= range.startFrame, frame < range.endFrame else {
             throw AudioMediaError.invalidRange
@@ -214,10 +229,10 @@ public final class AudioTransport: NSObject {
         createCapture: @MainActor @Sendable () async throws -> AudioCaptureFile
     ) async throws {
         guard recordingEnabled else {
-            throw AudioMediaError.unavailable("录音功能尚未启用")
+            throw AudioMediaError.unavailable("录音功能尚未启用", presentationCode: "media.audio.unavailable.recordingNotEnabled")
         }
         guard recording == nil, state != .requestingPermission, playback == nil else {
-            throw AudioMediaError.unavailable("播放或录音正在进行")
+            throw AudioMediaError.unavailable("播放或录音正在进行", presentationCode: "media.audio.unavailable.playbackOrRecordingInProgress")
         }
         try validateRecordingDestination(url)
 
@@ -238,7 +253,7 @@ public final class AudioTransport: NSObject {
             if recordingEpoch == epoch, state == .requestingPermission {
                 recordingEpoch &+= 1
                 state = recordedURL == nil ? .idle : .recorded
-                errorMessage = error.localizedDescription
+                present(error)
             }
             throw error
         }
@@ -247,8 +262,9 @@ public final class AudioTransport: NSObject {
         guard permitted else {
             let message = "没有麦克风使用许可"
             state = .failed
-            errorMessage = message
-            throw AudioMediaError.unavailable(message)
+            let issue = AudioMediaError.unavailable(message, presentationCode: "media.audio.microphonePermissionMissing")
+            presentIssue(WorkflowIssue(message, code: "media.audio.microphonePermissionMissing"))
+            throw issue
         }
 
         do {
@@ -259,12 +275,12 @@ public final class AudioTransport: NSObject {
             let capture = try await createCapture()
             try Task.checkCancellation()
             guard capture.url.standardizedFileURL == url.standardizedFileURL else {
-                throw AudioMediaError.io("录音文件所有者返回了不同目标")
+                throw AudioMediaError.io("录音文件所有者返回了不同目标", presentationCode: "media.audio.io.recordingOwnerTargetMismatch")
             }
             guard recordingEpoch == epoch, state == .requestingPermission else { return }
             let candidate = try deviceFactory.makeRecording(capture: capture)
             guard recordingEpoch == epoch, state == .requestingPermission else {
-                _ = candidate.stop(error: "录音请求已取消")
+                _ = candidate.stop(error: WorkflowIssue("录音请求已取消", code: "media.audio.recordingCancelled"))
                 return
             }
 
@@ -282,9 +298,9 @@ public final class AudioTransport: NSObject {
                 self.completeRecording(current, epoch: epoch, result: result)
             }
             guard started else {
-                let result = candidate.stop(error: "录音设备未能以 48 kHz 单声道 float32 PCM 启动")
+                let result = candidate.stop(error: WorkflowIssue("录音设备未能以 48 kHz 单声道 float32 PCM 启动", code: "media.audio.recordingPCMStartFailed"))
                 completeRecording(candidate, epoch: epoch, result: result)
-                throw AudioMediaError.unavailable(result.error ?? "录音设备未能启动")
+                throw AudioMediaError.unavailable(result.error ?? "录音设备未能启动", presentationCode: result.issue?.code ?? "media.audio.recordingPCMStartFailed", arguments: result.issue?.arguments ?? [:])
             }
 
             // A deterministic device is allowed to finish synchronously from start().
@@ -302,9 +318,9 @@ public final class AudioTransport: NSObject {
                 } else {
                     state = .failed
                 }
-                errorMessage = error.localizedDescription
+                present(error)
             } else if recordingEpoch == epoch, let active = recording {
-                let result = active.stop(error: error.localizedDescription)
+                let result = active.stop(error: audioIssue(error))
                 completeRecording(active, epoch: epoch, result: result)
             }
             throw error
@@ -321,8 +337,8 @@ public final class AudioTransport: NSObject {
         let epoch = recordingEpoch
         let result = recording.stop(error: nil)
         completeRecording(recording, epoch: epoch, result: result)
-        if let error = result.error ?? (result.url == nil ? "录音设备关闭时未返回保留文件" : nil) {
-            throw AudioMediaError.io(error)
+        if let issue = recordingResultIssue(result) {
+            throw AudioMediaError.io(issue.reason, presentationCode: issue.code, arguments: issue.arguments ?? [:])
         }
         return result.url
     }
@@ -351,8 +367,17 @@ public final class AudioTransport: NSObject {
     }
 
     /// Surfaces a rejected operation while preserving any active playback or recording ownership.
-    public func present(_ error: Error) {
-        errorMessage = error.localizedDescription
+    public func present(_ error: Error) { presentIssue(audioIssue(error)) }
+
+    private func presentIssue(_ issue: WorkflowIssue?) {
+        errorMessage = issue?.reason
+        errorCode = issue?.code
+        errorArguments = issue?.arguments ?? [:]
+    }
+
+    private func recordingResultIssue(_ result: AudioRecordingResult) -> WorkflowIssue? {
+        result.issue ?? (result.url == nil
+            ? WorkflowIssue("录音设备关闭时未返回保留文件", code: "media.audio.recordingFileNotReturned") : nil)
     }
 
     private func finishPlayback(
@@ -364,7 +389,7 @@ public final class AudioTransport: NSObject {
         stopProgressTimer()
         positionFrame = endFrame
         if let error {
-            errorMessage = error
+            presentIssue(WorkflowIssue(error, code: "media.audio.playbackFailed"))
             state = .failed
         } else if state == .playing {
             state = .paused
@@ -386,8 +411,9 @@ public final class AudioTransport: NSObject {
         recordingSeconds = min(recordingSeconds, AudioLimits.maximumSeconds)
         recordedURL = result.url
 
-        let finalError = result.error ?? (result.url == nil ? "录音设备关闭时未返回保留文件" : nil)
-        errorMessage = finalError
+        let finalIssue = recordingResultIssue(result)
+        let finalError = finalIssue?.reason
+        presentIssue(finalIssue)
         state = finalError == nil ? .recorded : .failed
 
         // Final state and ownership are settled before allowing adapter reentrancy.
@@ -446,7 +472,7 @@ public final class AudioTransport: NSObject {
               values.isSymbolicLink != true,
               let size = values.fileSize,
               size > 0, size <= policy.maximumBytes else {
-            throw AudioMediaError.invalidMedia("需要一个不经符号链接的普通文件")
+            throw AudioMediaError.invalidMedia("需要一个不经符号链接的普通文件", presentationCode: "media.audio.invalidMedia.regularFileWithoutSymlinksRequired")
         }
         guard (8_000...96_000).contains(format.sampleRate),
               format.sampleRate.isFinite,
@@ -467,7 +493,7 @@ public final class AudioTransport: NSObject {
 
     private func validateRecordingDestination(_ url: URL) throws {
         guard url.isFileURL, !url.hasDirectoryPath, url.pathExtension.lowercased() == "caf" else {
-            throw AudioMediaError.io("录音目标必须是尚不存在的本地 CAF 文件")
+            throw AudioMediaError.io("录音目标必须是尚不存在的本地 CAF 文件", presentationCode: "media.audio.io.newLocalCAFTargetRequired")
         }
         // Filesystem admission belongs to the required project-owner callback. Walking
         // absolute URL parents here can escape the granted root and need not converge at /.
@@ -482,7 +508,7 @@ struct NativeAudioFileDescription {
         var fileID: AudioFileID?
         let openStatus = AudioFileOpenURL(url as CFURL, .readPermission, 0, &fileID)
         guard openStatus == noErr, let fileID else {
-            throw AudioMediaError.invalidMedia("系统无法读取音频文件类型（\(openStatus)）")
+            throw AudioMediaError.invalidMedia("系统无法读取音频文件类型（\(openStatus)）", presentationCode: "media.audio.invalidMedia.audioFileTypeReadFailed", arguments: ["status": String(describing: openStatus)])
         }
         defer { AudioFileClose(fileID) }
 
@@ -495,7 +521,7 @@ struct NativeAudioFileDescription {
             &fileType
         )
         guard typeStatus == noErr else {
-            throw AudioMediaError.invalidMedia("系统无法读取音频容器（\(typeStatus)）")
+            throw AudioMediaError.invalidMedia("系统无法读取音频容器（\(typeStatus)）", presentationCode: "media.audio.invalidMedia.audioContainerReadFailed", arguments: ["status": String(describing: typeStatus)])
         }
         switch fileType {
         case kAudioFileWAVEType:
@@ -515,7 +541,7 @@ struct NativeAudioFileDescription {
             &stream
         )
         guard streamStatus == noErr else {
-            throw AudioMediaError.invalidMedia("系统无法读取 PCM 流格式（\(streamStatus)）")
+            throw AudioMediaError.invalidMedia("系统无法读取 PCM 流格式（\(streamStatus)）", presentationCode: "media.audio.invalidMedia.pcmStreamFormatReadFailed", arguments: ["status": String(describing: streamStatus)])
         }
         streamDescription = stream
     }
@@ -538,7 +564,7 @@ enum NativePCMFileValidator {
               Int(actual.mBitsPerChannel) == expected.bitDepth,
               isFloat == expected.floatingPoint,
               expected.floatingPoint || isSignedInteger else {
-            throw AudioMediaError.invalidMedia("文件内容与已检查的 PCM 格式不一致")
+            throw AudioMediaError.invalidMedia("文件内容与已检查的 PCM 格式不一致", presentationCode: "media.audio.invalidMedia.pcmContentFormatMismatch")
         }
     }
 }

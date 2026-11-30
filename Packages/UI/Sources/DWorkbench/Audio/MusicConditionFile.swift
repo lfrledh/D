@@ -8,13 +8,13 @@ public enum MusicConditionFile {
     public static func decode(_ data: Data) throws -> (draft: MusicCreationDraft, durationText: String) {
         guard data.count <= maximumBytes,
               let text = String(data: data, encoding: .utf8) else {
-            throw InferenceFailure.invalidRequest("Invalid or oversized music condition file.")
+            throw InferenceFailure.invalidRequest("Invalid or oversized music condition file.", presentationCode: "media.request.invalidRequest.musicConditionFileInvalid")
         }
 
         var parser = StrictAudioJSON(text)
         let value = try parser.parse()
         guard case .object(let root) = value else {
-            throw InferenceFailure.invalidRequest("A music condition file must contain one object.")
+            throw InferenceFailure.invalidRequest("A music condition file must contain one object.", presentationCode: "media.request.invalidRequest.musicConditionObjectRequired")
         }
         try requireKeys(root, allowed: ["schemaVersion", "frameRate", "durationFrames", "notes"],
                         required: ["schemaVersion", "frameRate", "durationFrames"])
@@ -26,11 +26,11 @@ public enum MusicConditionFile {
         let events: [AudioNoteEvent]?
         if let noteValue = root["notes"] {
             guard case .array(let rows) = noteValue, rows.count <= 512 else {
-                throw InferenceFailure.invalidRequest("Invalid notes in music condition file.")
+                throw InferenceFailure.invalidRequest("Invalid notes in music condition file.", presentationCode: "media.request.invalidRequest.musicConditionNotesInvalid")
             }
             events = try rows.map { row in
                 guard case .object(let fields) = row else {
-                    throw InferenceFailure.invalidRequest("Each music note must be an object.")
+                    throw InferenceFailure.invalidRequest("Each music note must be an object.", presentationCode: "media.request.invalidRequest.musicNoteObjectRequired")
                 }
                 try requireKeys(fields, allowed: ["pitch", "startFrame", "endFrame"],
                                 required: ["pitch", "startFrame", "endFrame"])
@@ -73,7 +73,7 @@ public enum MusicConditionFile {
         json += "}"
         let data = Data(json.utf8)
         guard data.count <= maximumBytes else {
-            throw InferenceFailure.invalidRequest("Music condition file is too large.")
+            throw InferenceFailure.invalidRequest("Music condition file is too large.", presentationCode: "media.request.invalidRequest.musicConditionTooLarge")
         }
         return data
     }
@@ -82,7 +82,7 @@ public enum MusicConditionFile {
                                     allowed: Set<String>, required: Set<String>) throws {
         let keys = Set(object.keys)
         guard keys.isSubset(of: allowed), required.isSubset(of: keys) else {
-            throw InferenceFailure.invalidRequest("Unknown or missing music condition field.")
+            throw InferenceFailure.invalidRequest("Unknown or missing music condition field.", presentationCode: "media.request.invalidRequest.musicConditionFieldsInvalid")
         }
     }
 
@@ -90,7 +90,7 @@ public enum MusicConditionFile {
         guard case .number(let token)? = value,
               !token.contains("."), !token.contains("e"), !token.contains("E"),
               let result = Int(token) else {
-            throw InferenceFailure.invalidRequest("\(field) must be an integer.")
+            throw InferenceFailure.invalidRequest("\(field) must be an integer.", presentationCode: "media.request.invalidRequest.musicIntegerFieldRequired", arguments: ["field": String(describing: field)])
         }
         return result
     }
@@ -161,7 +161,7 @@ struct StrictAudioJSON {
             guard position < scalars.count, scalars[position].value == 34 else { throw invalidJSON() }
             let key = try parseString()
             guard object[key] == nil else {
-                throw InferenceFailure.invalidRequest("Duplicate audio interchange field.")
+                throw InferenceFailure.invalidRequest("Duplicate audio interchange field.", presentationCode: "media.request.invalidRequest.audioInterchangeDuplicateField")
             }
             skipWhitespace()
             guard take(58) else { throw invalidJSON() }

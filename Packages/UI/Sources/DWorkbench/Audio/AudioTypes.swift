@@ -107,15 +107,41 @@ public struct AudioInspection: Sendable {
     }
 }
 public enum AudioMediaError: Error, LocalizedError, Sendable, Equatable {
-    case unsupportedFormat, limitExceeded, invalidMedia(String), invalidRange, unavailable(String), io(String)
+    case unsupportedFormat, limitExceeded, invalidMedia(String, presentationCode: String? = nil, arguments: [String: String] = [:]), invalidRange, unavailable(String, presentationCode: String? = nil, arguments: [String: String] = [:]), io(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     public var errorDescription: String? {
         switch self {
         case .unsupportedFormat: "暂不支持此音频；请选择 WAV 或 CAF 的 PCM 音频。"
         case .limitExceeded: "音频超出当前片段的容量、时长或格式限制。"
-        case .invalidMedia(let reason): "音频无法完整读取：\(reason)"
+        case .invalidMedia(let reason, _, _): "音频无法完整读取：\(reason)"
         case .invalidRange: "片段范围超出原音频，原件未改变。"
-        case .unavailable(let reason): "音频设备或操作不可用：\(reason)"
-        case .io(let reason): "音频文件操作失败：\(reason)"
+        case .unavailable(let reason, _, _): "音频设备或操作不可用：\(reason)"
+        case .io(let reason, _, _): "音频文件操作失败：\(reason)"
         }
     }
+
+    var presentation: WorkflowIssue {
+        switch self {
+        case .invalidMedia(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.audio.invalidMedia", arguments: arguments)
+        case .unavailable(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.audio.unavailable", arguments: arguments)
+        case .io(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.audio.io", arguments: arguments)
+        case .unsupportedFormat: return .init(localizedDescription, code: "media.audio.unsupportedFormat")
+        case .limitExceeded: return .init(localizedDescription, code: "media.audio.limitExceeded")
+        case .invalidRange: return .init(localizedDescription, code: "media.audio.invalidRange")
+        }
+    }
+}
+
+// Recording can fail in more than one cleanup step. Preserve each cause and its order.
+func audioIssues(_ failures: [WorkflowIssue]) -> WorkflowIssue? {
+    failures.reduce(nil) { previous, next in
+        guard let previous else { return next }
+        return WorkflowIssue(previous.reason + "；" + next.reason, code: "media.audio.multipleCauses",
+            arguments: WorkflowIssue.causeArguments(for: previous).merging(
+                WorkflowIssue.causeArguments(for: next, name: "additionalCause")) { _, value in value })
+    }
+}
+func audioIssue(_ error: any Error) -> WorkflowIssue {
+    WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription,
+        code: "workflow.stepStatus.failed", arguments: ["domain": (error as NSError).domain,
+                                                        "systemCode": String((error as NSError).code)])
 }

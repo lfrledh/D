@@ -170,7 +170,7 @@ public final class ProjectSession {
             defer { pitchAdmissions.removeValue(forKey: id) }
             if let preceding { await preceding.value }
             do {
-                guard await audio.flushPendingWrites() else { throw AudioMediaError.unavailable("请先保存原声输入") }
+                guard await audio.flushPendingWrites() else { throw AudioMediaError.unavailable("请先保存原声输入", presentationCode: "media.audio.unavailable.saveSourceAudioFirst") }
                 try Task.checkCancellation()
                 guard self.audio?.contextID == contextID, activeDocumentID == documentID else { throw CancellationError() }
                 let binding = try await resolveWorkflowModel(.pitch, identity: identity, session: session)
@@ -2440,12 +2440,12 @@ public final class ProjectSession {
             await drainVideoPreview(); audioCreationTransport.stopPlayback()
             guard workflow === controller, self.store === store, controller.isCurrent(target), workflowCapture?.id == id,
                   !audio.isBusy, !isChangingProject, !closePending else {
-                throw AudioMediaError.unavailable("录音开始前项目或输入已改变")
+                throw AudioMediaError.unavailable("录音开始前项目或输入已改变", presentationCode: "media.audio.unavailable.recordingInputChanged")
             }
             workflowCapture?.admitted = true
             let identity = await audio.startRecordingWithIdentity(name: "流程原声")
             guard workflowCapture?.id == id else { return }
-            guard let identity else { throw AudioMediaError.unavailable(audio.errorMessage ?? "未开始录音") }
+            guard let identity else { throw AudioMediaError.unavailable(audio.errorMessage ?? "未开始录音", presentationCode: audio.errorCode ?? "media.audio.recordingNotStarted", arguments: audio.errorArguments) }
             workflowCapture?.identity = identity
         } catch {
             if workflowCapture?.id == id { workflowCapture = nil; workflowRecordingNodeID = nil }
@@ -2486,16 +2486,16 @@ public final class ProjectSession {
                   !isBusy, !isChangingProject, !closePending else { return nil }
             audio?.transport.stopPlayback(); audioCreationTransport.stopPlayback()
             if reference.kind == .audio {
-                guard let metadata = asset.metadata.audio else { throw AudioMediaError.invalidMedia("缺少已登记音频格式") }
+                guard let metadata = asset.metadata.audio else { throw AudioMediaError.invalidMedia("缺少已登记音频格式", presentationCode: "media.audio.invalidMedia.registeredAudioFormatMissing") }
                 let policy = try await store.workflowAudioPlaybackPolicy(reference)
                 try Task.checkCancellation()
                 guard workflow === controller, self.store === store, workflowPreviewRequestID == requestID,
                       workflowPreviewReference == reference, !isBusy, !isChangingProject, !closePending else { return nil }
                 try audioCreationTransport.preparePlayback(url: url, format: metadata.format, policy: policy)
             } else if reference.kind == .video {
-                guard asset.metadata.video != nil else { throw AudioMediaError.invalidMedia("缺少已登记视频格式") }
+                guard asset.metadata.video != nil else { throw AudioMediaError.invalidMedia("缺少已登记视频格式", presentationCode: "media.audio.invalidMedia.registeredVideoFormatMissing") }
                 videoPreviewURL = url
-            } else { throw AudioMediaError.unavailable("此资产不是音视频") }
+            } else { throw AudioMediaError.unavailable("此资产不是音视频", presentationCode: "media.audio.unavailable.assetIsNotAudiovisual") }
             return url
         } catch { if workflowPreviewRequestID == requestID, !(error is CancellationError) { controller.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }; return nil }
     }
@@ -3452,7 +3452,7 @@ public final class ProjectSession {
                 let source: AudioSourceReference?
                 if value.operation == .generate { source = nil }
                 else {
-                    guard let sourceID else { throw AudioMediaError.unavailable("此操作需要参考原声") }
+                    guard let sourceID else { throw AudioMediaError.unavailable("此操作需要参考原声", presentationCode: "media.audio.unavailable.referenceAudioRequired") }
                     source = try await store.prepareAudioCreationSource(assetID: sourceID, runID: id)
                 }
                 try Task.checkCancellation()

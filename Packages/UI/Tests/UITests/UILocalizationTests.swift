@@ -483,3 +483,25 @@ extension UILocalizationTests {
         }
     }
 }
+
+extension UILocalizationTests {
+    @Test func recordingCleanupKeepsAllTypedCausesAcrossLanguages() throws {
+        let file = WorkflowIssue("private file diagnostic", code: "media.audio.recordingFileSyncFailed", arguments: ["code": "28"])
+        let directory = WorkflowIssue("private directory diagnostic", code: "media.audio.recordingDirectorySyncFailed", arguments: ["code": "5"])
+        let combined = try #require(audioIssues([file, directory]))
+        let encoded = try JSONEncoder().encode(combined)
+        let restored = try JSONDecoder().decode(WorkflowIssue.self, from: encoded)
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        for locale in ["en", "zh-Hans"] {
+            try language.select(locale)
+            let shown = workflowText(language, try #require(restored.code), arguments: restored.arguments ?? [:])
+            #expect(shown.contains("28") && shown.contains("5"))
+            #expect(!shown.contains("private") && !shown.contains("{cause}"))
+            #expect(shown.contains(locale == "en" ? "recording file" : "录音文件"))
+            #expect(shown.contains(locale == "en" ? "recording directory" : "录音目录"))
+        }
+        #expect(restored.reason == "private file diagnostic；private directory diagnostic")
+        #expect(restored.arguments?["cause.code"] == "28")
+        #expect(restored.arguments?["additionalCause.code"] == "5")
+    }
+}

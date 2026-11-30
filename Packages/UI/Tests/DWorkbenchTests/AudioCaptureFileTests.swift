@@ -167,7 +167,11 @@ struct AudioCaptureFileTests {
             synchronizeFile: probe.file, synchronizeDirectory: probe.directory
         )
         capture.injectCallbackErrorForTesting("controlled callback failure")
-        let failure = try #require(capture.synchronize())
+        let presentation = try #require(capture.synchronizeIssue())
+        #expect(presentation.code == "media.audio.multipleCauses")
+        #expect(presentation.arguments?.values.contains("media.audio.recordingFileSyncFailed") == true)
+        #expect(presentation.arguments?.values.contains("media.audio.recordingDirectorySyncFailed") == false)
+        let failure = presentation.reason
         #expect(failure.contains("controlled callback failure"))
         #expect(failure.contains("录音文件同步失败"))
         #expect(probe.counts.0 == 1)

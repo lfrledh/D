@@ -10,13 +10,13 @@ public enum TextSourceReader {
         var before = stat()
         guard fstat(descriptor, &before) == 0 else { throw fileError() }
         guard before.st_mode & S_IFMT == S_IFREG else {
-            throw TextSourcesError.file("文字资料必须是普通文件。")
+            throw TextSourcesError.file("文字资料必须是普通文件。", presentationCode: "media.sources.file.textSourceRegularFileRequired")
         }
         guard before.st_size > 0 else {
-            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。")
+            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
         guard before.st_size <= TextSourcesLimits.sourceBytes else {
-            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。")
+            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
 
         var bytes = Data()
@@ -40,10 +40,10 @@ public enum TextSourceReader {
         var after = stat()
         guard fstat(descriptor, &after) == 0 else { throw fileError() }
         guard sameReadState(before, after), Int64(bytes.count) == after.st_size else {
-            throw TextSourcesError.file("读取期间文字资料已经改变，请重新选择。")
+            throw TextSourcesError.file("读取期间文字资料已经改变，请重新选择。", presentationCode: "media.sources.file.textSourceChangedDuringRead")
         }
         guard !exceededLimit else {
-            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。")
+            throw TextSourcesError.limit("单份文字资料必须为 1 字节至 512 KiB。", presentationCode: "media.sources.limit.textSourceByteLimit")
         }
 
         let snapshot = try TextSourceSnapshot(displayName: path.last!, bytes: bytes)
@@ -66,7 +66,7 @@ public enum TextSourceReader {
               url.host == nil || url.host == "",
               url.path.hasPrefix("/"), !url.lastPathComponent.isEmpty,
               url.standardizedFileURL.path == url.path else {
-            throw TextSourcesError.file("请选择明确的绝对本地文字文件。")
+            throw TextSourcesError.file("请选择明确的绝对本地文字文件。", presentationCode: "media.sources.file.textSourceAbsolutePathRequired")
         }
 
         let components = String(url.path.dropFirst())
@@ -77,12 +77,12 @@ public enum TextSourceReader {
                   !$0.isEmpty && $0 != "." && $0 != ".." &&
                       !$0.contains("\\") && !$0.contains("\0")
               }) else {
-            throw TextSourcesError.file("文字资料路径无效。")
+            throw TextSourcesError.file("文字资料路径无效。", presentationCode: "media.sources.file.textSourcePathInvalid")
         }
 
         let suffix = (components.last! as NSString).pathExtension.lowercased()
         guard ["txt", "md", "markdown"].contains(suffix) else {
-            throw TextSourcesError.invalid("仅支持本地 TXT 和 Markdown 文字资料。")
+            throw TextSourcesError.invalid("仅支持本地 TXT 和 Markdown 文字资料。", presentationCode: "media.sources.invalid.textSourceFormatUnsupported")
         }
         return components
     }
@@ -98,7 +98,7 @@ public enum TextSourceReader {
             Darwin.close(current)
             guard next >= 0 else {
                 if failure == ELOOP || failure == ENOTDIR {
-                    throw TextSourcesError.file("文字资料路径不能包含符号链接。")
+                    throw TextSourcesError.file("文字资料路径不能包含符号链接。", presentationCode: "media.sources.file.textSourceSymbolicLink")
                 }
                 throw fileError(failure)
             }
@@ -111,7 +111,7 @@ public enum TextSourceReader {
         Darwin.close(current)
         guard descriptor >= 0 else {
             if failure == ELOOP || failure == ENOTDIR {
-                throw TextSourcesError.file("文字资料路径不能包含符号链接。")
+                throw TextSourcesError.file("文字资料路径不能包含符号链接。", presentationCode: "media.sources.file.textSourceSymbolicLink")
             }
             throw fileError(failure)
         }

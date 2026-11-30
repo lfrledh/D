@@ -588,7 +588,19 @@ struct QuickGenerationView: View {
                                     }
                                 }
                                 LowMemoryExecutionDetails(records: run.executionRecords ?? [])
-                                if let issue = run.issue, run.languageEnd == nil { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) ?? run.issueCode, arguments: run.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                                if run.languageEnd == nil {
+                                    let failedCandidates = run.candidates.filter { $0.error != nil }
+                                    if !failedCandidates.isEmpty {
+                                        ForEach(failedCandidates) { candidate in
+                                            WorkbenchIssueText(raw: candidate.error ?? "", key: candidate.errorCode,
+                                                arguments: (candidate.errorArguments ?? [:]).merging(["candidateID": candidate.id.uuidString, "seed": candidate.seed]) { current, _ in current })
+                                                .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                                        }
+                                    } else if let issue = run.issue {
+                                        WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) ?? run.issueCode, arguments: run.issueArguments ?? [:])
+                                            .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                                    }
+                                }
                                 if [.failed, .cancelled, .interrupted, .partial].contains(run.status) {
                                     Button(baselineText(language, "retry.generate", fallback: "按本次输入重新生成")) { quick.retryAttempt(run.id) }
                                         .disabled(!quick.canRetry(run))

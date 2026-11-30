@@ -65,7 +65,7 @@ public enum WorkflowAudioPrograms {
                   Int(file.processingFormat.channelCount) == format.channelCount,
                   file.processingFormat.commonFormat == .pcmFormatFloat32,
                   !file.processingFormat.isInterleaved else {
-                throw AudioMediaError.invalidMedia("转换前音频格式已改变")
+                throw AudioMediaError.invalidMedia("转换前音频格式已改变", presentationCode: "media.audio.invalidMedia.audioFormatChangedBeforeConversion")
             }
             file.framePosition = selected.startFrame
             if outputRate == format.sampleRate {
@@ -84,15 +84,15 @@ public enum WorkflowAudioPrograms {
         let outputFrames = payload.count / (outputChannels * MemoryLayout<Float>.size)
         guard payload.count % (outputChannels * MemoryLayout<Float>.size) == 0,
               outputFrames > 0 else {
-            throw AudioMediaError.invalidMedia("转换输出的 PCM 帧未完整对齐")
+            throw AudioMediaError.invalidMedia("转换输出的 PCM 帧未完整对齐", presentationCode: "media.audio.invalidMedia.convertedPCMFrameAlignmentInvalid")
         }
         if outputRate == format.sampleRate {
             guard Int64(outputFrames) == selectedFrames else {
-                throw AudioMediaError.invalidMedia("同采样率转换未保留精确选区帧数")
+                throw AudioMediaError.invalidMedia("同采样率转换未保留精确选区帧数", presentationCode: "media.audio.invalidMedia.conversionFrameCountChanged")
             }
         } else {
             guard abs(Double(outputFrames) - expectedFrames) <= 1 else {
-                throw AudioMediaError.invalidMedia("重采样输出漂移超过一个采样帧")
+                throw AudioMediaError.invalidMedia("重采样输出漂移超过一个采样帧", presentationCode: "media.audio.invalidMedia.resamplingDriftExceeded")
             }
         }
         try validateOutputBudget(frames: Int64(outputFrames), sampleRate: outputRate,
@@ -127,7 +127,7 @@ public enum WorkflowAudioPrograms {
               rounded <= Double(UInt32.max) else {
             throw AudioMediaError.invalidMedia(
                 "WAV 输出的采样率字段只能表示整数；源采样率为 \(value) Hz，请显式选择输出采样率"
-            )
+            , presentationCode: "media.audio.invalidMedia.wavSampleRateNotInteger", arguments: ["sampleRate": String(describing: value)])
         }
         return Int(rounded)
     }
@@ -167,11 +167,11 @@ public enum WorkflowAudioPrograms {
             let requested = AVAudioFrameCount(min(4_096, remaining))
             guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                                 frameCapacity: requested) else {
-                throw AudioMediaError.unavailable("无法分配 PCM 解码缓冲区")
+                throw AudioMediaError.unavailable("无法分配 PCM 解码缓冲区", presentationCode: "media.audio.unavailable.pcmDecodeBufferUnavailable")
             }
             try file.read(into: buffer, frameCount: requested)
             guard buffer.frameLength == requested, let samples = buffer.floatChannelData else {
-                throw AudioMediaError.invalidMedia("选区发生不完整读取")
+                throw AudioMediaError.invalidMedia("选区发生不完整读取", presentationCode: "media.audio.invalidMedia.selectionReadIncomplete")
             }
             try appendMapped(samples: samples, frameCount: Int(requested),
                              sourceChannels: sourceChannels, outputChannels: outputChannels,
@@ -179,7 +179,7 @@ public enum WorkflowAudioPrograms {
             remaining -= Int64(requested)
         }
         guard result.count == byteCount else {
-            throw AudioMediaError.invalidMedia("选区转换字节数不完整")
+            throw AudioMediaError.invalidMedia("选区转换字节数不完整", presentationCode: "media.audio.invalidMedia.selectionConversionIncomplete")
         }
         return result
     }
@@ -199,7 +199,7 @@ public enum WorkflowAudioPrograms {
                                                   interleaved: false),
               let converter = AVAudioConverter(from: converterInput, to: converterOutput),
               let output = AVAudioPCMBuffer(pcmFormat: converterOutput, frameCapacity: 4_096) else {
-            throw AudioMediaError.unavailable("无法创建高质量 PCM 重采样器")
+            throw AudioMediaError.unavailable("无法创建高质量 PCM 重采样器", presentationCode: "media.audio.unavailable.pcmResamplerUnavailable")
         }
         converter.primeMethod = .normal
         converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
@@ -231,13 +231,13 @@ public enum WorkflowAudioPrograms {
                         ), let mapped = AVAudioPCMBuffer(
                             pcmFormat: state.converterFormat, frameCapacity: count
                         ) else {
-                            throw AudioMediaError.unavailable("无法分配有界重采样输入缓冲区")
+                            throw AudioMediaError.unavailable("无法分配有界重采样输入缓冲区", presentationCode: "media.audio.unavailable.resamplingInputBufferUnavailable")
                         }
                         try state.file.read(into: sourceBuffer, frameCount: count)
                         guard sourceBuffer.frameLength == count,
                               let sourceSamples = sourceBuffer.floatChannelData,
                               let mappedSamples = mapped.floatChannelData else {
-                            throw AudioMediaError.invalidMedia("重采样选区发生不完整读取")
+                            throw AudioMediaError.invalidMedia("重采样选区发生不完整读取", presentationCode: "media.audio.invalidMedia.resamplingSelectionReadIncomplete")
                         }
                         mapped.frameLength = count
                         try map(samples: sourceSamples, frameCount: Int(count),
@@ -255,19 +255,19 @@ public enum WorkflowAudioPrograms {
                 }
             }
             if let failure = inputState.state.withLock({ $0.failure }) { throw failure }
-            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription) }
+            if let conversionError { throw AudioMediaError.io(conversionError.localizedDescription, presentationCode: "media.audio.io.conversionCause", arguments: WorkflowIssue.causeArguments(for: conversionError)) }
             guard status != .error else {
-                throw AudioMediaError.invalidMedia("PCM 重采样失败")
+                throw AudioMediaError.invalidMedia("PCM 重采样失败", presentationCode: "media.audio.invalidMedia.pcmResamplingFailed")
             }
 
             let count = Int(output.frameLength)
             if count > 0 {
                 guard let samples = output.floatChannelData else {
-                    throw AudioMediaError.invalidMedia("重采样输出缺少 PCM 数据")
+                    throw AudioMediaError.invalidMedia("重采样输出缺少 PCM 数据", presentationCode: "media.audio.invalidMedia.resamplingPCMDataMissing")
                 }
                 producedFrames += Int64(count)
                 guard producedFrames <= maximumOutputFrames else {
-                    throw AudioMediaError.invalidMedia("重采样输出漂移超过一个采样帧")
+                    throw AudioMediaError.invalidMedia("重采样输出漂移超过一个采样帧", presentationCode: "media.audio.invalidMedia.resamplingDriftExceeded")
                 }
                 try appendMapped(samples: samples, frameCount: count,
                                  sourceChannels: outputChannels,
@@ -276,7 +276,7 @@ public enum WorkflowAudioPrograms {
             } else {
                 noProgress += 1
                 guard noProgress < 8 else {
-                    throw AudioMediaError.invalidMedia("PCM 重采样没有继续输出")
+                    throw AudioMediaError.invalidMedia("PCM 重采样没有继续输出", presentationCode: "media.audio.invalidMedia.pcmResamplingStopped")
                 }
             }
             if status == .endOfStream { break }
@@ -285,7 +285,7 @@ public enum WorkflowAudioPrograms {
         guard inputState.state.withLock({ $0.remaining }) == 0,
               abs(Double(producedFrames) - expectedFrames) <= 1,
               result.count == Int(producedFrames) * outputChannels * 4 else {
-            throw AudioMediaError.invalidMedia("重采样长度与选区不一致")
+            throw AudioMediaError.invalidMedia("重采样长度与选区不一致", presentationCode: "media.audio.invalidMedia.resamplingSelectionLengthMismatch")
         }
         return result
     }
@@ -296,18 +296,18 @@ public enum WorkflowAudioPrograms {
         for frame in 0..<frameCount {
             if frame & 1_023 == 0 { try Task.checkCancellation() }
             let first = samples[0][frame]
-            guard first.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值") }
+            guard first.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples") }
             if sourceChannels == 1 {
                 destination[0][frame] = first
                 if outputChannels == 2 { destination[1][frame] = first }
             } else {
                 let second = samples[1][frame]
-                guard second.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值") }
+                guard second.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples") }
                 if outputChannels == 1 {
                     let sum = first + second
                     let mixed = sum.isFinite ? sum / 2 : first / 2 + second / 2
                     guard mixed.isFinite else {
-                        throw AudioMediaError.invalidMedia("声道混合产生非有限采样值")
+                        throw AudioMediaError.invalidMedia("声道混合产生非有限采样值", presentationCode: "media.audio.invalidMedia.channelMixNonfinite")
                     }
                     destination[0][frame] = mixed
                 } else {
@@ -325,18 +325,18 @@ public enum WorkflowAudioPrograms {
         for frame in 0..<frameCount {
             if frame & 1_023 == 0 { try Task.checkCancellation() }
             let first = samples[0][frame]
-            guard first.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值") }
+            guard first.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples") }
             if sourceChannels == 1 {
                 append(first, to: &chunk)
                 if outputChannels == 2 { append(first, to: &chunk) }
             } else {
                 let second = samples[1][frame]
-                guard second.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值") }
+                guard second.isFinite else { throw AudioMediaError.invalidMedia("PCM 包含非有限采样值", presentationCode: "media.audio.invalidMedia.pcmNonfiniteSamples") }
                 if outputChannels == 1 {
                     let sum = first + second
                     let mixed = sum.isFinite ? sum / 2 : first / 2 + second / 2
                     guard mixed.isFinite else {
-                        throw AudioMediaError.invalidMedia("声道混合产生非有限采样值")
+                        throw AudioMediaError.invalidMedia("声道混合产生非有限采样值", presentationCode: "media.audio.invalidMedia.channelMixNonfinite")
                     }
                     append(mixed, to: &chunk)
                 } else {

@@ -459,7 +459,7 @@ extension EnvironmentValues {
                 }
                 Slider(value:Binding(get:{Double(session.audio.positionFrame)},set:{ value in session.audioAction { try session.audio.seek(toFrame:Int64(value)) } }),in:0...Double(max(1,format.frameCount-1)))
                     .accessibilityLabel(text("seek"))
-                if let error=session.audio.errorMessage { Text(error).foregroundStyle(.red) }
+                if let error=session.audio.errorMessage { WorkbenchIssueText(raw: error, key: session.audio.errorCode, arguments: session.audio.errorArguments).foregroundStyle(.red) }
             }
         } else {
             switch session.displayedValue {

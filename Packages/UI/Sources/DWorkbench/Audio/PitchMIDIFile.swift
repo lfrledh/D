@@ -12,7 +12,7 @@ public enum PitchMIDIFile {
         try result.validate()
         let notes = try PitchInterpretation(result: result).notes
         guard !notes.isEmpty else {
-            throw InferenceFailure.invalidRequest("Pitch analysis has no exchangeable notes.")
+            throw InferenceFailure.invalidRequest("Pitch analysis has no exchangeable notes.", presentationCode: "media.request.invalidRequest.pitchAnalysisNoNotes")
         }
 
         var events: [Event] = []
@@ -22,7 +22,7 @@ public enum PitchMIDIFile {
                   note.startSample >= 0,
                   note.startSample < note.endSample,
                   note.endSample <= result.sampleCount else {
-                throw InferenceFailure.invalidRequest("Invalid interpreted pitch note.")
+                throw InferenceFailure.invalidRequest("Invalid interpreted pitch note.", presentationCode: "media.request.invalidRequest.interpretedPitchInvalid")
             }
             events.append(Event(tick: tick(forSample: note.startSample), kind: .noteOn(note.midiNote)))
             events.append(Event(tick: tick(forSample: note.endSample), kind: .noteOff(note.midiNote)))
@@ -54,7 +54,7 @@ public enum PitchMIDIFile {
 
         let endTick = tick(forSample: result.sampleCount)
         guard previousTick <= endTick else {
-            throw InferenceFailure.invalidRequest("Pitch note exceeds analysis duration.")
+            throw InferenceFailure.invalidRequest("Pitch note exceeds analysis duration.", presentationCode: "media.request.invalidRequest.pitchNoteExceedsDuration")
         }
         appendVLQ(endTick - previousTick, to: &track)
         track.append(contentsOf: [0xFF, 0x2F, 0x00])

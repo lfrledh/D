@@ -1,3 +1,4 @@
+import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -35,5 +36,16 @@ struct TextDraftArchiveTests {
         #expect(throws: TextDraftError.archiveTooLarge) {
             try TextDraftArchive.decode(Data(repeating: 0, count: TextDraftArchive.maximumInputBytes + 1))
         }
+    }
+}
+
+
+extension TextDraftArchiveTests {
+    @Test func inferenceFailurePreservesLegacyPayloadAndOptionalPresentation() throws {
+        let legacy = Data(#"{"invalidRequest":{"_0":"original diagnostic"}}"#.utf8)
+        #expect(try JSONDecoder().decode(InferenceFailure.self, from: legacy) == .invalidRequest("original diagnostic"))
+        let current = InferenceFailure.invalidRequest("original diagnostic", presentationCode: "media.request.invalidRequest.test", arguments: ["limit": "128"])
+        #expect(try JSONDecoder().decode(InferenceFailure.self, from: JSONEncoder().encode(current)) == current)
+        #expect(current.localizedDescription == "original diagnostic")
     }
 }

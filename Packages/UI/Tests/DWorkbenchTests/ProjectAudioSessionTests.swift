@@ -55,7 +55,7 @@ private final class SessionRecordingDevice: AudioRecordingDevice {
         self.completion = completion
         return true
     }
-    func stop(error: String?) -> AudioRecordingResult {
+    func stop(error: WorkflowIssue?) -> AudioRecordingResult {
         stopCount += 1
         if corruptOnStop, let descriptor = try? capture.duplicateDescriptor() {
             defer { Darwin.close(descriptor) }
@@ -64,7 +64,7 @@ private final class SessionRecordingDevice: AudioRecordingDevice {
                 Darwin.pwrite(descriptor, $0.baseAddress, $0.count, 0)
             }
         }
-        return .init(url: url, error: error ?? stopError)
+        return .init(url: url, error: error?.reason ?? stopError)
     }
     func finishFromDevice(error: String? = nil) {
         stopCount += 1

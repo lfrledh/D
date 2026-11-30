@@ -619,11 +619,6 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let failures = candidates.compactMap(\.error)
         state.runs[index].status = failures.isEmpty ? .completed : (candidates.contains { $0.asset != nil } ? .partial : .failed)
         state.runs[index].issue = failures.isEmpty ? nil : failures.joined(separator: "\n")
-        // Individual candidate reasons stay on each candidate; the aggregate is not a sentence identity.
-        if !failures.isEmpty {
-            state.runs[index].issueCode = "quick.failure.candidateFailures"
-            state.runs[index].issueArguments = ["count": String(failures.count)]
-        }
     }
     public func retrySave() async {
         guard !isRunning else { return }

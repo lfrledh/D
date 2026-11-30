@@ -35,7 +35,11 @@ public final class ProjectAudioController {
     public private(set) var isInspecting = false
     public private(set) var isSaving = false
     public private(set) var isFinalizing = false
-    public private(set) var errorMessage: String?
+    public private(set) var errorMessage: String? {
+        didSet { errorCode = nil; errorArguments = [:] }
+    }
+    public private(set) var errorCode: String?
+    public private(set) var errorArguments: [String: String] = [:]
 
     /// Editor-owned input. These values are intentionally separate from the persisted draft.
     public private(set) var noteInput = ""
@@ -186,7 +190,7 @@ public final class ProjectAudioController {
     public func addClip(contextID: UUID, documentID: UUID) async -> Bool {
         guard canEdit, matches(contextID: contextID, documentID: documentID),
               let range = clipRangeInput else {
-            errorMessage = "片段范围尚未设置，原声稿没有改变。"
+            present(WorkflowIssue("片段范围尚未设置，原声稿没有改变。", code: "media.audio.clipRangeMissing"))
             return false
         }
         let clip = AudioClip(name: clipNameInput, range: range, note: clipNoteInput)
@@ -207,7 +211,7 @@ public final class ProjectAudioController {
     public func selectClip(id: UUID, contextID: UUID, documentID: UUID) async -> Bool {
         guard canEdit, matches(contextID: contextID, documentID: documentID),
               document?.clips.contains(where: { $0.id == id }) == true else {
-            errorMessage = "找不到要选择的已保存片段。"
+            present(WorkflowIssue("找不到要选择的已保存片段。", code: "media.audio.savedClipSelectionMissing"))
             return false
         }
         guard await enqueue(.selection(id), contextID: contextID, documentID: documentID,
@@ -230,7 +234,7 @@ public final class ProjectAudioController {
             errorMessage = nil
             return true
         } catch {
-            report(error, context: "原声音频检查失败；原件和草稿均未改变")
+            report(error, context: "原声音频检查失败；原件和草稿均未改变", code: "media.audio.inspectionFailed")
             return false
         }
     }
@@ -247,7 +251,7 @@ public final class ProjectAudioController {
             errorMessage = nil
             return true
         } catch {
-            report(error, context: "原声原件导出失败；请选择新的目标文件")
+            report(error, context: "原声原件导出失败；请选择新的目标文件", code: "media.audio.originalExportFailed")
             return false
         }
     }
@@ -256,7 +260,7 @@ public final class ProjectAudioController {
                            contextID: UUID, documentID: UUID) async -> Bool {
         guard admissionsOpen, matches(contextID: contextID, documentID: documentID),
               let range = document?.clips.first(where: { $0.id == id })?.range else {
-            errorMessage = "找不到要导出的已保存片段。"
+            present(WorkflowIssue("找不到要导出的已保存片段。", code: "media.audio.savedClipExportMissing"))
             return false
         }
         let scoped = destination.startAccessingSecurityScopedResource()
@@ -267,7 +271,7 @@ public final class ProjectAudioController {
             errorMessage = nil
             return true
         } catch {
-            report(error, context: "原声片段导出失败；请选择新的目标文件")
+            report(error, context: "原声片段导出失败；请选择新的目标文件", code: "media.audio.clipExportFailed")
             return false
         }
     }
@@ -286,7 +290,7 @@ public final class ProjectAudioController {
             errorMessage = nil
             return true
         } catch {
-            report(error, context: "原声范围导出失败；已保存选区没有改变")
+            report(error, context: "原声范围导出失败；已保存选区没有改变", code: "media.audio.rangeExportFailed")
             return false
         }
     }
@@ -306,12 +310,12 @@ public final class ProjectAudioController {
 
     public func startRecording(name: String) async -> Bool {
         guard admissionsOpen, recordingEnabled else {
-            report(AudioMediaError.unavailable("当前项目会话未启用录音能力"), context: "无法开始录音")
+            report(AudioMediaError.unavailable("当前项目会话未启用录音能力", presentationCode: "media.audio.unavailable.projectRecordingNotEnabled"), context: "无法开始录音", code: "media.audio.captureStartFailed")
             return false
         }
         guard isActive, !isStartingRecording, activeCaptureID == nil, finalizeTask == nil,
               transport.state != .requestingPermission, transport.state != .recording else {
-            errorMessage = "已有录音或最终化操作正在进行。"
+            present(WorkflowIssue("已有录音或最终化操作正在进行。", code: "media.audio.captureAlreadyActive"))
             return false
         }
         captureGeneration &+= 1
@@ -348,7 +352,7 @@ public final class ProjectAudioController {
                           self.captureGeneration == generation,
                           self.activeCaptureID == reservation.id else { throw CancellationError() }
                     guard checkedURL == url else {
-                        throw AudioMediaError.io("录音预约位置已改变；原文件和预约已保留")
+                        throw AudioMediaError.io("录音预约位置已改变；原文件和预约已保留", presentationCode: "media.audio.io.recordingLocationChanged")
                     }
                 },
                 createCapture: { [weak self] in
@@ -366,10 +370,10 @@ public final class ProjectAudioController {
             guard isActive, generation == captureGeneration else { return false }
             return transport.state == .recording || finalizingCaptureID == reservation.id
         } catch is CancellationError {
-            errorMessage = "录音许可请求已取消；预约已保留，可稍后恢复。"
+            present(WorkflowIssue("录音许可请求已取消；预约已保留，可稍后恢复。", code: "media.audio.capturePermissionCancelled"))
             return false
         } catch {
-            report(error, context: "录音未能开始；已登记的预约将保留供恢复")
+            report(error, context: "录音未能开始；已登记的预约将保留供恢复", code: "media.audio.captureStartRetained")
             if transport.state == .failed { captureFailureBlocksNavigation = true }
             return false
         }
@@ -389,7 +393,7 @@ public final class ProjectAudioController {
             _ = try transport.finishRecording()
             if wasRequestingPermission { permissionRequestDetached = true }
         } catch {
-            report(error, context: "录音设备已停止，但文件需要稍后恢复")
+            report(error, context: "录音设备已停止，但文件需要稍后恢复", code: "media.audio.captureStoppedNeedsRecovery")
             captureFailureBlocksNavigation = true
         }
         if wasRequestingPermission, finalizeTask == nil {
@@ -428,15 +432,15 @@ public final class ProjectAudioController {
         guard isActive, identity.contextID == contextID,
               activeCaptureID == nil || activeCaptureID == identity.captureID,
               finalizingCaptureID == nil || finalizingCaptureID == identity.captureID else {
-            throw AudioMediaError.unavailable("此录音凭据已过期，未停止其他录音")
+            throw AudioMediaError.unavailable("此录音凭据已过期，未停止其他录音", presentationCode: "media.audio.unavailable.captureHandleExpired")
         }
         if activeCaptureID != nil || finalizeTask != nil {
-            guard await finishRecording() else { throw AudioMediaError.unavailable(errorMessage ?? "录音尚未完成保存") }
+            guard await finishRecording() else { throw AudioMediaError.unavailable(errorMessage ?? "录音尚未完成保存", presentationCode: errorCode ?? "media.audio.recordingNotSaved", arguments: errorArguments) }
         }
         let snapshot = await store.snapshot()
         guard isActive, let asset = snapshot.assets.first(where: { $0.id == identity.captureID }),
               asset.role == .original, asset.metadata.audio?.origin == .microphone else {
-            throw AudioMediaError.unavailable("本次录音尚无已保存产物；原预约保留，不能使用以前的录音代替")
+            throw AudioMediaError.unavailable("本次录音尚无已保存产物；原预约保留，不能使用以前的录音代替", presentationCode: "media.audio.unavailable.recordingHasNoSavedOutput")
         }
         return asset.id
     }
@@ -444,7 +448,7 @@ public final class ProjectAudioController {
     public func retryPendingCapture(id: UUID) async -> Bool {
         guard isActive, pendingCaptures.contains(where: { $0.id == id }), finalizeTask == nil,
               transport.state != .recording, transport.state != .requestingPermission else {
-            errorMessage = "找不到可恢复的录音预约，或另一音频操作尚未结束。"
+            present(WorkflowIssue("找不到可恢复的录音预约，或另一音频操作尚未结束。", code: "media.audio.captureRecoveryUnavailable"))
             return false
         }
         return await awaitFinalize(scheduleFinalize(id: id, expectedURL: nil, capture: nil))
@@ -456,7 +460,7 @@ public final class ProjectAudioController {
               pendingCaptures.contains(where: { $0.id == id }),
               !isStartingRecording, finalizeTask == nil,
               transport.state != .recording, transport.state != .requestingPermission else {
-            errorMessage = "待恢复录音当前不能安全重试；请先提交编辑并停止其他音频操作。"
+            present(WorkflowIssue("待恢复录音当前不能安全重试；请先提交编辑并停止其他音频操作。", code: "media.audio.captureRetryUnavailable"))
             return false
         }
         admissionsOpen = false
@@ -464,7 +468,7 @@ public final class ProjectAudioController {
         await writeTail?.value
         guard !hasUnsubmittedInput else {
             admissionsOpen = true
-            errorMessage = navigationBlockMessage
+            present(navigationBlockIssue)
             return false
         }
         return true
@@ -488,8 +492,8 @@ public final class ProjectAudioController {
     /// Called before generic inference draining so a recording never makes close wait on itself.
     func prepareForNavigation() async -> Bool {
         guard isActive else { return true }
-        if let message = navigationBlockMessage {
-            errorMessage = message
+        if let issue = navigationBlockIssue {
+            present(issue)
             return false
         }
         admissionsOpen = false
@@ -506,8 +510,8 @@ public final class ProjectAudioController {
         }
         if let task = finalizeTask, !(await awaitFinalize(task)) { admissionsOpen = true; return false }
         await writeTail?.value
-        if let message = navigationBlockMessage {
-            errorMessage = message
+        if let issue = navigationBlockIssue {
+            present(issue)
             admissionsOpen = true
             return false
         }
@@ -519,7 +523,7 @@ public final class ProjectAudioController {
     func flushPendingWrites() async -> Bool {
         await writeTail?.value
         if hasUnsubmittedInput {
-            errorMessage = navigationBlockMessage
+            present(navigationBlockIssue)
             return false
         }
         return true
@@ -577,7 +581,7 @@ public final class ProjectAudioController {
         }
         if !changed { return true }
         guard expectedRevision < UInt64.max else {
-            report(ProjectStoreError.invalidProject("原声稿修订编号已耗尽。"), context: "原声稿未保存")
+            report(ProjectStoreError.invalidProject("原声稿修订编号已耗尽。"), context: "原声稿未保存", code: "media.audio.draftNotSaved")
             return false
         }
         next.revision = expectedRevision + 1
@@ -600,7 +604,7 @@ public final class ProjectAudioController {
             errorMessage = nil
             return true
         } catch {
-            report(error, context: "原声稿尚未保存；输入仍保留在当前窗口")
+            report(error, context: "原声稿尚未保存；输入仍保留在当前窗口", code: "media.audio.draftSaveFailed")
             return false
         }
     }
@@ -618,7 +622,9 @@ public final class ProjectAudioController {
         guard isActive, let id = activeCaptureID, let expected = activeCaptureURL,
               url.standardizedFileURL == expected.standardizedFileURL else { return }
         if let error {
-            errorMessage = "录音设备已关闭，预约和原始文件已保留：\(error)"
+            let cause = WorkflowIssue(error, code: transport.errorCode, arguments: transport.errorArguments)
+            present(WorkflowIssue("录音设备已关闭，预约和原始文件已保留：\(error)",
+                code: "media.audio.captureClosedRetained", arguments: WorkflowIssue.causeArguments(for: cause)))
             captureFailureBlocksNavigation = true
             return
         }
@@ -668,7 +674,7 @@ public final class ProjectAudioController {
                 return true
             } catch {
                 guard self.isActive, self.finalizeToken == token else { return false }
-                self.report(error, context: "录音最终化失败；预约和原始文件均已保留，可显式重试")
+                self.report(error, context: "录音最终化失败；预约和原始文件均已保留，可显式重试", code: "media.audio.captureFinalizationFailed")
                 self.captureFailureBlocksNavigation = true
                 return false
             }
@@ -693,11 +699,16 @@ public final class ProjectAudioController {
     }
 
     private func rejectStaleEditor() {
-        errorMessage = "原声编辑器所属的项目或文档已改变；未对当前文档执行操作。"
+        present(WorkflowIssue("原声编辑器所属的项目或文档已改变；未对当前文档执行操作。", code: "media.audio.editorTargetChanged"))
     }
 
-    private func report(_ error: Error, context: String) {
-        errorMessage = "\(context)。\n\(error.localizedDescription)"
+    private func present(_ issue: WorkflowIssue?) {
+        errorMessage = issue?.reason; errorCode = issue?.code; errorArguments = issue?.arguments ?? [:]
+    }
+
+    private func report(_ error: Error, context: String, code: String) {
+        present(WorkflowIssue("\(context)。\n\(error.localizedDescription)", code: code,
+                              arguments: WorkflowIssue.causeArguments(for: error)))
         transport.present(error)
     }
 
@@ -715,7 +726,7 @@ public final class ProjectAudioController {
                                           range: range)
             return true
         } catch {
-            report(error, context: "原声已检查，但无法准备播放")
+            report(error, context: "原声已检查，但无法准备播放", code: "media.audio.playbackPreparationFailed")
             return false
         }
     }

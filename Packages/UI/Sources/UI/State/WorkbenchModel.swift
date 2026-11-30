@@ -212,7 +212,7 @@ public final class WorkbenchModel {
     }
     public var textDocumentSaveStatus: String {
         guard let text = projectSession.text else { return "" }
-        if let error = text.errorMessage { return ChatErrorText.display(error, language: language) }
+        if let error = text.errorMessage { return ChatErrorText.display(error, code: text.errorCode, arguments: text.errorArguments, language: language) }
         return nativeText(text.isSaving ? "text.saving" : text.isDirty ? "text.unsaved" : "text.saved")
     }
     public func createVideoCreation() async {

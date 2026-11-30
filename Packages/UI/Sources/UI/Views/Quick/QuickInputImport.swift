@@ -33,7 +33,7 @@ import Foundation
         init(_ error: any Error, label: String? = nil, binding: Bool = false) {
             raw = error.localizedDescription
             let presentation = WorkflowIssue.presentation(for: error)
-            key = presentation?.code ?? "workflow.stepStatus.failed"; arguments = presentation?.arguments ?? [:]
+            key = presentation?.code ?? "workflow.stepStatus.failed"; arguments = presentation?.arguments ?? ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)]
             self.label = label.map(ItemLabel.original); self.binding = binding
         }
         init(raw: String, key: String, arguments: [String: String]) {

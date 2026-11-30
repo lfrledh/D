@@ -13,7 +13,7 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
     case archiveTooLarge
     case unsupportedArchiveVersion
     case malformedArchive
-    case inferenceFailed(String)
+    case inferenceFailed(String, presentationCode: String? = nil, arguments: [String: String] = [:])
 
     public var errorDescription: String? {
         switch self {
@@ -28,7 +28,24 @@ public enum TextDraftError: Error, Sendable, Equatable, LocalizedError {
         case .archiveTooLarge: "The draft archive exceeds its size limit."
         case .unsupportedArchiveVersion: "The draft archive schema version is unsupported."
         case .malformedArchive: "The draft archive is malformed."
-        case .inferenceFailed(let message): message
+        case .inferenceFailed(let message, _, _): message
+        }
+    }
+
+    var presentation: WorkflowIssue {
+        switch self {
+        case .inferenceFailed(_, let code, let arguments): return .init(localizedDescription, code: code ?? "media.draft.inferenceFailed", arguments: arguments)
+        case .textTooLarge: return .init(localizedDescription, code: "media.draft.textTooLarge")
+        case .invalidSelection: return .init(localizedDescription, code: "media.draft.invalidSelection")
+        case .alreadyRunning: return .init(localizedDescription, code: "media.draft.alreadyRunning")
+        case .noAcceptableCandidate: return .init(localizedDescription, code: "media.draft.noAcceptableCandidate")
+        case .noUndoAvailable: return .init(localizedDescription, code: "media.draft.noUndoAvailable")
+        case .nonTextOutput: return .init(localizedDescription, code: "media.draft.nonTextOutput")
+        case .emptyReplacement: return .init(localizedDescription, code: "media.draft.emptyReplacement")
+        case .replacementTooLarge: return .init(localizedDescription, code: "media.draft.replacementTooLarge")
+        case .archiveTooLarge: return .init(localizedDescription, code: "media.draft.archiveTooLarge")
+        case .unsupportedArchiveVersion: return .init(localizedDescription, code: "media.draft.unsupportedArchiveVersion")
+        case .malformedArchive: return .init(localizedDescription, code: "media.draft.malformedArchive")
         }
     }
 }

@@ -231,20 +231,27 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
     }
     /// Preserve a nested owned cause without storing translated text. The UI
     /// formats the cause through the same language pack; details keep its parameters.
-    public static func causeArguments(for error: any Error) -> [String: String] {
+    public static func causeArguments(for error: any Error, name: String = "cause") -> [String: String] {
         let issue = presentation(for: error)
-        var values = ["causeCode": issue?.code ?? "workflow.stepStatus.failed"]
+        var values = [name + "Code": issue?.code ?? "workflow.stepStatus.failed"]
+        let prefix = name + "."
         if let arguments = issue?.arguments {
-            for (name, value) in arguments { values["cause." + name] = value }
+            for (name, value) in arguments { values[prefix + name] = value }
         } else if issue == nil {
-            values["cause.domain"] = (error as NSError).domain
-            values["cause.systemCode"] = String((error as NSError).code)
+            values[prefix + "domain"] = (error as NSError).domain
+            values[prefix + "systemCode"] = String((error as NSError).code)
         }
         return values
     }
     /// Presentation only: callers retain and catch the original error type.
     public static func presentation(for error: any Error) -> WorkflowIssue? {
         if let model = error as? ModelLibraryError { return model.presentation }
+        if let extraction = error as? DocumentTextExtractionError { return extraction.presentation }
+        if let value = error as? AudioMediaError { return value.presentation }
+        if let value = error as? VideoInspectionError { return value.presentation }
+        if let value = error as? TextSourcesError { return value.presentation }
+        if let value = error as? TextDraftError { return value.presentation }
+
         if let credential = error as? ModelCredentialIssue {
             return .init(credential.localizedDescription, code: "modelManagement.accessError." + credential.localizationKey,
                 arguments: credential.statusCode.map { ["code": String($0)] } ?? [:])
@@ -276,7 +283,9 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         let code: String
         var arguments: [String: String] = [:]
         switch failure {
-        case .invalidRequest: code = "invalidRequest"
+        case .invalidRequest(_, let presentationCode, let values):
+            if let presentationCode { return .init(failure.localizedDescription, code: presentationCode, arguments: values ?? [:]) }
+            code = "invalidRequest"
         case .unknownBackend(let id): code = "unknownBackend"; arguments = ["id": id]
         case .unsupportedCapability(let value): code = "unsupportedCapability"; arguments = ["capability": value.rawValue]
         case .duplicateRun: code = "duplicateRun"

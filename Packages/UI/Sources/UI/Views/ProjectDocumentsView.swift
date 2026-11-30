@@ -248,11 +248,11 @@ public struct ProjectDocumentsView: View {
                                             guard model.projectSession === owner, owner.activeDocumentID == documentID,
                                                   owner.audio?.contextID == contextID, choice.kind == .pitch,
                                                   !owner.pitchIsBusy else {
-                                                throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"))
+                                                throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                                             }
                                         }
                                         library.isPresented = false
-                                    } catch { library.errorMessage = error.localizedDescription }
+                                    } catch { library.report(error, context: library.managementText("operationFailed")) }
                                 }
                                 library.captureSelectionPresentation("SwiftF0") {
                                     model.projectSession === owner && owner.activeDocumentID == documentID
@@ -370,7 +370,7 @@ public struct ProjectDocumentsView: View {
                     TextSourcesView(notebook: sources.notebook, partialAnswer: sources.partialAnswer,
                         isRunning: project.isTextWorking, isCancelling: sources.isCancelling,
                         isSaving: sources.isSaving, canAsk: project.canAskTextSources, canUndo: sources.canUndo,
-                        errorMessage: sources.errorMessage,
+                        errorMessage: sources.errorMessage, errorCode: sources.errorCode, errorArguments: sources.errorArguments,
                         canAccept: { sources.canAccept($0) && !project.isBusy }, citationSummary: sources.citationSummary,
                         actions: .init(
                             importSource: { Task { await model.importTextSource(documentID: id, epoch: epoch) } },
@@ -649,7 +649,7 @@ private struct DocumentNameEditor: View {
     let context: DocumentNameContext
     @State private var name: String
     @State private var saving = false
-    @State private var saveError: String?
+    @State private var saveError: WorkflowIssue?
     @WorkbenchDismiss private var dismiss
 
     init(model: WorkbenchModel, context: DocumentNameContext) {
@@ -667,7 +667,7 @@ private struct DocumentNameEditor: View {
             TextField(workflowText(legacyLanguage, "consistency.legacy.WorkbenchView.52"), text: $name)
                 .textFieldStyle(WorkbenchGlassTextFieldStyle())
                 .accessibilityIdentifier("document-name")
-            if let saveError { Text(saveError).font(.caption).foregroundStyle(.red) }
+            if let saveError { WorkbenchIssueText(raw: saveError.reason, key: saveError.code, arguments: saveError.arguments ?? [:]).font(.caption).foregroundStyle(.red) }
             if model.editorCloseAttempted {
                 Text(workflowText(legacyLanguage, "consistency.legacy.WorkbenchView.53"))
                     .font(.caption).accessibilityIdentifier("pending-editor-close")
@@ -680,7 +680,7 @@ private struct DocumentNameEditor: View {
                     Task {
                         defer { saving = false }
                         do { try await saveDraft(); $dismiss() }
-                        catch { saveError = error.localizedDescription }
+                        catch { saveError = WorkflowIssue(presenting: error, fallbackCode: "consistency.legacy.WorkbenchView.55") }
                     }
                 }
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -698,7 +698,7 @@ private struct DocumentNameEditor: View {
         else { await model.createDocument(name: value) }
         let saved = context.documentID.map { identifier in model.documents.contains { $0.id == identifier && $0.name == value } }
             ?? (model.documents.count > previousCount && model.activeDocument?.name == value)
-        guard saved else { throw WorkflowIssue(model.errorMessage ?? workflowText(legacyLanguage, "consistency.legacy.WorkbenchView.55")) }
+        guard saved else { throw WorkflowIssue(model.errorMessage ?? workflowText(legacyLanguage, "consistency.legacy.WorkbenchView.55"), code: model.projectSession.errorCode ?? "consistency.legacy.WorkbenchView.55", arguments: model.projectSession.errorArguments) }
     }
 
 }

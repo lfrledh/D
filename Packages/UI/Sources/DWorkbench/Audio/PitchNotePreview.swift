@@ -12,7 +12,7 @@ public enum PitchNotePreview {
 
         let notes = try PitchInterpretation(result: result).notes
         guard !notes.isEmpty else {
-            throw InferenceFailure.invalidRequest("The pitch analysis contains no exchangeable notes.")
+            throw InferenceFailure.invalidRequest("The pitch analysis contains no exchangeable notes.", presentationCode: "media.request.invalidRequest.pitchHasNoExchangeableNotes")
         }
         try Task.checkCancellation()
 
