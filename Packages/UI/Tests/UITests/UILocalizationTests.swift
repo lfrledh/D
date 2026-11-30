@@ -8,6 +8,41 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func completeJapaneseFixtureLoadsByResourceDiscoveryWithoutBusinessChanges() throws {
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent("language-fixture-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = UILanguageStore(preferredLanguages: ["en"])
+        let encoder = JSONEncoder()
+        // Use the exact production language resource, with every placeholder kept.
+        let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let resources = packageRoot.appendingPathComponent("Sources/UI/Resources/Localization")
+        let english = try LanguagePackCodec.decodeBuiltIn(Data(contentsOf: resources.appendingPathComponent("en.json")))
+        for locale in ["en", "zh-Hans"] {
+            try FileManager.default.copyItem(at: resources.appendingPathComponent(locale + ".json"), to: root.appendingPathComponent(locale + ".json"))
+        }
+        let japanese = LanguagePack(schemaVersion: 1, locale: "ja", displayName: "日本語",
+            strings: english.strings.mapValues { "［日本語］" + $0 })
+        try encoder.encode(japanese).write(to: root.appendingPathComponent("ja.json"))
+        try Data("{\"entries\":[]}".utf8).write(to: root.appendingPathComponent("WorkbenchFeatureHelp.json"))
+        let names = UILanguageStore.bundledResources(in: root)
+        #expect(names == ["en", "ja", "zh-Hans"])
+        let store = UILanguageStore(settings: nil, directory: nil, preferredLanguages: ["ja"],
+            builtInData: { try Data(contentsOf: root.appendingPathComponent($0 + ".json")) }, builtInResources: names)
+        #expect(store.effectiveLanguageIdentifier == "ja")
+        #expect(store.diagnostics.isEmpty)
+        for (key, value) in japanese.strings {
+            #expect(store.text(key, fallback: "MISSING") == value)
+            #expect(source.text(key, fallback: "MISSING") == english.strings[key])
+        }
+        // This fixture is never copied into the shipping App. Untrusted external
+        // imports retain their bounded validation; no DEBUG injection is used.
+        #expect(throws: LanguagePackValidationError.tooManyEntries) {
+            try LanguagePackCodec.decode(encoder.encode(LanguagePack(schemaVersion: 1, locale: "ja", displayName: "日本語", strings: english.strings.mapValues { _ in "test" })), english: english)
+        }
+    }
+
     @Test func startupDiagnosticsKeepTypedCausesAndFollowLanguageIncludingBrokenBuiltIns() throws {
         let store = UILanguageStore(preferredLanguages: ["en"])
         let invalid = UILanguageDiagnostic(.externalInvalid, name: "user-pack.json", detail: "exact original diagnostic")

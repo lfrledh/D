@@ -131,17 +131,17 @@ public final class UILanguageStore {
         preferredLanguages: [String] = Locale.preferredLanguages
     ) {
         self.init(settings: settings, directory: directory, preferredLanguages: preferredLanguages,
-                  builtInData: Self.bundledData)
+                  builtInData: Self.bundledData, builtInResources: Self.bundledResources())
     }
 
     init(settings: UserDefaults?, directory: URL?, preferredLanguages: [String],
-         builtInData: (String) throws -> Data
+         builtInData: (String) throws -> Data, builtInResources: [String] = ["en", "zh-Hans"]
     ) {
         self.settings = settings
         self.directory = directory
         self.preferredLanguages = preferredLanguages
         self.selection = settings?.string(forKey: Self.selectionDefaultsKey) ?? Self.systemIdentifier
-        loadBuiltIns(builtInData)
+        loadBuiltIns(builtInData, resources: builtInResources)
         loadExternalPacks()
         if selection != Self.systemIdentifier {
             if let exact = exactIdentifier(for: selection) {
@@ -239,8 +239,29 @@ public final class UILanguageStore {
         }
         return try Data(contentsOf: url)
     }
-    private func loadBuiltIns(_ read: (String) throws -> Data) {
-        for resource in ["en", "zh-Hans"] {
+    /// Discover only language-pack files in the signed resource bundle. A new
+    /// locale requires a resource file, not another business-code branch. The
+    /// two required packs still produce the existing diagnostics if missing.
+    static func bundledResources(in directory: URL? = Bundle.module.resourceURL) -> [String] {
+        guard let directory else { return ["en", "zh-Hans"] }
+        var names = Set(["en", "zh-Hans"])
+        for folder in [directory, directory.appendingPathComponent("Localization")] {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: folder,
+                includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            for url in urls where url.pathExtension == "json" {
+                let name = url.deletingPathExtension().lastPathComponent
+                // Excludes help/configuration JSON; locale names use BCP-47 syntax.
+                guard (try? LanguagePackCodec.normalizedLocale(name)) != nil,
+                      let data = try? Data(contentsOf: url),
+                      let header = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      header["locale"] as? String == name, header["strings"] is [String: Any] else { continue }
+                names.insert(name)
+            }
+        }
+        return ["en"] + names.subtracting(["en"]).sorted()
+    }
+    private func loadBuiltIns(_ read: (String) throws -> Data, resources: [String]) {
+        for resource in ["en"] + Set(resources).subtracting(["en"]).sorted() {
             let data: Data
             do { data = try read(resource) }
             catch {
