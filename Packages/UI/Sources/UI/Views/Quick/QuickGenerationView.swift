@@ -231,7 +231,7 @@ struct QuickGenerationView: View {
         }
         .workbenchSheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }), title: workflowText(language, "childPanel.name.preview")) {
             if let reference = preview { VStack {
-                HStack { Button(baselineText(language, "label.572cf45ba436")) { preview = nil }.keyboardShortcut(.cancelAction); Spacer() }
+                HStack { Button(baselineText(language, "label.back")) { preview = nil }.keyboardShortcut(.cancelAction); Spacer() }
                 QuickAssetPreview(store: quick.store, reference: reference, compact: false)
             }.padding(20).frame(minWidth: 560, minHeight: 360) }
         }
@@ -279,7 +279,7 @@ struct QuickGenerationView: View {
                             }
                         } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }.help(audioText("details"))
                             .environment(\.workbenchMenuContext, "quick-audio-history:\(ObjectIdentifier(quick)):\(ObjectIdentifier(quick.store)):\(draft.id)")
-                    } else { Button(baselineText(language, "label.7d9795fa3684")) { onSettingsToCanvas(draft) } }
+                    } else { Button(baselineText(language, "label.useSettingsInWorkflow")) { onSettingsToCanvas(draft) } }
                 }
             }.padding(20)
     }
@@ -290,7 +290,7 @@ struct QuickGenerationView: View {
                         if let definition, let draft = quick.draft {
                             if assets {
                             if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
-                                Text(baselineText(language, "label.bf8881ad5d3a")).font(.subheadline)
+                                Text(baselineText(language, "label.referenceTextOptional")).font(.subheadline)
                                 TextEditor(text: Binding(get: { draft.inputs["content"]?.datum?.text ?? "" },
                                     set: { quick.setInput("content", value: $0.isEmpty ? nil : .data(.text($0)), draftID: draft.id) }))
                                     .frame(minHeight: 100).padding(6).workbenchInputSurface()
@@ -332,12 +332,12 @@ struct QuickGenerationView: View {
                                             Text(draft.inputs[port.id] == nil ? refinementText("unboundInput", fallback: "未绑定输入") : refinementText("savedInput", fallback: "已保存输入快照")).foregroundStyle(.secondary)
                                             Spacer()
                                             if draft.inputs[port.id] != nil {
-                                                Button(baselineText(language, "label.6135d4159e89", fallback: refinementText("removeInput", fallback: "移除"))) { quick.setInput(port.id, value: nil, draftID: draft.id) }
+                                                Button(baselineText(language, "label.remove", fallback: refinementText("removeInput", fallback: "移除"))) { quick.setInput(port.id, value: nil, draftID: draft.id) }
                                             }
                                         }
                                     }
                                     HStack {
-                                        Button(baselineText(language, "label.1b9818e1adfe")) {
+                                        Button(baselineText(language, "label.importAction")) {
                                             _ = startInputAction { ticket in await importInput(port: port, draft: draft, ticket: ticket) }
                                         }
                                         Button(inputLabel("paste", english: "Paste", chinese: "粘贴")) {
@@ -369,7 +369,7 @@ struct QuickGenerationView: View {
                                 }
                             }
                             } else {
-                            DisclosureGroup(baselineText(language, "label.44455611b910"), isExpanded: $advanced) {
+                            DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
                                 VStack(alignment: .leading, spacing: 14) {
                                     ForEach(definition.fields.filter { WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id) }) { field in
                                         QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID, modelIdentity: draft.node.parameters["modelID"]?.string, field: field, value: WorkflowParameterPresentation.value(field, node: draft.node),
@@ -386,7 +386,7 @@ struct QuickGenerationView: View {
                             }
                             Stepper(workflowText(language, "quick.field.count") + " · \(draft.attempts)", value: Binding(get: { draft.attempts },
                                 set: { quick.setAttempts($0, draftID: draft.id) }), in: 1...8)
-                            Text(baselineText(language, "label.3238f75ca285"))
+                            Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
                                 .font(.caption).foregroundStyle(.secondary)
                             }
                             if let result = inputImportResult, result.display(language) != nil {
@@ -395,8 +395,8 @@ struct QuickGenerationView: View {
                             if let notice = displayedInputNotice { Text(notice).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         } else {
                             if let error = quick.error { WorkbenchIssueText(raw: error, key: quick.errorCode).foregroundStyle(.red).textSelection(.enabled) }
-                            ContentUnavailableView(baselineText(language, "label.48ccfc0d2104"), systemImage: "square.stack.3d.up",
-                                description: Text(baselineText(language, "label.6f33836bdd1a")))
+                            ContentUnavailableView(baselineText(language, "label.startWithAModel"), systemImage: "square.stack.3d.up",
+                                description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
                             Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
                         }
                     }.padding(22)
@@ -411,7 +411,7 @@ struct QuickGenerationView: View {
                     ProgressView().controlSize(.small)
                     Button(workflowText(language, "quick.action.stop")) { Task { await quick.cancel() } }
                 } else if quick.pendingSaveRunID != nil || quick.saveIssue != nil {
-                    Button(baselineText(language, "label.fb412bfea70f")) { Task { await quick.retrySave() } }
+                    Button(baselineText(language, "label.retrySavingNoRegeneration")) { Task { await quick.retrySave() } }
                 } else {
                     Button(workflowText(language, "quick.action.generate")) { quick.start() }.buttonStyle(WorkbenchPrimaryButtonStyle())
                         .disabled(!quick.canStart)
@@ -459,9 +459,9 @@ struct QuickGenerationView: View {
                 QuickMediaViewport(store: quick.store, reference: reference)
                     .id(reference).frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack {
-                    Button(baselineText(language, "label.1c66265feb9f"), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
+                    Button(baselineText(language, "label.useResultInWorkflow"), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
                     Spacer()
-                    Button(baselineText(language, "label.643e7408e6a7"), systemImage: "square.and.arrow.up") { Task { await export(reference) } }
+                    Button(baselineText(language, "label.exportAction"), systemImage: "square.and.arrow.up") { Task { await export(reference) } }
                 }
             } else {
                 ContentUnavailableView(refinementText("preview", fallback: "预览"), systemImage: quick.category == .image ? "photo" : "video", description: Text(refinementText("previewHelp", fallback: "生成后在这里查看；素材与结果保留在右侧。")))
@@ -560,12 +560,12 @@ struct QuickGenerationView: View {
                                         if quick.category == .audio { QuickAudioCandidate(store: quick.store, reference: reference, attempt: run.attemptIndex) }
                                         else if !WorkflowModelRoutes.isLanguage(run.draft.node.operationID) { QuickAssetPreview(store: quick.store, reference: reference, compact: true) }
                                         HStack {
-                                            Button(baselineText(language, "label.db8db0530432")) {
+                                            Button(baselineText(language, "label.view")) {
                                                 if detailRun != nil { pendingPreview = reference; detailRun = nil }
                                                 else { preview = reference }
                                             }
-                                            Button(baselineText(language, "label.1c66265feb9f")) { onResultToCanvas(reference) }
-                                            Button(baselineText(language, "label.643e7408e6a7")) { Task { await export(reference) } }
+                                            Button(baselineText(language, "label.useResultInWorkflow")) { onResultToCanvas(reference) }
+                                            Button(baselineText(language, "label.exportAction")) { Task { await export(reference) } }
                                         }
                                     }
                                 }
@@ -577,7 +577,7 @@ struct QuickGenerationView: View {
                                 }
                                 if QuickAudioPresentation.requiresWorkflow(run.draft) { Button(audioText("continue")) { onSettingsToCanvas(run.draft) } }
                                 if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).font(.caption).foregroundStyle(.secondary) }
-                                DisclosureGroup(baselineText(language, "label.b27824d6e4d6")) {
+                                DisclosureGroup(baselineText(language, "label.inputsAndSettingsForThisGeneration")) {
                                     Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")
                                         .font(.caption.monospaced()).textSelection(.enabled)
                                 }
@@ -783,7 +783,7 @@ struct QuickAssetPreview: View {
             else if let text { Text(text).textSelection(.enabled).lineLimit(compact ? 8 : nil) }
             else if let noticeKey { Text(workflowText(language, noticeKey)).foregroundStyle(.secondary) }
             else if let issue { Text(issue).foregroundStyle(.red) }
-            else { ProgressView(baselineText(language, "label.0dee08a39132")) }
+            else { ProgressView(baselineText(language, "label.readingAssetAction")) }
         }
         .task(id: identity) {
             let generation = UUID(); requestGeneration = generation

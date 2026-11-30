@@ -27,13 +27,13 @@ struct ProjectVideoCandidatesView: View {
     }
     private var previewAndCandidates: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(consistencyText(consistencyLanguage, "remaining.13d61fea9f17")).font(.headline)
+            Text(consistencyText(consistencyLanguage, "remaining.preview")).font(.headline)
             VideoPreview(url: isBusy ? nil : previewURL, identity: previewIdentity)
                 .frame(minHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("video-create-preview")
             Divider()
-            Text(consistencyText(consistencyLanguage, "remaining.64af28c77281")).font(.headline)
-            if candidates.isEmpty { Text(consistencyText(consistencyLanguage, "remaining.a5411c8ab0d6")).font(.caption).foregroundStyle(.secondary) }
+            Text(consistencyText(consistencyLanguage, "remaining.candidates")).font(.headline)
+            if candidates.isEmpty { Text(consistencyText(consistencyLanguage, "remaining.noCandidatesYetEnterAPromptToCreateOne")).font(.caption).foregroundStyle(.secondary) }
             ForEach(candidates) { candidateRow($0) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,33 +49,33 @@ struct ProjectVideoCandidatesView: View {
             }
             .disabled(isBusy).accessibilityIdentifier("video-create-select-\(asset.id.uuidString)")
             HStack {
-                if selectedAssetID == asset.id { Text(consistencyText(consistencyLanguage, "remaining.3f4ebc4aad97")).font(.caption) }
-                if adoptedAssetID == asset.id { Text(consistencyText(consistencyLanguage, "remaining.5e2cfe70a09c")).font(.caption) }
-                if rejected { Text(consistencyText(consistencyLanguage, "remaining.f098218a3032")).font(.caption).foregroundStyle(.secondary) }
+                if selectedAssetID == asset.id { Text(consistencyText(consistencyLanguage, "remaining.selected")).font(.caption) }
+                if adoptedAssetID == asset.id { Text(consistencyText(consistencyLanguage, "remaining.adopted")).font(.caption) }
+                if rejected { Text(consistencyText(consistencyLanguage, "remaining.rejected")).font(.caption).foregroundStyle(.secondary) }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 8)], alignment: .leading, spacing: 8) {
-                Button(consistencyText(consistencyLanguage, "remaining.13d61fea9f17")) { _ = VideoCreationButtonHandler.preview(asset.id, isBusy: isBusy, actions: actions) }
+                Button(consistencyText(consistencyLanguage, "remaining.preview")) { _ = VideoCreationButtonHandler.preview(asset.id, isBusy: isBusy, actions: actions) }
                     .disabled(isBusy).accessibilityIdentifier("video-create-preview-\(asset.id.uuidString)")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-preview-\(asset.id.uuidString)", $0)
                     }
-                Button(consistencyText(consistencyLanguage, "remaining.6f6004072ae7")) { _ = VideoCreationButtonHandler.adopt(asset.id, isRejected: rejected, isBusy: isBusy, actions: actions) }
+                Button(consistencyText(consistencyLanguage, "remaining.adopt")) { _ = VideoCreationButtonHandler.adopt(asset.id, isRejected: rejected, isBusy: isBusy, actions: actions) }
                     .disabled(isBusy || rejected).accessibilityIdentifier("video-create-adopt-\(asset.id.uuidString)")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-adopt-\(asset.id.uuidString)", $0)
                     }
-                Button(rejected ? consistencyText(consistencyLanguage, "remaining.e0534b8a4e46") : consistencyText(consistencyLanguage, "remaining.136de7a8c46f")) { _ = VideoCreationButtonHandler.setRejected(asset.id, currentlyRejected: rejected, isBusy: isBusy, actions: actions) }
+                Button(rejected ? consistencyText(consistencyLanguage, "remaining.restore") : consistencyText(consistencyLanguage, "remaining.reject")) { _ = VideoCreationButtonHandler.setRejected(asset.id, currentlyRejected: rejected, isBusy: isBusy, actions: actions) }
                     .disabled(isBusy).accessibilityIdentifier("video-create-reject-\(asset.id.uuidString)")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-reject-\(asset.id.uuidString)", $0)
                     }
-                Button(consistencyText(consistencyLanguage, "remaining.76420433f22d")) { _ = VideoCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }
+                Button(consistencyText(consistencyLanguage, "remaining.export")) { _ = VideoCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }
                     .disabled(isBusy).accessibilityIdentifier("video-create-export-\(asset.id.uuidString)")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-export-\(asset.id.uuidString)", $0)
                     }
             }
-            if rejected { Text(consistencyText(consistencyLanguage, "remaining.6157749829c0")).font(.caption).foregroundStyle(.secondary) }
+            if rejected { Text(consistencyText(consistencyLanguage, "remaining.rejectionDoesNotDeleteTheOriginalOrCandidate")).font(.caption).foregroundStyle(.secondary) }
         }
         .accessibilityIdentifier("video-create-candidate-\(asset.id.uuidString)")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {

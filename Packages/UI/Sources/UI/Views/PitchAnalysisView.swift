@@ -122,7 +122,7 @@ public struct PitchAnalysisView: View {
                 header
                 switch PitchAnalysisViewActionGate.resultState(result: result) {
                 case .absent:
-                    Text(consistencyText(consistencyLanguage, "remaining.a7cbfa556a1d"))
+                    Text(consistencyText(consistencyLanguage, "remaining.noPitchCandidateYetSelectASavedMonophonicSourceRangeTo"))
                         .foregroundStyle(.secondary)
                 case .valid(let interpretation):
                     if let result {
@@ -144,8 +144,8 @@ public struct PitchAnalysisView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(consistencyText(consistencyLanguage, "remaining.5d82c7269793")).font(.title3)
-            Text(consistencyText(consistencyLanguage, "remaining.8e57a953f0a3"))
+            Text(consistencyText(consistencyLanguage, "remaining.pitchCandidate")).font(.title3)
+            Text(consistencyText(consistencyLanguage, "remaining.continuousPitchIsTheModelTrajectoryApproximateNotesAreMonophonicCandidates"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -153,50 +153,50 @@ public struct PitchAnalysisView: View {
     @ViewBuilder
     private func resultSummary(_ result: PitchAnalysisResult, interpretation: PitchInterpretation) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(consistencyText(consistencyLanguage, "remaining.f130cfb4c000", arguments: ["v0": String(describing: analysisSeconds(result).formatted(.number.precision(.fractionLength(3))))]))
+            Text(consistencyText(consistencyLanguage, "remaining.analysisDurationSeconds", arguments: ["v0": String(describing: analysisSeconds(result).formatted(.number.precision(.fractionLength(3))))]))
                 .font(.caption).foregroundStyle(.secondary)
             if result.hasVoicedPitch {
-                Text(consistencyText(consistencyLanguage, "remaining.5784955dce5e", arguments: ["v0": String(describing: min(result.frames.count, 12)), "v1": String(describing: result.frames.count)]))
+                Text(consistencyText(consistencyLanguage, "remaining.continuousPitchTrajectoryFirstFrames", arguments: ["v0": String(describing: min(result.frames.count, 12)), "v1": String(describing: result.frames.count)]))
                     .font(.headline)
                 ForEach(Array(result.frames.prefix(12).enumerated()), id: \.offset) { pair in
                     frameRow(index: pair.offset, frame: pair.element)
                 }
             } else {
-                Text(consistencyText(consistencyLanguage, "remaining.8625fbb2f773")).font(.headline)
-                Text(consistencyText(consistencyLanguage, "remaining.eb5ae6c21d61"))
+                Text(consistencyText(consistencyLanguage, "remaining.noReliableMonophonicPitchDetected")).font(.headline)
+                Text(consistencyText(consistencyLanguage, "remaining.thisIsANormalRecognitionOutcomeNotASystemError"))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Text(consistencyText(consistencyLanguage, "remaining.435b0017dced")).font(.headline)
+            Text(consistencyText(consistencyLanguage, "remaining.approximateNoteCandidates")).font(.headline)
             if !interpretation.notes.isEmpty {
                 ForEach(Array(interpretation.notes.prefix(12).enumerated()), id: \.offset) { pair in
-                    Text(consistencyText(consistencyLanguage, "remaining.de18c979ccc0", arguments: ["v0": String(describing: noteName(pair.element.midiNote)), "v1": String(describing: pair.element.midiNote), "v2": String(describing: pair.element.startSample), "v3": String(describing: pair.element.endSample), "v4": String(describing: sampleSeconds(pair.element.startSample).formatted(.number.precision(.fractionLength(3)))), "v5": String(describing: sampleSeconds(pair.element.endSample).formatted(.number.precision(.fractionLength(3)))), "v6": String(describing: pair.element.meanConfidence.formatted(.number.precision(.fractionLength(2))))]))
+                    Text(consistencyText(consistencyLanguage, "remaining.midiSamplesSecondsMeanScore", arguments: ["v0": String(describing: noteName(pair.element.midiNote)), "v1": String(describing: pair.element.midiNote), "v2": String(describing: pair.element.startSample), "v3": String(describing: pair.element.endSample), "v4": String(describing: sampleSeconds(pair.element.startSample).formatted(.number.precision(.fractionLength(3)))), "v5": String(describing: sampleSeconds(pair.element.endSample).formatted(.number.precision(.fractionLength(3)))), "v6": String(describing: pair.element.meanConfidence.formatted(.number.precision(.fractionLength(2))))]))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if interpretation.notes.count > 12 {
-                    Text(consistencyText(consistencyLanguage, "remaining.6d4f05767ac4", arguments: ["v0": String(describing: interpretation.notes.count - 12)]))
+                    Text(consistencyText(consistencyLanguage, "remaining.moreApproximateNotesAreNotExpandedInThisList", arguments: ["v0": String(describing: interpretation.notes.count - 12)]))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                Text(consistencyText(consistencyLanguage, "remaining.c91fa1bd3f7c"))
+                Text(consistencyText(consistencyLanguage, "remaining.noApproximateNotesMeetTheMinimumOfConsecutiveFrames"))
                     .foregroundStyle(.secondary)
             }
-            Text(consistencyText(consistencyLanguage, "remaining.31f38fb2bb50"))
+            Text(consistencyText(consistencyLanguage, "remaining.onlyCompleteSampleAnalysisBlocksAreCoveredTheIncompleteTrailingBlock"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var invalidResultSummary: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(consistencyText(consistencyLanguage, "remaining.0cad543f8abd")).font(.headline).foregroundStyle(.orange)
-            Text(consistencyText(consistencyLanguage, "remaining.838033c2d27f"))
+            Text(consistencyText(consistencyLanguage, "remaining.invalidOrIncompleteAnalysis")).font(.headline).foregroundStyle(.orange)
+            Text(consistencyText(consistencyLanguage, "remaining.thisCandidateCannotBeSavedOrExportedThisIsDifferentFrom"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func frameRow(index: Int, frame: PitchFrame) -> some View {
-        let pitch = frame.pitchHz.map { $0.formatted(.number.precision(.fractionLength(2))) + " Hz" } ?? consistencyText(consistencyLanguage, "remaining.cbe5b27aea89")
-        return Text(consistencyText(consistencyLanguage, "remaining.ebb08dd6131a", arguments: ["v0": String(describing: index + 1), "v1": String(describing: pitch), "v2": String(describing: frame.confidence.formatted(.number.precision(.fractionLength(2))))]))
+        let pitch = frame.pitchHz.map { $0.formatted(.number.precision(.fractionLength(2))) + " Hz" } ?? consistencyText(consistencyLanguage, "remaining.notReliablyDetected")
+        return Text(consistencyText(consistencyLanguage, "remaining.frameScore", arguments: ["v0": String(describing: index + 1), "v1": String(describing: pitch), "v2": String(describing: frame.confidence.formatted(.number.precision(.fractionLength(2))))]))
             .font(.body.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -216,43 +216,43 @@ public struct PitchAnalysisView: View {
     private var actionRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button(consistencyText(consistencyLanguage, "remaining.b2be5f83c949")) {
+                Button(consistencyText(consistencyLanguage, "remaining.startAnalysis")) {
                     _ = PitchAnalysisViewActionGate.analyze(result: result, isBusy: isBusy, hasSaved: hasSaved,
                                                             canAnalyze: canAnalyze, action: onAnalyze)
                 }
                     .buttonStyle(WorkbenchGlassButtonStyle())
                     .disabled(!PitchAnalysisViewActionGate.canAnalyze(result: result, isBusy: isBusy, hasSaved: hasSaved, canAnalyze: canAnalyze))
                     .accessibilityIdentifier("pitch-analyze")
-                Button(consistencyText(consistencyLanguage, "remaining.2cd0f3be8738"), role: .destructive) {
+                Button(consistencyText(consistencyLanguage, "remaining.cancel"), role: .destructive) {
                     _ = PitchAnalysisViewActionGate.cancel(isBusy: isBusy, action: onCancel)
                 }
                     .disabled(!PitchAnalysisViewActionGate.canCancel(isBusy: isBusy))
                     .accessibilityIdentifier("pitch-cancel")
             }
             HStack {
-                Button(consistencyText(consistencyLanguage, "remaining.a3030bf8f16d")) {
+                Button(consistencyText(consistencyLanguage, "remaining.save")) {
                     _ = PitchAnalysisViewActionGate.save(result: result, isBusy: isBusy, isStale: isStale,
                                                          hasSaved: hasSaved, action: onSave)
                 }
                     .disabled(!PitchAnalysisViewActionGate.canSave(result: result, isBusy: isBusy, isStale: isStale, hasSaved: hasSaved))
                     .accessibilityIdentifier("pitch-save")
-                Button(consistencyText(consistencyLanguage, "remaining.136de7a8c46f"), role: .destructive) {
+                Button(consistencyText(consistencyLanguage, "remaining.reject"), role: .destructive) {
                     _ = PitchAnalysisViewActionGate.reject(result: result, isBusy: isBusy, hasSaved: hasSaved,
                                                            action: onReject)
                 }
                     .disabled(!PitchAnalysisViewActionGate.canReject(result: result, isBusy: isBusy, hasSaved: hasSaved))
                     .accessibilityIdentifier("pitch-reject")
-                Button(consistencyText(consistencyLanguage, "remaining.fb48367b485c")) {
+                Button(consistencyText(consistencyLanguage, "remaining.exportJSON")) {
                     _ = PitchAnalysisViewActionGate.export(result: result, isBusy: isBusy, action: onExport)
                 }
                     .disabled(!PitchAnalysisViewActionGate.canExport(result: result, isBusy: isBusy))
                     .accessibilityIdentifier("pitch-export")
             }
             if isStale {
-                Text(consistencyText(consistencyLanguage, "remaining.b25d32c66e0f"))
+                Text(consistencyText(consistencyLanguage, "remaining.thisCandidateIsOutOfDateAndCannotBeSavedReject"))
                     .font(.caption).foregroundStyle(.orange)
             } else if hasSaved {
-                Text(consistencyText(consistencyLanguage, "remaining.ce019a9c96e2"))
+                Text(consistencyText(consistencyLanguage, "remaining.thisCandidateIsSavedYouCanExportItOrStartA"))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

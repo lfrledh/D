@@ -131,7 +131,7 @@ struct ChatKnowledgePanel: View {
                 ForEach(session.knowledgeExcerpts ?? []) { excerpt in
                     HStack {
                         Text(workflowText(copyLanguage, "chat.knowledgePanel.nextRequest") + excerpt.name + position(excerpt)).font(.caption)
-                        Button(workflowText(copyLanguage, "baseline02.ui.label.6135d4159e89")) {
+                        Button(workflowText(copyLanguage, "baseline02.ui.label.remove")) {
                             change { try chat.useKnowledgeExcerpts((session.knowledgeExcerpts ?? []).filter { $0.id != excerpt.id }, sessionID: session.id) }
                         }
                     }

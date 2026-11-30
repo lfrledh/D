@@ -200,10 +200,10 @@ struct ProjectFilesView: View {
             if let overview {
                 Text("\(word("external")) \(overview.externalCount) · \(word("collectBytes")) \(bytes(overview.bytesToCollect))")
                     .font(.headline)
-                Text(consistencyText(consistencyLanguage, "remaining.5e684d0ea7f7"))
+                Text(consistencyText(consistencyLanguage, "remaining.scopeThisProjectAndRegisteredLocationsNotEveryCopyOnDisk"))
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(overview.libraryAvailability.filter { $0.offline + $0.needsAuthorization + $0.missing > 0 }) { library in
-                    Text(consistencyText(consistencyLanguage, "remaining.e623bd900e14", arguments: ["v0": String(describing: library.name), "v1": String(describing: library.offline), "v2": String(describing: library.needsAuthorization), "v3": String(describing: library.missing)]))
+                    Text(consistencyText(consistencyLanguage, "remaining.offlineNeedsAccessMissing", arguments: ["v0": String(describing: library.name), "v1": String(describing: library.offline), "v2": String(describing: library.needsAuthorization), "v3": String(describing: library.missing)]))
                         .font(.caption).foregroundStyle(.orange)
                 }
                 HStack(alignment: .top, spacing: 14) {
@@ -225,7 +225,7 @@ struct ProjectFilesView: View {
                     Button(word("restore")) { prepareRestore() }.disabled(busy)
                 }
             } else if isActive() { ProgressView(word("loading")) }
-            else { Text(consistencyText(consistencyLanguage, "remaining.de3479cae49b")) }
+            else { Text(consistencyText(consistencyLanguage, "remaining.theOwningProjectInstanceIsClosedOrChangedReopenItFrom")) }
             if !models.isEmpty {
                 DisclosureGroup(word("models")) {
                     ForEach(models, id: \.id) { record in
@@ -337,13 +337,13 @@ struct ProjectFilesView: View {
                     }
                     Spacer()
                     if let graphID = use.graphID, let nodeID = use.nodeID {
-                        Button(consistencyText(consistencyLanguage, "remaining.27af6ebe6592")) {
-                            if !onOpenGraph(graphID, nodeID) { message = .key("consistency.remaining.2ce262102d83") }
+                        Button(consistencyText(consistencyLanguage, "remaining.openWorkflow")) {
+                            if !onOpenGraph(graphID, nodeID) { message = .key("consistency.remaining.thisWorkflowIsNotOpenOpenItFromItsProject") }
                         }.disabled(busy)
                     } else if let assetID = use.assetID {
-                        Button(consistencyText(consistencyLanguage, "remaining.d5ba98aa2f62")) { selectedAssetID = assetID }.disabled(busy)
+                        Button(consistencyText(consistencyLanguage, "remaining.viewDerivedAsset")) { selectedAssetID = assetID }.disabled(busy)
                     } else {
-                        Text(use.kind == .run ? consistencyText(consistencyLanguage, "remaining.ab5c4898f626") : consistencyText(consistencyLanguage, "remaining.978615eb3e7a"))
+                        Text(use.kind == .run ? consistencyText(consistencyLanguage, "remaining.runEvidenceDirectNavigationUnavailable") : consistencyText(consistencyLanguage, "remaining.directNavigationIsUnavailableForThisReference"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                 }
@@ -368,9 +368,9 @@ struct ProjectFilesView: View {
                         DisclosureGroup(word("technical")) { Text(reason).font(.caption.monospaced()).textSelection(.enabled) }
                     }
                     if location.status == .needsAuthorization { Text(word("authorization.help")).font(.caption) }
-                    Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(consistencyLanguage, "remaining.19fb176689ad") : consistencyText(consistencyLanguage, "remaining.16bddd9faed3")): \(date(location.location.contentCreatedAt))")
+                    Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(consistencyLanguage, "remaining.originalCreated") : consistencyText(consistencyLanguage, "remaining.thisCopyCreated")): \(date(location.location.contentCreatedAt))")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button(consistencyText(consistencyLanguage, "remaining.ded07da9efc6")) { reveal(location) }
+                    Button(consistencyText(consistencyLanguage, "remaining.showInFinder")) { reveal(location) }
                         .disabled(busy || !canReveal(location))
                     if location.id != item.selectedLocationID {
                         Button(word("useLocation")) { useLocation(item.asset.id, location.id) }.help(word("useLocation.help")).disabled(busy)

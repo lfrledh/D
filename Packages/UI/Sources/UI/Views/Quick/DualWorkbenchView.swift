@@ -703,7 +703,7 @@ public struct DualWorkbenchView: View {
         }
         .workbenchSheet(isPresented: $projectsVisible, title: workflowText(language, "childPanel.name.projects")) {
             VStack(spacing: 0) {
-                HStack { Button(baselineText(language, "label.572cf45ba436")) { projectsVisible = false }.keyboardShortcut(.cancelAction); Text(baselineText(language, "label.79f326be4409")).font(.headline); Spacer() }.padding()
+                HStack { Button(baselineText(language, "label.back")) { projectsVisible = false }.keyboardShortcut(.cancelAction); Text(baselineText(language, "label.projects")).font(.headline); Spacer() }.padding()
                 ProjectChooserView(recentProjects: model.recentProjects, isBusy: model.isChangingProject,
                     onNew: { Task { if await model.newProject() { projectsVisible = false; navigate(to: .workflow) } } },
                     onOpen: { Task { if await model.openProject() { projectsVisible = false; navigate(to: .workflow) } } },
@@ -808,13 +808,13 @@ public struct DualWorkbenchView: View {
 
         .workbenchSheet(isPresented: $languageVisible, title: workflowText(language, "childPanel.name.language")) {
             VStack {
-                HStack { Button(baselineText(language, "label.572cf45ba436")) { languageVisible = false }.keyboardShortcut(.cancelAction); Spacer() }
+                HStack { Button(baselineText(language, "label.back")) { languageVisible = false }.keyboardShortcut(.cancelAction); Spacer() }
                 if let language { LanguageSettingsView(store: language) }
             }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .workbenchConfirmation(consistencyText(language, "error.incomplete"), isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil; failedAssetRoute = nil } })) {
-            Button(baselineText(language, "label.f867f3417859")) { issue = nil; failedAssetRoute = nil }.keyboardShortcut(.defaultAction)
+            Button(baselineText(language, "label.ok")) { issue = nil; failedAssetRoute = nil }.keyboardShortcut(.defaultAction)
             if let failedAssetRoute {
                 Button(baselineText(language, "files.inspect", fallback: "查看文件位置")) {
                     issue = nil; self.failedAssetRoute = nil
@@ -859,7 +859,7 @@ public struct DualWorkbenchView: View {
             else { restoreLibraryIfNeeded() }
         }) { value in
             VStack {
-                HStack { Button(baselineText(language, "label.572cf45ba436")) { previewAsset = nil }.keyboardShortcut(.cancelAction); Spacer() }
+                HStack { Button(baselineText(language, "label.back")) { previewAsset = nil }.keyboardShortcut(.cancelAction); Spacer() }
                 QuickAssetPreview(store: value.store, reference: value.reference, compact: false)
                 if let target = value.chatTarget, let sessionID = value.chatSessionID, let choice = value.chatChoice {
                     ChatLibraryAttachmentButton(chat: target, sessionID: sessionID, source: value.store, choice: choice,
@@ -879,7 +879,7 @@ public struct DualWorkbenchView: View {
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .workbenchSheet(item: $libraryInfo, title: workflowText(language, "childPanel.name.details"), onDismiss: restoreLibraryIfNeeded) { value in
-            VStack(alignment: .leading, spacing: 14) { HStack { Button(baselineText(language, "label.572cf45ba436")) { libraryInfo = nil }; Text(value.item.title).font(.title2); Spacer() }
+            VStack(alignment: .leading, spacing: 14) { HStack { Button(baselineText(language, "label.back")) { libraryInfo = nil }; Text(value.item.title).font(.title2); Spacer() }
                 Text(value.item.detail); ForEach(value.facts, id: \.self) { Text($0).textSelection(.enabled) }
                 if case .unavailable = value.selection,
                    ["sm-music", "sm-sfx", "medium"].contains(value.item.key), model.manifest != nil {
@@ -971,11 +971,11 @@ public struct DualWorkbenchView: View {
                 .environment(\.workflowLibraryInsertionController, canvasModel.projectSession.workflow)
         } else {
             VStack(alignment: .leading) {
-                Button(baselineText(language, "label.572cf45ba436"), systemImage: "chevron.left") {
+                Button(baselineText(language, "label.back"), systemImage: "chevron.left") {
                     if let onBack { onBack() } else { libraryVisible = false }
                 }
                 Text(metadataIssue ?? consistencyText(language, "error.organization")).textSelection(.enabled)
-                Button(baselineText(language, "label.17bb056515cd")) { libraryVisible = false; library.presentManagement() }
+                Button(baselineText(language, "label.modelsAndDownloadsAction")) { libraryVisible = false; library.presentManagement() }
             }.padding()
         }
     }

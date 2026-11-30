@@ -267,7 +267,7 @@ private struct WorkflowMediaPreviewPanel: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Button(languageStore?.text("baseline02.ui.label.572cf45ba436", fallback: "返回") ?? "返回", systemImage: "chevron.left") { dismiss() }
+                Button(languageStore?.text("baseline02.ui.label.back", fallback: "返回") ?? "返回", systemImage: "chevron.left") { dismiss() }
                 Spacer()
             }
             if ready {

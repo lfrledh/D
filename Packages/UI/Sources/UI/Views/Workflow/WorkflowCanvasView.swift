@@ -332,7 +332,7 @@ public struct WorkflowCanvasView: View {
         .workbenchSheet(isPresented: $interfacePresented, title: workflowText(languageStore, "childPanel.name.interface")) {
             if let graph = controller.graph {
                 VStack(alignment: .leading) {
-                    Button(workflowText(languageStore, "baseline02.ui.label.572cf45ba436"), systemImage: "chevron.left") { interfacePresented = false }.padding([.top, .leading])
+                    Button(workflowText(languageStore, "baseline02.ui.label.back"), systemImage: "chevron.left") { interfacePresented = false }.padding([.top, .leading])
                     WorkbenchScrollView { WorkflowGraphInterfaceEditor(graph: Binding(get: { controller.graph?.id == graph.id ? controller.graph! : graph }, set: { controller.updateInterface($0.interface, in: graph.id) }), registry: controller.registry, tools: controller.tools).padding() }
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).workbenchPresentation()
@@ -2175,7 +2175,7 @@ private struct WorkflowFixedToolSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button(workflowText(language, "baseline02.ui.label.572cf45ba436"), systemImage: "chevron.left") { onClose() }
+                Button(workflowText(language, "baseline02.ui.label.back"), systemImage: "chevron.left") { onClose() }
                 Text(workflowText(language, "canvas.tool.fixedTitle"))
                     .font(.title2.weight(.semibold))
                 Spacer()
@@ -2476,7 +2476,7 @@ private struct WorkflowCanvasConnectionInspector: View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Button(workflowText(language, "baseline02.ui.label.572cf45ba436"), systemImage: "chevron.left") { onClose() }
+                    Button(workflowText(language, "baseline02.ui.label.back"), systemImage: "chevron.left") { onClose() }
                     Text(workflowText(language, "canvas.connection.title", fallback: "连接"))
                         .font(.title3.weight(.semibold))
                     Spacer()
@@ -2976,7 +2976,7 @@ private struct WorkflowRunPlanSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Button(workflowText(languageStore, "baseline02.ui.label.572cf45ba436"), systemImage: "chevron.left", action: onCancel)
+            Button(workflowText(languageStore, "baseline02.ui.label.back"), systemImage: "chevron.left", action: onCancel)
             Text(preview.only
                  ? workflowText(languageStore, "workflow.plan.rerunTitle")
                  : workflowText(languageStore, "workflow.plan.runTitle"))

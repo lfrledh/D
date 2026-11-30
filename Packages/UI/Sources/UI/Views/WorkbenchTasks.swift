@@ -24,12 +24,12 @@ struct WorkbenchTasks: View {
             .accessibilityIdentifier("task-list")
         } label: {
             HStack(spacing: 8) {
-                Label(consistencyText(consistencyLanguage, "remaining.5253040db864"), systemImage: "list.bullet.rectangle")
+                Label(consistencyText(consistencyLanguage, "remaining.tasks"), systemImage: "list.bullet.rectangle")
                     .font(.callout.weight(.medium))
                 if activeCount > 0 {
-                    Text(consistencyText(consistencyLanguage, "remaining.ffe9e45f850a", arguments: ["v0": String(describing: activeCount)])).font(.caption).foregroundStyle(.secondary)
+                    Text(consistencyText(consistencyLanguage, "remaining.activeTaskCount", arguments: ["v0": String(describing: activeCount)])).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(consistencyText(consistencyLanguage, "remaining.def1f85c66f0", arguments: ["v0": String(describing: jobs.count)])).font(.caption).foregroundStyle(.secondary)
+                    Text(consistencyText(consistencyLanguage, "remaining.recordCount", arguments: ["v0": String(describing: jobs.count)])).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if activeCount > 0 { ProgressView().controlSize(.small) }
@@ -67,7 +67,7 @@ struct WorkbenchTasks: View {
                             Text(workflowText(consistencyLanguage, "workbench.seedValue", arguments: ["seed": String(image.seed)])).monospacedDigit()
                         }
                         if state == .cancelling || state == .releasing {
-                            Text(consistencyText(consistencyLanguage, "remaining.4db1b71be31b"))
+                            Text(consistencyText(consistencyLanguage, "remaining.continueAfterCleanupFinishes"))
                         }
                     }
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -75,7 +75,7 @@ struct WorkbenchTasks: View {
                 if model.activeJobIDs.contains(job.id), let progress = model.progress[job.id] {
                     ProgressView(value: min(max(progress, 0), 1))
                         .controlSize(.small)
-                        .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.65d984613714"))
+                        .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.generationProgress"))
                 }
             }
             if model.activeJobIDs.contains(job.id) {
@@ -87,8 +87,8 @@ struct WorkbenchTasks: View {
                 }
                 .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                 .disabled(!model.canCancel(job.id))
-                .help(consistencyText(consistencyLanguage, "remaining.fb653466ebee"))
-                .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.537d17f1c531"))
+                .help(consistencyText(consistencyLanguage, "remaining.cancelThisTask"))
+                .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.cancelTask"))
                 .accessibilityIdentifier("cancel-task-\(job.id.uuidString)")
             } else if let assetID = job.artifactIDs.first {
                 Button {
@@ -97,8 +97,8 @@ struct WorkbenchTasks: View {
                     Image(systemName: "arrow.up.right.square")
                 }
                 .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
-                .help(consistencyText(consistencyLanguage, "remaining.cc40ce33895e"))
-                .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.cc40ce33895e"))
+                .help(consistencyText(consistencyLanguage, "remaining.viewArtwork"))
+                .accessibilityLabel(consistencyText(consistencyLanguage, "remaining.viewArtwork"))
             }
         }
         .padding(.vertical, 10)
@@ -112,8 +112,8 @@ struct WorkbenchTasks: View {
         case .text(let request): request.prompt
         case .audio(let request): request.prompt
         case .video(let request): request.prompt
-        case .pitch: consistencyText(consistencyLanguage, "remaining.39f01774c448")
-        case .singing: consistencyText(consistencyLanguage, "remaining.25bc4d7a7980")
+        case .pitch: consistencyText(consistencyLanguage, "remaining.originalAudioPitchAnalysis")
+        case .singing: consistencyText(consistencyLanguage, "remaining.singingFromMelodyAndLyrics")
         }
     }
 

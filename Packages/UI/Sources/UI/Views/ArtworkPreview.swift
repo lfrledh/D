@@ -86,10 +86,10 @@ struct ArtworkCanvas: View {
                     .accessibilityIdentifier("artwork-canvas")
                 zoomControls.padding(.bottom, 20)
             } else if loadFailed {
-                ContentUnavailableView(consistencyText(consistencyLanguage, "remaining.f64e7723b5e2"), systemImage: "photo.badge.exclamationmark",
-                    description: Text(consistencyText(consistencyLanguage, "remaining.a584ed36ac4e")))
+                ContentUnavailableView(consistencyText(consistencyLanguage, "remaining.unableToReadThisArtwork"), systemImage: "photo.badge.exclamationmark",
+                    description: Text(consistencyText(consistencyLanguage, "remaining.checkThatTheProjectSDiskIsConnectedThenTryReopening")))
             } else {
-                ProgressView(consistencyText(consistencyLanguage, "remaining.5dfcd69c12fb"))
+                ProgressView(consistencyText(consistencyLanguage, "remaining.loadingArtworkAction"))
             }
         }
         .task(id: url) {
@@ -103,8 +103,8 @@ struct ArtworkCanvas: View {
     }
 
     private var zoomControls: some View {
-        WorkbenchGlassSegments(title: consistencyText(consistencyLanguage, "remaining.b762aec769a3"), selection: $zoom,
-            choices: ArtworkZoom.allCases.map { ($0, $0 == .fit ? consistencyText(consistencyLanguage, "remaining.ff6c8048b322") : $0.rawValue) },
+        WorkbenchGlassSegments(title: consistencyText(consistencyLanguage, "remaining.zoom"), selection: $zoom,
+            choices: ArtworkZoom.allCases.map { ($0, $0 == .fit ? consistencyText(consistencyLanguage, "remaining.fitToWindow") : $0.rawValue) },
             identifiers: ["zoom-fit", "zoom-actual", "zoom-double", "zoom-quadruple"], owner: AnyHashable(url))
             .frame(maxWidth: 360)
             .background {

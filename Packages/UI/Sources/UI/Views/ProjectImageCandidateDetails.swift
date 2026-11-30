@@ -14,7 +14,7 @@ struct ProjectImageCandidateDetails: View {
     }
     private var adoptionActionTitle: String {
         workflowText(legacyLanguage, model.documents.contains(where: { $0.adoptedAssetID == asset.id })
-            ? "consistency.legacy.GenerationInspector.92" : "consistency.remaining.6f6004072ae7")
+            ? "consistency.legacy.GenerationInspector.92" : "consistency.remaining.adopt")
     }
 
     var body: some View {

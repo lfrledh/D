@@ -28,13 +28,13 @@ struct ImageReferenceSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(consistencyText(consistencyLanguage, "remaining.0b04d17d6729"), systemImage: "photo.on.rectangle")
+            Label(consistencyText(consistencyLanguage, "remaining.referenceImage"), systemImage: "photo.on.rectangle")
                 .font(.subheadline.weight(.semibold))
             Text(currentReferenceText)
                 .font(.callout.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("image-reference-current")
-            Text(consistencyText(consistencyLanguage, "remaining.bde89cc3e3ef"))
+            Text(consistencyText(consistencyLanguage, "remaining.generateNewCandidatesFromTheReferenceAndDescriptionTheOriginalIs"))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
@@ -60,7 +60,7 @@ struct ImageReferenceSection: View {
             guard let documentID else { return }
             Task { await model.chooseImageReference(documentID: documentID, navigationEpoch: navigationEpoch) }
         } label: {
-            Label(consistencyText(consistencyLanguage, "remaining.69da21e2ac2f"), systemImage: "square.and.arrow.down")
+            Label(consistencyText(consistencyLanguage, "remaining.importPNGAction"), systemImage: "square.and.arrow.down")
         }
         .disabled(model.isChangingProject || documentID == nil)
         .accessibilityIdentifier("image-reference-import")
@@ -70,7 +70,7 @@ struct ImageReferenceSection: View {
             guard let documentID else { return }
             Task { await model.useSelectedImageReference(documentID: documentID, navigationEpoch: navigationEpoch) }
         } label: {
-            Label(consistencyText(consistencyLanguage, "remaining.762cf05d29a5"), systemImage: "photo.badge.plus")
+            Label(consistencyText(consistencyLanguage, "remaining.useSelectedImage"), systemImage: "photo.badge.plus")
         }
         .disabled(!model.canUseSelectedImageReference || documentID == nil)
         .accessibilityIdentifier("image-reference-use-selected")
@@ -80,7 +80,7 @@ struct ImageReferenceSection: View {
             guard let documentID else { return }
             Task { await model.clearImageReference(documentID: documentID, navigationEpoch: navigationEpoch) }
         } label: {
-            Label(consistencyText(consistencyLanguage, "remaining.66f62c0a690e"), systemImage: "xmark.circle")
+            Label(consistencyText(consistencyLanguage, "remaining.removeReference"), systemImage: "xmark.circle")
         }
         .disabled(model.isChangingProject || model.referenceImageAsset == nil || documentID == nil)
         .accessibilityIdentifier("image-reference-clear")
@@ -92,14 +92,14 @@ struct ImageReferenceSection: View {
     }
 
     static func currentReferenceText(asset: ProjectAsset?, language: UILanguageStore?) -> String {
-        guard let asset else { return consistencyText(language, "remaining.60d50cf29332") }
+        guard let asset else { return consistencyText(language, "remaining.noReferenceImageSelected") }
         let dimensions: String
         if let width = asset.metadata.width, let height = asset.metadata.height {
             dimensions = "（\(width) × \(height)）"
         } else {
-            dimensions = consistencyText(language, "remaining.a05de6cc421b")
+            dimensions = consistencyText(language, "remaining.dimensionsUnknown")
         }
-        return consistencyText(language, "remaining.a034c683bb82", arguments: ["v0": String(describing: asset.name), "v1": String(describing: dimensions)])
+        return consistencyText(language, "remaining.currentDraft", arguments: ["v0": String(describing: asset.name), "v1": String(describing: dimensions)])
     }
 
     static func submittedReferenceText(job: ProjectJob, manifest: ProjectManifest?, language: UILanguageStore?) -> String? {
@@ -107,8 +107,8 @@ struct ImageReferenceSection: View {
               let reference = image.referenceImage else { return nil }
         let name = job.imageReferenceAssetID.flatMap { id in
             manifest?.assets.first(where: { $0.id == id })?.name
-        } ?? consistencyText(language, "remaining.8df8abc32ddd")
-        return consistencyText(language, "remaining.d41a00626f32", arguments: ["v0": String(describing: name), "v1": String(describing: reference.sha256), "v2": String(describing: reference.width), "v3": String(describing: reference.height), "v4": String(describing: reference.encoding)])
+        } ?? consistencyText(language, "remaining.submittedReferenceImage")
+        return consistencyText(language, "remaining.referenceForThisSubmissionSHA", arguments: ["v0": String(describing: name), "v1": String(describing: reference.sha256), "v2": String(describing: reference.width), "v3": String(describing: reference.height), "v4": String(describing: reference.encoding)])
     }
 }
 
