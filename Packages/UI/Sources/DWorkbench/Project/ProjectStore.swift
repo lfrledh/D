@@ -1151,14 +1151,16 @@ public actor ProjectStore {
         return manifest
     }
 
-    public func updateJob(id: UUID, state: JobState, error: String? = nil) throws -> ProjectManifest {
+    public func updateJob(id: UUID, state: JobState, error: String? = nil, errorCode: String? = nil, errorArguments: [String: String]? = nil) throws -> ProjectManifest {
         guard let index = manifest.jobs.firstIndex(where: { $0.id == id }) else { throw ProjectStoreError.missingJob }
         let current = manifest.jobs[index]
         guard !current.state.isTerminal || current.state == state else { throw ProjectStoreError.invalidTransition }
-        guard current.state != state || current.error != error else { return manifest }
+        guard current.state != state || current.error != error || current.errorCode != errorCode || current.errorArguments != errorArguments else { return manifest }
         var candidate = manifest
         candidate.jobs[index].state = state
         candidate.jobs[index].error = error
+        candidate.jobs[index].errorCode = errorCode
+        candidate.jobs[index].errorArguments = errorArguments
         try commit(candidate)
         return manifest
     }
@@ -1246,6 +1248,8 @@ public actor ProjectStore {
         }
         candidate.jobs[index].state = .completed
         candidate.jobs[index].error = nil
+        candidate.jobs[index].errorCode = nil
+        candidate.jobs[index].errorArguments = nil
         candidate.jobs[index].resultMetadata = result.metadata
         try commit(candidate)
         completionNames.removeValue(forKey: id)
@@ -1277,6 +1281,8 @@ public actor ProjectStore {
         candidate.jobs[index].artifactIDs = [asset.id]
         candidate.jobs[index].state = .completed
         candidate.jobs[index].error = nil
+        candidate.jobs[index].errorCode = nil
+        candidate.jobs[index].errorArguments = nil
         var record = result.metadata
         for key in ["recordPath", "mediaRecordPath"] {
             if let path = record[key] {
@@ -2135,6 +2141,8 @@ public actor ProjectStore {
             for index in candidate.jobs.indices where !candidate.jobs[index].state.isTerminal {
                 candidate.jobs[index].state = .interrupted
                 candidate.jobs[index].error = "上次运行未正常结束。已保留记录，不会自动重新生成。"
+                candidate.jobs[index].errorCode = "project.job.interrupted"
+                candidate.jobs[index].errorArguments = nil
             }
         }
         let taskFD = try ProjectFiles.openRelativeDirectory("Tasks", in: rootFD)
@@ -2222,6 +2230,8 @@ public actor ProjectStore {
                     if (!isAudio && !isVideo) || !candidate.jobs[index].state.isTerminal {
                         candidate.jobs[index].state = .interrupted
                     }
+                    candidate.jobs[index].errorCode = isVideo ? "project.job.recoveredVideo" : isAudio ? "project.job.recoveredAudio" : "project.job.recoveredImage"
+                    candidate.jobs[index].errorArguments = nil
                     candidate.jobs[index].error = isVideo ? "已恢复未登记的视频；权威完成记录缺失，不能采用为成功候选。" : isAudio
                         ? "已恢复生成后尚未登记的音频；权威完成记录缺失，不能采用为成功候选。"
                         : "已恢复生成后尚未登记的图片；任务完整结束记录缺失，请检查作品。"
@@ -2229,6 +2239,8 @@ public actor ProjectStore {
             } catch {
                 // Keep both the original file and job record for diagnosis. Never turn corrupt
                 // or redirected files into artwork just to make project opening succeed.
+                candidate.jobs[index].errorCode = isVideo ? "project.job.recoveryFailedVideo" : isAudio ? "project.job.recoveryFailedAudio" : "project.job.recoveryFailedImage"
+                candidate.jobs[index].errorArguments = WorkflowIssue.causeArguments(for: error)
                 candidate.jobs[index].error = isVideo ? "发现未登记视频，但无法安全恢复：\(error.localizedDescription)" : isAudio
                     ? "发现未登记的音频，但无法安全恢复：\(error.localizedDescription)"
                     : "发现未登记的图片，但无法安全恢复：\(error.localizedDescription)"

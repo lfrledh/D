@@ -50,14 +50,15 @@ struct WorkbenchTasks: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(prompt(for: job)).font(.callout).lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(model.projectSession.phaseCodes[job.id].map { workspaceText(consistencyLanguage, "phase." + $0) } ?? model.phases[job.id] ?? workflowText(consistencyLanguage, "workflow.jobStatus." + state.rawValue))
+                    Text(model.projectSession.phaseCodes[job.id].map { workspaceText(consistencyLanguage, "phase." + $0) } ?? workflowText(consistencyLanguage, "workflow.jobStatus." + state.rawValue))
                         .font(.caption.weight(.medium))
                         .foregroundStyle(color(for: state))
                         .lineLimit(1)
-                        .help(model.projectSession.phaseCodes[job.id].map { workspaceText(consistencyLanguage, "phase." + $0) } ?? model.phases[job.id] ?? workflowText(consistencyLanguage, "workflow.jobStatus." + state.rawValue))
+                        .help(model.projectSession.phaseCodes[job.id].map { workspaceText(consistencyLanguage, "phase." + $0) } ?? workflowText(consistencyLanguage, "workflow.jobStatus." + state.rawValue))
                         .accessibilityIdentifier("task-state-\(job.id.uuidString)")
                 }
-                if let error = job.error {
+                if job.error != nil {
+                    let error = workflowText(consistencyLanguage, job.errorCode ?? "workflow.jobStatus." + job.state.rawValue, arguments: job.errorArguments ?? [:])
                     Text(error).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(2).help(error).textSelection(.enabled)
                 } else {

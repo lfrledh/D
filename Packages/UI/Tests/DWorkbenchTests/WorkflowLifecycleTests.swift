@@ -3182,7 +3182,7 @@ extension WorkflowLifecycleTests {
         await f.engine.configure(action: {
             if cancel { await c.cancel() }
             c.beforeHistorySave = {
-                if !finalRecord || c.runs.last?.steps.last?.status == .failed { throw WorkflowIssue("DHA initial history write") }
+                if !finalRecord || c.runs.last?.steps.last?.status == .failed { throw ProjectStoreError.io("DHA initial history write", presentationCode: "project.failure.systemError", arguments: ["systemCode": "28"]) }
             }
         }, failure: failure)
         await c.run(target: f.nodeID, only: false)
@@ -3192,6 +3192,10 @@ extension WorkflowLifecycleTests {
         #expect(step.error == failure.localizedDescription && candidate.error == failure.localizedDescription)
         #expect(c.errorMessage?.hasPrefix(failure.localizedDescription) == true)
         #expect(checkpoint.error?.contains("DHA initial history write") == true)
+        #expect(checkpoint.saveErrorCode == "project.failure.systemError")
+        #expect(checkpoint.saveErrorArguments?["systemCode"] == "28")
+        let coldCheckpoint = try JSONDecoder().decode(WorkflowPlanCheckpoint.self, from: JSONEncoder().encode(checkpoint))
+        #expect(coldCheckpoint == checkpoint)
         #expect(c.errorMessage?.contains("计算结果仍保留") == false)
         #expect(c.hasPendingSaves && !c.isRunning)
         #expect(run.graph == originalGraph && run.targetNodeID == f.nodeID && c.graphs == [originalGraph])

@@ -122,7 +122,7 @@ struct AudioDeploymentIsolationTests {
         let availability = WorkbenchBootstrap.prepareAudioEngine(resolve: { fixture.engine },
             prepareAccess: { throw CocoaError(.fileWriteNoPermission) })
         #expect(availability.engine == nil)
-        #expect(availability.issue?.contains("图像、文稿") == true)
+        #expect(availability.issue?.code == "app.engine.audioUnavailable")
         let session = try await AppSessionFactory.makeSession(artifactDirectory: fixture.root.appendingPathComponent("tasks"),
             bundledAudioEngine: availability.engine)
         #expect(session.textBackendID != nil)

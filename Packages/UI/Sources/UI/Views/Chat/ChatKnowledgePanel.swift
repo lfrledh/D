@@ -94,7 +94,7 @@ struct ChatKnowledgePanel: View {
                     ForEach(result.issues, id: \.sourceID) { failure in
                         VStack(alignment: .leading) {
                             Text(failure.name).fontWeight(.semibold)
-                            WorkbenchIssueText(raw: failure.diagnostic, key: failure.code ?? "chat.knowledgePanel.sourceReadFailed")
+                            WorkbenchIssueText(raw: failure.diagnostic, key: failure.code ?? "chat.knowledgePanel.sourceReadFailed", arguments: failure.arguments)
                         }.font(.caption).foregroundStyle(.red)
                     }
                     if result.excerpts.isEmpty { Text(workflowText(copyLanguage, "chat.knowledgePanel.noMatchingExcerpt")).font(.caption) }

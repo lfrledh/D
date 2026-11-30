@@ -1,6 +1,11 @@
 import SwiftUI
 import DWorkbench
 
+/// The App and views share the same code-and-arguments projection.
+@MainActor public func workbenchIssueSummary(_ issue: WorkflowIssue, language: UILanguageStore?) -> String {
+    workflowText(language, issue.code ?? "workflow.stepStatus.failed", arguments: issue.arguments ?? [:])
+}
+
 struct WorkbenchIssueText: View {
     let raw: String
     var key: String? = nil
@@ -25,7 +30,7 @@ struct WorkbenchIssueText: View {
 
 // Captures diagnostics without translating business identity or matching sentences.
 extension WorkflowIssue {
-    init(presenting error: any Error, fallbackCode: String) {
+    public init(presenting error: any Error, fallbackCode: String) {
         self = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: fallbackCode, arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
         if code == nil { code = fallbackCode }
     }

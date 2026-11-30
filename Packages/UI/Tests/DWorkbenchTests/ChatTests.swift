@@ -1255,6 +1255,7 @@ struct ChatTests {
         try FileManager.default.moveItem(at: source, to: moved)
         let missing = try await chat.searchKnowledge("moon", sessionID: id)
         #expect(missing.excerpts.isEmpty && missing.issues.count == 1)
+        #expect(missing.issues.first?.code != nil)
         #expect(try Data(contentsOf: moved) == Data("moon source".utf8))
         #expect(chat.state.knowledgeDocuments?.count == 1)
         await #expect(throws: (any Error).self) { try await chat.send(sessionID: id) }

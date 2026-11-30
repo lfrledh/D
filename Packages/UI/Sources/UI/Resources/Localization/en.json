@@ -8006,6 +8006,25 @@
     "workflow.example.content.lanternGarden": "A lantern-lit garden where students exchange handmade books.",
     "workflow.example.content.exhibitionCaption": "Write a concise exhibition caption from the supplied theme.",
     "workflow.example.content.chordInstruction": "Propose an eight-beat chord track. Return only a raw JSON object, without Markdown, explanations, or additional fields.\nThe complete format is shown below. You may change the chords, but must preserve all fields and types:",
-    "workflow.example.content.chordConstraints": "duration/start/end are measured in quarter-note beats. 0 <= start < end <= 8. IDs are strings starting at \"1\" in array order.\nroot is an integer pitch class from 0 to 11 (C=0), not a note name; quality must be major, minor, dominant7, major7, minor7, or diminished.\noctave is 3 or 4 and inversion is 0. tempo is fixed at 120 BPM, first beat at 0 seconds, and 4/4; sources must be an empty array."
+    "workflow.example.content.chordConstraints": "duration/start/end are measured in quarter-note beats. 0 <= start < end <= 8. IDs are strings starting at \"1\" in array order.\nroot is an integer pitch class from 0 to 11 (C=0), not a note name; quality must be major, minor, dominant7, major7, minor7, or diminished.\noctave is 3 or 4 and inversion is 0. tempo is fixed at 120 BPM, first beat at 0 seconds, and 4/4; sources must be an empty array.",
+    "app.startup.quickUnavailable": "Quick Generation records are unavailable. The originals are preserved; you can still open existing projects.",
+    "app.startup.preparationFailed": "The workspace or bundled engine could not be prepared. Existing projects and model files have not been deleted. Check storage and try again.",
+    "app.startup.openRejected": "This project could not be opened.",
+    "app.review.receiptFailed": "The review receipt could not be written. Stop the review and preserve this session.",
+    "app.review.authorizeTitle": "Authorize Isolated Review Folder",
+    "app.review.authorizeMessage": "Select only this review folder: {path}",
+    "app.engine.audioUnavailable": "The audio engine is unavailable. Images, documents and existing work remain accessible.",
+    "app.engine.videoUnavailable": "The video engine is unavailable. Existing projects and media can still be opened.",
+    "app.engine.externalVideoUnavailable": "The H3/LTX engine is unavailable.",
+    "app.engine.pitchUnavailable": "Pitch analysis is unavailable.",
+    "app.quit.quickPendingSave": "Quick Generation has unsaved results. Resume saving before quitting.",
+    "app.model.validatorNotUnique": "The execution package does not match exactly one available validation engine.",
+    "project.job.interrupted": "The previous run did not finish normally. Its record is preserved; generation will not restart automatically.",
+    "project.job.recoveredVideo": "An unrecorded video has been recovered. Its completion record is missing, so it cannot be adopted as a successful candidate.",
+    "project.job.recoveredAudio": "Generated audio that had not been recorded has been recovered. Its completion record is missing, so it cannot be adopted as a successful candidate.",
+    "project.job.recoveredImage": "A generated image that had not been recorded has been recovered. The task completion record is missing. Please check the result.",
+    "project.job.recoveryFailedVideo": "An unrecorded video was found but could not be safely recovered: {cause}",
+    "project.job.recoveryFailedAudio": "An unrecorded audio was found but could not be safely recovered: {cause}",
+    "project.job.recoveryFailedImage": "An unrecorded image was found but could not be safely recovered: {cause}"
   }
 }

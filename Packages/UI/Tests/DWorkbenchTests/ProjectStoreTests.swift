@@ -8,6 +8,25 @@ import UniformTypeIdentifiers
 
 @Suite("Project package durability and recovery")
 struct ProjectStoreTests {
+    @Test func taskFailureMetadataSurvivesColdOpenAndOldRecordsDecodeWithoutIt() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Task metadata")
+            let request = fixture.request()
+            _ = try await store.enqueue(request: request)
+            let saved = try await store.updateJob(id: request.id, state: .failed, error: "original diagnostic",
+                errorCode: "project.failure.systemError", errorArguments: ["systemCode": "28"])
+            try await store.close()
+            let cold = try await ProjectStore.open(at: fixture.project)
+            #expect(await cold.snapshot().jobs == saved.jobs)
+            try await cold.close()
+            let job = try #require(saved.jobs.first)
+            var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+            legacy.removeValue(forKey: "errorCode"); legacy.removeValue(forKey: "errorArguments")
+            let restored = try JSONDecoder().decode(ProjectJob.self, from: JSONSerialization.data(withJSONObject: legacy))
+            #expect(restored.error == "original diagnostic" && restored.errorCode == nil && restored.errorArguments == nil)
+            #expect(restored.request == request && restored.id == job.id)
+        }
+    }
     @Test(arguments: ["0", "-"])
     func unsentDraftPreservesLongPromptAndEditableSeedAcrossReopening(seedText: String) async throws {
         try await withFixture { fixture in

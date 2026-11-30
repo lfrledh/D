@@ -403,7 +403,8 @@ import DInference
         checkpoint?.error = failure.localizedDescription
         checkpoint?.errorCode = WorkflowIssue.presentation(for: failure.failure)?.code
         checkpoint?.errorArguments = WorkflowIssue.presentation(for: failure.failure)?.arguments
-        checkpoint?.saveErrorCode = "workflow.status.pendingSave"
+        checkpoint?.saveErrorCode = failure.saveIssue.code ?? "workflow.status.pendingSave"
+        checkpoint?.saveErrorArguments = failure.saveIssue.arguments
     }
 
     private func executeCallStep(

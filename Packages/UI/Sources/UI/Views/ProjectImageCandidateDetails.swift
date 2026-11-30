@@ -30,7 +30,7 @@ struct ProjectImageCandidateDetails: View {
                 let baseline = ProjectAssetEditBaseline(project: project, asset: asset)
                 Task {
                     do { try await model.projectSession.saveAssetAnnotations(owner: owner, expected: baseline, isFavorite: value) }
-                    catch { if model.projectSession.currentStore === owner { model.errorMessage = workflowText(legacyLanguage, "consistency.legacy.GenerationInspector.95") + error.localizedDescription } }
+                    catch { if model.projectSession.currentStore === owner { model.projectSession.reportIssue(.init(presenting: error, fallbackCode: "workflow.status.pendingSave")) } }
                 }
             })).accessibilityIdentifier("candidate-favorite")
             Button(workflowText(legacyLanguage, "consistency.legacy.GenerationInspector.96"), action: edit)
@@ -61,7 +61,7 @@ struct ProjectImageMetadataEditor: View {
     @State private var name: String
     @State private var note: String
     @State private var saving = false
-    @State private var saveError: String?
+    @State private var saveError: WorkflowIssue?
     @State private var owner: ProjectStore?
     @State private var baseline: ProjectAssetEditBaseline?
     private let originalName: String
@@ -86,7 +86,7 @@ struct ProjectImageMetadataEditor: View {
                 .accessibilityIdentifier("candidate-name")
             TextField(workflowText(legacyLanguage, "consistency.legacy.GenerationInspector.100"), text: $note, axis: .vertical).lineLimit(4...8)
                 .textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("candidate-note")
-            if let saveError { WorkbenchIssueText(raw: saveError).font(.caption).foregroundStyle(.red) }
+            if let saveError { WorkbenchIssueText(raw: saveError.reason, key: saveError.code, arguments: saveError.arguments ?? [:]).font(.caption).foregroundStyle(.red) }
             if model.editorCloseAttempted {
                 Text(workflowText(legacyLanguage, "consistency.legacy.GenerationInspector.53"))
                     .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("pending-editor-close")
@@ -101,7 +101,7 @@ struct ProjectImageMetadataEditor: View {
                         do {
                             try await saveDraft()
                             isPresented = false
-                        } catch { saveError = error.localizedDescription }
+                        } catch { saveError = .init(presenting: error, fallbackCode: "workflow.status.pendingSave") }
 
                     }
                 }.keyboardShortcut(.defaultAction)

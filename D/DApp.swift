@@ -48,7 +48,7 @@ struct DApp: App {
                             prepareQuickForTermination: bootstrap.prepareQuickForTermination, cancelTermination: bootstrap.cancelTermination))
                 } else if let model = bootstrap.model, let library = bootstrap.libraryModel, let tags = bootstrap.nodeTags {
                     VStack(spacing: 0) {
-                        if let issue = bootstrap.startupError { Text(issue).textSelection(.enabled).padding().modifier(DOpaqueNoticePlate()) }
+                        if let issue = bootstrap.startupError { Text(workbenchIssueSummary(issue, language: bootstrap.languageStore)).textSelection(.enabled).padding().modifier(DOpaqueNoticePlate()) }
                         if let quick = model.projectSession.projectQuick, model.manifest != nil {
                             DualWorkbenchView(model: model, quickModel: model, quick: quick, library: library,
                                 nodeTags: tags, metadata: bootstrap.sharedLibrary, metadataIssue: bootstrap.sharedLibraryIssue,
@@ -78,7 +78,7 @@ struct DApp: App {
                     VStack(spacing: 18) {
                         Label(bootstrap.languageStore.text("workbench.startup.failed", fallback: "—"), systemImage: "externaldrive.badge.exclamationmark")
                             .font(.title2)
-                        Text(error).textSelection(.enabled).multilineTextAlignment(.center)
+                        Text(workbenchIssueSummary(error, language: bootstrap.languageStore)).textSelection(.enabled).multilineTextAlignment(.center)
                         Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { Task { await bootstrap.start() } }.buttonStyle(.glassProminent)
                     }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -87,8 +87,8 @@ struct DApp: App {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                if bootstrap.audioEngineIssue != nil || bootstrap.videoEngineIssue != nil {
-                    let issue = [bootstrap.audioEngineIssue, bootstrap.videoEngineIssue].compactMap { $0 }.joined(separator: "\n")
+                if !bootstrap.audioEngineIssues.isEmpty || !bootstrap.videoEngineIssues.isEmpty {
+                    let issue = (bootstrap.audioEngineIssues + bootstrap.videoEngineIssues).map { workbenchIssueSummary($0, language: bootstrap.languageStore) }.joined(separator: "\n")
                     Text(issue).font(.caption).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .modifier(DOpaqueNoticePlate())
@@ -101,7 +101,7 @@ struct DApp: App {
             .workbenchSheet(isPresented: $fallbackSettingsVisible, title: bootstrap.languageStore.text("refinement.settings.title", fallback: "设置")) {
                 if let model = bootstrap.model, let library = bootstrap.libraryModel {
                     VStack(spacing: 0) {
-                        if let issue = bootstrap.startupError { Text(issue).textSelection(.enabled).padding() }
+                        if let issue = bootstrap.startupError { Text(workbenchIssueSummary(issue, language: bootstrap.languageStore)).textSelection(.enabled).padding() }
                         WorkbenchSettingsView(model: model, library: library, language: bootstrap.languageStore,
                             projectPath: model.projectSession.currentStore?.rootURL.path, searchTargetLabel: nil,
                             onProjectFiles: nil, onSearchSettings: nil)

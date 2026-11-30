@@ -21,6 +21,7 @@ struct WorkflowSaveFailure: LocalizedError {
 struct WorkflowImageHistoryFailure: LocalizedError {
     let failure: InferenceFailure
     let saveReason: String
+    let saveIssue: WorkflowIssue
     let presentationArguments: [String: String]
 
     init?(failure: any Error, saving: any Error) {
@@ -31,7 +32,15 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         self.failure = failure
         saveReason = (saving as? WorkflowSaveFailure)?.reason ?? saving.localizedDescription
-        presentationArguments = WorkflowIssue.causeArguments(for: saving, name: "saveCause")
+        if let wrapped = saving as? WorkflowSaveFailure, let code = wrapped.presentationArguments["causeCode"] {
+            let arguments = wrapped.presentationArguments.reduce(into: [String: String]()) { result, item in
+                if item.key.hasPrefix("cause.") { result[String(item.key.dropFirst(6))] = item.value }
+            }
+            saveIssue = .init(saveReason, code: code, arguments: arguments)
+        } else {
+            saveIssue = WorkflowIssue.presentation(for: saving) ?? .init(saveReason, code: "workflow.status.pendingSave")
+        }
+        presentationArguments = WorkflowIssue.causeArguments(for: saveIssue, name: "saveCause")
     }
     var errorDescription: String? { "\(failure.localizedDescription)\n失败记录保存错误：\(saveReason)" }
 }

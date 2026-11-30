@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
+import DWorkbench
 @testable import UI
 
 @Suite(.serialized) @MainActor struct WorkbenchChildPanelTests {
@@ -16,6 +17,24 @@ import Testing
         gate.requestClose() // outside/Escape on confirmation only cancels that intent
         #expect(!gate.asksToClose); #expect(closes == 0)
         gate.requestClose(); gate.discard(); #expect(closes == 1)
+    }
+    @Test func closeSavePreservesTypedCauseAndArgumentsUntilRetrySucceeds() async throws {
+        let errors: [any Error] = [ProjectStoreError.io("controlled ENOSPC", presentationCode: "project.failure.systemError", arguments: ["systemCode": "28"]),
+                      WorkflowIssue("controlled named failure", code: "project.failure.unsafePath", arguments: ["path": "sample.png"])]
+        for error in errors {
+            let issue = try #require(WorkflowIssue.presentation(for: error))
+            let gate = WorkbenchChildCloseGate(); var closes = 0
+            gate.commit = { closes += 1 }
+            gate.update(dirty: true, busy: false, save: { throw error })
+            gate.requestClose(); gate.saveAndClose()
+            for _ in 0..<10 { await Task.yield() }
+            #expect(gate.failureKey == issue.code && gate.failureArguments == issue.arguments)
+            #expect(gate.asksToClose && closes == 0)
+            gate.update(dirty: true, busy: false, save: {})
+            gate.saveAndClose()
+            for _ in 0..<10 { await Task.yield() }
+            #expect(closes == 1 && gate.failure == nil && gate.failureKey == nil && gate.failureArguments.isEmpty)
+        }
     }
     @Test func pendingCloseWaitsForSaveAndDoesNotSubmitTwice() async {
         let gate = WorkbenchChildCloseGate(); var closes = 0

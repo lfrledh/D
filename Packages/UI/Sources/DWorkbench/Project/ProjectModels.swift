@@ -177,11 +177,13 @@ public struct ProjectJob: Codable, Sendable, Equatable, Identifiable {
     public var createdAt: Date
     public var state: JobState
     public var error: String?
+    public var errorCode: String?
+    public var errorArguments: [String: String]?
     public var artifactIDs: [UUID]
     public var resultMetadata: [String: String]
 
     public init(id: UUID, documentID: UUID, request: InferenceRequest, createdAt: Date = Date(),
-                state: JobState = .queued, error: String? = nil,
+                state: JobState = .queued, error: String? = nil, errorCode: String? = nil, errorArguments: [String: String]? = nil,
                 artifactIDs: [UUID] = [], resultMetadata: [String: String] = [:], imageReferenceAssetID: UUID? = nil) {
         self.imageReferenceAssetID = imageReferenceAssetID
         self.id = id
@@ -190,6 +192,8 @@ public struct ProjectJob: Codable, Sendable, Equatable, Identifiable {
         self.createdAt = createdAt
         self.state = state
         self.error = error
+        self.errorCode = errorCode
+        self.errorArguments = errorArguments
         self.artifactIDs = artifactIDs
         self.resultMetadata = resultMetadata
     }

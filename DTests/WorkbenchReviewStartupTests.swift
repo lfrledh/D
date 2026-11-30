@@ -135,7 +135,7 @@ struct WorkbenchReviewStartupTests {
         try FileManager.default.createSymbolicLink(at: library, withDestinationURL: fixture.parent)
         await bootstrap.start()
         #expect(authorizations == 1 && bootstrap.model == nil && bootstrap.libraryModel == nil)
-        #expect(bootstrap.startupError?.contains("Review service path contains a symbolic link") == true)
+        #expect(bootstrap.startupError?.reason.contains("Review service path contains a symbolic link") == true)
         #expect(!FileManager.default.fileExists(atPath: fixture.parent.appendingPathComponent("index.json").path))
     }
 
@@ -171,7 +171,7 @@ struct WorkbenchReviewStartupTests {
         let bootstrap = WorkbenchBootstrap(launchContext: context)
         await bootstrap.start()
         await bootstrap.start()
-        #expect(bootstrap.startupError?.contains("Review startup refused") == true)
+        #expect(bootstrap.startupError?.reason.contains("Review startup refused") == true)
         #expect(bootstrap.model == nil && bootstrap.quickModel == nil && bootstrap.quick == nil)
         #expect(bootstrap.libraryModel == nil && bootstrap.sharedLibrary == nil && bootstrap.nodeTags == nil)
     }

@@ -55,7 +55,7 @@ def swift_files(*roots):
 
 
 def rel(path):
-    return str(path.relative_to(SOURCES))
+    return str(path.relative_to(SOURCES)) if path.is_relative_to(SOURCES) else str(path.relative_to(ROOT))
 
 
 def code_lines(path):
@@ -79,17 +79,72 @@ def raw_ui_chinese():
     return hits
 
 
+def swift_quoted_end(text, start):
+    if text.startswith('"""', start):
+        end = text.find('"""', start + 3)
+        return len(text) if end < 0 else end + 3
+    i = start + 1
+    while i < len(text):
+        if text.startswith('\\(', i):
+            i = swift_call_end(text, i + 1)
+        elif text[i] == "\\":
+            i += 2
+        elif text[i] == '"':
+            return i + 1
+        else:
+            i += 1
+    return i
+
+
+def swift_call_end(text, start):
+    depth, i = 1, start + 1
+    while i < len(text):
+        if text[i] == '"':
+            i = swift_quoted_end(text, i)
+        elif text[i] == "(":
+            depth += 1
+            i += 1
+        elif text[i] == ")":
+            depth -= 1
+            i += 1
+            if not depth:
+                return i
+        else:
+            i += 1
+    return i
+
+
+def uncoded_literal_issues(text):
+    # Include interpolated and multiline calls, with nodeID/port arguments.
+    # Skip comments and strings containing illustrative source code.
+    i = 0
+    while i < len(text):
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = len(text) if end < 0 else end + 2
+        elif text.startswith("WorkflowIssue(", i) and (i == 0 or not (text[i-1].isalnum() or text[i-1] == "_")):
+            start = i + len("WorkflowIssue(")
+            while start < len(text) and text[start].isspace():
+                start += 1
+            end = swift_call_end(text, i + len("WorkflowIssue"))
+            if start < len(text) and text[start] == '"':
+                rest = text[swift_quoted_end(text, start):end]
+                if not re.search(r"\bcode\s*:", rest):
+                    yield text.count("\n", 0, i) + 1
+            i = end
+        elif text[i] == '"':
+            i = swift_quoted_end(text, i)
+        else:
+            i += 1
+
+
 def issues_without_code():
-    """WorkflowIssue("中文") 不带 code：界面只能按整句反查翻译。"""
-    pattern = re.compile(r'WorkflowIssue\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
-    hits = []
-    for path in swift_files(UI, SERVICE):
-        text = path.read_text(encoding="utf-8")
-        for match in pattern.finditer(text):
-            if CJK.search(match.group(1)):
-                line = text.count("\n", 0, match.start()) + 1
-                hits.append(f"{rel(path)}:{line}")
-    return hits
+    """Owned literal issues in either language must have stable identity."""
+    return [f"{rel(path)}:{line}" for path in swift_files(UI, SERVICE, ROOT / "D")
+            for line in uncoded_literal_issues(path.read_text(encoding="utf-8"))]
 
 
 def reverse_lookup_entries():
@@ -109,13 +164,34 @@ def reverse_lookup_entries():
     return hits, total
 
 
+PACK_LOAD_PROBLEMS = []
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key: " + key)
+        result[key] = value
+    return result
+
+
 def load_packs():
+    PACK_LOAD_PROBLEMS.clear()
     packs = {}
     for path in sorted(PACKS.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        # 语言包是带 locale 和 strings 的对象；帮助条目表等其他 JSON 跳过
-        if isinstance(data, dict) and "locale" in data and isinstance(data.get("strings"), dict):
-            packs[path.stem] = data["strings"]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+            if not isinstance(data, dict) or "locale" not in data:
+                continue  # A non-language resource is not a language pack.
+            if data.get("schemaVersion") != 1 or data["locale"] != path.stem or not isinstance(data.get("displayName"), str):
+                raise ValueError("invalid language pack header")
+            strings = data.get("strings")
+            if not isinstance(strings, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in strings.items()):
+                raise ValueError("language strings must be a string dictionary")
+            packs[path.stem] = strings
+        except (ValueError, OSError) as error:
+            PACK_LOAD_PROBLEMS.append(f"{path.name}: {error}")
     return packs
 
 
@@ -139,21 +215,19 @@ def placeholder_names(value):
 
 
 def pack_problems(packs):
-    problems = []
+    problems = list(PACK_LOAD_PROBLEMS)
     if "zh-Hans" not in packs:
-        return ["缺少 zh-Hans.json"]
+        return problems + ["缺少 zh-Hans.json"]
     reference = packs["zh-Hans"]
     for name, strings in packs.items():
-        if name == "zh-Hans":
-            continue
-        missing = set(reference) - set(strings)
-        extra = set(strings) - set(reference)
-        for key in sorted(missing)[:20]:
+        for key in sorted(set(reference) - set(strings)):
             problems.append(f"{name}: 缺少 {key}")
-        for key in sorted(extra)[:20]:
+        for key in sorted(set(strings) - set(reference)):
             problems.append(f"{name}: 多出 {key}")
         for key, value in strings.items():
-            if CJK.search(value):
+            # Han characters are also valid Japanese text. Do not reject a future
+            # Japanese pack merely because it contains Kanji; English cannot use it.
+            if name.split("-")[0] == "en" and CJK.search(value):
                 problems.append(f"{name}: 含中文 {key}")
             try:
                 names = placeholder_names(value)
@@ -238,11 +312,11 @@ def measure():
 
 LABELS = {
     "raw_ui_chinese": "视图/状态里没走语言包的中文字面量（行）",
-    "issues_without_code": "不带 code 的中文 WorkflowIssue",
+    "issues_without_code": "不带 code 的自有字面 WorkflowIssue",
     "reverse_lookup_entries": "按原句反查 key 的对照表条目",
     "hashed_keys": "由中文哈希生成的 key",
     "bilingual_strings": "一句里同时写中英文的字符串",
-    "pack_problems": "语言包问题（缺键/多键/非中文包含中文/占位符不一致）",
+    "pack_problems": "语言包问题（结构/重复键/缺键/多键/英文中文残留/占位符不一致）",
     "corner_radius_literals": "直接写数字的圆角",
     "plain_buttons": ".buttonStyle(.plain)",
     "specialized_branches": "视图里按具体节点/模型写的分支",

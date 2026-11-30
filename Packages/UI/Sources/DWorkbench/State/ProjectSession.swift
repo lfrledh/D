@@ -2216,7 +2216,9 @@ public final class ProjectSession {
         case .cancelled:
             applyManifest(try await store.updateJob(id: id, state: .cancelled))
         case .failed(let failure):
-            applyManifest(try await store.updateJob(id: id, state: .failed, error: failure.localizedDescription))
+            let presentation = WorkflowIssue.presentation(for: failure)
+            applyManifest(try await store.updateJob(id: id, state: .failed, error: failure.localizedDescription,
+                errorCode: presentation?.code, errorArguments: presentation?.arguments))
             report(failure, context: "生成失败", contextCode: "state.context.generationFailed")
         }
     }
@@ -2400,7 +2402,7 @@ public final class ProjectSession {
             chatCapture?.identity = identity
         } catch {
             if chatCapture?.id == id { chatCapture = nil; chatRecordingSessionID = nil }
-            report(error, context: "聊天录音未开始", contextCode: "state.context.chatRecordingNotStarted", code: "chat.recording.notStarted")
+            report(error, context: "聊天录音未开始", contextCode: "state.context.chatRecordingNotStarted")
         }
     }
     public func finishChatRecording() async {
@@ -3804,7 +3806,7 @@ public final class ProjectSession {
         errorMessage = "\(context)。\n\(error.localizedDescription)"
         let presentation = WorkflowIssue.presentation(for: error)
         errorCode = code ?? contextCode ?? presentation?.code
-        errorArguments = contextCode != nil && code == nil ? WorkflowIssue.causeArguments(for: error) : presentation?.arguments ?? [:]
+        errorArguments = contextCode != nil || code != nil ? WorkflowIssue.causeArguments(for: error) : presentation?.arguments ?? [:]
     }
 }
 

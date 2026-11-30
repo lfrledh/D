@@ -65,6 +65,7 @@ public struct ChatKnowledgeSourceIssue: Sendable, Equatable, Hashable {
     public let name: String
     public let diagnostic: String
     public let code: String?
+    public let arguments: [String: String]
 }
 
 public struct ChatKnowledgeSearchResult: Sendable {

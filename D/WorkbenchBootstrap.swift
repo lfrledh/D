@@ -23,7 +23,7 @@ final class WorkbenchBootstrap {
                     catch { }
                 }
                 guard matches.count == 1, let match = matches.first else {
-                    throw WorkflowIssue("执行包没有唯一匹配的现有验证引擎。")
+                    throw WorkflowIssue("Execution package has no unique validator.", code: "app.model.validatorNotUnique")
                 }
                 return match
             }
@@ -39,9 +39,9 @@ final class WorkbenchBootstrap {
     private(set) var sharedLibrary: SharedLibraryStore?
     private(set) var sharedLibraryIssue: WorkflowIssue?
     private(set) var languageStore = UILanguageStore()
-    private(set) var startupError: String?
-    private(set) var audioEngineIssue: String?
-    private(set) var videoEngineIssue: String?
+    private(set) var startupError: WorkflowIssue?
+    private(set) var audioEngineIssues: [WorkflowIssue] = []
+    private(set) var videoEngineIssues: [WorkflowIssue] = []
     private(set) var isTerminating = false
     private var library: ModelLibrary?
     private var loading = false
@@ -75,13 +75,13 @@ final class WorkbenchBootstrap {
                     reviewLease = try await WorkbenchReviewAdmission.admit(review) { root in
                         if let reviewAuthorizer { return try await reviewAuthorizer(root) }
                         let panel = NSOpenPanel()
-                        panel.title = "授权独立评审目录 / Authorize Isolated Review Folder"
-                        panel.message = "仅选择此评审目录 / Select only this review folder: " + root.path
+                        panel.title = languageStore.text("app.review.authorizeTitle", fallback: "")
+                        panel.message = languageStore.text("app.review.authorizeMessage", fallback: "", arguments: ["path": root.path])
                         panel.canChooseDirectories = true; panel.canChooseFiles = false
                         panel.allowsMultipleSelection = false; panel.directoryURL = root
                         guard await panel.begin() == .OK, let selected = panel.url,
                               selected.standardizedFileURL == root else {
-                            throw WorkbenchLaunchContext.Rejected(reason: "目录未授权。 / Review folder not authorized.")
+                            throw WorkbenchLaunchContext.Rejected(reason: "Review folder not authorized.")
                         }
                         _ = selected.startAccessingSecurityScopedResource()
                         reviewRootAccess = selected
@@ -175,7 +175,7 @@ final class WorkbenchBootstrap {
             })
             let musicEngine = musicAvailability.engine
             let issues = [availability.issue, musicAvailability.issue, aceAvailability.issue].compactMap { $0 }
-            audioEngineIssue = issues.isEmpty ? nil : issues.joined(separator: "\n")
+            audioEngineIssues = issues
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("VideoProcessAccess", isDirectory: true)
             var resolvedVideo: BundledAudioEngine?
@@ -187,12 +187,12 @@ final class WorkbenchBootstrap {
                     try FileManager.default.createDirectory(at: videoAccessRoot, withIntermediateDirectories: true,
                         attributes: [.posixPermissions: 0o700])
                 }
-                videoEngineIssue = nil
+                videoEngineIssues = []
             } catch {
                 resolvedVideo = nil
-                videoEngineIssue = "视频引擎暂不可用；已有项目与媒体仍可打开。\n" + error.localizedDescription
+                videoEngineIssues = [.init(error.localizedDescription, code: "app.engine.videoUnavailable", arguments: WorkflowIssue.causeArguments(for: error))]
             }
-            let externalVideoAvailability = Self.prepareAudioEngine(resolve: {
+            let externalVideoAvailability = Self.prepareAudioEngine(failureCode: "app.engine.externalVideoUnavailable", resolve: {
                 guard let resources = Bundle.main.resourceURL else { return nil }
                 return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .externalVideo)
             }, prepareAccess: {
@@ -200,10 +200,10 @@ final class WorkbenchBootstrap {
                     attributes: [.posixPermissions: 0o700])
             })
             if let issue = externalVideoAvailability.issue {
-                videoEngineIssue = [videoEngineIssue, "H3/LTX 引擎暂不可用：" + issue].compactMap { $0 }.joined(separator: "\n")
+                videoEngineIssues.append(issue)
             }
             let videoEngine = resolvedVideo
-            let pitchAvailability = Self.prepareAudioEngine(resolve: {
+            let pitchAvailability = Self.prepareAudioEngine(failureCode: "app.engine.pitchUnavailable", resolve: {
                 guard let resources = Bundle.main.resourceURL else { return nil }
                 return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .pitch)
             }, prepareAccess: {
@@ -211,7 +211,7 @@ final class WorkbenchBootstrap {
                     attributes: [.posixPermissions: 0o700])
             })
             if let issue = pitchAvailability.issue {
-                audioEngineIssue = [audioEngineIssue, "音高识别暂不可用：" + issue].compactMap { $0 }.joined(separator: "\n")
+                audioEngineIssues.append(issue)
             }
             let wanPreparation: (@Sendable (URL, URL) async throws -> Void)?
             if let videoEngine, let script = videoEngine.videoPreparationScript {
@@ -239,7 +239,7 @@ final class WorkbenchBootstrap {
                 else { quickStore = try await ProjectStore.create(at: quickURL, name: languageStore.text("refinement.shell.quickMode", fallback: "Quick Generation"), creationNames: .init(text: { [languageStore] in languageStore.text($0, fallback: $1) })) }
             } catch {
                 // A damaged automatic record never becomes an empty replacement or blocks existing named projects.
-                startupError = "快速创作记录暂不可用，原件保留；仍可打开已有项目。\n" + error.localizedDescription
+                startupError = .init(error.localizedDescription, code: "app.startup.quickUnavailable", arguments: WorkflowIssue.causeArguments(for: error))
                 self.library = library
                 let observer = ModelLibraryModel(library: library, language: languageStore); self.libraryModel = observer
                 let decisions = lowMemoryDecisions
@@ -253,7 +253,7 @@ final class WorkbenchBootstrap {
                 }, settings: settings, modelLibrary: library, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
                 observer.inventoryProvider = { [weak self] in try self?.model?.projectSession.modelInventoryConfigurations() ?? [] }
                 observer.explicitRegistration = { [weak self] url, kind in
-                    guard let owner = self?.model?.projectSession else { throw WorkflowIssue("Workspace unavailable.") }
+                    guard let owner = self?.model?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
                     _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
                 }
                 observer.start()
@@ -276,7 +276,7 @@ final class WorkbenchBootstrap {
                 return !self.isTerminating && quickModel.projectSession.currentStore === quickStore
                     && !quickModel.projectSession.isChangingProject
             }) { [weak quickModel] in
-                guard let quickModel else { throw WorkflowIssue("快速工作区已关闭。") }
+                guard let quickModel else { throw WorkflowIssue("Quick workspace closed.", code: "state.failure.workspaceClosed") }
                 return try quickModel.projectSession.makeExplicitOperationServices()
             }
             quick.creationText = { [weak quickModel] key, fallback in quickModel?.projectSession.creationText(key, fallback) ?? fallback }
@@ -294,7 +294,7 @@ final class WorkbenchBootstrap {
                 return values.filter { seen.insert($0.id).inserted }
             }
             observer.explicitRegistration = { [weak quickModel] url, kind in
-                guard let owner = quickModel?.projectSession else { throw WorkflowIssue("Workspace unavailable.") }
+                guard let owner = quickModel?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
                 _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
             }
             observer.preparedValidator = Self.downloadPreparedValidator(shared)
@@ -311,7 +311,7 @@ final class WorkbenchBootstrap {
             // after an explicit selection; Finder open requests above retain their meaning.
         } catch {
             NSLog("D_STARTUP_REJECTED: %@", error.localizedDescription)
-            startupError = "无法准备工作台或内嵌引擎：\(error.localizedDescription)\n已有项目与模型文件未被删除。请检查存储后重试。"
+            startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
         }
     }
 
@@ -329,21 +329,21 @@ final class WorkbenchBootstrap {
             NSLog("D_REVIEW_READY phase=%@ session=%@ pid=%d", phase, review.session.uuidString, ProcessInfo.processInfo.processIdentifier)
         } catch {
             // Services are already admitted. Never misreport a receipt error as an isolation rejection.
-            startupError = "评审回执无法写入；请停止评审并保留会话。 / Review receipt could not be written; stop review and preserve this session.\n" + error.localizedDescription
+            startupError = .init(error.localizedDescription, code: "app.review.receiptFailed", arguments: WorkflowIssue.causeArguments(for: error))
             NSLog("D_REVIEW_RECEIPT_FAILED: %@", error.localizedDescription)
         }
     }
 
     /// Audio deployment failure must leave projects and other modalities available.
-    static func prepareAudioEngine(resolve: () throws -> BundledAudioEngine?,
+    static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
                                    prepareAccess: () throws -> Void)
-        -> (engine: BundledAudioEngine?, issue: String?) {
+        -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
         do {
             guard let engine = try resolve() else { return (nil, nil) }
             try prepareAccess()
             return (engine, nil)
         } catch {
-            return (nil, "声音引擎暂不可用；图像、文稿与已有作品仍可使用。\n" + error.localizedDescription)
+            return (nil, .init(error.localizedDescription, code: failureCode, arguments: WorkflowIssue.causeArguments(for: error)))
         }
     }
 
@@ -356,7 +356,7 @@ final class WorkbenchBootstrap {
                     throw WorkbenchLaunchContext.Rejected(reason: "Review open request is outside the isolated root.")
                 }
             }
-        } catch { startupError = error.localizedDescription; return }
+        } catch { startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected"); return }
         if let model { await model.openProject(at: url) }
         else { pendingProjectURL = url; await start() }
     }
@@ -390,7 +390,7 @@ final class WorkbenchBootstrap {
                 else { await quick.waitForCompletion() }
             }
             try await quick?.prepareForTermination()
-            guard quick?.pendingSaveRunID == nil else { throw WorkflowIssue("快速生成仍有待保存结果，请恢复保存后退出。") }
+            guard quick?.pendingSaveRunID == nil else { throw WorkflowIssue("Quick results remain unsaved.", code: "app.quit.quickPendingSave") }
             guard model?.hasPendingEditor != true, quickModel?.hasPendingEditor != true else {
                 isTerminating = false; return false
             }
@@ -399,9 +399,9 @@ final class WorkbenchBootstrap {
             return true
         } catch {
             isTerminating = false
-            startupError = error.localizedDescription
+            startupError = .init(presenting: error, fallbackCode: "app.quit.quickUnsaved")
             let alert = NSAlert(); alert.messageText = languageStore.text("app.quit.quickUnsaved", fallback: "")
-            alert.informativeText = error.localizedDescription; alert.addButton(withTitle: languageStore.text("app.quit.continue", fallback: ""))
+            alert.informativeText = workbenchIssueSummary(.init(presenting: error, fallbackCode: "modelManagement.operationFailed"), language: languageStore); alert.addButton(withTitle: languageStore.text("app.quit.continue", fallback: ""))
             _ = await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertFirstButtonReturn)
             return false
         }
@@ -436,7 +436,7 @@ final class WorkbenchBootstrap {
             isTerminating = false
             let alert = NSAlert()
             alert.messageText = languageStore.text("modelManagement.operationFailed", fallback: "")
-            alert.informativeText = error.localizedDescription
+            alert.informativeText = workbenchIssueSummary(.init(presenting: error, fallbackCode: "modelManagement.operationFailed"), language: languageStore)
             alert.addButton(withTitle: languageStore.text("app.quit.continue", fallback: ""))
             _ = await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertFirstButtonReturn)
             return false
