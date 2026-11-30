@@ -54,7 +54,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let reference = attempt.output else { return .init(metadata: [:]) }
         let archive = try await store.workflowState().archive
         guard let record = archive?.assets.first(where: { $0.reference == reference }) else {
-            throw WorkflowIssue("Measured output metadata is unavailable. / 找不到该输出的实际记录。")
+            throw WorkflowIssue("Measured output metadata is unavailable. / 找不到该输出的实际记录。", code: "chat.error.outputMetadata")
         }
         return .init(metadata: record.metadata)
     }
@@ -70,12 +70,12 @@ public enum ChatGenerationPhase: String, Sendable {
     @ObservationIgnored private var externalActivities = Set<UUID>()
     /// UI imports/exports join the same close boundary; late panels cannot admit work.
     public func beginExternalActivity() throws -> UUID {
-        try requireLoaded(); guard !isDiscarding, allowsSubmission() else { throw WorkflowIssue("会话正在关闭。") }
+        try requireLoaded(); guard !isDiscarding, allowsSubmission() else { throw WorkflowIssue("会话正在关闭。", code: "chat.error.sessionClosing") }
         let id = UUID(); externalActivities.insert(id); return id
     }
     public func endExternalActivity(_ id: UUID) { externalActivities.remove(id) }
     public func discardTemporary() async throws {
-        guard isTemporary else { throw WorkflowIssue("仅可丢弃临时会话。") }
+        guard isTemporary else { throw WorkflowIssue("仅可丢弃临时会话。", code: "chat.error.discardTemporaryOnly") }
         isDiscarding = true
         await cancelAll()
         while isBusy { try await Task.sleep(for: .milliseconds(50)) }
@@ -87,15 +87,15 @@ public enum ChatGenerationPhase: String, Sendable {
         isLoaded = false
     }
     public func retainTemporaryText(_ reference: WorkflowAssetReference, in destination: ProjectStore, admittedActivity: UUID? = nil) async throws -> WorkflowAssetReference {
-        guard isTemporary, reference.kind == .text, destination !== store else { throw WorkflowIssue("请选择独立的长期保存位置。") }
+        guard isTemporary, reference.kind == .text, destination !== store else { throw WorkflowIssue("请选择独立的长期保存位置。", code: "chat.error.independentSaveLocation") }
         let activity: UUID
         if let admittedActivity {
-            guard externalActivities.contains(admittedActivity) else { throw WorkflowIssue("保存操作已结束。") }
+            guard externalActivities.contains(admittedActivity) else { throw WorkflowIssue("保存操作已结束。", code: "chat.error.saveOperationEnded") }
             activity = admittedActivity
         } else { activity = try beginExternalActivity() }
         defer { if admittedActivity == nil { endExternalActivity(activity) } }
         let data = try await store.workflowData(reference)
-        guard String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("成果不是UTF-8文字。") }
+        guard String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("成果不是UTF-8文字。", code: "chat.error.artifactNotUTF8") }
         return try await destination.publishWorkflowAsset(data: data, mediaType: "text/plain", name: "Temporary chat · selected result",
             operationID: "d.chat.retain-temporary-result", details: ["selectedContentSHA256": reference.sha256,
                 "provenance": "Explicit content-only copy; private temporary prompt/history not included"]).record.reference
@@ -258,7 +258,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 }
             }
             let pending = state.sessions.flatMap { $0.assistanceExecutions ?? [] }.filter { $0.pendingMemoryEntries != nil }
-            guard pending.count <= 1 else { throw WorkflowIssue("发现多个待恢复的辅助保存，请保留原件检查。") }
+            guard pending.count <= 1 else { throw WorkflowIssue("发现多个待恢复的辅助保存，请保留原件检查。", code: "chat.error.multipleAssistanceSaves") }
             pendingAssistanceSaveID = pending.first?.id
             assistancePhaseSessionID = pending.first?.record.source.sessionID
             if pendingAssistanceSaveID != nil { assistancePhase = "个人记忆的保存尚待核对，请显式重试；不会重推理。"; assistanceDisplayPhase = .savePending }
@@ -267,10 +267,10 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     private func requireLoaded() throws {
         guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。") }
-        guard saveIssue == nil else { throw WorkflowIssue("聊天记录保存失败，请先重试保存。") }
+        guard saveIssue == nil else { throw WorkflowIssue("聊天记录保存失败，请先重试保存。", code: "chat.error.retryChatSave") }
     }
     private func index(_ id: UUID) throws -> Int {
-        guard let i = state.sessions.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("对话不存在。") }
+        guard let i = state.sessions.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation") }
         return i
     }
     private static func derivedTitle(_ source: String, characterLimit: Int = .max, suffix: String = "", fallback: String = "New conversation") -> String {
@@ -303,7 +303,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let task = Task { @MainActor [self] in
             _ = try? await preceding?.value
             guard mutation != savedMutation else { return }
-            guard diskRevision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。") }
+            guard diskRevision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit") }
             let snapshot = state, captured = mutation
             let revision = try await store.saveChatState(snapshot, expectedRevision: diskRevision)
             diskRevision = revision; savedMutation = captured; state.revision = revision; saveIssue = nil
@@ -315,11 +315,11 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Backup includes durable chat state only. A live or unpublished response must
     /// finish/save first; recheck after the actor hop used by sidecar publication.
     public func prepareForBackup() async throws {
-        guard !isTemporary else { throw WorkflowIssue("临时会话不进入常规备份，请显式保存成果。") }
+        guard !isTemporary else { throw WorkflowIssue("临时会话不进入常规备份，请显式保存成果。", code: "chat.error.temporaryBackup") }
         func requireDurableBoundary() throws {
-            guard !isBusy else { throw WorkflowIssue("聊天仍在生成、语音处理或停止中，请待资源释放后再备份。") }
+            guard !isBusy else { throw WorkflowIssue("聊天仍在生成、语音处理或停止中，请待资源释放后再备份。", code: "chat.error.backupBusy") }
             guard pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else {
-                throw WorkflowIssue("聊天回答尚未写入项目，请先在文字页重试保存；原记录和生成结果仍保留。")
+                throw WorkflowIssue("聊天回答尚未写入项目，请先在文字页重试保存；原记录和生成结果仍保留。", code: "chat.error.backupPendingSave")
             }
         }
         try requireDurableBoundary()
@@ -333,7 +333,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try await prepareForBackup()
         let revision = state.revision
         let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: revision)
-        guard state.revision == revision, !isBusy else { throw WorkflowIssue("聊天已改变，请重新导出会话包。") }
+        guard state.revision == revision, !isBusy else { throw WorkflowIssue("聊天已改变，请重新导出会话包。", code: "chat.error.exportChanged") }
         return plan
     }
     /// Admit a first editor draft as one state publication. Publishing an empty
@@ -342,11 +342,11 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded()
         let title = title ?? creationText("quick.textWorkspace.newConversation", "New conversation")
         guard state.sessions.count < 512, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效或数量已达上限。") }
+              title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效或数量已达上限。", code: "chat.error.invalidTitleOrLimit") }
         guard !state.sessions.contains(where: { $0.id == id }) else {
             throw WorkflowIssue("The requested chat session identity already exists.", code: "chat.issue.sessionIdentity")
         }
-        guard initialDraft.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。") }
+        guard initialDraft.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         var session = ChatSession(id: id, title: title)
         session.systemPrompt = defaultSystemPrompt; session.draft = initialDraft
         invalidatePreparingSendForSelection(id)
@@ -364,18 +364,18 @@ public enum ChatGenerationPhase: String, Sendable {
         if !preparingFrozenComparison { toolTask?.cancel() }
     }
     public func rename(_ id: UUID, title: String) throws {
-        try requireLoaded(); guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效。") }
+        try requireLoaded(); guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效。", code: "chat.error.invalidTitle") }
         let i = try index(id)
         state.sessions[i].title = title
         var choices = state.sessions[i].contextChoices ?? .init(); choices.manuallyNamed = true
         state.sessions[i].contextChoices = choices; changed()
     }
     public func archive(_ id: UUID) throws {
-        try requireLoaded(); guard activeSessionID != id else { throw WorkflowIssue("当前会话仍在运行，请等待其停止后归档。") }
+        try requireLoaded(); guard activeSessionID != id else { throw WorkflowIssue("当前会话仍在运行，请等待其停止后归档。", code: "chat.error.archiveBusy") }
         state.sessions[try index(id)].archived = true; cancelToolsForClosedSession(id); changed()
     }
     public func updateDraft(_ text: String, sessionID: UUID) throws {
-        try requireLoaded(); guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。") }
+        try requireLoaded(); guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         state.sessions[try index(sessionID)].draft = text; changed()
     }
     public func setOutputFormat(_ format: ChatOutputFormat, sessionID: UUID) throws {
@@ -387,24 +387,24 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         switch kind {
         case .document:
-            guard let document = state.knowledgeDocuments?.first(where: { $0.id == id }) else { throw WorkflowIssue("资料已移除，请重新选择。") }
+            guard let document = state.knowledgeDocuments?.first(where: { $0.id == id }) else { throw WorkflowIssue("资料已移除，请重新选择。", code: "chat.error.knowledgeRemoved") }
             let extraction = try document.extraction()
             return try .init(kind: .document, id: id, version: document.material.reference.version.uuidString + ":" + extraction.parserVersion, text: extraction.text)
         case .message:
-            guard let message = session.messages.first(where: { $0.id == id }) else { throw WorkflowIssue("原消息不属于此会话。") }
+            guard let message = session.messages.first(where: { $0.id == id }) else { throw WorkflowIssue("原消息不属于此会话。", code: "chat.error.messageWrongConversation") }
             if message.role == .user { return try .init(kind: .message, id: id, version: "user:" + id.uuidString, text: message.text) }
             if let answer = session.selectedAnswer(messageID: id) {
                 return try .init(kind: .message, id: id, version: answer.assetID.uuidString, text: answer.text)
             }
             guard let attempt = session.attempts.first(where: { $0.id == message.attemptID }),
-                  attempt.status != .running, attempt.status != .saving, !attempt.rawText.isEmpty else { throw WorkflowIssue("请等待回答结束或停止后再选择引用。") }
+                  attempt.status != .running, attempt.status != .saving, !attempt.rawText.isEmpty else { throw WorkflowIssue("请等待回答结束或停止后再选择引用。", code: "chat.error.quoteBusy") }
             return try .init(kind: .message, id: id, version: attempt.id.uuidString + ":partial", text: attempt.response?.finalText ?? attempt.rawText)
         }
     }
     /// Explicitly publish a selection; source text and prior answer versions stay unchanged.
     public func saveQuote(_ quote: ChatQuoteSelection, sessionID: UUID, assetID: UUID = UUID()) async throws -> WorkflowAssetReference {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
-        guard allowsSubmission(), !session.archived, session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请在可用会话中保存选段。") }
+        guard allowsSubmission(), !session.archived, session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请在可用会话中保存选段。", code: "chat.error.quoteUnavailableConversation") }
         try quote.validate(against: quoteSource(kind: quote.sourceKind, id: quote.sourceID, sessionID: sessionID))
         let parents: [WorkflowAssetReference]
         if quote.sourceKind == .document {
@@ -424,13 +424,13 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let captured = state.sessions[try index(sessionID)]
         let addition = "[Quote · " + quote.sourceKind.rawValue + " · " + quote.sourceID.uuidString + "]\n" + quote.text + "\n[/Quote]\n" + instruction
         let draft = captured.draft + (captured.draft.isEmpty ? "" : "\n\n") + addition
-        guard draft.utf8.count <= 1_048_576, captured.attachments.count < 32, instruction.utf8.count <= 16_384 else { throw WorkflowIssue("引用超过草稿或附件容量；原文未改。") }
+        guard draft.utf8.count <= 1_048_576, captured.attachments.count < 32, instruction.utf8.count <= 16_384 else { throw WorkflowIssue("引用超过草稿或附件容量；原文未改。", code: "chat.error.quoteCapacity") }
         let reference = try await saveQuote(quote, sessionID: sessionID, assetID: assetID)
         try Task.checkCancellation(); try requireLoaded(); let i = try index(sessionID)
         try quote.validate(against: quoteSource(kind: quote.sourceKind, id: quote.sourceID, sessionID: sessionID))
         guard allowsSubmission(), !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil,
               state.sessions[i].draft == captured.draft, state.sessions[i].attachments == captured.attachments else {
-            throw WorkflowIssue("草稿或来源已改变；选段已保存在素材中，没有覆盖新输入。")
+            throw WorkflowIssue("草稿或来源已改变；选段已保存在素材中，没有覆盖新输入。", code: "chat.error.quoteDraftChanged")
         }
         state.sessions[i].draft = draft
         state.sessions[i].attachments.append(.init(name: "引用选段", reference: reference, textSnapshot: quote.text, sourceOnly: true))
@@ -444,7 +444,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     private static func chatConfiguration(_ node: WorkflowNode) throws -> WorkflowNode {
         guard [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
-                                   node.parameters["modelID"]?.string?.isEmpty == false else { throw WorkflowIssue("请选择支持有序消息的明确文字模型。") }
+                                   node.parameters["modelID"]?.string?.isEmpty == false else { throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel") }
         var chatNode = node
         chatNode.parameters["outputMode"] = .text("response")
         chatNode.parameters["task"] = .text("")
@@ -461,12 +461,12 @@ public enum ChatGenerationPhase: String, Sendable {
         invalidParameterFields = invalidParameterFields.filter { !$0.hasPrefix(prefix) }
     }
     public func setSystemPrompt(_ prompt: String, sessionID: UUID) throws {
-        try requireLoaded(); guard prompt.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。") }
+        try requireLoaded(); guard prompt.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。", code: "chat.error.systemPromptLimit") }
         state.sessions[try index(sessionID)].systemPrompt = prompt; changed()
     }
     public func setPreset(_ preset: ChatPromptPreset) throws {
         try requireLoaded(); guard !preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                  preset.name.utf8.count <= 256, preset.prompt.utf8.count <= 65_536 else { throw WorkflowIssue("提示预设无效。") }
+                                  preset.name.utf8.count <= 256, preset.prompt.utf8.count <= 65_536 else { throw WorkflowIssue("提示预设无效。", code: "chat.error.invalidPreset") }
         var candidate = state
         if let i = candidate.presets.firstIndex(where: { $0.id == preset.id }) { candidate.presets[i] = preset }
         else { candidate.presets.append(preset) }
@@ -476,7 +476,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Applying copies future settings; later preset edits never mutate this copy.
     public func applyPreset(_ id: UUID, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
-        guard let preset = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。") }
+        guard let preset = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。", code: "chat.error.missingPreset") }
         let configuration = try preset.configuration.map(Self.chatConfiguration)
         state.sessions[i].systemPrompt = preset.prompt
         state.sessions[i].selectionInstruction = preset.selectionInstruction
@@ -490,7 +490,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     @discardableResult public func copyPreset(_ id: UUID, name: String) throws -> UUID {
         try requireLoaded()
-        guard let source = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。") }
+        guard let source = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。", code: "chat.error.missingPreset") }
         let copy = ChatPromptPreset(name: name, prompt: source.prompt, configuration: source.configuration,
                                     selectionInstruction: source.selectionInstruction)
         try setPreset(copy); return copy.id
@@ -506,17 +506,17 @@ public enum ChatGenerationPhase: String, Sendable {
     private func captureAttachment(_ reference: WorkflowAssetReference, name: String,
                                    ocr: Bool) async throws -> ChatAttachment {
         try requireLoaded()
-        guard [.text, .image, .video, .document].contains(reference.kind), !name.isEmpty, name.utf8.count <= 512 else { throw WorkflowIssue("附件类型或名称无效。") }
+        guard [.text, .image, .video, .document].contains(reference.kind), !name.isEmpty, name.utf8.count <= 512 else { throw WorkflowIssue("附件类型或名称无效。", code: "chat.error.invalidAttachment") }
         let snapshot: String?
         var document: ChatDocumentSnapshot?
         if reference.kind == .text {
             let bytes = try await store.workflowData(reference)
-            guard bytes.count <= 524_288, let text = String(data: bytes, encoding: .utf8) else { throw WorkflowIssue("TXT/MD 来源必须是不超过512KiB的 UTF-8。") }
+            guard bytes.count <= 524_288, let text = String(data: bytes, encoding: .utf8) else { throw WorkflowIssue("TXT/MD 来源必须是不超过512KiB的 UTF-8。", code: "chat.error.textSourceLimit") }
             snapshot = text
         } else if reference.kind == .document {
             let bytes = try await store.workflowData(reference)
             let manifest = await store.snapshot()
-            guard let asset = manifest.assets.first(where: { $0.id == reference.assetID }) else { throw WorkflowIssue("文档原件不存在。") }
+            guard let asset = manifest.assets.first(where: { $0.id == reference.assetID }) else { throw WorkflowIssue("文档原件不存在。", code: "chat.error.missingDocument") }
             let fileName = asset.mediaType == "application/pdf" ? "source.pdf" : "source.docx"
             let extraction = try await DocumentTextExtractor.extract(data: bytes, fileName: fileName, ocr: ocr,
                 limits: .init(maxOutputBytes: 524_288))
@@ -525,7 +525,7 @@ public enum ChatGenerationPhase: String, Sendable {
         } else { _ = try await store.workflowData(reference); snapshot = nil }
         try Task.checkCancellation()
         try requireLoaded()
-        guard allowsSubmission() else { throw WorkflowIssue("项目已关闭或正在离开；未添加迟到的附件。") }
+        guard allowsSubmission() else { throw WorkflowIssue("项目已关闭或正在离开；未添加迟到的附件。", code: "chat.error.projectClosingAttachment") }
         return ChatAttachment(name: name, reference: reference, textSnapshot: snapshot, documentSnapshot: document)
     }
     public func addAttachment(_ reference: WorkflowAssetReference, name: String, sessionID: UUID,
@@ -534,7 +534,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let attachment = try await captureAttachment(reference, name: name, ocr: ocr)
         try requireEditableAttachments(sessionID)
         let i = try index(sessionID)
-        guard state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("一次最多32个附件。") }
+        guard state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("一次最多32个附件。", code: "chat.error.attachmentLimit") }
         state.sessions[i].attachments.append(attachment); changed(); return attachment.id
     }
 
@@ -544,7 +544,7 @@ public enum ChatGenerationPhase: String, Sendable {
                                     name: String, sessionID: UUID) async throws -> UUID {
         try requireEditableAttachments(sessionID)
         guard [.text, .image, .video, .document].contains(reference.kind) else {
-            throw WorkflowIssue("This attachment needs an explicit conversion first. / 此素材需要先显式转换。")
+            throw WorkflowIssue("This attachment needs an explicit conversion first. / 此素材需要先显式转换。", code: "chat.error.attachmentNeedsConversion")
         }
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
         let copied = source === store ? reference : try await store.copyWorkflowAsset(reference, from: source)
@@ -566,21 +566,21 @@ public enum ChatGenerationPhase: String, Sendable {
         let i = try index(sessionID)
         guard [-1, 1].contains(offset), let old = state.sessions[i].attachments.firstIndex(where: { $0.id == id }),
               state.sessions[i].attachments.indices.contains(old + offset) else {
-            throw WorkflowIssue("Attachment position is no longer available. / 附件位置已经变化。")
+            throw WorkflowIssue("Attachment position is no longer available. / 附件位置已经变化。", code: "chat.error.attachmentPositionChanged")
         }
         state.sessions[i].attachments.swapAt(old, old + offset); changed()
     }
     private func requireEditableAttachments(_ sessionID: UUID) throws {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         guard allowsSubmission(), !isDiscarding, !session.archived, session.contextChoices?.deletedAt == nil else {
-            throw WorkflowIssue("This conversation cannot accept attachments. / 此会话目前不能修改附件。")
+            throw WorkflowIssue("This conversation cannot accept attachments. / 此会话目前不能修改附件。", code: "chat.error.attachmentsUnavailable")
         }
     }
 
     /// Register a verified interpretation, never scan a user's folders implicitly.
     public func addKnowledgeDocument(_ reference: WorkflowAssetReference, name: String,
                                      ocr: Bool = false) async throws {
-        guard [.text, .document].contains(reference.kind) else { throw WorkflowIssue("资料检索接受文字或已解释的文档。") }
+        guard [.text, .document].contains(reference.kind) else { throw WorkflowIssue("资料检索接受文字或已解释的文档。", code: "chat.error.knowledgeSourceType") }
         let material = try await captureAttachment(reference, name: name, ocr: ocr)
         let document = ChatKnowledgeDocument(material: material)
         _ = try document.extraction()
@@ -595,11 +595,11 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Copy only the explicitly selected source using the existing asset provenance boundary.
     public func copyKnowledgeDocument(_ id: UUID, toPersonal: Bool) async throws {
         try requireLoaded()
-        guard !isTemporary, allowsSubmission() else { throw WorkflowIssue("临时会话不连接长期资料集合，或项目正在关闭。") }
-        guard let personal = ownsPersonalMemory ? self : personalMemoryProvider() else { throw WorkflowIssue("个人资料库尚未就绪。") }
+        guard !isTemporary, allowsSubmission() else { throw WorkflowIssue("临时会话不连接长期资料集合，或项目正在关闭。", code: "chat.error.knowledgeCollectionUnavailable") }
+        guard let personal = ownsPersonalMemory ? self : personalMemoryProvider() else { throw WorkflowIssue("个人资料库尚未就绪。", code: "chat.error.personalLibraryNotReady") }
         try personal.requireLoaded()
         let source = toPersonal ? self : personal, destination = toPersonal ? personal : self
-        guard let document = source.state.knowledgeDocuments?.first(where: { $0.id == id }) else { throw WorkflowIssue("所选资料已移除。") }
+        guard let document = source.state.knowledgeDocuments?.first(where: { $0.id == id }) else { throw WorkflowIssue("所选资料已移除。", code: "chat.error.selectedKnowledgeRemoved") }
         if source === destination { return }
         let operation = UUID(); source.knowledgeCopies.insert(operation); destination.knowledgeCopies.insert(operation)
         defer { source.knowledgeCopies.remove(operation); destination.knowledgeCopies.remove(operation) }
@@ -626,7 +626,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try Task.checkCancellation()
         guard allowsSubmission(), destination.allowsSubmission(),
-              source.state.knowledgeDocuments?.contains(document) == true else { throw WorkflowIssue("复制期间来源或目标已改变；没有登记迟到资料。") }
+              source.state.knowledgeDocuments?.contains(document) == true else { throw WorkflowIssue("复制期间来源或目标已改变；没有登记迟到资料。", code: "chat.error.knowledgeCopyChanged") }
         let material = ChatAttachment(name: document.material.name, reference: copied,
             textSnapshot: document.material.textSnapshot, documentSnapshot: document.material.documentSnapshot)
         let registered = ChatKnowledgeDocument(material: material)
@@ -639,10 +639,10 @@ public enum ChatGenerationPhase: String, Sendable {
     public func rerankKnowledge(_ excerpts: [ChatKnowledgeExcerpt], query: String, sessionID: UUID,
                                 maximumOutputTokens: Int) async throws -> [ChatKnowledgeExcerpt] {
         try requireLoaded()
-        guard !isRerankingKnowledge, pendingKnowledgeRerankSaveID == nil, allowsSubmission(), maximumOutputTokens > 0 else { throw WorkflowIssue("请等待资料重排完成，或检查输出预算。") }
+        guard !isRerankingKnowledge, pendingKnowledgeRerankSaveID == nil, allowsSubmission(), maximumOutputTokens > 0 else { throw WorkflowIssue("请等待资料重排完成，或检查输出预算。", code: "chat.error.rerankBusyOrBudget") }
         let captured = state.sessions[try index(sessionID)]
         guard let original = captured.configuration, !captured.archived, captured.contextChoices?.deletedAt == nil,
-              maximumOutputTokens <= (original.parameters["maximumOutputTokens"]?.integer ?? 0) else { throw WorkflowIssue("请选择模型及其允许范围内的重排预算。") }
+              maximumOutputTokens <= (original.parameters["maximumOutputTokens"]?.integer ?? 0) else { throw WorkflowIssue("请选择模型及其允许范围内的重排预算。", code: "chat.error.rerankBudget") }
         let payload = try ChatKnowledgeReranking.prepare(query: query, excerpts: excerpts)
         guard excerpts.count > 1 else { return excerpts }
         let scope = captured.knowledgeScope ?? []
@@ -667,7 +667,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 try service.useBackgroundLanguageAdmission(); try service.beginPlan()
                 if rerankCancelled { throw CancellationError() }
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: record.id, inputs: prepared.2))
-                guard case .outputs(let outputs) = result, let raw = outputs["raw"]?.asset ?? outputs["output"]?.asset else { throw WorkflowIssue("重排没有完整输出。") }
+                guard case .outputs(let outputs) = result, let raw = outputs["raw"]?.asset ?? outputs["output"]?.asset else { throw WorkflowIssue("重排没有完整输出。", code: "chat.error.rerankMissingOutput") }
                 record.output = raw
                 return try await finishKnowledgeRerank(record, raw: raw, sessionID: sessionID, service: service)
             } catch {
@@ -693,14 +693,14 @@ public enum ChatGenerationPhase: String, Sendable {
                                       sessionID: UUID, service: WorkflowServices) async throws -> [ChatKnowledgeExcerpt] {
         var record = source; record.output = raw; record.issue = nil
         let response = try await service.readLanguageResponse(raw)
-        guard let response, response.finishReason == .stop, response.toolCalls.isEmpty, let text = response.finalText else { throw WorkflowIssue("重排未完整结束；原文保留，未采用。") }
+        guard let response, response.finishReason == .stop, response.toolCalls.isEmpty, let text = response.finalText else { throw WorkflowIssue("重排未完整结束；原文保留，未采用。", code: "chat.error.rerankIncomplete") }
         let ordered = try ChatKnowledgeReranking.parse(text, excerpts: record.excerpts)
         do {
             for reference in Set(record.excerpts.map(\.source)) { _ = try await store.workflowData(reference) }
             // Re-read after the last actor suspension. The commit below contains no await.
             let current = state.sessions[try index(sessionID)]
             guard !rerankCancelled, allowsSubmission(), !current.archived, current.contextChoices?.deletedAt == nil,
-                  (current.knowledgeScope ?? []) == record.scope else { throw WorkflowIssue("重排期间会话或资料范围改变；未采用旧结果。") }
+                  (current.knowledgeScope ?? []) == record.scope else { throw WorkflowIssue("重排期间会话或资料范围改变；未采用旧结果。", code: "chat.error.rerankScopeChanged") }
             try validateRerankSources(record.excerpts, scope: record.scope)
         } catch {
             record.status = rerankCancelled ? .cancelled : .stale; record.issue = error.localizedDescription
@@ -719,7 +719,7 @@ public enum ChatGenerationPhase: String, Sendable {
         defer { rerankingSessionID = nil; if pendingKnowledgeRerankSaveID == nil { rerankServices = nil } }
         do {
             let values = try await service.retryQuickPublications(.init(node: record.node, stepID: id, inputs: [:]))
-            guard let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("重排保存没有返回原文。") }
+            guard let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("重排保存没有返回原文。", code: "chat.error.rerankSaveMissingText") }
             record.output = raw
             pendingKnowledgeRerankSaveID = nil
             _ = try await finishKnowledgeRerank(record, raw: raw, sessionID: session.id, service: service)
@@ -740,7 +740,7 @@ public enum ChatGenerationPhase: String, Sendable {
                   let document = state.knowledgeDocuments?.first(where: { $0.material.reference == excerpt.source }),
                   let text = document.material.textSnapshot,
                   let range = Range(NSRange(location: excerpt.utf16Offset, length: excerpt.utf16Length), in: text),
-                  Array(text[range].utf8) == Array(excerpt.text.utf8) else { throw WorkflowIssue("重排引用已失效；请重新检索。") }
+                  Array(text[range].utf8) == Array(excerpt.text.utf8) else { throw WorkflowIssue("重排引用已失效；请重新检索。", code: "chat.error.rerankQuoteStale") }
         }
     }
     private func updateRerank(_ record: ChatKnowledgeRerank, sessionID: UUID) throws {
@@ -780,7 +780,7 @@ public enum ChatGenerationPhase: String, Sendable {
                   let text = document.material.textSnapshot,
                   let range = Range(NSRange(location: excerpt.utf16Offset, length: excerpt.utf16Length), in: text),
                   String(text[range]) == excerpt.text else {
-                throw WorkflowIssue("引用对应的资料版本已改变或不在本资料库；请重新检索。")
+                throw WorkflowIssue("引用对应的资料版本已改变或不在本资料库；请重新检索。", code: "chat.error.quoteKnowledgeChanged")
             }
         }
         var candidate = state; candidate.sessions[i].knowledgeExcerpts = excerpts
@@ -790,7 +790,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded()
         let session = state.sessions[try index(sessionID)]
         let scope = session.knowledgeScope ?? [], documents = state.knowledgeDocuments ?? []
-        guard !scope.isEmpty else { throw WorkflowIssue("请先选择检索资料范围。") }
+        guard !scope.isEmpty else { throw WorkflowIssue("请先选择检索资料范围。", code: "chat.error.selectKnowledgeScope") }
         let projectID = await store.snapshot().id
         var index = try knowledgeIndex ?? ChatKnowledgeIndex(projectID: projectID)
         var indexed = indexedKnowledge
@@ -820,7 +820,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try Task.checkCancellation(); try requireLoaded()
         guard allowsSubmission(), documents == (state.knowledgeDocuments ?? []),
               scope == (state.sessions[try self.index(sessionID)].knowledgeScope ?? []) else {
-            throw WorkflowIssue("检索期间项目或资料范围已改变，请重新检索。")
+            throw WorkflowIssue("检索期间项目或资料范围已改变，请重新检索。", code: "chat.error.searchScopeChanged")
         }
         knowledgeIndex = result.0; indexedKnowledge = result.1
         let excerpts = result.2.map { hit in
@@ -833,7 +833,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func removeAttachment(_ id: UUID, sessionID: UUID) throws {
         try requireEditableAttachments(sessionID); let i = try index(sessionID)
-        guard state.sessions[i].attachments.contains(where: { $0.id == id }) else { throw WorkflowIssue("附件不存在。") }
+        guard state.sessions[i].attachments.contains(where: { $0.id == id }) else { throw WorkflowIssue("附件不存在。", code: "chat.error.missingAttachment") }
         state.sessions[i].attachments.removeAll { $0.id == id }; changed()
     }
     public func selectLeaf(_ id: UUID, sessionID: UUID) throws {
@@ -842,19 +842,19 @@ public enum ChatGenerationPhase: String, Sendable {
         state.sessions[i].selectedLeafID = id; changed()
     }
     @discardableResult public func editUserMessage(_ id: UUID, text: String, sessionID: UUID) throws -> UUID {
-        try requireLoaded(); guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息为空或超过1MiB。") }
+        try requireLoaded(); guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息为空或超过1MiB。", code: "chat.error.invalidMessageSize") }
         let i = try index(sessionID)
-        guard let old = state.sessions[i].messages.first(where: { $0.id == id && $0.role == .user }) else { throw WorkflowIssue("只能编辑已有用户消息。") }
+        guard let old = state.sessions[i].messages.first(where: { $0.id == id && $0.role == .user }) else { throw WorkflowIssue("只能编辑已有用户消息。", code: "chat.error.editUserOnly") }
         let sibling = ChatMessage(parentID: old.parentID, role: .user, text: text, attachments: old.attachments, knowledgeExcerpts: old.knowledgeExcerpts)
         state.sessions[i].messages.append(sibling); state.sessions[i].selectedLeafID = sibling.id; changed(); return sibling.id
     }
     @discardableResult public func forkSession(_ id: UUID, leafID: UUID? = nil, titleSuffix: String = " · 分支") throws -> UUID {
-        try requireLoaded(); guard state.sessions.count < 512 else { throw WorkflowIssue("会话数量已达上限。") }
+        try requireLoaded(); guard state.sessions.count < 512 else { throw WorkflowIssue("会话数量已达上限。", code: "chat.error.conversationLimit") }
         let source = state.sessions[try index(id)]
         let leaf = leafID ?? source.selectedLeafID
         let path = try source.path(to: leaf)
         if let activeAttemptID, path.contains(where: { $0.attemptID == activeAttemptID }) {
-            throw WorkflowIssue("这条路径仍在生成，请等待停止后再分叉。")
+            throw WorkflowIssue("这条路径仍在生成，请等待停止后再分叉。", code: "chat.error.forkBusy")
         }
         var fork = ChatSession(title: Self.derivedTitle(source.title, suffix: titleSuffix))
         fork.messages = path; fork.attempts = source.attempts.filter { a in path.contains(where: { $0.attemptID == a.id }) }.map { a in
@@ -895,7 +895,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 
     public func setDefaultSystemPrompt(_ value: String) throws {
-        try requireLoaded(); guard value.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。") }
+        try requireLoaded(); guard value.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。", code: "chat.error.systemPromptLimit") }
         inMemoryDefaultSystemPrompt = value
         settings?.set(value, forKey: "D.Chat.NewSessionSystemPrompt.v1")
     }
@@ -905,12 +905,12 @@ public enum ChatGenerationPhase: String, Sendable {
         state.sessions[i].contextChoices = choices; changed()
     }
     public func setArchived(_ archived: Bool, sessionID: UUID) throws {
-        try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。") }
+        try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。", code: "chat.error.waitForStop") }
         state.sessions[try index(sessionID)].archived = archived
         if archived { cancelToolsForClosedSession(sessionID) }; changed()
     }
     public func setDeleted(_ deleted: Bool, sessionID: UUID) throws {
-        try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。") }
+        try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。", code: "chat.error.waitForStop") }
         let i = try index(sessionID)
         var choices = state.sessions[i].contextChoices ?? .init()
         choices.deletedAt = deleted ? Date() : nil
@@ -927,7 +927,7 @@ public enum ChatGenerationPhase: String, Sendable {
               attempt.response?.toolCalls.isEmpty != false,
               attempt.response?.finishReason != .toolCalls,
               attempt.response?.finishReason != .incomplete, attempt.languageEnd?.inspectionOnly != true else {
-            throw WorkflowIssue("运行中或待处理工具的回答不能作为人工正文采用。")
+            throw WorkflowIssue("运行中或待处理工具的回答不能作为人工正文采用。", code: "chat.error.cannotAdoptRunning")
         }
         var choices = session.contextChoices ?? .init()
         let original = attempt.response?.finalText ?? attempt.rawText
@@ -943,10 +943,10 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func selectAnswerRevision(_ revisionID: UUID?, messageID: UUID, sessionID: UUID) throws {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
-        guard session.messages.contains(where: { $0.id == messageID && $0.role == .assistant }) else { throw WorkflowIssue("助手消息不存在。") }
+        guard session.messages.contains(where: { $0.id == messageID && $0.role == .assistant }) else { throw WorkflowIssue("助手消息不存在。", code: "chat.error.missingAssistantMessage") }
         var choices = session.contextChoices ?? .init()
         if let revisionID {
-            guard choices.revisions.contains(where: { $0.id == revisionID && $0.messageID == messageID }) else { throw WorkflowIssue("人工版本不属于该消息。") }
+            guard choices.revisions.contains(where: { $0.id == revisionID && $0.messageID == messageID }) else { throw WorkflowIssue("人工版本不属于该消息。", code: "chat.error.revisionWrongMessage") }
         }
         choices.adoptedRevisionIDs.removeAll { id in choices.revisions.contains { $0.id == id && $0.messageID == messageID } }
         if let revisionID { choices.adoptedRevisionIDs.append(revisionID); choices.excludedMessageIDs.removeAll { $0 == messageID } }
@@ -971,14 +971,14 @@ public enum ChatGenerationPhase: String, Sendable {
         var covered = Set<UUID>(), uses = memories.map(ChatMemoryUse.init)
         for summary in latest.sorted(by: { $0.createdAt < $1.createdAt }) where summary.enabled {
             try summary.source.validateAncestor(of: session, path: path)
-            guard covered.isDisjoint(with: summary.source.coveredMessageIDs) else { throw WorkflowIssue("已启用摘要覆盖范围重叠，请仅保留一个版本。") }
+            guard covered.isDisjoint(with: summary.source.coveredMessageIDs) else { throw WorkflowIssue("已启用摘要覆盖范围重叠，请仅保留一个版本。", code: "chat.error.overlappingSummaries") }
             covered.formUnion(summary.source.coveredMessageIDs)
             let priorUses = session.attempts.filter { summary.source.coveredMessageIDs.contains($0.assistantMessageID) }.flatMap { $0.memoryUses ?? [] }
             try validateMemoryUses(priorUses, session: session)
             for use in priorUses where !uses.contains(use) { uses.append(use) }
             extras.append("[Context summary \(summary.id), revision \(summary.revision), origin: \(summary.auxiliaryAttemptID == nil ? "user" : "model-generated")]\n\(summary.text)\n[/Context summary]")
         }
-        guard uses.count <= 1024 else { throw WorkflowIssue("本次上下文的记忆来源超过预算，请减少启用条目。") }
+        guard uses.count <= 1024 else { throw WorkflowIssue("本次上下文的记忆来源超过预算，请减少启用条目。", code: "chat.error.memorySourceBudget") }
         excluded.formUnion(covered)
         if !memories.isEmpty {
             extras.append("[Explicitly enabled memories]\n" + memories.map { "[\($0.scope)] \($0.text)" }.joined(separator: "\n") + "\n[/Memories]")
@@ -999,13 +999,13 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     private func validateMemoryUses(_ uses: [ChatMemoryUse], session: ChatSession) throws {
         let current = currentMemories(session).map(ChatMemoryUse.init)
-        guard uses.allSatisfy({ current.contains($0) }) else { throw WorkflowIssue("这份旧请求或摘要使用的记忆已修改、关闭或忘记，不能按原请求重现；请生成新候选。") }
+        guard uses.allSatisfy({ current.contains($0) }) else { throw WorkflowIssue("这份旧请求或摘要使用的记忆已修改、关闭或忘记，不能按原请求重现；请生成新候选。", code: "chat.error.memoryReplayChanged") }
     }
     public func setMemoryScopes(_ scopes: [ChatMemoryScope], sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
-        guard !isTemporary || scopes.isEmpty else { throw WorkflowIssue("临时会话不读取长期记忆。") }
+        guard !isTemporary || scopes.isEmpty else { throw WorkflowIssue("临时会话不读取长期记忆。", code: "chat.error.temporaryMemoryRead") }
         guard Set(scopes).count == scopes.count, scopes.count <= 2,
-              scopes.allSatisfy({ $0 == .personal || $0 == projectIdentity.map(ChatMemoryScope.project) }) else { throw WorkflowIssue("记忆范围不属于当前项目。") }
+              scopes.allSatisfy({ $0 == .personal || $0 == projectIdentity.map(ChatMemoryScope.project) }) else { throw WorkflowIssue("记忆范围不属于当前项目。", code: "chat.error.memoryScopeWrongProject") }
         state.sessions[i].memoryScopes = scopes; changed()
     }
     /// Resolve only already loaded owners, using the frozen source identity.
@@ -1016,17 +1016,17 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func writeMemory(_ entry: ChatMemoryEntry) async throws {
         try requireLoaded(); try entry.validate()
-        guard !isTemporary else { throw WorkflowIssue("临时会话不写入长期记忆。") }
+        guard !isTemporary else { throw WorkflowIssue("临时会话不写入长期记忆。", code: "chat.error.temporaryMemoryWrite") }
         if entry.scope == .personal && !ownsPersonalMemory {
-            guard let owner = personalMemoryProvider(), owner !== self else { throw WorkflowIssue("个人记忆所有者尚未就绪；项目记忆仍可用。") }
+            guard let owner = personalMemoryProvider(), owner !== self else { throw WorkflowIssue("个人记忆所有者尚未就绪；项目记忆仍可用。", code: "chat.error.personalMemoryOwnerNotReady") }
             try await owner.writeMemory(entry); return
         }
-        guard entry.scope == .personal || entry.scope == projectIdentity.map(ChatMemoryScope.project) else { throw WorkflowIssue("记忆不属于当前项目。") }
+        guard entry.scope == .personal || entry.scope == projectIdentity.map(ChatMemoryScope.project) else { throw WorkflowIssue("记忆不属于当前项目。", code: "chat.error.memoryWrongProject") }
         let versions = (state.memoryEntries ?? []).filter { $0.id == entry.id }
         if let previous = versions.max(by: { $0.revision < $1.revision }) {
             guard previous.forgottenAt == nil, previous.scope == entry.scope, previous.source == entry.source,
-                  previous.createdAt == entry.createdAt, previous.revision < UInt64.max, entry.revision == previous.revision + 1 else { throw WorkflowIssue("记忆版本已过期或已忘记。") }
-        } else { guard entry.revision == 1 else { throw WorkflowIssue("缺少记忆初始版本。") } }
+                  previous.createdAt == entry.createdAt, previous.revision < UInt64.max, entry.revision == previous.revision + 1 else { throw WorkflowIssue("记忆版本已过期或已忘记。", code: "chat.error.memoryVersionStale") }
+        } else { guard entry.revision == 1 else { throw WorkflowIssue("缺少记忆初始版本。", code: "chat.error.memoryInitialVersion") } }
         var candidate = state; candidate.memoryEntries = (candidate.memoryEntries ?? []) + [entry]
         try candidate.validate(); state = candidate; changed(); try await flush()
     }
@@ -1034,7 +1034,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let i = try index(sessionID), session = state.sessions[i]
         let value: ChatContextSummary
         if let replacingID {
-            guard let old = session.contextSummaries?.filter({ $0.id == replacingID }).max(by: { $0.revision < $1.revision }) else { throw WorkflowIssue("要编辑的摘要已不存在。") }
+            guard let old = session.contextSummaries?.filter({ $0.id == replacingID }).max(by: { $0.revision < $1.revision }) else { throw WorkflowIssue("要编辑的摘要已不存在。", code: "chat.error.summaryToEditMissing") }
             value = try old.edited(text: text)
         } else {
             let path = try session.path(to: session.selectedLeafID)
@@ -1048,7 +1048,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func setSummaryEnabled(_ id: UUID, enabled: Bool, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID), session = state.sessions[i]
-        guard let old = session.contextSummaries?.filter({ $0.id == id }).max(by: { $0.revision < $1.revision }) else { throw WorkflowIssue("摘要不存在。") }
+        guard let old = session.contextSummaries?.filter({ $0.id == id }).max(by: { $0.revision < $1.revision }) else { throw WorkflowIssue("摘要不存在。", code: "chat.error.missingSummary") }
         if enabled { try old.source.validateAncestor(of: session, path: session.path(to: session.selectedLeafID)) }
         var candidate = state
         candidate.sessions[i].contextSummaries = (session.contextSummaries ?? []) + [try old.settingEnabled(enabled)]
@@ -1059,20 +1059,20 @@ public enum ChatGenerationPhase: String, Sendable {
         guard !current.archived, current.contextChoices?.deletedAt == nil,
               let execution = current.assistanceExecutions?.first(where: { $0.id == executionID }),
               case .followUps(let questions) = execution.record.result, questions.contains(text) else {
-            throw WorkflowIssue("建议已不属于此会话。")
+            throw WorkflowIssue("建议已不属于此会话。", code: "chat.error.suggestionWrongConversation")
         }
         try execution.record.source.validate(current: current)
         try updateDraft(current.draft + (current.draft.isEmpty ? "" : "\n") + text, sessionID: sessionID)
     }
     public func setAssistanceOptions(_ options: ChatAssistanceOptions, sessionID: UUID) throws {
         try requireLoaded(); try options.validate()
-        guard !isTemporary || options.memoryTarget == nil else { throw WorkflowIssue("临时会话不提取长期记忆。") }
+        guard !isTemporary || options.memoryTarget == nil else { throw WorkflowIssue("临时会话不提取长期记忆。", code: "chat.error.temporaryMemoryExtraction") }
         guard options.memoryTarget == nil || options.memoryTarget == .personal ||
-              options.memoryTarget == projectIdentity.map(ChatMemoryScope.project) else { throw WorkflowIssue("辅助记忆范围不属于当前项目。") }
+              options.memoryTarget == projectIdentity.map(ChatMemoryScope.project) else { throw WorkflowIssue("辅助记忆范围不属于当前项目。", code: "chat.error.assistanceMemoryScope") }
         let i = try index(sessionID)
         if let limit = state.sessions[i].configuration?.parameters["maximumOutputTokens"]?.integer {
             for kind in ChatAssistanceKind.allCases where options.isEnabled(kind) {
-                guard options.outputTokenBudgets.value(for: kind) <= limit else { throw WorkflowIssue("辅助任务预算超过当前模型请求上限；请明确调整预算。") }
+                guard options.outputTokenBudgets.value(for: kind) <= limit else { throw WorkflowIssue("辅助任务预算超过当前模型请求上限；请明确调整预算。", code: "chat.error.assistanceBudget") }
             }
         }
         state.sessions[i].assistanceOptions = options; changed()
@@ -1100,7 +1100,7 @@ public enum ChatGenerationPhase: String, Sendable {
     public func runAssistance(sessionID: UUID) throws {
         try requireLoaded()
         guard !isRunning, !isAssisting, pendingAssistanceSaveID == nil, allowsSubmission() else {
-            throw WorkflowIssue("请等待当前生成或辅助任务结束／保存。")
+            throw WorkflowIssue("请等待当前生成或辅助任务结束／保存。", code: "chat.error.assistanceBusy")
         }
         _ = try index(sessionID); scheduleAssistance(sessionID: sessionID)
     }
@@ -1125,7 +1125,7 @@ public enum ChatGenerationPhase: String, Sendable {
     private func assistanceIsCurrent(_ execution: ChatAssistanceExecution, sessionID: UUID) throws -> Int {
         let i = try index(sessionID), current = state.sessions[i]
         guard allowsSubmission(), !assistanceCancelled, !current.archived, current.contextChoices?.deletedAt == nil,
-              current.assistanceOptions == execution.options else { throw WorkflowIssue("辅助任务授权或会话状态已改变；原结果保留但不自动采用。") }
+              current.assistanceOptions == execution.options else { throw WorkflowIssue("辅助任务授权或会话状态已改变；原结果保留但不自动采用。", code: "chat.error.assistanceAuthorizationChanged") }
         try execution.record.source.validate(current: current)
         return i
     }
@@ -1149,7 +1149,7 @@ public enum ChatGenerationPhase: String, Sendable {
             if kind == .title && current.contextChoices?.manuallyNamed == true { continue }
             let budget = options.outputTokenBudgets.value(for: kind)
             guard budget <= (originalNode.parameters["maximumOutputTokens"]?.integer ?? 0) else {
-                throw WorkflowIssue("辅助任务预算超过所选请求上限，没有自动降低或提交。")
+                throw WorkflowIssue("辅助任务预算超过所选请求上限，没有自动降低或提交。", code: "chat.error.assistanceBudgetSubmit")
             }
             if kind == .summary {
                 let estimate = try contextPlan(modelContext, path: path, prompt: "", attachments: [], excerpts: []).estimatedTokens
@@ -1177,7 +1177,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 assistancePhase = "辅助任务：" + kind.rawValue; assistanceDisplayPhase = .running(kind)
                 let result = try await service.executeCall(.init(node: execution.node, stepID: execution.id, inputs: execution.inputs))
                 guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else {
-                    throw WorkflowIssue("辅助任务没有发布完整原文。")
+                    throw WorkflowIssue("辅助任务没有发布完整原文。", code: "chat.error.assistanceMissingText")
                 }
                 try await finishAssistance(execution, reference: raw)
                 assistanceServices = nil
@@ -1204,13 +1204,13 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     private func setAssistanceRecord(_ record: ChatAssistanceRecord, sessionID: UUID) throws {
         let i = try index(sessionID)
-        guard let j = state.sessions[i].assistanceExecutions?.firstIndex(where: { $0.id == record.id }) else { throw WorkflowIssue("辅助记录不存在。") }
+        guard let j = state.sessions[i].assistanceExecutions?.firstIndex(where: { $0.id == record.id }) else { throw WorkflowIssue("辅助记录不存在。", code: "chat.error.missingAssistanceRecord") }
         state.sessions[i].assistanceExecutions![j].record = record; changed()
     }
     private func finishAssistance(_ execution: ChatAssistanceExecution, reference: WorkflowAssetReference) async throws {
         let response = try await assistanceServices?.readLanguageResponse(reference)
         guard let response, response.finishReason == .stop, response.toolCalls.isEmpty, let text = response.finalText else {
-            throw WorkflowIssue("辅助输出未完整结束；原文保留，未采用截断／工具内容。")
+            throw WorkflowIssue("辅助输出未完整结束；原文保留，未采用截断／工具内容。", code: "chat.error.incompleteAssistance")
         }
         let result = try ChatAssistanceResult.parse(text, as: execution.record.kind)
         let i = try assistanceIsCurrent(execution, sessionID: execution.record.source.sessionID)
@@ -1235,11 +1235,11 @@ public enum ChatGenerationPhase: String, Sendable {
         if case .memory(let values) = result {
             guard try memoryFingerprint() == execution.memoryFingerprint,
                   let scope = execution.options.memoryTarget, let acceptance = execution.options.requestedMemoryAcceptance else {
-                throw WorkflowIssue("记忆在提取期间改变；没有重新创建已忘记内容。")
+                throw WorkflowIssue("记忆在提取期间改变；没有重新创建已忘记内容。", code: "chat.error.memoryChangedDuringExtraction")
             }
             let owner: ChatController
             if scope == .personal && !ownsPersonalMemory {
-                guard let personal = personalMemoryProvider() else { throw WorkflowIssue("个人记忆尚未就绪。") }
+                guard let personal = personalMemoryProvider() else { throw WorkflowIssue("个人记忆尚未就绪。", code: "chat.error.personalMemoryNotReady") }
                 owner = personal
             } else { owner = self }
             try owner.requireLoaded()
@@ -1260,7 +1260,7 @@ public enum ChatGenerationPhase: String, Sendable {
             }
         }
         guard let j = candidate.sessions[i].assistanceExecutions?.firstIndex(where: { $0.id == execution.id }) else {
-            throw WorkflowIssue("辅助任务回执缺失。")
+            throw WorkflowIssue("辅助任务回执缺失。", code: "chat.error.missingAssistanceReceipt")
         }
         candidate.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(execution.record,
             status: .completed, output: reference, result: result)
@@ -1280,14 +1280,14 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let j = state.sessions[i].assistanceExecutions?.firstIndex(where: { $0.id == executionID }),
               let entries = state.sessions[i].assistanceExecutions?[j].pendingMemoryEntries else { return }
         let execution = state.sessions[i].assistanceExecutions![j]
-        guard let owner = personalMemoryProvider() else { throw WorkflowIssue("个人记忆所有者尚未就绪；保存续作已保留。") }
-        guard owner.isLoaded else { throw WorkflowIssue("个人记忆尚未读取。") }
+        guard let owner = personalMemoryProvider() else { throw WorkflowIssue("个人记忆所有者尚未就绪；保存续作已保留。", code: "chat.error.personalMemorySaveOwner") }
+        guard owner.isLoaded else { throw WorkflowIssue("个人记忆尚未读取。", code: "chat.error.personalMemoryNotLoaded") }
         let missing = entries.contains { entry in !(owner.state.memoryEntries ?? []).contains { $0.id == entry.id } }
         if missing {
             do {
                 _ = try assistanceIsCurrent(execution, sessionID: sessionID)
                 guard try memoryFingerprint() == execution.memoryFingerprint else {
-                    throw WorkflowIssue("记忆在保存续作前改变；未重新创建可能已忘记的内容。")
+                    throw WorkflowIssue("记忆在保存续作前改变；未重新创建可能已忘记的内容。", code: "chat.error.memoryChangedBeforeSave")
                 }
             } catch {
                 // Revoke only the unapplied continuation. Preserve raw output and all existing
@@ -1307,7 +1307,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 candidate.memoryEntries = (candidate.memoryEntries ?? []) + [entry]
             } else {
                 guard versions.contains(entry), versions.allSatisfy({ $0.scope == entry.scope && $0.source == entry.source }) else {
-                    throw WorkflowIssue("个人记忆存在不同来源的同名身份；原件保持。")
+                    throw WorkflowIssue("个人记忆存在不同来源的同名身份；原件保持。", code: "chat.error.personalMemoryIdentityConflict")
                 }
                 // Newer edited/forgotten revisions win. Never resurrect the pending old value.
             }
@@ -1317,7 +1317,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try await owner.flush()
         let current = try index(sessionID)
         guard let currentIndex = state.sessions[current].assistanceExecutions?.firstIndex(where: { $0.id == executionID }) else {
-            throw WorkflowIssue("辅助保存回执已改变。")
+            throw WorkflowIssue("辅助保存回执已改变。", code: "chat.error.assistanceSaveReceiptChanged")
         }
         state.sessions[current].assistanceExecutions![currentIndex].pendingMemoryEntries = nil; changed()
     }
@@ -1332,7 +1332,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 try await persistAssistanceMemory(executionID: id, sessionID: execution.record.source.sessionID)
                 try await flush()
             } else {
-                guard let service = assistanceServices else { throw WorkflowIssue("待保存原文的所有者不存在；不会重推理。") }
+                guard let service = assistanceServices else { throw WorkflowIssue("待保存原文的所有者不存在；不会重推理。", code: "chat.error.pendingTextOwnerMissing") }
                 let values: [String: WorkflowValue]
                 do { values = try await service.retryQuickPublications(.init(node: execution.node, stepID: id, inputs: execution.inputs)) }
                 catch {
@@ -1344,7 +1344,7 @@ public enum ChatGenerationPhase: String, Sendable {
                     }
                     throw error
                 }
-                guard let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("辅助保存没有返回原文。") }
+                guard let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("辅助保存没有返回原文。", code: "chat.error.assistanceSaveMissingText") }
                 do { try await finishAssistance(execution, reference: raw) }
                 catch {
                     if state.sessions.flatMap({ $0.assistanceExecutions ?? [] }).first(where: { $0.id == id })?.record.status == .completed { throw error }
@@ -1376,12 +1376,12 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         for excerpt in excerpts {
             guard state.knowledgeDocuments?.contains(where: { $0.material.reference == excerpt.source }) == true else {
-                throw WorkflowIssue("待发送引用的来源已移除或更新，请重新选择。")
+                throw WorkflowIssue("待发送引用的来源已移除或更新，请重新选择。", code: "chat.error.quoteSourceChanged")
             }
             _ = try await store.workflowData(excerpt.source)
         }
         let limit = source.parameters["maximumPromptTokens"]?.integer ?? 0
-        guard limit > 0, plan.estimatedTokens <= limit else { throw WorkflowIssue("保守估计输入约\(plan.estimatedTokens) token，超过所选上限\(limit)；这不是精确分词。请显式排除消息或分叉较短路径。") }
+        guard limit > 0, plan.estimatedTokens <= limit else { throw WorkflowIssue("保守估计输入约\(plan.estimatedTokens) token，超过所选上限\(limit)；这不是精确分词。请显式排除消息或分叉较短路径。", code: "chat.error.contextBudget", arguments: ["estimatedTokens": String(plan.estimatedTokens), "limit": String(limit)]) }
         var node = source
         if (node.parameters["seed"]?.string ?? "").isEmpty {
             node.parameters["seed"] = .text(String(UInt64.random(in: .min ... .max)))
@@ -1402,10 +1402,10 @@ public enum ChatGenerationPhase: String, Sendable {
     /// The preview uses the exact same immutable request and source checks as send.
     public func previewTemplate(sessionID: UUID) async throws -> TextTemplatePreview {
         try requireLoaded()
-        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("请等待当前操作结束后预览模板。") }
+        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("请等待当前操作结束后预览模板。", code: "chat.error.templatePreviewBusy") }
         let captured = state.sessions[try index(sessionID)]
         guard let node = captured.configuration, !captured.archived, captured.contextChoices?.deletedAt == nil else {
-            throw WorkflowIssue("请选择可用会话和模型。")
+            throw WorkflowIssue("请选择可用会话和模型。", code: "chat.error.chooseSessionModel")
         }
         var path = try captured.path(to: captured.selectedLeafID)
         var prompt = captured.draft, attachments = captured.attachments, excerpts = captured.knowledgeExcerpts ?? []
@@ -1419,7 +1419,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let result = try await service.previewLanguageTemplate(node: prepared.0, inputs: prepared.2)
         try Task.checkCancellation()
         guard allowsSubmission(), state.sessions[try index(sessionID)] == captured else {
-            throw WorkflowIssue("会话在预览期间已改变，请重新预览；旧结果没有应用。")
+            throw WorkflowIssue("会话在预览期间已改变，请重新预览；旧结果没有应用。", code: "chat.error.previewChanged")
         }
         return result
     }
@@ -1438,7 +1438,7 @@ public enum ChatGenerationPhase: String, Sendable {
 
     private func beginInputPreparation(_ sessionID: UUID, frozenComparison: Bool) throws {
         guard allowsSubmission(), !isDiscarding, !isRunning, pendingSaveAttemptID == nil else {
-            throw WorkflowIssue("已有聊天推理或待保存结果。")
+            throw WorkflowIssue("已有聊天推理或待保存结果。", code: "chat.error.chatBusy")
         }
         guard preparingSendSessionID == nil else { throw WorkflowIssue("正在准备本次请求。", code: "chat.phase.preparing") }
         preparingSendSessionID = sessionID
@@ -1460,9 +1460,9 @@ public enum ChatGenerationPhase: String, Sendable {
     public func send(sessionID: UUID) async throws {
         try requireLoaded()
         guard !hasInvalidParameterText(sessionID: sessionID) else {
-            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。")
+            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。", code: "chat.error.invalidAnswerSettings")
         }
-        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("已有聊天推理或待保存结果；请等待或重试保存。其他会话可以继续编辑。") }
+        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("已有聊天推理或待保存结果；请等待或重试保存。其他会话可以继续编辑。", code: "chat.error.chatBusyRetrySave") }
         guard preparingSendSessionID == nil else { throw WorkflowIssue("正在准备本次请求。", code: "chat.phase.preparing") }
         let initial = state.sessions[try index(sessionID)]
         if initial.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -1477,9 +1477,9 @@ public enum ChatGenerationPhase: String, Sendable {
         try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
         let i = try index(sessionID), session = state.sessions[i]
         guard !session.archived, session.contextChoices?.deletedAt == nil, let node = session.configuration,
-              !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue("请填写消息并选择模型。") }
+              !session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue("请填写消息并选择模型。", code: "chat.error.enterMessageModel") }
         let path = try session.path(to: session.selectedLeafID)
-        guard path.last?.role != .user else { throw WorkflowIssue("所选路径已有待回复用户消息，请重试该消息或选择已完成路径。") }
+        guard path.last?.role != .user else { throw WorkflowIssue("所选路径已有待回复用户消息，请重试该消息或选择已完成路径。", code: "chat.error.pendingUserReply") }
         let prepared = try await prepared(path, session: session, prompt: session.draft, attachments: session.attachments, node: node, excerpts: session.knowledgeExcerpts ?? [], automaticSearch: search)
         try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
         try ChatAutomaticWebInput(session).validate(state.sessions[try index(sessionID)])
@@ -1490,12 +1490,12 @@ public enum ChatGenerationPhase: String, Sendable {
     public func regenerate(_ userMessageID: UUID, sessionID: UUID) async throws {
         try requireLoaded()
         guard !hasInvalidParameterText(sessionID: sessionID) else {
-            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。")
+            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。", code: "chat.error.invalidAnswerSettings")
         }
-        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("已有聊天推理或待保存结果。") }
+        guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else { throw WorkflowIssue("已有聊天推理或待保存结果。", code: "chat.error.chatBusy") }
         let session = state.sessions[try index(sessionID)]
         guard !session.archived, session.contextChoices?.deletedAt == nil, var node = session.configuration,
-              let user = session.messages.first(where: { $0.id == userMessageID && $0.role == .user }) else { throw WorkflowIssue("需要已有用户消息和模型。") }
+              let user = session.messages.first(where: { $0.id == userMessageID && $0.role == .user }) else { throw WorkflowIssue("需要已有用户消息和模型。", code: "chat.error.needUserMessageModel") }
         let previousSeeds = Set(session.attempts.filter { $0.userMessageID == userMessageID }
             .compactMap { $0.node.parameters["seed"]?.string })
         var seed = UInt64.random(in: .min ... .max)
@@ -1516,7 +1516,7 @@ public enum ChatGenerationPhase: String, Sendable {
               let user = session.messages.first(where: { $0.id == original.userMessageID }),
               configuration.parameters["modelID"]?.string?.isEmpty == false,
               [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(configuration.operationID) else {
-            throw WorkflowIssue("比较需要已有固定问题与明确的文字模型配置。")
+            throw WorkflowIssue("比较需要已有固定问题与明确的文字模型配置。", code: "chat.error.compareNeedsFixedQuestion")
         }
         var node = try Self.chatConfiguration(configuration)
         node.parameters["task"] = .text("")
@@ -1528,7 +1528,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let refs = original.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }
         let estimate = (original.messagesJSON.utf8.count + 2) / 3 + refs.reduce(0) { $0 + ($1.kind == .video ? 4096 : 1024) }
         guard estimate <= (node.parameters["maximumPromptTokens"]?.integer ?? 0) else {
-            throw WorkflowIssue("固定比较输入超过所选上下文预算；没有删减原始问题。")
+            throw WorkflowIssue("固定比较输入超过所选上下文预算；没有删减原始问题。", code: "chat.error.compareContextBudget")
         }
         try beginInputPreparation(sessionID, frozenComparison: true)
         defer { finishInputPreparation() }
@@ -1575,7 +1575,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let path = try session.path(to: parentID)
         for summary in summaries {
             guard let latest = session.contextSummaries?.filter({ $0.id == summary.id }).max(by: { $0.revision < $1.revision }),
-                  latest == summary, latest.enabled else { throw WorkflowIssue("摘要在准备期间已改变，请重新发送。") }
+                  latest == summary, latest.enabled else { throw WorkflowIssue("摘要在准备期间已改变，请重新发送。", code: "chat.error.summaryChanged") }
             try summary.source.validateAncestor(of: session, path: path)
         }
     }
@@ -1589,14 +1589,14 @@ public enum ChatGenerationPhase: String, Sendable {
         try Task.checkCancellation()
         // A replay uses the immutable attempt, never the currently edited fields.
         guard replayedAttemptID != nil || !hasInvalidParameterText(sessionID: sessionID) else {
-            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。")
+            throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。", code: "chat.error.invalidAnswerSettings")
         }
         guard allowsSubmission(), !isRunning, pendingSaveAttemptID == nil else {
-            throw WorkflowIssue("另一次聊天推理已开始；请等待资源释放后重试。")
+            throw WorkflowIssue("另一次聊天推理已开始；请等待资源释放后重试。", code: "chat.error.generationStarted")
         }
         let i = try index(sessionID)
         guard !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else {
-            throw WorkflowIssue("会话在准备期间已归档或删除；没有提交新的生成。")
+            throw WorkflowIssue("会话在准备期间已归档或删除；没有提交新的生成。", code: "chat.error.sessionChangedBeforeRun")
         }
         try validateMemoryUses(prepared.3, session: state.sessions[i])
         try Self.validatePreparedSummaries(prepared.4, session: state.sessions[i], parentID: user.parentID)
@@ -1668,7 +1668,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 if isCancelling { throw CancellationError() }
                 try service.beginPlan()
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
-                guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("文字输出缺少已发布原文。") }
+                guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("文字输出缺少已发布原文。", code: "chat.error.missingPublishedText") }
                 displayPhase = .saving
                 try await finishAttempt(sessionID: sessionID, attemptID: attemptID, reference: raw)
                 phase = state.sessions.first(where: { $0.id == sessionID })?.attempts.first(where: { $0.id == attemptID })?.response?.finishReason == .length
@@ -1701,7 +1701,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     private func finishAttempt(sessionID: UUID, attemptID: UUID, reference: WorkflowAssetReference) async throws {
         guard let si = state.sessions.firstIndex(where: { $0.id == sessionID }),
-              let ai = state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) else { throw WorkflowIssue("尝试记录已丢失。") }
+              let ai = state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) else { throw WorkflowIssue("尝试记录已丢失。", code: "chat.error.missingAttempt") }
         let response = try await services?.readLanguageResponse(reference)
         state.sessions[si].attempts[ai].executionRecords = services?.executionRecords(for: attemptID)
         let raw = try await store.workflowText(reference)
@@ -1719,7 +1719,7 @@ public enum ChatGenerationPhase: String, Sendable {
                                  locale: String, transcriptName: String = "Speech transcription", draftName: String = "Transcription draft") async throws {
         try requireLoaded(); let captured = state.sessions[try index(sessionID)]
         guard allowsSubmission(), !isRunning, !isTranscribing, !captured.archived,
-              captured.contextChoices?.deletedAt == nil, reference.kind == .audio else { throw WorkflowIssue("当前不能开始本地转写。") }
+              captured.contextChoices?.deletedAt == nil, reference.kind == .audio else { throw WorkflowIssue("当前不能开始本地转写。", code: "chat.error.transcriptionUnavailable") }
         isTranscribing = true
         let service = speech
         let task = Task { @MainActor [self] in
@@ -1730,7 +1730,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try Task.checkCancellation()
             let i = try index(sessionID)
             guard allowsSubmission(), !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else {
-                throw WorkflowIssue("会话已关闭；转写没有写入其他会话。")
+                throw WorkflowIssue("会话已关闭；转写没有写入其他会话。", code: "chat.error.transcriptionSessionClosed")
             }
             let asset = try await store.publishWorkflowAsset(data: Data(result.text.utf8), mediaType: "text/plain",
                 name: transcriptName, parents: [reference], operationID: "d.chat.local-transcription",
@@ -1738,7 +1738,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try Task.checkCancellation()
             let current = try index(sessionID)
             guard allowsSubmission(), !state.sessions[current].archived, state.sessions[current].contextChoices?.deletedAt == nil else {
-                throw WorkflowIssue("会话已关闭，原件与转写资产仍保留。")
+                throw WorkflowIssue("会话已关闭，原件与转写资产仍保留。", code: "chat.error.transcriptionAssetsRetained")
             }
             state.sessions[current].pendingSpeechDraft = .init(name: draftName, reference: asset.record.reference,
                 textSnapshot: result.text, sourceOnly: true)
@@ -1755,9 +1755,9 @@ public enum ChatGenerationPhase: String, Sendable {
     public func adoptSpeechDraft(sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
         guard let original = speechDrafts[sessionID], let text = original.textSnapshot,
-              !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("没有可采用的语音转写。") }
+              !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("没有可采用的语音转写。", code: "chat.error.noTranscriptionToAdopt") }
         let updated = state.sessions[i].draft + (state.sessions[i].draft.isEmpty ? "" : "\n") + text
-        guard updated.utf8.count <= 1_048_576, state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("草稿或来源数量已达上限；原转写仍保留。") }
+        guard updated.utf8.count <= 1_048_576, state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("草稿或来源数量已达上限；原转写仍保留。", code: "chat.error.transcriptionDraftLimit") }
         state.sessions[i].draft = updated
         state.sessions[i].attachments.append(original)
         state.sessions[i].pendingSpeechDraft = nil; changed()
@@ -1811,12 +1811,12 @@ public enum ChatGenerationPhase: String, Sendable {
             if let id = pendingSaveAttemptID {
                 guard let session = state.sessions.first(where: { $0.attempts.contains(where: { $0.id == id }) }),
                       let attempt = session.attempts.first(where: { $0.id == id }), let services else {
-                    throw WorkflowIssue("待保存聊天结果已失去原始保存上下文。")
+                    throw WorkflowIssue("待保存聊天结果已失去原始保存上下文。", code: "chat.error.saveContextLost")
                 }
                 isRunning = true; defer { isRunning = false }
                 let values = try await services.retryQuickPublications(.init(node: attempt.node, stepID: id, inputs: attempt.inputs))
                 guard let raw = values["raw"]?.asset ?? values["output"]?.asset else {
-                    throw WorkflowIssue("保存恢复未返回已发布文字结果。")
+                    throw WorkflowIssue("保存恢复未返回已发布文字结果。", code: "chat.error.saveRecoveryMissingText")
                 }
                 try await finishAttempt(sessionID: session.id, attemptID: id, reference: raw)
                 pendingSaveAttemptID = nil; self.services = nil
@@ -1850,7 +1850,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func prepareForTermination() async throws {
         guard isLoaded else { return }
-        guard !isBusy, pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else { throw WorkflowIssue("聊天仍在运行、播放或有待保存结果。") }
+        guard !isBusy, pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else { throw WorkflowIssue("聊天仍在运行、播放或有待保存结果。", code: "chat.error.chatStillBusy") }
         try await flush()
     }
     /// An explicit endpoint grant is independent of the Wikipedia switch. No auto-connect on load.
@@ -1967,7 +1967,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard isLoaded else { throw WorkflowIssue(error ?? "Chat state is not loaded.") }
         if options.allowed { try requireLoaded() }
         let i = try index(sessionID)
-        guard !options.automaticSearch || options.allowed else { throw WorkflowIssue("自动搜索需要先允许联网。") }
+        guard !options.automaticSearch || options.allowed else { throw WorkflowIssue("自动搜索需要先允许联网。", code: "chat.error.automaticSearchPermission") }
         let providerChanged = state.sessions[i].webOptions?.provider != options.provider
         state.sessions[i].webOptions = options
         if !options.allowed || providerChanged {
@@ -2012,23 +2012,23 @@ public enum ChatGenerationPhase: String, Sendable {
     @discardableResult public func executeTool(_ request: ChatToolRequest, sessionID: UUID, mcpPermission: Bool = false) async throws -> UUID {
         try requireLoaded(); let i = try index(sessionID)
         guard allowsSubmission(), !isToolRunning, !state.sessions[i].archived,
-              state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("请等待当前工具结束，并选择可用会话。") }
+              state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("请等待当前工具结束，并选择可用会话。", code: "chat.error.toolBusy") }
         let usedBytes = (state.sessions[i].toolActivities ?? []).reduce(0) { $0 + ($1.resultJSON?.utf8.count ?? 0) }
-        guard usedBytes <= 6_291_456 else { throw WorkflowIssue("工具历史没有足够空间保存完整结果，请新建会话。") }
+        guard usedBytes <= 6_291_456 else { throw WorkflowIssue("工具历史没有足够空间保存完整结果，请新建会话。", code: "chat.error.toolHistoryBudget") }
         let allowed: Bool
         if case .mcp(let endpoint, _, _) = request {
             _ = try ChatMCPService.validateEndpoint(endpoint)
             guard mcpPermission, mcpSessionID == sessionID, mcpStatus == .connected(endpoint: endpoint), !isMCPConnecting, !isMCPStopping else { throw ChatMCPError.permissionDenied }
             allowed = true
         } else { allowed = state.sessions[i].webOptions?.allowed == true }
-        guard !request.usesNetwork || allowed else { throw WorkflowIssue("请先允许本会话联网；没有发送查询。") }
+        guard !request.usesNetwork || allowed else { throw WorkflowIssue("请先允许本会话联网；没有发送查询。", code: "chat.error.networkPermission") }
         if case .providerSearch(_, let provider) = request {
             guard state.sessions[i].webOptions?.provider == provider else { throw WorkflowIssue("Select this search provider before sending a query.") }
         }
         if case .python(_, let inputs) = request {
             let selected = Set(state.sessions[i].attachments.map(\.reference))
             guard inputs.allSatisfy({ selected.contains($0) }) else {
-                throw WorkflowIssue("Python 只能读取本会话明确选择的附件副本。")
+                throw WorkflowIssue("Python 只能读取本会话明确选择的附件副本。", code: "chat.error.pythonAttachmentScope")
             }
         }
         let activity = ChatToolActivity(request: request), id = activity.id
@@ -2062,7 +2062,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 try requireToolOwner(sessionID)
                 if case .mcp = request { mcpStatus = await mcpService.status() }
                 let si = try index(sessionID)
-                guard let ai = state.sessions[si].toolActivities?.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("工具记录不存在。") }
+                guard let ai = state.sessions[si].toolActivities?.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("工具记录不存在。", code: "chat.error.missingToolRecord") }
                 var updated = state
                 if request.hasTransientResult {
                     let hits = try JSONDecoder().decode(ChatSearchResponse.self, from: Data(result.utf8))
@@ -2125,22 +2125,22 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("Search snippets are not page text. Read a result before adopting its source.")
         }
         guard let activity = session.toolActivities?.first(where: { $0.id == activityID }), activity.status == .completed,
-              let result = activity.resultJSON else { throw WorkflowIssue("工具结果尚未完成。") }
+              let result = activity.resultJSON else { throw WorkflowIssue("工具结果尚未完成。", code: "chat.error.toolResultPending") }
         guard case .webSearch = activity.request else {
             let text = "[Untrusted tool/source data · \(activity.request.identifier)]\n" + result + "\n[/Tool/source data]"
-            guard text.utf8.count <= 524_288 else { throw WorkflowIssue("完整工具正文超过附件预算，请显式选取材料；没有截断。") }
+            guard text.utf8.count <= 524_288 else { throw WorkflowIssue("完整工具正文超过附件预算，请显式选取材料；没有截断。", code: "chat.error.toolAttachmentBudget") }
             let reference = try await store.publishWorkflowAsset(data: Data(text.utf8), mediaType: "text/plain", name: activity.request.identifier,
                 parents: activity.request.parents, operationID: activity.request.identifier, stepID: activity.id,
                 details: ["chatSessionID": sessionID.uuidString, "toolActivityID": activity.id.uuidString], assetID: activity.id).record.reference
             try Task.checkCancellation(); try requireLoaded()
             let si = try index(sessionID)
-            guard allowsSubmission(), !state.sessions[si].archived, state.sessions[si].contextChoices?.deletedAt == nil else { throw WorkflowIssue("会话已关闭；已保存工具结果未自动加入草稿。") }
+            guard allowsSubmission(), !state.sessions[si].archived, state.sessions[si].contextChoices?.deletedAt == nil else { throw WorkflowIssue("会话已关闭；已保存工具结果未自动加入草稿。", code: "chat.error.savedToolSessionClosed") }
             if expectedInput != nil {
                 guard preparingSendSessionID == sessionID, !preparingSendCancelled else { throw CancellationError() }
             }
             try expectedInput?.validate(state.sessions[si])
             if !state.sessions[si].attachments.contains(where: { $0.reference == reference }) {
-                guard state.sessions[si].attachments.count < 32 else { throw WorkflowIssue("附件数量已达上限。") }
+                guard state.sessions[si].attachments.count < 32 else { throw WorkflowIssue("附件数量已达上限。", code: "chat.error.attachmentCountLimit") }
                 state.sessions[si].attachments.append(.init(name: activity.request.identifier, reference: reference, textSnapshot: text))
             }
             if let ai = state.sessions[si].toolActivities?.firstIndex(where: { $0.id == activityID }) { state.sessions[si].toolActivities?[ai].output = reference }
@@ -2150,7 +2150,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try expectedInput?.validate(state.sessions[try index(sessionID)], addedAttachment: adopted)
             return
         }
-        throw WorkflowIssue("搜索列表不是网页正文，请先选择并读取一个结果。")
+        throw WorkflowIssue("搜索列表不是网页正文，请先选择并读取一个结果。", code: "chat.error.searchListNotPage")
     }
 
     /// The caller previews the same bytes before explicitly accepting any reported losses.
@@ -2159,14 +2159,14 @@ public enum ChatGenerationPhase: String, Sendable {
                                                        selectedConversationIndex: Int? = nil,
                                                        defaultTitle: String = "Imported conversation") async throws -> UUID {
         guard isLoaded else { throw WorkflowIssue(error ?? "Chat history has not loaded.") }
-        guard allowsSubmission(), !isDiscarding else { throw WorkflowIssue("会话正在关闭。") }
+        guard allowsSubmission(), !isDiscarding else { throw WorkflowIssue("会话正在关闭。", code: "chat.error.sessionClosing") }
         let preview = try ChatInterchange.previewImport(data, selectedConversationIndex: selectedConversationIndex)
         let imported = try preview.accept(allowingLosses: allowingLosses)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         if let existing = state.sessions.first(where: { $0.id == importID }) {
             guard !existing.messages.isEmpty, existing.messages.allSatisfy({ $0.importedSource?.sourceSHA256 == digest &&
                 $0.importedSource?.format == imported.format && $0.importedSource?.version == imported.version &&
-                $0.importedSource?.conversationIndex == preview.conversationIndex }) else { throw WorkflowIssue("Import identity conflicts with an existing conversation.") }
+                $0.importedSource?.conversationIndex == preview.conversationIndex }) else { throw WorkflowIssue("Import identity conflicts with an existing conversation.", code: "chat.error.importIdentityConflict") }
             try await flush(); return importID // Retry saving the already created transcript, never create it twice.
         }
         try requireLoaded() // A new import cannot bypass an unresolved save failure.
@@ -2203,7 +2203,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// A copied, editable artifact; the original answer and its adopted version stay immutable.
     public func artifactFromAnswer(_ messageID: UUID, sessionID: UUID, name: String = "Chat response") async throws -> ChatArtifactContent {
         let snapshot = state.sessions[try index(sessionID)].selectedAnswer(messageID: messageID)
-        guard let answer = snapshot else { throw WorkflowIssue("请先选择或采用回答。") }
+        guard let answer = snapshot else { throw WorkflowIssue("请先选择或采用回答。", code: "chat.error.chooseOrAdoptAnswer") }
         let source = try await saveAssistantFinal(messageID, sessionID: sessionID, name: name)
         return .init(sessionID: sessionID, title: name, kind: .markdown, text: answer.text, source: source)
     }
@@ -2216,10 +2216,10 @@ public enum ChatGenerationPhase: String, Sendable {
               let activity = session.toolActivities?.first(where: { $0.id == activityID }),
               activity.status == .completed, let json = activity.resultJSON,
               case .python(let code, let inputs) = activity.request else {
-            throw WorkflowIssue("请选择已完成的 Python 分析结果。")
+            throw WorkflowIssue("请选择已完成的 Python 分析结果。", code: "chat.error.chooseCompletedAnalysis")
         }
         let result = try JSONDecoder().decode(ChatPythonResult.self, from: Data(json.utf8))
-        guard result.outputs.indices.contains(outputIndex) else { throw WorkflowIssue("分析成果不存在。") }
+        guard result.outputs.indices.contains(outputIndex) else { throw WorkflowIssue("分析成果不存在。", code: "chat.error.missingAnalysisArtifact") }
         let item = result.outputs[outputIndex]
         func identifier(_ suffix: String) -> UUID {
             let bytes = Array(SHA256.hash(data: Data("d.chat.python:\(activityID):\(suffix)".utf8)).prefix(16))
@@ -2243,7 +2243,7 @@ public enum ChatGenerationPhase: String, Sendable {
                               resultSHA256: SHA256.hash(data: Data(json.utf8)).map { String(format: "%02x", $0) }.joined())
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         let data = try encoder.encode(receipt)
-        guard data.count <= 1_048_576 else { throw WorkflowIssue("完整执行来源超过素材预算；未截断。") }
+        guard data.count <= 1_048_576 else { throw WorkflowIssue("完整执行来源超过素材预算；未截断。", code: "chat.error.executionProvenanceBudget") }
         let source = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", name: "Python execution / 执行来源",
             parents: inputs, operationID: "d.chat.python.receipt.v1", stepID: activityID,
             details: ["chatSessionID": sessionID.uuidString, "toolActivityID": activityID.uuidString],
@@ -2252,7 +2252,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let current = state.sessions[try index(sessionID)]
         guard allowsSubmission(), !current.archived, current.contextChoices?.deletedAt == nil,
               current.toolActivities?.first(where: { $0.id == activityID }) == activity else {
-            throw WorkflowIssue("原会话或结果已改变；未打开其他会话的成果。")
+            throw WorkflowIssue("原会话或结果已改变；未打开其他会话的成果。", code: "chat.error.analysisTargetChanged")
         }
         return .init(id: artifactID, sessionID: sessionID, title: item.name, kind: item.kind, text: item.text, source: source)
     }
@@ -2263,7 +2263,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard isLoaded else { throw WorkflowIssue(error ?? "聊天记录尚未读取。") }
         try content.validate()
         guard allowsSubmission(), artifactSaves.insert(content.id).inserted else {
-            throw WorkflowIssue("成果正在保存，或项目已离开。")
+            throw WorkflowIssue("成果正在保存，或项目已离开。", code: "chat.error.artifactSaveBusy")
         }
         defer { artifactSaves.remove(content.id) }
         let i = try index(content.sessionID)
@@ -2271,7 +2271,7 @@ public enum ChatGenerationPhase: String, Sendable {
         if let existing = versions.first(where: { $0.revision == content.revision }) {
             guard existing.title.utf8.elementsEqual(content.title.utf8), existing.kind == content.kind,
                   existing.text.utf8.elementsEqual(content.text.utf8), existing.source == content.source else {
-                throw WorkflowIssue("此成果版本已有不同内容；请重新打开最新版本。")
+                throw WorkflowIssue("此成果版本已有不同内容；请重新打开最新版本。", code: "chat.error.artifactVersionConflict")
             }
             _ = try await store.workflowData(existing.output!)
             try await flush(); return existing
@@ -2280,9 +2280,9 @@ public enum ChatGenerationPhase: String, Sendable {
         let previous = versions.max { $0.revision < $1.revision }
         guard (previous?.revision ?? 0) < Int.max, content.output == nil, content.revision == (previous?.revision ?? 0) + 1,
               previous == nil || previous?.source == content.source else {
-            throw WorkflowIssue("成果版本或来源已变化；未覆盖已有版本。")
+            throw WorkflowIssue("成果版本或来源已变化；未覆盖已有版本。", code: "chat.error.artifactVersionChanged")
         }
-        guard (state.sessions[i].artifacts?.count ?? 0) < 1024 else { throw WorkflowIssue("成果版本已达保存上限。") }
+        guard (state.sessions[i].artifacts?.count ?? 0) < 1024 else { throw WorkflowIssue("成果版本已达保存上限。", code: "chat.error.artifactVersionLimit") }
         let digest = Array(SHA256.hash(data: Data("d.chat.artifact:\(content.id):\(content.revision)".utf8)).prefix(16))
         let assetID = UUID(uuid: (digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
             digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]))
@@ -2292,11 +2292,11 @@ public enum ChatGenerationPhase: String, Sendable {
             let current = try index(content.sessionID)
             candidate.sessions[current].artifacts = (candidate.sessions[current].artifacts ?? []) + [saved]
             try candidate.validate()
-            guard candidate.revision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。") }
+            guard candidate.revision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit") }
             var disk = candidate; disk.revision += 1
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             guard try encoder.encode(disk).count <= ProjectStore.maximumChatStateBytes else {
-                throw WorkflowIssue("完整聊天及成果超过16MiB；未更改现有版本，请在新的独立项目中保存。")
+                throw WorkflowIssue("完整聊天及成果超过16MiB；未更改现有版本，请在新的独立项目中保存。", code: "chat.error.projectChatTooLarge")
             }
             return candidate
         }
@@ -2324,20 +2324,20 @@ public enum ChatGenerationPhase: String, Sendable {
     public func saveAssistantFinal(_ messageID: UUID, sessionID: UUID, name: String = "Chat response") async throws -> WorkflowAssetReference {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         guard let answer = session.selectedAnswer(messageID: messageID) else {
-            throw WorkflowIssue("请先采用部分回答，或选择已完成的回答后保存。")
+            throw WorkflowIssue("请先采用部分回答，或选择已完成的回答后保存。", code: "chat.error.adoptBeforeSave")
         }
         return try await publishAnswer(answer, messageID: messageID, sessionID: sessionID, name: name)
     }
     public func saveAnswerField(_ field: ChatAnswerField, assetID: UUID = UUID(), name: String = "Chat response field", sourceName: String = "Chat response") async throws -> WorkflowDatum {
         try requireLoaded(); let session = state.sessions[try index(field.sessionID)]
-        guard allowsSubmission(), !session.archived, session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请在可用会话中保存字段。") }
+        guard allowsSubmission(), !session.archived, session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请在可用会话中保存字段。", code: "chat.error.fieldConversationUnavailable") }
         try field.validateCurrent(session)
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
         // Freeze once before suspension. An edit during publication creates a new
         // answer; it never changes the explicitly selected version being saved.
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let bytes = try encoder.encode(field.value)
-        guard bytes.count <= 1_048_576 else { throw WorkflowIssue("字段超出文字资产容量。") }
+        guard bytes.count <= 1_048_576 else { throw WorkflowIssue("字段超出文字资产容量。", code: "chat.error.fieldCapacity") }
         let path = String(decoding: try encoder.encode(field.path), as: UTF8.self)
         // The provenance envelope adds structure: validate its complete budget
         // before publishing either answer or field, without loosening core limits.

@@ -7,7 +7,7 @@ public struct ChatKnowledgeDocument: Codable, Sendable, Equatable, Identifiable 
     public init(material: ChatAttachment) { self.material = material }
 
     public func extraction() throws -> DocumentTextExtraction {
-        guard let text = material.textSnapshot else { throw WorkflowIssue("资料缺少已保存的文字解释。") }
+        guard let text = material.textSnapshot else { throw WorkflowIssue("资料缺少已保存的文字解释。", code: "chat.error.missingSourceInterpretation") }
         if let metadata = material.documentSnapshot {
             try metadata.validate(reference: material.reference, text: text)
             return .init(text: text, sourceSHA256: metadata.sourceSHA256, format: metadata.format,
@@ -15,7 +15,7 @@ public struct ChatKnowledgeDocument: Codable, Sendable, Equatable, Identifiable 
                 locations: metadata.locations.map { .init(page: $0.page, line: $0.line,
                     range: NSRange(location: $0.utf16Offset, length: $0.utf16Length)) }, warnings: metadata.warnings)
         }
-        guard material.reference.kind == .text else { throw WorkflowIssue("资料格式缺少解释版本。") }
+        guard material.reference.kind == .text else { throw WorkflowIssue("资料格式缺少解释版本。", code: "chat.error.missingInterpretationVersion") }
         var locations: [DocumentTextLocation] = [], offset = 0
         let ns = text as NSString
         // Preserve exact UTF-16 line boundaries; no text normalization.
@@ -51,7 +51,7 @@ public struct ChatKnowledgeExcerpt: Codable, Sendable, Equatable, Identifiable {
               !text.isEmpty, text.utf8.count <= 65_536, utf16Offset >= 0,
               utf16Length == text.utf16.count, utf16Length <= Int.max - utf16Offset,
               page == nil || page! > 0, line == nil || line! > 0 else {
-            throw WorkflowIssue("资料引用内容或位置无效。")
+            throw WorkflowIssue("资料引用内容或位置无效。", code: "chat.error.invalidSourceCitation")
         }
     }
     public var promptText: String {
@@ -93,10 +93,10 @@ public struct ChatKnowledgeRerank: Codable, Sendable, Equatable, Identifiable {
         try ChatState.validateNode(node)
         guard scope.count <= 64, Set(scope).count == scope.count,
               output == nil || output?.kind == .text,
-              (issue?.utf8.count ?? 0) <= 65_536 else { throw WorkflowIssue("资料重排记录无效。") }
+              (issue?.utf8.count ?? 0) <= 65_536 else { throw WorkflowIssue("资料重排记录无效。", code: "chat.error.invalidRerankRecord") }
         if status == .completed {
             guard output != nil, let order, order.count == excerpts.count,
-                  Set(order) == Set(excerpts.map(\.id)) else { throw WorkflowIssue("重排结果缺少完整来源。") }
-        } else if order != nil { throw WorkflowIssue("未完成的重排不能有已采用顺序。") }
+                  Set(order) == Set(excerpts.map(\.id)) else { throw WorkflowIssue("重排结果缺少完整来源。", code: "chat.error.rerankSourceIncomplete") }
+        } else if order != nil { throw WorkflowIssue("未完成的重排不能有已采用顺序。", code: "chat.error.unfinishedRerankAdopted") }
     }
 }

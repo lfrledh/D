@@ -116,7 +116,7 @@ struct ChatMemoryPanel: View {
                 Button(workflowText(copyLanguage, "chat.memoryPanel.saveMemory")) {
                     write(clearEditor: true) {
                         if let editingMemory { return try editingMemory.edited(text: memoryText) }
-                        guard let projectID = chat.projectIdentity else { throw WorkflowIssue("项目尚未准备。") }
+                        guard let projectID = chat.projectIdentity else { throw WorkflowIssue("项目尚未准备。", code: "chat.error.projectNotReady") }
                         return try .manual(text: memoryText, scope: personal ? .personal : .project(projectID))
                     }
                 }.disabled(memoryText.isEmpty)

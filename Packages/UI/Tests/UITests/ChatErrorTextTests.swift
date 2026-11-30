@@ -117,15 +117,17 @@ import Testing
         #expect(en["chat.error.originalDiagnostic"] == "Original diagnostic: ")
         #expect(zh["chat.error.originalDiagnostic"] == "原始诊断：")
 
-        // Only the one owned source is checked. A new static literal there must
-        // be registered, while dynamic diagnostics remain explicitly outside it.
+        // The producer now supplies explicit stable identities, rather than
+        // requiring its original sentence to match a display-side table.
         let source = try String(contentsOf: root.appendingPathComponent("Sources/DWorkbench/Chat/ChatContextPlan.swift"), encoding: .utf8)
-        let literals = source.components(separatedBy: "\n").compactMap { line -> String? in
-            guard let start = line.range(of: "WorkflowIssue(\""),
-                  let end = line[start.upperBound...].range(of: "\")") else { return nil }
-            return String(line[start.upperBound..<end.lowerBound])
+        let codes = source.components(separatedBy: "\n").compactMap { line -> String? in
+            guard line.contains("WorkflowIssue("), let start = line.range(of: "code: \""),
+                  let end = line[start.upperBound...].firstIndex(of: "\"") else { return nil }
+            return String(line[start.upperBound..<end])
         }
-        #expect(Set(literals) == Set(ChatErrorText.entries.prefix(7).map(\.original)))
+        #expect(codes.count == 7)
+        for code in codes { #expect(en[code] != nil && zh[code] != nil) }
+
     }
 
     private func language(_ locale: String) throws -> (UILanguageStore, SettingsSuite) {

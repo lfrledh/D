@@ -11,7 +11,7 @@ public struct ChatAnswerField: Sendable, Equatable {
 
     public init(session: ChatSession, messageID: UUID, path: [String]) throws {
         guard path.count <= 24, let answer = session.selectedAnswer(messageID: messageID),
-              let format = answer.attempt?.outputFormat else { throw WorkflowIssue("此回答没有已保存的结构定义；请使用文字/选段交接。") }
+              let format = answer.attempt?.outputFormat else { throw WorkflowIssue("此回答没有已保存的结构定义；请使用文字/选段交接。", code: "chat.error.answerSchemaUnavailable") }
         let report = format.check(answer.text)
         guard report.status == .valid, let datum = report.datum else {
             throw WorkflowIssue(report.reason ?? "此回答尚未通过有类型的结构校验；原文仍可保存。")
@@ -22,7 +22,7 @@ public struct ChatAnswerField: Sendable, Equatable {
     }
     public func validateCurrent(_ session: ChatSession) throws {
         guard session.id == sessionID, session.selectedAnswer(messageID: messageID) == answer else {
-            throw WorkflowIssue("采用的回答版本已改变；请重新选择字段，旧资产不变。")
+            throw WorkflowIssue("采用的回答版本已改变；请重新选择字段，旧资产不变。", code: "chat.error.answerFieldVersionChanged")
         }
     }
     public static func choices(session: ChatSession, messageID: UUID) throws -> [ChatAnswerField] {
@@ -31,7 +31,7 @@ public struct ChatAnswerField: Sendable, Equatable {
         func visit(_ value: WorkflowDatum, path: [String]) throws {
             guard case .record(_, let fields) = value else { return }
             for key in fields.keys.sorted() {
-                guard paths.count < 1024 else { throw WorkflowIssue("字段过多，请保存整个结构或在工作流提取字段。") }
+                guard paths.count < 1024 else { throw WorkflowIssue("字段过多，请保存整个结构或在工作流提取字段。", code: "chat.error.tooManyAnswerFields") }
                 let next = path + [key]; paths.append(next)
                 try visit(fields[key]!, path: next)
             }

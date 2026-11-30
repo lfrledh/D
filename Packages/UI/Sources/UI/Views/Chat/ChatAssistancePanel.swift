@@ -188,11 +188,11 @@ struct ChatAssistancePanel: View {
             let current = chat.state.sessions.first { $0.id == session.id }?.assistanceOptions ?? .init()
             func budget(_ kind: ChatAssistanceKind) throws -> Int {
                 guard section.kinds.contains(kind), enabled(kind) else { return current.outputTokenBudgets.value(for: kind) }
-                guard let n = Int(budgets[kind] ?? ""), n > 0 else { throw WorkflowIssue("Output budgets must be positive integers / 输出预算须为正整数。") }
+                guard let n = Int(budgets[kind] ?? ""), n > 0 else { throw WorkflowIssue("Output budgets must be positive integers / 输出预算须为正整数。", code: "chat.error.positiveOutputBudgets") }
                 return n
             }
             let limit = section == .summary && summary ? Int(threshold) : current.summaryThresholdEstimatedTokens
-            guard let limit, limit > 0 else { throw WorkflowIssue("The summary threshold must be positive / 摘要阈值须为正整数。") }
+            guard let limit, limit > 0 else { throw WorkflowIssue("The summary threshold must be positive / 摘要阈值须为正整数。", code: "chat.error.positiveSummaryThreshold") }
             let scope: ChatMemoryScope? = personal ? .personal : chat.projectIdentity.map(ChatMemoryScope.project)
             let draft = ChatAssistanceOptions(summary: summary, title: title, tags: tags, followUps: followUps,
                 memoryMode: memoryMode, memoryTarget: memoryMode == .off ? nil : scope,

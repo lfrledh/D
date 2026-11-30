@@ -33,7 +33,7 @@ public struct ChatContextPlan: Sendable, Equatable {
               adopted.keys.allSatisfy({ id in
                   path.contains { $0.id == id && $0.role == .assistant } &&
                   !(adopted[id]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-              }) else { throw WorkflowIssue("上下文选择含未知、重复或无效的消息身份。") }
+              }) else { throw WorkflowIssue("上下文选择含未知、重复或无效的消息身份。", code: "chat.error.invalidContextSelection") }
         let byAttempt = Dictionary(uniqueKeysWithValues: attempts.map { ($0.id, $0) })
         var messages: [FormMessage] = []
         var images: [WorkflowAssetReference] = []
@@ -51,7 +51,7 @@ public struct ChatContextPlan: Sendable, Equatable {
                                     images: &images, videos: &videos, excerpts: entry.knowledgeExcerpts ?? [])
             } else if entry.importedSource != nil {
                 try entry.importedSource?.validate()
-                guard entry.attemptID == nil else { throw WorkflowIssue("Imported text has conflicting execution provenance.") }
+                guard entry.attemptID == nil else { throw WorkflowIssue("Imported text has conflicting execution provenance.", code: "chat.error.importProvenance") }
                 parts.append(.init(type: "text", text: adopted[entry.id] ?? entry.text, index: nil))
             } else {
                 guard let attemptID = entry.attemptID, let attempt = byAttempt[attemptID],
@@ -60,7 +60,7 @@ public struct ChatContextPlan: Sendable, Equatable {
                       attempt.response?.finishReason != .toolCalls,
                       attempt.response?.finishReason != .incomplete,
                       attempt.status != .running, attempt.status != .saving else {
-                    throw WorkflowIssue("所选路径含未完成或待处理工具调用。")
+                    throw WorkflowIssue("所选路径含未完成或待处理工具调用。", code: "chat.error.unfinishedPath")
                 }
                 let selectedText: String
                 if let replacement = adopted[entry.id] {
@@ -76,7 +76,7 @@ public struct ChatContextPlan: Sendable, Equatable {
                     }
                     guard attempt.status == .completed,
                           let final = attempt.response?.finalText, !final.isEmpty else {
-                        throw WorkflowIssue("部分回答须显式采用后才能进入上下文。")
+                        throw WorkflowIssue("部分回答须显式采用后才能进入上下文。", code: "chat.error.adoptPartial")
                     }
                     selectedText = final
                     reasoning = attempt.response?.reasoningText
@@ -96,7 +96,7 @@ public struct ChatContextPlan: Sendable, Equatable {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(messages)
         guard bytes.count <= 1_048_576 else {
-            throw WorkflowIssue("完整聊天消息超过1MiB；请显式开启新会话或分叉较短路径。")
+            throw WorkflowIssue("完整聊天消息超过1MiB；请显式开启新会话或分叉较短路径。", code: "chat.error.contextTooLarge")
         }
         return .init(messagesJSON: String(decoding: bytes, as: UTF8.self), images: images,
                      videos: videos, estimatedTokens: (bytes.count + 2) / 3 + images.count * 1024 + videos.count * 4096)
@@ -114,13 +114,13 @@ public struct ChatContextPlan: Sendable, Equatable {
         for item in attachments where item.sourceOnly != true {
             switch item.reference.kind {
             case .text, .document:
-                guard let snapshot = item.textSnapshot else { throw WorkflowIssue("文字附件缺少冻结快照。") }
+                guard let snapshot = item.textSnapshot else { throw WorkflowIssue("文字附件缺少冻结快照。", code: "chat.error.missingTextSnapshot") }
                 parts.append(.init(type: "text", text: "[Source material: \(item.name)]\n\(snapshot)\n[/Source material]", index: nil))
             case .image:
                 parts.append(.init(type: "image", text: nil, index: images.count)); images.append(item.reference)
             case .video:
                 parts.append(.init(type: "video", text: nil, index: videos.count)); videos.append(item.reference)
-            default: throw WorkflowIssue("附件类型不能用于文字聊天。")
+            default: throw WorkflowIssue("附件类型不能用于文字聊天。", code: "chat.error.unsupportedContextAttachment")
             }
         }
         parts.append(.init(type: "text", text: text, index: nil))

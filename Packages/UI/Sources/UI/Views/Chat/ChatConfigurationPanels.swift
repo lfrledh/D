@@ -34,7 +34,7 @@ import SwiftUI
     static func choose(_ attempt: ChatAttempt, sessionID: UUID, chat: ChatController) throws {
         guard let session = chat.state.sessions.first(where: { $0.id == sessionID }),
               canChoose(session, attempt: attempt, chat: chat) else {
-            throw WorkflowIssue("请等待回答和保存完成，并在原对话中选择。")
+            throw WorkflowIssue("请等待回答和保存完成，并在原对话中选择。", code: "chat.error.configurationBusy")
         }
         try chat.selectLeaf(attempt.assistantMessageID, sessionID: sessionID)
     }
@@ -44,7 +44,7 @@ import SwiftUI
         guard let session = chat.state.sessions.first(where: { $0.id == sessionID }),
               canCompare(session, source: source, chat: chat),
               let configuration = session.configuration else {
-            throw WorkflowIssue("当前对话或模型参数尚不能提交比较。")
+            throw WorkflowIssue("当前对话或模型参数尚不能提交比较。", code: "chat.error.compareUnavailable")
         }
         try await chat.compare(source.id, configuration: configuration, sessionID: sessionID)
     }
@@ -56,7 +56,7 @@ import SwiftUI
             guard let sessionID, let session = chat.state.sessions.first(where: { $0.id == sessionID }),
                   !chat.hasInvalidParameterText(sessionID: sessionID),
                   let configuration = session.configuration else {
-                throw WorkflowIssue("请先完成参数输入并选择模型，再保存当前配置。")
+                throw WorkflowIssue("请先完成参数输入并选择模型，再保存当前配置。", code: "chat.error.saveConfiguration")
             }
             preset.configuration = configuration
         }

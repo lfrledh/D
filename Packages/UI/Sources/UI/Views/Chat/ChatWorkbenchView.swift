@@ -147,7 +147,7 @@ enum ChatContextSessionList {
 @MainActor enum ChatContextCommands {
     static func open(_ hit: ChatSearchHit, in chat: ChatController) throws -> ChatSearchJump? {
         guard let session = chat.state.sessions.first(where: { $0.id == hit.sessionID }),
-              session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("对话已删除或不存在。") }
+              session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("对话已删除或不存在。", code: "chat.error.deletedConversation") }
         guard ChatHistorySearch.isCurrent(hit, in: session) else { throw WorkflowIssue("搜索命中的内容已变化，请重新搜索。", code: "chat.error.searchChanged") }
         try chat.selectSession(session.id)
         guard let messageID = hit.messageID else { return nil }
@@ -161,12 +161,12 @@ enum ChatContextSessionList {
     static func adopt(_ text: String, messageID: UUID, sessionID: UUID,
                       in chat: ChatController, origin: ChatTextRevision.Origin? = nil) throws {
         guard chat.state.selectedSessionID == sessionID else {
-            throw WorkflowIssue("请返回原对话后再采用此回答。")
+            throw WorkflowIssue("请返回原对话后再采用此回答。", code: "chat.error.returnToAdopt")
         }
         guard let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw WorkflowIssue("回答仍在运行、待保存或等待工具完成，不能采用。")
+            throw WorkflowIssue("回答仍在运行、待保存或等待工具完成，不能采用。", code: "chat.error.answerNotReadyToAdopt")
         }
         _ = try chat.adoptAnswer(messageID, text: text, sessionID: sessionID, origin: origin)
     }
@@ -174,7 +174,7 @@ enum ChatContextSessionList {
     static func choices(_ session: ChatSession, mutate: (inout ChatContextChoices) -> Void,
                         in chat: ChatController) throws {
         guard let current = chat.state.sessions.first(where: { $0.id == session.id }) else {
-            throw WorkflowIssue("对话不存在。")
+            throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation")
         }
         var value = current.contextChoices ?? .init()
         mutate(&value)
@@ -196,7 +196,7 @@ enum ChatContextSessionList {
               let session = chat.selectedSession,
               let attemptID = session.messages.first(where: { $0.id == messageID && $0.role == .assistant })?.attemptID,
               canAdopt(session.attempts.first(where: { $0.id == attemptID }), in: chat) else {
-            throw WorkflowIssue("请等待回答完成并返回原对话后再选择版本。")
+            throw WorkflowIssue("请等待回答完成并返回原对话后再选择版本。", code: "chat.error.versionNotReady")
         }
         let previous = session.selectedAnswer(messageID: messageID)?.revisionID
         try chat.selectAnswerRevision(revisionID, messageID: messageID, sessionID: sessionID)
@@ -222,24 +222,7 @@ enum ChatContextRowStatus: String, Equatable {
     }
 
     var canExclude: Bool { self != .currentQuestion }
-    var english: String {
-        switch self {
-        case .currentQuestion: "Current question · still sent"
-        case .excluded: "Excluded"
-        case .summarized: "Replaced by reviewed summary"
-        case .adopted: "Adopted"
-        case .included: "Included"
-        }
-    }
-    var chinese: String {
-        switch self {
-        case .currentQuestion: "本次问题，仍会发送"
-        case .excluded: "已排除"
-        case .summarized: "由已审核摘要代替"
-        case .adopted: "已采用人工版本"
-        case .included: "纳入"
-        }
-    }
+
 }
 
 struct ChatSheetQueue<Detail: Identifiable> {
@@ -648,7 +631,7 @@ struct ChatWorkbenchView: View {
     private func label(_ key: String, _ fallback: String) -> String {
         workflowText(language, "chat." + key, fallback: fallback)
     }
-    private func newLabel(_ key: String, english: String, chinese: String) -> String {
+    private func newLabel(_ key: String, english: String = "", chinese: String = "") -> String {
         workflowText(language, "chat." + key,
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
@@ -802,9 +785,9 @@ struct ChatWorkbenchView: View {
             case .request(let attempt):
                 VStack(alignment: .leading) {
                     HStack {
-                        Text(newLabel("requestDetails", english: "Message details", chinese: "消息详情")).font(.headline)
+                        Text(newLabel("requestDetails")).font(.headline)
                         Spacer()
-                        Button(newLabel("done", english: "Done", chinese: "完成")) { sheets.detail = nil }.keyboardShortcut(.cancelAction)
+                        Button(newLabel("done")) { sheets.detail = nil }.keyboardShortcut(.cancelAction)
                     }.padding()
                     WorkbenchScrollView { requestInspectionPanel(attempt).padding(20) }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -818,7 +801,7 @@ struct ChatWorkbenchView: View {
             case .knowledgeDirectory(let owner, let url, let inventory, let scoped):
                 ChatKnowledgeDirectorySheet(inventory: inventory, wording: { en, zh in newLabel(en, english: en, chinese: zh) },
                     importEntries: { entries in
-                        guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。") }
+                        guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
                         await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
                         if let issue = issues[owner] { throw WorkflowIssue(issue) }
                     }, close: { sheets.detail = nil })
@@ -837,7 +820,7 @@ struct ChatWorkbenchView: View {
                         let envelope = try await chat.saveAnswerField(field, assetID: publication, name: workflowText(language, "chat.answerFieldSheet.assetName"), sourceName: workflowText(language, "chat.message.responseAssetName"))
                         try Task.checkCancellation()
                         if chat.isTemporary {
-                            guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。") }
+                            guard let source = envelope.fields?["source"]?.assetReferences.first, let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
                             if useInWorkflow, let onSavedValue { try await onSavedValue(envelope, activity) }
                             else { try await onRetainTemporary(source, false, activity) }
                         } else {
@@ -849,7 +832,7 @@ struct ChatWorkbenchView: View {
                 ChatQuoteSheet(chat: chat, sessionID: sessionID, source: source,
                     onSaved: { onAssetsChanged() }, onKeep: { reference, workflow, activity in
                         if chat.isTemporary {
-                            guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。") }
+                            guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用。", code: "chat.error.retainUnavailable") }
                             try await onRetainTemporary(reference, workflow, activity)
                         } else {
                             onAssetsChanged()
@@ -863,9 +846,8 @@ struct ChatWorkbenchView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             case .presetImport(let presets, let data):
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(newLabel("importPresetsTitle", english: "Import chat presets", chinese: "导入聊天预设")).font(.headline)
-                    Text(newLabel("importPresetsNote", english: "These will be added to the current project as new chat presets.",
-                        chinese: "将作为新的聊天预设添加到当前项目。"))
+                    Text(newLabel("importPresetsTitle")).font(.headline)
+                    Text(newLabel("importPresetsNote"))
                     WorkbenchScrollView {
                         ForEach(presets) { item in
                             VStack(alignment: .leading) {
@@ -877,7 +859,7 @@ struct ChatWorkbenchView: View {
                     }
                     HStack {
                         Button(label("cancel", "取消")) { sheets.detail = nil }
-                        Button(newLabel("importCopies", english: "Import copies", chinese: "导入副本")) {
+                        Button(newLabel("importCopies")) {
                             perform(sessionID: chat.state.selectedSessionID) { try chat.importPresets(data); sheets.detail = nil }
                         }
                     }
@@ -956,16 +938,16 @@ ScrollViewReader { proxy in
                                 .disabled(chat.isRunning || !chat.isLoaded || session.contextChoices?.deletedAt != nil)
                         } else { Button(label("changeModel", "更换模型"), action: onChooseModel).disabled(!chat.isLoaded || session?.contextChoices?.deletedAt != nil) }
                         if let session {
-                            DisclosureGroup(newLabel("commonPresets", english: "Common presets", chinese: "常用预设")) {
+                            DisclosureGroup(newLabel("commonPresets")) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(chat.state.presets) { preset in
                                         Button(preset.name + " · " + (preset.configuration == nil
-                                            ? newLabel("rulesOnly", english: "Answer rules only", chinese: "仅回答规则")
-                                            : newLabel("rulesAndModel", english: "Answer rules and model settings", chinese: "回答规则与模型设置"))) {
+                                            ? newLabel("rulesOnly")
+                                            : newLabel("rulesAndModel"))) {
                                             perform(sessionID: session.id) { try chat.applyPreset(preset.id, sessionID: session.id) }
                                         }.disabled(!chat.isLoaded || session.archived || session.contextChoices?.deletedAt != nil || chat.saveIssue != nil)
                                     }
-                                    Button(newLabel("manageCommonPresets", english: "Manage common presets…", chinese: "管理常用预设…")) { openSettings?("defaults") }.disabled(openSettings == nil)
+                                    Button(newLabel("manageCommonPresets")) { openSettings?("defaults") }.disabled(openSettings == nil)
                                 }
                             }
                             settings(session).id(session.id.uuidString + ":settings")
@@ -986,8 +968,8 @@ ScrollViewReader { proxy in
                         VStack(alignment: .leading, spacing: 12) {
                             attachmentButtons(session)
                             ForEach(session.attachments) { item in attachmentRow(item, removable: true, sessionID: session.id) }
-                            DisclosureGroup(newLabel("importOptions", english: "Import options", chinese: "导入选项")) {
-                                Toggle(newLabel("importOCR", english: "Use local OCR for scanned PDFs on import", chinese: "导入扫描 PDF 时使用本地 OCR"), isOn: $ocrImport).font(.caption)
+                            DisclosureGroup(newLabel("importOptions")) {
+                                Toggle(newLabel("importOCR"), isOn: $ocrImport).font(.caption)
                             }
                             ChatKnowledgePanel(chat: chat, session: session, quote: { id in
                             perform(sessionID: session.id) { present(.quote(session.id, try chat.quoteSource(kind: .document, id: id, sessionID: session.id))) }
@@ -1034,29 +1016,29 @@ ScrollViewReader { proxy in
                     .disabled(!chat.isLoaded || chat.saveIssue != nil)
 
             }
-            Button(newLabel("importConversation", english: "Import conversation…", chinese: "导入会话…")) { Task { await importConversation() } }
+            Button(newLabel("importConversation")) { Task { await importConversation() } }
                 .disabled(filePanelBusy || !chat.isLoaded || chat.saveIssue != nil)
-            TextField(newLabel("lexicalSearch", english: "Lexical search", chinese: "词法搜索"), text: $search)
+            TextField(newLabel("lexicalSearch"), text: $search)
                 .textFieldStyle(WorkbenchGlassTextFieldStyle())
                 .accessibilityIdentifier("chat-history-search")
                 .help(label("searchHelp", ""))
                 .disabled(showDeleted)
             HStack {
                 Toggle(label("archived", "已归档"), isOn: $showArchived)
-                Toggle(newLabel("deleted", english: "Deleted", chinese: "已删除"), isOn: $showDeleted)
+                Toggle(newLabel("deleted"), isOn: $showDeleted)
                     .onChange(of: showDeleted) { _, _ in selectedTag = "" }
             }.controlSize(.small)
             HStack {
-                Toggle(newLabel("favoritesOnly", english: "Favorites", chinese: "收藏"), isOn: $favoritesOnly)
-                WorkbenchPicker(newLabel("tagFilter", english: "Tag", chinese: "标签"), selection: $selectedTag) {
-                    WorkbenchChoice(newLabel("allTags", english: "All tags", chinese: "全部标签"), value:"")
+                Toggle(newLabel("favoritesOnly"), isOn: $favoritesOnly)
+                WorkbenchPicker(newLabel("tagFilter"), selection: $selectedTag) {
+                    WorkbenchChoice(newLabel("allTags"), value:"")
                     WorkbenchChoiceForEach(allTags(sessions), id: \.self) { tag in WorkbenchChoice(tag, value:tag) }
-                }.labelsHidden().accessibilityLabel(newLabel("tagFilter", english: "Filter by tag", chinese: "按标签筛选"))
+                }.labelsHidden().accessibilityLabel(newLabel("tagFilterAccessibility"))
             }.controlSize(.small)
             WorkbenchScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if !search.isEmpty && !showDeleted {
-                        Text(newLabel("lexicalResults", english: "Lexical matches in stored messages", chinese: "已保存消息的词法命中"))
+                        Text(newLabel("lexicalResults"))
                             .font(.caption).foregroundStyle(.secondary)
                         let hits = searchHits(sessions)
                         let titles = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0.title) })
@@ -1081,7 +1063,7 @@ ScrollViewReader { proxy in
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                             }.buttonStyle(WorkbenchRowButtonStyle())
-                                .accessibilityLabel(newLabel("searchResult", english: "Open search result: ", chinese: "打开搜索结果：") + searchExcerpt(hit))
+                                .accessibilityLabel(newLabel("searchResult") + searchExcerpt(hit))
                                 .accessibilityIdentifier("chat-search-hit-\(hit.sessionID.uuidString)-\(hit.messageID?.uuidString ?? "title")-\(index)")
                         }
                     } else { ForEach(visibleSessions(sessions)) { item in
@@ -1110,7 +1092,7 @@ ScrollViewReader { proxy in
                                                 in: RoundedRectangle(cornerRadius: 8))
                             }.buttonStyle(WorkbenchRowButtonStyle())
                                 .accessibilityIdentifier("chat-session-select-\(item.id.uuidString)")
-                            ChatActionMenu(title: newLabel("sessionActionsShort", english: "Actions", chinese: "操作"),
+                            ChatActionMenu(title: newLabel("sessionActionsShort"),
                                 accessibilityIdentifier: "chat-session-actions-" + item.id.uuidString,
                                 items: sessionMenuItems(item), contextID: "session:\(item.id):\(item.selectedLeafID?.uuidString ?? "none"):\(item.archived):\(String(describing:item.contextChoices))").fixedSize()
                         }
@@ -1141,11 +1123,10 @@ ScrollViewReader { proxy in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(session.title).font(.headline).lineLimit(1)
                     if session.contextChoices?.deletedAt != nil {
-                        Text(newLabel("deletedReadOnly", english: "Deleted · restore from the conversation list",
-                            chinese: "已删除 · 请在对话列表恢复"))
+                        Text(newLabel("deletedReadOnly"))
                             .font(.caption).foregroundStyle(.secondary)
                     } else if session.archived {
-                        Text(newLabel("archivedReadOnly", english: "Archived · read only", chinese: "已归档 · 只读"))
+                        Text(newLabel("archivedReadOnly"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let node = session.configuration {
@@ -1190,7 +1171,7 @@ ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if let notes = session.importLossNotes, !notes.isEmpty {
-                            DisclosureGroup(newLabel("importLosses", english: "Import mapping notes", chinese: "导入映射记录")) {
+                            DisclosureGroup(newLabel("importLosses")) {
                                 if let losses = session.importLossDetails { ChatImportLossList(losses: losses) }
                                 else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).font(.caption).textSelection(.enabled) } }
                             }
@@ -1402,7 +1383,7 @@ ScrollViewReader { proxy in
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if !followsBottom {
-                        Button(hasNewContent ? newLabel("newContent", english: "New content · Bottom", chinese: "有新内容 · 到底部") : label("bottom", "到底部"),
+                        Button(hasNewContent ? newLabel("newContent") : label("bottom", "到底部"),
                                systemImage: "arrow.down") {
                             scrollRestoration = nil; searchJump = nil
                             followsBottom = true; hasNewContent = false
@@ -1569,8 +1550,8 @@ ScrollViewReader { proxy in
     private func changeMessageChoice(session: ChatSession,
                                      mutate: (inout ChatContextChoices) -> Void) {
         perform(sessionID: session.id) {
-            guard chat.state.selectedSessionID == session.id else { throw WorkflowIssue("请返回原对话后再修改消息。") }
-            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请先恢复已删除的对话。") }
+            guard chat.state.selectedSessionID == session.id else { throw WorkflowIssue("请返回原对话后再修改消息。", code: "chat.error.returnToEdit") }
+            guard chat.selectedSession?.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请先恢复已删除的对话。", code: "chat.error.restoreConversation") }
             try ChatContextCommands.choices(session, mutate: mutate, in: chat)
         }
     }
@@ -1613,39 +1594,39 @@ ScrollViewReader { proxy in
         if let selection = sourceSelection(for: session), let value = sourceProjection(selection, in: session) {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(newLabel("answerSources", english: "Sources for this answer", chinese: "这条回答的来源")).font(.headline)
+                    Text(newLabel("answerSources")).font(.headline)
                     if let attempt = value.attempt, let question = value.question {
                         Text(attempt.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
-                        Text(newLabel("questionMaterials", english: "Materials supplied with this question", chinese: "本次问题提供的材料")).font(.subheadline)
+                        Text(newLabel("questionMaterials")).font(.subheadline)
                         ForEach(question.attachments.filter { $0.sourceOnly != true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         if question.attachments.contains(where: { $0.sourceOnly == true }) {
-                            Text(newLabel("recordedOriginals", english: "Recorded quotations and originals", chinese: "已记录引用与原稿")).font(.subheadline)
-                            Text(newLabel("originalsNote", english: "Recorded when added; later edits may change how the text uses them.", chinese: "这些是添加时保留的来源；后续编辑可能改变正文对它们的使用。")).font(.caption).foregroundStyle(.secondary)
+                            Text(newLabel("recordedOriginals")).font(.subheadline)
+                            Text(newLabel("originalsNote")).font(.caption).foregroundStyle(.secondary)
                             ForEach(question.attachments.filter { $0.sourceOnly == true }) { item in attachmentRow(item, removable: false, sessionID: session.id) }
                         }
                         ForEach(question.knowledgeExcerpts ?? []) { excerpt in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(excerpt.name).font(.subheadline)
                                 Text(excerpt.text).textSelection(.enabled)
-                                Button(newLabel("sourceOriginal", english: "View original", chinese: "查看原件")) { present(.preview(excerpt.source)) }
+                                Button(newLabel("sourceOriginal")) { present(.preview(excerpt.source)) }
                             }
                         }
                         if question.attachments.isEmpty, (question.knowledgeExcerpts ?? []).isEmpty {
-                            Text(newLabel("noQuestionMaterials", english: "No materials recorded for this question.", chinese: "这次问题没有已记录的材料。")).foregroundStyle(.secondary)
+                            Text(newLabel("noQuestionMaterials")).foregroundStyle(.secondary)
                         }
-                        Text(newLabel("sourceHistoryNote", english: "For more conversation context and memory source information, choose “View sent content and settings”.", chinese: "更多对话上下文和记忆来源信息，请查看“这次发送的内容与设置”。")).font(.caption).foregroundStyle(.secondary)
-                        Button(newLabel("inspectRequest", english: "View sent content and settings", chinese: "这次发送的内容与设置")) {
+                        Text(newLabel("sourceHistoryNote")).font(.caption).foregroundStyle(.secondary)
+                        Button(newLabel("inspectRequest")) {
                             guard let current = chat.selectedSession, let recorded = sourceProjection(selection, in: current)?.attempt else { return }
                             present(.request(recorded))
                         }
                     } else {
-                        Text(newLabel("importedSourcesUnavailable", english: "No local execution sources were recorded for this imported answer.", chinese: "这条导入回答没有本机执行来源记录。")).foregroundStyle(.secondary)
+                        Text(newLabel("importedSourcesUnavailable")).foregroundStyle(.secondary)
                     }
                 }.padding(16)
             }
         } else {
-            ContentUnavailableView(newLabel("noSourceSelection", english: "No answer selected", chinese: "尚未选择回答"), systemImage: "text.book.closed",
-                description: Text(newLabel("chooseAnswerSources", english: "Choose Sources from an answer's actions.", chinese: "请在回答操作中选择“查看来源”。")))
+            ContentUnavailableView(newLabel("noSourceSelection"), systemImage: "text.book.closed",
+                description: Text(newLabel("chooseAnswerSources")))
         }
     }
 
@@ -1664,15 +1645,15 @@ ScrollViewReader { proxy in
 
                     WorkbenchScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(newLabel("savedAnswers", english: "Saved answers", chinese: "回答成果")).font(.headline)
-                            Button(newLabel("newArtifact", english: "New editable artifact", chinese: "新建可编辑成果")) {
-                                present(.artifact(.init(sessionID: session.id, title: newLabel("untitledArtifact", english: "Untitled", chinese: "未命名"), kind: .markdown, text: "")))
+                            Text(newLabel("savedAnswers")).font(.headline)
+                            Button(newLabel("newArtifact")) {
+                                present(.artifact(.init(sessionID: session.id, title: newLabel("untitledArtifact"), kind: .markdown, text: "")))
                             }
                             ForEach(session.artifacts ?? [], id: \.output) { value in
                                 HStack {
                                     Button("\(value.title) · v\(value.revision)") { present(.artifact(value)) }
                                     if let output = value.output {
-                                        Button(newLabel("useWorkflow", english: "Use in workflow", chinese: "用于工作流")) { onSavedAsset(output) }
+                                        Button(newLabel("useWorkflow")) { onSavedAsset(output) }
                                     }
                                 }
                             }
@@ -1685,7 +1666,7 @@ ScrollViewReader { proxy in
                                 }
                             }
                             if !session.attempts.contains(where: { $0.output != nil }) {
-                                Text(newLabel("noArtifacts", english: "No saved answers", chinese: "尚无已保存回答")) .foregroundStyle(.secondary)
+                                Text(newLabel("noArtifacts")) .foregroundStyle(.secondary)
                             }
                         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1694,10 +1675,9 @@ ScrollViewReader { proxy in
 
     @ViewBuilder private func contextPreviewPanel(_ session: ChatSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(newLabel("contextPreviewTitle", english: "Next request preview", chinese: "下次请求预览"))
+            Text(newLabel("contextPreviewTitle"))
                 .font(.subheadline.bold())
-            Text(newLabel("contextPreviewNote", english: "Current path and draft only. This preview does not send or change them.",
-                chinese: "仅显示当前路径与草稿；预览不会发送或修改它们。"))
+            Text(newLabel("contextPreviewNote"))
                 .font(.caption).foregroundStyle(.secondary)
             if chat.hasPendingAutomaticSearch(for: session) {
                 Text(label("pendingSearchNote", "")).font(.caption).foregroundStyle(.secondary)
@@ -1706,7 +1686,7 @@ ScrollViewReader { proxy in
             let summaries = (try? result.get().summaryUses) ?? []
             ForEach(chat.selectedPath) { message in
                 let status = ChatContextRowStatus.forMessage(message, in: session, summaryUses: summaries)
-                Text(newLabel("contextRow.\(status.rawValue)", english: status.english, chinese: status.chinese) +
+                Text(newLabel("contextRow.\(status.rawValue)") +
                      " · " + branchSummary(message))
                     .font(.caption).lineLimit(2)
                     .chatMeasured("context-row-\(message.id.uuidString)", probe: layoutProbe)
@@ -1721,14 +1701,13 @@ ScrollViewReader { proxy in
                     Text(workflowText(language, "chat.inputLimit", arguments: ["count": String(limit)]))
                         .font(.caption)
                     if plan.estimatedTokens > limit {
-                        Text(newLabel("overEstimate", english: "Estimate exceeds the configured limit.",
-                            chinese: "估计值超过所选上限。"))
+                        Text(newLabel("overEstimate"))
                             .font(.caption).foregroundStyle(.red)
                         Text(label("inputEstimateHelp", "")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text(newLabel("contextMedia", english: "Images: ", chinese: "图像：") + String(plan.images.count) +
-                     newLabel("contextVideos", english: " · Videos: ", chinese: " · 视频：") + String(plan.videos.count))
+                Text(newLabel("contextMedia") + String(plan.images.count) +
+                     newLabel("contextVideos") + String(plan.videos.count))
                     .font(.caption)
             case .failure(let error):
                 WorkbenchIssueText(raw: error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
@@ -1741,10 +1720,9 @@ ScrollViewReader { proxy in
     func requestInspectionPanel(_ attempt: ChatAttempt) -> some View {
         let snapshot = ChatRequestInspection(attempt: attempt)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(newLabel("frozenRequest", english: "Frozen request", chinese: "冻结请求"))
+            Text(newLabel("frozenRequest"))
                 .font(.subheadline.bold())
-            Text(newLabel("frozenRequestNote", english: "Saved attempt only. The JSON omits free text and credentials.",
-                chinese: "仅来自已保存的尝试；JSON 省略自由文本与凭据。"))
+            Text(newLabel("frozenRequestNote"))
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(snapshot.sections.filter { ["input", "messages"].contains($0.id) }) { section in
                 VStack(alignment: .leading, spacing: 8) {
@@ -1757,11 +1735,11 @@ ScrollViewReader { proxy in
                     requestFields(section, attempt: attempt)
                 }.chatMeasured("request-section-" + section.id + "-" + attempt.id.uuidString, probe: layoutProbe)
             }
-            Button(newLabel("copyRedactedJSON", english: "Copy redacted JSON", chinese: "复制脱敏 JSON")) {
+            Button(newLabel("copyRedactedJSON")) {
                 copy(snapshot.redactedJSON)
             }.accessibilityIdentifier("chat-copy-request-json")
             ChatRunFeedbackView(chat: chat, attempt: attempt).id(attempt.id)
-            DisclosureGroup(newLabel("rawDetails", english: "Raw details (redacted)", chinese: "原始详情（脱敏）")) {
+            DisclosureGroup(newLabel("rawDetails")) {
                 Text(snapshot.redactedJSON).font(.caption.monospaced()).textSelection(.enabled)
                     .accessibilityIdentifier("chat-request-json")
             }
@@ -1780,7 +1758,7 @@ ScrollViewReader { proxy in
             ForEach(section.fields.filter { ["system", "format"].contains($0.id) }) { field in
                 requestField(field, section: section.id, attempt: attempt.id)
             }
-            DisclosureGroup(newLabel("inputTechnicalDetails", english: "Material references and display details", chinese: "材料引用与展示详情")) {
+            DisclosureGroup(newLabel("inputTechnicalDetails")) {
                 ForEach(section.fields.filter { !["system", "format"].contains($0.id) }) { field in
                     requestField(field, section: section.id, attempt: attempt.id)
                 }
@@ -1796,7 +1774,7 @@ ScrollViewReader { proxy in
             Text(newLabel("requestField." + section + "." + field.id, english: field.label,
                 chinese: section == "input" ? names[field.id] ?? field.label : field.label))
                 .font(.caption).foregroundStyle(.secondary)
-            Text(field.value.isEmpty ? newLabel("notSpecified", english: "Not specified", chinese: "未指定") : field.value)
+            Text(field.value.isEmpty ? newLabel("notSpecified") : field.value)
                 .font(.caption.monospaced()).textSelection(.enabled)
         }.chatMeasured("request-field-\(section)-\(field.id)-\(attempt.uuidString)", probe: layoutProbe)
     }
@@ -1807,16 +1785,16 @@ ScrollViewReader { proxy in
                 present(.edit(ChatEdit(kind: .rename, sessionID: item.id, messageID: nil, text: item.title)))
             },
             .init(id: "pin", title: item.contextChoices?.pinned == true
-                ? newLabel("unpin", english: "Unpin", chinese: "取消置顶") : newLabel("pin", english: "Pin", chinese: "置顶")) {
+                ? newLabel("unpin") : newLabel("pin")) {
                 perform(sessionID: item.id) { try ChatContextCommands.choices(item, mutate: { $0.pinned.toggle() }, in: chat) }
             },
-            .init(id: "tags", title: newLabel("editTags", english: "Edit tags…", chinese: "编辑标签…")) {
+            .init(id: "tags", title: newLabel("editTags")) {
                 present(.edit(ChatEdit(kind: .tags, sessionID: item.id, messageID: nil, text: (item.contextChoices?.tags ?? []).joined(separator: "\n"))))
             },
-            .init(id: "archive", title: item.archived ? newLabel("restoreArchive", english: "Restore from archive", chinese: "从归档恢复") : label("archive", "归档"), enabled: chat.activeSessionID != item.id) {
+            .init(id: "archive", title: item.archived ? newLabel("restoreArchive") : label("archive", "归档"), enabled: chat.activeSessionID != item.id) {
                 perform(sessionID: item.id) { try chat.setArchived(!item.archived, sessionID: item.id) }
             },
-            .init(id: "delete", title: item.contextChoices?.deletedAt == nil ? newLabel("softDelete", english: "Move to Deleted", chinese: "移到已删除") : newLabel("restoreDeleted", english: "Restore conversation", chinese: "恢复对话"), enabled: chat.activeSessionID != item.id) {
+            .init(id: "delete", title: item.contextChoices?.deletedAt == nil ? newLabel("softDelete") : newLabel("restoreDeleted"), enabled: chat.activeSessionID != item.id) {
                 perform(sessionID: item.id) { try chat.setDeleted(item.contextChoices?.deletedAt == nil, sessionID: item.id) }
             }
         ]
@@ -1825,16 +1803,16 @@ ScrollViewReader { proxy in
                 .init(id: "copy", title: label("copyPath", "复制所选路径"), help: workflowText(language, "chat.exportBranchHelp")) { perform(sessionID: item.id) { copy(try chat.exportSelectedPath(sessionID: item.id, markdown: false, labels: exportLabels)) } },
                 .init(id: "markdown", title: label("exportMarkdown", "导出 Markdown"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: true) } },
                 .init(id: "text", title: label("exportPlain", "导出纯文字"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: false) } },
-                .init(id: "html", title: newLabel("exportHTML", english: "Export local HTML", chinese: "导出本地 HTML"), help: workflowText(language, "chat.exportBranchHelp") + "\n" + workflowText(language, "chat.exportHTMLHelp")) { Task { await export(sessionID: item.id, markdown: false, html: true) } }
+                .init(id: "html", title: newLabel("exportHTML"), help: workflowText(language, "chat.exportBranchHelp") + "\n" + workflowText(language, "chat.exportHTMLHelp")) { Task { await export(sessionID: item.id, markdown: false, html: true) } }
             ]
         }
         if !chat.isTemporary {
-            result.append(.init(id: "sessionPackage", title: newLabel("exportSessionPackage", english: "Export recoverable session…", chinese: "导出可恢复会话包…"), enabled: !chat.isBusy) {
+            result.append(.init(id: "sessionPackage", title: newLabel("exportSessionPackage"), enabled: !chat.isBusy) {
                 Task { await exportSessionPackage(sessionID: item.id) }
             })
         }
         result.insert(.init(id: "new", title: label("new", "新建")) { createSession() }, at: 0)
-        result.append(.init(id: "organization", title: newLabel("conversationOrganization", english: "Conversation organization…", chinese: "会话整理…")) {
+        result.append(.init(id: "organization", title: newLabel("conversationOrganization")) {
             perform(sessionID: item.id) {
                 if let currentID = chat.state.selectedSessionID { saveScrollState(for: currentID, captureReadingPoint: true) }
                 searchJump = nil
@@ -1872,7 +1850,7 @@ ScrollViewReader { proxy in
         var result: [ChatActionMenuItem] = [
             .init(id: "copy", title: clarity(message.role == .user ? "copyMessage" : session.selectedAnswer(messageID: message.id)?.revisionID == nil && attempt.map { ChatChannelPresentation($0, checksFormat: false).isUnseparatedRaw } == true ? "copyCurrent" : "copyAnswer")) { copy(displayedText()) },
             .init(id: "details", title: clarity("details")) { let (owner, current) = currentValues(); present(.message(owner, message, current)) },
-            .init(id: "favorite", title: favorite ? newLabel("unfavorite", english: "Remove favorite", chinese: "取消收藏") : newLabel("favorite", english: "Favorite", chinese: "收藏")) {
+            .init(id: "favorite", title: favorite ? newLabel("unfavorite") : newLabel("favorite")) {
                 changeMessageChoice(session: session) { value in
                     if value.favoriteMessageIDs.contains(message.id) { value.favoriteMessageIDs.removeAll { $0 == message.id } }
                     else { value.favoriteMessageIDs.append(message.id) }
@@ -1883,7 +1861,7 @@ ScrollViewReader { proxy in
             perform(sessionID: session.id) { present(.quote(session.id, try chat.quoteSource(kind: .message, id: message.id, sessionID: session.id))) }
         })
         if ChatContextRowStatus.forMessage(message, in: session).canExclude {
-            result.append(.init(id: "context", title: excluded ? newLabel("includeContext", english: "Include in context", chinese: "回纳上下文") : newLabel("excludeContext", english: "Exclude from context", chinese: "排除上下文"), help: label("contextChangeHelp", "")) {
+            result.append(.init(id: "context", title: excluded ? newLabel("includeContext") : newLabel("excludeContext"), help: label("contextChangeHelp", "")) {
                 changeMessageChoice(session: session) { value in
                     if value.excludedMessageIDs.contains(message.id) { value.excludedMessageIDs.removeAll { $0 == message.id } }
                     else { value.excludedMessageIDs.append(message.id) }
@@ -1903,8 +1881,8 @@ ScrollViewReader { proxy in
             })
             if let attempt {
                 result += [
-                    .init(id: "inspect", title: newLabel("inspectRequest", english: "View sent content and settings", chinese: "这次发送的内容与设置")) { openDataInspector(attemptID: attempt.id) },
-                    .init(id: "compare", title: newLabel("compareAnswers", english: "Compare answers…", chinese: "比较回答…")) { present(.comparison(session.id, attempt.id)) },
+                    .init(id: "inspect", title: newLabel("inspectRequest")) { openDataInspector(attemptID: attempt.id) },
+                    .init(id: "compare", title: newLabel("compareAnswers")) { present(.comparison(session.id, attempt.id)) },
                     .init(id: "reproduce", title: clarity("reproduce"), enabled: ChatRunAdmission.allowsReplay(session, attempt: attempt, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil), help: clarity("reproduceHelp")) {
                         Task { guard stillCurrent(true) else { return }; await run(sessionID: session.id) { try await chat.reproduce(attempt.id, sessionID: session.id) } }
                     }
@@ -1915,7 +1893,7 @@ ScrollViewReader { proxy in
             if message.parentID == nil {
                 result.append(.init(id: "new-candidate", title: clarity("regenerate"), enabled: false))
             }
-            result.append(.init(id: "sources", title: newLabel("viewSources", english: "View sources", chinese: "查看来源")) {
+            result.append(.init(id: "sources", title: newLabel("viewSources")) {
                 openSources(messageID: message.id, sessionID: session.id, attemptID: message.attemptID)
             })
             result += [
@@ -1927,12 +1905,12 @@ ScrollViewReader { proxy in
                 }
             ]
             if let attempt, attempt.status != .completed {
-                result.append(.init(id: "adopt-partial", title: newLabel("adoptPartial", english: "Adopt current partial answer", chinese: "采用当前部分回答"), enabled: canAdopt, help: label("adoptPartialHelp", "")) {
+                result.append(.init(id: "adopt-partial", title: newLabel("adoptPartial"), enabled: canAdopt, help: label("adoptPartialHelp", "")) {
                     perform(sessionID: session.id) { try ChatContextCommands.adopt(attempt.response?.finalText ?? attempt.rawText, messageID: message.id, sessionID: session.id, in: chat, origin: .partialAccepted) }
                 })
             }
             if !revisions.isEmpty {
-                var versions: [ChatActionMenuItem] = [.init(id: "original", title: newLabel("originalOutput", english: "Original model output", chinese: "原始模型输出"), selected: adoptedID == nil) {
+                var versions: [ChatActionMenuItem] = [.init(id: "original", title: newLabel("originalOutput"), selected: adoptedID == nil) {
                     perform(sessionID: session.id) { try selectDisplayedVersion(nil, messageID: message.id, sessionID: session.id) }
                 }]
                 versions += revisions.enumerated().map { index, revision in
@@ -1940,7 +1918,7 @@ ScrollViewReader { proxy in
                         perform(sessionID: session.id) { try selectDisplayedVersion(revision.id, messageID: message.id, sessionID: session.id) }
                     }
                 }
-                result.append(.init(id: "versions", title: newLabel("answerVersions", english: "Answer versions", chinese: "回答版本"), enabled: canAdopt, children: versions))
+                result.append(.init(id: "versions", title: newLabel("answerVersions"), enabled: canAdopt, children: versions))
             }
         }
         result.append(.init(id: "fork", title: clarity("fork"), help: clarity("forkHelp")) {
@@ -1969,12 +1947,12 @@ ScrollViewReader { proxy in
             })
         }
         if chat.speechPlaybackState == .speaking {
-            result.append(.init(id: "pause-reading", title: newLabel("pauseReading", english: "Pause read-aloud", chinese: "暂停当前朗读")) { chat.speech.pauseSpeech() })
+            result.append(.init(id: "pause-reading", title: newLabel("pauseReading")) { chat.speech.pauseSpeech() })
         } else if chat.speechPlaybackState == .paused {
-            result.append(.init(id: "resume-reading", title: newLabel("resumeReading", english: "Resume read-aloud", chinese: "继续当前朗读")) { chat.speech.resumeSpeech() })
+            result.append(.init(id: "resume-reading", title: newLabel("resumeReading")) { chat.speech.resumeSpeech() })
         }
         if chat.speechPlaybackState != .idle {
-            result.append(.init(id: "stop-reading", title: newLabel("stopReading", english: "Stop read-aloud", chinese: "停止当前朗读")) { chat.speech.stopSpeech() })
+            result.append(.init(id: "stop-reading", title: newLabel("stopReading")) { chat.speech.stopSpeech() })
         }
         if let attempt {
             @MainActor func rawOutput() -> String {
@@ -2109,11 +2087,11 @@ ScrollViewReader { proxy in
                 DisclosureGroup(clarity("technical")) { requestInspectionPanel(attempt) }
             }
             if let excerpts = message.knowledgeExcerpts, !excerpts.isEmpty {
-                DisclosureGroup(newLabel("usedSources", english: "Source excerpts sent with this question", chinese: "本次问题使用的资料片段")) {
+                DisclosureGroup(newLabel("usedSources")) {
                     ForEach(excerpts) { excerpt in
                         Text(excerpt.name).font(.headline)
                         Text(excerpt.text).textSelection(.enabled)
-                        Button(newLabel("sourceOriginal", english: "View original", chinese: "查看原件")) { present(.preview(excerpt.source)) }
+                        Button(newLabel("sourceOriginal")) { present(.preview(excerpt.source)) }
                     }
                 }
             }
@@ -2127,7 +2105,7 @@ ScrollViewReader { proxy in
         let definition = session.configuration.flatMap { WorkflowRegistry.standard.definition(for: $0) }
         return VStack(alignment: .leading, spacing: 14) {
             Divider()
-            Text(newLabel("answerBehavior", english: "Answer behavior", chinese: "回答方式")).font(.headline)
+            Text(newLabel("answerBehavior")).font(.headline)
             Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.secondary)
                 Text(label("systemPrompt", "系统提示（默认空）")) .font(.subheadline)
                 TextSourcesQuestionEditor(value: session.systemPrompt, editEpoch: 0, isEditable: true,
@@ -2139,34 +2117,34 @@ ScrollViewReader { proxy in
                     .id(session.id.uuidString + ":system")
                     .frame(height: 90).padding(4).workbenchPanel(cornerRadius: 10)
                 Button(label("clearSystem", "清空系统提示")) { perform(sessionID: session.id) { try chat.setSystemPrompt("", sessionID: session.id) } }
-            DisclosureGroup(newLabel("technicalName", english: "About these rules", chinese: "规则说明")) {
-                Text(newLabel("systemPromptMeaning", english: "System prompt: rules sent with this conversation. This is separate from the model input template.", chinese: "系统提示词：随本会话发送的回答规则，与模型输入模板不同。")).font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup(newLabel("technicalName")) {
+                Text(newLabel("systemPromptMeaning")).font(.caption).foregroundStyle(.secondary)
             }
-            Button(newLabel("defaultRulesSettings", english: "New conversation defaults…", chinese: "新会话默认规则设置…")) { openSettings?("defaults") }
+            Button(newLabel("defaultRulesSettings")) { openSettings?("defaults") }
                 .disabled(openSettings == nil).accessibilityIdentifier("chat-edit-default-system")
             ChatOutputFormatPanel(chat: chat, sessionID: session.id).id(session.id.uuidString + ":output-format")
             parameterFields(session, definition: definition, advanced: false)
             Divider()
-            Text(newLabel("contextMemory", english: "Context and memory", chinese: "上下文与记忆")).font(.headline)
-            Button(newLabel("contextPreview", english: "What will be sent next", chinese: "下次将发送的内容")) { showContextPreview.toggle() }
+            Text(newLabel("contextMemory")).font(.headline)
+            Button(newLabel("contextPreview")) { showContextPreview.toggle() }
                 .accessibilityIdentifier("chat-context-preview-toggle")
             if showContextPreview { contextPreviewPanel(session) }
-            Text(newLabel("contextScopeHint", english: "Message More → Do not send to model; materials and source excerpts are managed in Assets on the left.", chinese: "消息「更多」可设为不供模型参考；资料范围与采用片段在左侧「素材」管理。")).font(.caption).foregroundStyle(.secondary)
+            Text(newLabel("contextScopeHint")).font(.caption).foregroundStyle(.secondary)
             ChatMemoryPanel(chat: chat, session: session, wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                 .id(session.id.uuidString + ":memory")
             ChatAssistancePanel(chat: chat, session: session, section: .organization, expanded: $organizationExpanded,
                 wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                 .id(session.id.uuidString + ":organization").id("conversation-organization")
             Divider()
-            DisclosureGroup(newLabel("advancedModelSettings", english: "Advanced model settings", chinese: "高级模型设置")) {
+            DisclosureGroup(newLabel("advancedModelSettings")) {
                 parameterFields(session, definition: definition, advanced: true)
-                DisclosureGroup(newLabel("templatePreview", english: "Model input template (advanced)", chinese: "模型输入模板（高级）")) {
-                    Text(newLabel("templatePurpose", english: "Encodes the conversation for this model; it does not define writing style.", chinese: "将对话编码为模型输入；不用于定义文风。")).font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup(newLabel("templatePreview")) {
+                    Text(newLabel("templatePurpose")).font(.caption).foregroundStyle(.secondary)
                     ChatTemplatePanel(chat: chat, sessionID: session.id).id(session.id.uuidString + ":template")
                 }
             }
             if let notes = session.importLossNotes, !notes.isEmpty {
-                DisclosureGroup(newLabel("importLosses", english: "Import mapping notes", chinese: "导入映射记录")) {
+                DisclosureGroup(newLabel("importLosses")) {
                     if let losses = session.importLossDetails { ChatImportLossList(losses: losses) }
                                 else { ForEach(notes.indices, id: \.self) { Text(notes[$0]).font(.caption).textSelection(.enabled) } }
                 }
@@ -2185,7 +2163,7 @@ ScrollViewReader { proxy in
                     && (advanced != common.contains($0.id))
             }) { field in
                 if field.id == "toolsJSON" {
-                    Text(newLabel("customTools", english: "Custom tool declarations (advanced)", chinese: "自定义工具声明（高级）")).font(.subheadline)
+                    Text(newLabel("customTools")).font(.subheadline)
                     Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.secondary)
                 }
                 QuickParameterField(ownerID: session.id.uuidString, operationID: node.operationID,
@@ -2202,26 +2180,26 @@ ScrollViewReader { proxy in
         let deleted = session.contextChoices?.deletedAt != nil
         return VStack(alignment: .leading, spacing: 10) {
             Text(deleted
-                ? newLabel("composerDeleted", english: "This conversation is deleted. Restore it or start a new one to write.", chinese: "此会话已删除。恢复会话或新建对话后即可输入。")
-                : newLabel("composerArchived", english: "This conversation is archived. Restore it or start a new one to write.", chinese: "此会话已归档。恢复会话或新建对话后即可输入。"))
+                ? newLabel("composerDeleted")
+                : newLabel("composerArchived"))
             if !session.draft.isEmpty {
-                DisclosureGroup(newLabel("preservedDraft", english: "Preserved draft (read only)", chinese: "保留的草稿（只读）")) {
+                DisclosureGroup(newLabel("preservedDraft")) {
                     Text(session.draft).textSelection(.enabled).lineLimit(6)
                 }
             }
             HStack {
-                Button(newLabel("restoreForInput", english: "Restore conversation", chinese: "恢复会话")) {
+                Button(newLabel("restoreForInput")) {
                     perform(sessionID: session.id) {
                         if deleted { try chat.setDeleted(false, sessionID: session.id) }
                         else { try chat.setArchived(false, sessionID: session.id) }
                     }
                 }.buttonStyle(WorkbenchPrimaryButtonStyle()).accessibilityIdentifier("chat-composer-restore")
-                Button(newLabel("newForInput", english: "New conversation", chinese: "新建对话")) { createSession() }
+                Button(newLabel("newForInput")) { createSession() }
                     .accessibilityIdentifier("chat-composer-new")
             }.disabled(!chat.isLoaded || chat.saveIssue != nil || chat.activeSessionID == session.id)
             if chat.canStopGeneration { composerSubmitButton(session) }
             if chat.isAssisting {
-                Button(newLabel("stopAssistance", english: "Stop conversation tasks", chinese: "停止会话任务")) {
+                Button(newLabel("stopAssistance")) {
                     Task { await chat.cancelAssistance() }
                 }
             }
@@ -2253,13 +2231,13 @@ ScrollViewReader { proxy in
         return VStack(alignment: .leading, spacing: 8) {
             if chat.isAssisting {
                 HStack {
-                    Text(newLabel("assistanceRunning", english: "Conversation task running", chinese: "会话任务正在运行")).font(.caption)
+                    Text(newLabel("assistanceRunning")).font(.caption)
                     Spacer()
-                    Button(newLabel("stopAssistance", english: "Stop conversation tasks", chinese: "停止会话任务")) { Task { await chat.cancelAssistance() } }
+                    Button(newLabel("stopAssistance")) { Task { await chat.cancelAssistance() } }
                 }
             }
             if !session.attachments.isEmpty {
-                Button(newLabel("openInputMaterials", english: "Review input materials", chinese: "查看输入素材") + " (\(session.attachments.count))") {
+                Button(newLabel("openInputMaterials") + " (\(session.attachments.count))") {
                     preparationTab = .assets; showSidebar = true
                 }
             }
@@ -2289,7 +2267,7 @@ ScrollViewReader { proxy in
                 TextSourcesQuestionEditor(value: session.draft, editEpoch: 0,
                     isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
                     accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
-                    accessibilityLabel: newLabel("messageDraft", english: "Message draft", chinese: "待发送消息"),
+                    accessibilityLabel: newLabel("messageDraft"),
                     onEdit: { value in editComposer(value, captured: session.id) },
                     pointSize: CGFloat(model.chatDisplaySettings.preferences.textPointSize),
                     sendsOnReturn: model.chatDisplaySettings.preferences.sendShortcut == .return,
@@ -2301,7 +2279,7 @@ ScrollViewReader { proxy in
                     foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
                     placeholder: chat.saveIssue == nil
                         ? refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
-                        : newLabel("draftSaveBlocked", english: "Resolve the save error below to continue editing", chinese: "请先在下方重试保存，再继续编辑"),
+                        : newLabel("draftSaveBlocked"),
                     focusRequest: composerFocusRequest,
                     liveValue: Binding(get: {
                         guard let id = try? composerOwner(session.id, creating: false),
@@ -2412,11 +2390,10 @@ ScrollViewReader { proxy in
             .buttonStyle(ChatComposerButtonStyle())
             .disabled(chat.isCancelling)
             .accessibilityLabel(chat.isCancelling
-                ? newLabel("stopping", english: "Stopping…", chinese: "正在停止…")
+                ? newLabel("stopping")
                 : label("stop", "停止当前生成"))
             .accessibilityIdentifier("chat-stop")
-            .help(newLabel("stopHelp", english: "Stop generation and keep received text. Resources are released before the next request.",
-                chinese: "停止生成并保留已接收文字；资源释放后才能开始下一次。"))
+            .help(newLabel("stopHelp"))
             .chatMeasured("composer-stop", probe: layoutProbe)
             .transition(.identity)
         } else {
@@ -2436,30 +2413,30 @@ ScrollViewReader { proxy in
     }
 
     @ViewBuilder private func attachmentButtons(_ session: ChatSession) -> some View {
-        ChatActionMenu(title: newLabel("addMaterials", english: "Add materials", chinese: "添加材料"), accessibilityIdentifier: "chat-attachments-menu",
+        ChatActionMenu(title: newLabel("addMaterials"), accessibilityIdentifier: "chat-attachments-menu",
             items: [
-                .init(id: "files", title: newLabel("files", english: "Choose files…", chinese: "选择文件…"),
+                .init(id: "files", title: newLabel("files"),
                       enabled: !filePanelBusy && !session.archived && session.contextChoices?.deletedAt == nil) {
                     guard composerIsCurrent(session.id), !filePanelBusy else { return }
                     Task { await chooseAttachments(for: session.id) }
                 },
-                .init(id: "project-assets", title: newLabel("projectAttachments", english: "Project assets…", chinese: "本项目成果与素材…"),
+                .init(id: "project-assets", title: newLabel("projectAttachments"),
                       enabled: !filePanelBusy && !session.archived && session.contextChoices?.deletedAt == nil) {
                     guard composerIsCurrent(session.id), !filePanelBusy else { return }
                     present(.projectAttachments(session.id))
                 },
-                .init(id: "paste", title: newLabel("pasteAttachments", english: "Paste attachments", chinese: "粘贴附件")) {
+                .init(id: "paste", title: newLabel("pasteAttachments")) {
                     Task { await pasteAttachments(sessionID: session.id) }
                 },
-                .init(id: "ocr", title: newLabel("importOCR", english: "Use local OCR for scanned PDFs on import", chinese: "导入扫描 PDF 时使用本地 OCR"), selected: ocrImport) { ocrImport.toggle() }
+                .init(id: "ocr", title: newLabel("importOCR"), selected: ocrImport) { ocrImport.toggle() }
             ]).fixedSize().disabled(filePanelBusy || session.archived || session.contextChoices?.deletedAt != nil)
         Button {
             Task { await pasteAttachments(sessionID: session.id) }
         } label: { Image(systemName: "document.on.clipboard").frame(width: 28, height: 28) }
             .buttonStyle(WorkbenchIconButtonStyle())
             .accessibilityIdentifier("chat-paste-attachments")
-            .help(newLabel("pasteAttachments", english: "Paste attachments", chinese: "粘贴附件"))
-            .accessibilityLabel(newLabel("pasteAttachments", english: "Paste attachments", chinese: "粘贴附件"))
+            .help(newLabel("pasteAttachments"))
+            .accessibilityLabel(newLabel("pasteAttachments"))
             .disabled(session.archived || session.contextChoices?.deletedAt != nil)
     }
 
@@ -2492,10 +2469,10 @@ ScrollViewReader { proxy in
             Button(label("preview", "预览")) { present(.preview(item.reference)) }
             if removable {
                 let items = chat.state.sessions.first(where: { $0.id == sessionID })?.attachments ?? []
-                Button(newLabel("attachmentEarlier", english: "Earlier", chinese: "前移")) {
+                Button(newLabel("attachmentEarlier")) {
                     perform(sessionID: sessionID) { try chat.moveAttachment(item.id, by: -1, sessionID: sessionID) }
                 }.disabled(items.first?.id == item.id)
-                Button(newLabel("attachmentLater", english: "Later", chinese: "后移")) {
+                Button(newLabel("attachmentLater")) {
                     perform(sessionID: sessionID) { try chat.moveAttachment(item.id, by: 1, sessionID: sessionID) }
                 }.disabled(items.last?.id == item.id)
                 Button(label("remove", "移除")) { perform(sessionID: sessionID) { try chat.removeAttachment(item.id, sessionID: sessionID) } }
@@ -2526,7 +2503,7 @@ ScrollViewReader { proxy in
         case .text: label("kind.text", "文字")
         case .image: label("kind.image", "图像")
         case .video: label("kind.video", "视频")
-        case .document: newLabel("kind.document", english: "Document", chinese: "文档")
+        case .document: newLabel("kind.document")
         default: kind.rawValue
         }
     }
@@ -2574,8 +2551,7 @@ ScrollViewReader { proxy in
         filePanelBusy = true; defer { filePanelBusy = false }
         let owner = chat, store = chat.store
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.message = newLabel("searchKeyFile", english: "Choose your local API key file for \(provider.rawValue). The key is not copied into the project.",
-                                 chinese: "选择 \(provider.rawValue) 的本地 API 密钥文件；密钥不会复制到项目中。")
+        panel.message = workflowText(language, "chat.searchKeyFile", arguments: ["provider": provider.rawValue])
         guard await panel.begin() == .OK, let url = panel.url, owner === chat, store === chat.store,
               chat.state.sessions.contains(where: { $0.id == sessionID }) else { return }
         do { try chat.configureSearchCredential(url, provider: provider); report(nil, for: sessionID) }
@@ -2616,7 +2592,7 @@ ScrollViewReader { proxy in
         filePanelBusy = true; defer { filePanelBusy = false }
         let owner = chat, store = chat.store
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.message = newLabel("audioImport", english: "Choose a local PCM WAV or CAF. D keeps a copy, transcribes on device, and waits for your review before adding text to the draft.", chinese: "选择本地PCM WAV或CAF；D保留副本并在本机转写，审核后才加入草稿，不自动发送。")
+        panel.message = newLabel("audioImport")
         guard await panel.begin() == .OK, let url = panel.url, owner === chat, store === chat.store else { return }
         let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -2635,7 +2611,7 @@ ScrollViewReader { proxy in
         let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty { await importURLs(files, sessionID: sessionID); return }
         guard let png = pasteboard.data(forType: .png), png.count <= 64 * 1_024 * 1_024 else {
-            report(newLabel("pasteAttachmentMissing", english: "Copy local files or a PNG image first. Paste ordinary text directly in the draft. Other image formats can be added as files.", chinese: "请先复制本地文件或PNG图像；普通文字直接粘贴到草稿，其他图片格式可通过文件添加。"), for: sessionID); return
+            report(newLabel("pasteAttachmentMissing"), for: sessionID); return
         }
         let owner = chat
         do {
@@ -2650,7 +2626,7 @@ ScrollViewReader { proxy in
                             directoryEntries: [ChatKnowledgeDirectoryInventory.Entry] = []) async {
         guard !urls.isEmpty else { return }
         guard urls.contains(where: { $0.isFileURL && (DocumentTextExtractor.supportsPlainText(fileExtension: $0.pathExtension) || ["pdf", "docx", "png", "jpg", "jpeg", "mp4"].contains($0.pathExtension.lowercased())) }) else {
-            report(newLabel("supportedDocuments", english: "Supported: UTF-8 text/code/CSV, PDF, DOCX, PNG/JPEG and MP4", chinese: "支持UTF-8文字/代码/CSV、PDF、DOCX、PNG/JPEG和MP4"), for: chat.state.selectedSessionID); return
+            report(newLabel("supportedDocuments"), for: chat.state.selectedSessionID); return
         }
         let resolved: UUID?
         do { resolved = try composerOwner(sessionID, creating: true) }
@@ -2667,7 +2643,7 @@ ScrollViewReader { proxy in
             guard url.isFileURL else { failures.append(url.absoluteString + ": " + label("fileOnly", "仅接受本地文件")); continue }
             guard DocumentTextExtractor.supportsPlainText(fileExtension: url.pathExtension) ||
                   ["pdf", "docx", "png", "jpg", "jpeg", "mp4"].contains(url.pathExtension.lowercased()) else {
-                failures.append(url.lastPathComponent + ": " + newLabel("supportedDocuments", english: "Supported: UTF-8 text/code/CSV, PDF, DOCX, PNG/JPEG and MP4", chinese: "支持UTF-8文字/代码/CSV、PDF、DOCX、PNG/JPEG和MP4"))
+                failures.append(url.lastPathComponent + ": " + newLabel("supportedDocuments"))
                 continue
             }
             let scoped = url.startAccessingSecurityScopedResource()
@@ -2718,7 +2694,7 @@ ScrollViewReader { proxy in
                 do {
                     if !ChatAssetDropScope.accepts(projectID: projectID, instanceID: instanceID,
                         manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID) {
-                        guard let onResolveSharedAsset else { throw WorkflowIssue("请从资料库重新拖入具有明确项目实例的素材。") }
+                        guard let onResolveSharedAsset else { throw WorkflowIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
                         let (source, reference, name) = try await onResolveSharedAsset(projectID, instanceID, assetID)
                         try Task.checkCancellation()
                         guard owner === chat, store === chat.store else { throw CancellationError() }
@@ -2770,7 +2746,7 @@ ScrollViewReader { proxy in
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue("Preset file must be at most 2 MiB. / 预设文件不能超过2MiB。") }
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue("Preset file must be at most 2 MiB. / 预设文件不能超过2MiB。", code: "chat.error.presetFileLimit") }
             let data = try Data(contentsOf: url)
             let presets = try ChatPresetFile.decode(data)
             present(.presetImport(presets, data))
@@ -2831,7 +2807,7 @@ ScrollViewReader { proxy in
         let value: String
         do {
             if html {
-                guard let session = snapshot, let leaf = session.selectedLeafID else { throw WorkflowIssue("No selected conversation path. / 尚无所选会话路径。") }
+                guard let session = snapshot, let leaf = session.selectedLeafID else { throw WorkflowIssue("No selected conversation path. / 尚无所选会话路径。", code: "chat.error.noSelectedPath") }
                 value = try ChatInterchange.exportHTML(session: session, leafID: leaf, labels: labels)
             } else { value = try chat.exportSelectedPath(sessionID: sessionID, markdown: markdown, labels: labels) }
         }
@@ -2864,7 +2840,7 @@ ScrollViewReader { proxy in
             let asset = try await owner.saveAssistantFinal(messageID, sessionID: sessionID, name: workflowText(language, "chat.message.responseAssetName"))
             guard owner === chat else { return }
             if owner.isTemporary {
-                guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用；成果仍在临时会话。") }
+                guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用；成果仍在临时会话。", code: "chat.error.retainTemporary") }
                 try await onRetainTemporary(asset, useInWorkflow, activity)
             } else {
                 onAssetsChanged()
@@ -2940,19 +2916,19 @@ ScrollViewReader { proxy in
                 switch edit.kind {
                 case .rename: try chat.rename(edit.sessionID, title: text)
                 case .message:
-                    guard let id = edit.messageID else { throw WorkflowIssue("消息不存在。") }
-                    guard chat.state.selectedSessionID == edit.sessionID else { throw WorkflowIssue("请返回原对话后再编辑消息。") }
+                    guard let id = edit.messageID else { throw WorkflowIssue("消息不存在。", code: "chat.error.missingMessage") }
+                    guard chat.state.selectedSessionID == edit.sessionID else { throw WorkflowIssue("请返回原对话后再编辑消息。", code: "chat.error.returnToEditMessage") }
                     let replacement = try chat.editUserMessage(id, text: text, sessionID: edit.sessionID)
                     if pendingMessageFocus?.editID == edit.id {
                         pendingMessageFocus?.messageID = replacement
                         pendingMessageFocus?.leafID = replacement
                     }
                 case .answer:
-                    guard let id = edit.messageID else { throw WorkflowIssue("回答不存在。") }
+                    guard let id = edit.messageID else { throw WorkflowIssue("回答不存在。", code: "chat.error.missingAnswer") }
                     try ChatContextCommands.adopt(text, messageID: id, sessionID: edit.sessionID, in: chat)
                 case .tags:
                     guard let session = chat.state.sessions.first(where: { $0.id == edit.sessionID }) else {
-                        throw WorkflowIssue("对话不存在。")
+                        throw WorkflowIssue("对话不存在。", code: "chat.error.missingConversation")
                     }
                     let tags = text.split(separator: "\n", omittingEmptySubsequences: false)
                         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -2990,7 +2966,7 @@ private struct ChatEditForm: View {
     private func label(_ key: String, _ fallback: String) -> String {
         workflowText(language, "chat." + key, fallback: fallback)
     }
-    private func newLabel(_ key: String, english: String, chinese: String) -> String {
+    private func newLabel(_ key: String, english: String = "", chinese: String = "") -> String {
         workflowText(language, "chat." + key,
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
@@ -3004,20 +2980,18 @@ private struct ChatEditForm: View {
             let title = switch edit.kind {
                 case .rename: label("rename", "重命名对话")
                 case .message: label("editBranch", "编辑消息 · 创建新分支")
-                case .answer: newLabel("editAdopt", english: "Edit and adopt answer", chinese: "编辑并采用回答")
-                case .tags: newLabel("editTags", english: "Edit tags", chinese: "编辑标签")
-                case .defaultSystem: newLabel("editDefaultSystem", english: "Default system prompt for new conversations", chinese: "新会话默认系统提示")
+                case .answer: newLabel("editAdopt")
+                case .tags: newLabel("editTags")
+                case .defaultSystem: newLabel("editDefaultSystem")
             }
             Text(title).font(.headline)
             if edit.kind == .message { Text(label("editMessageNote", "")).font(.caption).foregroundStyle(.secondary) }
             if edit.kind == .answer {
-                Text(newLabel("originalPreserved", english: "The original model output stays unchanged. Save explicitly to adopt this version.",
-                    chinese: "原始模型输出保持不变；明确保存后才采用此版本。"))
+                Text(newLabel("originalPreserved"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if edit.kind == .tags {
-                Text(newLabel("tagLines", english: "One tag per line; up to 24 tags of 32 characters each.",
-                    chinese: "每行一个标签；最多24个，每个不超过32字。"))
+                Text(newLabel("tagLines"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             TextSourcesQuestionEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,

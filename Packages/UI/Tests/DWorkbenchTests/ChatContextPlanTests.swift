@@ -5,6 +5,16 @@ import Testing
 
 @Suite("Pure chat context plan")
 struct ChatContextPlanTests {
+    @Test func stableIssueArgumentsRoundTripWithoutChangingLegacyDiagnostics() throws {
+        let raw = "Original diagnostic bytes"
+        let issue = WorkflowIssue(raw, port: "user-port", code: "chat.error.contextBudget", arguments: ["estimatedTokens": "2049", "limit": "2048"])
+        let reopened = try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(issue))
+        #expect(reopened == issue)
+        #expect(reopened.reason == raw && reopened.port == "user-port")
+        let legacy = try JSONDecoder().decode(WorkflowIssue.self, from: Data("{\"reason\":\"legacy\"}".utf8))
+        #expect(legacy.code == nil && legacy.arguments == nil && legacy.reason == "legacy")
+    }
+
     private func attempt(for message: ChatMessage, user: ChatMessage, status: ChatAttempt.Status,
                          response: TextResponse?) -> ChatAttempt {
         var item = ChatAttempt(id: message.attemptID!, sessionID: UUID(), userMessageID: user.id,

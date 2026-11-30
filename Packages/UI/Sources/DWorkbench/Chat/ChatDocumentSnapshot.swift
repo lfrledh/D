@@ -26,17 +26,17 @@ public struct ChatDocumentSnapshot: Codable, Sendable, Equatable {
         guard sourceSHA256 == reference.sha256, ["pdf", "docx"].contains(format),
               !parserVersion.isEmpty, parserVersion.utf8.count <= 256,
               warnings.count <= 1000, warnings.allSatisfy({ $0.utf8.count <= 4096 }) else {
-            throw WorkflowIssue("文档解释来源或版本无效。")
+            throw WorkflowIssue("文档解释来源或版本无效。", code: "chat.error.invalidDocumentSource")
         }
         let length = text.utf16.count
-        guard locations.count <= length + 1 else { throw WorkflowIssue("文档位置数量超出正文范围。") }
+        guard locations.count <= length + 1 else { throw WorkflowIssue("文档位置数量超出正文范围。", code: "chat.error.documentPositionCount") }
         for position in locations {
             guard position.utf16Offset >= 0, position.utf16Length >= 0,
                   position.utf16Offset <= length,
                   position.utf16Length <= length - position.utf16Offset,
                   Range(NSRange(location: position.utf16Offset, length: position.utf16Length), in: text) != nil,
                   position.page == nil || position.page! > 0, position.line == nil || position.line! > 0 else {
-                throw WorkflowIssue("文档解释位置无效。")
+                throw WorkflowIssue("文档解释位置无效。", code: "chat.error.invalidDocumentPosition")
             }
         }
     }

@@ -66,7 +66,7 @@ public struct ChatToolActivity: Codable, Sendable, Equatable, Identifiable {
             guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   code.utf8.count <= 65_536, !code.contains("\0"), inputs.count <= 8,
                   Set(inputs).count == inputs.count, inputs.allSatisfy({ $0.kind == .text }) else {
-                throw WorkflowIssue("Python 分析需要有界代码和明确选择的文字/CSV素材。")
+                throw WorkflowIssue("Python 分析需要有界代码和明确选择的文字/CSV素材。", code: "chat.error.pythonSelectionRequired")
             }
         }
         if case .mcp(let endpoint, let tool, let arguments) = request {
@@ -78,7 +78,7 @@ public struct ChatToolActivity: Codable, Sendable, Equatable, Identifiable {
         guard requestBytes.count <= 65_536, (resultJSON?.utf8.count ?? 0) <= 2_097_152,
               (issue?.utf8.count ?? 0) <= 16_384, (issueCode?.utf8.count ?? 0) <= 256, output == nil || output?.kind == .text,
               status != .completed || resultJSON != nil || request.hasTransientResult,
-              !request.hasTransientResult || (resultJSON == nil && output == nil) else { throw WorkflowIssue("工具记录大小或结果无效。") }
+              !request.hasTransientResult || (resultJSON == nil && output == nil) else { throw WorkflowIssue("工具记录大小或结果无效。", code: "chat.error.invalidToolRecord") }
     }
 }
 
@@ -98,7 +98,7 @@ extension ChatToolRequest {
         @Sendable func encoded<T: Encodable>(_ value: T) throws -> String {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
             let data = try encoder.encode(value)
-            guard data.count <= 2_097_152 else { throw WorkflowIssue("工具结果超过保存预算；没有截断结果。") }
+            guard data.count <= 2_097_152 else { throw WorkflowIssue("工具结果超过保存预算；没有截断结果。", code: "chat.error.toolResultStorageBudget") }
             return String(decoding: data, as: UTF8.self)
         }
         switch self {
@@ -106,13 +106,13 @@ extension ChatToolRequest {
         case .units(let request): return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.convert(request)) }
         case .time(let request): return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.convert(request)) }
         case .csv(let reference, let columns):
-            guard reference.kind == .text else { throw WorkflowIssue("CSV分析需要选定的文字资产。") }
+            guard reference.kind == .text else { throw WorkflowIssue("CSV分析需要选定的文字资产。", code: "chat.error.csvTextRequired") }
             let bytes = try await store.workflowData(reference)
             return try await WorkflowCPU.run { try encoded(ChatDeterministicTools.analyze(.init(csvData: bytes, numericColumns: columns))) }
         case .python(let code, let references):
             var inputs: [ChatPythonInput] = []
             for (index, reference) in references.enumerated() {
-                guard reference.kind == .text else { throw WorkflowIssue("Python 输入必须是已选择的文字/CSV素材。") }
+                guard reference.kind == .text else { throw WorkflowIssue("Python 输入必须是已选择的文字/CSV素材。", code: "chat.error.pythonTextRequired") }
                 try Task.checkCancellation()
                 let bytes = try await store.workflowData(reference)
                 inputs.append(.init(name: "input-\(index + 1).csv", data: bytes))

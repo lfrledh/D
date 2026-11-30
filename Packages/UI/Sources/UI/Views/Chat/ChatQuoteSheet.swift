@@ -46,7 +46,7 @@ struct ChatQuoteSheet: View {
                             let reference = try await chat.saveQuote(selection, sessionID: sessionID, assetID: publicationID)
                             try Task.checkCancellation()
                             if let onKeep { try await onKeep(reference, action == .workflow, activity) }
-                            else if action == .workflow { throw WorkflowIssue("工作流交接入口不可用；选段已保留。") }
+                            else if action == .workflow { throw WorkflowIssue("工作流交接入口不可用；选段已保留。", code: "chat.error.workflowHandoffUnavailable") }
                         } else { try await chat.appendQuote(selection, instruction: instruction, sessionID: sessionID, assetID: publicationID) }
                         try Task.checkCancellation(); onSaved(); onClose()
                     } catch is CancellationError {} catch { issue = error.localizedDescription }

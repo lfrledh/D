@@ -337,16 +337,16 @@ public struct ChatAssistanceExecution: Codable, Sendable, Equatable, Identifiabl
         try record.validate(); try options.validate(); try ChatState.validateNode(node)
         if let entries = pendingMemoryEntries {
             guard record.status == .completed, record.kind == .memory, entries.count <= 16,
-                  Set(entries.map(\.id)).count == entries.count else { throw WorkflowIssue("记忆保存续作无效。") }
+                  Set(entries.map(\.id)).count == entries.count else { throw WorkflowIssue("记忆保存续作无效。", code: "chat.error.invalidMemorySaveContinuation") }
             for entry in entries {
                 try entry.validate()
                 guard entry.scope == options.memoryTarget, entry.source == .chat(record.source), !entry.enabled else {
-                    throw WorkflowIssue("记忆保存续作的来源或范围不符。")
+                    throw WorkflowIssue("记忆保存续作的来源或范围不符。", code: "chat.error.memorySaveSourceMismatch")
                 }
             }
         }
         guard node.parameters["messagesJSON"]?.string == messagesJSON,
               node.parameters["maximumOutputTokens"]?.integer == record.maximumOutputTokens,
-              messagesJSON.utf8.count <= 16_777_216 else { throw WorkflowIssue("辅助任务的冻结输入不一致。") }
+              messagesJSON.utf8.count <= 16_777_216 else { throw WorkflowIssue("辅助任务的冻结输入不一致。", code: "chat.error.assistanceFrozenInputMismatch") }
     }
 }
