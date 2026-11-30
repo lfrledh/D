@@ -276,8 +276,30 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         if let issue = error as? StructuredTextError {
             return .init(issue.localizedDescription, code: issue.code, arguments: issue.arguments)
         }
-        if error is WorkflowSaveFailure {
-            return .init(error.localizedDescription, code: "workflow.failure.resultSaveIncomplete")
+        if let issue = error as? ImageReferencePixelsError { return issue.presentation }
+        if let issue = error as? WorkflowImageProcessorError { return issue.presentation }
+        if error is LocationAccess.AccessError { return .init(error.localizedDescription, code: "location.access.unavailable") }
+        if let value = error as? PNGRecipeError {
+            let key: String
+            switch value {
+            case .privacyConflict: key = "consistency.legacy.RecipeHandoffView.207"
+            case .sizeLimitExceeded: key = "consistency.legacy.RecipeHandoffView.208"
+            case .unsupportedPNG, .unsupportedRecipe: key = "consistency.legacy.RecipeHandoffView.209"
+            case .duplicateRecipe: key = "consistency.legacy.RecipeHandoffView.210"
+            case .invalidPNG, .invalidRecipe: key = "consistency.legacy.RecipeHandoffView.211"
+            }
+            return .init(error.localizedDescription, code: key, arguments: ["reason": String(describing: value)])
+        }
+        if let value = error as? GenerationRecipeError {
+            return .init(error.localizedDescription, code: "consistency.legacy.RecipeHandoffView.211", arguments: ["reason": String(describing: value)])
+        }
+        if let value = error as? WorkflowSaveFailure {
+            return .init(error.localizedDescription, code: "workflow.failure.resultSaveIncomplete", arguments: value.presentationArguments)
+        }
+        if let value = error as? WorkflowImageHistoryFailure {
+            var primary = presentation(for: value.failure) ?? .init(value.failure.localizedDescription, code: "workflow.stepStatus.failed")
+            primary.arguments = (primary.arguments ?? [:]).merging(value.presentationArguments) { _, value in value }
+            return primary
         }
         if let issue = error as? WorkflowOutputValidationFailure {
             return .init(error.localizedDescription, code: issue.end.noticeKey())

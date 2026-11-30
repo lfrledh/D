@@ -36,6 +36,21 @@ public enum ImageReferencePixelsError: Error, Equatable, LocalizedError, Sendabl
     case unsupportedOrientation
     case decodeFailed
 
+    public var presentation: WorkflowIssue {
+        let suffix: String
+        switch self {
+        case .inputTooLarge: suffix = "inputTooLarge"
+        case .resourceLimitExceeded: suffix = "resourceLimitExceeded"
+        case .invalidPNG: suffix = "invalidPNG"
+        case .unsupportedFormat: suffix = "unsupportedFormat"
+        case .unsupportedDimensions: suffix = "unsupportedDimensions"
+        case .unsupportedColor: suffix = "unsupportedColor"
+        case .unsupportedOrientation: suffix = "unsupportedOrientation"
+        case .decodeFailed: suffix = "decodeFailed"
+        }
+        return .init(localizedDescription, code: "image.reference." + suffix)
+    }
+
     public var errorDescription: String? {
         switch self {
         case .inputTooLarge: "参考 PNG 超过 64 MiB 读取限制。"

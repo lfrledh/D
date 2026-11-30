@@ -5,6 +5,14 @@ import ImageIO
 struct WorkflowSaveFailure: LocalizedError {
     let reason: String
     var languageEnd: WorkflowLanguageEnd? = nil
+    var presentationArguments: [String: String] = [:]
+    init(reason: String, languageEnd: WorkflowLanguageEnd? = nil) {
+        self.reason = reason; self.languageEnd = languageEnd
+    }
+    init(cause: any Error, languageEnd: WorkflowLanguageEnd? = nil) {
+        self.reason = cause.localizedDescription; self.languageEnd = languageEnd
+        self.presentationArguments = WorkflowIssue.causeArguments(for: cause)
+    }
     var errorDescription: String? { "计算结果仍保留，保存未完成：\(reason)。恢复磁盘后重试保存，不必重新推理。" }
 }
 
@@ -13,6 +21,7 @@ struct WorkflowSaveFailure: LocalizedError {
 struct WorkflowImageHistoryFailure: LocalizedError {
     let failure: InferenceFailure
     let saveReason: String
+    let presentationArguments: [String: String]
 
     init?(failure: any Error, saving: any Error) {
         guard let failure = failure as? InferenceFailure else { return nil }
@@ -22,6 +31,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         self.failure = failure
         saveReason = (saving as? WorkflowSaveFailure)?.reason ?? saving.localizedDescription
+        presentationArguments = WorkflowIssue.causeArguments(for: saving, name: "saveCause")
     }
     var errorDescription: String? { "\(failure.localizedDescription)\n失败记录保存错误：\(saveReason)" }
 }
@@ -700,7 +710,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 }
                 if !retryable { pending.removeValue(forKey: context.stepID); throw error }
             }
-            throw WorkflowSaveFailure(reason: error.localizedDescription, languageEnd: content.languageContent?.end)
+            throw WorkflowSaveFailure(cause: error, languageEnd: content.languageContent?.end)
         }
     }
     public func publishText(_ text: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {

@@ -54,14 +54,14 @@ struct PNGImageCodec: ImageCodec {
         if let quality {
             guard let value = quality.decimal, value.isFinite, (0...1).contains(value) else {
                 throw WorkflowImageProcessorError.invalidParameters(
-                    "quality 必须为 0...1 的有限小数。")
+                    "quality 必须为 0...1 的有限小数。", code: "image.processing.parameters.quality")
             }
         }
         if let background {
             guard let value = background.string,
                   ImageCodecBackground(rawValue: value) != nil else {
                 throw WorkflowImageProcessorError.invalidParameters(
-                    "background 必须为 white 或 black。")
+                    "background 必须为 white 或 black。", code: "image.processing.parameters.background")
             }
         }
         return ImageCodecEncodingOptions(quality: nil, background: nil)
@@ -92,12 +92,12 @@ struct JPEGImageCodec: ImageCodec {
         guard let quality = quality?.decimal,
               quality.isFinite, (0...1).contains(quality) else {
             throw WorkflowImageProcessorError.invalidParameters(
-                "JPEG quality 必须为 0...1 的有限小数。")
+                "JPEG quality 必须为 0...1 的有限小数。", code: "image.processing.parameters.jpegQuality")
         }
         guard let backgroundValue = background?.string,
               let background = ImageCodecBackground(rawValue: backgroundValue) else {
             throw WorkflowImageProcessorError.invalidParameters(
-                "JPEG background 必须显式为 white 或 black。")
+                "JPEG background 必须显式为 white 或 black。", code: "image.processing.parameters.jpegBackground")
         }
         return ImageCodecEncodingOptions(quality: quality, background: background)
     }
@@ -106,10 +106,10 @@ struct JPEGImageCodec: ImageCodec {
         guard let quality = options.quality,
               quality.isFinite, (0...1).contains(quality) else {
             throw WorkflowImageProcessorError.invalidParameters(
-                "JPEG quality 必须为 0...1 的有限小数。")
+                "JPEG quality 必须为 0...1 的有限小数。", code: "image.processing.parameters.jpegQuality")
         }
         guard let background = options.background else {
-            throw WorkflowImageProcessorError.invalidParameters("JPEG 必须指定背景。")
+            throw WorkflowImageProcessorError.invalidParameters("JPEG 必须指定背景。", code: "image.processing.parameters.jpegBackgroundMissing")
         }
         guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
             throw WorkflowImageProcessorError.encodeFailed

@@ -39,7 +39,7 @@ private struct RecipeHandoffView: View {
     @State private var inspection: PNGRecipeInspection?
     @State private var imported = false
     @State private var busy = false
-    @State private var message: String?
+    @State private var message: WorkflowIssue?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -73,7 +73,7 @@ private struct RecipeHandoffView: View {
                     description: Text(workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.202")))
                     .frame(minHeight: 220)
             }
-            if let message { Text(message).font(.callout).textSelection(.enabled) }
+            if let message { Text(workflowText(legacyLanguage, message.code ?? "workflow.stepStatus.failed", arguments: message.arguments ?? [:])).font(.callout).textSelection(.enabled) }
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -104,17 +104,8 @@ private struct RecipeHandoffView: View {
               let text = String(data: pretty, encoding: .utf8) else { return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.206") }
         return text
     }
-    private func errorText(_ error: Error) -> String {
-        if let error = error as? PNGRecipeError {
-            switch error {
-            case .privacyConflict: return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.207")
-            case .sizeLimitExceeded: return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.208")
-            case .unsupportedPNG, .unsupportedRecipe: return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.209")
-            case .duplicateRecipe: return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.210")
-            case .invalidPNG, .invalidRecipe: return workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.211")
-            }
-        }
-        return error.localizedDescription
+    private func errorText(_ error: Error) -> WorkflowIssue {
+        WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
     }
     private func prepare() async {
         guard !busy, let assetID, expectedProjectID == model.manifest?.id else { return }
@@ -127,7 +118,7 @@ private struct RecipeHandoffView: View {
             let result = try await Task.detached { try PNGRecipeCodec.inspect(data) }.value
             guard expectedProjectID == model.manifest?.id else { return }
             inspection = result; prepared = data
-            message = privateArchive ? workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.212") : workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.213")
+            message = .init("", code: privateArchive ? "consistency.legacy.RecipeHandoffView.212" : "consistency.legacy.RecipeHandoffView.213")
         } catch { message = errorText(error) }
     }
     private func savePNG() async {
@@ -141,7 +132,7 @@ private struct RecipeHandoffView: View {
         defer { if scope { url.stopAccessingSecurityScopedResource() } }
         do {
             try await Task.detached { try ProjectStore.publishRecipePNG(data, to: url) }.value
-            message = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.215")
+            message = .init("", code: "consistency.legacy.RecipeHandoffView.215")
         } catch { message = errorText(error) }
     }
     private func readPNG() async {
@@ -156,16 +147,16 @@ private struct RecipeHandoffView: View {
         do {
             let (_, result) = try await Task.detached { try ProjectStore.readRecipePNG(at: url) }.value
             inspection = result
-            if result.recipe == nil { message = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.217") }
-            else if !canCreateDraft { message = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.218") }
-            else { message = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.219") }
+            if result.recipe == nil { message = .init("", code: "consistency.legacy.RecipeHandoffView.217") }
+            else if !canCreateDraft { message = .init("", code: "consistency.legacy.RecipeHandoffView.218") }
+            else { message = .init("", code: "consistency.legacy.RecipeHandoffView.219") }
         } catch { message = errorText(error) }
     }
     private func createDraft() async {
         guard !busy, canCreateDraft, let recipe = inspection?.recipe, let expectedProjectID else { return }
         busy = true; defer { busy = false }
         if await model.projectSession.createRecipeDocument(recipe, expectedProjectID: expectedProjectID) {
-            message = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.220"); dismiss()
-        } else { message = model.errorMessage ?? workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.221") }
+            message = .init("", code: "consistency.legacy.RecipeHandoffView.220"); dismiss()
+        } else { message = .init(model.errorMessage ?? "Recipe creation failed.", code: model.projectSession.errorCode ?? "consistency.legacy.RecipeHandoffView.221", arguments: model.projectSession.errorArguments) }
     }
 }

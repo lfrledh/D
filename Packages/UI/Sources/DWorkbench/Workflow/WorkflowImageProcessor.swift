@@ -20,7 +20,7 @@ public struct WorkflowImageProduct: Sendable, Equatable {
 
 public enum WorkflowImageProcessorError: Error, LocalizedError, Sendable, Equatable {
     case unsupportedOperation(String)
-    case invalidParameters(String)
+    case invalidParameters(String, code: String? = nil, arguments: [String: String] = [:])
     case inputTooLarge
     case unsupportedFormat
     case ambiguousFormat
@@ -31,10 +31,28 @@ public enum WorkflowImageProcessorError: Error, LocalizedError, Sendable, Equata
     case encodeFailed
     case outputVerificationFailed
 
+    public var presentation: WorkflowIssue {
+        let suffix: String
+        switch self {
+        case .unsupportedOperation(let id): return .init(localizedDescription, code: "image.processing.unsupportedOperation", arguments: ["operation": id])
+        case .invalidParameters(_, let code, let values): return .init(localizedDescription, code: code ?? "image.processing.invalidParameters", arguments: values)
+        case .inputTooLarge: suffix = "inputTooLarge"
+        case .unsupportedFormat: suffix = "unsupportedFormat"
+        case .ambiguousFormat: suffix = "ambiguousFormat"
+        case .corruptImage: suffix = "corruptImage"
+        case .multipleImages: suffix = "multipleImages"
+        case .invalidDimensions: suffix = "invalidDimensions"
+        case .decodeFailed: suffix = "decodeFailed"
+        case .encodeFailed: suffix = "encodeFailed"
+        case .outputVerificationFailed: suffix = "outputVerificationFailed"
+        }
+        return .init(localizedDescription, code: "image.processing." + suffix)
+    }
+
     public var errorDescription: String? {
         switch self {
         case .unsupportedOperation(let id): "不支持的图片操作：\(id)"
-        case .invalidParameters(let reason): "图片操作参数无效：\(reason)"
+        case .invalidParameters(let reason, _, _): "图片操作参数无效：\(reason)"
         case .inputTooLarge: "图片数据超过 64 MiB 限制。"
         case .unsupportedFormat: "图片格式未登记或不受支持。"
         case .ambiguousFormat: "图片签名同时匹配多个已登记格式。"
@@ -175,12 +193,12 @@ private extension WorkflowImageProcessor {
               let height = parameters["height"]?.integer,
               let modeValue = parameters["mode"]?.string,
               let mode = ResizeMode(rawValue: modeValue) else {
-            throw WorkflowImageProcessorError.invalidParameters("resize 需要整数 width/height 和 fit、fill 或 stretch 模式。")
+            throw WorkflowImageProcessorError.invalidParameters("resize 需要整数 width/height 和 fit、fill 或 stretch 模式。", code: "image.processing.parameters.resizeShape")
         }
         do {
             try validateDimensions(width: width, height: height)
         } catch {
-            throw WorkflowImageProcessorError.invalidParameters("width/height 超出允许范围。")
+            throw WorkflowImageProcessorError.invalidParameters("width/height 超出允许范围。", code: "image.processing.parameters.dimensionRange")
         }
 
         let sourceWidth = CGFloat(input.image.width)
@@ -235,7 +253,7 @@ private extension WorkflowImageProcessor {
         try rejectUnknownParameters(parameters, allowed: ["format", "quality", "background"])
         guard let formatValue = parameters["format"]?.string,
               !formatValue.isEmpty else {
-            throw WorkflowImageProcessorError.invalidParameters("format 必须为已登记格式 ID。")
+            throw WorkflowImageProcessorError.invalidParameters("format 必须为已登记格式 ID。", code: "image.processing.parameters.formatID")
         }
         guard let outputCodec = codecs.codec(formatID: formatValue) else {
             throw WorkflowImageProcessorError.unsupportedFormat
@@ -273,7 +291,7 @@ private extension WorkflowImageProcessor {
         let unknown = Set(parameters.keys).subtracting(allowed)
         guard unknown.isEmpty else {
             throw WorkflowImageProcessorError.invalidParameters(
-                "包含未知字段：\(unknown.sorted().joined(separator: ", "))")
+                "包含未知字段：\(unknown.sorted().joined(separator: ", "))", code: "image.processing.parameters.unknownFields", arguments: ["fields": unknown.sorted().joined(separator: ", ")])
         }
     }
 

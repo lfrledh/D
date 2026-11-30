@@ -252,7 +252,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         services.candidatesChanged = { [weak self] stepID, items in
             guard let self, let executor = self.activeExecutor else { throw WorkflowIssue("图像进度没有当前执行所有者。", code: "workflow.issue.imageProgressOwnerMissing") }
             do { try await executor.updateCandidates(stepID: stepID, candidates: items) }
-            catch { throw WorkflowSaveFailure(reason: error.localizedDescription) }
+            catch { throw WorkflowSaveFailure(cause: error) }
         }
     }
     public func load() async {

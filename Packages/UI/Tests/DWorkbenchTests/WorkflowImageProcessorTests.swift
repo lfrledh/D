@@ -188,11 +188,11 @@ struct WorkflowImageProcessorTests {
         ]
         for options in invalidQualityOptions {
             #expect(throws: WorkflowImageProcessorError.invalidParameters(
-                "JPEG quality 必须为 0...1 的有限小数。")) {
+                "JPEG quality 必须为 0...1 的有限小数。", code: "image.processing.parameters.jpegQuality")) {
                 try jpegCodec.encode(image, options: options)
             }
         }
-        #expect(throws: WorkflowImageProcessorError.invalidParameters("JPEG 必须指定背景。")) {
+        #expect(throws: WorkflowImageProcessorError.invalidParameters("JPEG 必须指定背景。", code: "image.processing.parameters.jpegBackgroundMissing")) {
             try jpegCodec.encode(
                 image,
                 options: ImageCodecEncodingOptions(quality: 0.8, background: nil))

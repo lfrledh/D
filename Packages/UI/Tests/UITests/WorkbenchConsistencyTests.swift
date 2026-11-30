@@ -6,6 +6,25 @@ import Testing
 
 @Suite("D UI consistency production components", .serialized)
 @MainActor struct WorkbenchConsistencyTests {
+    @Test func imageAndRecipeFailuresKeepTypedReasonsAcrossLanguages() throws {
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let errors: [any Error] = [ImageReferencePixelsError.invalidPNG, ImageReferencePixelsError.unsupportedColor,
+            WorkflowImageProcessorError.invalidParameters("private raw detail", code: "image.processing.parameters.unknownFields", arguments: ["fields": "userField"]),
+            WorkflowImageProcessorError.unsupportedOperation("d.private.identity"), PNGRecipeError.privacyConflict,
+            PNGRecipeError.sizeLimitExceeded, PNGRecipeError.invalidRecipe]
+        let issues = try errors.map { try #require(WorkflowIssue.presentation(for: $0)) }
+        for locale in ["en", "zh-Hans"] {
+            try language.select(locale)
+            for issue in issues {
+                let code = try #require(issue.code)
+                let text = workflowText(language, code, arguments: issue.arguments ?? [:])
+                #expect(text != code && !text.contains("private raw detail"))
+            }
+            #expect(workflowText(language, issues[2].code!, arguments: issues[2].arguments ?? [:]).contains("userField"))
+            #expect(workflowText(language, issues[3].code!, arguments: issues[3].arguments ?? [:]).contains("d.private.identity"))
+        }
+    }
+
     private func views(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(views) }
     private func settle(_ root: NSView) async throws {
         for _ in 0..<20 { root.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
