@@ -1,0 +1,88 @@
+# D-UI-I18N-PRINCIPLES-01：所有界面文字走统一语言包（阶段 1）
+
+规格草案 r3（2026-11-30，阶段 1；B7 用词已定）。Lead 冻结前可修订；冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+
+## 规格
+
+### 身份与基线
+
+- task_id：D-UI-I18N-PRINCIPLES-01；spec_revision：r3。
+- source_base：`main` `69156f7`（D-UI-CONSOLIDATED-01 文本 1–20 记录之后）。开工前核对实际 HEAD，若 main 已前进，先重跑 `scripts/check-ui-consistency.py --report` 并报告新基线，再开工。
+- 不要使用 `codex/inference-foundation` 等旧分支作为基线。
+
+### 目标（用户可观察）
+
+1. 英文界面里不再出现中文：报错、状态、模型说明、按钮都来自语言包；以后加日语只需新增语言包文件，不改代码。
+2. 同一个操作在四种快速生成里用同一句文字，同一概念只有一个叫法。
+
+### 非目标
+
+- 不合并节点。不同模型、不同精度、不同功能保持为不同节点（用户确认的设计要求），节点 operationID 不变，已保存流程无需迁移。
+- 不改布局和视觉，不做文案风格改写（阶段 2、3）；本批只在迁移需要时调整措辞。
+- 不处理节点语义和模型信息结构化（原 B1–B6：节点功能标题、蒸馏/精度字段、预设与能力区块数据化、设备显示），留到阶段 4。
+- 不新增 GPU 实现，不改模型版本、文件清单、完整性校验和 Wan 转换流程（这些按模型写死是有意的）。
+- 不为没有实测或来源的模型编造预设、蒸馏方式或设备信息；未知写“未记录”。
+
+### 用户确认的设计要求
+
+- 节点 = 某个模型（含精度）的某项功能；不同模型、精度、功能是不同节点（阶段 4 再重新划分，本批不动）。
+- 模型技术细节可以不在最上层，但用户必须一步就能确定：用途、参数量、精度、是否蒸馏、执行设备。
+- 英文随 1.0 发布，之后加日语。用户输入的文字、用户自定义的节点和流程名称不翻译。
+
+## A. 翻译机制
+
+现状：服务层直接产生中文句子（`WorkflowIssue("…")`），界面再用整句中文到对照表里反查 key；找不到就显示中文原句。
+
+| 项 | 内容 | 位置 | 完成标准 |
+|---|---|---|---|
+| A1 | 服务层用户可见的错误和状态改为“稳定 code + 参数”，界面按 code 查语言包，用 `{name}` 占位符填参数 | `DWorkbench` 全部、`UI` 中构造 `WorkflowIssue` 处；可按区域（Chat、Workflow、Models、Audio、Video…）分多个 PR | `issues_without_code` 归零；只用于日志、用户看不到的文字须带标注并从统计中排除 |
+| A2 | 删除整句反查表：`WorkbenchOwnedIssue.keys`、`ChatErrorText`（含其写死在 Swift 里的英文）、`ModelNodeOwnedCopy`、`ModelNodeUILocalization.precisionKeys`。模型说明改为在模型数据里存 key | 同左 | `reverse_lookup_entries` 归零，文件删除或只剩按 code 查找 |
+| A3 | 197 个由中文 SHA-256 前 12 位生成的 key 改为有含义的 key（如 `quick.action.generate`） | `zh-Hans.json`、`en.json`、调用处 | `hashed_keys` 归零 |
+| A4 | “原始诊断”折叠项改为显示 code 和参数，不再显示中文原句 | `WorkbenchIssueText` 及 55 处调用 | 英文界面错误详情无中文 |
+| A5 | 证明“加语言只加文件”：测试用 `ja` 夹具包（不随 App 发布）覆盖全部 key，App 在该语言下启动无缺键 | 测试 | 新增测试通过；不需改业务代码 |
+| A6 | 拆开一句里同时写中英文的字符串（如 `"Output budgets must be positive integers / 输出预算须为正整数。"`），各语言只显示自己的一句 | 源码与语言包共 62 处 | `bilingual_strings` 归零 |
+| A7 | 视图和状态里没走语言包的中文字面量移入语言包 | `UI/Views`、`UI/State`、`UI/Support` | `raw_ui_chinese` 归零 |
+| A8 | 应用自己生成的默认名字走语言包：结果/作品的默认标题（README 截图里中文界面的图像结果叫“Generate Images”）、自带示例流程和示例节点名。先查清这些名字哪些是应用生成的、哪些是用户输入的，只处理前者；用户改过的名字不动 | 默认命名处、`WorkflowLanguageExamples` 等示例来源 | 中文界面新建项目和示例里没有英文默认名，英文界面里没有中文默认名 |
+
+迁移期间可以暂留反查表作过渡，但不得新增条目；每迁完一类就删除一类。
+
+## B7. 同一操作用同一句文字
+
+声音的快速生成另有一套文字：生成音频、停止生成、选择音频生成模型、生成设置、音频资产、生成记录，同一个按钮有两个 key；结果卡和结果详情对声音单独隐藏（`QuickGenerationView.swift` 里约 20 处 `category == .audio` 分支，`audioText(...)`）。
+
+要求：同一概念共用一个 key，声音只在确有差别时追加说明；隐藏结果卡/详情的分支逐一说明理由，没有理由的去掉。只统一文字和 key，不改布局。
+
+同一概念的不同叫法按下表统一，并据此新建 `docs/UI_GLOSSARY.zh-CN.md`（阶段 2 会在此基础上扩充和润色措辞；本批只求“一个概念一个 key、一个叫法”）：
+
+| 概念 | 中文 | English | 取代 |
+|---|---|---|---|
+| 主操作按钮 | 生成 | Generate | 生成音频 / Generate audio |
+| 停止生成 | 停止 | Stop | 停止生成 |
+| 选择模型 | 选择模型… | Choose Model… | 选择音频生成模型 |
+| 左栏 | 设置 | Settings | 生成设置 / Generation settings |
+| 右栏：本次产出 | 结果 | Results | 音频资产 / Audio assets |
+| 右栏：过去的产出 | 历史 | History | 生成记录 / Generation history |
+| 一次生成几个 | 生成数量 | Number of results | 独立尝试 / Independent attempts |
+| 快速生成里的主文字框 | 描述 | Prompt | 后备提示 / Fallback Prompt、提示、音乐描述 |
+| 节点里“提示端口未连接时使用的文字” | 备用描述 | Fallback prompt | 后备提示（只在节点画布里用，快速生成不得借用此标签） |
+
+快速生成目前直接借用节点字段的标签（因此出现“后备提示”）。改为快速生成使用自己的 key，节点字段保留节点语境下的标签。
+
+## 护栏（本批一并交付）
+
+- `scripts/check-ui-consistency.py` 与 `scripts/ui-consistency-baseline.json`：在 `test-workbench.sh` 开头运行；任何计数超过基线即失败。每个 PR 结束时运行 `--lower-baseline` 调低基线并提交。
+- `AGENTS.md` 增加规则：修一个问题前，先列出同类的全部成员（全部模型、全部模态、全部节点、全部语言），在 PR 描述里逐一打勾；新增模型或节点时，按同一清单补齐功能标题、模型 · 精度、参数量、蒸馏、设备、能力与边界。
+- 新增文字一律先进语言包再引用；禁止新增按原句反查的对照表、哈希 key、一句双语字符串。
+
+## 阅读
+
+- 必读：`PRODUCT_PRINCIPLES.zh-CN.md`、`Localization/UILanguageStore.swift`、`Localization/WorkbenchOwnedIssue.swift`、`Views/Chat/ChatErrorText.swift`、`Localization/ModelNodeOwnedCopy.swift`。
+- 本批不涉及节点划分；发现“通用规则只落实在个例上”的地方只记录，留给阶段 4。
+
+## 验收
+
+1. `python3 scripts/check-ui-consistency.py` 通过，且基线为：`raw_ui_chinese`、`issues_without_code`、`reverse_lookup_entries`、`hashed_keys`、`bilingual_strings`、`pack_problems` 均为 0；`specialized_branches` 不增加。
+2. 语言包结构测试：所有语言包 key 集合相同、占位符一致、非中文包不含中文；`ja` 夹具测试通过。
+3. 普通 App（Release）英文界面截图：项目入口、四种快速生成、对话、样例画布、功能库、模型库、设置、至少 5 种真实触发的错误提示。截图中除用户输入外无中文。中文界面同组截图对照。
+4. 已保存项目和流程冷开后内容不变；operationID 不变。
+5. 未亲测的错误路径按组件测试核对，记录中分开写，不称“全部亲测”。

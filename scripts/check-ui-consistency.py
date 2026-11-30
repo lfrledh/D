@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""UI 一致性棘轮检查（D-UI-I18N-PRINCIPLES-01）。
+
+只统计、不修改源码。每项计数不得超过基线；修复后用 --lower-baseline
+把基线调低（只能调低，不能调高）。基线文件：scripts/ui-consistency-baseline.json。
+
+用法：
+  python3 scripts/check-ui-consistency.py                 # 检查，超过基线则退出码 1
+  python3 scripts/check-ui-consistency.py --report        # 只打印计数和样例
+  python3 scripts/check-ui-consistency.py --lower-baseline  # 把基线调低到当前值
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCES = ROOT / "Packages/UI/Sources"
+UI = SOURCES / "UI"
+SERVICE = SOURCES / "DWorkbench"
+PACKS = UI / "Resources/Localization"
+BASELINE = ROOT / "scripts/ui-consistency-baseline.json"
+
+CJK = re.compile(r"[㐀-鿿]")
+CJK_LITERAL = re.compile(r'"(?:[^"\\\n]|\\.)*[㐀-鿿](?:[^"\\\n]|\\.)*"')
+# 语言包调用的第二个位置参数是兜底文字：fn("key", "兜底")
+KEY_THEN_FALLBACK = re.compile(r'\w+\(\s*"[A-Za-z0-9_.\-]+"\s*,\s*"')
+HASH_KEY = re.compile(r"\.[0-9a-f]{12}$")
+PLACEHOLDER = re.compile(r"\{[A-Za-z0-9_]+\}")
+
+# 用中文/英文原句反查 key 的对照表（目标：全部清空后删除）
+REVERSE_TABLES = {
+    "UI/Localization/WorkbenchOwnedIssue.swift": re.compile(r'^\s*"(?:[^"\\]|\\.)*":\s*"[^"]+",\s*$', re.M),
+    "UI/Views/Chat/ChatErrorText.swift": re.compile(r'original:\s*"'),
+    "UI/Localization/ModelNodeOwnedCopy.swift": re.compile(r'^\s*"(?:[^"\\]|\\.)*":\s*"modelNode[^"]*",\s*$', re.M),
+    "UI/Localization/ModelNodeUILocalization.swift": re.compile(r'"[^"]+":\s*"consistency\.model\.precision\.[^"]+"'),
+}
+
+# 视图里按具体节点或具体模型写的分支（通用规则应由模型/节点数据驱动）
+SPECIALIZED = re.compile(
+    r'operationID\s*(?:==|!=)\s*"d\.'
+    r'|operationID\.hasPrefix\("d\.'
+    r'|\.contains\(node\.operationID\)'
+    r'|(?:modelIdentity|revision|repository)\s*(?:==|!=)\s*"'
+)
+
+
+def swift_files(*roots):
+    for root in roots:
+        for path in sorted(root.rglob("*.swift")):
+            if "Tests" in path.parts:
+                continue
+            yield path
+
+
+def rel(path):
+    return str(path.relative_to(SOURCES))
+
+
+def code_lines(path):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if line.lstrip().startswith("//"):
+            continue
+        yield number, line
+
+
+def raw_ui_chinese():
+    """视图/状态里没有走语言包 key 的中文字面量（兜底文字不计）。"""
+    hits = []
+    roots = [UI / "Views", UI / "State", UI / "Support"]
+    for path in swift_files(*[r for r in roots if r.exists()]):
+        for number, line in code_lines(path):
+            if not CJK_LITERAL.search(line):
+                continue
+            if "fallback:" in line or KEY_THEN_FALLBACK.search(line) or 'code: "' in line:
+                continue
+            hits.append(f"{rel(path)}:{number}")
+    return hits
+
+
+def issues_without_code():
+    """WorkflowIssue("中文") 不带 code：界面只能按整句反查翻译。"""
+    pattern = re.compile(r'WorkflowIssue\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+    hits = []
+    for path in swift_files(UI, SERVICE):
+        text = path.read_text(encoding="utf-8")
+        for match in pattern.finditer(text):
+            if CJK.search(match.group(1)):
+                line = text.count("\n", 0, match.start()) + 1
+                hits.append(f"{rel(path)}:{line}")
+    return hits
+
+
+def reverse_lookup_entries():
+    hits = []
+    for name, pattern in REVERSE_TABLES.items():
+        path = SOURCES / name
+        if not path.exists():
+            continue
+        count = len(pattern.findall(path.read_text(encoding="utf-8")))
+        if count:
+            hits.append(f"{name}: {count}")
+    total = 0
+    for name, pattern in REVERSE_TABLES.items():
+        path = SOURCES / name
+        if path.exists():
+            total += len(pattern.findall(path.read_text(encoding="utf-8")))
+    return hits, total
+
+
+def load_packs():
+    packs = {}
+    for path in sorted(PACKS.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        # 语言包是带 locale 和 strings 的对象；帮助条目表等其他 JSON 跳过
+        if isinstance(data, dict) and "locale" in data and isinstance(data.get("strings"), dict):
+            packs[path.stem] = data["strings"]
+    return packs
+
+
+def pack_problems(packs):
+    problems = []
+    if "zh-Hans" not in packs:
+        return ["缺少 zh-Hans.json"]
+    reference = packs["zh-Hans"]
+    for name, strings in packs.items():
+        if name == "zh-Hans":
+            continue
+        missing = set(reference) - set(strings)
+        extra = set(strings) - set(reference)
+        for key in sorted(missing)[:20]:
+            problems.append(f"{name}: 缺少 {key}")
+        for key in sorted(extra)[:20]:
+            problems.append(f"{name}: 多出 {key}")
+        for key, value in strings.items():
+            if CJK.search(value):
+                problems.append(f"{name}: 含中文 {key}")
+            if key in reference and sorted(PLACEHOLDER.findall(value)) != sorted(PLACEHOLDER.findall(reference[key])):
+                problems.append(f"{name}: 占位符不一致 {key}")
+    return problems
+
+
+def hashed_keys(packs):
+    return sorted(k for k in packs.get("zh-Hans", {}) if HASH_KEY.search(k))
+
+
+def corner_radius_literals():
+    pattern = re.compile(r"cornerRadius:\s*[0-9]")
+    hits = []
+    for path in swift_files(UI):
+        if path.name == "DesignTokens.swift":
+            continue
+        for number, line in code_lines(path):
+            if pattern.search(line):
+                hits.append(f"{rel(path)}:{number}")
+    return hits
+
+
+def plain_buttons():
+    hits = []
+    for path in swift_files(UI):
+        for number, line in code_lines(path):
+            if ".buttonStyle(.plain)" in line:
+                hits.append(f"{rel(path)}:{number}")
+    return hits
+
+
+def specialized_branches():
+    hits = []
+    for path in swift_files(UI / "Views", UI / "State"):
+        for number, line in code_lines(path):
+            if SPECIALIZED.search(line):
+                hits.append(f"{rel(path)}:{number}")
+    return hits
+
+
+BILINGUAL = re.compile(r'[A-Za-z][A-Za-z ,.()0-9\-]{8,} / [^"\n]*[㐀-鿿]')
+
+
+def bilingual_strings(packs):
+    """同一句里写中英两种语言（如 "Output ... / 输出..."），任何语言下都会两种一起显示。"""
+    hits = []
+    for path in swift_files(UI, SERVICE):
+        for number, line in code_lines(path):
+            for literal in CJK_LITERAL.findall(line):
+                if BILINGUAL.search(literal):
+                    hits.append(f"{rel(path)}:{number}")
+                    break
+    for name, strings in packs.items():
+        for key, value in strings.items():
+            if BILINGUAL.search(value):
+                hits.append(f"{name}.json: {key}")
+    return hits
+
+
+def measure():
+    packs = load_packs()
+    reverse_hits, reverse_total = reverse_lookup_entries()
+    checks = {
+        "raw_ui_chinese": raw_ui_chinese(),
+        "issues_without_code": issues_without_code(),
+        "hashed_keys": hashed_keys(packs),
+        "bilingual_strings": bilingual_strings(packs),
+        "pack_problems": pack_problems(packs),
+        "corner_radius_literals": corner_radius_literals(),
+        "plain_buttons": plain_buttons(),
+        "specialized_branches": specialized_branches(),
+    }
+    counts = {name: len(items) for name, items in checks.items()}
+    counts["reverse_lookup_entries"] = reverse_total
+    checks["reverse_lookup_entries"] = reverse_hits
+    return counts, checks
+
+
+LABELS = {
+    "raw_ui_chinese": "视图/状态里没走语言包的中文字面量（行）",
+    "issues_without_code": "不带 code 的中文 WorkflowIssue",
+    "reverse_lookup_entries": "按原句反查 key 的对照表条目",
+    "hashed_keys": "由中文哈希生成的 key",
+    "bilingual_strings": "一句里同时写中英文的字符串",
+    "pack_problems": "语言包问题（缺键/多键/非中文包含中文/占位符不一致）",
+    "corner_radius_literals": "直接写数字的圆角",
+    "plain_buttons": ".buttonStyle(.plain)",
+    "specialized_branches": "视图里按具体节点/模型写的分支",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--lower-baseline", action="store_true")
+    parser.add_argument("--samples", type=int, default=5)
+    args = parser.parse_args()
+
+    counts, checks = measure()
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
+
+    if args.lower_baseline:
+        updated = dict(baseline)
+        for name, value in counts.items():
+            if name not in baseline or value < baseline[name]:
+                updated[name] = value
+        BASELINE.write_text(json.dumps(updated, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"基线已写入 {BASELINE.relative_to(ROOT)}（只会调低）")
+        return 0
+
+    failed = False
+    for name in LABELS:
+        value = counts[name]
+        limit = baseline.get(name)
+        status = "  " if limit is None or value <= limit else "✗ "
+        failed |= limit is not None and value > limit
+        print(f"{status}{LABELS[name]}: {value}" + (f"（基线 {limit}）" if limit is not None else "（无基线）"))
+        if args.report or status == "✗ ":
+            for item in checks[name][: args.samples]:
+                print(f"      {item}")
+    if failed:
+        print("\n有计数超过基线：新改动不得增加这些问题。", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
