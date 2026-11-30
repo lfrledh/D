@@ -12,10 +12,9 @@ import Foundation
     ]
     static func isCanonical(_ node: ModelNodeDescriptor) -> Bool { ModelNodeCatalog.entries.first { $0.id == node.id } == node }
     static func usesRegistry(_ node: ModelNodeDescriptor) -> Bool { isCanonical(node) && registryBackedIDs.contains(node.id) }
-    static func owned(_ source: String, language: UILanguageStore?) -> String {
-        let precisionKeys = ["Original BF16": "consistency.model.precision.originalBF16", "Affine 4-bit": "consistency.model.precision.affine4", "Original BF16 · distilled Klein 4B": "consistency.model.precision.distilled4B", "Original F32 XL SFT / no-LM": "consistency.model.precision.f32NoLM"]
-        guard let key = precisionKeys[source] ?? ModelNodeOwnedCopy.keys[source] else { return source }
-        return workflowText(language, key, fallback: source)
+    static func owned(_ keyOrTechnicalValue: String, language: UILanguageStore?, arguments: [String: String] = [:]) -> String {
+        guard keyOrTechnicalValue.hasPrefix("modelNode.") || keyOrTechnicalValue.hasPrefix("consistency.model.precision.") else { return keyOrTechnicalValue }
+        return workflowText(language, keyOrTechnicalValue, arguments: arguments)
     }
     /// Cards need one summary, not a reconstruction of every port and parameter.
     /// Keep the same canonical/registry rules as the full detail projection.
@@ -26,11 +25,11 @@ import Foundation
         } : []
         return definitions.count == 1
             ? WorkflowCanvasPresentation.operationDetail(definitions[0], language: language)
-            : owned(source.summary, language: language)
+            : owned(source.summary, language: language, arguments: source.localizationArguments)
     }
     static func display(_ source: ModelNodeDescriptor, language: UILanguageStore?) -> ModelNodeDescriptor {
         guard isCanonical(source) else { return source }
-        func t(_ value: String) -> String { owned(value, language: language) }
+        func t(_ value: String) -> String { owned(value, language: language, arguments: source.localizationArguments) }
         let useRegistry = registryBackedIDs.contains(source.id), isExternalVideo = source.id.hasPrefix("video.model.")
         var definitions: [WorkflowOperationDefinition] = []
         let operations = source.operations.map { operation -> ModelNodeOperation in
@@ -40,7 +39,7 @@ import Foundation
                     let original = (input ? operation.inputs : operation.outputs).first { $0.id == value.id }
                     let kinds = value.kinds.map { $0.rawValue }.joined(separator: " / ")
                     let dataType: String
-                    if let element = value.assetListKind { dataType = kinds + " · " + t("有序") + " " + element.rawValue }
+                    if let element = value.assetListKind { dataType = kinds + " · " + t("modelNode.owned.extra4") + " " + element.rawValue }
                     else { dataType = original?.dataType ?? kinds }
                     // Obsolete external-video copy incorrectly claimed no first/last
                     // frame ports. Display the actual registered contract instead.
@@ -51,9 +50,9 @@ import Foundation
                 let parameters = definition.fields.map { field -> ModelNodeParameter in
                     let original = operation.parameters.first { $0.id == field.id }
                     return .init(id: field.id, title: WorkflowCanvasPresentation.fieldTitle(operationID: definition.id, field: field, language: language),
-                        defaultValue: original?.defaultValue ?? String(describing: field.defaultValue),
+                        defaultValue: original.map { t($0.defaultValue) } ?? String(describing: field.defaultValue),
                         acceptedValues: original.map { t($0.acceptedValues) } ?? String(describing: field.kind),
-                        detail: original.map { t($0.detail) } ?? t("执行由共享有类型契约校验。"), isAdjustable: original?.isAdjustable ?? true)
+                        detail: original.map { t($0.detail) } ?? t("modelNode.owned.c236"), isAdjustable: original?.isAdjustable ?? true)
                 }
                 return .init(id: operation.id, title: WorkflowCanvasPresentation.operationTitle(definition, language: language),
                     summary: WorkflowCanvasPresentation.operationDetail(definition, language: language), inputs: definition.inputs.map { port($0, input: true) },
@@ -65,7 +64,7 @@ import Foundation
                 return .init(id: value.id, title: t(value.title), dataType: t(value.dataType), requirement: requirement, detail: t(value.detail))
             }
             return .init(id: operation.id, title: t(operation.title), summary: t(operation.summary), inputs: operation.inputs.map(port), outputs: operation.outputs.map(port),
-                parameters: operation.parameters.map { .init(id: $0.id, title: t($0.title), defaultValue: t($0.defaultValue), acceptedValues: t($0.acceptedValues), detail: t($0.detail), isAdjustable: $0.isAdjustable) })
+                parameters: operation.parameters.map { .init(id: $0.id, title: t($0.title), defaultValue: t($0.defaultValue), acceptedValues: owned($0.acceptedValues, language: language, arguments: $0.localizationArguments), detail: t($0.detail), isAdjustable: $0.isAdjustable) })
         }
         return .init(id: source.id, modality: source.modality,
             title: isExternalVideo && definitions.count == 1 ? WorkflowCanvasPresentation.operationTitle(definitions[0], language: language) : t(source.title),
@@ -78,7 +77,7 @@ import Foundation
         switch value {
         case .required: workflowText(language, "workflow.port.required")
         case .optional: workflowText(language, "workflow.port.optional")
-        case .conditional: owned("条件必选", language: language)
+        case .conditional: owned("modelNode.owned.extra3", language: language)
         }
     }
 }

@@ -5763,6 +5763,10 @@
     "quick.action.stop": "停止",
     "quick.action.chooseModel": "选择模型…",
     "quick.field.count": "生成数量",
-    "quick.field.prompt": "描述"
+    "quick.field.prompt": "描述",
+    "modelNode.audio.summary": "Stable Audio 3 Optimized 的 {profile} profile，提供从文字生成、参考变奏和区间重绘。",
+    "modelNode.audio.durationLimit": "> 0 且 ≤ {seconds} 秒",
+    "modelNode.precision.affineBits": "Affine {bits}-bit",
+    "modelNode.default.creativeProposal": "text(\"请写一个简短的创作提案。\")"
   }
 }

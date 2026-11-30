@@ -563,7 +563,13 @@ extension WorkbenchConsistencyTests {
         #expect(display.id==source.id && display.modelIdentity==source.modelIdentity && display.revision==source.revision && display.evidencePaths==source.evidencePaths)
         #expect("中文".range(of: "[\\p{Han}&&\\p{L}]", options: .regularExpression) != nil)
         #expect("English · BF16".range(of: "[\\p{Han}&&\\p{L}]", options: .regularExpression) == nil)
-        let descriptions=[display.summary,display.device,display.precision,display.deploymentNote]+display.notes
+        let descriptions = [display.title, display.summary, display.engine, display.device, display.precision, display.deploymentNote] + display.notes
+            + display.operations.flatMap { operation in
+                [operation.title, operation.summary]
+                    + (operation.inputs + operation.outputs).flatMap { [$0.title, $0.dataType, $0.detail, $0.requirement.condition ?? ""] }
+                    + operation.parameters.flatMap { [$0.title, $0.defaultValue, $0.acceptedValues, $0.detail] }
+            }
+        #expect(descriptions.allSatisfy { !$0.hasPrefix("modelNode.") && !$0.hasPrefix("consistency.model.precision.") })
         for (index, value) in descriptions.enumerated() { #expect(value.range(of:"[\\p{Han}&&\\p{L}]",options:.regularExpression)==nil, "Owned description \(identifier) [\(index)]: \(value)") }
         for operation in display.operations {
             if ModelNodeUILocalization.usesRegistry(source) {
@@ -578,9 +584,22 @@ extension WorkbenchConsistencyTests {
     @Test func allBuiltInOwnedCopyIsLoadedWithoutExternalPackLimitChanges() throws {
         let en=UILanguageStore(preferredLanguages:["en"]),zh=UILanguageStore(preferredLanguages:["zh-Hans"])
         #expect(en.diagnostics.isEmpty && zh.diagnostics.isEmpty)
-        for (source,key) in ModelNodeOwnedCopy.keys {
-            #expect(zh.text(key,fallback:"MISSING")==source)
-            #expect(en.text(key,fallback:"MISSING") != "MISSING")
+        for node in ModelNodeCatalog.entries {
+            var values = [node.title, node.summary, node.device, node.precision, node.deploymentNote] + node.notes
+            for operation in node.operations {
+                values += [operation.title, operation.summary]
+                values += (operation.inputs + operation.outputs).flatMap { [$0.title, $0.detail, $0.dataType] }
+                values += operation.parameters.flatMap { [$0.title, $0.defaultValue, $0.acceptedValues, $0.detail] }
+            }
+            for key in values where key.hasPrefix("modelNode.") || key.hasPrefix("consistency.model.precision.") {
+                #expect(zh.text(key, fallback: "MISSING") != "MISSING")
+                #expect(en.text(key, fallback: "MISSING") != "MISSING")
+            }
+            let display = ModelNodeUILocalization.display(node, language: en)
+            #expect(!display.precision.contains("{bits}"))
+            for parameter in display.operations.flatMap(\.parameters) {
+                #expect(!parameter.acceptedValues.contains("{seconds}"))
+            }
         }
         #expect(LanguagePackLimits.maximumBytes==512*1024)
     }

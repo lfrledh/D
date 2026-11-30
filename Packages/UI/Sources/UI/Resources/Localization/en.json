@@ -2915,7 +2915,7 @@
     "modelNode.owned.c156": "The exact meaning of unvoiced remains limited. Confidence is not a calibrated probability.",
     "modelNode.owned.c157": "There is no ASR, TTS, polyphonic pitch analysis, audio generation or model-produced MIDI output.",
     "modelNode.owned.c158": "D does not include model weights.",
-    "modelNode.owned.c159": "绮萱 2.7.0 + BigVGAN · Singing Synthesis",
+    "modelNode.owned.c159": "Qixuan 2.7.0 + BigVGAN · Singing Synthesis",
     "modelNode.owned.c160": "Synthesize mono singing from Chinese lyrics, notes and explicit pronunciation anchors. The acoustic model and vocoder form one composite node.",
     "modelNode.owned.c162": "Original Qixuan ONNX runs on CPU. BigVGAN uses CPU or MPS FP32 according to the explicitly selected profile, with no automatic fallback.",
     "modelNode.owned.c163": "Original Qixuan ONNX: CPU FP32. BigVGAN: FP32 on CPU or MPS. The entire pipeline is not on GPU.",
@@ -5763,6 +5763,10 @@
     "quick.action.stop": "Stop",
     "quick.action.chooseModel": "Choose Model…",
     "quick.field.count": "Number of results",
-    "quick.field.prompt": "Prompt"
+    "quick.field.prompt": "Prompt",
+    "modelNode.audio.summary": "The {profile} profile of Stable Audio 3 Optimized provides text generation, reference variation and inpainting.",
+    "modelNode.audio.durationLimit": "> 0 and ≤ {seconds} seconds",
+    "modelNode.precision.affineBits": "Affine {bits}-bit",
+    "modelNode.default.creativeProposal": "text(\"Write a short creative proposal.\")"
   }
 }

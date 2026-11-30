@@ -76,29 +76,29 @@ import Foundation
         for choice in models where identities.insert(choice.id).inserted {
             guard let definition = registry.operation(operation(choice))?.definition else { continue }
             let descriptor = descriptor(for: choice)
-            result.append(.init(item: .init(key: modelKey(choice), title: descriptor?.title ?? choice.displayName,
+            result.append(.init(item: .init(key: modelKey(choice), title: descriptor.map { ModelNodeUILocalization.owned($0.title, language: language) } ?? choice.displayName,
                 detail: WorkflowCanvasPresentation.operationTitle(definition, language: language), kind: .model, role: "primary-model",
                 inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[choice.id] ?? .unknown, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: descriptor.map { [$0.modelIdentity] } ?? [])),
                 selection: .operation(id: definition.id, modelID: choice.id),
-                facts: [choice.id, descriptor.map { ModelNodeUILocalization.owned($0.precision, language: language) } ?? "", descriptor.map { ModelNodeUILocalization.owned($0.engine, language: language) } ?? "", consistencyText(language, "copy.verifyBeforeRun")].filter { !$0.isEmpty }))
+                facts: [choice.id, descriptor.map { ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments) } ?? "", descriptor.map { ModelNodeUILocalization.owned($0.engine, language: language) } ?? "", consistencyText(language, "copy.verifyBeforeRun")].filter { !$0.isEmpty }))
         }
         for descriptor in ModelNodeCatalog.entries {
             guard !result.contains(where: { $0.item.key == descriptor.id }) else { continue }
             if let kind = modelKind(descriptor), let route = bundledDescriptorOperations[descriptor.id], let definition = registry.operation(route)?.definition {
                 let identity = identity(descriptor, kind: kind)
-                result.append(.init(item: .init(key: descriptor.id, title: descriptor.title,
+                result.append(.init(item: .init(key: descriptor.id, title: ModelNodeUILocalization.owned(descriptor.title, language: language),
                     detail: WorkflowCanvasPresentation.operationTitle(definition, language: language), kind: .model, role: "primary-model",
                     inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[identity] ?? .unprepared, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: [descriptor.modelIdentity])),
-                    selection: .operation(id: definition.id, modelID: identity), facts: [descriptor.modelIdentity, descriptor.revision, ModelNodeUILocalization.owned(descriptor.precision, language: language), ModelNodeUILocalization.owned(descriptor.deploymentNote, language: language)], catalogSelection: true))
+                    selection: .operation(id: definition.id, modelID: identity), facts: [descriptor.modelIdentity, descriptor.revision, ModelNodeUILocalization.owned(descriptor.precision, language: language, arguments: descriptor.localizationArguments), ModelNodeUILocalization.owned(descriptor.deploymentNote, language: language)], catalogSelection: true))
             } else {
                 // Reviewed legacy adapters remain discoverable without claiming a new executable node route.
                 let legacyAudio = ["sm-music", "sm-sfx", "medium"].contains(descriptor.id)
                 let singing = descriptor.id == "audio.singing.qixuan"
-                result.append(.init(item: .init(key: descriptor.id, title: descriptor.title, detail: consistencyText(language, "copy.separateAdapter"),
+                result.append(.init(item: .init(key: descriptor.id, title: ModelNodeUILocalization.owned(descriptor.title, language: language), detail: consistencyText(language, "copy.separateAdapter"),
                     kind: .model, role: "separate-entry", inputs: legacyAudio ? [.text, .audio] : (singing ? [.record] : []),
                     outputs: legacyAudio || singing ? [.audio] : [], readiness: .unsupported),
                     selection: .unavailable(consistencyText(language, "copy.separateAdapter")),
-                    facts: [descriptor.modelIdentity, descriptor.revision, descriptor.engine]))
+                    facts: [descriptor.modelIdentity, descriptor.revision, ModelNodeUILocalization.owned(descriptor.engine, language: language)]))
             }
         }
         for definition in registry.definitions where definition.modelKind == nil && definition.id != WorkflowAssetContainer.sourceID {

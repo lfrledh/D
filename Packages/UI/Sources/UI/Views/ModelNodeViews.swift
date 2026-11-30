@@ -221,7 +221,7 @@ public struct ModelNodeDetail: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(parameter.title).font(.callout.weight(.semibold))
                                 Spacer(minLength: 8)
-                                Text(ModelNodeUILocalization.usesRegistry(node) ? ModelNodeUILocalization.owned("请求参数", language: legacyLanguage) : parameter.isAdjustable ? workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.173") : workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.174"))
+                                Text(ModelNodeUILocalization.usesRegistry(node) ? ModelNodeUILocalization.owned("modelNode.owned.extra5", language: legacyLanguage) : parameter.isAdjustable ? workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.173") : workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.174"))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             ModelNodeMetadataRow(workflowText(legacyLanguage, "consistency.legacy.ModelNodeViews.175"), value: parameter.defaultValue)

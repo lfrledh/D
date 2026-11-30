@@ -21,7 +21,7 @@ struct ModelLibraryPresentationTests {
                 capability: .videoGeneration) == nil)
         }
         #expect(LowMemoryDecisionPanel.descriptor(revision: nil, capability: .videoGeneration) == nil)
-        let qwen = try #require(ModelNodeCatalog.entries.first { $0.title.contains("Qwen3.5-9B") && $0.precision.contains("4") })
+        let qwen = try #require(ModelNodeCatalog.entries.first { $0.id == "mlx-community/Qwen3.5-9B-4bit" })
         #expect(LowMemoryDecisionPanel.descriptor(revision: qwen.revision,
             capability: .textGeneration)?.id == qwen.id)
         for (id, capability) in [("flux2-klein-4b-bf16", InferenceCapability.imageGeneration),

@@ -41,7 +41,7 @@ struct ModelNodeCatalogTests {
                     && Set(operation.parameters.map(\.id)).count == operation.parameters.count
             }
         })
-        #expect(entries.flatMap(\.evidencePaths).allSatisfy { !$0.hasPrefix("/") && !$0.contains("..") })
+        #expect(entries.flatMap(\.evidencePaths).allSatisfy { !$0.hasPrefix("/") && !$0.modelNodeSourceText.contains("..") })
     }
 
     @Test func textEntriesMatchSourceRegistryAndDoNotInventA512TokenLimit() throws {
@@ -59,20 +59,20 @@ struct ModelNodeCatalogTests {
         let generation = try operation("text.generate/1", in: try node("mlx-community/Qwen2.5-0.5B-Instruct-4bit"))
         let prompt = try #require(generation.inputs.first { $0.id == "prompt" })
         #expect(prompt.requirement == .required)
-        #expect(prompt.detail.contains("裸 MLX 后端允许空字符串"))
+        #expect(prompt.detail.modelNodeSourceText.contains("裸 MLX 后端允许空字符串"))
         let textLimitProjection = ([prompt.detail] + generation.parameters.flatMap {
             [$0.defaultValue, $0.acceptedValues, $0.detail]
         }).joined(separator: " ")
         #expect(!textLimitProjection.contains("512"))
 
         let temperature = try #require(generation.parameters.first { $0.id == "temperature" })
-        #expect(temperature.acceptedValues.contains("没有 2.0 上限"))
+        #expect(temperature.acceptedValues.modelNodeSourceText.contains("没有 2.0 上限"))
         #expect(generation.parameters.contains { $0.id == "maximumPromptTokens" && $0.isAdjustable })
-        #expect(generation.parameters.contains { $0.id == "maximumOutputTokens" && $0.acceptedValues.contains("max_position_embeddings") })
+        #expect(generation.parameters.contains { $0.id == "maximumOutputTokens" && $0.acceptedValues.modelNodeSourceText.contains("max_position_embeddings") })
         #expect(!generation.parameters.contains { $0.id.lowercased().contains("seed") })
         #expect(generation.inputs.map(\.id) == ["prompt"])
         #expect(generation.outputs.map(\.id) == ["textDelta"])
-        #expect(qwen.allSatisfy { $0.notes.contains { $0.contains("approximate") } })
+        #expect(qwen.allSatisfy { $0.notes.contains { $0.modelNodeSourceText.contains("approximate") } })
         #expect(qwen.allSatisfy { $0.evidencePaths.contains("Sources/DInference/TextExecutionCapability.swift") })
     }
 
@@ -91,12 +91,12 @@ struct ModelNodeCatalogTests {
         let referenceInput = try #require(reference.inputs.first { $0.id == "referenceImage" })
         #expect(referenceInput.requirement == .required)
         #expect(referenceInput.dataType.contains("frozen ImageReference"))
-        #expect(referenceInput.detail.contains("256…2048"))
-        #expect(referenceInput.detail.contains("32 的倍数"))
-        #expect(referenceInput.detail.contains("不必匹配输出尺寸"))
+        #expect(referenceInput.detail.modelNodeSourceText.contains("256…2048"))
+        #expect(referenceInput.detail.modelNodeSourceText.contains("32 的倍数"))
+        #expect(referenceInput.detail.modelNodeSourceText.contains("不必匹配输出尺寸"))
         #expect(reference.outputs.first?.dataType.contains("DeviceRGB") == true)
-        #expect(flux.notes.contains { $0.contains("控制保真度") && $0.contains("approximate") })
-        #expect(flux.notes.contains { $0.contains("不保证未提及区域像素保持不变") })
+        #expect(flux.notes.contains { $0.modelNodeSourceText.contains("控制保真度") && $0.modelNodeSourceText.contains("approximate") })
+        #expect(flux.notes.contains { $0.modelNodeSourceText.contains("不保证未提及区域像素保持不变") })
         #expect(flux.evidencePaths.contains("Sources/DInference/ImageReference.swift"))
         #expect(flux.evidencePaths.contains("Packages/UI/Sources/DWorkbench/Media/ImageReferencePixels.swift"))
     }
@@ -104,8 +104,8 @@ struct ModelNodeCatalogTests {
     @Test func audioEntriesPreserveOperationAndPortSemantics() throws {
         for id in ["sm-music", "sm-sfx", "medium"] {
             let stableAudio = try node(id)
-            #expect(stableAudio.device.contains("MLX 默认 GPU 策略"))
-            #expect(stableAudio.device.contains("不是逐次运行"))
+            #expect(stableAudio.device.modelNodeSourceText.contains("MLX 默认 GPU 策略"))
+            #expect(stableAudio.device.modelNodeSourceText.contains("不是逐次运行"))
             #expect(stableAudio.operations.map(\.id) == [
                 "audio.sa3.diffusion.generate",
                 "audio.sa3.diffusion.variation",
@@ -124,39 +124,39 @@ struct ModelNodeCatalogTests {
         let mrt2Operation = try #require((try node("mrt2-small-export-v1")).operations.first)
         let sequence = try #require(mrt2Operation.inputs.first { $0.id == "noteSequence" })
         #expect(sequence.requirement == .required)
-        #expect(sequence.detail.contains("notes 缺席"))
-        #expect(sequence.detail.contains("notes=[]"))
+        #expect(sequence.detail.modelNodeSourceText.contains("notes 缺席"))
+        #expect(sequence.detail.modelNodeSourceText.contains("notes=[]"))
         #expect(mrt2Operation.parameters.contains {
-            $0.id == "durationFrames" && $0.defaultValue.contains("工作台新建默认 150 帧（6 秒）")
+            $0.id == "durationFrames" && $0.defaultValue.modelNodeSourceText.contains("工作台新建默认 150 帧（6 秒）")
         })
-        #expect((try node("mrt2-small-export-v1")).device.contains("MLX 默认 GPU 策略"))
+        #expect((try node("mrt2-small-export-v1")).device.modelNodeSourceText.contains("MLX 默认 GPU 策略"))
 
         let analysis = try node("swift-f0-0.1.2-cpu-v1")
         #expect(analysis.operations.map(\.id) == ["audio.pitch.analyze"])
-        #expect(analysis.summary.contains("不生成声音"))
+        #expect(analysis.summary.modelNodeSourceText.contains("不生成声音"))
         #expect(analysis.engine.hasPrefix("cpu.pitch.swift-f0"))
         #expect(!analysis.engine.contains("backendcpu"))
-        #expect(analysis.operations[0].inputs[0].detail.contains("原始来源须为 mono"))
-        #expect(analysis.operations[0].inputs[0].detail.contains("派生 16 kHz 样本"))
+        #expect(analysis.operations[0].inputs[0].detail.modelNodeSourceText.contains("原始来源须为 mono"))
+        #expect(analysis.operations[0].inputs[0].detail.modelNodeSourceText.contains("派生 16 kHz 样本"))
         #expect(analysis.operations[0].outputs.first { $0.id == "analysis" }?.requirement == .required)
         #expect(analysis.operations[0].outputs.first { $0.id == "interpretation" }?.requirement == .optional)
-        #expect(analysis.operations[0].outputs.first { $0.id == "interpretation" }?.detail.contains("宿主程序派生") == true)
+        #expect(analysis.operations[0].outputs.first { $0.id == "interpretation" }?.detail.modelNodeSourceText.contains("宿主程序派生") == true)
 
         let singing = try node("audio.singing.qixuan")
         #expect(singing.availability == .backend)
-        #expect(singing.device.contains("Qixuan original ONNX 固定 CPU"))
-        #expect(singing.device.contains("MPS"))
-        #expect(singing.device.contains("不自动回退"))
-        #expect(!singing.device.contains("优先"))
+        #expect(singing.device.modelNodeSourceText.contains("Qixuan original ONNX 固定 CPU"))
+        #expect(singing.device.modelNodeSourceText.contains("MPS"))
+        #expect(singing.device.modelNodeSourceText.contains("不自动回退"))
+        #expect(!singing.device.modelNodeSourceText.contains("优先"))
         #expect(!singing.operations[0].parameters.contains { $0.id == "seed" })
         #expect(singing.operations[0].inputs.map(\.id) == ["phrase", "pronunciations", "vowelIndices"])
-        #expect(singing.operations[0].inputs.first { $0.id == "pronunciations" }?.detail.contains("[\"SP\"]") == true)
+        #expect(singing.operations[0].inputs.first { $0.id == "pronunciations" }?.detail.modelNodeSourceText.contains("[\"SP\"]") == true)
         #expect(singing.operations[0].inputs.first { $0.id == "vowelIndices" }?.requirement == .required)
         #expect(singing.operations[0].outputs.map(\.id) == ["audio"])
         let profile = try #require(singing.operations[0].parameters.first { $0.id == "executionProfile" })
-        #expect(profile.defaultValue.contains("须显式选择"))
-        #expect(!profile.defaultValue.contains("优先"))
-        #expect(profile.detail.contains("不做自动回退"))
+        #expect(profile.defaultValue.modelNodeSourceText.contains("须显式选择"))
+        #expect(!profile.defaultValue.modelNodeSourceText.contains("优先"))
+        #expect(profile.detail.modelNodeSourceText.contains("不做自动回退"))
     }
 
     @Test func videoEntryIsWan21TextToVideoOnlyWithJointGeometryLimit() throws {
@@ -167,12 +167,12 @@ struct ModelNodeCatalogTests {
         #expect(generation.inputs[1].requirement == .optional)
         #expect(generation.outputs.map(\.id) == ["video"])
         #expect(!generation.inputs.contains { ["firstFrame", "referenceImage", "audio", "mask", "timeline"].contains($0.id) })
-        #expect(generation.parameters.first { $0.id == "geometry" }?.acceptedValues.contains("≤ 1024") == true)
-        #expect(wan.notes.contains { $0.contains("没有 I2V") })
-        #expect(wan.notes.contains { $0.contains("Wan 2.2") && $0.contains("不列为可运行节点") })
-        #expect(wan.notes.contains { $0.contains("frames.rgb") && $0.contains("不是公开节点输出端口") })
-        #expect(wan.device.contains("MLX 默认 GPU 策略"))
-        #expect(wan.device.contains("不是逐次运行"))
+        #expect(generation.parameters.first { $0.id == "geometry" }?.acceptedValues.modelNodeSourceText.contains("≤ 1024") == true)
+        #expect(wan.notes.contains { $0.modelNodeSourceText.contains("没有 I2V") })
+        #expect(wan.notes.contains { $0.modelNodeSourceText.contains("Wan 2.2") && $0.modelNodeSourceText.contains("不列为可运行节点") })
+        #expect(wan.notes.contains { $0.modelNodeSourceText.contains("frames.rgb") && $0.modelNodeSourceText.contains("不是公开节点输出端口") })
+        #expect(wan.device.modelNodeSourceText.contains("MLX 默认 GPU 策略"))
+        #expect(wan.device.modelNodeSourceText.contains("不是逐次运行"))
     }
 
     @MainActor
@@ -244,4 +244,18 @@ struct ModelNodeCatalogTests {
             Issue.record("Unexpected tag validation error: \(error)")
         }
     }
+}
+
+// Contract tests resolve the source-language copy by its explicit key; the UI
+// tests separately exercise locale projection. No sentence matching is involved.
+private enum ModelNodeSourceCopy {
+    static let strings: [String: String] = {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try! Data(contentsOf: root.appendingPathComponent("Sources/UI/Resources/Localization/zh-Hans.json"))
+        let object = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        return object["strings"] as! [String: String]
+    }()
+}
+extension String {
+    var modelNodeSourceText: String { ModelNodeSourceCopy.strings[self] ?? self }
 }

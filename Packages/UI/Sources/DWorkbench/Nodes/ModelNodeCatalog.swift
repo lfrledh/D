@@ -11,38 +11,38 @@ public enum ModelNodeCatalog {
             title: "Qwen2.5 0.5B Instruct · 4-bit",
             revision: "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
             availability: .workbench,
-            validation: "已有工作台历史实测；仍需另行确认本机是否已安装相同固定版本。"
+            validation: "modelNode.owned.c001"
         ),
         qwen(
             id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
             title: "Qwen2.5 1.5B Instruct · 4-bit",
             revision: "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
             availability: .workbench,
-            validation: "已有工作台历史实测；登记状态本身不等于当前机器已安装或已复测。"
+            validation: "modelNode.owned.c002"
         ),
         qwen(
             id: "mlx-community/Qwen2.5-7B-Instruct-4bit",
             title: "Qwen2.5 7B Instruct · 4-bit",
             revision: "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed",
             availability: .workbench,
-            validation: "已有工作台历史实测；资源准入仍按实际提示长度、输出预算和设备状态判断。"
+            validation: "modelNode.owned.c003"
         ),
         qwen(
             id: "mlx-community/Qwen2.5-32B-Instruct-4bit",
             title: "Qwen2.5 32B Instruct · 4-bit",
             revision: "2938092373e5f97b95538884112085364c2da315",
             availability: .workbench,
-            validation: "与其他 Qwen 共用源码工作台登记入口，且有外部 CLI 实测；32B 普通工作台仍未验证，不据此承诺本机可运行。"
+            validation: "modelNode.owned.c004"
         ),
         stableAudio(profile: "sm-music", title: "Stable Audio 3 · Small Music",
-                    maximumDuration: "120 秒", availability: .workbench,
-                    validation: "源码工作台与 CLI 路径已适配；静态支持不表示模型已安装。"),
+                    maximumDuration: 120, availability: .workbench,
+                    validation: "modelNode.owned.c006"),
         stableAudio(profile: "sm-sfx", title: "Stable Audio 3 · Small SFX",
-                    maximumDuration: "120 秒", availability: .evaluation,
-                    validation: "后端已适配，但没有真实模型验证；不冒充工作台已验证能力。"),
+                    maximumDuration: 120, availability: .evaluation,
+                    validation: "modelNode.owned.c007"),
         stableAudio(profile: "medium", title: "Stable Audio 3 · Medium",
-                    maximumDuration: "380 秒", availability: .backend,
-                    validation: "已有真实 CLI 路径证据，但不是普通工作台入口的验证。"),
+                    maximumDuration: 380, availability: .backend,
+                    validation: "modelNode.owned.c009"),
         mrt2,
         swiftF0,
         singing,
@@ -55,39 +55,39 @@ public enum ModelNodeCatalog {
             id: id,
             modality: .text,
             title: title,
-            summary: "固定版本的 Qwen2.5 Instruct 文字生成节点；接收一个已经由应用组合好的提示词并流式返回文字增量。",
+            summary: "modelNode.owned.c010",
             modelIdentity: id,
             revision: revision,
             engine: "mlx.text · MLX / MLXLLM / MLXLMCommon 3.31.4 · qwen2-text/1",
-            device: "默认 GPU；请求不提供设备切换",
-            precision: "权重为 affine 4-bit、group size 64；整体计算 dtype 未统一声明",
+            device: "modelNode.owned.c011",
+            precision: "modelNode.owned.c012",
             availability: availability,
             deploymentNote: validation,
             operations: [
                 ModelNodeOperation(
                     id: "text.generate/1",
-                    title: "生成文字",
-                    summary: "模型接收单一提示词。工作台会在提交前组合选区、指令与资料上下文，它们不是三个独立模型端口。",
+                    title: "modelNode.owned.c013",
+                    summary: "modelNode.owned.c014",
                     inputs: [
-                        ModelNodePort(id: "prompt", title: "提示词", dataType: "String / UTF-8",
+                        ModelNodePort(id: "prompt", title: "modelNode.owned.c015", dataType: "String / UTF-8",
                                       requirement: .required,
-                                      detail: "请求字段必选、最多 1 MiB UTF-8；裸 MLX 后端允许空字符串。非空选区、指令或问题属于工作台流程约束。实际 token 仍须符合输入预算与模型上下文联合上限。")
+                                      detail: "modelNode.owned.c016")
                     ],
                     outputs: [
-                        ModelNodePort(id: "textDelta", title: "流式文字增量", dataType: "String stream",
+                        ModelNodePort(id: "textDelta", title: "modelNode.owned.c017", dataType: "String stream",
                                       requirement: .required,
-                                      detail: "成功执行会产生按顺序到达的文字增量；不是模型直接写出的文件。")
+                                      detail: "modelNode.owned.c018")
                     ],
                     parameters: textParameters
                 )
             ],
             notes: [
-                "输入预算 1…32768（默认 2048），输出预算 1…8192（默认 256）；提示词实际 token 与请求输出之和还必须不超过模型 config 的 max_position_embeddings。",
-                "温度只要求有限且不小于 0，没有 2.0 上限。API／CLI 可调；工作台改写固定 0.7、资料回答固定 0.2。",
-                "top-p 在 (0, 1]，默认 0.95；API／CLI 可调，当前工作台固定。",
-                "后端会记录实际随机种子，但 TextRequest 没有用户可调 seed；也没有 top-k、重复惩罚、工具、图像或多消息端口。",
-                "文字提示的控制保真度为 approximate；生成结果不保证逐字遵循提示。",
-                "登记、已安装、资源足够和本机实测是不同状态；16 GiB 开发机不是产品上限。"
+                "modelNode.owned.c019",
+                "modelNode.owned.c020",
+                "modelNode.owned.c021",
+                "modelNode.owned.c022",
+                "modelNode.owned.c023",
+                "modelNode.owned.c024"
             ],
             evidencePaths: [
                 "Packages/UI/Sources/DWorkbench/Models/TextModelProfiles.swift",
@@ -103,47 +103,47 @@ public enum ModelNodeCatalog {
     }
 
     private static let textParameters: [ModelNodeParameter] = [
-        ModelNodeParameter(id: "maximumPromptTokens", title: "输入 token 预算", defaultValue: "2048",
-                           acceptedValues: "1…32768，并受模型上下文联合上限与资源准入限制",
-                           detail: "控制应用送入模型的输入预算；不表示任何模型都能在当前机器接纳最大值。", isAdjustable: true),
-        ModelNodeParameter(id: "maximumOutputTokens", title: "输出 token 预算", defaultValue: "256",
-                           acceptedValues: "1…8192；输入实际 token + 请求输出 ≤ 模型 max_position_embeddings",
-                           detail: "请求上限，不保证一定生成到该长度。", isAdjustable: true),
-        ModelNodeParameter(id: "temperature", title: "温度", defaultValue: "0.7",
-                           acceptedValues: "有限数且 ≥ 0；没有 2.0 上限",
-                           detail: "API／CLI 可调；当前工作台改写用 0.7、资料回答用固定 0.2。", isAdjustable: true),
+        ModelNodeParameter(id: "maximumPromptTokens", title: "modelNode.owned.c025", defaultValue: "2048",
+                           acceptedValues: "modelNode.owned.c026",
+                           detail: "modelNode.owned.c027", isAdjustable: true),
+        ModelNodeParameter(id: "maximumOutputTokens", title: "modelNode.owned.c028", defaultValue: "256",
+                           acceptedValues: "modelNode.owned.c029",
+                           detail: "modelNode.owned.c030", isAdjustable: true),
+        ModelNodeParameter(id: "temperature", title: "modelNode.owned.c031", defaultValue: "0.7",
+                           acceptedValues: "modelNode.owned.c032",
+                           detail: "modelNode.owned.c033", isAdjustable: true),
         ModelNodeParameter(id: "topP", title: "Top-p", defaultValue: "0.95",
-                           acceptedValues: "有限数，0 < top-p ≤ 1",
-                           detail: "API／CLI 可调；当前工作台没有暴露此项。", isAdjustable: true)
+                           acceptedValues: "modelNode.owned.c034",
+                           detail: "modelNode.owned.c035", isAdjustable: true)
     ]
 
     private static let flux = ModelNodeDescriptor(
         id: "flux2-klein-4b-q8",
         modality: .image,
         title: "FLUX.2 Klein 4B · Q8",
-        summary: "同一个固定模型通过三份执行 profile 提供验证尺寸生成、可扩展生成与单图参考编辑。",
+        summary: "modelNode.owned.c036",
         modelIdentity: "mzbac/FLUX.2-klein-4B-q8",
         revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7",
         engine: "mlx.image.flux2-klein · MLX / fixed Flux2",
-        device: "默认 GPU；请求不提供设备选择",
-        precision: "Q8 权重；文本编码器、transformer 与 VAE 以 bfloat16 加载，并非全流程 int8",
+        device: "modelNode.owned.c037",
+        precision: "modelNode.owned.c038",
         availability: .workbench,
-        deploymentNote: "源码工作台支持三份 profile；安装状态、历史尺寸实测和当前机器可运行性分别判断。",
+        deploymentNote: "modelNode.owned.c039",
         operations: [
-            fluxOperation(id: "verified512/1", title: "验证配方生成", reference: false,
-                          geometryDefault: "512", geometryAccepted: "固定 512 × 512", adjustableGeometry: false),
-            fluxOperation(id: "scalableKlein4B/1", title: "可扩展尺寸生成", reference: false,
-                          geometryDefault: "512", geometryAccepted: "宽高各 256…2048、32 的倍数；面积 ≤ 2048²", adjustableGeometry: true),
-            fluxOperation(id: "referenceKlein4B/1", title: "单图参考编辑", reference: true,
-                          geometryDefault: "512", geometryAccepted: "宽高各 256…2048、32 的倍数；面积 ≤ 2048²", adjustableGeometry: true)
+            fluxOperation(id: "verified512/1", title: "modelNode.owned.c040", reference: false,
+                          geometryDefault: "512", geometryAccepted: "modelNode.owned.c041", adjustableGeometry: false),
+            fluxOperation(id: "scalableKlein4B/1", title: "modelNode.owned.c042", reference: false,
+                          geometryDefault: "512", geometryAccepted: "modelNode.owned.c043", adjustableGeometry: true),
+            fluxOperation(id: "referenceKlein4B/1", title: "modelNode.owned.c044", reference: true,
+                          geometryDefault: "512", geometryAccepted: "modelNode.owned.c043", adjustableGeometry: true)
         ],
         notes: [
-            "verified512/1 与 scalableKlein4B/1 不接受参考图；referenceKlein4B/1 恰好要求一张参考图，不支持多参考。",
-            "全部 profile 固定 4 步、guidance 1、conditioning length 512；没有 mask、strength、negative prompt 或 LoRA。",
-            "工作台接收单帧 8-bit RGB／RGBA PNG（最多 64 MiB）；校验方向和颜色后冻结为 rgb8-srgb-v1 像素、几何与 SHA-256。PNG 是导入容器，不是后端参考对象。",
-            "提示词与参考条件的控制保真度都是 approximate；不会保证提示逐字兑现，也不保证未提及区域像素保持不变。",
-            "输出是 8-bit DeviceRGB PNG；不能据此保证文件嵌入 sRGB profile。参考编辑已有源码工作台入口，但 CLI 没有对应 flag。",
-            "历史本机覆盖 512×512、768×512、512×768；外部 CLI 覆盖 1024／1536／2048，不表示每台机器都保证这些尺寸。"
+            "modelNode.owned.c045",
+            "modelNode.owned.c046",
+            "modelNode.owned.c047",
+            "modelNode.owned.c048",
+            "modelNode.owned.c049",
+            "modelNode.owned.c050"
         ],
         evidencePaths: [
             "Packages/UI/Sources/DWorkbench/Models/ModelLibraryTypes.swift",
@@ -161,128 +161,128 @@ public enum ModelNodeCatalog {
                                       geometryDefault: String, geometryAccepted: String,
                                       adjustableGeometry: Bool) -> ModelNodeOperation {
         var inputs = [
-            ModelNodePort(id: "prompt", title: "提示词", dataType: "String / UTF-8",
+            ModelNodePort(id: "prompt", title: "modelNode.owned.c015", dataType: "String / UTF-8",
                           requirement: .required,
-                          detail: "去除空白后不能为空；最多 1 MiB，模板化后最多 512 token，不静默截断。")
+                          detail: "modelNode.owned.c051")
         ]
         if reference {
-            inputs.append(ModelNodePort(id: "referenceImage", title: "参考图", dataType: "frozen ImageReference · rgb8-srgb-v1 pixels + SHA-256",
+            inputs.append(ModelNodePort(id: "referenceImage", title: "modelNode.owned.c052", dataType: "frozen ImageReference · rgb8-srgb-v1 pixels + SHA-256",
                                         requirement: .required,
-                                        detail: "工作台从恰好一张单帧 8-bit RGB／RGBA PNG（≤ 64 MiB）冻结得到；像素宽高各 256…2048、均为 32 的倍数、面积 ≤ 2048²，不必匹配输出尺寸；不接受多参考。"))
+                                        detail: "modelNode.owned.c053"))
         }
         return ModelNodeOperation(
             id: id,
             title: title,
-            summary: reference ? "image.referenceEdit/1：以一张已验证参考图与文字提示生成新图。" : "image.generate/1：仅以文字提示生成新图。",
+            summary: reference ? "modelNode.owned.c054" : "modelNode.owned.c055",
             inputs: inputs,
             outputs: [
-                ModelNodePort(id: "png", title: "生成图像", dataType: "PNG · 8-bit DeviceRGB",
+                ModelNodePort(id: "png", title: "modelNode.owned.c056", dataType: "PNG · 8-bit DeviceRGB",
                               requirement: .required,
-                              detail: "成功执行的主产物；DeviceRGB 不等同于保证嵌入 sRGB profile。")
+                              detail: "modelNode.owned.c057")
             ],
             parameters: [
-                ModelNodeParameter(id: "width", title: "宽度", defaultValue: geometryDefault,
+                ModelNodeParameter(id: "width", title: "modelNode.owned.c058", defaultValue: geometryDefault,
                                    acceptedValues: geometryAccepted,
-                                   detail: "与高度共同满足 profile 的几何与面积限制。", isAdjustable: adjustableGeometry),
-                ModelNodeParameter(id: "height", title: "高度", defaultValue: geometryDefault,
+                                   detail: "modelNode.owned.c059", isAdjustable: adjustableGeometry),
+                ModelNodeParameter(id: "height", title: "modelNode.owned.c060", defaultValue: geometryDefault,
                                    acceptedValues: geometryAccepted,
-                                   detail: "与宽度共同满足 profile 的几何与面积限制。", isAdjustable: adjustableGeometry),
-                ModelNodeParameter(id: "steps", title: "采样步数", defaultValue: "4", acceptedValues: "固定 4",
-                                   detail: "固定配方，不是可运行设置入口。", isAdjustable: false),
-                ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "1", acceptedValues: "固定 1",
-                                   detail: "固定配方。", isAdjustable: false),
-                ModelNodeParameter(id: "conditioningLength", title: "条件长度", defaultValue: "512", acceptedValues: "固定 512 token",
-                                   detail: "超过时拒绝，不静默截断。", isAdjustable: false),
-                ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "工作台随机；固定字段缺省 0",
+                                   detail: "modelNode.owned.c061", isAdjustable: adjustableGeometry),
+                ModelNodeParameter(id: "steps", title: "modelNode.owned.c062", defaultValue: "4", acceptedValues: "modelNode.owned.c063",
+                                   detail: "modelNode.owned.c064", isAdjustable: false),
+                ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "1", acceptedValues: "modelNode.owned.c065",
+                                   detail: "modelNode.owned.c066", isAdjustable: false),
+                ModelNodeParameter(id: "conditioningLength", title: "modelNode.owned.c067", defaultValue: "512", acceptedValues: "modelNode.owned.c068",
+                                   detail: "modelNode.owned.c069", isAdjustable: false),
+                ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "modelNode.owned.c070",
                                    acceptedValues: "UInt64：0…18446744073709551615",
-                                   detail: "完整 UInt64 范围。", isAdjustable: true)
+                                   detail: "modelNode.owned.c071", isAdjustable: true)
             ]
         )
     }
 
-    private static func stableAudio(profile: String, title: String, maximumDuration: String,
+    private static func stableAudio(profile: String, title: String, maximumDuration: Int,
                                     availability: ModelNodeAvailability, validation: String) -> ModelNodeDescriptor {
         ModelNodeDescriptor(
             id: profile,
             modality: .audio,
             title: title,
-            summary: "Stable Audio 3 Optimized 的 \(profile) profile，提供从文字生成、参考变奏和区间重绘。",
+            summary: "modelNode.audio.summary",
             modelIdentity: "stabilityai/stable-audio-3-optimized / \(profile)",
             revision: "da6edc54ddba10bfd79a077102ded687f80e882b",
             engine: "mlx.audio.sa3 · Python MLX · DiT + T5 Gemma + codec",
-            device: "MLX 默认 GPU 策略；请求不提供设备选择；不是逐次运行的设备实测",
-            precision: "DiT／T5 Gemma FP16；codec 与音频处理 FP32",
+            device: "modelNode.owned.c072",
+            precision: "modelNode.owned.c073",
             availability: availability,
             deploymentNote: validation,
             operations: stableAudioOperations(maximumDuration: maximumDuration),
             notes: [
-                "文字提示在工作台不能为空；最多 1 MiB UTF-8，实际最多 256 token。",
-                "参考音频固定为 44.1 kHz 双声道 WAV，可为 PCM16／24／32 或 Float32；请求时长与来源须在半个采样内相等。",
-                "区间重绘采用原始来源采样帧的半开区间，必须非空、在界内，且映射到 latent 4096 后仍非空。",
-                "输出为 44.1 kHz 双声道 Float32 WAV；不支持 notes、lyrics、negative prompt 或 LoRA。",
-                "profile 的源码支持、真实验证、普通工作台入口、模型安装与当前机器资源准入是不同状态。"
+                "modelNode.owned.c074",
+                "modelNode.owned.c075",
+                "modelNode.owned.c076",
+                "modelNode.owned.c077",
+                "modelNode.owned.c078"
             ],
             evidencePaths: [
                 "Backends/Audio/Models/\(profile).json",
                 "Backends/MLX/Sources/DMLXBackend/AudioExecutionCapabilities.swift",
                 "Backends/MLX/Sources/DMLXBackend/AudioBackendConfiguration.swift",
                 "Sources/DInference/AudioRequest.swift"
-            ]
+            ], localizationArguments: ["profile": profile]
         )
     }
 
-    private static func stableAudioOperations(maximumDuration: String) -> [ModelNodeOperation] {
+    private static func stableAudioOperations(maximumDuration: Int) -> [ModelNodeOperation] {
         [
-            stableAudioOperation(id: "audio.sa3.diffusion.generate", title: "文字生成", reference: false,
+            stableAudioOperation(id: "audio.sa3.diffusion.generate", title: "modelNode.owned.c079", reference: false,
                                  inpaint: false, maximumDuration: maximumDuration),
-            stableAudioOperation(id: "audio.sa3.diffusion.variation", title: "参考变奏", reference: true,
+            stableAudioOperation(id: "audio.sa3.diffusion.variation", title: "modelNode.owned.c080", reference: true,
                                  inpaint: false, maximumDuration: maximumDuration),
-            stableAudioOperation(id: "audio.sa3.diffusion.inpaint", title: "区间重绘", reference: true,
+            stableAudioOperation(id: "audio.sa3.diffusion.inpaint", title: "modelNode.owned.c081", reference: true,
                                  inpaint: true, maximumDuration: maximumDuration)
         ]
     }
 
     private static func stableAudioOperation(id: String, title: String, reference: Bool,
-                                             inpaint: Bool, maximumDuration: String) -> ModelNodeOperation {
+                                             inpaint: Bool, maximumDuration: Int) -> ModelNodeOperation {
         var inputs = [
-            ModelNodePort(id: "prompt", title: "声音描述", dataType: "String / UTF-8",
+            ModelNodePort(id: "prompt", title: "modelNode.owned.c082", dataType: "String / UTF-8",
                           requirement: .required,
-                          detail: "工作台要求非空；最多 1 MiB，最多 256 个实际 token。")
+                          detail: "modelNode.owned.c083")
         ]
         if reference {
-            inputs.append(ModelNodePort(id: "referenceAudio", title: "参考音频", dataType: "44.1 kHz stereo WAV",
+            inputs.append(ModelNodePort(id: "referenceAudio", title: "modelNode.owned.c084", dataType: "44.1 kHz stereo WAV",
                                         requirement: .required,
-                                        detail: "PCM16／24／32 或 Float32；请求时长须与来源在半个采样内一致。"))
+                                        detail: "modelNode.owned.c085"))
         }
         if inpaint {
-            inputs.append(ModelNodePort(id: "editRegion", title: "重绘区间", dataType: "原始来源采样帧半开区间",
+            inputs.append(ModelNodePort(id: "editRegion", title: "modelNode.owned.c086", dataType: "modelNode.owned.c087",
                                         requirement: .required,
-                                        detail: "非空且在来源界内；映射至 latent 4096 后也必须非空。"))
+                                        detail: "modelNode.owned.c088"))
         }
         let strengthFixed = !reference
         return ModelNodeOperation(
             id: id,
             title: title,
-            summary: inpaint ? "保留参考音频区间外内容，对指定采样帧范围重绘。" : (reference ? "以一段合法参考音频生成变奏。" : "仅根据文字描述生成完整声音。"),
+            summary: inpaint ? "modelNode.owned.c089" : (reference ? "modelNode.owned.c090" : "modelNode.owned.c091"),
             inputs: inputs,
             outputs: [
-                ModelNodePort(id: "audio", title: "生成音频", dataType: "44.1 kHz stereo Float32 WAV",
-                              requirement: .required, detail: "成功执行的主音频产物。")
+                ModelNodePort(id: "audio", title: "modelNode.owned.c092", dataType: "44.1 kHz stereo Float32 WAV",
+                              requirement: .required, detail: "modelNode.owned.c093")
             ],
             parameters: [
-                ModelNodeParameter(id: "duration", title: "时长", defaultValue: "6 秒",
-                                   acceptedValues: "> 0 且 ≤ \(maximumDuration)",
-                                   detail: reference ? "须与参考音频时长在半个采样内一致。" : "profile 的请求时长上限。", isAdjustable: true),
+                ModelNodeParameter(id: "duration", title: "modelNode.owned.c094", defaultValue: "modelNode.owned.c095",
+                                   acceptedValues: "modelNode.audio.durationLimit",
+                                   detail: reference ? "modelNode.owned.c096" : "modelNode.owned.c097", isAdjustable: true, localizationArguments: ["seconds": String(maximumDuration)]),
                 ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967294",
-                                   detail: "UInt32 最大值减一。", isAdjustable: true),
-                ModelNodeParameter(id: "steps", title: "采样步数", defaultValue: "8", acceptedValues: "1…100",
-                                   detail: "整数。", isAdjustable: true),
+                                   detail: "modelNode.owned.c098", isAdjustable: true),
+                ModelNodeParameter(id: "steps", title: "modelNode.owned.c062", defaultValue: "8", acceptedValues: "1…100",
+                                   detail: "modelNode.owned.c099", isAdjustable: true),
                 ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "1", acceptedValues: "1…15",
-                                   detail: "有限数。", isAdjustable: true),
+                                   detail: "modelNode.owned.c100", isAdjustable: true),
                 ModelNodeParameter(id: "strength", title: "Strength",
-                                   defaultValue: strengthFixed ? "1" : "工作台 0.5；CLI 1",
-                                   acceptedValues: strengthFixed ? "生成操作固定 1" : "0.01…1",
-                                   detail: strengthFixed ? "纯文字生成的固定配方。" : "参考变奏／重绘可调。",
+                                   defaultValue: strengthFixed ? "1" : "modelNode.owned.c101",
+                                   acceptedValues: strengthFixed ? "modelNode.owned.c102" : "0.01…1",
+                                   detail: strengthFixed ? "modelNode.owned.c103" : "modelNode.owned.c104",
                                    isAdjustable: !strengthFixed)
             ]
         )
@@ -292,56 +292,56 @@ public enum ModelNodeCatalog {
         id: "mrt2-small-export-v1",
         modality: .audio,
         title: "Magenta Realtime 2 · Small",
-        summary: "以器乐风格提示和有明确时基的音符序列生成短时长音乐；音符条件可明确缺席或显式为空。",
+        summary: "modelNode.owned.c105",
         modelIdentity: "google/magenta-realtime-2 · mrt2_small",
         revision: "010aa0dcb0dfd27b24f0ad07b4dad63e8f9521cc",
-        engine: "mlx.audio.mrt2 · 官方 MLX export + LiteRT text + SentencePiece",
-        device: "音频图采用 MLX 默认 GPU 策略；LiteRT 文字部分不声明为全 GPU；请求无设备选择，也不是逐次运行实测",
-        precision: "图内部精度未知；int16 输出按 /32768 转为 Float32",
+        engine: "modelNode.owned.c106",
+        device: "modelNode.owned.c107",
+        precision: "modelNode.owned.c108",
         availability: .workbench,
-        deploymentNote: "源码工作台已适配并有受限真实闭环；不表示任意音符、时长或机器都已验证。",
+        deploymentNote: "modelNode.owned.c109",
         operations: [
             ModelNodeOperation(
                 id: "audio.mrt2.note-conditioned",
-                title: "提示词／音符条件音乐",
-                summary: "按 25 Hz 帧时基生成 0.04…16 秒器乐；可提供音符，也可明确表达无音符条件。",
+                title: "modelNode.owned.c110",
+                summary: "modelNode.owned.c111",
                 inputs: [
-                    ModelNodePort(id: "prompt", title: "器乐风格提示", dataType: "String / UTF-8",
+                    ModelNodePort(id: "prompt", title: "modelNode.owned.c112", dataType: "String / UTF-8",
                                   requirement: .required,
-                                  detail: "非空，最多 4096 UTF-8 bytes、127 个 SentencePiece token。"),
-                    ModelNodePort(id: "noteSequence", title: "时长与音符序列", dataType: "AudioNoteSequence · 25 Hz",
+                                  detail: "modelNode.owned.c113"),
+                    ModelNodePort(id: "noteSequence", title: "modelNode.owned.c114", dataType: "AudioNoteSequence · 25 Hz",
                                   requirement: .required,
-                                  detail: "durationFrames 必填。notes 缺席表示不施加音符条件；notes=[] 表示显式零条件，两者语义不同且都不代表静音。")
+                                  detail: "modelNode.owned.c115")
                 ],
                 outputs: [
-                    ModelNodePort(id: "audio", title: "生成音乐", dataType: "48 kHz stereo Float32 WAV",
-                                  requirement: .required, detail: "成功执行的主音频产物。")
+                    ModelNodePort(id: "audio", title: "modelNode.owned.c116", dataType: "48 kHz stereo Float32 WAV",
+                                  requirement: .required, detail: "modelNode.owned.c093")
                 ],
                 parameters: [
-                    ModelNodeParameter(id: "durationFrames", title: "时长帧", defaultValue: "工作台新建默认 150 帧（6 秒）",
-                                       acceptedValues: "1…400 帧；25 Hz，即 0.04…16 秒",
-                                       detail: "所有音符结束帧不得超过该时长。", isAdjustable: true),
+                    ModelNodeParameter(id: "durationFrames", title: "modelNode.owned.c117", defaultValue: "modelNode.owned.c118",
+                                       acceptedValues: "modelNode.owned.c119",
+                                       detail: "modelNode.owned.c120", isAdjustable: true),
                     ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
-                                       detail: "采样随机种子。", isAdjustable: true),
-                    ModelNodeParameter(id: "notes", title: "音符联合限制", defaultValue: "示例旋律或无条件",
-                                       acceptedValues: "最多 512 音符；MIDI 0…127；0 ≤ start < end ≤ duration",
-                                       detail: "同音高音符不可重叠；不同音高可形成和弦。", isAdjustable: true),
-                    ModelNodeParameter(id: "warmupSteps", title: "Warmup", defaultValue: "5", acceptedValues: "固定 5",
-                                       detail: "固定导出配方。", isAdjustable: false),
-                    ModelNodeParameter(id: "temperature", title: "温度", defaultValue: "1.3", acceptedValues: "固定 1.3",
-                                       detail: "固定导出配方。", isAdjustable: false),
-                    ModelNodeParameter(id: "topK", title: "Top-k", defaultValue: "40", acceptedValues: "固定 40",
-                                       detail: "固定导出配方。", isAdjustable: false),
+                                       detail: "modelNode.owned.c121", isAdjustable: true),
+                    ModelNodeParameter(id: "notes", title: "modelNode.owned.c122", defaultValue: "modelNode.owned.c123",
+                                       acceptedValues: "modelNode.owned.c124",
+                                       detail: "modelNode.owned.c125", isAdjustable: true),
+                    ModelNodeParameter(id: "warmupSteps", title: "Warmup", defaultValue: "5", acceptedValues: "modelNode.owned.c126",
+                                       detail: "modelNode.owned.c127", isAdjustable: false),
+                    ModelNodeParameter(id: "temperature", title: "modelNode.owned.c031", defaultValue: "1.3", acceptedValues: "modelNode.owned.c128",
+                                       detail: "modelNode.owned.c127", isAdjustable: false),
+                    ModelNodeParameter(id: "topK", title: "Top-k", defaultValue: "40", acceptedValues: "modelNode.owned.c129",
+                                       detail: "modelNode.owned.c127", isAdjustable: false),
                     ModelNodeParameter(id: "cfg", title: "CFG", defaultValue: "MusicCoCa 3 / notes 1 / drums 1",
-                                       acceptedValues: "固定三组 CFG；mapper seed 固定 0",
-                                       detail: "不是 SA3 guidance 或 steps。", isAdjustable: false)
+                                       acceptedValues: "modelNode.owned.c130",
+                                       detail: "modelNode.owned.c131", isAdjustable: false)
                 ]
             )
         ],
         notes: [
-            "notes 缺席与空数组必须保留区别；显式空数组不是静音承诺。",
-            "最多 512 个音符；同音高不可重叠，和弦可以由不同音高的并行音符表达。",
-            "音高近似而非精确钢琴复现；不接受参考音频、重绘区间或歌词，也没有 SA3 的 steps／strength。"
+            "modelNode.owned.c132",
+            "modelNode.owned.c133",
+            "modelNode.owned.c134"
         ],
         evidencePaths: [
             "Backends/Audio/Models/mrt2-small.json",
@@ -354,51 +354,51 @@ public enum ModelNodeCatalog {
     private static let swiftF0 = ModelNodeDescriptor(
         id: "swift-f0-0.1.2-cpu-v1",
         modality: .audio,
-        title: "SwiftF0 0.1.2 · 音高分析",
-        summary: "对已验证原始音频选区做单声音高分析；这是分析节点，不生成声音，也不等同于 MIDI 转写。",
+        title: "modelNode.owned.c135",
+        summary: "modelNode.owned.c136",
         modelIdentity: "swift-f0 0.1.2-d1 · sha256 fa91bb45512b90339cf4b00a599ba8fe3a253c46419fcfe6b46df77a8a8336a5",
         revision: PitchAnalysisRequest.modelSHA256,
         engine: "cpu.pitch.swift-f0 · ONNX Runtime CPUExecutionProvider",
         device: "CPU",
-        precision: "FP32 输入；宿主派生 16 kHz mono Float32",
+        precision: "modelNode.owned.c137",
         availability: .workbench,
-        deploymentNote: "源码内部工作台音高分析已接入；AP1 音符编辑／MIDI 候选未接纳。",
+        deploymentNote: "modelNode.owned.c138",
         operations: [
             ModelNodeOperation(
                 id: "audio.pitch.analyze",
-                title: "分析单声音高",
-                summary: "锁定原始资产身份、版本、摘要和明确帧选区后，派生 16 kHz mono Float32 输入进行分析。",
+                title: "modelNode.owned.c139",
+                summary: "modelNode.owned.c140",
                 inputs: [
-                    ModelNodePort(id: "sourceSelection", title: "原始音频选区", dataType: "validated asset + frame range",
+                    ModelNodePort(id: "sourceSelection", title: "modelNode.owned.c141", dataType: "validated asset + frame range",
                                   requirement: .required,
-                                  detail: "原始来源须为 mono、8…192 kHz；选区 16 ms…120 s。派生为 256…1,920,000 个 16 kHz 样本，换算误差 ≤ 1 个派生 16 kHz 样本。")
+                                  detail: "modelNode.owned.c142")
                 ],
                 outputs: [
-                    ModelNodePort(id: "analysis", title: "音高分析", dataType: "application/vnd.d.pitch-analysis+json",
+                    ModelNodePort(id: "analysis", title: "modelNode.owned.c143", dataType: "application/vnd.d.pitch-analysis+json",
                                   requirement: .required,
-                                  detail: "PitchAnalysisResult：时间、来源、voiced、pitchHz? 与 confidence。"),
-                    ModelNodePort(id: "interpretation", title: "近似单音解释", dataType: "PitchInterpretation",
+                                  detail: "modelNode.owned.c144"),
+                    ModelNodePort(id: "interpretation", title: "modelNode.owned.c145", dataType: "PitchInterpretation",
                                   requirement: .optional,
-                                  detail: "宿主程序派生的最近十二平均律单音，最短 5×256 样本（80 ms）；不是模型 MIDI 或音频输出。")
+                                  detail: "modelNode.owned.c146")
                 ],
                 parameters: [
-                    ModelNodeParameter(id: "frequencyRange", title: "频率范围", defaultValue: "46.875…2093.75 Hz",
-                                       acceptedValues: "固定 fmin 46.875 / fmax 2093.75",
-                                       detail: "当前 profile 的固定模型范围。", isAdjustable: false),
-                    ModelNodeParameter(id: "confidenceThreshold", title: "有声阈值", defaultValue: "> 0.9",
-                                       acceptedValues: "固定 confidence > 0.9",
-                                       detail: "没有可调阈值；confidence 不是校准概率。", isAdjustable: false),
+                    ModelNodeParameter(id: "frequencyRange", title: "modelNode.owned.c147", defaultValue: "46.875…2093.75 Hz",
+                                       acceptedValues: "modelNode.owned.c148",
+                                       detail: "modelNode.owned.c149", isAdjustable: false),
+                    ModelNodeParameter(id: "confidenceThreshold", title: "modelNode.owned.c150", defaultValue: "> 0.9",
+                                       acceptedValues: "modelNode.owned.c151",
+                                       detail: "modelNode.owned.c152", isAdjustable: false),
                     ModelNodeParameter(id: "hop", title: "Hop", defaultValue: "256 samples @ 16 kHz",
-                                       acceptedValues: "固定 256",
-                                       detail: "解释层最短持续时间为 5 hops。", isAdjustable: false)
+                                       acceptedValues: "modelNode.owned.c153",
+                                       detail: "modelNode.owned.c154", isAdjustable: false)
                 ]
             )
         ],
         notes: [
-            "不修改或归一化原始音频；只分析宿主派生输入。",
-            "unvoiced 的精确含义仍有限，confidence 不是校准概率。",
-            "不提供 ASR、TTS、多声音高、音频生成或模型 MIDI 输出。",
-            "D 不附带模型权重。"
+            "modelNode.owned.c155",
+            "modelNode.owned.c156",
+            "modelNode.owned.c157",
+            "modelNode.owned.c158"
         ],
         evidencePaths: [
             "Sources/DInference/PitchAnalysis.swift",
@@ -410,57 +410,57 @@ public enum ModelNodeCatalog {
     private static let singing = ModelNodeDescriptor(
         id: "audio.singing.qixuan",
         modality: .audio,
-        title: "绮萱 2.7.0 + BigVGAN · 歌声合成",
-        summary: "以中文歌词、音符和显式发音锚点合成单声道歌声；声学模型与声码器组成一个复合节点。",
+        title: "modelNode.owned.c159",
+        summary: "modelNode.owned.c160",
         modelIdentity: "Qixuan 绮萱 2.7.0 DiffSinger/OpenUtau ONNX + nvidia/bigvgan_v2_44khz_128band_512x",
         revision: "BigVGAN 95a9d1dcb12906c03edd938d77b9333d6ded7dfb · Qixuan 2.7.0 fixture-bound",
         engine: "audio.singing.qixuan · Qixuan ONNX acoustic + BigVGAN vocoder",
-        device: "Qixuan original ONNX 固定 CPU；BigVGAN 按显式 profile 使用 CPU 或 MPS FP32；不自动回退",
-        precision: "Qixuan original ONNX CPU FP32；BigVGAN FP32 CPU 或 FP32 MPS；不是全 GPU",
+        device: "modelNode.owned.c162",
+        precision: "modelNode.owned.c163",
         availability: .backend,
-        deploymentNote: "仅源码后端与 CLI；普通 App 未由 AppSessionFactory 装配，AP1 UI 候选不在当前源。",
+        deploymentNote: "modelNode.owned.c164",
         operations: [
             ModelNodeOperation(
                 id: "audio.singing.qixuan",
-                title: "合成中文歌声",
-                summary: "在材料身份、profile 与使用确认等部署前提满足后，根据不可变乐句和发音数据合成歌声。",
+                title: "modelNode.owned.c165",
+                summary: "modelNode.owned.c166",
                 inputs: [
-                    ModelNodePort(id: "phrase", title: "歌唱乐句", dataType: "SingingPhrase",
+                    ModelNodePort(id: "phrase", title: "modelNode.owned.c167", dataType: "SingingPhrase",
                                   requirement: .required,
-                                  detail: "language=zh；中文歌词与 1…4096 个音符；MIDI 0…127，休止可为 null。音符须无缝覆盖整段。"),
-                    ModelNodePort(id: "pronunciations", title: "发音", dataType: "SingingPronunciations",
+                                  detail: "modelNode.owned.c168"),
+                    ModelNodePort(id: "pronunciations", title: "modelNode.owned.c169", dataType: "SingingPronunciations",
                                   requirement: .required,
-                                  detail: "须匹配 phrase ID／revision；每个歌词单元提供显式音素。休止单元使用 [\"SP\"]，发声单元不得包含 SP。"),
-                    ModelNodePort(id: "vowelIndices", title: "元音锚点", dataType: "[Int?]",
+                                  detail: "modelNode.owned.c170"),
+                    ModelNodePort(id: "vowelIndices", title: "modelNode.owned.c171", dataType: "[Int?]",
                                   requirement: .required,
-                                  detail: "逐歌词单元对应 pronunciations：发声单元必须指向范围内音素，休止单元必须为 null。")
+                                  detail: "modelNode.owned.c172")
                 ],
                 outputs: [
-                    ModelNodePort(id: "audio", title: "合成歌声", dataType: "44.1 kHz mono Float32 WAV",
-                                  requirement: .required, detail: "唯一公开节点产物。后端 JSON 记录可由结果 metadata.recordPath 指向，但不是创作输出端口。")
+                    ModelNodePort(id: "audio", title: "modelNode.owned.c173", dataType: "44.1 kHz mono Float32 WAV",
+                                  requirement: .required, detail: "modelNode.owned.c174")
                 ],
                 parameters: [
-                    ModelNodeParameter(id: "executionProfile", title: "执行 profile",
-                                       defaultValue: "须显式选择；CPU profile 为兼容选项",
+                    ModelNodeParameter(id: "executionProfile", title: "modelNode.owned.c175",
+                                       defaultValue: "modelNode.owned.c176",
                                        acceptedValues: "qixuan-2.7.0-bigvgan-44k-approx-v1 / qixuan-2.7.0-bigvgan-44k-approx-mps-fp32-v1",
-                                       detail: "两者都以 CPU FP32 跑 Qixuan；BigVGAN 分别为 FP32 CPU 或 FP32 MPS。profile 不做自动回退。", isAdjustable: true),
-                    ModelNodeParameter(id: "timebase", title: "时基与格式预算", defaultValue: "1,000,000 ticks/s",
-                                       acceptedValues: "总时长 1…600,000,000 ticks；1…4096 音符／歌词；总音素 ≤ 8192",
-                                       detail: "600 秒是格式预算，不是质量已实测上限。", isAdjustable: false),
-                    ModelNodeParameter(id: "recipe", title: "声学固定配方",
+                                       detail: "modelNode.owned.c177", isAdjustable: true),
+                    ModelNodeParameter(id: "timebase", title: "modelNode.owned.c178", defaultValue: "1,000,000 ticks/s",
+                                       acceptedValues: "modelNode.owned.c179",
+                                       detail: "modelNode.owned.c180", isAdjustable: false),
+                    ModelNodeParameter(id: "recipe", title: "modelNode.owned.c181",
                                        defaultValue: "hop 512 / head-tail 8 frames / depth 0.6",
                                        acceptedValues: "pitch 10 / variance 20 / acoustic 20 steps；context 500,000 ticks",
-                                       detail: "固定执行配方。", isAdjustable: false)
+                                       detail: "modelNode.owned.c182", isAdjustable: false)
                 ]
             )
         ],
         notes: [
-            "模型引用、profile、材料绑定与使用确认是环境准入前提，不是创作输入端口；确认不能创造第三方许可。",
-            "休止歌词单元对应一个休止音符、空歌词、仅 SP 音素和 null 元音锚点；发声单元不得包含 SP。",
-            "后端会产生 JSON 执行记录，公开 InferenceResult 通过 metadata.recordPath 描述其位置；它不是节点的第二个创作产物。",
-            "没有 seed、文字 prompt、strength 或 guidance。",
-            "近似 mel 重投影并非原始 DiffSinger 声码器路径。",
-            "MPS profile 只加速 FP32 BigVGAN；不能称整条链路为 GPU。"
+            "modelNode.owned.c183",
+            "modelNode.owned.c184",
+            "modelNode.owned.c185",
+            "modelNode.owned.c186",
+            "modelNode.owned.c187",
+            "modelNode.owned.c188"
         ],
         evidencePaths: [
             "Sources/DInference/SingingRequest.swift",
@@ -476,58 +476,58 @@ public enum ModelNodeCatalog {
         id: "wan21-t2v-1.3b-bf16-v1",
         modality: .video,
         title: "Wan 2.1 T2V · 1.3B BF16",
-        summary: "纯文字生成无声 H.264 MP4；当前 adapter 没有首帧、参考图、音频、遮罩或时间线输入。",
+        summary: "modelNode.owned.c189",
         modelIdentity: "Wan-AI/Wan2.1-T2V-1.3B",
         revision: "37ec512624d61f7aa208f7ea8140a131f93afc9a",
         engine: "mlx.video.wan21 · Python MLX · software H.264 encode",
-        device: "T5／DiT／VAE 采用 MLX 默认 GPU 策略且请求无设备选择；H.264 软件编码在 CPU；不是逐次运行实测",
-        precision: "T5／DiT BF16，time/head/modulation/norm 保留 FP32；VAE FP32",
+        device: "modelNode.owned.c190",
+        precision: "modelNode.owned.c191",
         availability: .workbench,
-        deploymentNote: "源码 App 与 CLI 已适配；理论几何上限不是任意硬件的实测承诺。",
+        deploymentNote: "modelNode.owned.c192",
         operations: [
             ModelNodeOperation(
                 id: "video.generate/1",
-                title: "文字生成视频",
-                summary: "依据正向与可选负向提示生成无声视频；当前 Wan 2.1 adapter 仅支持 T2V。",
+                title: "modelNode.owned.c193",
+                summary: "modelNode.owned.c194",
                 inputs: [
-                    ModelNodePort(id: "positivePrompt", title: "正向提示词", dataType: "String",
+                    ModelNodePort(id: "positivePrompt", title: "modelNode.owned.c195", dataType: "String",
                                   requirement: .required,
-                                  detail: "去除空白后非空；最多 512 token，超过时拒绝。"),
-                    ModelNodePort(id: "negativePrompt", title: "负向提示词", dataType: "String",
+                                  detail: "modelNode.owned.c196"),
+                    ModelNodePort(id: "negativePrompt", title: "modelNode.owned.c197", dataType: "String",
                                   requirement: .optional,
-                                  detail: "协议字段存在但可为空；最多 512 token，超过时拒绝。")
+                                  detail: "modelNode.owned.c198")
                 ],
                 outputs: [
-                    ModelNodePort(id: "video", title: "无声视频", dataType: "H.264 MP4 · Rec.709",
+                    ModelNodePort(id: "video", title: "modelNode.owned.c199", dataType: "H.264 MP4 · Rec.709",
                                   requirement: .required,
-                                  detail: "唯一公开 artifact；全范围 Rec.709 display RGB，编码写入 Rec.709 tags，不含音轨。")
+                                  detail: "modelNode.owned.c200")
                 ],
                 parameters: [
-                    ModelNodeParameter(id: "geometry", title: "画面尺寸", defaultValue: "832 × 480",
-                                       acceptedValues: "宽高为正且是 16 的倍数；max(width/16, height/16, latentFrames) ≤ 1024",
-                                       detail: "latentFrames = (frames - 1) / 4 + 1；联合限制是理论格式边界。", isAdjustable: true),
-                    ModelNodeParameter(id: "frames", title: "帧数", defaultValue: "17",
-                                       acceptedValues: "4n + 1，且与几何共同满足 latent 上限",
-                                       detail: "必须为正并满足联合限制。", isAdjustable: true),
-                    ModelNodeParameter(id: "frameRate", title: "帧率", defaultValue: "16/1 fps",
-                                       acceptedValues: "分子、分母均为正 Int32",
-                                       detail: "有理数帧率。", isAdjustable: true),
-                    ModelNodeParameter(id: "steps", title: "采样步数", defaultValue: "50", acceptedValues: "1…1000",
-                                       detail: "整数。", isAdjustable: true),
-                    ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "6", acceptedValues: "有限数且 > 0",
-                                       detail: "不静默改写。", isAdjustable: true),
-                    ModelNodeParameter(id: "shift", title: "Shift", defaultValue: "8", acceptedValues: "有限数且 > 0",
-                                       detail: "调度参数。", isAdjustable: true),
+                    ModelNodeParameter(id: "geometry", title: "modelNode.owned.c201", defaultValue: "832 × 480",
+                                       acceptedValues: "modelNode.owned.c202",
+                                       detail: "modelNode.owned.c203", isAdjustable: true),
+                    ModelNodeParameter(id: "frames", title: "modelNode.owned.c204", defaultValue: "17",
+                                       acceptedValues: "modelNode.owned.c205",
+                                       detail: "modelNode.owned.c206", isAdjustable: true),
+                    ModelNodeParameter(id: "frameRate", title: "modelNode.owned.c207", defaultValue: "16/1 fps",
+                                       acceptedValues: "modelNode.owned.c208",
+                                       detail: "modelNode.owned.c209", isAdjustable: true),
+                    ModelNodeParameter(id: "steps", title: "modelNode.owned.c062", defaultValue: "50", acceptedValues: "1…1000",
+                                       detail: "modelNode.owned.c099", isAdjustable: true),
+                    ModelNodeParameter(id: "guidance", title: "Guidance", defaultValue: "6", acceptedValues: "modelNode.owned.c210",
+                                       detail: "modelNode.owned.c211", isAdjustable: true),
+                    ModelNodeParameter(id: "shift", title: "Shift", defaultValue: "8", acceptedValues: "modelNode.owned.c210",
+                                       detail: "modelNode.owned.c212", isAdjustable: true),
                     ModelNodeParameter(id: "seed", title: "Seed", defaultValue: "42", acceptedValues: "0…4294967295",
-                                       detail: "UInt32 全范围。", isAdjustable: true)
+                                       detail: "modelNode.owned.c213", isAdjustable: true)
                 ]
             )
         ],
         notes: [
-            "不接受首帧、参考图、音频、mask 或 timeline；本节点没有 I2V 端口。",
-            "frames.rgb 是编码阶段内部输入；JSON 执行记录可由结果 metadata.recordPath 指向，两者都不是公开节点输出端口。",
-            "Wan 2.2 仅有研究性 latent 工作，不属于当前 Wan 2.1 adapter，也不列为可运行节点。",
-            "几何公式给出格式边界，不是当前机器的速度、内存或画质保证。"
+            "modelNode.owned.c214",
+            "modelNode.owned.c215",
+            "modelNode.owned.c216",
+            "modelNode.owned.c217"
         ],
         evidencePaths: [
             "Backends/Video/Models/wan21.json",

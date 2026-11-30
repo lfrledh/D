@@ -149,11 +149,11 @@ private func textMismatches(_ node: ModelNodeDescriptor, profile: TextModelProfi
     if generation.outputs.first?.requirement != .required { mismatches.append("text output requirement") }
     if capability.contract.inputRoles != [.prompt] { mismatches.append("typed text input roles") }
     if capability.contract.outputRole != .text { mismatches.append("typed text output role") }
-    if generation.parameters.first(where: { $0.id == "maximumPromptTokens" })?.defaultValue
+    if generation.parameters.first(where: { $0.id == "maximumPromptTokens" })?.defaultValue.modelNodeSourceText
         != String(settings.maximumPromptTokens) {
         mismatches.append("maximumPromptTokens default")
     }
-    if generation.parameters.first(where: { $0.id == "maximumOutputTokens" })?.defaultValue
+    if generation.parameters.first(where: { $0.id == "maximumOutputTokens" })?.defaultValue.modelNodeSourceText
         != String(settings.maximumOutputTokens) {
         mismatches.append("maximumOutputTokens default")
     }
@@ -190,19 +190,19 @@ private func imageMismatches(_ node: ModelNodeDescriptor, source: ModelCatalogEn
         if projected.outputs.first?.requirement != .required {
             mismatches.append("\(operationID) output requirement")
         }
-        if projected.parameters.first(where: { $0.id == "steps" })?.defaultValue
+        if projected.parameters.first(where: { $0.id == "steps" })?.defaultValue.modelNodeSourceText
             != String(capability.steps) {
             mismatches.append("\(operationID) steps default")
         }
-        if projected.parameters.first(where: { $0.id == "conditioningLength" })?.defaultValue
+        if projected.parameters.first(where: { $0.id == "conditioningLength" })?.defaultValue.modelNodeSourceText
             != String(capability.maximumTextTokens) {
             mismatches.append("\(operationID) conditioning default")
         }
-        if projected.parameters.first(where: { $0.id == "width" })?.defaultValue
+        if projected.parameters.first(where: { $0.id == "width" })?.defaultValue.modelNodeSourceText
             != source.imageProfile.map({ String($0.width) }) {
             mismatches.append("\(operationID) width default")
         }
-        if projected.parameters.first(where: { $0.id == "height" })?.defaultValue
+        if projected.parameters.first(where: { $0.id == "height" })?.defaultValue.modelNodeSourceText
             != source.imageProfile.map({ String($0.height) }) {
             mismatches.append("\(operationID) height default")
         }
@@ -242,11 +242,11 @@ private func audioDefaultMismatches(_ node: ModelNodeDescriptor,
     guard let projected = operation("audio.sa3.diffusion.generate", in: node) else {
         return ["audio default operation"]
     }
-    if projected.parameters.first(where: { $0.id == "seed" })?.defaultValue
+    if projected.parameters.first(where: { $0.id == "seed" })?.defaultValue.modelNodeSourceText
         != String(defaultRequest.seed) {
         mismatches.append("audio default seed")
     }
-    if projected.parameters.first(where: { $0.id == "steps" })?.defaultValue
+    if projected.parameters.first(where: { $0.id == "steps" })?.defaultValue.modelNodeSourceText
         != String(defaults.steps) {
         mismatches.append("audio default steps")
     }

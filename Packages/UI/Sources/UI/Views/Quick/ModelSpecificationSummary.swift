@@ -56,7 +56,7 @@ struct ModelSpecificationSummary: View {
             ModelSpecificationFields(descriptor: descriptor)
             if let descriptor {
                 DisclosureGroup(workspaceText(language, "modelSpecification")) {
-                    Text(ModelNodeUILocalization.owned(descriptor.precision, language: language)).font(.caption).textSelection(.enabled)
+                    Text(ModelNodeUILocalization.owned(descriptor.precision, language: language, arguments: descriptor.localizationArguments)).font(.caption).textSelection(.enabled)
                     if descriptor.modelIdentity == "black-forest-labs/FLUX.2-dev" && descriptor.revision == "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c" { Text(workflowText(language, "model.spec.guidanceDistillation")).font(.caption) }
                     if let reason = descriptor.unrecordedScaleReasonKey { Text(workflowText(language, reason)).font(.caption) }
                     if let scale = descriptor.parameterScale {
