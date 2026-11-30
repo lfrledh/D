@@ -679,7 +679,7 @@ public struct DualWorkbenchView: View {
             }
         }
         .onChange(of: libraryVisible) { _, shown in if shown { navigationIntent = UUID() } }
-        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory == .audio ? workflowText(language, "quick.audio.chooseModel") : workflowText(language, "childPanel.name.library"),
+        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : workflowText(language, "childPanel.name.library"),
             size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {

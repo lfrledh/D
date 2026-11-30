@@ -20,7 +20,7 @@ struct QuickAudioSettings: View {
                         .textFieldStyle(WorkbenchGlassTextFieldStyle()).accessibilityIdentifier("quick-audio-duration")
                 } else { parameter("duration", draft: draft, title: "duration", hideTitle: true) }
                 Stepper(value: Binding(get: { draft.attempts }, set: { quick.setAttempts($0, draftID: draft.id) }), in: 1...8) {
-                    Text(audioText(language, "count") + " · \(draft.attempts)")
+                    Text(workflowText(language, "quick.field.count") + " · \(draft.attempts)")
                 }
                 if form == .aceGenerate {
                     WorkbenchPicker(audioText(language, "vocal"), selection: Binding(get: { draft.node.parameters["vocal"]?.string ?? "instrumental" }, set: { quick.setParameter("vocal", value: .text($0), draftID: draft.id) })) {
@@ -78,9 +78,9 @@ struct QuickAudioInput: View {
     }
     private func editor(_ key: String, title: String, placeholder: String? = nil, draft: QuickDraft) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(audioText(language, title)).font(.subheadline)
+            Text(key == "promptText" ? workflowText(language, "quick.field.prompt") : audioText(language, title)).font(.subheadline)
             TextSourcesQuestionEditor(value: draft.node.parameters[key]?.string ?? "", editEpoch: 0, isEditable: true,
-                accessibilityIdentifier: "quick-audio-" + key, accessibilityLabel: audioText(language, title),
+                accessibilityIdentifier: "quick-audio-" + key, accessibilityLabel: key == "promptText" ? workflowText(language, "quick.field.prompt") : audioText(language, title),
                 onEdit: { quick.setParameter(key, value: .text($0), draftID: draft.id) },
                 placeholder: placeholder.map { audioText(language, $0) })
                 .id([draft.id, key]).frame(height: key == "lyricsText" ? (compact ? 56 : 72) : (compact ? 48 : 64)).padding(4).workbenchInputSurface()
@@ -114,7 +114,7 @@ struct QuickAudioCandidate: View {
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(name.isEmpty ? audioText(language, "assets") : name).lineLimit(2)
+            Text(name.isEmpty ? consistencyText(language, "tabs.results") : name).lineLimit(2)
             HStack(spacing: 8) {
                 if let seconds { Text(String(format: "%.2f s", seconds)).monospacedDigit() }
                 if let attempt { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(attempt)])) }

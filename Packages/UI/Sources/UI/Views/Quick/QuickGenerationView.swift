@@ -142,7 +142,7 @@ struct QuickGenerationView: View {
                     .position(x: shell.center.midX, y: shell.center.midY)
                     .workbenchMorph(value: leftShown).workbenchMorph(value: rightShown)
                 WorkbenchSidebar(leading: true, expanded: leftShown,
-                    title: quick.category == .audio ? audioText("settings") : consistencyText(language, "tabs." + leftTab.rawValue),
+                    title: consistencyText(language, "tabs." + leftTab.rawValue),
                     identifier: "quick-settings-toggle", hostIdentifier: "quick-settings-host",
                     toggle: { sidebars.leading.toggle() }) {
                         if quick.category == .audio {
@@ -173,19 +173,19 @@ struct QuickGenerationView: View {
                 }.frame(width: shell.widths.leading, height: shell.panelHeight)
                     .position(x: shell.panel(leading: true).midX, y: shell.panel(leading: true).midY)
                 WorkbenchSidebar(leading: false, expanded: rightShown,
-                    title: quick.category == .audio ? audioText(rightTab == .results ? "assets" : "history") : consistencyText(language, "tabs." + rightTab.rawValue),
+                    title: consistencyText(language, "tabs." + rightTab.rawValue),
                     identifier: "quick-assets-toggle", hostIdentifier: "quick-assets-host",
                     toggle: { sidebars.trailing.toggle() }) {
                         VStack(spacing: 0) {
                             WorkbenchSidebarTabs(title: consistencyText(language, "tabs.output"), selection: $rightTab, choices: [
-                                (.results, quick.category == .audio ? audioText("assets") : consistencyText(language, "tabs.results")), (.history, quick.category == .audio ? audioText("history") : consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-")
+                                (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-")
                             WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
                                 if tab == .results {
                         let references = mediaReferences
                         let selectedReference = selectedMedia(in: references)
                         WorkbenchScrollView {
                             LazyVStack(alignment: .leading, spacing: 10) {
-                                if quick.category != .audio { Text(refinementText("resultsAndCandidates", fallback: "结果与候选")).font(.caption.bold()) }
+                                Text(refinementText("resultsAndCandidates", fallback: "结果与候选")).font(.caption.bold())
                                 ForEach(Array(references.enumerated()), id: \.element) { index, reference in
                                     Button { selectedResults[quick.category] = reference } label: {
                                         VStack(alignment: .leading, spacing: 4) {
@@ -201,8 +201,8 @@ struct QuickGenerationView: View {
                                             index: index, count: references.count, selected: selectedReference == reference))
                                 }
                                 if references.isEmpty {
-                                    if quick.category != .audio { ForEach(quick.visibleRuns) { run in runCard(run) } }
-                                    if quick.visibleRuns.isEmpty || quick.category == .audio { Text(refinementText("noResults", fallback: "尚无结果")).foregroundStyle(.secondary).padding() }
+                                    ForEach(quick.visibleRuns) { run in runCard(run) }
+                                    if quick.visibleRuns.isEmpty { Text(refinementText("noResults", fallback: "尚无结果")).foregroundStyle(.secondary).padding() }
                                 }
                             }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 16)
                         }
@@ -264,7 +264,7 @@ struct QuickGenerationView: View {
                         status: readinessTitle(quick.draft?.node.parameters["modelID"]?.string ?? ""), statusProject: model.projectSession, change: onChooseModel, compact: quick.category == .audio)
                     WorkbenchModelRecoveryView(identity: quick.draft?.node.parameters["modelID"]?.string ?? "",
                         project: model.projectSession, onRecover: onRecoverModel ?? onChooseModel)
-                } else { Button(quick.category == .audio ? audioText("chooseModel") : consistencyText(language, "MODEL-CHANGE"), action: onChooseModel) }
+                } else { Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel) }
                 if let draft = quick.draft {
                     if quick.category == .audio {
                         WorkbenchMenu {
@@ -384,7 +384,7 @@ struct QuickGenerationView: View {
                                     }
                                 }.padding(.top, 12)
                             }
-                            Stepper(workflowText(language, "refinement.quick.attemptCount", arguments: ["count": String(draft.attempts)]), value: Binding(get: { draft.attempts },
+                            Stepper(workflowText(language, "quick.field.count") + " · \(draft.attempts)", value: Binding(get: { draft.attempts },
                                 set: { quick.setAttempts($0, draftID: draft.id) }), in: 1...8)
                             Text(baselineText(language, "label.3238f75ca285"))
                                 .font(.caption).foregroundStyle(.secondary)
@@ -397,7 +397,7 @@ struct QuickGenerationView: View {
                             if let error = quick.error { WorkbenchIssueText(raw: error, key: quick.errorCode).foregroundStyle(.red).textSelection(.enabled) }
                             ContentUnavailableView(baselineText(language, "label.48ccfc0d2104"), systemImage: "square.stack.3d.up",
                                 description: Text(baselineText(language, "label.6f33836bdd1a")))
-                            Button(baselineText(language, "label.72f5f0e15b59"), action: onChooseModel)
+                            Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
                         }
                     }.padding(22)
                 }
@@ -409,11 +409,11 @@ struct QuickGenerationView: View {
                 Spacer()
                 if quick.isRunning {
                     ProgressView().controlSize(.small)
-                    Button(quick.category == .audio ? audioText("stop") : baselineText(language, "label.ea6aa5fbc2d9")) { Task { await quick.cancel() } }
+                    Button(workflowText(language, "quick.action.stop")) { Task { await quick.cancel() } }
                 } else if quick.pendingSaveRunID != nil || quick.saveIssue != nil {
-                    Button(quick.category == .audio ? audioText("retrySave") : baselineText(language, "label.fb412bfea70f")) { Task { await quick.retrySave() } }
+                    Button(baselineText(language, "label.fb412bfea70f")) { Task { await quick.retrySave() } }
                 } else {
-                    Button(quick.category == .audio ? audioText("generate") : baselineText(language, "label.1ad1463fe16f")) { quick.start() }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                    Button(workflowText(language, "quick.action.generate")) { quick.start() }.buttonStyle(WorkbenchPrimaryButtonStyle())
                         .disabled(!quick.canStart)
                         .accessibilityIdentifier("quick-generate")
                 }
@@ -719,7 +719,7 @@ struct QuickParameterField: View {
     var titleOverride: String? = nil
     var hidesTitle = false
     @Environment(\.dLanguageStore) private var language
-    private var title: String { titleOverride ?? WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: language) }
+    private var title: String { titleOverride ?? (["task", "promptText"].contains(field.id) ? workflowText(language, "quick.field.prompt") : WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: language)) }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !hidesTitle { Text(title).font(.subheadline) }

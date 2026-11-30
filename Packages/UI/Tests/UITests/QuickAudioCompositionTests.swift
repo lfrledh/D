@@ -35,9 +35,9 @@ import Testing
         #expect(text.undoManager?.canUndo == true)
         text.undoManager?.undo(); try await settle()
         #expect(!text.hasMarkedText()); #expect(quick.state.runs.isEmpty)
-        #expect(language.text("quick.audio.description", fallback: "missing") == "Music description")
+        #expect(language.text("quick.field.prompt", fallback: "missing") == "Prompt")
         #expect(workflowText(language, "workflow.action.chooseModel") == "Choose Model")
-        try language.select("zh-Hans"); #expect(language.text("quick.audio.generate", fallback: "missing") == "生成音频")
+        try language.select("zh-Hans"); #expect(language.text("quick.action.generate", fallback: "missing") == "生成")
         try await quick.prepareForTermination(); try await store.close()
     }
 
