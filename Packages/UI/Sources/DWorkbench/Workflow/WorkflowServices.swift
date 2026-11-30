@@ -38,6 +38,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
 /// Concrete application operations share the existing Store and runtime. No view or global selected document is consulted.
 @MainActor public final class WorkflowServices: WorkflowOperationServices {
+    private let creationText: @MainActor (String, String) -> String
     public let store: ProjectStore
     private let session: WorkbenchSession
     private let resolveModel: @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding
@@ -163,8 +164,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public var hasPendingSaves: Bool { !pending.isEmpty }
 
     public init(store: ProjectStore, session: WorkbenchSession, registry: WorkflowRegistry = .standard,
+                creationText: @escaping @MainActor (String, String) -> String = { _, fallback in fallback },
                 defaultIdentity: @escaping @MainActor (WorkflowModelKind) -> String = { _ in "" },
                 resolveModel: @escaping @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding) {
+        self.creationText = creationText
         self.store = store; self.session = session; self.registry = registry; self.resolveModel = resolveModel; self.defaultIdentity = defaultIdentity
     }
 
@@ -964,7 +967,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             case .receipt: throw WorkflowIssue("回执不是可导出内容。", code: "workflow.issue.receiptNotExportable")
             }
             return try await store.exportWorkflowDatum(datum, format: format,
-                name: context.node.parameters["fileName"]?.string ?? "D作品", exportID: context.stepID, directory: destination)
+                name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination)
         }
         let refs: [WorkflowAssetReference]
         switch value {
@@ -976,11 +979,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if case .asset(let reference) = datum, context.node.parameters["format"]?.string != "json" && context.node.parameters["format"]?.string != "midi" { refs = [reference] }
             else {
                 return try await store.exportWorkflowDatum(datum, format: context.node.parameters["format"]?.string ?? "json",
-                    name: context.node.parameters["fileName"]?.string ?? "D作品", exportID: context.stepID, directory: destination)
+                    name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination)
             }
         case .receipt: throw WorkflowIssue("回执不是可导出媒体。", code: "workflow.issue.receiptNotMedia")
         }
-        return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? "D作品",
+        return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"),
             exportID: context.stepID, directory: destination)
     }
 }

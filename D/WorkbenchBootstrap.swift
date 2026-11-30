@@ -235,8 +235,8 @@ final class WorkbenchBootstrap {
             let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore
             do {
-                if FileManager.default.fileExists(atPath: quickURL.path) { quickStore = try await ProjectStore.open(at: quickURL) }
-                else { quickStore = try await ProjectStore.create(at: quickURL, name: languageStore.text("refinement.shell.quickMode", fallback: "Quick Generation")) }
+                if FileManager.default.fileExists(atPath: quickURL.path) { quickStore = try await ProjectStore.open(at: quickURL, creationNames: .init(text: { [languageStore] in languageStore.text($0, fallback: $1) })) }
+                else { quickStore = try await ProjectStore.create(at: quickURL, name: languageStore.text("refinement.shell.quickMode", fallback: "Quick Generation"), creationNames: .init(text: { [languageStore] in languageStore.text($0, fallback: $1) })) }
             } catch {
                 // A damaged automatic record never becomes an empty replacement or blocks existing named projects.
                 startupError = "快速创作记录暂不可用，原件保留；仍可打开已有项目。\n" + error.localizedDescription

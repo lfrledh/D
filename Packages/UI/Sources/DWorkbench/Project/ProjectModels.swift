@@ -1,6 +1,33 @@
 import DInference
 import Foundation
 
+/// Names for newly created records only. Existing names and legacy decoding remain unchanged.
+/// Resolve once before opening a Store, because opening may recover unpublished records.
+public struct ProjectCreationNames: Sendable, Equatable {
+    public var initialDocument: String
+    public var pitchCandidate: String
+    public var candidate: String
+    public var videoCandidate: String
+    public var recoveredVideo: String
+    public init() {
+        initialDocument = "Image Exploration"
+        pitchCandidate = "Pitch Analysis Candidate"
+        candidate = "Candidate {number}"
+        videoCandidate = "Video Candidate {number}"
+        recoveredVideo = "Recovered Video Candidate"
+    }
+    @MainActor public init(text: (String, String) -> String) {
+        initialDocument = text("project.creation.initialDocument", "Image Exploration")
+        pitchCandidate = text("project.creation.pitchCandidate", "Pitch Analysis Candidate")
+        candidate = text("project.creation.candidate", "Candidate {number}")
+        videoCandidate = text("project.creation.videoCandidate", "Video Candidate {number}")
+        recoveredVideo = text("project.creation.recoveredVideo", "Recovered Video Candidate")
+    }
+    public func candidateName(_ number: Int, video: Bool = false) -> String {
+        (video ? videoCandidate : candidate).replacingOccurrences(of: "{number}", with: String(number))
+    }
+}
+
 public enum JobState: String, Codable, Sendable, CaseIterable {
     case queued, preparing, generating, cancelling, releasing, saving
     case completed, cancelled, failed, interrupted

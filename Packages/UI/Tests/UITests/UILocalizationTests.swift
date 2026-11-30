@@ -8,6 +8,31 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func newProjectNamesFollowCreationLanguageAndColdReadKeepsUserNames() async throws {
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent("creation-language-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        for locale in ["en", "zh-Hans"] {
+            try language.select(locale)
+            let names = ProjectCreationNames(text: { language.text($0, fallback: $1) })
+            let url = root.appendingPathComponent(locale + ".dproject")
+            let store = try await ProjectStore.create(at: url, name: "用户指定 Project", creationNames: names)
+            let initial = await store.snapshot()
+            #expect(initial.documents.first?.name == language.text("project.creation.initialDocument", fallback: "MISSING"))
+            #expect(initial.name == "用户指定 Project")
+            let id = try #require(initial.documents.first?.id)
+            _ = try await store.renameDocument(id: id, name: "图像探索")
+            let saved = await store.snapshot()
+            try await store.close()
+            try language.select(locale == "en" ? "zh-Hans" : "en")
+            let reopened = try await ProjectStore.open(at: url, creationNames: .init(text: { language.text($0, fallback: $1) }))
+            #expect(await reopened.snapshot() == saved)
+            try await reopened.close()
+        }
+    }
+
     @Test func completeJapaneseFixtureLoadsByResourceDiscoveryWithoutBusinessChanges() throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("language-fixture-\(UUID().uuidString)")

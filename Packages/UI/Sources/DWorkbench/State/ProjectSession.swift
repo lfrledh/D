@@ -22,6 +22,7 @@ public final class ProjectSession {
     isolated deinit { modelObservation?.cancel() }
     /// Supplied by the UI for new system-owned names only; persisted names are untouched.
     @ObservationIgnored public var creationText: @MainActor (String, String) -> String = { _, fallback in fallback }
+    private var creationNames: ProjectCreationNames { .init(text: creationText) }
     public private(set) var manifest: ProjectManifest?
     public private(set) var projectURL: URL?
     /// Quick records restored with a named project keep that project instance as owner.
@@ -373,7 +374,7 @@ public final class ProjectSession {
         do {
             let lease = try await access.restore(entry.bookmark)
             do {
-                let candidate = try await ProjectStore.open(at: lease.url)
+                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
                 try await activate(candidate, lease: lease)
                 return errorMessage == nil
             } catch { await access.release(lease); throw error }
@@ -588,7 +589,7 @@ public final class ProjectSession {
                         // One immutable result in the existing asset store; no hidden graph or
                         // automatic publication into a user's workflow, acceptance, or downstream run.
                         _ = try await currentStore.publishWorkflowAsset(data: Data(candidate.replacement.utf8),
-                            mediaType: "text/plain", name: "文字改写候选", operationID: "d.text.rewrite",
+                            mediaType: "text/plain", name: self.creationText("project.creation.textRewrite", "Text Rewrite Candidate"), operationID: "d.text.rewrite",
                             request: candidate.request, details: try candidate.executionDetails(),
                             assetID: candidate.runID)
                         guard self.textContextID == identity else { return }
@@ -642,7 +643,7 @@ public final class ProjectSession {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let candidate = try await ProjectStore.create(at: url, name: url.deletingPathExtension().lastPathComponent)
+            let candidate = try await ProjectStore.create(at: url, name: url.deletingPathExtension().lastPathComponent, creationNames: creationNames)
             try await activate(candidate, selected: url)
         } catch { report(error, context: "无法创建项目", contextCode: "state.context.createProjectFailed") }
     }
@@ -688,7 +689,7 @@ public final class ProjectSession {
         do {
             let lease = try await access.acquire(selected: url)
             do {
-                let candidate = try await ProjectStore.open(at: lease.url)
+                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
                 try await activate(candidate, lease: lease)
             } catch {
                 await access.release(lease)
@@ -705,7 +706,7 @@ public final class ProjectSession {
         do {
             let lease = try await access.restore(bookmark)
             do {
-                let candidate = try await ProjectStore.open(at: lease.url)
+                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
                 try await activate(candidate, lease: lease)
             } catch {
                 await access.release(lease)
@@ -786,7 +787,7 @@ public final class ProjectSession {
                 phases.removeValue(forKey: id); phaseCodes.removeValue(forKey: id)
                 liveStates.removeValue(forKey: id)
             }
-            applyManifest(try await relocated.recoverPublishedArtifacts())
+            applyManifest(try await relocated.recoverPublishedArtifacts(names: creationNames))
             await refreshAssets()
             if let audio, let documentID = activeDocumentID, activeDocument?.kind == .audio {
                 _ = await audio.refreshInspection(contextID: audio.contextID, documentID: documentID)
@@ -827,7 +828,7 @@ public final class ProjectSession {
         if !isInternalWorkspace { settings.set(lease.bookmark, forKey: Self.projectBookmarkKey) }
         manifest = await candidate.snapshot()
         if !isTemporaryChatWorkspace, let owner = createdSession.artifactStore, owner !== candidate {
-            do { manifest = try await candidate.recoverSharedRuntimeArtifacts(from: owner) }
+            do { manifest = try await candidate.recoverSharedRuntimeArtifacts(from: owner, names: creationNames) }
             catch { reportIssue(WorkflowIssue("共享计算产物尚未恢复，原文件保留：" + error.localizedDescription, code: "state.notice.sharedResultRecoveryPending", arguments: WorkflowIssue.causeArguments(for: error))) }
         }
         let restoredChat = makeChatController(store: candidate)
@@ -937,7 +938,7 @@ public final class ProjectSession {
         if let temporaryChatSession { return temporaryChatSession }
         guard !changingTemporaryChat, !closePending, !isChangingProject, let session, let store else { throw WorkflowIssue("工作区尚未就绪。", code: "state.failure.workspaceNotReady") }
         changingTemporaryChat = true; defer { changingTemporaryChat = false }
-        let owned = try await ChatTemporaryStorage.create(in: cacheParent)
+        let owned = try await ChatTemporaryStorage.create(in: cacheParent, name: creationText("chat.creation.temporaryWorkspace", "Temporary chat"), creationNames: creationNames)
         // Borrow the current execution owner; never construct a second model engine.
         let borrowed = session.borrowed(artifactStore: session.artifactStore ?? store)
         let child = ProjectSession(sessionFactory: { _ in borrowed }, settings: settings,
@@ -1078,7 +1079,7 @@ public final class ProjectSession {
     private func makeExplicitOperationServices(allowDrainingQuick: Bool) throws -> WorkflowServices {
         guard let store, let session, !closePending || allowDrainingQuick else { throw WorkflowIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared") }
         try rememberCurrentWorkflowModels()
-        return WorkflowServices(store: store, session: session,
+        return WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] in self?.defaultWorkflowModel($0) ?? "" },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
@@ -1091,7 +1092,7 @@ public final class ProjectSession {
         guard workflow == nil, let store, let session, !closePending else { return }
         do { try rememberCurrentWorkflowModels() }
         catch { report(error, context: "流程模型记录不可用", contextCode: "state.context.workflowModelRecordsUnavailable") }
-        let services = WorkflowServices(store: store, session: session,
+        let services = WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] kind in self?.defaultWorkflowModel(kind) ?? "" },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("项目已切换。", code: "state.failure.projectChanged") }
@@ -1902,7 +1903,7 @@ public final class ProjectSession {
             guard self.store === store, !isChangingProject, !closePending else { throw WorkflowIssue("项目已切换；未向另一项目创建文稿。", code: "state.failure.projectChangedDocumentNotCreated") }
             // Explicitly create a fresh editable draft; never replace the currently open user's text.
             let previousDocumentID = text?.editor.document.id
-            await createTextDocument(name: "来自流程的文稿")
+            await createTextDocument(name: creationText("project.creation.workflowDocument", "Document from Workflow"))
             guard self.store === store, let text, text.editor.document.id != previousDocumentID else {
                 throw WorkflowIssue("未能创建新文稿；未替换当前文稿。", code: "state.failure.newDocumentCreationFailed")
             }
@@ -2207,7 +2208,7 @@ public final class ProjectSession {
                let request = manifest?.jobs.first(where: { $0.id == id })?.request {
                 localResult = try await store.copyRuntimeResult(result, request: request, from: owner)
             } else { localResult = result }
-            applyManifest(try await store.complete(id: id, result: localResult))
+            applyManifest(try await store.complete(id: id, result: localResult, names: creationNames))
             if automaticResultSelectionEnabled, activeDocument?.kind == .image, !showingAllArtworks, origin == activeDocumentID, selection == selectionVersion,
                let assetID = manifest?.jobs.first(where: { $0.id == id })?.artifactIDs.first {
                 await selectAsset(assetID)
@@ -2270,8 +2271,8 @@ public final class ProjectSession {
                 liveStates.removeValue(forKey: id)
             }
             if let owner = session?.artifactStore, owner !== store {
-                applyManifest(try await store.recoverSharedRuntimeArtifacts(from: owner))
-            } else { applyManifest(try await store.recoverPublishedArtifacts()) }
+                applyManifest(try await store.recoverSharedRuntimeArtifacts(from: owner, names: creationNames))
+            } else { applyManifest(try await store.recoverPublishedArtifacts(names: creationNames)) }
             await refreshAssets()
         } catch { report(error, context: "恢复尚未完成，请确认项目磁盘可用且允许写入", contextCode: "state.context.recoveryIncomplete") }
     }
@@ -2443,7 +2444,7 @@ public final class ProjectSession {
                 throw AudioMediaError.unavailable("录音开始前项目或输入已改变", presentationCode: "media.audio.unavailable.recordingInputChanged")
             }
             workflowCapture?.admitted = true
-            let identity = await audio.startRecordingWithIdentity(name: "流程原声")
+            let identity = await audio.startRecordingWithIdentity(name: creationText("project.creation.workflowRecording", "Workflow Recording"))
             guard workflowCapture?.id == id else { return }
             guard let identity else { throw AudioMediaError.unavailable(audio.errorMessage ?? "未开始录音", presentationCode: audio.errorCode ?? "media.audio.recordingNotStarted", arguments: audio.errorArguments) }
             workflowCapture?.identity = identity
@@ -2638,7 +2639,7 @@ public final class ProjectSession {
         do {
             try await prepareAudioNavigation()
             try await flushDraft(to: store)
-            applyManifest(try await store.createRecipeDocument(recipe))
+            applyManifest(try await store.createRecipeDocument(recipe, name: creationText("project.creation.fromRecipe", "From PNG Recipe")))
             showingAllArtworks = false
             loadActiveDocument()
             return true
@@ -3383,7 +3384,7 @@ public final class ProjectSession {
             audioCreationTransport.stopPlayback()
             try await prepareAudioNavigation()
             try await flushDraft(to: store)
-            applyManifest(try await store.createAudioCreation(sourceAssetID: sourceAssetID))
+            applyManifest(try await store.createAudioCreation(name: creationText("project.creation.audio", "Audio Creation"), sourceAssetID: sourceAssetID))
             showingAllArtworks = false
             loadActiveDocument()
         } catch { audio?.resumeAdmissions(); report(error, context: "声音创作未能新建；已有作品未改变", contextCode: "state.context.audioCreationFailed") }
@@ -3651,7 +3652,7 @@ public final class ProjectSession {
             stopVideoPreview()
             try await prepareAudioNavigation()
             try await flushDraft(to: store)
-            applyManifest(try await store.createVideoCreation())
+            applyManifest(try await store.createVideoCreation(name: creationText("project.creation.video", "Video Creation")))
             showingAllArtworks = false
             loadActiveDocument()
         } catch { audio?.resumeAdmissions(); report(error, context: "视频创作未能新建；已有作品未改变", contextCode: "state.context.videoCreationFailed") }

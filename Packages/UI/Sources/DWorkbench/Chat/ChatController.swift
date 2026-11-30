@@ -100,7 +100,7 @@ public enum ChatGenerationPhase: String, Sendable {
         defer { if admittedActivity == nil { endExternalActivity(activity) } }
         let data = try await store.workflowData(reference)
         guard String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("成果不是UTF-8文字。", code: "chat.error.artifactNotUTF8") }
-        return try await destination.publishWorkflowAsset(data: data, mediaType: "text/plain", name: "Temporary chat · selected result",
+        return try await destination.publishWorkflowAsset(data: data, mediaType: "text/plain", name: creationText("chat.creation.retainedTemporaryResult", "Temporary chat · selected result"),
             operationID: "d.chat.retain-temporary-result", details: ["selectedContentSHA256": reference.sha256,
                 "provenance": "Explicit content-only copy; private temporary prompt/history not included"]).record.reference
     }
@@ -408,7 +408,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
     /// Explicitly publish a selection; source text and prior answer versions stay unchanged.
-    public func saveQuote(_ quote: ChatQuoteSelection, sessionID: UUID, assetID: UUID = UUID()) async throws -> WorkflowAssetReference {
+    public func saveQuote(_ quote: ChatQuoteSelection, sessionID: UUID, assetID: UUID = UUID(), name: String? = nil) async throws -> WorkflowAssetReference {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         guard allowsSubmission(), !session.archived, session.contextChoices?.deletedAt == nil else { throw WorkflowIssue("请在可用会话中保存选段。", code: "chat.error.quoteUnavailableConversation") }
         try quote.validate(against: quoteSource(kind: quote.sourceKind, id: quote.sourceID, sessionID: sessionID))
@@ -418,7 +418,7 @@ public enum ChatGenerationPhase: String, Sendable {
         } else {
             parents = session.messages.first { $0.id == quote.sourceID }?.attemptID.flatMap { id in session.attempts.first { $0.id == id }?.output }.map { [$0] } ?? []
         }
-        return try await store.publishWorkflowAsset(data: Data(quote.text.utf8), mediaType: "text/plain", name: "引用选段",
+        return try await store.publishWorkflowAsset(data: Data(quote.text.utf8), mediaType: "text/plain", name: name ?? creationText("chat.creation.quote", "Quoted Selection"),
             parents: parents, operationID: "d.chat.quote", stepID: assetID,
             details: ["chatSessionID": sessionID.uuidString, "sourceKind": quote.sourceKind.rawValue,
                       "sourceID": quote.sourceID.uuidString, "sourceVersion": quote.sourceVersion,
@@ -431,7 +431,8 @@ public enum ChatGenerationPhase: String, Sendable {
         let addition = "[Quote · " + quote.sourceKind.rawValue + " · " + quote.sourceID.uuidString + "]\n" + quote.text + "\n[/Quote]\n" + instruction
         let draft = captured.draft + (captured.draft.isEmpty ? "" : "\n\n") + addition
         guard draft.utf8.count <= 1_048_576, captured.attachments.count < 32, instruction.utf8.count <= 16_384 else { throw WorkflowIssue("引用超过草稿或附件容量；原文未改。", code: "chat.error.quoteCapacity") }
-        let reference = try await saveQuote(quote, sessionID: sessionID, assetID: assetID)
+        let name = creationText("chat.creation.quote", "Quoted Selection")
+        let reference = try await saveQuote(quote, sessionID: sessionID, assetID: assetID, name: name)
         try Task.checkCancellation(); try requireLoaded(); let i = try index(sessionID)
         try quote.validate(against: quoteSource(kind: quote.sourceKind, id: quote.sourceID, sessionID: sessionID))
         guard allowsSubmission(), !state.sessions[i].archived, state.sessions[i].contextChoices?.deletedAt == nil,
@@ -439,7 +440,7 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("草稿或来源已改变；选段已保存在素材中，没有覆盖新输入。", code: "chat.error.quoteDraftChanged")
         }
         state.sessions[i].draft = draft
-        state.sessions[i].attachments.append(.init(name: "引用选段", reference: reference, textSnapshot: quote.text, sourceOnly: true))
+        state.sessions[i].attachments.append(.init(name: name, reference: reference, textSnapshot: quote.text, sourceOnly: true))
         changed(); try await flush()
     }
 
@@ -562,9 +563,10 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireEditableAttachments(sessionID)
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
         try Task.checkCancellation()
-        let asset = try await store.importWorkflowPNG(data, name: "Clipboard PNG")
+        let name = creationText("chat.creation.clipboardPNG", "Clipboard PNG")
+        let asset = try await store.importWorkflowPNG(data, name: name)
         try Task.checkCancellation()
-        return try await addAttachment(asset.record.reference, name: "Clipboard PNG", sessionID: sessionID)
+        return try await addAttachment(asset.record.reference, name: name, sessionID: sessionID)
     }
 
     public func moveAttachment(_ id: UUID, by offset: Int, sessionID: UUID) throws {

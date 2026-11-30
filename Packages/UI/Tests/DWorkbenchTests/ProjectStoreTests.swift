@@ -117,14 +117,20 @@ struct ProjectStoreTests {
             _ = try await store.enqueue(request: request)
             _ = try fixture.publishPNG(jobID: request.id)
             try await store.close()
-            let reopened = try await ProjectStore.open(at: fixture.project)
+            var names = ProjectCreationNames(); names.candidate = "Recovered candidate {number}"
+            let reopened = try await ProjectStore.open(at: fixture.project, creationNames: names)
             let recovered = await reopened.snapshot()
             #expect(recovered.assets.count == 1)
+            #expect(recovered.assets[0].name == "Recovered candidate 1")
             #expect(recovered.jobs[0].artifactIDs == recovered.assets.map(\.id))
             #expect(recovered.jobs[0].state == .interrupted)
             #expect(recovered.jobs[0].error?.contains("已恢复") == true)
             #expect(try await reopened.recoverPublishedArtifacts() == recovered)
             try await reopened.close()
+            names.candidate = "另一语言 {number}"
+            let again = try await ProjectStore.open(at: fixture.project, creationNames: names)
+            #expect(await again.snapshot() == recovered)
+            try await again.close()
         }
     }
 

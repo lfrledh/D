@@ -45,6 +45,8 @@ public actor ProjectStore {
     private let rootFD: Int32
     private let lockFD: Int32
     private var manifest: ProjectManifest
+    private let creationNames: ProjectCreationNames
+    private var completionNames: [UUID: ProjectCreationNames] = [:]
     private var isClosed = false
     private let emptyWorkflowRevision = UUID()
     private var captureDirectories: [UUID: Int32] = [:]
@@ -68,11 +70,13 @@ public actor ProjectStore {
     private var chatPendingBaseRevision: UInt64?
     private var pendingManifest: (bytes: Data, value: ProjectManifest)?
 
-    private init(rootURL: URL, rootFD: Int32, lockFD: Int32, manifest: ProjectManifest, invalidatedPitchRuns: Set<UUID> = []) {
+    private init(rootURL: URL, rootFD: Int32, lockFD: Int32, manifest: ProjectManifest, invalidatedPitchRuns: Set<UUID> = [], creationNames: ProjectCreationNames = .init(), completionNames: [UUID: ProjectCreationNames] = [:]) {
         self.rootURL = rootURL
         self.rootFD = rootFD
         self.lockFD = lockFD
         self.manifest = manifest
+        self.creationNames = creationNames
+        self.completionNames = completionNames
         self.invalidatedPitchRuns = invalidatedPitchRuns
     }
 
@@ -86,7 +90,7 @@ public actor ProjectStore {
         }
     }
 
-    public static func create(at url: URL, name: String) async throws -> ProjectStore {
+    public static func create(at url: URL, name: String, creationNames: ProjectCreationNames = .init()) async throws -> ProjectStore {
         let root = try ProjectFiles.projectURL(url)
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ProjectStoreError.invalidProject("项目名称不能为空。", presentationCode: "project.failure.projectNameEmpty")
@@ -104,9 +108,9 @@ public actor ProjectStore {
             do {
                 guard mkdirat(descriptor, "Tasks", 0o700) == 0 else { throw ProjectFiles.error() }
                 guard mkdirat(descriptor, "Audio", 0o700) == 0 else { throw ProjectFiles.error() }
-                let initial = ProjectManifest(name: name)
+                let initial = ProjectManifest(name: name, documents: [ProjectDocument(name: creationNames.initialDocument)])
                 try ProjectFiles.writeManifest(initial, in: descriptor, replacing: false)
-                return ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: initial)
+                return ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: initial, creationNames: creationNames)
             } catch {
                 try? ProjectFiles.unlock(lock)
                 Darwin.close(lock)
@@ -115,11 +119,11 @@ public actor ProjectStore {
         } catch { Darwin.close(descriptor); throw error }
     }
 
-    public static func open(at url: URL) async throws -> ProjectStore {
-        try await open(at: url, migrationCheckpoint: nil)
+    public static func open(at url: URL, creationNames: ProjectCreationNames = .init()) async throws -> ProjectStore {
+        try await open(at: url, migrationCheckpoint: nil, creationNames: creationNames)
     }
 
-    static func open(at url: URL, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) async throws -> ProjectStore {
+    static func open(at url: URL, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?, creationNames: ProjectCreationNames = .init()) async throws -> ProjectStore {
         let root = try ProjectFiles.projectURL(url)
         let descriptor = try ProjectFiles.openDirectory(root)
         var lock: Int32 = -1
@@ -189,7 +193,7 @@ public actor ProjectStore {
         } else if loaded.schemaVersion == 19 {
             loaded = try ProjectFiles.migrateVersionNineteen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
         } else { try ProjectFiles.validate(loaded) }
-        let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded)
+        let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
         // Ownership of both descriptors has moved to the actor before recovery can throw.
         transferred = true
         return try await store.recoverOnOpen()
@@ -1037,7 +1041,7 @@ public actor ProjectStore {
         let lock = fcntl(lockFD, F_DUPFD_CLOEXEC, 0)
         guard lock >= 0 else { throw ProjectFiles.error() }
         let replacement = ProjectStore(rootURL: location, rootFD: directory, lockFD: lock, manifest: manifest,
-                                       invalidatedPitchRuns: invalidatedPitchRuns)
+                                       invalidatedPitchRuns: invalidatedPitchRuns, creationNames: creationNames, completionNames: completionNames)
         transferred = true
         Darwin.close(lockFD)
         Darwin.close(rootFD)
@@ -1161,9 +1165,14 @@ public actor ProjectStore {
 
     /// Only an authoritative runtime completion may make a task completed. Every PNG is decoded
     /// and the complete candidate manifest is durable before the caller receives success.
-    public func complete(id: UUID, result: InferenceResult) async throws -> ProjectManifest {
+    public func complete(id: UUID, result: InferenceResult, names: ProjectCreationNames? = nil) async throws -> ProjectManifest {
+        guard let completingJob = manifest.jobs.first(where: { $0.id == id }) else { throw ProjectStoreError.missingJob }
+        guard !completingJob.state.isTerminal else { throw ProjectStoreError.invalidTransition }
+        // A retry uses the first name choice, even if the UI language changes while saving.
+        let names = completionNames[id] ?? names ?? creationNames
+        completionNames[id] = names
         if let job = manifest.jobs.first(where: { $0.id == id }), case .video(let request) = job.request.input {
-            return try await completeVideo(job: job, request: request, result: result)
+            return try await completeVideo(job: job, request: request, result: result, names: names)
         }
         guard let index = manifest.jobs.firstIndex(where: { $0.id == id }) else { throw ProjectStoreError.missingJob }
         guard !manifest.jobs[index].state.isTerminal else { throw ProjectStoreError.invalidTransition }
@@ -1184,7 +1193,7 @@ public actor ProjectStore {
             let metadata = PitchAssetMetadata(contentSHA256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
                                                source: analysis.source)
             let asset = ProjectAsset(jobID: id, relativePath: expected, mediaType: PitchAnalysisResult.mediaType,
-                                     metadata: .init(pitch: metadata), name: "音高分析候选")
+                                     metadata: .init(pitch: metadata), name: names.pitchCandidate)
             candidate.assets.append(asset); candidate.jobs[index].artifactIDs.append(asset.id)
             if let documentIndex = candidate.documents.firstIndex(where: { $0.id == analysis.source.documentID }) {
                 var state = candidate.documents[documentIndex].pitchAnalysis ?? PitchDocumentState()
@@ -1204,7 +1213,7 @@ public actor ProjectStore {
                 }
                 let metadata = try readPNG(relative: relative, job: candidate.jobs[index])
                 let asset = ProjectAsset(jobID: id, relativePath: relative, metadata: metadata,
-                                         name: "候选 \(candidate.assets.count + 1)")
+                                         name: names.candidateName(candidate.assets.count + 1))
                 candidate.assets.append(asset)
                 candidate.jobs[index].artifactIDs.append(asset.id)
             }
@@ -1229,7 +1238,7 @@ public actor ProjectStore {
                                               origin: .modelGenerated)
             let asset = ProjectAsset(jobID: id, relativePath: relative, mediaType: "audio/wav",
                                      role: .result, metadata: .init(audio: metadata),
-                                     name: "候选 \(candidate.assets.count + 1)")
+                                     name: names.candidateName(candidate.assets.count + 1))
             candidate.assets.append(asset)
             candidate.jobs[index].artifactIDs.append(asset.id)
         case .text:
@@ -1239,11 +1248,12 @@ public actor ProjectStore {
         candidate.jobs[index].error = nil
         candidate.jobs[index].resultMetadata = result.metadata
         try commit(candidate)
+        completionNames.removeValue(forKey: id)
         return manifest
     }
 
     private func completeVideo(job: ProjectJob, request: VideoRequest,
-                               result: InferenceResult) async throws -> ProjectManifest {
+                               result: InferenceResult, names: ProjectCreationNames) async throws -> ProjectManifest {
         guard !job.state.isTerminal, result.artifacts.count == 1,
               let artifact = result.artifacts.first, artifact.mediaType == "video/mp4" else {
             throw ProjectStoreError.invalidProject("视频任务必须交付唯一 MP4 结果且尚未结束。", presentationCode: "project.failure.videoJobRequiresSingleMP4BeforeCompletion")
@@ -1262,7 +1272,7 @@ public actor ProjectStore {
         var candidate = manifest
         let asset = ProjectAsset(jobID: job.id, relativePath: relative, mediaType: "video/mp4",
             metadata: .init(width: metadata.width, height: metadata.height, video: metadata),
-            name: "视频候选 \(candidate.assets.count + 1)")
+            name: names.candidateName(candidate.assets.count + 1, video: true))
         candidate.assets.append(asset)
         candidate.jobs[index].artifactIDs = [asset.id]
         candidate.jobs[index].state = .completed
@@ -1279,6 +1289,7 @@ public actor ProjectStore {
         }
         candidate.jobs[index].resultMetadata = record
         try commit(candidate)
+        completionNames.removeValue(forKey: job.id)
         return manifest
     }
 
@@ -1295,8 +1306,8 @@ public actor ProjectStore {
 
     /// Reconcile only published PNGs in a recorded task's precisely named private directory.
     /// Never starts inference, deletes media, follows a symlink, or adopts an unknown task.
-    public func recoverPublishedArtifacts() async throws -> ProjectManifest {
-        try await recover(markInterrupted: false)
+    public func recoverPublishedArtifacts(names: ProjectCreationNames? = nil) async throws -> ProjectManifest {
+        try await recover(markInterrupted: false, names: names ?? creationNames)
     }
 
     public func assetURL(for asset: ProjectAsset) throws -> URL {
@@ -1894,12 +1905,12 @@ public actor ProjectStore {
     }
 
     /// Source metadata is displayed separately. Only editable prompt/seed enter a NEW draft.
-    public func createRecipeDocument(_ recipe: GenerationRecipe) throws -> ProjectManifest {
+    public func createRecipeDocument(_ recipe: GenerationRecipe, name: String = "From PNG Recipe") throws -> ProjectManifest {
         _ = try GenerationRecipeCodec.encode(recipe, disclosure: .privateArchive)
         guard case .value(let prompt) = recipe.prompt else { throw PNGRecipeError.invalidRecipe }
         let seed: String?
         if case .value(let value) = recipe.seed { seed = value } else { seed = nil }
-        return try createDocument(name: "来自 PNG 配方", draft: .init(prompt: prompt, randomSeed: seed == nil, seedText: seed ?? "0"))
+        return try createDocument(name: name, draft: .init(prompt: prompt, randomSeed: seed == nil, seedText: seed ?? "0"))
     }
 
     private static func validateRecipePNG(_ data: Data) throws -> PNGRecipeInspection {
@@ -2107,11 +2118,11 @@ public actor ProjectStore {
     }
 
     private func recoverOnOpen() async throws -> ProjectStore {
-        _ = try await recover(markInterrupted: true)
+        _ = try await recover(markInterrupted: true, names: creationNames)
         return self
     }
 
-    private func recover(markInterrupted: Bool) async throws -> ProjectManifest {
+    private func recover(markInterrupted: Bool, names: ProjectCreationNames) async throws -> ProjectManifest {
         try checkLocation()
         let revision = manifest.revision
         var candidate = manifest
@@ -2128,8 +2139,8 @@ public actor ProjectStore {
         }
         let taskFD = try ProjectFiles.openRelativeDirectory("Tasks", in: rootFD)
         defer { Darwin.close(taskFD) }
-        let names = try ProjectFiles.directoryNames(taskFD)
-        for name in names.sorted() {
+        let taskNames = try ProjectFiles.directoryNames(taskFD)
+        for name in taskNames.sorted() {
             guard let jobID = ProjectFiles.taskOwner(name),
                   let index = candidate.jobs.firstIndex(where: { $0.id == jobID }) else { continue }
             if case .pitch = candidate.jobs[index].request.input { continue }
@@ -2182,7 +2193,7 @@ public actor ProjectStore {
                     guard manifest.revision == revision else { throw ProjectStoreError.externalModification }
                     asset = ProjectAsset(jobID: jobID, relativePath: relative, mediaType: "video/mp4",
                         metadata: .init(width: metadata.width, height: metadata.height, video: metadata),
-                        name: "恢复的视频候选")
+                        name: names.recoveredVideo)
                 } else if case .audio(let audio) = candidate.jobs[index].request.input {
                     let url = rootURL.appendingPathComponent(relative)
                     let inspection = try AudioMediaInspector.inspect(at: url, policy: .generated)
@@ -2199,11 +2210,11 @@ public actor ProjectStore {
                     asset = ProjectAsset(jobID: jobID, relativePath: relative,
                                          mediaType: "audio/wav", role: .result,
                                          metadata: .init(audio: audioMetadata),
-                                         name: "候选 \(candidate.assets.count + 1)")
+                                         name: names.candidateName(candidate.assets.count + 1))
                 } else {
                     let metadata = try readPNG(relative: relative, job: candidate.jobs[index])
                     asset = ProjectAsset(jobID: jobID, relativePath: relative, metadata: metadata,
-                                         name: "候选 \(candidate.assets.count + 1)")
+                                         name: names.candidateName(candidate.assets.count + 1))
                 }
                 candidate.assets.append(asset)
                 candidate.jobs[index].artifactIDs.append(asset.id)
@@ -4206,15 +4217,15 @@ extension ProjectStore {
         }, metadata: metadata)
     }
     /// Reuse the destination's durable frozen requests; never claim a recovered file proves a completed run.
-    public func recoverSharedRuntimeArtifacts(from owner: ProjectStore) async throws -> ProjectManifest {
-        guard owner !== self else { return try await recoverPublishedArtifacts() }
+    public func recoverSharedRuntimeArtifacts(from owner: ProjectStore, names: ProjectCreationNames? = nil) async throws -> ProjectManifest {
+        guard owner !== self else { return try await recoverPublishedArtifacts(names: names) }
         let requests = manifest.jobs.filter { $0.state == .interrupted && $0.artifactIDs.isEmpty }.map(\.request)
         for request in requests {
             for result in try await owner.unregisteredRuntimeResults(for: request) {
                 _ = try await copyRuntimeResult(result, request: request, from: owner)
             }
         }
-        return try await recoverPublishedArtifacts()
+        return try await recoverPublishedArtifacts(names: names)
     }
     private func unregisteredRuntimeResults(for request: InferenceRequest) throws -> [InferenceResult] {
         try checkLocation()

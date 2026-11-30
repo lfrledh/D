@@ -38,10 +38,10 @@ public enum WorkflowLanguageExamples {
         let itemSchema = WorkflowDataSchema.record(itemFields)
 
         var itemIndex = try valueInput("编号", value: .number(2, unit: nil))
-        var itemTitle = try valueInput("标题", value: .text("可编辑主项"))
+        var itemTitle = try valueInput("标题", value: .text(text("workflow.example.content.editableMainItem", "可编辑主项")))
         var itemScore = try valueInput("分数", value: .number(0.92, unit: nil))
         var itemKeep = try valueInput("保留", value: .boolean(true))
-        var itemOptions = try valueInput("候选文字", value: textList(["重点版本"]))
+        var itemOptions = try valueInput("候选文字", value: textList([text("workflow.example.content.featuredVersion", "重点版本")]))
         itemIndex.title = text("workflow.example.language.inputIndex", "输入编号")
         itemTitle.title = text("workflow.example.language.inputTitle", "输入标题")
         itemScore.title = text("workflow.example.language.inputScore", "输入分数")
@@ -51,8 +51,8 @@ public enum WorkflowLanguageExamples {
         var record = try node("d.value.record", title: text("workflow.example.language.combineFields", "组合字段"))
         record.dataConfiguration = .init(fields: itemFields)
 
-        let first = dataItem(id: 1, title: "第一项", score: 0.80, keep: true, options: ["基础版本"])
-        let third = dataItem(id: 3, title: "可编辑失败反例", score: 0.99, keep: false, options: [])
+        let first = dataItem(id: 1, title: text("workflow.example.content.firstItem", "第一项"), score: 0.80, keep: true, options: [text("workflow.example.content.basicVersion", "基础版本")])
+        let third = dataItem(id: 3, title: text("workflow.example.content.editableFailure", "可编辑失败反例"), score: 0.99, keep: false, options: [])
         var list = try node("d.value.list", title: text("workflow.example.language.buildAList", "组成列表"))
         list.dataConfiguration = .init(
             schema: itemSchema,
@@ -76,9 +76,9 @@ public enum WorkflowLanguageExamples {
         titleField.dataConfiguration = .init(schema: .text, path: ["title"])
 
         let rightTags = WorkflowDatum.list(element: .record(tagFields), items: [
-            .init(id: "tag-1", value: dataTag(id: 1, category: "基础")),
-            .init(id: "tag-2", value: dataTag(id: 2, category: "重点")),
-            .init(id: "tag-4", value: dataTag(id: 4, category: "未匹配")),
+            .init(id: "tag-1", value: dataTag(id: 1, category: text("workflow.example.content.basicCategory", "基础"))),
+            .init(id: "tag-2", value: dataTag(id: 2, category: text("workflow.example.content.featuredCategory", "重点"))),
+            .init(id: "tag-4", value: dataTag(id: 4, category: text("workflow.example.content.unmatchedCategory", "未匹配"))),
         ])
         var tagInput = try valueInput("标签列表", value: rightTags)
         tagInput.title = text("workflow.example.language.inputTags", "输入标签列表")
@@ -177,7 +177,7 @@ public enum WorkflowLanguageExamples {
 
     private static func imageExample(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowLanguageExampleBundle {
         let imageTool = try makeImageSetTool(text: text)
-        var subject = try valueInput("创作主题", value: .text("城市公共花园与夜间阅读空间"))
+        var subject = try valueInput("创作主题", value: .text(text("workflow.example.content.cityGardenTheme", "城市公共花园与夜间阅读空间")))
         subject.title = text("workflow.example.language.inputOverallTheme", "输入总体主题")
 
         let planningTool = try WorkflowJSONRepairTool.make(
@@ -209,7 +209,7 @@ public enum WorkflowLanguageExamples {
     }
 
     private static func makeImageSetTool(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowToolDefinition {
-        let fallbackTheme = theme(id: "theme-example", title: "示例主题", prompt: "A calm reading garden at dusk")
+        let fallbackTheme = theme(id: "theme-example", title: text("workflow.example.content.sampleTheme", "示例主题"), prompt: text("workflow.example.content.readingGarden", "A calm reading garden at dusk"))
         let themeSchema = WorkflowDataSchema.record(themeFields)
         let themeInput = try publicInput("theme", schema: themeSchema, fallback: fallbackTheme, title: text("workflow.example.language.toolThemeInput", "工具输入主题"))
 
@@ -285,7 +285,7 @@ public enum WorkflowLanguageExamples {
     }
 
     private static func themeImageMapBody(text: (String, String) -> String, tool: WorkflowToolDefinition) throws -> WorkflowGraph {
-        let fallback = theme(id: "theme-map", title: "可编辑主题", prompt: "A small creative studio")
+        let fallback = theme(id: "theme-map", title: text("workflow.example.content.editableTheme", "可编辑主题"), prompt: text("workflow.example.content.creativeStudio", "A small creative studio"))
         let input = try publicInput("item", schema: .record(themeFields), fallback: fallback, title: text("workflow.example.language.currentTheme", "当前主题"))
         var invoke = try invocation(of: tool, title: text("workflow.example.language.runThemeImageTool", "调用单主题图组工具"))
         let nodes = [input, invoke]
@@ -321,7 +321,7 @@ public enum WorkflowLanguageExamples {
         pitch.parameters["modelID"] = .text("")
         var editMelody = try node("d.control.human", title: text("workflow.example.language.reviewOrEditMelody", "人工采用或编辑旋律"))
         editMelody.parameters["kind"] = .text("editMusic")
-        editMelody.parameters["instruction"] = .text("检查识别音符，明确提交采用版本。")
+        editMelody.parameters["instruction"] = .text(text("workflow.example.content.reviewNotes", "检查识别音符，明确提交采用版本。"))
         editMelody.dataConfiguration = .init(schema: WorkflowNoteSequence.schema(clock: .seconds))
 
         var align = try node("d.music.align", title: text("workflow.example.language.alignToFixedTempo", "按固定速度对齐"))
@@ -356,7 +356,7 @@ public enum WorkflowLanguageExamples {
         )
         var editChords = try node("d.control.human", title: text("workflow.example.language.editAndAcceptChords", "人工编辑并采用和弦"))
         editChords.parameters["kind"] = .text("editMusic")
-        editChords.parameters["instruction"] = .text("明确检查和弦根音、性质、转位与时间。")
+        editChords.parameters["instruction"] = .text(text("workflow.example.content.reviewChords", "明确检查和弦根音、性质、转位与时间。"))
         editChords.dataConfiguration = .init(schema: WorkflowChordTrack.schema)
 
         var chordNotes = try node("d.music.chords", title: text("workflow.example.language.convertChordsToNotes", "和弦转成音符"))
@@ -364,9 +364,9 @@ public enum WorkflowLanguageExamples {
         let preview = try node("d.music.render", title: text("workflow.example.language.synthesizedPreview", "确定性合成试听"))
 
         let styles = WorkflowDatum.list(element: .text, items: [
-            .init(id: "candidate-1", value: .text("Solo piano, preserve the hummed melody.")),
-            .init(id: "candidate-2", value: .text("Soft chamber texture, preserve melody and chords.")),
-            .init(id: "candidate-3", value: .text("Warm electric piano, preserve melody and chords.")),
+            .init(id: "candidate-1", value: .text(text("workflow.example.content.pianoMelody", "Solo piano, preserve the hummed melody."))),
+            .init(id: "candidate-2", value: .text(text("workflow.example.content.chamberMelody", "Soft chamber texture, preserve melody and chords."))),
+            .init(id: "candidate-3", value: .text(text("workflow.example.content.electricPianoMelody", "Warm electric piano, preserve melody and chords."))),
         ])
         var styleInput = try valueInput("三条候选意图", value: styles)
         styleInput.title = text("workflow.example.language.inputThreeEditableStyles", "输入三种可编辑风格")
@@ -442,7 +442,7 @@ public enum WorkflowLanguageExamples {
     private static func makeMusicCandidateTool(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowToolDefinition {
         let noteValue = try defaultNoteSequence(clock: .quarterNotes).datum()
         let chordValue = try defaultChordTrack().datum()
-        let prompt = try publicInput("prompt", schema: .text, fallback: .text("Solo piano."), title: text("workflow.example.language.candidatePrompt", "候选意图"))
+        let prompt = try publicInput("prompt", schema: .text, fallback: .text(text("workflow.example.content.soloPiano", "Solo piano.")), title: text("workflow.example.language.candidatePrompt", "候选意图"))
         let notes = try publicInput(
             "notes", schema: WorkflowNoteSequence.schema(clock: .quarterNotes), fallback: noteValue, title: text("workflow.example.language.melodyInput", "旋律条件")
         )
@@ -478,7 +478,7 @@ public enum WorkflowLanguageExamples {
     private static func musicCandidateMapBody(text: (String, String) -> String, tool: WorkflowToolDefinition) throws -> WorkflowGraph {
         let noteValue = try defaultNoteSequence(clock: .quarterNotes).datum()
         let chordValue = try defaultChordTrack().datum()
-        let prompt = try publicInput("item", schema: .text, fallback: .text("Solo piano."), title: text("workflow.example.language.currentStyle", "当前风格"))
+        let prompt = try publicInput("item", schema: .text, fallback: .text(text("workflow.example.content.soloPiano", "Solo piano.")), title: text("workflow.example.language.currentStyle", "当前风格"))
         let notes = try publicInput(
             "notes", schema: WorkflowNoteSequence.schema(clock: .quarterNotes), fallback: noteValue, title: text("workflow.example.language.sharedMelody", "共享旋律")
         )
@@ -497,7 +497,7 @@ public enum WorkflowLanguageExamples {
             predicate: .init(path: ["flag"], comparison: .equals, value: .boolean(true)),
             then: try styleOptimizationBody(text: text),
             otherwise: try passthroughGraph(text: text,
-                name: text("workflow.example.language.keepCurrentStylePrompt", "保留当前风格文字"), inputName: "style", schema: .text, fallback: .text("Solo piano.")
+                name: text("workflow.example.language.keepCurrentStylePrompt", "保留当前风格文字"), inputName: "style", schema: .text, fallback: .text(text("workflow.example.content.soloPiano", "Solo piano."))
             )
         )
         var invoke = try invocation(of: tool, title: text("workflow.example.language.runMusicCandidateTool", "调用音乐候选工具"))
@@ -529,16 +529,10 @@ public enum WorkflowLanguageExamples {
 
     private static func harmonyProposalBody(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {
         var language = try node("d.model.language", title: text("workflow.example.language.optionalStructuredChordProposal", "可选和弦结构提案"))
-        language.parameters["task"] = .text(
-            """
-            提出一个8拍的和弦轨。只返回一个原始 JSON 对象，不要 Markdown、解释或额外字段。
-            以下是完整格式示例，可以修改 chords 中的和弦，必须保留全部字段与类型：
-            {"format":"d.music.chords","version":1,"duration":8,"chords":[{"id":"1","root":0,"quality":"major","octave":4,"inversion":0,"start":0,"end":4},{"id":"2","root":7,"quality":"dominant7","octave":3,"inversion":0,"start":4,"end":8}],"tempo":{"format":"d.music.tempo","version":1,"beatsPerMinute":120,"firstBeatSeconds":0,"numerator":4,"denominator":4},"sources":[]}
-            duration/start/end 单位为四分音符拍。0 <= start < end <= 8。id 按数组顺序从字符串 "1" 开始。
-            root 是0到11的整数音级（C=0），不能写音名；quality 只能是 major、minor、dominant7、major7、minor7、diminished。
-            octave 取3或4，inversion 取0。tempo 固定120 BPM、首拍0秒、4/4，sources 必须为空数组。
-            """
-        )
+        let instruction = text("workflow.example.content.chordInstruction", "提出一个8拍的和弦轨。只返回一个原始 JSON 对象，不要 Markdown、解释或额外字段。\n以下是完整格式示例，可以修改 chords 中的和弦，必须保留全部字段与类型：")
+        let exampleJSON = #"{"format":"d.music.chords","version":1,"duration":8,"chords":[{"id":"1","root":0,"quality":"major","octave":4,"inversion":0,"start":0,"end":4},{"id":"2","root":7,"quality":"dominant7","octave":3,"inversion":0,"start":4,"end":8}],"tempo":{"format":"d.music.tempo","version":1,"beatsPerMinute":120,"firstBeatSeconds":0,"numerator":4,"denominator":4},"sources":[]}"#
+        let constraints = text("workflow.example.content.chordConstraints", "duration/start/end 单位为四分音符拍。0 <= start < end <= 8。id 按数组顺序从字符串 \"1\" 开始。\nroot 是0到11的整数音级（C=0），不能写音名；quality 只能是 major、minor、dominant7、major7、minor7、diminished。\noctave 取3或4，inversion 取0。tempo 固定120 BPM、首拍0秒、4/4，sources 必须为空数组。")
+        language.parameters["task"] = .text(instruction + "\n" + exampleJSON + "\n" + constraints)
         language.parameters["outputMode"] = .text("json")
         language.parameters["maximumOutputTokens"] = .integer(768)
         language.parameters["modelID"] = .text("")
@@ -556,11 +550,11 @@ public enum WorkflowLanguageExamples {
 
     private static func styleOptimizationBody(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {
         let input = try publicInput(
-            "style", schema: .text, fallback: .text("Solo piano."), title: text("workflow.example.language.stylePromptToRefine", "待优化风格文字")
+            "style", schema: .text, fallback: .text(text("workflow.example.content.soloPiano", "Solo piano.")), title: text("workflow.example.language.stylePromptToRefine", "待优化风格文字")
         )
         var language = try node("d.model.language", title: text("workflow.example.language.optionalStylePromptRefinementOption", "可选风格文字优化"))
         language.parameters["task"] = .text(
-            "只优化提供的音乐风格文字，返回纯文字；不要描述、修改或推断旋律、音符、和弦、时长。"
+            text("workflow.example.content.refineStyleInstruction", "只优化提供的音乐风格文字，返回纯文字；不要描述、修改或推断旋律、音符、和弦、时长。")
         )
         language.parameters["outputMode"] = .text("text")
         language.parameters["maximumOutputTokens"] = .integer(128)
@@ -583,13 +577,13 @@ public enum WorkflowLanguageExamples {
 
     private static func multimodalExample(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowLanguageExampleBundle {
         var published = try node("d.text.input", title: text("workflow.example.language.sharedTextInput", "同一发布文字输入"))
-        published.parameters["text"] = .text("A lantern-lit garden where students exchange handmade books.")
+        published.parameters["text"] = .text(text("workflow.example.content.lanternGarden", "A lantern-lit garden where students exchange handmade books."))
 
         var themeID = try valueInput("主题身份", value: .text("theme-garden-books"))
         themeID.title = text("workflow.example.language.inputThemeIdentity", "输入主题身份")
 
         var language = try node("d.model.language", title: text("workflow.example.language.textBranch", "文字分支"))
-        language.parameters["task"] = .text("Write a concise exhibition caption from the supplied theme.")
+        language.parameters["task"] = .text(text("workflow.example.content.exhibitionCaption", "Write a concise exhibition caption from the supplied theme."))
         language.parameters["outputMode"] = .text("text")
         language.parameters["modelID"] = .text("")
 

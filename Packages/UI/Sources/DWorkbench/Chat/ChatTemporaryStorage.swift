@@ -15,7 +15,7 @@ import Foundation
         self.store = store; self.root = root; self.owner = owner
         device = info.st_dev; inode = info.st_ino
     }
-    public static func create(in parent: URL) async throws -> ChatTemporaryStorage {
+    public static func create(in parent: URL, name workspaceName: String = "Temporary chat", creationNames: ProjectCreationNames = .init()) async throws -> ChatTemporaryStorage {
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let fd = try ProjectFiles.openDirectory(parent); defer { Darwin.close(fd) }
         let name = "TemporaryChat-" + UUID().uuidString
@@ -23,7 +23,7 @@ import Foundation
         var info = stat()
         guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR else { throw ProjectStoreError.externalModification }
         let root = parent.appendingPathComponent(name, isDirectory: true)
-        let store = try await ProjectStore.create(at: root.appendingPathComponent("Session.dproject"), name: "Temporary chat")
+        let store = try await ProjectStore.create(at: root.appendingPathComponent("Session.dproject"), name: workspaceName, creationNames: creationNames)
         try await store.excludeFromBackupsForTemporaryChat()
         return ChatTemporaryStorage(store: store, root: root, owner: parent, info: info)
     }
