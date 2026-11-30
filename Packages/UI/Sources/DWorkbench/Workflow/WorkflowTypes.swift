@@ -246,6 +246,7 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
     /// Presentation only: callers retain and catch the original error type.
     public static func presentation(for error: any Error) -> WorkflowIssue? {
         if let model = error as? ModelLibraryError { return model.presentation }
+        if let project = error as? ProjectStoreError { return project.presentation }
         if let extraction = error as? DocumentTextExtractionError { return extraction.presentation }
         if let value = error as? AudioMediaError { return value.presentation }
         if let value = error as? VideoInspectionError { return value.presentation }

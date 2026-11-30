@@ -128,6 +128,6 @@ public enum TextSourceReader {
     }
 
     private static func fileError(_ code: Int32 = errno) -> TextSourcesError {
-        .file(String(cString: strerror(code)))
+        .file(String(cString: strerror(code)), presentationCode: "media.sources.file.system", arguments: ["systemCode": String(code)])
     }
 }

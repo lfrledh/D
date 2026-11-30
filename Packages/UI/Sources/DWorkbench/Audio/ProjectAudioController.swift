@@ -581,7 +581,7 @@ public final class ProjectAudioController {
         }
         if !changed { return true }
         guard expectedRevision < UInt64.max else {
-            report(ProjectStoreError.invalidProject("原声稿修订编号已耗尽。"), context: "原声稿未保存", code: "media.audio.draftNotSaved")
+            report(ProjectStoreError.invalidProject("原声稿修订编号已耗尽。", presentationCode: "project.failure.audioDraftRevisionExhausted"), context: "原声稿未保存", code: "media.audio.draftNotSaved")
             return false
         }
         next.revision = expectedRevision + 1

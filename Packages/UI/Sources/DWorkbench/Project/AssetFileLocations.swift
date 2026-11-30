@@ -56,7 +56,7 @@ public struct AssetFileLocations: Codable, Sendable, Equatable {
               Set(locations.map(\.id)).count == locations.count,
               locations.contains(where: { $0.id == preferredLocationID }),
               locations.allSatisfy({ !$0.libraryName.isEmpty && ($0.role == .projectCopy || ($0.url?.isFileURL == true && $0.bookmark != nil)) }) else {
-            throw ProjectStoreError.invalidProject("素材位置记录损坏，未覆盖。")
+            throw ProjectStoreError.invalidProject("素材位置记录损坏，未覆盖。", presentationCode: "project.failure.assetLocationRecordCorrupt")
         }
     }
 }
@@ -192,7 +192,7 @@ enum AssetLocationFiles {
         let fd = try ProjectFiles.openRelativeFile(url.lastPathComponent, in: parent)
         defer { Darwin.close(fd) }
         var before = stat(); guard fstat(fd, &before) == 0, before.st_size >= 0, before.st_size <= maximum else {
-            throw ProjectStoreError.invalidProject("素材大小无法读取或超过格式预算。")
+            throw ProjectStoreError.invalidProject("素材大小无法读取或超过格式预算。", presentationCode: "project.failure.assetSizeUnreadableOrOverBudget")
         }
         var data = Data(); var buffer = [UInt8](repeating: 0, count: 64 * 1024)
         while true {
@@ -200,7 +200,7 @@ enum AssetLocationFiles {
             let n = Darwin.read(fd, &buffer, buffer.count)
             if n == 0 { break }
             if n < 0 { if errno == EINTR { continue }; throw ProjectFiles.error() }
-            guard data.count <= maximum - n else { throw ProjectStoreError.invalidProject("读取期间素材变大。") }
+            guard data.count <= maximum - n else { throw ProjectStoreError.invalidProject("读取期间素材变大。", presentationCode: "project.failure.assetGrewDuringRead") }
             data.append(contentsOf: buffer[..<n])
         }
         var after = stat(), path = stat()
@@ -228,7 +228,7 @@ enum AssetLocationFiles {
         let hex = String(key.prefix(32)); let pieces = [8, 4, 4, 4, 12]
         var cursor = hex.startIndex
         let uuidText = pieces.map { count -> String in let end = hex.index(cursor, offsetBy: count); defer { cursor = end }; return String(hex[cursor..<end]) }.joined(separator: "-")
-        guard let libraryID = UUID(uuidString: uuidText) else { throw ProjectStoreError.invalidProject("位置身份无效。") }
+        guard let libraryID = UUID(uuidString: uuidText) else { throw ProjectStoreError.invalidProject("位置身份无效。", presentationCode: "project.failure.invalidLocationIdentity") }
         return .init(libraryID: libraryID, libraryName: url.deletingLastPathComponent().lastPathComponent,
                      role: role, url: url, bookmark: bookmark, fingerprint: read.fingerprint,
                      lastVerifiedAt: Date(), contentCreatedAt: created)

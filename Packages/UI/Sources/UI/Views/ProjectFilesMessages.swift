@@ -13,7 +13,7 @@ struct ProjectFilesMessage {
     func text(_ language: UILanguageStore?) -> String { workflowText(language, key, arguments: arguments) }
 
     static func failure(_ error: Error, operation: ProjectFileOperation = .general) -> Self {
-        let diagnostic = String(reflecting: error) + "\n" + error.localizedDescription
+        let diagnostic = details(error)
         if let error = error as? AssetFileOperationFailure {
             let key: String
             switch error.stage {
@@ -56,11 +56,50 @@ struct ProjectFilesMessage {
             switch error {
             case .externalModification: return .init(key: "files.error.projectChanged", diagnostic: diagnostic)
             case .alreadyExists: return .init(key: "files.exists", diagnostic: diagnostic)
-            default: break
+            default:
+                if let presentation = WorkflowIssue.presentation(for: error), let code = presentation.code {
+                    return .init(key: code, arguments: presentation.arguments ?? [:], diagnostic: diagnostic)
+                }
             }
         }
         let issue = AssetFileOperationFailure.classify(error)
         return .init(key: "files.issue." + issue.rawValue, diagnostic: diagnostic)
+    }
+
+    // Diagnostic values describe identity and failure facts, never a translated sentence.
+    private static func details(_ error: any Error) -> String {
+        var fields: [String: String] = [:]
+        if let issue = WorkflowIssue.presentation(for: error) {
+            fields = issue.arguments ?? [:]; fields["code"] = issue.code
+        } else if let failure = error as? AssetFileOperationFailure {
+            fields = ["code": "files.issue." + failure.issue.rawValue, "stage": String(describing: failure.stage)]
+            fields["destination"] = failure.destination?.path
+        } else if let failure = error as? ProjectBackupError {
+            switch failure {
+            case .posix(let value):
+                fields = ["code": "project.backup.posix", "operation": value.operation, "systemCode": String(value.code),
+                          "published": String(value.published), "existingBackup": String(value.existingBackup)]
+            case .foundation(let value):
+                fields = ["code": "project.backup.foundation", "operation": value.operation, "domain": value.domain, "systemCode": String(value.code)]
+                fields["underlyingDomain"] = value.underlyingDomain
+                fields["underlyingCode"] = value.underlyingCode.map(String.init)
+            case .unsafePath(let value): fields = ["code": "files.issue.unsafeFile", "reference": value]
+            case .alreadyExists(let value): fields = ["code": "files.exists", "reference": value]
+            case .invalidPackage: fields = ["code": "files.error.invalidBackup"]
+            case .integrity: fields = ["code": "files.error.backupIntegrity"]
+            case .publishedIntegrity: fields = ["code": "files.error.writtenVerification", "published": "true"]
+            case .incompleteRequiresConfirmation(let missing):
+                fields = ["code": "files.restoreIncomplete", "missing": missing.joined(separator: "\n")]
+            case .insufficientSpace: fields = ["code": "files.error.backupSpace"]
+            case .io: fields = ["code": "files.error.backup"]
+            }
+        } else if let value = error as? ProjectFilesViewError {
+            fields["code"] = value.key
+        } else {
+            let value = error as NSError
+            fields = ["domain": value.domain, "systemCode": String(value.code)]
+        }
+        return fields.keys.sorted().map { $0 + ": " + (fields[$0] ?? "") }.joined(separator: "\n")
     }
 
     static func result(_ value: AssetRelocationResult) -> Self {
@@ -73,7 +112,7 @@ struct ProjectFilesMessage {
         case .notProcessed: return .key("files.result.notProcessed")
         case .failed:
             if let failure = value.failure { return .failure(failure) }
-            return .init(key: "files.issue.checkFailed", diagnostic: value.message)
+            return .init(key: "files.issue.checkFailed", diagnostic: "assetID: " + value.id.uuidString)
         }
     }
 

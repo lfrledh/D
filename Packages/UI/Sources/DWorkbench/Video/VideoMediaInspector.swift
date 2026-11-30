@@ -876,7 +876,7 @@ private enum VideoSafeFile {
     }
 
     private static func ioError(_ code: Int32 = errno) -> VideoInspectionError {
-        .io(String(cString: strerror(code)))
+        .io(String(cString: strerror(code)), presentationCode: "media.video.io.system", arguments: ["systemCode": String(code)])
     }
 }
 

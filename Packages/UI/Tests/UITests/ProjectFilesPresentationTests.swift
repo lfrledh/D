@@ -226,3 +226,23 @@ struct ProjectFilesPresentationTests {
         await owner.closeProject()
     }
 }
+
+extension ProjectFilesPresentationTests {
+    @MainActor @Test func projectFailureUsesSavedCauseAndStructuredDetailsInEitherLanguage() throws {
+        let error = ProjectStoreError.invalidProject("private owned raw sentence", presentationCode: "project.failure.unsupportedSchema", arguments: ["version": "99"])
+        let value = ProjectFilesMessage.failure(error)
+        #expect(value.key == "project.failure.unsupportedSchema")
+        #expect(value.diagnostic?.contains("version: 99") == true)
+        #expect(value.diagnostic?.contains("private owned") == false)
+        for locale in ["zh-Hans", "en"] {
+            let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
+            #expect(value.text(language).contains("99"))
+            #expect(!value.text(language).contains("private owned"))
+        }
+        let published = ProjectFilesMessage.failure(ProjectBackupError.posix(.init(operation: "sync", code: 28, published: true, existingBackup: false)))
+        #expect(published.key == "files.error.writtenSync")
+        #expect(published.diagnostic?.contains("published: true") == true)
+        #expect(published.diagnostic?.contains("systemCode: 28") == true)
+        #expect(published.diagnostic?.contains("operation: sync") == true)
+    }
+}

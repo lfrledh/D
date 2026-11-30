@@ -99,7 +99,7 @@ public final class ProjectTextController {
             let verified = try await validate(model)
             try Task.checkCancellation()
             guard generation == selectionVersion, captured.documentRevision == editor.document.revision else {
-                throw ProjectStoreError.invalidProject("校验模型期间原稿或选区已改变，请重新改写。")
+                throw ProjectStoreError.invalidProject("校验模型期间原稿或选区已改变，请重新改写。", presentationCode: "project.failure.rewriteModelCheckStale")
             }
             try await editor.requestRewrite(selection: captured, instruction: capturedInstruction, model: verified)
             pendingRewriteRecord = editor.candidate

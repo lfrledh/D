@@ -27,13 +27,15 @@ private actor ImmediateTextDraftEngine: InferenceEngine {
     let outputs: [InferenceOutput]
     let outcome: RunOutcome
     let recordGate: TextDraftGate?
+    let streamFailure: InferenceFailure?
     private(set) var requests: [InferenceRequest] = []
     private(set) var cancellationCount = 0
 
-    init(outputs: [InferenceOutput], outcome: RunOutcome = .completed(.init(metadata: ["fixture": "yes"])), recordGate: TextDraftGate? = nil) {
+    init(outputs: [InferenceOutput], outcome: RunOutcome = .completed(.init(metadata: ["fixture": "yes"])), recordGate: TextDraftGate? = nil, streamFailure: InferenceFailure? = nil) {
         self.outputs = outputs
         self.outcome = outcome
         self.recordGate = recordGate
+        self.streamFailure = streamFailure
     }
 
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
@@ -41,9 +43,10 @@ private actor ImmediateTextDraftEngine: InferenceEngine {
         let outputs = self.outputs
         let outcome = self.outcome
         let recordGate = self.recordGate
+        let streamFailure = self.streamFailure
         let stream = AsyncThrowingStream<InferenceOutput, Error> { continuation in
             outputs.forEach { continuation.yield($0) }
-            continuation.finish()
+            continuation.finish(throwing: streamFailure)
         }
         return InferenceRun(id: request.id, events: stream,
                             cancel: { await self.recordCancellation() }, outcome: { outcome },
@@ -391,5 +394,19 @@ struct TextDraftSessionTests {
         try await subject.requestRewrite(selection: selection, instruction: "Expand", model: model)
         #expect(throws: TextDraftError.textTooLarge) { try subject.acceptCandidate() }
         #expect(subject.document.text.utf8.count == TextDraftDocument.maximumUTF8Bytes)
+    }
+}
+
+
+extension TextDraftSessionTests {
+    @Test func eventStreamFailureKeepsTheSameCodeAndArgumentsAsOutcome() async throws {
+        let failure = InferenceFailure.invalidRequest("private original diagnostic", presentationCode: "project.failure.unsupportedSchema", arguments: ["version": "99"])
+        let engine = ImmediateTextDraftEngine(outputs: [.textDelta("retained partial")], outcome: .failed(failure), streamFailure: failure)
+        let subject = TextDraftSession(document: try TextDraftDocument(text: "draft"), engine: engine, backendID: "fixture")
+        await #expect(throws: TextDraftError.inferenceFailed("private original diagnostic", presentationCode: "project.failure.unsupportedSchema", arguments: ["version": "99"])) {
+            try await subject.requestRewrite(selection: try subject.selection(inUTF16: NSRange(location: 0, length: 5)), instruction: "Change", model: model)
+        }
+        #expect(subject.partialText == "retained partial" && subject.candidate == nil)
+        #expect(await engine.cancellationCount == 1)
     }
 }

@@ -141,7 +141,9 @@ public final class TextDraftSession {
                 if error is CancellationError {
                     streamCancelled = true
                 } else if !cancellationRequested && !Task.isCancelled {
-                    localError = .inferenceFailed(error.localizedDescription)
+                    let presentation = WorkflowIssue.presentation(for: error)
+                    localError = .inferenceFailed(error.localizedDescription, presentationCode: presentation?.code,
+                        arguments: presentation?.arguments ?? ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
                     await cancelRunIfNeeded(run, operationID: request.id)
                 }
             }

@@ -58,7 +58,7 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
               codec == "h264", byteCount > 0,
               contentSHA256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
               hasAudio == (audioTrack != nil) else {
-            throw ProjectStoreError.invalidProject("视频元数据的尺寸、时间、音轨或文件摘要无效。")
+            throw ProjectStoreError.invalidProject("视频元数据的尺寸、时间、音轨或文件摘要无效。", presentationCode: "project.failure.invalidVideoMetadata")
         }
         guard let audioTrack else { return }
         guard audioTrack.codec == "aac", [32_000, 48_000].contains(audioTrack.sampleRate),
@@ -66,7 +66,7 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
               audioTrack.startDenominator > 0,
               audioTrack.durationNumerator == audioTrack.decodedSampleCount,
               audioTrack.durationDenominator == Int32(audioTrack.sampleRate) else {
-            throw ProjectStoreError.invalidProject("AAC 解码事实与音轨元数据不一致。")
+            throw ProjectStoreError.invalidProject("AAC 解码事实与音轨元数据不一致。", presentationCode: "project.failure.aacDecodeMetadataMismatch")
         }
         let videoSeconds = Double(durationNumerator) / Double(durationDenominator)
         let audioStart = Double(audioTrack.startNumerator) / Double(audioTrack.startDenominator)
@@ -75,7 +75,7 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
             + 2 * 1024 / Double(audioTrack.sampleRate)
         guard videoSeconds.isFinite, audioStart.isFinite, audioEnd.isFinite,
               abs(audioStart) <= tolerance, abs(audioEnd - videoSeconds) <= tolerance else {
-            throw ProjectStoreError.invalidProject("音轨与视频时间线未对齐。")
+            throw ProjectStoreError.invalidProject("音轨与视频时间线未对齐。", presentationCode: "project.failure.audioVideoTimelineMismatch")
         }
     }
 
@@ -85,7 +85,7 @@ public struct VideoAssetMetadata: Codable, Sendable, Equatable {
         guard width == expected.width, height == expected.height, frameCount == expected.frameCount,
               frameRate == expected.frameRate,
               audioTrack?.sampleRate == policy.requiredAudioSampleRate else {
-            throw ProjectStoreError.invalidProject("视频格式、时间基或音轨与生成请求不符。")
+            throw ProjectStoreError.invalidProject("视频格式、时间基或音轨与生成请求不符。", presentationCode: "project.failure.videoRequestFormatMismatch")
         }
     }
 }

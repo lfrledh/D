@@ -739,3 +739,27 @@ private func withVideoFixtureDirectory<T>(_ body: (URL) async throws -> T) async
     defer { try? FileManager.default.removeItem(at: directory) }
     return try await body(directory.resolvingSymlinksInPath())
 }
+
+extension VideoMediaInspectorTests {
+    @Test func missingMediaKeepsTheActualPOSIXCodeInPresentation() async throws {
+        try await withVideoFixtureDirectory { directory in
+            let file = directory.appendingPathComponent("missing.mp4")
+            do {
+                _ = try await VideoMediaInspector.inspectImported(at: file)
+                Issue.record("Missing video must fail before decoding")
+            } catch {
+                let issue = try #require(WorkflowIssue.presentation(for: error))
+                #expect(issue.code == "media.video.io.system")
+                #expect(issue.arguments?["systemCode"] == String(ENOENT))
+            }
+            do {
+                _ = try TextSourceReader.read(at: directory.appendingPathComponent("missing.txt"))
+                Issue.record("Missing text source must fail")
+            } catch {
+                let issue = try #require(WorkflowIssue.presentation(for: error))
+                #expect(issue.code == "media.sources.file.system")
+                #expect(issue.arguments?["systemCode"] == String(ENOENT))
+            }
+        }
+    }
+}

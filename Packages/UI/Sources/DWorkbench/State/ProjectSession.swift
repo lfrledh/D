@@ -583,7 +583,7 @@ public final class ProjectSession {
                 text = ProjectTextController(document: value, engine: session.engine, backendID: backendID,
                     recordRewrite: { [weak self] candidate in
                         guard let self, self.textContextID == identity, let currentStore = self.store else {
-                            throw ProjectStoreError.invalidProject("改写所属项目已关闭；不能写入另一项目。")
+                            throw ProjectStoreError.invalidProject("改写所属项目已关闭；不能写入另一项目。", presentationCode: "project.failure.rewriteProjectClosed")
                         }
                         // One immutable result in the existing asset store; no hidden graph or
                         // automatic publication into a user's workflow, acceptance, or downstream run.
@@ -595,7 +595,7 @@ public final class ProjectSession {
                         self.applyManifest(await currentStore.snapshot()); await self.refreshAssets()
                     }) { [weak self] draft, revision in
                     guard let self, self.textContextID == identity, let currentStore = self.store else {
-                        throw ProjectStoreError.invalidProject("文字文档所属项目已关闭。")
+                        throw ProjectStoreError.invalidProject("文字文档所属项目已关闭。", presentationCode: "project.failure.textDocumentProjectClosed")
                     }
                     let updated = try await currentStore.saveTextDraft(draft, documentID: draft.id, expectedRevision: revision)
                     guard self.textContextID == identity else { return }

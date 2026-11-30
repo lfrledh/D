@@ -89,7 +89,7 @@ public actor ProjectStore {
     public static func create(at url: URL, name: String) async throws -> ProjectStore {
         let root = try ProjectFiles.projectURL(url)
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ProjectStoreError.invalidProject("项目名称不能为空。")
+            throw ProjectStoreError.invalidProject("项目名称不能为空。", presentationCode: "project.failure.projectNameEmpty")
         }
         let parent = try ProjectFiles.openDirectory(root.deletingLastPathComponent())
         defer { Darwin.close(parent) }
@@ -141,13 +141,13 @@ public actor ProjectStore {
         let decoder = JSONDecoder()
         let header: Header
         do { header = try decoder.decode(Header.self, from: data) }
-        catch { throw ProjectStoreError.invalidProject("项目清单不是有效的 JSON。") }
+        catch { throw ProjectStoreError.invalidProject("项目清单不是有效的 JSON。", presentationCode: "project.failure.projectManifestInvalidJSON") }
         guard ProjectManifest.readableSchemaVersions.contains(header.schemaVersion) else {
             throw ProjectStoreError.unsupportedSchema(header.schemaVersion)
         }
         var loaded: ProjectManifest
         do { loaded = try decoder.decode(ProjectManifest.self, from: data) }
-        catch { throw ProjectStoreError.invalidProject("项目清单缺少必要字段或已经损坏。") }
+        catch { throw ProjectStoreError.invalidProject("项目清单缺少必要字段或已经损坏。", presentationCode: "project.failure.projectManifestMissingFieldsOrCorrupt") }
         let tasks = try ProjectFiles.openRelativeDirectory("Tasks", in: descriptor)
         Darwin.close(tasks)
         if loaded.schemaVersion == 1 {
@@ -203,7 +203,7 @@ public actor ProjectStore {
         let index = try documentIndex(documentID)
         guard manifest.documents[index].kind == .image, source.isFileURL,
               !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw ProjectStoreError.invalidProject("请选择图像文档和本地参考 PNG。")
+            throw ProjectStoreError.invalidProject("请选择图像文档和本地参考 PNG。", presentationCode: "project.failure.imageDocumentAndReferenceRequired")
         }
         let parent = try ProjectFiles.openDirectory(source.deletingLastPathComponent())
         defer { Darwin.close(parent) }
@@ -270,7 +270,7 @@ public actor ProjectStore {
         try checkLocation()
         let (index, pixels) = try imageReferencePixels(assetID)
         guard manifest.assets[index].metadata.imageContentSHA256 == pixels.sourceSHA256 else {
-            throw ProjectStoreError.invalidProject("请重新显式选择参考图，再生成。")
+            throw ProjectStoreError.invalidProject("请重新显式选择参考图，再生成。", presentationCode: "project.failure.reselectReferenceBeforeGenerating")
         }
         let inputs = try ProjectFiles.openOrCreateDirectory("ImageInputs", in: rootFD)
         defer { Darwin.close(inputs) }
@@ -294,7 +294,7 @@ public actor ProjectStore {
         guard !references.isEmpty else { return [] }
         // Validate every original before publishing any derivative. workflowData checks project/version/digest.
         let pixels = try references.map { reference in
-            guard reference.kind == .image else { throw ProjectStoreError.invalidProject("参考列表需要图像资产。") }
+            guard reference.kind == .image else { throw ProjectStoreError.invalidProject("参考列表需要图像资产。", presentationCode: "project.failure.referenceListRequiresImages") }
             let bytes = try workflowData(reference)
             return try ImageReferencePixels.decodePNG(bytes)
         }
@@ -320,7 +320,7 @@ public actor ProjectStore {
     public func saveDraft(_ draft: ProjectDraft, documentID: UUID? = nil) throws -> ProjectManifest {
         let index = try documentIndex(documentID ?? manifest.activeDocumentID)
         guard manifest.documents[index].kind == .image else {
-            throw ProjectStoreError.invalidProject("文字文档不能保存图像创作条件。")
+            throw ProjectStoreError.invalidProject("文字文档不能保存图像创作条件。", presentationCode: "project.failure.textDocumentCannotSaveImageSettings")
         }
         guard manifest.documents[index].draft != draft else { return manifest }
         var candidate = manifest
@@ -387,15 +387,15 @@ public actor ProjectStore {
         guard manifest.documents[index].kind == .video,
               let current = manifest.documents[index].videoCreation,
               manifest.documents[index].audioDraft == nil else {
-            throw ProjectStoreError.invalidProject("视频创作稿与文档不匹配。")
+            throw ProjectStoreError.invalidProject("视频创作稿与文档不匹配。", presentationCode: "project.failure.videoDraftDocumentMismatch")
         }
         guard current.revision == expectedRevision else { throw ProjectStoreError.externalModification }
         guard current.rejectedAssetIDs == draft.rejectedAssetIDs else {
-            throw ProjectStoreError.invalidProject("候选拒绝状态必须通过独立操作修改。")
+            throw ProjectStoreError.invalidProject("候选拒绝状态必须通过独立操作修改。", presentationCode: "project.failure.candidateRejectionRequiresSeparateAction")
         }
         if current == draft { return manifest }
         guard current.revision != draft.revision else {
-            throw ProjectStoreError.invalidProject("视频创作内容已改变，修订编号不能重复。")
+            throw ProjectStoreError.invalidProject("视频创作内容已改变，修订编号不能重复。", presentationCode: "project.failure.videoDraftRevisionReused")
         }
         var candidate = manifest
         candidate.documents[index].videoCreation = draft
@@ -409,15 +409,15 @@ public actor ProjectStore {
         guard manifest.documents[index].kind == .audio,
               let current = manifest.documents[index].audioCreation,
               manifest.documents[index].audioDraft == nil else {
-            throw ProjectStoreError.invalidProject("声音创作稿与文档不匹配。")
+            throw ProjectStoreError.invalidProject("声音创作稿与文档不匹配。", presentationCode: "project.failure.audioCreationDraftDocumentMismatch")
         }
         guard current.revision == expectedRevision else { throw ProjectStoreError.externalModification }
         guard current.rejectedAssetIDs == draft.rejectedAssetIDs else {
-            throw ProjectStoreError.invalidProject("候选拒绝状态必须通过独立操作修改。")
+            throw ProjectStoreError.invalidProject("候选拒绝状态必须通过独立操作修改。", presentationCode: "project.failure.candidateRejectionRequiresSeparateAction")
         }
         if current == draft { return manifest }
         guard current.revision != draft.revision else {
-            throw ProjectStoreError.invalidProject("声音创作内容已改变，修订编号不能重复。")
+            throw ProjectStoreError.invalidProject("声音创作内容已改变，修订编号不能重复。", presentationCode: "project.failure.audioCreationDraftRevisionReused")
         }
         var candidate = manifest
         candidate.documents[index].audioCreation = draft
@@ -552,7 +552,7 @@ public actor ProjectStore {
             let result = try readPitchAnalysis(assetID: assetID)
             guard !state.expiredAssetIDs.contains(assetID) else { throw ProjectStoreError.invalidTransition }
             guard result.source.documentRevision == draft.revision, result.source.assetID == draft.assetID else {
-                throw ProjectStoreError.invalidProject("原声备注或片段已改变，请重新识别；原件和历史结果已保留。")
+                throw ProjectStoreError.invalidProject("原声备注或片段已改变，请重新识别；原件和历史结果已保留。", presentationCode: "project.failure.originalAudioNotesOrClipsChanged")
             }
             let original = try inspectAudio(documentID: documentID)
             guard original.metadata.contentSHA256 == result.source.contentSHA256,
@@ -642,7 +642,7 @@ public actor ProjectStore {
               let asset = manifest.assets.first(where: { $0.id == assetID }),
               let job = manifest.jobs.first(where: { $0.id == asset.jobID }),
               job.documentID == documentID, job.state == .completed else {
-            throw ProjectStoreError.invalidProject("请先保留当前原声的有效音高结果，再导出音符。")
+            throw ProjectStoreError.invalidProject("请先保留当前原声的有效音高结果，再导出音符。", presentationCode: "project.failure.validPitchResultRequiredForNoteExport")
         }
         let result = try readPitchAnalysis(assetID: assetID)
         guard manifest.documents[index].kind == .audio,
@@ -655,7 +655,7 @@ public actor ProjectStore {
               result.source.contentSHA256 == metadata.contentSHA256,
               result.source.sampleRate == metadata.format.sampleRate,
               result.source.frameCount == metadata.format.frameCount else {
-            throw ProjectStoreError.invalidProject("原声或片段已改变，请重新识别并保留结果；历史结果仍保留。")
+            throw ProjectStoreError.invalidProject("原声或片段已改变，请重新识别并保留结果；历史结果仍保留。", presentationCode: "project.failure.originalAudioOrClipChanged")
         }
         // An exact hash of the bounded, registered original proves its admitted format is
         // unchanged. No decoder or cancellation-aware media inspector is needed here.
@@ -718,14 +718,14 @@ public actor ProjectStore {
             let publicationError = error
             do { _ = try currentAcceptedPitch(assetID: assetID, documentID: documentID, checkCancellation: false) }
             catch {
-                throw ProjectStoreError.io("导出失败（\(publicationError)）；来源复核失败（\(error)）。若文件已经发布则保留，原件不会被回滚。")
+                throw ProjectStoreError.io("导出失败（\(publicationError)）；来源复核失败（\(error)）。若文件已经发布则保留，原件不会被回滚。", presentationCode: "project.failure.exportAndSourceVerificationFailed", arguments: WorkflowIssue.causeArguments(for: publicationError).merging(WorkflowIssue.causeArguments(for: error, name: "additionalCause")) { _, value in value })
             }
             throw publicationError
         }
         // Check the source even if cancellation arrived just after publication. Neither path
         // deletes a delivered file; a source failure is reported before a late cancellation.
         do { _ = try currentAcceptedPitch(assetID: assetID, documentID: documentID, checkCancellation: false) }
-        catch { throw ProjectStoreError.io("导出文件已保留；来源复核失败（\(error)）。请检查项目。") }
+        catch { throw ProjectStoreError.io("导出文件已保留；来源复核失败（\(error)）。请检查项目。", presentationCode: "project.failure.exportRetainedSourceVerificationFailed", arguments: WorkflowIssue.causeArguments(for: error)) }
         try Task.checkCancellation()
     }
 
@@ -741,7 +741,7 @@ public actor ProjectStore {
             var here = stat()
             guard fstat(current, &here) == 0 else { throw ProjectFiles.error() }
             guard here.st_dev != root.st_dev || here.st_ino != root.st_ino else {
-                throw ProjectStoreError.invalidProject("请选择项目包之外的导出位置；项目中的原件和记录不会被改写。")
+                throw ProjectStoreError.invalidProject("请选择项目包之外的导出位置；项目中的原件和记录不会被改写。", presentationCode: "project.failure.exportOutsideProjectRequired")
             }
             let ancestor = openat(current, "..", O_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard ancestor >= 0 else { throw ProjectFiles.error() }
@@ -756,7 +756,7 @@ public actor ProjectStore {
         try result.validate()
         guard result.runID == runID, result.source == request.source,
               result.inputSHA256 == request.inputSHA256, result.sampleCount == request.sampleCount else {
-            throw ProjectStoreError.invalidProject("音高结果与冻结的原声、区间或任务不一致。")
+            throw ProjectStoreError.invalidProject("音高结果与冻结的原声、区间或任务不一致。", presentationCode: "project.failure.pitchResultFrozenInputMismatch")
         }
     }
 
@@ -829,7 +829,7 @@ public actor ProjectStore {
               let current = manifest.documents[index].textDraft,
               current.id == documentID,
               draft.id == documentID else {
-            throw ProjectStoreError.invalidProject("文字稿与文字文档编号不匹配。")
+            throw ProjectStoreError.invalidProject("文字稿与文字文档编号不匹配。", presentationCode: "project.failure.textDraftDocumentIDMismatch")
         }
         guard current.revision == expectedRevision else { throw ProjectStoreError.externalModification }
         try TextDraftDocument.validate(draft.text)
@@ -837,7 +837,7 @@ public actor ProjectStore {
         if !bytesChanged, draft.generationSettings == current.generationSettings,
            draft.revision == current.revision { return manifest }
         guard draft.revision != current.revision else {
-            throw ProjectStoreError.invalidProject("文字内容已改变，修订编号不能重复。")
+            throw ProjectStoreError.invalidProject("文字内容已改变，修订编号不能重复。", presentationCode: "project.failure.textDraftRevisionReused")
         }
         var candidate = manifest
         candidate.documents[index].textDraft = draft
@@ -853,7 +853,7 @@ public actor ProjectStore {
         guard manifest.documents[index].kind == .text,
               let current = manifest.documents[index].textSources,
               let draft = manifest.documents[index].textDraft else {
-            throw ProjectStoreError.invalidProject("文字资料记录与文档不匹配。")
+            throw ProjectStoreError.invalidProject("文字资料记录与文档不匹配。", presentationCode: "project.failure.textSourcesDocumentMismatch")
         }
         guard current.revision == expectedRevision, draft.revision == expectedDocumentRevision else {
             throw ProjectStoreError.externalModification
@@ -862,11 +862,11 @@ public actor ProjectStore {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let changed = try encoder.encode(current) != encoder.encode(notebook)
         if changed && current.revision == notebook.revision {
-            throw ProjectStoreError.invalidProject("资料记录改变时必须更新修订编号。")
+            throw ProjectStoreError.invalidProject("资料记录改变时必须更新修订编号。", presentationCode: "project.failure.textSourcesRevisionRequired")
         }
         if let replacingText {
             guard replacingText.id == documentID, replacingText.revision != draft.revision else {
-                throw ProjectStoreError.invalidProject("采用或撤销回答必须产生本稿的新正文修订。")
+                throw ProjectStoreError.invalidProject("采用或撤销回答必须产生本稿的新正文修订。", presentationCode: "project.failure.answerAdoptionRequiresBodyRevision")
             }
             try TextDraftDocument.validate(replacingText.text)
         }
@@ -900,7 +900,7 @@ public actor ProjectStore {
         let index = try documentIndex(documentID)
         let document = manifest.documents[index]
         guard document.kind == .image || document.audioCreation != nil || document.videoCreation != nil else {
-            throw ProjectStoreError.invalidProject("该文档不能选择候选作品。")
+            throw ProjectStoreError.invalidProject("该文档不能选择候选作品。", presentationCode: "project.failure.documentCannotSelectCandidates")
         }
         guard document.selectedAssetID != id else { return manifest }
         var candidate = manifest
@@ -915,7 +915,7 @@ public actor ProjectStore {
         let index = try documentIndex(documentID)
         let document = manifest.documents[index]
         guard document.kind == .image || document.audioCreation != nil || document.videoCreation != nil else {
-            throw ProjectStoreError.invalidProject("该文档不能采用候选作品。")
+            throw ProjectStoreError.invalidProject("该文档不能采用候选作品。", presentationCode: "project.failure.documentCannotAdoptCandidates")
         }
         guard document.adoptedAssetID != id else { return manifest }
         var candidate = manifest
@@ -931,7 +931,7 @@ public actor ProjectStore {
               let asset = manifest.assets.first(where: { $0.id == id }),
               asset.role == .result, let jobID = asset.jobID,
               manifest.jobs.first(where: { $0.id == jobID })?.documentID == documentID else {
-            throw ProjectStoreError.invalidProject("候选不属于该声音创作文档。")
+            throw ProjectStoreError.invalidProject("候选不属于该声音创作文档。", presentationCode: "project.failure.candidateAudioCreationDocumentMismatch")
         }
         let contains = draft.rejectedAssetIDs.contains(id)
         guard contains != rejected else { return manifest }
@@ -957,7 +957,7 @@ public actor ProjectStore {
               let asset = manifest.assets.first(where: { $0.id == id }),
               asset.role == .result, let jobID = asset.jobID,
               manifest.jobs.first(where: { $0.id == jobID })?.documentID == documentID else {
-            throw ProjectStoreError.invalidProject("候选不属于该视频创作文档。")
+            throw ProjectStoreError.invalidProject("候选不属于该视频创作文档。", presentationCode: "project.failure.candidateVideoCreationDocumentMismatch")
         }
         let contains = draft.rejectedAssetIDs.contains(id)
         guard contains != rejected else { return manifest }
@@ -1007,7 +1007,7 @@ public actor ProjectStore {
     }
 
     private func documentIndex(_ id: UUID) throws -> Int {
-        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目") }
+        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目", presentationCode: "project.failure.projectSessionClosed") }
         guard let index = manifest.documents.firstIndex(where: { $0.id == id }) else { throw ProjectStoreError.missingDocument }
         return index
     }
@@ -1015,7 +1015,7 @@ public actor ProjectStore {
     /// Recognize the same directory after a Finder move without trusting its displayed name
     /// or a copied manifest UUID. The caller must hold access to the newly selected location.
     public func matchesLocation(_ url: URL) throws -> Bool {
-        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目") }
+        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目", presentationCode: "project.failure.projectSessionClosed") }
         let directory = try ProjectFiles.openDirectory(ProjectFiles.projectURL(url))
         defer { Darwin.close(directory) }
         return try sameDirectory(directory)
@@ -1024,13 +1024,13 @@ public actor ProjectStore {
     /// Transfers a drained session to the same physical directory at its new authorized URL.
     /// An arbitrary project copy cannot take over the lock or unsaved terminal result records.
     public func relocated(to url: URL) throws -> ProjectStore {
-        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目") }
+        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目", presentationCode: "project.failure.projectSessionClosed") }
         let location = try ProjectFiles.projectURL(url)
         let directory = try ProjectFiles.openDirectory(location)
         var transferred = false
         defer { if !transferred { Darwin.close(directory) } }
         guard try sameDirectory(directory) else {
-            throw ProjectStoreError.invalidProject("所选目录不是当前项目的移动后位置，请选择原项目。")
+            throw ProjectStoreError.invalidProject("所选目录不是当前项目的移动后位置，请选择原项目。", presentationCode: "project.failure.relocatedProjectMismatch")
         }
         try verifyUnchangedManifest()
         guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
@@ -1061,11 +1061,11 @@ public actor ProjectStore {
             guard document.kind == .audio, let draft = document.audioDraft,
                   preparedPitchInputs[request.id] == pitch, pitch.source.documentID == document.id,
                   draft.revision == pitch.source.documentRevision, draft.assetID == pitch.source.assetID else {
-                throw ProjectStoreError.invalidProject("音高任务没有当前原声的冻结输入。")
+                throw ProjectStoreError.invalidProject("音高任务没有当前原声的冻结输入。", presentationCode: "project.failure.pitchJobMissingFrozenInput")
             }
             if let selected = document.pitchAnalysis?.selectedAssetID,
                document.pitchAnalysis?.acceptedAssetIDs.contains(selected) != true {
-                throw ProjectStoreError.invalidProject("请先保留或拒绝当前音高候选。")
+                throw ProjectStoreError.invalidProject("请先保留或拒绝当前音高候选。", presentationCode: "project.failure.pitchCandidateDecisionRequired")
             }
             _ = try inspectAudio(documentID: document.id)
         case .video(let video):
@@ -1073,11 +1073,11 @@ public actor ProjectStore {
             guard document.kind == .video, captured.kind == .video, captured.id == document.id,
                   let draft = captured.videoCreation, try draft.makeRequest() == video,
                   try draft.selectedMemoryBudgetBytes() == request.memoryBudgetBytes else {
-                throw ProjectStoreError.invalidProject("视频请求与保存的创作条件或预算不一致。")
+                throw ProjectStoreError.invalidProject("视频请求与保存的创作条件或预算不一致。", presentationCode: "project.failure.videoRequestSavedSettingsMismatch")
             }
         case .image(let image):
             guard document.kind == .image else {
-                throw ProjectStoreError.invalidProject("只有图像文档能创建图像任务。")
+                throw ProjectStoreError.invalidProject("只有图像文档能创建图像任务。", presentationCode: "project.failure.imageDocumentRequiredForImageJob")
             }
             if image.referenceImage != nil || image.executionProfile == ImageExecutionCapability.referenceKlein4B.profile {
                 try ImageExecutionCapability.scalableKlein4B.validate(image)
@@ -1089,7 +1089,7 @@ public actor ProjectStore {
                       let source = manifest.assets.first(where: { $0.id == sourceID }),
                       source.mediaType == "image/png", source.metadata.imageContentSHA256 != nil,
                       reference.url == rootURL.appendingPathComponent("ImageInputs/\(request.id.uuidString)/reference.rgb") else {
-                    throw ProjectStoreError.invalidProject("参考任务缺少已冻结的项目来源。")
+                    throw ProjectStoreError.invalidProject("参考任务缺少已冻结的项目来源。", presentationCode: "project.failure.referenceJobMissingFrozenSource")
                 }
                 let bytes = try ProjectFiles.read(relative: "ImageInputs/\(request.id.uuidString)/reference.rgb", in: rootFD,
                                                   limit: Int(reference.byteCount))
@@ -1098,18 +1098,18 @@ public actor ProjectStore {
                     throw ProjectStoreError.externalModification
                 }
             } else if capturedImageReferenceAssetID != nil {
-                throw ProjectStoreError.invalidProject("不能忽略已指定的参考图。")
+                throw ProjectStoreError.invalidProject("不能忽略已指定的参考图。", presentationCode: "project.failure.specifiedReferenceCannotBeIgnored")
             }
         case .audio(let audio):
             guard document.kind == .audio, let draft = document.audioCreation,
                   document.audioDraft == nil else {
-                throw ProjectStoreError.invalidProject("只有声音创作文档能创建音频任务。")
+                throw ProjectStoreError.invalidProject("只有声音创作文档能创建音频任务。", presentationCode: "project.failure.audioCreationDocumentRequiredForAudioJob")
             }
             try ProjectFiles.validateCurrentAudioProfile(audio)
             if let sourceID = document.sourceAssetID {
                 guard let asset = manifest.assets.first(where: { $0.id == sourceID }),
                       let metadata = asset.metadata.audio, let source = audio.source else {
-                    throw ProjectStoreError.invalidProject("声音创作来源不存在或请求未携带来源快照。")
+                    throw ProjectStoreError.invalidProject("声音创作来源不存在或请求未携带来源快照。", presentationCode: "project.failure.audioCreationSourceOrSnapshotMissing")
                 }
                 let expectedURL = rootURL.appendingPathComponent(
                     "AudioInputs/\(request.id.uuidString)/source.wav")
@@ -1128,16 +1128,16 @@ public actor ProjectStore {
                     throw ProjectStoreError.externalModification
                 }
             } else if audio.source != nil {
-                throw ProjectStoreError.invalidProject("无来源的声音创作文档不能提交参考音频。")
+                throw ProjectStoreError.invalidProject("无来源的声音创作文档不能提交参考音频。", presentationCode: "project.failure.sourceFreeAudioCannotSubmitReference")
             }
             guard try draft.makeRequest(source: audio.source) == audio else {
-                throw ProjectStoreError.invalidProject("音频请求与当前声音创作条件不一致。")
+                throw ProjectStoreError.invalidProject("音频请求与当前声音创作条件不一致。", presentationCode: "project.failure.audioRequestSettingsMismatch")
             }
         case .text:
-            throw ProjectStoreError.invalidProject("文字任务不由项目作品队列持久化。")
+            throw ProjectStoreError.invalidProject("文字任务不由项目作品队列持久化。", presentationCode: "project.failure.textJobNotPersistedInMediaQueue")
         }
         guard !manifest.jobs.contains(where: { $0.id == request.id }) else {
-            throw ProjectStoreError.invalidProject("任务编号重复。")
+            throw ProjectStoreError.invalidProject("任务编号重复。", presentationCode: "project.failure.duplicateJobID")
         }
         var candidate = manifest
         candidate.jobs.append(ProjectJob(id: request.id, documentID: manifest.documents[index].id, request: request,
@@ -1193,14 +1193,14 @@ public actor ProjectStore {
                 candidate.documents[documentIndex].pitchAnalysis = state
             }
         case .image:
-            guard !result.artifacts.isEmpty else { throw ProjectStoreError.invalidProject("生成任务没有交付图片。") }
+            guard !result.artifacts.isEmpty else { throw ProjectStoreError.invalidProject("生成任务没有交付图片。", presentationCode: "project.failure.generationJobMissingImage") }
             for artifact in result.artifacts {
                 guard artifact.mediaType == "image/png" else {
-                    throw ProjectStoreError.invalidProject("当前图像任务只登记 PNG 生成结果。")
+                    throw ProjectStoreError.invalidProject("当前图像任务只登记 PNG 生成结果。", presentationCode: "project.failure.imageJobRequiresPNGResults")
                 }
                 let relative = try ProjectFiles.relativeArtifact(artifact.url, root: rootURL, jobID: id)
                 guard !candidate.assets.contains(where: { $0.relativePath == relative }) else {
-                    throw ProjectStoreError.invalidProject("图片已登记，不能重复引用。")
+                    throw ProjectStoreError.invalidProject("图片已登记，不能重复引用。", presentationCode: "project.failure.imageAlreadyRegistered")
                 }
                 let metadata = try readPNG(relative: relative, job: candidate.jobs[index])
                 let asset = ProjectAsset(jobID: id, relativePath: relative, metadata: metadata,
@@ -1211,11 +1211,11 @@ public actor ProjectStore {
         case .audio(let audio):
             guard result.artifacts.count == 1, let artifact = result.artifacts.first,
                   artifact.mediaType == "audio/wav" else {
-                throw ProjectStoreError.invalidProject("音频任务必须交付唯一 WAV 结果。")
+                throw ProjectStoreError.invalidProject("音频任务必须交付唯一 WAV 结果。", presentationCode: "project.failure.audioJobRequiresSingleWAV")
             }
             let relative = try ProjectFiles.relativeAudioArtifact(artifact.url, root: rootURL, jobID: id)
             guard !candidate.assets.contains(where: { $0.relativePath == relative }) else {
-                throw ProjectStoreError.invalidProject("音频结果已登记，不能重复引用。")
+                throw ProjectStoreError.invalidProject("音频结果已登记，不能重复引用。", presentationCode: "project.failure.audioResultAlreadyRegistered")
             }
             let inspection = try AudioMediaInspector.inspect(at: artifact.url, policy: .generated)
             let expectedFrames = try ProjectFiles.expectedAudioFrames(audio)
@@ -1233,7 +1233,7 @@ public actor ProjectStore {
             candidate.assets.append(asset)
             candidate.jobs[index].artifactIDs.append(asset.id)
         case .text:
-            throw ProjectStoreError.invalidProject("文字任务不产生项目媒体作品。")
+            throw ProjectStoreError.invalidProject("文字任务不产生项目媒体作品。", presentationCode: "project.failure.textJobHasNoProjectMediaOutput")
         }
         candidate.jobs[index].state = .completed
         candidate.jobs[index].error = nil
@@ -1246,7 +1246,7 @@ public actor ProjectStore {
                                result: InferenceResult) async throws -> ProjectManifest {
         guard !job.state.isTerminal, result.artifacts.count == 1,
               let artifact = result.artifacts.first, artifact.mediaType == "video/mp4" else {
-            throw ProjectStoreError.invalidProject("视频任务必须交付唯一 MP4 结果且尚未结束。")
+            throw ProjectStoreError.invalidProject("视频任务必须交付唯一 MP4 结果且尚未结束。", presentationCode: "project.failure.videoJobRequiresSingleMP4BeforeCompletion")
         }
         try checkLocation()
         let relative = try ProjectFiles.relativeVideoArtifact(artifact.url, root: rootURL, jobID: job.id)
@@ -1334,7 +1334,7 @@ public actor ProjectStore {
               let asset = manifest.assets.first(where: { $0.id == draft.assetID }),
               asset.role == .original, asset.jobID == nil,
               let metadata = asset.metadata.audio else {
-            throw ProjectStoreError.invalidProject("原声文档没有有效的已登记原件。")
+            throw ProjectStoreError.invalidProject("原声文档没有有效的已登记原件。", presentationCode: "project.failure.originalAudioMissingValidOriginal")
         }
         let url = try assetURL(for: asset)
         let inspected = try AudioMediaInspector.inspect(at: url)
@@ -1519,7 +1519,7 @@ public actor ProjectStore {
 
     public func audioCaptureURL(id: UUID) throws -> URL {
         guard let reservation = manifest.pendingAudioCaptures.first(where: { $0.id == id }) else {
-            throw ProjectStoreError.invalidProject("找不到待录制的音频预约。")
+            throw ProjectStoreError.invalidProject("找不到待录制的音频预约。", presentationCode: "project.failure.recordingReservationMissing")
         }
         try checkLocation()
         let directory = try retainedCaptureDirectory(id: id)
@@ -1536,7 +1536,7 @@ public actor ProjectStore {
     /// The returned owner keeps both the leaf and its original parent open through flush.
     func createAudioCaptureFile(id: UUID) throws -> AudioCaptureFile {
         guard let reservation = manifest.pendingAudioCaptures.first(where: { $0.id == id }) else {
-            throw ProjectStoreError.invalidProject("找不到待录制的音频预约。")
+            throw ProjectStoreError.invalidProject("找不到待录制的音频预约。", presentationCode: "project.failure.recordingReservationMissing")
         }
         try Task.checkCancellation()
         try checkLocation()
@@ -1590,7 +1590,7 @@ public actor ProjectStore {
         afterInspection: (@Sendable (Int32) throws -> Void)? = nil
     ) throws -> ProjectManifest {
         guard let reservationIndex = manifest.pendingAudioCaptures.firstIndex(where: { $0.id == id }) else {
-            throw ProjectStoreError.invalidProject("找不到待恢复的音频预约。")
+            throw ProjectStoreError.invalidProject("找不到待恢复的音频预约。", presentationCode: "project.failure.audioRecoveryReservationMissing")
         }
         guard capture.id == id else { throw ProjectStoreError.unsafePath("capture identity") }
         try verifyCapture(capture, expectedFingerprint: nil)
@@ -1648,7 +1648,7 @@ public actor ProjectStore {
 
     private func openExistingAudioCapture(id: UUID) throws -> AudioCaptureFile {
         guard let reservation = manifest.pendingAudioCaptures.first(where: { $0.id == id }) else {
-            throw ProjectStoreError.invalidProject("找不到待恢复的音频预约。")
+            throw ProjectStoreError.invalidProject("找不到待恢复的音频预约。", presentationCode: "project.failure.audioRecoveryReservationMissing")
         }
         try checkLocation()
         let directory = try retainedCaptureDirectory(id: id)
@@ -1727,11 +1727,11 @@ public actor ProjectStore {
               let current = manifest.documents[index].audioDraft,
               current.id == documentID, draft.id == documentID,
               current.assetID == draft.assetID else {
-            throw ProjectStoreError.invalidProject("原声稿与原声文档或原件编号不匹配。")
+            throw ProjectStoreError.invalidProject("原声稿与原声文档或原件编号不匹配。", presentationCode: "project.failure.originalAudioDraftIdentityMismatch")
         }
         guard current.revision == expectedRevision else { throw ProjectStoreError.externalModification }
         guard expectedRevision < UInt64.max, draft.revision == expectedRevision + 1 else {
-            throw ProjectStoreError.invalidProject("原声稿修订编号必须连续递增且不能溢出。")
+            throw ProjectStoreError.invalidProject("原声稿修订编号必须连续递增且不能溢出。", presentationCode: "project.failure.originalAudioRevisionSequenceInvalid")
         }
         try ProjectFiles.validateAudioDraft(draft, asset: manifest.assets.first { $0.id == draft.assetID })
         var candidate = manifest
@@ -1781,7 +1781,7 @@ public actor ProjectStore {
                 checkpoint: (@Sendable (ProjectExportCheckpoint) throws -> Void)?) throws {
         guard let asset = manifest.assets.first(where: { $0.id == assetID }) else { throw ProjectStoreError.missingAsset }
         try checkLocation()
-        guard asset.metadata.video == nil else { throw ProjectStoreError.invalidProject("请使用视频安全导出入口。") }
+        guard asset.metadata.video == nil else { throw ProjectStoreError.invalidProject("请使用视频安全导出入口。", presentationCode: "project.failure.safeVideoExportRequired") }
         guard destination.isFileURL, destination.path.hasPrefix("/"),
               !destination.lastPathComponent.isEmpty else { throw ProjectStoreError.unsafePath(destination.path) }
         if let audio = asset.metadata.audio {
@@ -1815,7 +1815,7 @@ public actor ProjectStore {
     public func prepareRecipePNG(assetID: UUID, disclosure: RecipeDisclosure) throws -> Data {
         if let asset = manifest.assets.first(where: { $0.id == assetID }),
            let job = manifest.jobs.first(where: { $0.id == asset.jobID }), job.imageReferenceAssetID != nil {
-            throw ProjectStoreError.invalidProject("此候选需要项目内的参考图，当前 PNG 配方不能完整携带该依赖。请保存项目；仍可普通导出 PNG。")
+            throw ProjectStoreError.invalidProject("此候选需要项目内的参考图，当前 PNG 配方不能完整携带该依赖。请保存项目；仍可普通导出 PNG。", presentationCode: "project.failure.pngRecipeCannotIncludeProjectReference")
         }
         try checkLocation()
         try verifyUnchangedManifest()
@@ -2253,11 +2253,11 @@ public actor ProjectStore {
     }
 
     private func checkLocation() throws {
-        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目") }
+        guard !isClosed else { throw ProjectStoreError.io("项目会话已关闭，请重新打开项目", presentationCode: "project.failure.projectSessionClosed") }
         let current = try ProjectFiles.openDirectory(rootURL)
         defer { Darwin.close(current) }
         guard try sameDirectory(current) else {
-            throw ProjectStoreError.io("项目位置已改变，请重新定位项目")
+            throw ProjectStoreError.io("项目位置已改变，请重新定位项目", presentationCode: "project.failure.projectLocationChanged")
         }
     }
 
@@ -2273,10 +2273,10 @@ public actor ProjectStore {
         // This is an optimistic check, not a promise of exclusion against hostile concurrent writes.
         try verifyUnchangedManifest()
         guard value.revision == manifest.revision else {
-            throw ProjectStoreError.io("上次保存已恢复，当前修改基于旧版本；请重试此操作。")
+            throw ProjectStoreError.io("上次保存已恢复，当前修改基于旧版本；请重试此操作。", presentationCode: "project.failure.saveRecoveredRetryOperation")
         }
         guard manifest.revision < UInt64.max else {
-            throw ProjectStoreError.invalidProject("项目修订编号已经达到上限，无法安全保存更多更改。")
+            throw ProjectStoreError.invalidProject("项目修订编号已经达到上限，无法安全保存更多更改。", presentationCode: "project.failure.projectRevisionLimitPreventsSave")
         }
         var candidate = value
         candidate.revision = manifest.revision + 1
@@ -2296,7 +2296,10 @@ public actor ProjectStore {
 }
 
 enum ProjectFiles {
-    static func error() -> ProjectStoreError { .io(String(cString: strerror(errno))) }
+    static func error() -> ProjectStoreError {
+        let code = errno
+        return .io(String(cString: strerror(code)), presentationCode: "project.failure.systemError", arguments: ["systemCode": String(code)])
+    }
 
     static func projectURL(_ url: URL) throws -> URL {
         guard url.isFileURL, url.path.hasPrefix("/"), url.pathExtension.lowercased() == "dproject",
@@ -2340,7 +2343,7 @@ enum ProjectFiles {
             Darwin.close(current)
             guard next >= 0 else {
                 if failure == ELOOP || failure == ENOTDIR { throw ProjectStoreError.unsafePath(part) }
-                throw ProjectStoreError.io("\(part)：\(String(cString: strerror(failure)))")
+                throw ProjectStoreError.io("\(part)：\(String(cString: strerror(failure)))", presentationCode: "project.failure.projectPathOperationFailed", arguments: ["part": String(describing: part)].merging(WorkflowIssue.causeArguments(for: NSError(domain: NSPOSIXErrorDomain, code: Int(failure)), name: "cause")) { _, value in value })
             }
             current = next
         }
@@ -2389,7 +2392,7 @@ enum ProjectFiles {
                 if errno == EINTR { continue }
                 throw error()
             }
-            guard result.count <= limit - count else { throw ProjectStoreError.invalidProject("文件超过当前工作台的安全读取上限。") }
+            guard result.count <= limit - count else { throw ProjectStoreError.invalidProject("文件超过当前工作台的安全读取上限。", presentationCode: "project.failure.fileExceedsSafeReadLimit") }
             result.append(contentsOf: buffer[..<count])
         }
     }
@@ -2410,7 +2413,7 @@ enum ProjectFiles {
         }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             Darwin.close(descriptor)
-            throw ProjectStoreError.io("此项目已被另一窗口或应用实例打开")
+            throw ProjectStoreError.io("此项目已被另一窗口或应用实例打开", presentationCode: "project.failure.projectAlreadyOpen")
         }
         return descriptor
     }
@@ -2420,7 +2423,7 @@ enum ProjectFiles {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(manifest)
         guard data.count <= 32 * 1_024 * 1_024 else {
-            throw ProjectStoreError.invalidProject("项目清单超过当前工作台的 32 MiB 上限，请新建项目；本次更改尚未写入。")
+            throw ProjectStoreError.invalidProject("项目清单超过当前工作台的 32 MiB 上限，请新建项目；本次更改尚未写入。", presentationCode: "project.failure.projectManifestExceedsSizeLimit")
         }
         return data
     }
@@ -2540,7 +2543,7 @@ enum ProjectFiles {
             }
         }
         guard migrated.revision < UInt64.max else {
-            throw ProjectStoreError.invalidProject("项目修订编号已经达到上限，无法安全升级。")
+            throw ProjectStoreError.invalidProject("项目修订编号已经达到上限，无法安全升级。", presentationCode: "project.failure.projectRevisionLimitPreventsUpgrade")
         }
         migrated.revision += 1
         migrated.updatedAt = Date()
@@ -2548,7 +2551,7 @@ enum ProjectFiles {
         var info = stat()
         if fstatat(root, backup, &info, AT_SYMLINK_NOFOLLOW) == 0 {
             guard try read(relative: backup, in: root, limit: 32 * 1_024 * 1_024) == original else {
-                throw ProjectStoreError.invalidProject("已有的格式升级备份与当前项目不同，已保留两者；请检查后再升级。")
+                throw ProjectStoreError.invalidProject("已有的格式升级备份与当前项目不同，已保留两者；请检查后再升级。", presentationCode: "project.failure.existingUpgradeBackupMismatch")
             }
         } else {
             guard errno == ENOENT else { throw error() }
@@ -2630,7 +2633,7 @@ enum ProjectFiles {
             }
         }
         guard temporaryInfo.st_dev == destinationInfo.st_dev else {
-            throw ProjectStoreError.io("系统未能提供与导出目标同卷的临时位置，无法安全完成原子导出")
+            throw ProjectStoreError.io("系统未能提供与导出目标同卷的临时位置，无法安全完成原子导出", presentationCode: "project.failure.sameVolumeExportTemporaryLocationUnavailable")
         }
         let name = "export-\(UUID().uuidString).partial"
         let descriptor = openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -2650,7 +2653,7 @@ enum ProjectFiles {
         // After publication no failure path deletes the delivered file. In particular, a
         // disconnected volume during directory synchronization must not trigger a rollback.
         guard fsync(parent) == 0 else {
-            throw ProjectStoreError.io("导出文件已发布并保留，但无法确认目标目录已同步：\(String(cString: strerror(errno)))")
+            throw ProjectStoreError.io("导出文件已发布并保留，但无法确认目标目录已同步：\(String(cString: strerror(errno)))", presentationCode: "project.failure.exportPublishedDirectorySyncUnconfirmed", arguments: WorkflowIssue.causeArguments(for: NSError(domain: NSPOSIXErrorDomain, code: Int(errno)), name: "cause"))
         }
     }
 
@@ -2740,7 +2743,7 @@ enum ProjectFiles {
             let directory = try openRelativeDirectory(id.uuidString, in: audio)
             return (id, directory)
         }
-        throw ProjectStoreError.io("无法分配唯一的音频目录")
+        throw ProjectStoreError.io("无法分配唯一的音频目录", presentationCode: "project.failure.uniqueAudioDirectoryUnavailable")
     }
 
     static func audioMediaType(_ container: AudioContainer) -> String {
@@ -2764,20 +2767,20 @@ enum ProjectFiles {
             return asset.role == .original ? .workflowOriginal : .generated
         }
         switch audio.origin {
-        case .programGenerated: throw ProjectStoreError.invalidProject("程序音频必须属于有来源记录的流程资产。")
+        case .programGenerated: throw ProjectStoreError.invalidProject("程序音频必须属于有来源记录的流程资产。", presentationCode: "project.failure.programAudioRequiresWorkflowProvenance")
         case .importedFile, .microphone:
             guard asset.role == .original, asset.jobID == nil else {
-                throw ProjectStoreError.invalidProject("原声音频登记关系无效。")
+                throw ProjectStoreError.invalidProject("原声音频登记关系无效。", presentationCode: "project.failure.originalAudioRegistrationInvalid")
             }
             return .original
         case .modelGenerated:
             guard asset.role == .result, let jobID = asset.jobID,
                   let job = jobs.first(where: { $0.id == jobID }),
                   job.artifactIDs.contains(asset.id) else {
-                throw ProjectStoreError.invalidProject("生成音频缺少可信任务关系。")
+                throw ProjectStoreError.invalidProject("生成音频缺少可信任务关系。", presentationCode: "project.failure.generatedAudioJobMissing")
             }
             guard case .audio = job.request.input else {
-                throw ProjectStoreError.invalidProject("生成音频对应的任务类型无效。")
+                throw ProjectStoreError.invalidProject("生成音频对应的任务类型无效。", presentationCode: "project.failure.generatedAudioJobTypeInvalid")
             }
             return .generated
         }
@@ -2794,7 +2797,7 @@ enum ProjectFiles {
         guard let diffusion = request.diffusion, request.seed <= UInt64(UInt32.max) - 1,
               (1...100).contains(diffusion.steps), diffusion.guidanceScale.isFinite,
               (1...15).contains(diffusion.guidanceScale) else {
-            throw ProjectStoreError.invalidProject("音频请求超出当前支持的 seed、steps 或 guidance 范围。")
+            throw ProjectStoreError.invalidProject("音频请求超出当前支持的 seed、steps 或 guidance 范围。", presentationCode: "project.failure.audioRequestParametersOutOfRange")
         }
     }
 
@@ -2805,7 +2808,7 @@ enum ProjectFiles {
         let rounded = value.rounded(.toNearestOrEven)
         guard value.isFinite, value > 0, rounded.isFinite,
               rounded > 0, rounded < Double(Int64.max) else {
-            throw ProjectStoreError.invalidProject("音频请求帧数不可表示。")
+            throw ProjectStoreError.invalidProject("音频请求帧数不可表示。", presentationCode: "project.failure.audioFrameCountUnrepresentable")
         }
         return Int64(rounded)
     }
@@ -2824,7 +2827,7 @@ enum ProjectFiles {
               delivered > 0, delivered <= max(requested, 245_760) + 96_000,
               details["tailPaddingFrames"].flatMap(Int64.init) == max(0, delivered - requested),
               details["shortfallFrames"].flatMap(Int64.init) == max(0, requested - delivered) else {
-            throw ProjectStoreError.invalidProject("ACE产物缺少与实际请求一致的时长记录。")
+            throw ProjectStoreError.invalidProject("ACE产物缺少与实际请求一致的时长记录。", presentationCode: "project.failure.aceDurationEvidenceMissing")
         }
         return delivered
     }
@@ -2832,7 +2835,7 @@ enum ProjectFiles {
     static func validateAudioName(_ name: String) throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               name.utf8.count <= AudioLimits.maximumNameBytes else {
-            throw ProjectStoreError.invalidProject("原声名称不能为空且不能超过 256 个 UTF-8 字节。")
+            throw ProjectStoreError.invalidProject("原声名称不能为空且不能超过 256 个 UTF-8 字节。", presentationCode: "project.failure.audioNameInvalid")
         }
     }
 
@@ -2848,28 +2851,28 @@ enum ProjectFiles {
               (format.floatingPoint && format.bitDepth == 32) ||
                 (!format.floatingPoint && [16, 24, 32].contains(format.bitDepth)),
               format.frameCount > 0 else {
-            throw ProjectStoreError.invalidProject("原声音频格式元数据无效。")
+            throw ProjectStoreError.invalidProject("原声音频格式元数据无效。", presentationCode: "project.failure.audioFormatMetadataInvalid")
         }
         let duration = Double(format.frameCount) / format.sampleRate
         guard duration.isFinite, duration <= policy.maximumSeconds else {
-            throw ProjectStoreError.invalidProject("原声音频时长元数据超出限制。")
+            throw ProjectStoreError.invalidProject("原声音频时长元数据超出限制。", presentationCode: "project.failure.audioDurationMetadataOutOfRange")
         }
     }
 
     static func validateAudioDraft(_ draft: AudioDraftDocument, asset: ProjectAsset?) throws {
         guard let asset, let audio = asset.metadata.audio, asset.role == .original, asset.jobID == nil else {
-            throw ProjectStoreError.invalidProject("原声稿引用的原件不存在或类型不正确。")
+            throw ProjectStoreError.invalidProject("原声稿引用的原件不存在或类型不正确。", presentationCode: "project.failure.audioOriginalMissing")
         }
         guard draft.note.utf8.count <= AudioLimits.maximumNoteBytes,
               draft.clips.count <= AudioLimits.maximumClips,
               Set(draft.clips.map(\.id)).count == draft.clips.count,
               draft.selectedClipID == nil || draft.clips.contains(where: { $0.id == draft.selectedClipID }) else {
-            throw ProjectStoreError.invalidProject("原声稿的备注、片段数量、编号或选择无效。")
+            throw ProjectStoreError.invalidProject("原声稿的备注、片段数量、编号或选择无效。", presentationCode: "project.failure.audioDraftFieldsInvalid")
         }
         for clip in draft.clips {
             try validateAudioName(clip.name)
             guard clip.note.utf8.count <= AudioLimits.maximumNoteBytes else {
-                throw ProjectStoreError.invalidProject("原声片段备注超过 16 KiB UTF-8 上限。")
+                throw ProjectStoreError.invalidProject("原声片段备注超过 16 KiB UTF-8 上限。", presentationCode: "project.failure.audioClipNoteTooLarge")
             }
             try validateAudioRange(clip.range, frameCount: audio.format.frameCount)
         }
@@ -2889,10 +2892,10 @@ enum ProjectFiles {
               Set(value.assets.map(\.relativePath)).count == value.assets.count,
               Set(value.pendingAudioCaptures.map(\.id)).count == value.pendingAudioCaptures.count,
               Set(value.pendingAudioCaptures.map(\.relativePath)).count == value.pendingAudioCaptures.count else {
-            throw ProjectStoreError.invalidProject("项目名称为空，文档选择无效，或包含重复的文档、任务、作品编号。")
+            throw ProjectStoreError.invalidProject("项目名称为空，文档选择无效，或包含重复的文档、任务、作品编号。", presentationCode: "project.failure.manifestIdentitiesInvalid")
         }
         guard value.documents.allSatisfy({ $0.kind == .text || $0.textSources == nil }) else {
-            throw ProjectStoreError.invalidProject("非文字文档包含文字资料记录。")
+            throw ProjectStoreError.invalidProject("非文字文档包含文字资料记录。", presentationCode: "project.failure.nonTextDocumentHasSources")
         }
         let documents = Set(value.documents.map(\.id))
         let jobs = Dictionary(uniqueKeysWithValues: value.jobs.map { ($0.id, $0) })
@@ -2902,24 +2905,24 @@ enum ProjectFiles {
             try validateAudioName(reservation.name)
             guard reservation.relativePath == "Audio/\(reservation.id.uuidString)/source.caf",
                   assets[reservation.id] == nil, !assetPaths.contains(reservation.relativePath) else {
-                throw ProjectStoreError.invalidProject("待录音预约路径、编号或作品登记冲突。")
+                throw ProjectStoreError.invalidProject("待录音预约路径、编号或作品登记冲突。", presentationCode: "project.failure.captureReservationConflict")
             }
         }
         for job in value.jobs {
             if job.imageReferenceAssetID != nil {
                 guard case .image = job.request.input else {
-                    throw ProjectStoreError.invalidProject("非图像任务不能包含参考图来源。")
+                    throw ProjectStoreError.invalidProject("非图像任务不能包含参考图来源。", presentationCode: "project.failure.nonImageJobHasReferences")
                 }
             }
             guard documents.contains(job.documentID), job.id == job.request.id,
                   Set(job.artifactIDs).count == job.artifactIDs.count,
                   job.artifactIDs.allSatisfy({ assets[$0]?.jobID == job.id }),
                   job.state != .completed || !job.artifactIDs.isEmpty else {
-                throw ProjectStoreError.invalidProject("任务与作品的对应关系已损坏。")
+                throw ProjectStoreError.invalidProject("任务与作品的对应关系已损坏。", presentationCode: "project.failure.jobArtworkRelationshipInvalid")
             }
             try job.request.validate()
             guard let document = value.documents.first(where: { $0.id == job.documentID }) else {
-                throw ProjectStoreError.invalidProject("任务缺少文档。")
+                throw ProjectStoreError.invalidProject("任务缺少文档。", presentationCode: "project.failure.jobDocumentMissing")
             }
             switch job.request.input {
             case .singing:
@@ -2934,36 +2937,36 @@ enum ProjectFiles {
                       request.source.frameCount == media.format.frameCount, media.format.channelCount == 1,
                       job.request.model.revision == PitchAnalysisRequest.modelSHA256,
                       request.inputURL.path.hasSuffix("/PitchInputs/\(job.id.uuidString)/input.f32") else {
-                    throw ProjectStoreError.invalidProject("音高分析任务不属于原声文档。")
+                    throw ProjectStoreError.invalidProject("音高分析任务不属于原声文档。", presentationCode: "project.failure.pitchJobDocumentMismatch")
                 }
             case .video(let request):
                 guard value.schemaVersion >= 8, document.kind == .video, document.videoCreation != nil,
-                      job.artifactIDs.count <= 1 else { throw ProjectStoreError.invalidProject("视频任务归属无效。") }
+                      job.artifactIDs.count <= 1 else { throw ProjectStoreError.invalidProject("视频任务归属无效。", presentationCode: "project.failure.videoJobOwnerInvalid") }
                 try VideoExecutionCapability.wan21.validate(request)
             case .image(let image):
                 guard document.kind == .image else {
-                    throw ProjectStoreError.invalidProject("图像任务不属于图像文档。")
+                    throw ProjectStoreError.invalidProject("图像任务不属于图像文档。", presentationCode: "project.failure.imageJobDocumentMismatch")
                 }
                 if let reference = image.referenceImage {
                     guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), let id = job.imageReferenceAssetID,
                           let asset = assets[id], asset.mediaType == "image/png",
                           asset.metadata.imageContentSHA256 != nil,
                           reference.url.path.hasSuffix("/ImageInputs/\(job.id.uuidString)/reference.rgb") else {
-                        throw ProjectStoreError.invalidProject("参考图片任务的来源或输入路径无效。")
+                        throw ProjectStoreError.invalidProject("参考图片任务的来源或输入路径无效。", presentationCode: "project.failure.referenceImageJobSourceInvalid")
                     }
                     try ImageExecutionCapability.scalableKlein4B.validate(image)
                 } else if job.imageReferenceAssetID != nil || image.executionProfile == ImageExecutionCapability.referenceKlein4B.profile {
-                    throw ProjectStoreError.invalidProject("参考图片任务不能省略输入。")
+                    throw ProjectStoreError.invalidProject("参考图片任务不能省略输入。", presentationCode: "project.failure.referenceImageJobInputMissing")
                 }
             case .audio(let request):
                 guard document.kind == .audio, document.audioCreation != nil else {
-                    throw ProjectStoreError.invalidProject("音频任务不属于声音创作文档。")
+                    throw ProjectStoreError.invalidProject("音频任务不属于声音创作文档。", presentationCode: "project.failure.audioJobDocumentMismatch")
                 }
                 try validateCurrentAudioProfile(request)
                 if let sourceID = document.sourceAssetID {
                     guard let sourceAsset = assets[sourceID], let metadata = sourceAsset.metadata.audio,
                           metadata.format.sampleRate.isFinite else {
-                        throw ProjectStoreError.invalidProject("音频任务的来源元数据无效。")
+                        throw ProjectStoreError.invalidProject("音频任务的来源元数据无效。", presentationCode: "project.failure.audioJobSourceMetadataInvalid")
                     }
                     try validateAudioFormat(metadata.format,
                         policy: metadata.origin == .modelGenerated ? .generated : .original)
@@ -2975,36 +2978,36 @@ enum ProjectFiles {
                           source.sampleRate == Int(metadata.format.sampleRate),
                           source.channels == metadata.format.channelCount,
                           request.operation != .generate else {
-                        throw ProjectStoreError.invalidProject("音频任务的来源快照关系无效。")
+                        throw ProjectStoreError.invalidProject("音频任务的来源快照关系无效。", presentationCode: "project.failure.audioJobSourceSnapshotInvalid")
                     }
                 } else {
                     guard request.source == nil, request.operation == .generate else {
-                        throw ProjectStoreError.invalidProject("无来源声音创作包含参考音频任务。")
+                        throw ProjectStoreError.invalidProject("无来源声音创作包含参考音频任务。", presentationCode: "project.failure.sourcelessAudioHasReferenceJob")
                     }
                 }
             case .text:
-                throw ProjectStoreError.invalidProject("项目媒体任务不能登记文字请求。")
+                throw ProjectStoreError.invalidProject("项目媒体任务不能登记文字请求。", presentationCode: "project.failure.mediaJobCannotRegisterText")
             }
         }
         for asset in value.assets {
             guard !asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw ProjectStoreError.invalidProject("作品名称不能为空。")
+                throw ProjectStoreError.invalidProject("作品名称不能为空。", presentationCode: "project.failure.artworkNameEmpty")
             }
             let validatedTags: [String]
             do { validatedTags = try LibraryTags.validate(asset.tags) }
-            catch { throw ProjectStoreError.invalidProject("作品标签无效。") }
+            catch { throw ProjectStoreError.invalidProject("作品标签无效。", presentationCode: "project.failure.artworkTagsInvalid") }
             guard asset.tags.count == validatedTags.count,
                   zip(asset.tags, validatedTags).allSatisfy({ $0.0.utf8.elementsEqual($0.1.utf8) }) else {
-                throw ProjectStoreError.invalidProject("作品标签未采用有效的持久化形式。")
+                throw ProjectStoreError.invalidProject("作品标签未采用有效的持久化形式。", presentationCode: "project.failure.artworkTagStorageInvalid")
             }
             if let placements = asset.fileLocations {
-                guard value.schemaVersion >= 20 else { throw ProjectStoreError.invalidProject("素材位置需要v20项目。") }
+                guard value.schemaVersion >= 20 else { throw ProjectStoreError.invalidProject("素材位置需要v20项目。", presentationCode: "project.failure.assetLocationSchemaRequired") }
                 try placements.validate()
             }
             _ = try components(asset.relativePath)
             if let jobID = asset.jobID {
                 guard let job = jobs[jobID], job.artifactIDs.contains(asset.id) else {
-                    throw ProjectStoreError.invalidProject("作品缺少对应的任务记录。")
+                    throw ProjectStoreError.invalidProject("作品缺少对应的任务记录。", presentationCode: "project.failure.artworkJobMissing")
                 }
             }
             let isDeclaredAudio = asset.metadata.audio != nil || asset.mediaType == "audio/wav" ||
@@ -3015,7 +3018,7 @@ enum ProjectFiles {
                       let format = WorkflowMediaFormat.descriptor(asset.mediaType),
                       asset.relativePath == "WorkflowAssets/\(asset.id.uuidString)/content.\(format.suffix)",
                       value.schemaVersion >= (format.kind == .text || format.kind == .image ? 16 : 17) else {
-                    throw ProjectStoreError.invalidProject("流程资产的路径或类型无效。")
+                    throw ProjectStoreError.invalidProject("流程资产的路径或类型无效。", presentationCode: "project.failure.workflowAssetPathOrTypeInvalid")
                 }
                 if format.kind == .audio {
                     guard let audio = asset.metadata.audio, asset.metadata.video == nil, asset.metadata.pitch == nil,
@@ -3024,7 +3027,7 @@ enum ProjectFiles {
                           audioMediaType(audio.format.container) == asset.mediaType,
                           PitchSourceIdentity.isDigest(audio.contentSHA256),
                           (asset.role == .original ? audio.origin == .importedFile : [.modelGenerated, .programGenerated].contains(audio.origin)) else {
-                        throw ProjectStoreError.invalidProject("流程音频的来源或格式不一致。")
+                        throw ProjectStoreError.invalidProject("流程音频的来源或格式不一致。", presentationCode: "project.failure.workflowAudioSourceOrFormatMismatch")
                     }
                     // Workflow request/receipt validation below applies the model-specific bound.
                     try validateAudioFormat(audio.format, policy: asset.role == .original ? .workflowOriginal : .aceGenerated)
@@ -3035,12 +3038,12 @@ enum ProjectFiles {
                           video.codec == "h264", (!video.hasAudio || value.schemaVersion >= 19), video.byteCount > 0,
                           video.byteCount <= format.maximumBytes, PitchSourceIdentity.isDigest(video.contentSHA256),
                           asset.metadata.audio == nil, asset.metadata.pitch == nil else {
-                        throw ProjectStoreError.invalidProject("流程视频的格式不一致。")
+                        throw ProjectStoreError.invalidProject("流程视频的格式不一致。", presentationCode: "project.failure.workflowVideoFormatMismatch")
                     }
                     try video.validateStoredMedia()
                 } else {
                     guard asset.metadata.audio == nil, asset.metadata.video == nil, asset.metadata.pitch == nil else {
-                        throw ProjectStoreError.invalidProject("流程媒体不得携带另一类型的元数据。")
+                        throw ProjectStoreError.invalidProject("流程媒体不得携带另一类型的元数据。", presentationCode: "project.failure.workflowMediaMetadataTypeMismatch")
                     }
                 }
             } else if asset.mediaType == PitchAnalysisResult.mediaType || asset.metadata.pitch != nil {
@@ -3052,14 +3055,14 @@ enum ProjectFiles {
                       metadata.interpretationVersion == "equal-tempered-contiguous-5-v1",
                       asset.metadata.audio == nil, asset.metadata.video == nil, asset.metadata.width == nil,
                       asset.metadata.height == nil, asset.metadata.bitDepth == nil, asset.metadata.colorSpace == nil,
-                      asset.metadata.imageContentSHA256 == nil else { throw ProjectStoreError.invalidProject("音高分析资产格式无效。") }
+                      asset.metadata.imageContentSHA256 == nil else { throw ProjectStoreError.invalidProject("音高分析资产格式无效。", presentationCode: "project.failure.pitchAssetFormatInvalid") }
             } else if asset.metadata.video != nil || asset.mediaType.hasPrefix("video/") {
                 guard value.schemaVersion >= 8, let metadata = asset.metadata.video,
                       asset.metadata.audio == nil, asset.metadata.bitDepth == nil, asset.metadata.colorSpace == nil,
                       asset.metadata.width == metadata.width, asset.metadata.height == metadata.height,
                       asset.mediaType == "video/mp4", asset.role == .result,
                       let jobID = asset.jobID, let job = jobs[jobID], case .video(let request) = job.request.input else {
-                    throw ProjectStoreError.invalidProject("视频作品格式或任务关系无效。")
+                    throw ProjectStoreError.invalidProject("视频作品格式或任务关系无效。", presentationCode: "project.failure.videoArtworkJobInvalid")
                 }
                 _ = try relativeVideoArtifact(URL(fileURLWithPath: "/project/" + asset.relativePath),
                                               root: URL(fileURLWithPath: "/project"), jobID: jobID)
@@ -3068,24 +3071,24 @@ enum ProjectFiles {
                 guard let audio = asset.metadata.audio,
                       asset.metadata.width == nil, asset.metadata.height == nil,
                       asset.metadata.bitDepth == nil, asset.metadata.colorSpace == nil else {
-                    throw ProjectStoreError.invalidProject("音频作品不能伪装为图片或缺少音频元数据。")
+                    throw ProjectStoreError.invalidProject("音频作品不能伪装为图片或缺少音频元数据。", presentationCode: "project.failure.audioArtworkMetadataMissing")
                 }
                 try validateAudioName(asset.name)
                 guard asset.note.utf8.count <= AudioLimits.maximumNoteBytes else {
-                    throw ProjectStoreError.invalidProject("原声作品备注超过 16 KiB UTF-8 上限。")
+                    throw ProjectStoreError.invalidProject("原声作品备注超过 16 KiB UTF-8 上限。", presentationCode: "project.failure.audioArtworkNoteTooLarge")
                 }
                 guard audio.contentSHA256.count == 64,
                       audio.contentSHA256.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }) else {
-                    throw ProjectStoreError.invalidProject("音频作品 SHA-256 元数据无效。")
+                    throw ProjectStoreError.invalidProject("音频作品 SHA-256 元数据无效。", presentationCode: "project.failure.audioArtworkDigestInvalid")
                 }
                 switch audio.origin {
-                case .programGenerated: throw ProjectStoreError.invalidProject("程序音频不得伪装为旧任务或录音。")
+                case .programGenerated: throw ProjectStoreError.invalidProject("程序音频不得伪装为旧任务或录音。", presentationCode: "project.failure.programAudioOriginMismatch")
                 case .importedFile, .microphone:
                     let expectedExtension = audio.format.container == .wav ? "wav" : "caf"
                     guard asset.jobID == nil, asset.role == .original,
                           asset.relativePath == "Audio/\(asset.id.uuidString)/source.\(expectedExtension)",
                           asset.mediaType == audioMediaType(audio.format.container) else {
-                        throw ProjectStoreError.invalidProject("原声音频路径、角色或媒体类型无效。")
+                        throw ProjectStoreError.invalidProject("原声音频路径、角色或媒体类型无效。", presentationCode: "project.failure.originalAudioLocationInvalid")
                     }
                     try validateAudioFormat(audio.format)
                 case .modelGenerated:
@@ -3100,17 +3103,17 @@ enum ProjectFiles {
                           audio.format.channelCount == 2, audio.format.floatingPoint,
                           audio.format.bitDepth == 32,
                           audio.format.frameCount == (try expectedAudioFrames(request)) else {
-                        throw ProjectStoreError.invalidProject("生成音频路径、角色或格式无效。")
+                        throw ProjectStoreError.invalidProject("生成音频路径、角色或格式无效。", presentationCode: "project.failure.generatedAudioLocationInvalid")
                     }
                     try validateAudioFormat(audio.format, policy: .generated)
                 }
             } else if asset.metadata.audio != nil {
-                throw ProjectStoreError.invalidProject("非音频作品不能包含音频元数据。")
+                throw ProjectStoreError.invalidProject("非音频作品不能包含音频元数据。", presentationCode: "project.failure.nonAudioHasAudioMetadata")
             } else if asset.role == .original && asset.metadata.imageContentSHA256 != nil {
                 // Explicitly selecting a legacy original pins its digest without relocating it.
                 // Safe relative paths are validated above; only new import publication owns the UUID layout.
                 guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), asset.jobID == nil, asset.mediaType == "image/png" else {
-                    throw ProjectStoreError.invalidProject("原参考图的路径或身份无效。")
+                    throw ProjectStoreError.invalidProject("原参考图的路径或身份无效。", presentationCode: "project.failure.referenceImageIdentityInvalid")
                 }
             } else if asset.role == .result {
                 let parts = try components(asset.relativePath)
@@ -3122,12 +3125,12 @@ enum ProjectFiles {
                 }
             }
             for dimension in [asset.metadata.width, asset.metadata.height, asset.metadata.bitDepth].compactMap({ $0 }) {
-                guard dimension > 0 else { throw ProjectStoreError.invalidProject("媒体元数据包含无效尺寸或位深。") }
+                guard dimension > 0 else { throw ProjectStoreError.invalidProject("媒体元数据包含无效尺寸或位深。", presentationCode: "project.failure.mediaDimensionsOrDepthInvalid") }
             }
             if let digest = asset.metadata.imageContentSHA256 {
                 guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), asset.mediaType == "image/png", digest.utf8.count == 64,
                       digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-                    throw ProjectStoreError.invalidProject("参考图摘要无效。")
+                    throw ProjectStoreError.invalidProject("参考图摘要无效。", presentationCode: "project.failure.referenceImageDigestInvalid")
                 }
             }
         }
@@ -3141,16 +3144,16 @@ enum ProjectFiles {
                       Set(pitch.acceptedAssetIDs).count == pitch.acceptedAssetIDs.count,
                       Set(pitch.rejectedAssetIDs).count == pitch.rejectedAssetIDs.count,
                       Set(pitch.acceptedAssetIDs).isDisjoint(with: pitch.rejectedAssetIDs) else {
-                    throw ProjectStoreError.invalidProject("音高候选决定记录无效。")
+                    throw ProjectStoreError.invalidProject("音高候选决定记录无效。", presentationCode: "project.failure.pitchDecisionInvalid")
                 }
                 for id in pitch.acceptedAssetIDs + pitch.rejectedAssetIDs + pitch.expiredAssetIDs + [pitch.selectedAssetID].compactMap({ $0 }) {
                     guard let asset = assets[id], asset.metadata.pitch != nil, let jobID = asset.jobID,
                           jobs[jobID]?.documentID == document.id, jobs[jobID]?.state == .completed else {
-                        throw ProjectStoreError.invalidProject("音高候选不属于当前原声。")
+                        throw ProjectStoreError.invalidProject("音高候选不属于当前原声。", presentationCode: "project.failure.pitchCandidateOwnerMismatch")
                     }
                 }
                 if let selected = pitch.selectedAssetID, pitch.rejectedAssetIDs.contains(selected) {
-                    throw ProjectStoreError.invalidProject("拒绝的音高候选不能选中。")
+                    throw ProjectStoreError.invalidProject("拒绝的音高候选不能选中。", presentationCode: "project.failure.rejectedPitchCandidateSelected")
                 }
             }
 
@@ -3158,14 +3161,14 @@ enum ProjectFiles {
                 guard [9, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion), document.kind == .image,
                       let asset = assets[reference], asset.mediaType == "image/png",
                       asset.metadata.imageContentSHA256 != nil else {
-                    throw ProjectStoreError.invalidProject("图像草稿的参考来源无效。")
+                    throw ProjectStoreError.invalidProject("图像草稿的参考来源无效。", presentationCode: "project.failure.imageDraftReferenceInvalid")
                 }
             }
             guard !document.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw ProjectStoreError.invalidProject("探索文档名称不能为空。")
+                throw ProjectStoreError.invalidProject("探索文档名称不能为空。", presentationCode: "project.failure.documentNameEmpty")
             }
             guard document.kind == .video || document.videoCreation == nil else {
-                throw ProjectStoreError.invalidProject("非视频文档不能包含视频创作稿。")
+                throw ProjectStoreError.invalidProject("非视频文档不能包含视频创作稿。", presentationCode: "project.failure.nonVideoHasVideoDraft")
             }
             switch document.kind {
             case .video:
@@ -3173,12 +3176,12 @@ enum ProjectFiles {
                       document.audioDraft == nil, document.audioCreation == nil, document.textDraft == nil,
                       document.sourceAssetID == nil,
                       Set(creation.rejectedAssetIDs).count == creation.rejectedAssetIDs.count else {
-                    throw ProjectStoreError.invalidProject("视频文档内容或候选关系无效。")
+                    throw ProjectStoreError.invalidProject("视频文档内容或候选关系无效。", presentationCode: "project.failure.videoDocumentContentsInvalid")
                 }
                 for id in creation.rejectedAssetIDs {
                     guard let asset = assets[id], asset.metadata.video != nil,
                           let jobID = asset.jobID, jobs[jobID]?.documentID == document.id else {
-                        throw ProjectStoreError.invalidProject("拒绝的视频候选不属于本创作稿。")
+                        throw ProjectStoreError.invalidProject("拒绝的视频候选不属于本创作稿。", presentationCode: "project.failure.rejectedVideoCandidateOwnerMismatch")
                     }
                 }
             case .image:
@@ -3186,56 +3189,56 @@ enum ProjectFiles {
                       document.audioCreation == nil,
                       document.sourceAssetID.flatMap({ assets[$0]?.metadata.audio }) == nil,
                       document.sourceAssetID.flatMap({ assets[$0]?.metadata.video }) == nil else {
-                    throw ProjectStoreError.invalidProject("图像文档不能包含文字稿。")
+                    throw ProjectStoreError.invalidProject("图像文档不能包含文字稿。", presentationCode: "project.failure.imageDocumentHasTextDraft")
                 }
             case .text:
                 guard let textDraft = document.textDraft, textDraft.id == document.id,
                       document.audioDraft == nil, document.audioCreation == nil,
                       document.sourceAssetID == nil, document.adoptedAssetID == nil,
                       document.selectedAssetID == nil else {
-                    throw ProjectStoreError.invalidProject("文字文档包含无效内容或图像引用。")
+                    throw ProjectStoreError.invalidProject("文字文档包含无效内容或图像引用。", presentationCode: "project.failure.textDocumentContentsInvalid")
                 }
                 try TextDraftDocument.validate(textDraft.text)
                 if [10, 11, 12, 16, 17, 18, 19, 20].contains(value.schemaVersion) {
                     guard let sources = document.textSources else {
-                        throw ProjectStoreError.invalidProject("文字资料记录缺失。")
+                        throw ProjectStoreError.invalidProject("文字资料记录缺失。", presentationCode: "project.failure.textSourcesRecordMissing")
                     }
                     try TextSourcesArchive.validate(sources)
                     guard sources.records.allSatisfy({ $0.submission.targetDocumentID == document.id }) else {
-                        throw ProjectStoreError.invalidProject("回答属于其他文字文档。")
+                        throw ProjectStoreError.invalidProject("回答属于其他文字文档。", presentationCode: "project.failure.answerDocumentMismatch")
                     }
                 } else if document.textSources != nil {
-                    throw ProjectStoreError.invalidProject("旧项目包含未经声明的文字资料记录。")
+                    throw ProjectStoreError.invalidProject("旧项目包含未经声明的文字资料记录。", presentationCode: "project.failure.legacySourcesUndeclared")
                 }
             case .audio:
                 guard document.textDraft == nil,
                       (document.audioDraft == nil) != (document.audioCreation == nil) else {
-                    throw ProjectStoreError.invalidProject("音频文档必须且只能包含原声稿或声音创作稿。")
+                    throw ProjectStoreError.invalidProject("音频文档必须且只能包含原声稿或声音创作稿。", presentationCode: "project.failure.audioDocumentDraftInvalid")
                 }
                 if let draft = document.audioDraft {
                     guard draft.id == document.id, document.sourceAssetID == nil,
                           document.adoptedAssetID == nil, document.selectedAssetID == nil else {
-                        throw ProjectStoreError.invalidProject("原声文档包含创作引用或编号不匹配。")
+                        throw ProjectStoreError.invalidProject("原声文档包含创作引用或编号不匹配。", presentationCode: "project.failure.originalAudioDraftOwnerMismatch")
                     }
                     try validateAudioDraft(draft, asset: assets[draft.assetID])
                 } else if let creation = document.audioCreation {
                     guard Set(creation.rejectedAssetIDs).count == creation.rejectedAssetIDs.count else {
-                        throw ProjectStoreError.invalidProject("声音创作包含重复的拒绝候选。")
+                        throw ProjectStoreError.invalidProject("声音创作包含重复的拒绝候选。", presentationCode: "project.failure.audioCreationDuplicateRejections")
                     }
                     if let sourceID = document.sourceAssetID {
                         guard let source = assets[sourceID], source.metadata.audio != nil,
                               source.role == .original || (source.role == .result &&
                                 source.jobID.flatMap({ jobs[$0]?.state }) == .completed),
                               creation.operation != .generate else {
-                            throw ProjectStoreError.invalidProject("声音创作来源或操作无效。")
+                            throw ProjectStoreError.invalidProject("声音创作来源或操作无效。", presentationCode: "project.failure.audioCreationSourceOrOperationInvalid")
                         }
                     } else if creation.operation != .generate {
-                        throw ProjectStoreError.invalidProject("参考音频操作缺少固定来源。")
+                        throw ProjectStoreError.invalidProject("参考音频操作缺少固定来源。", presentationCode: "project.failure.referenceAudioSourceMissing")
                     }
                 }
             }
             if let source = document.sourceAssetID, assets[source] == nil {
-                throw ProjectStoreError.invalidProject("探索文档引用的来源作品不存在。")
+                throw ProjectStoreError.invalidProject("探索文档引用的来源作品不存在。", presentationCode: "project.failure.documentSourceArtworkMissing")
             }
             func isCandidate(_ id: UUID) -> Bool {
                 guard let asset = assets[id], asset.role == .result, let jobID = asset.jobID else { return false }
@@ -3253,14 +3256,14 @@ enum ProjectFiles {
                    guard let asset = assets[id], asset.role == .result, let jobID = asset.jobID else { return true }
                    return jobs[jobID]?.documentID != document.id
                }) {
-                throw ProjectStoreError.invalidProject("拒绝候选不属于声音创作文档。")
+                throw ProjectStoreError.invalidProject("拒绝候选不属于声音创作文档。", presentationCode: "project.failure.rejectedAudioCandidateOwnerMismatch")
             }
             if let adopted = document.adoptedAssetID, !isCandidate(adopted) {
-                throw ProjectStoreError.invalidProject("采用的作品不属于该探索文档。")
+                throw ProjectStoreError.invalidProject("采用的作品不属于该探索文档。", presentationCode: "project.failure.adoptedArtworkOwnerMismatch")
             }
             if let selected = document.selectedAssetID,
                !(isCandidate(selected) || selected == document.sourceAssetID || selected == document.draft.referenceImageAssetID) {
-                throw ProjectStoreError.invalidProject("选中的作品不属于该探索文档或其来源。")
+                throw ProjectStoreError.invalidProject("选中的作品不属于该探索文档或其来源。", presentationCode: "project.failure.selectedArtworkOwnerMismatch")
             }
         }
     }
@@ -4694,7 +4697,7 @@ extension ProjectStore {
             }
             restored.instanceID = UUID()
             for asset in restored.assets where asset.fileLocations != nil {
-                throw ProjectStoreError.invalidProject("备份含有外部授权位置；不能当作独立恢复。\(asset.name)")
+                throw ProjectStoreError.invalidProject("备份含有外部授权位置；不能当作独立恢复。\(asset.name)", presentationCode: "project.failure.backupExternalLocation", arguments: ["name": String(describing: asset.name)])
             }
             try ProjectFiles.validate(restored)
             for name in ["Tasks", "Audio"] { let directory = try ProjectFiles.openOrCreateDirectory(name, in: fd); Darwin.close(directory) }
@@ -4873,7 +4876,7 @@ extension ProjectStore {
         let external = values.filter { item in item.asset.fileLocations?.locations.first(where: { $0.id == item.selectedLocationID })?.role != .projectCopy && item.asset.fileLocations != nil }
         let bytes = try external.reduce(UInt64(0)) { total, item in
             let sum = total.addingReportingOverflow(item.byteCount ?? 0)
-            guard !sum.overflow else { throw ProjectStoreError.invalidProject("收纳大小溢出。") }; return sum.partialValue
+            guard !sum.overflow else { throw ProjectStoreError.invalidProject("收纳大小溢出。", presentationCode: "project.failure.collectionSizeOverflow") }; return sum.partialValue
         }
         var libraries: [UUID: (String, Int, Int, Int)] = [:]
         for item in values { for location in item.locations {
