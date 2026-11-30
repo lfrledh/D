@@ -82,7 +82,9 @@ struct ChatPresetsPanel: View {
     @State private var prompt = ""
     @State private var selectionInstruction = ""
     @State private var captureConfiguration = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var closeSaveApplied = false
     @State private var saving = false
 
@@ -108,7 +110,7 @@ struct ChatPresetsPanel: View {
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
     private func perform(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func load(_ preset: ChatPromptPreset?) {
         editingID = preset?.id
@@ -150,7 +152,7 @@ struct ChatPresetsPanel: View {
             guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged")) }
             issue = nil
             closeSaveApplied = false; editorOpen = false; draftLoaded = false
-        } catch { issue = error.localizedDescription; throw error }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]; throw error }
     }
 
     var body: some View {
@@ -201,7 +203,7 @@ struct ChatPresetsPanel: View {
                     .disabled(chat.state.presets.isEmpty)
             }.disabled(closeSaveApplied)
             if editorOpen { editor }
-            if let issue { WorkbenchIssueText(raw: issue).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -254,7 +256,7 @@ struct ChatPresetsPanel: View {
                     Button(closeSaveApplied ? workflowText(language, "chat.retrySave") : text("save", "Save chat preset", "保存聊天预设")) {
                         Task {
                             guard !saving else { return }
-                            do { try await saveAndFlush() } catch { issue = error.localizedDescription }
+                            do { try await saveAndFlush() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                         }
                     }
                         .disabled(!isAvailable() || !chat.isLoaded || (!closeSaveApplied &&
@@ -279,7 +281,8 @@ struct ChatComparisonPanel: View {
     let sessionID: UUID
     let sourceAttemptID: UUID
     let onClose: () -> Void
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueArguments: [String: String] = [:]
     @State private var issueCode: String?
 
     init(chat: ChatController, sessionID: UUID, sourceAttemptID: UUID,
@@ -298,12 +301,12 @@ struct ChatComparisonPanel: View {
     }
     private func perform(_ action: () throws -> Void) {
         do { try action(); issue = nil; issueCode = nil }
-        catch { issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code }
+        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func launch(_ action: @escaping @MainActor () async throws -> Void) {
         Task {
             do { try await action(); issue = nil; issueCode = nil }
-            catch { issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code }
+            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
         }
     }
     private func status(_ attempt: ChatAttempt) -> String {
@@ -382,14 +385,14 @@ struct ChatComparisonPanel: View {
                     "选择后，将以这条回答继续对话。输入框中的内容会保留。"))
                     .font(.caption).foregroundStyle(.secondary)
                 if let originalError = source.issue {
-                    Text(text("sourceIssue", "Error from the original answer", "原回答的错误信息") + ": " + ChatErrorText.display(originalError, language: language))
+                    Text(text("sourceIssue", "Error from the original answer", "原回答的错误信息") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
                         .font(.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
             } else {
                 Text(text("missing", "The source answer is no longer in this conversation.", "原回答已不在此对话中。"))
                     .foregroundStyle(.secondary)
             }
-            if let issue { WorkbenchIssueText(raw: issue, key: issueCode).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,7 +432,7 @@ struct ChatComparisonPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 120, maxHeight: 260)
             if let issue = attempt.issue {
-                WorkbenchIssueText(raw: issue).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: issue, key: attempt.issueCode, arguments: attempt.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             Button(text("choose", "Choose this answer", "选择此回答")) {
                 perform { try ChatConfigurationActions.choose(attempt, sessionID: sessionID, chat: chat) }

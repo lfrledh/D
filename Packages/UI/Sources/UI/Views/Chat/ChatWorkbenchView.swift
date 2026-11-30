@@ -568,8 +568,10 @@ struct ChatWorkbenchView: View {
     @State private var scrollRestoration: ChatScrollRestoration?
     @State private var issues: [UUID: String] = [:]
     @State private var issueCodes: [UUID: String] = [:]
+    @State private var issueArguments: [UUID: [String: String]] = [:]
     @State private var globalIssue: String?
     @State private var globalIssueCode: String?
+    @State private var globalIssueArguments: [String: String] = [:]
     @State private var newPresetName = ""
     @State private var filePanelBusy = false
     @State private var ocrImport = false
@@ -641,9 +643,9 @@ struct ChatWorkbenchView: View {
             hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
             invalidFields: chat.invalidParameterFields)
     }
-    private func report(_ message: String?, for sessionID: UUID?, code: String? = nil) {
-        if let sessionID { issues[sessionID] = message; issueCodes[sessionID] = code }
-        else { globalIssue = message; globalIssueCode = code }
+    private func report(_ message: String?, for sessionID: UUID?, code: String? = nil, arguments: [String: String] = [:]) {
+        if let sessionID { issues[sessionID] = message; issueCodes[sessionID] = code; issueArguments[sessionID] = message == nil ? nil : arguments }
+        else { globalIssue = message; globalIssueCode = code; globalIssueArguments = message == nil ? [:] : arguments }
     }
     private func visibleSessions(_ sessions: [ChatSession]) -> [ChatSession] {
         ChatContextSessionList.visible(sessions, archived: showArchived, deleted: showDeleted,
@@ -675,7 +677,7 @@ struct ChatWorkbenchView: View {
                         VStack(spacing: 0) {
                             HStack { Text(label("conversation", "对话")).font(.headline); Spacer(); textWorkspaceActions }.padding(8)
                             ContentUnavailableView(label("loadFailed", "聊天记录不可用"), systemImage: "exclamationmark.triangle",
-                                description: Text(chat.error.map { ChatErrorText.display($0, language: language) } ?? label("loading", "正在读取聊天记录…")))
+                                description: Text(chat.error.map { ChatErrorText.display($0, code: chat.errorCode, arguments: chat.errorArguments ?? [:], language: language) } ?? label("loading", "正在读取聊天记录…")))
                         }
                     } else if let session {
                         conversation(session, width: geometry.size.width, height: geometry.size.height, sidebarShown: sidebarShown)
@@ -1051,7 +1053,7 @@ ScrollViewReader { proxy in
                                     closeNarrowPanel()
                                     if hit.textVersion != nil { present(.searchHit(hit)) }
                                 } catch {
-                                    report(error.localizedDescription, for: hit.sessionID, code: (error as? WorkflowIssue)?.code)
+                                    report(error.localizedDescription, for: hit.sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:])
                                 }
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -1074,7 +1076,7 @@ ScrollViewReader { proxy in
                                     searchJump = nil
                                     try chat.selectSession(item.id)
                                     closeNarrowPanel()
-                                } catch { report(error.localizedDescription, for: item.id) }
+                                } catch { report(error.localizedDescription, for: item.id, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
                             } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack {
@@ -1710,7 +1712,7 @@ ScrollViewReader { proxy in
                      newLabel("contextVideos") + String(plan.videos.count))
                     .font(.caption)
             case .failure(let error):
-                WorkbenchIssueText(raw: error.localizedDescription).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: error.localizedDescription, key: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
                     .accessibilityIdentifier("chat-context-preview-error")
             }
         }.accessibilityIdentifier("chat-context-preview")
@@ -2072,14 +2074,14 @@ ScrollViewReader { proxy in
                 if let search = attempt.automaticSearch {
                     Text(workflowText(language, "chat.automaticSearch.title")).font(.headline)
                     Text(workflowText(language, search.noticeKey ?? "chat.automaticSearch.included"))
-                    if let issue = search.issue { WorkbenchIssueText(raw: issue, key: search.issueCode) }
+                    if let issue = search.issue { WorkbenchIssueText(raw: issue, key: search.issueCode, arguments: search.issueArguments ?? [:]) }
                 }
                 Divider()
                 LabeledContent(clarity("state"), value: status(attempt))
                 LabeledContent(label("finish", "结束原因"), value: workflowText(language, ChatMessageNotices.finishKey(attempt)))
                 if chat.hasUnsavedResult(attempt.id) || attempt.status == .saving { Text(clarity("notSaved")) }
-                if let issue = attempt.issue { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(attempt.executionRecords)).foregroundStyle(.red).textSelection(.enabled) }
-                if chat.hasUnsavedResult(attempt.id), let issue = chat.saveIssue { WorkbenchIssueText(raw: issue).textSelection(.enabled) }
+                if let issue = attempt.issue { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(attempt.executionRecords) ?? attempt.issueCode, arguments: attempt.issueArguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
+                if chat.hasUnsavedResult(attempt.id), let issue = chat.saveIssue { WorkbenchIssueText(raw: issue, key: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:]).textSelection(.enabled) }
                 if let report = ChatChannelPresentation(attempt).formatReport {
                     Text(report.status == .valid ? label("validFormat", "原文符合请求的格式") : clarity("invalidFormat"))
                     if let reason = report.reason { Text(reason).textSelection(.enabled) }
@@ -2204,10 +2206,10 @@ ScrollViewReader { proxy in
                 }
             }
             if let issue = issues[session.id] {
-                WorkbenchIssueText(raw: issue, key: issueCodes[session.id]).font(.caption).foregroundStyle(.red)
+                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red)
             }
             if let issue = chat.saveIssue {
-                Text(label("projectSaveIssue", "项目聊天保存失败：") + issue).font(.caption).foregroundStyle(.red)
+                Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(issue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language)).font(.caption).foregroundStyle(.red)
             }
             if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
                 Button(label("retrySave", "重试保存（不重新生成）")) { Task { await chat.retrySave() } }
@@ -2324,14 +2326,14 @@ ScrollViewReader { proxy in
             }
             .padding(.horizontal, 16)
             if let issue = issues[session.id] {
-                WorkbenchIssueText(raw: issue, key: issueCodes[session.id]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: issue, key: issueCodes[session.id], arguments: issueArguments[session.id] ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if let saveIssue = chat.saveIssue, saveIssue != issues[session.id] {
-                Text(label("projectSaveIssue", "项目聊天保存失败：") + saveIssue)
+                Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(saveIssue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language))
                     .font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if let globalIssue {
-                WorkbenchIssueText(raw: globalIssue, key: globalIssueCode).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                WorkbenchIssueText(raw: globalIssue, key: globalIssueCode, arguments: globalIssueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
             if chat.selectedPath.last?.role == .user {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
@@ -2377,7 +2379,7 @@ ScrollViewReader { proxy in
             } else if let id = try composerOwner(captured, creating: false) {
                 try chat.updateDraft(value, sessionID: id)
             }
-        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID) }
+        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
@@ -2513,12 +2515,12 @@ ScrollViewReader { proxy in
     private func perform(sessionID: UUID? = nil, clearOnSuccess: Bool = true, _ action: () throws -> Void) {
         let owner = sessionID ?? chat.state.selectedSessionID
         do { try action(); if clearOnSuccess { report(nil, for: owner) } }
-        catch { report(error.localizedDescription, for: owner, code: (error as? WorkflowIssue)?.code) }
+        catch { report(error.localizedDescription, for: owner, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func run(sessionID: UUID, _ action: () async throws -> Void) async {
         guard chat.state.selectedSessionID == sessionID else { return }
         do { try await action(); report(nil, for: sessionID) }
-        catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func savePreset(_ session: ChatSession) {
         let name = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2555,7 +2557,7 @@ ScrollViewReader { proxy in
         guard await panel.begin() == .OK, let url = panel.url, owner === chat, store === chat.store,
               chat.state.sessions.contains(where: { $0.id == sessionID }) else { return }
         do { try chat.configureSearchCredential(url, provider: provider); report(nil, for: sessionID) }
-        catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private func chooseKnowledgeDirectory(for sessionID: UUID) async {
@@ -2575,7 +2577,7 @@ ScrollViewReader { proxy in
             sheets.present(.knowledgeDirectory(sessionID, url, inventory, scoped))
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
-            report(error.localizedDescription, for: sessionID)
+            report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:])
         }
     }
 
@@ -2603,7 +2605,7 @@ ScrollViewReader { proxy in
             onAssetsChanged(); try Task.checkCancellation()
             try await owner.transcribeSpeech(asset.record.reference, sessionID: sessionID, locale: locale, transcriptName: workflowText(language, "chat.speechPanel.transcriptName"), draftName: workflowText(language, "chat.speechPanel.transcriptDraftName"))
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func pasteAttachments(sessionID: UUID) async {
         // Explicit user action only; never poll the clipboard or follow web URLs.
@@ -2620,7 +2622,7 @@ ScrollViewReader { proxy in
             _ = try await owner.addPastedPNG(png, sessionID: sessionID)
             onAssetsChanged()
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func importURLs(_ urls: [URL], sessionID: UUID, knowledge: Bool = false,
                             directoryEntries: [ChatKnowledgeDirectoryInventory.Entry] = []) async {
@@ -2630,7 +2632,7 @@ ScrollViewReader { proxy in
         }
         let resolved: UUID?
         do { resolved = try composerOwner(sessionID, creating: true) }
-        catch { report(error.localizedDescription, for: sessionID); return }
+        catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]); return }
         guard let sessionID = resolved else { return }
         let ocr = ocrImport
         let owner = chat, store = chat.store
@@ -2669,7 +2671,7 @@ ScrollViewReader { proxy in
         }
         let resolved: UUID?
         do { resolved = try composerOwner(sessionID, creating: true) }
-        catch { report(error.localizedDescription, for: sessionID); return }
+        catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]); return }
         guard let sessionID = resolved else { return }
         let owner = chat, store = chat.store
         guard let activity = try? owner.beginExternalActivity() else { return }
@@ -2713,7 +2715,7 @@ ScrollViewReader { proxy in
                 }
             }
             report(failures.isEmpty ? nil : failures.joined(separator: "\n"), for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func importConversation() async {
         guard !filePanelBusy else { return }
@@ -2733,7 +2735,7 @@ ScrollViewReader { proxy in
             defer { try? file.close() }
             let data = try file.read(upToCount: ChatInterchange.maximumImportBytes + 1) ?? Data()
             present(.conversationImport(data, String(url.deletingPathExtension().lastPathComponent.prefix(100))))
-        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private func importPresets() async {
@@ -2750,7 +2752,7 @@ ScrollViewReader { proxy in
             let data = try Data(contentsOf: url)
             let presets = try ChatPresetFile.decode(data)
             present(.presetImport(presets, data))
-        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func exportPresets(_ presets: [ChatPromptPreset], sessionID: UUID) async {
         guard !filePanelBusy else { return }
@@ -2764,7 +2766,7 @@ ScrollViewReader { proxy in
             defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
             _ = try await store.exportChatPresets(presets, exportID: UUID(), directory: directory)
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private var exportLabels: ChatInterchange.ExportLabels {
@@ -2794,7 +2796,7 @@ ScrollViewReader { proxy in
             let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
             _ = try await ProjectBackup.create(plan, at: destination)
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private func export(sessionID: UUID, markdown: Bool, html: Bool = false) async {
@@ -2811,7 +2813,7 @@ ScrollViewReader { proxy in
                 value = try ChatInterchange.exportHTML(session: session, leafID: leaf, labels: labels)
             } else { value = try chat.exportSelectedPath(sessionID: sessionID, markdown: markdown, labels: labels) }
         }
-        catch { report(error.localizedDescription, for: sessionID); return }
+        catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]); return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.message = workflowText(language, "chat.exportBranchHelp") + (html ? "\n" + workflowText(language, "chat.exportHTMLHelp") : "")
         guard await panel.begin() == .OK, let directory = panel.url,
@@ -2831,7 +2833,7 @@ ScrollViewReader { proxy in
             _ = try await store.exportWorkflowAssets([reference], name: html ? "D-chat-html" : markdown ? "D-chat-markdown" : "D-chat-text",
                                                       exportID: UUID(), directory: directory)
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
     private func saveFinal(_ messageID: UUID, sessionID: UUID, useInWorkflow: Bool) async {
         let owner = chat
@@ -2847,7 +2849,7 @@ ScrollViewReader { proxy in
                 if useInWorkflow { onSavedAsset(asset) }
             }
             report(nil, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: (error as? WorkflowIssue)?.code) }
+        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private func focusReturnToken(for message: UUID, in session: UUID) -> UUID? {
@@ -2908,11 +2910,11 @@ ScrollViewReader { proxy in
             searchJump = nil
             _ = try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"))
             closeNarrowPanel()
-        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID) }
+        } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: (error as? WorkflowIssue)?.arguments ?? [:]) }
     }
 
     private func editSheet(_ edit: ChatEdit) -> some View {
-        ChatEditForm(edit: edit, issue: issues[edit.sessionID], onCancel: { sheets.detail = nil }, onCommit: { text in
+        ChatEditForm(edit: edit, issue: issues[edit.sessionID], issueCode: issueCodes[edit.sessionID], issueArguments: issueArguments[edit.sessionID] ?? [:], onCancel: { sheets.detail = nil }, onCommit: { text in
                 switch edit.kind {
                 case .rename: try chat.rename(edit.sessionID, title: text)
                 case .message:
@@ -2953,6 +2955,8 @@ private struct ChatEdit: Identifiable {
 private struct ChatEditForm: View {
     let edit: ChatEdit
     let issue: String?
+    let issueCode: String?
+    let issueArguments: [String: String]
     let onCancel: () -> Void
     let onCommit: (String) throws -> Void
     let onFlush: () async throws -> Void
@@ -2961,6 +2965,8 @@ private struct ChatEditForm: View {
     @State private var text: String
     @State private var saving = false
     @State private var saveFailure: String?
+    @State private var saveFailureCode: String?
+    @State private var saveFailureArguments: [String: String] = [:]
     @Environment(\.dLanguageStore) private var language
 
     private func label(_ key: String, _ fallback: String) -> String {
@@ -2971,8 +2977,8 @@ private struct ChatEditForm: View {
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
 
-    init(edit: ChatEdit, issue: String?, onCancel: @escaping () -> Void, onCommit: @escaping (String) throws -> Void, onFlush: @escaping () async throws -> Void, onSaved: @escaping () -> Void) {
-        self.edit = edit; self.issue = issue; self.onCancel = onCancel; self.onCommit = onCommit; self.onFlush = onFlush; self.onSaved = onSaved
+    init(edit: ChatEdit, issue: String?, issueCode: String?, issueArguments: [String: String], onCancel: @escaping () -> Void, onCommit: @escaping (String) throws -> Void, onFlush: @escaping () async throws -> Void, onSaved: @escaping () -> Void) {
+        self.edit = edit; self.issue = issue; self.issueCode = issueCode; self.issueArguments = issueArguments; self.onCancel = onCancel; self.onCommit = onCommit; self.onFlush = onFlush; self.onSaved = onSaved
         _text = State(initialValue: edit.text)
     }
     var body: some View {
@@ -2997,13 +3003,13 @@ private struct ChatEditForm: View {
             TextSourcesQuestionEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
                 accessibilityIdentifier: "chat-edit-\(edit.sessionID.uuidString)", accessibilityLabel: title, onEdit: { text = $0 })
                 .id(edit.id).frame(height: edit.kind == .rename ? 70 : 220).workbenchInputSurface()
-            if let issue = saveFailure ?? issue { WorkbenchIssueText(raw: issue).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue = saveFailure ?? issue { WorkbenchIssueText(raw: issue, key: saveFailure == nil ? issueCode : saveFailureCode, arguments: saveFailure == nil ? issueArguments : saveFailureArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Spacer()
                 WorkbenchRequestCloseButton(title: label("cancel", "取消"), fallback: onCancel)
                 Button(applied ? label("retrySave", "重试保存（不重新生成）") : edit.kind == .message ? label("createBranch", "创建分支") : edit.kind == .answer ? label("saveAndUse", "保存并采用") : label("save", "保存")) {
                     saving = true
-                    Task { defer { saving = false }; do { try await saveDraft(); onSaved() } catch { saveFailure = error.localizedDescription } }
+                    Task { defer { saving = false }; do { try await saveDraft(); onSaved() } catch { saveFailure = error.localizedDescription; saveFailureCode = ChatToolIssue.code(error); saveFailureArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                 }
                     .disabled((edit.kind == .rename || edit.kind == .message || edit.kind == .answer) &&
                               text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

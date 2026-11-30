@@ -47,7 +47,9 @@ struct ChatMemoryPanel: View {
     @State private var personal = false
     @State private var editingSummary: UUID?
     @State private var editingMemory: ChatMemoryEntry?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var pendingDeactivation: ChatMemoryEntry?
     private var summaries: [ChatContextSummary] {
         Dictionary(grouping: session.contextSummaries ?? [], by: \.id).values.compactMap { $0.max { $0.revision < $1.revision } }.sorted { $0.createdAt < $1.createdAt }
@@ -121,7 +123,7 @@ struct ChatMemoryPanel: View {
                     }
                 }.disabled(memoryText.isEmpty)
                 } else { Text(workflowText(copyLanguage, "chat.memoryPanel.temporaryChatDoesNotReadOrWriteLongTermMemory")).font(.caption) }
-                if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
             }.padding(.top, 6)
         }.workbenchConfirmation(workflowText(copyLanguage, "chat.memoryPanel.deactivateConfirm"), isPresented: Binding(
             get: { pendingDeactivation != nil }, set: { if !$0 { pendingDeactivation = nil } })) {
@@ -174,14 +176,14 @@ struct ChatMemoryPanel: View {
             change { var values = session.memoryScopes ?? []; values.removeAll { $0 == scope }; if value { values.append(scope) }; try chat.setMemoryScopes(values, sessionID: session.id) }
         })
     }
-    private func change(_ action: () throws -> Void) { do { try action(); issue = nil } catch { issue = error.localizedDescription } }
+    private func change(_ action: () throws -> Void) { do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
     private func write(clearEditor: Bool = false, _ value: () throws -> ChatMemoryEntry) {
         do {
             let entry = try value(), capturedText = memoryText
             Task { @MainActor in
                 do { try await chat.writeMemory(entry); if clearEditor && memoryText == capturedText { memoryText = ""; editingMemory = nil }; issue = nil }
-                catch { issue = error.localizedDescription }
+                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
             }
-        } catch { issue = error.localizedDescription }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
 }

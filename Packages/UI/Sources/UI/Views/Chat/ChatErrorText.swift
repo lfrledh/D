@@ -196,7 +196,8 @@ enum ChatErrorText {
         .init(original: "CSV preview: Escaped table exceeds 1 MiB.", key: "chat.error.csvEscapedTableLimit", english: "CSV preview: Escaped table exceeds 1 MiB."),
     ]
 
-    static func display(_ original: String, language: UILanguageStore?) -> String {
+    static func display(_ original: String, code: String? = nil, arguments: [String: String] = [:], language: UILanguageStore?) -> String {
+        if let code { return workflowText(language, code, fallback: original, arguments: arguments) }
         if let budget = displayContextBudget(original, language: language) { return budget }
         if let csv = displayCSVLimit(original, language: language) { return csv }
         guard let entry = entries.first(where: { $0.original == original || $0.english == original || $0.historicalEnglish == original }) else {

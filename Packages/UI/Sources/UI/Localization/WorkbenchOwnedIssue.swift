@@ -69,7 +69,14 @@ struct WorkbenchIssueText: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(key.map { workflowText(language, $0, fallback: raw, arguments: arguments) } ?? WorkbenchOwnedIssue.summary(raw, language: language) ?? ChatErrorText.display(raw, language: language))
             if key != nil || WorkbenchOwnedIssue.summary(raw, language: language).map({ $0 != raw }) == true {
-                DisclosureGroup(consistencyText(language, "error.original")) { Text(raw).textSelection(.enabled) }
+                DisclosureGroup(consistencyText(language, "error.original")) {
+                    if let key {
+                        Text(key).textSelection(.enabled)
+                        ForEach(arguments.keys.sorted(), id: \.self) { name in
+                            Text(name + ": " + (arguments[name] ?? "")).textSelection(.enabled)
+                        }
+                    } else { Text(raw).textSelection(.enabled) }
+                }
             }
         }
     }

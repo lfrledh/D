@@ -5849,6 +5849,10 @@
     "chat.tagFilter": "标签",
     "chat.editTags": "编辑标签…",
     "chat.tagFilterAccessibility": "按标签筛选",
-    "chat.searchKeyFile": "选择 {provider} 的本地 API 密钥文件；密钥不会复制到项目中。"
+    "chat.searchKeyFile": "选择 {provider} 的本地 API 密钥文件；密钥不会复制到项目中。",
+    "chat.error.rerankInterrupted": "上次重排中断；不会自动重复推理。",
+    "chat.error.toolInterrupted": "上次工具操作中断；不会自动重做。",
+    "chat.error.runInterrupted": "上次运行中断；已保留部分文字，不会自动重跑。",
+    "chat.error.assistanceInterrupted": "上次辅助任务中断；不会自动重跑。"
   }
 }

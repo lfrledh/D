@@ -254,16 +254,18 @@ public struct ChatAssistanceRecord: Codable, Sendable, Equatable, Identifiable {
     public let output: WorkflowAssetReference?
     public let result: ChatAssistanceResult?
     public let issue: String?
+    public let issueCode: String?
+    public let issueArguments: [String: String]?
     public let maximumOutputTokens: Int
 
     public init(id: UUID = UUID(), kind: ChatAssistanceKind, source: ChatContextSource,
                 createdAt: Date = Date(), endedAt: Date? = nil,
                 status: ChatAssistanceStatus = .pending,
                 output: WorkflowAssetReference? = nil, result: ChatAssistanceResult? = nil,
-                issue: String? = nil, maximumOutputTokens: Int) throws {
+                issue: String? = nil, issueCode: String? = nil, issueArguments: [String: String]? = nil, maximumOutputTokens: Int) throws {
         self.id = id; self.kind = kind; self.source = source; self.createdAt = createdAt
         self.endedAt = endedAt; self.status = status; self.output = output
-        self.result = result; self.issue = issue; self.maximumOutputTokens = maximumOutputTokens
+        self.result = result; self.issue = issue; self.issueCode = issueCode; self.issueArguments = issueArguments; self.maximumOutputTokens = maximumOutputTokens
         try validate()
     }
 

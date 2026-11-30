@@ -85,7 +85,9 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     public var rawText: String
     public var response: TextResponse?
     public var output: WorkflowAssetReference?
-    public var issue: String?
+    public var issue: String? { didSet { issueCode = nil; issueArguments = nil } }
+    public var issueCode: String?
+    public var issueArguments: [String: String]?
     var settledContentStatus: Status {
         if output != nil, languageEnd?.interrupted != true, let response, response.finishReason == .stop, response.toolCalls.isEmpty { return .completed }
         if !rawText.isEmpty { return .partial }

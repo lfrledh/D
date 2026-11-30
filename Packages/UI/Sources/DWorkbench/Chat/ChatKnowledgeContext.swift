@@ -86,7 +86,9 @@ public struct ChatKnowledgeRerank: Codable, Sendable, Equatable, Identifiable {
     public var status: Status
     public var output: WorkflowAssetReference?
     public var order: [UUID]?
-    public var issue: String?
+    public var issue: String? { didSet { issueCode = nil; issueArguments = nil } }
+    public var issueCode: String?
+    public var issueArguments: [String: String]?
     public let createdAt: Date
     public func validate() throws {
         _ = try ChatKnowledgeReranking.prepare(query: query, excerpts: excerpts)

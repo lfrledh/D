@@ -38,7 +38,8 @@ struct WorkflowLibraryEntry: Identifiable {
                 var key = "model:" + model.id
                 if let descriptor = ModelNodeCatalog.entries.first(where: { model.id == model.kind.rawValue + ":" + $0.revision }) {
                     key = descriptor.id // Preserve the existing model-card tag key.
-                    facts += [descriptor.engine, descriptor.precision]
+                    let display = ModelNodeUILocalization.display(descriptor, language: language)
+                    facts += [display.engine, display.precision]
                     if descriptor.id == "flux2-klein-4b-q8" { facts += ["4B", "q8"] }
                 }
                 if let profile = profiles.first(where: { model.id == "text:" + $0.revision }) {

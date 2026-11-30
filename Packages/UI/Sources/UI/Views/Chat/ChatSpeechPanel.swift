@@ -14,7 +14,9 @@ struct ChatSpeechPanel: View {
     @Environment(\.workbenchContentVisible) private var contentVisible
     @State private var recognitionLanguage: ChatSpeechRecognitionLanguage?
     @State private var capability: ChatSpeechCapability?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(workflowText(language, "chat.speechPanel.voiceInput")).font(.headline)
@@ -101,7 +103,7 @@ struct ChatSpeechPanel: View {
                     if chat.speechPlaybackState == .paused { Button(workflowText(language, "chat.speechPanel.resume")) { chat.speech.resumeSpeech() } }
                     if chat.speechPlaybackState != .idle { Button(workflowText(language, "chat.speechPanel.stopReading")) { chat.speech.stopSpeech() } }
                 }
-                if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
                 if let message = project.errorMessage { WorkbenchIssueText(raw: message, key: project.errorCode).foregroundStyle(.red).font(.caption) }
             }
         }.onChange(of: contentVisible, initial: true) { _, visible in
@@ -124,7 +126,7 @@ struct ChatSpeechPanel: View {
         }
     }
     private func change(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
 }
 

@@ -289,7 +289,7 @@ struct ChatMessageNoticeView: View {
                     Text(workflowText(language, code)).foregroundStyle(.secondary)
                     if keys.contains("notSaved") { Text(workflowText(language, "chat.clarity.notSaved")).foregroundStyle(.red) }
                 } else if let issue = attempt?.issue {
-                    (Text(summary + (summary.isEmpty ? "" : " · ")) + Text(WorkbenchOwnedIssue.summary(issue, language: language) ?? ChatErrorText.display(issue, language: language)))
+                    (Text(summary + (summary.isEmpty ? "" : " · ")) + Text(ChatErrorText.display(issue, code: attempt?.issueCode, arguments: attempt?.issueArguments ?? [:], language: language)))
                         .lineLimit(2).foregroundStyle(.red)
                 } else { Text(summary).lineLimit(2).foregroundStyle(.secondary) }
                 if attempt != nil {

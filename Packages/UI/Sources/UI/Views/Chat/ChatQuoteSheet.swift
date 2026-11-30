@@ -10,7 +10,9 @@ struct ChatQuoteSheet: View {
     let onClose: () -> Void
     @Environment(\.dLanguageStore) private var language
     @State private var task: Task<Void, Never>?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var publication = ChatQuotePublication()
     var body: some View {
         let presetInstruction = chat.state.sessions.first { $0.id == sessionID }?.selectionInstruction
@@ -49,10 +51,10 @@ struct ChatQuoteSheet: View {
                             else if action == .workflow { throw WorkflowIssue("工作流交接入口不可用；选段已保留。", code: "chat.error.workflowHandoffUnavailable") }
                         } else { try await chat.appendQuote(selection, instruction: instruction, sessionID: sessionID, assetID: publicationID) }
                         try Task.checkCancellation(); onSaved(); onClose()
-                    } catch is CancellationError {} catch { issue = error.localizedDescription }
+                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 }
             }.disabled(task != nil)
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             if task != nil { ProgressView().controlSize(.small) }
         }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchCloseProtection(isDirty: issue != nil, isSaving: task != nil)

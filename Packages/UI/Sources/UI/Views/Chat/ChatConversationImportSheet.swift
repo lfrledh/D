@@ -15,12 +15,14 @@ struct ChatConversationImportSheet: View {
     @State private var acceptLosses = false
     @State private var importID = UUID()
     @State private var saving = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var issueKey: String?
     @State private var pendingSave = false
 
     private func report(_ error: Error) {
-        issue = error.localizedDescription
+        issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]
         issueKey = (error as? ChatInterchangeError).map { "chat.conversationImportSheet.error." + ($0.inputProblem?.rawValue ?? "structure") }
     }
 
@@ -81,7 +83,7 @@ struct ChatConversationImportSheet: View {
                 if let issueKey {
                     Text(workflowText(language, issueKey)).foregroundStyle(.red)
                     DisclosureGroup(workflowText(language, "chat.conversationImportSheet.details")) { Text(issue).textSelection(.enabled) }
-                } else { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                } else { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             }
             HStack {
                 WorkbenchRequestCloseButton(title: workflowText(language, "workflow.action.cancel"), fallback: onClose).disabled(saving)

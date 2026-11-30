@@ -12,7 +12,8 @@ struct ChatMCPPanel: View {
     @State private var tool = ""
     @State private var arguments = "{}"
     @State private var permission = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueArguments: [String: String] = [:]
     @State private var issueCode: String?
     private var ownsConnection: Bool { chat.mcpSessionID == session.id }
     var body: some View {
@@ -29,7 +30,7 @@ struct ChatMCPPanel: View {
                 HStack {
                     Button(workflowText(copyLanguage, "chat.mCPPanel.connectAndListTools")) {
                         let captured = endpoint
-                        Task { do { try await chat.connectMCP(endpoint: captured, sessionID: session.id, permitted: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error) } }
+                        Task { do { try await chat.connectMCP(endpoint: captured, sessionID: session.id, permitted: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                     }.disabled(!permission || chat.mcpSessionID != nil || chat.isToolRunning)
                         .help(workflowText(copyLanguage, "chat.mCPPanel.connectHelp"))
                     if ownsConnection {
@@ -56,12 +57,12 @@ struct ChatMCPPanel: View {
                         Button(workflowText(copyLanguage, "chat.mCPPanel.sendTheseArgumentsAndCallTool")) {
                             guard case .connected(let address) = chat.mcpStatus else { return }
                             let request = ChatToolRequest.mcp(endpoint: address, tool: selected.name, argumentsJSON: arguments)
-                            Task { do { try await chat.executeTool(request, sessionID: session.id, mcpPermission: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error) } }
+                            Task { do { try await chat.executeTool(request, sessionID: session.id, mcpPermission: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                         }.disabled(!permission || chat.isToolRunning || chat.isMCPConnecting)
                             .help(workflowText(copyLanguage, "chat.mCPPanel.runHelp"))
                     }
                 }
-                if let issue { WorkbenchIssueText(raw: issue, key: issueCode).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                 Text(workflowText(copyLanguage, "chat.MCPPanel.Resultsappearintaskresultsbelowtheyenter")).font(.caption)
             }.padding(.top, 6)
         }.onAppear { endpoint = session.mcpEndpoint ?? "" }

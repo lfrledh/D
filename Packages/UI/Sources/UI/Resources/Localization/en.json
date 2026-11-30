@@ -5849,6 +5849,10 @@
     "chat.tagFilter": "Tag",
     "chat.editTags": "Edit tags…",
     "chat.tagFilterAccessibility": "Filter by tag",
-    "chat.searchKeyFile": "Choose your local API key file for {provider}. The key is not copied into the project."
+    "chat.searchKeyFile": "Choose your local API key file for {provider}. The key is not copied into the project.",
+    "chat.error.rerankInterrupted": "The previous reranking was interrupted. It will not run again automatically.",
+    "chat.error.toolInterrupted": "The previous tool operation was interrupted. It will not be repeated automatically.",
+    "chat.error.runInterrupted": "The previous run was interrupted. Partial text was kept; the run will not restart automatically.",
+    "chat.error.assistanceInterrupted": "The previous assistance task was interrupted. It will not restart automatically."
   }
 }

@@ -46,7 +46,9 @@ struct ChatLibraryAttachmentButton: View {
     let wording: (String, String) -> String
     let onAdopted: () -> Void
     @State private var task: Task<Void, Never>?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
 
     var body: some View {
         VStack {
@@ -59,10 +61,10 @@ struct ChatLibraryAttachmentButton: View {
                         try await choice.adopt(in: chat, sessionID: sessionID, from: source)
                         try Task.checkCancellation()
                         onAdopted()
-                    } catch is CancellationError {} catch { issue = error.localizedDescription }
+                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 }
             }.disabled(task != nil).accessibilityIdentifier("library-asset-to-chat")
-            if let issue { WorkbenchIssueText(raw: issue).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled) }
         }.onDisappear { task?.cancel() }
     }
 }
@@ -77,7 +79,9 @@ struct ChatProjectAttachmentSheet: View {
     @State private var choices: [ChatProjectAttachmentChoice] = []
     @State private var selected: UUID?
     @State private var loaded = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var task: Task<Void, Never>?
 
     var body: some View {
@@ -101,7 +105,7 @@ struct ChatProjectAttachmentSheet: View {
                     }
                 }.tag(choice.id)
             }.accessibilityIdentifier("chat-project-attachments")
-            if let issue { WorkbenchIssueText(raw: issue).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled) }
             Button(workflowText(copyLanguage, "chat.projectAttachmentSheet.addToDraft")) {
                 guard task == nil, let choice = choices.first(where: { $0.id == selected }) else { return }
                 task = Task { @MainActor in
@@ -112,7 +116,7 @@ struct ChatProjectAttachmentSheet: View {
                         try Task.checkCancellation()
                         close()
                     }
-                    catch is CancellationError {} catch { issue = error.localizedDescription }
+                    catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 }
             }.disabled(task != nil || selected == nil)
                 .accessibilityIdentifier("chat-project-attachment-add")
@@ -120,7 +124,7 @@ struct ChatProjectAttachmentSheet: View {
             .workbenchCloseProtection(isDirty: false, isSaving: task != nil)
             .task {
                 do { choices = try await ChatProjectAttachmentChoice.load(from: chat.store) }
-                catch { issue = error.localizedDescription }
+                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 loaded = true
             }
             .onDisappear { task?.cancel() }

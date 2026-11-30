@@ -41,7 +41,9 @@ struct ChatAssistancePanel: View {
     @State private var personal = false
     @State private var budgets: [ChatAssistanceKind: String] = [:]
     @State private var threshold = "4096"
-    @State private var error: String?
+    @State private var error: String? { didSet { errorCode = nil; errorArguments = [:] } }
+    @State private var errorCode: String?
+    @State private var errorArguments: [String: String] = [:]
     @State private var loaded = false
     private var sectionTitle: String {
         switch section { case .summary: workflowText(copyLanguage, "chat.assistancePanel.automaticSummaries"); case .memory: workflowText(copyLanguage, "chat.assistancePanel.extractMemories"); case .organization: workflowText(copyLanguage, "chat.assistancePanel.conversationOrganization") }
@@ -98,7 +100,7 @@ struct ChatAssistancePanel: View {
                 HStack {
                     Button(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation")) {
                         do { try chat.runAssistance(sessionID: session.id); error = nil }
-                        catch { self.error = error.localizedDescription }
+                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                     }.disabled(chat.isRunning || chat.isAssisting || chat.pendingAssistanceSaveID != nil
                         || !ChatAssistanceKind.allCases.contains { (session.assistanceOptions ?? .init()).isEnabled($0) })
                     if chat.isAssisting {
@@ -107,7 +109,7 @@ struct ChatAssistancePanel: View {
                 }
                 if chat.pendingAssistanceSaveID != nil {
                     Button(workflowText(copyLanguage, "chat.assistancePanel.retrySavingAssistance")) {
-                        Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription } }
+                        Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                     }
                 }
                 if let phase = phaseText {
@@ -116,11 +118,11 @@ struct ChatAssistancePanel: View {
                         DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) { Text(chat.assistancePhase).textSelection(.enabled) }
                     }
                 }
-                if let error { WorkbenchIssueText(raw: error).foregroundStyle(.red).textSelection(.enabled) }
+                if let error { WorkbenchIssueText(raw: error, key: errorCode, arguments: errorArguments).foregroundStyle(.red).textSelection(.enabled) }
                 ForEach((session.assistanceExecutions ?? []).filter { section.kinds.contains($0.record.kind) }.reversed()) { execution in
                     DisclosureGroup(label(execution.record.kind) + " · " + workflowText(copyLanguage, "chat.assistancePanel.status." + execution.record.status.rawValue)) {
                         Text(workflowText(copyLanguage, "chat.assistancePanel.outputBudget") + String(execution.record.maximumOutputTokens))
-                        if let issue = execution.record.issue { WorkbenchIssueText(raw: issue).foregroundStyle(.red) }
+                        if let issue = execution.record.issue { WorkbenchIssueText(raw: issue, key: execution.record.issueCode, arguments: execution.record.issueArguments ?? [:]).foregroundStyle(.red) }
                         if let result = execution.record.result {
                             switch result {
                             case .summary(let text), .title(let text): Text(text).textSelection(.enabled)
@@ -129,7 +131,7 @@ struct ChatAssistancePanel: View {
                                 ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
                                     Button(text) {
                                         do { try chat.appendAssistanceFollowUp(text, executionID: execution.id, sessionID: session.id) }
-                                        catch { self.error = error.localizedDescription }
+                                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                                     }
                                 }
                             }
@@ -200,6 +202,6 @@ struct ChatAssistancePanel: View {
                     followUps: budget(.followUps), memory: budget(.memory)), summaryThresholdEstimatedTokens: limit)
             try chat.setAssistanceOptions(section.merging(draft, into: current), sessionID: session.id)
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
 }

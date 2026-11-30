@@ -23,7 +23,9 @@ struct ChatToolsPanel: View {
     @State private var zone = "Asia/Tokyo"
     @State private var columns = ""
     @State private var csvID: UUID?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var pythonInputs: Set<UUID> = []
     @State private var pythonCode = """
     import statistics
@@ -65,7 +67,7 @@ struct ChatToolsPanel: View {
                 if chat.isToolRunning {
                     Button(workflowText(copyLanguage, tool == "mcp" ? "chat.mCPPanel.stopCall" : "chat.toolsPanel.stopTool")) { Task { await chat.cancelTool() } }
                 }
-                if let issue { Text(ChatErrorText.display(issue, language: language)).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                 ForEach((session.toolActivities ?? []).filter { showAllHistory || family($0.request) == tool }.reversed()) { activity in
                     DisclosureGroup(taskTitle(activity.request) + " · " + status(activity.status)) {
                         DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.inputsAndTechnicalDetails")) {
@@ -112,7 +114,7 @@ struct ChatToolsPanel: View {
                                                 let content = try await chat.artifactFromPython(activity.id, outputIndex: index, sessionID: session.id)
                                                 guard chat.state.selectedSessionID == session.id else { return }
                                                 openArtifact(content); issue = nil
-                                            } catch { issue = error.localizedDescription }
+                                            } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                                         }
                                     }.help(workflowText(copyLanguage, "chat.toolsPanel.openArtifactHelp"))
                                 }
@@ -137,14 +139,14 @@ struct ChatToolsPanel: View {
                                     }
                                 }
                                 Button(workflowText(copyLanguage, "chat.toolsPanel.addFullResultToNextMessage")) {
-                                    Task { do { try await chat.attachToolResult(activity.id, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription } }
+                                    Task { do { try await chat.attachToolResult(activity.id, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                                 }.help(workflowText(copyLanguage, "chat.toolsPanel.addFullResultHelp"))
                             }
                         }
                         if activity.remoteOutcomeUnconfirmed == true {
                             Label(workflowText(copyLanguage, "chat.mCPPanel.serverUnknown"), systemImage: "exclamationmark.triangle").font(.caption)
                         }
-                        if let failure = activity.issue { WorkbenchIssueText(raw: failure, key: activity.issueCode).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                        if let failure = activity.issue { WorkbenchIssueText(raw: failure, key: activity.issueCode, arguments: activity.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                     }
                 }
             }.padding(.top, 6)
@@ -267,10 +269,10 @@ struct ChatToolsPanel: View {
         session.attachments.filter { $0.reference.kind == .text && pythonInputs.contains($0.id) }
     }
     private func run(_ request: ChatToolRequest) {
-        Task { do { try await chat.executeTool(request, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription } }
+        Task { do { try await chat.executeTool(request, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
     }
     private func updateWeb(_ update: (inout ChatWebOptions) -> Void) {
-        do { var options = session.webOptions ?? .init(); update(&options); try chat.setWebOptions(options, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription }
+        do { var options = session.webOptions ?? .init(); update(&options); try chat.setWebOptions(options, sessionID: session.id); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func requestText(_ value: ChatToolRequest) -> String {
         (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""

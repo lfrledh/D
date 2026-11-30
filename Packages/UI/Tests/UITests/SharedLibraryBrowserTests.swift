@@ -11,6 +11,25 @@ import UniformTypeIdentifiers
 
 @Suite @MainActor
 struct SharedLibraryBrowserTests {
+    @Test func translatedModelDescriptionsDoNotChangeTreeGroups() throws {
+        var identities: [String: String] = [:]
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            let entries = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: language)
+            for entry in entries where entry.item.kind == .model || entry.item.kind == .component {
+                guard ModelNodeCatalog.entries.contains(where: { $0.id == entry.item.key }) else { continue }
+                let mode = try #require(WorkflowOperationTree.make([entry], models: true, language: language).first)
+                let family = try #require(mode.children?.first)
+                #expect(!family.title.contains("modelNode.") && !family.id.contains("modelNode."))
+                if let earlier = identities[entry.id] { #expect(earlier == family.id) }
+                identities[entry.id] = family.id
+                if entry.item.key == "mrt2-small-export-v1" { #expect(family.title == "Magenta Realtime") }
+                if entry.item.key == "flux2-klein-4b-q8" { #expect(family.title == "FLUX.2 Klein") }
+            }
+        }
+        #expect(identities.count == ModelNodeCatalog.entries.count)
+    }
+
     @Test(arguments: [
         ("Read-only sample.txt", "txt", "Read-only sample.txt"),
         ("Read-only sample.TXT", "txt", "Read-only sample.TXT"),

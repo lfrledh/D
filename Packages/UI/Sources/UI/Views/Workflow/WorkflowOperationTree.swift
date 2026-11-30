@@ -1,4 +1,5 @@
 import DWorkbench
+import DInference
 import Foundation
 import SwiftUI
 
@@ -49,16 +50,19 @@ struct WorkflowOperationTree: Identifiable {
                 case .video: workspaceText(language, "video")
                 case .audio: workspaceText(language, "audio")
                 }
-                // These are explicitly registered engines, not guesses from a localized title.
-                let engine = descriptor.engine.components(separatedBy: " · ").first ?? descriptor.engine
-                let registeredFamilies = ["Qwen/Qwen3.5-9B":"Qwen3.5", "mlx-community/Qwen3.5-9B-4bit":"Qwen3.5",
-                    "Qwen/Qwen3.8-27B":"Qwen3.8", "mlx-community/Qwen3.8-27B-4bit":"Qwen3.8"]
-                let families = ["mlx.text":"Qwen2.5",
-                    "mlx.image.flux2-klein":"FLUX.2 Klein", "mlx.image.flux2-dev":"FLUX.2 Dev",
-                    "mlx.audio.sa3":"Stable Audio 3", "mlx.audio.mrt2":"Magenta Realtime",
-                    "cpu.pitch.swift-f0":"SwiftF0", "audio.singing.qixuan":"Qixuan",
-                    "mlx.video.wan21":"Wan 2.1", "mlx.audio.ace-step-1.5-xl-sft":"ACE-Step 1.5"]
-                let family = registeredFamilies[descriptor.id] ?? families[engine] ?? engine
+                // Group by stable adapter identity, never by translated display text.
+                var families = ["text.generate/1": "Qwen2.5",
+                    WorkflowModelRoutes.qwen35: "Qwen3.5", WorkflowModelRoutes.qwen38: "Qwen3.8",
+                    "verified512/1": "FLUX.2 Klein", "d.image.generate": "FLUX.2 Klein",
+                    WorkflowModelRoutes.fluxDev: "FLUX.2 Dev",
+                    "audio.sa3.diffusion.generate": "Stable Audio 3",
+                    "audio.mrt2.note-conditioned": "Magenta Realtime",
+                    "audio.pitch.analyze": "SwiftF0", "audio.singing.qixuan": "Qixuan",
+                    "video.generate/1": "Wan 2.1", WorkflowModelRoutes.ace: "ACE-Step 1.5"]
+                for profile in ExternalVideoExecutionProfile.allCases {
+                    families[WorkflowVideoRecipe(profile: profile).operationID] = profile == .h3BF16Full ? "h3.c" : "ltx-2-mlx"
+                }
+                let family = descriptor.operations.first.flatMap { families[$0.id] } ?? descriptor.id
                 return [("mode:" + descriptor.modality.rawValue, mode), ("family:" + family, family)]
             }
             if entry.item.kind == .tool { return [("custom", workspaceText(language, "custom"))] }

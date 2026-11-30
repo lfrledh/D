@@ -15,6 +15,25 @@ struct ChatContextPlanTests {
         #expect(legacy.code == nil && legacy.arguments == nil && legacy.reason == "legacy")
     }
 
+    @Test func savedAttemptRetainsPresentationAndReplacementClearsIt() throws {
+        let user = ChatMessage(parentID: nil, role: .user, text: "Keep my input")
+        let reply = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())
+        var record = attempt(for: reply, user: user, status: .failed, response: nil)
+        record.issue = "legacy diagnostic bytes"
+        record.issueCode = "chat.error.contextBudget"
+        record.issueArguments = ["estimatedTokens": "2049", "limit": "2048"]
+        let encoded = try JSONEncoder().encode(record)
+        let reopened = try JSONDecoder().decode(ChatAttempt.self, from: encoded)
+        #expect(reopened == record && reopened.issueArguments?["limit"] == "2048")
+        var legacyJSON = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyJSON.removeValue(forKey: "issueCode"); legacyJSON.removeValue(forKey: "issueArguments")
+        let legacy = try JSONDecoder().decode(ChatAttempt.self, from: JSONSerialization.data(withJSONObject: legacyJSON))
+        #expect(legacy.issue == record.issue && legacy.issueCode == nil && legacy.issueArguments == nil)
+        record.issue = "different failure"
+        #expect(record.issueCode == nil && record.issueArguments == nil)
+        #expect(record.node == reopened.node && record.messagesJSON == reopened.messagesJSON && record.inputs == reopened.inputs)
+    }
+
     private func attempt(for message: ChatMessage, user: ChatMessage, status: ChatAttempt.Status,
                          response: TextResponse?) -> ChatAttempt {
         var item = ChatAttempt(id: message.attemptID!, sessionID: UUID(), userMessageID: user.id,

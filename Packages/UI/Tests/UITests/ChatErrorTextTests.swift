@@ -4,6 +4,19 @@ import Testing
 
 @Suite("Chat product error display")
 @MainActor struct ChatErrorTextTests {
+    @Test func explicitCodeUsesArgumentsWithoutInspectingOriginalSentence() throws {
+        let (store, suite) = try language("en")
+        defer { suite.cleanup() }
+        let raw = "private raw diagnostic — never a lookup key"
+        for locale in ["en", "zh-Hans"] {
+            try store.select(locale)
+            let arguments = ["estimatedTokens": "4097", "limit": "4096"]
+            let shown = ChatErrorText.display(raw, code: "chat.error.contextBudget", arguments: arguments, language: store)
+            #expect(shown.contains("4097") && shown.contains("4096"))
+            #expect(!shown.contains("{estimatedTokens}") && !shown.contains(raw))
+        }
+    }
+
     @Test func exactChineseAndEnglishCounterpartsUseSameKey() throws {
         let (english, englishSuite) = try language("en")
         defer { englishSuite.cleanup() }

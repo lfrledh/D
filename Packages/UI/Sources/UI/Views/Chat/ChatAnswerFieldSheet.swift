@@ -11,7 +11,9 @@ struct ChatAnswerFieldSheet: View {
     @State private var selected = 0
     @State private var publication = UUID()
     @State private var task: Task<Void, Never>?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -36,7 +38,7 @@ struct ChatAnswerFieldSheet: View {
                     Text(preview(choices[selected].value)).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 Button(workflowText(copyLanguage, "chat.answerFieldSheet.saveField")) { save(false) }
                 Button(workflowText(copyLanguage, "chat.answerFieldSheet.saveAndSendToWorkflow")) { save(true) }
@@ -60,7 +62,7 @@ struct ChatAnswerFieldSheet: View {
         task = Task { @MainActor in
             defer { task = nil }
             do { try await onSave(field, id, workflow); try Task.checkCancellation(); onClose() }
-            catch is CancellationError {} catch { issue = error.localizedDescription }
+            catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
         }
     }
 }

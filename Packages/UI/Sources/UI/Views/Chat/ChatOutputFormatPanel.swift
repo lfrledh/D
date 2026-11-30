@@ -8,7 +8,9 @@ struct ChatOutputFormatPanel: View {
     @Environment(\.dLanguageStore) private var language
     @State private var kind: ChatOutputFormat.Kind = .automatic
     @State private var schemaText = ""
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var loaded = false
     private func name(_ kind: ChatOutputFormat.Kind) -> String {
         switch kind {
@@ -67,9 +69,9 @@ struct ChatOutputFormatPanel: View {
                             schema = try JSONDecoder().decode(WorkflowDataSchema.self, from: Data(schemaText.utf8))
                         } else { schema = nil }
                         try chat.setOutputFormat(.init(kind: kind, schema: schema), sessionID: sessionID); issue = nil
-                    } catch { issue = error.localizedDescription }
+                    } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 }.accessibilityIdentifier("chat-output-format-apply").disabled(!hasChanges)
-                if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             }.padding(.top, 6)
         }.onAppear {
             guard !loaded else { return }; loaded = true

@@ -11,7 +11,9 @@ struct ChatKnowledgeDirectorySheet: View {
     let close: () -> Void
     @State private var selected = Set<URL>()
     @State private var importing = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.chooseDocumentsToCopy")).font(.headline)
@@ -25,7 +27,7 @@ struct ChatKnowledgeDirectorySheet: View {
                 }
                 ForEach(inventory.excluded, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
             }
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
                 WorkbenchRequestCloseButton(title: workflowText(copyLanguage, "workflow.action.close"), fallback: close).disabled(importing).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -39,7 +41,7 @@ struct ChatKnowledgeDirectorySheet: View {
                         // remaining selection must not import successful copies again.
                         for entry in entries {
                             do { try await importEntries([entry]); selected.remove(entry.url) }
-                            catch { issue = error.localizedDescription; break }
+                            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]; break }
                         }
                     }
                 }.disabled(importing || selected.isEmpty)

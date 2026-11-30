@@ -22,7 +22,9 @@ struct ChatDefaultsSettingsPanel: View {
     @Environment(\.chatDisplayPreferences) private var preferences
     @State private var draft = ""
     @State private var loaded = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     private func t(_ key: String, _ en: String, _ zh: String) -> String { workflowText(language, "chat.organization." + key, fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? zh : en) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -38,12 +40,12 @@ struct ChatDefaultsSettingsPanel: View {
             Text(draft == chat.defaultSystemPrompt ? t("defaults.saved", "Saved default", "已保存的默认规则") : t("defaults.unsaved", "Changes not saved", "修改尚未保存")).font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(t("defaults.save", "Save default", "保存默认规则")) {
-                    do { guard isAvailable() else { return }; try chat.setDefaultSystemPrompt(draft); issue = nil } catch { issue = error.localizedDescription }
+                    do { guard isAvailable() else { return }; try chat.setDefaultSystemPrompt(draft); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
                 }.disabled(draft == chat.defaultSystemPrompt)
                 Button(t("defaults.discard", "Revert edits", "放弃修改")) { draft = chat.defaultSystemPrompt }
                 Button(t("defaults.clear", "Clear editor", "清空编辑框")) { draft = "" }
             }
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red) }
             Divider()
             Text(t("presets.title", "Chat presets · current workspace", "聊天预设 · 当前工作区")).font(.headline)
             Text(t("presets.scope", "Presets are saved in the current project. Managing them does not change conversations; they take effect only when you click Apply.", "预设保存在当前项目中。管理预设不会改变对话；只有点击应用才会生效。"))
@@ -64,7 +66,8 @@ struct ChatPresetsManagementPanel: View {
     @Environment(\.dLanguageStore) private var language
     @State private var busy = false
     @State private var pending: ChatPresetImportDraft?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueArguments: [String: String] = [:]
     @State private var issueCode: String?
     private func t(_ key: String, _ en: String, _ zh: String) -> String { workflowText(language, "chat.organization." + key, fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? zh : en) }
     var body: some View {
@@ -84,7 +87,7 @@ struct ChatPresetsManagementPanel: View {
                         .disabled(pending.applied)
                 }.disabled(busy)
             }
-            if let issue { WorkbenchIssueText(raw: issue, key: issueCode).foregroundStyle(.red) }
+            if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red) }
         }.workbenchCloseProtection(isDirty: pending?.applied == true, isSaving: busy,
             allowsDiscard: pending?.applied != true, save: {
                 if let pending, pending.applied {
@@ -96,7 +99,7 @@ struct ChatPresetsManagementPanel: View {
     private func commitImport(_ draft: ChatPresetImportDraft) async {
         guard !busy else { return }; busy = true; defer { busy = false }
         do { try await draft.save(chat: chat, isAvailable: isAvailable); pending = nil; issue = nil; issueCode = nil }
-        catch { issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code }
+        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func importFile() async {
         guard !busy, pending?.applied != true, isAvailable() else { return }; busy = true; defer { busy = false }
@@ -109,7 +112,7 @@ struct ChatPresetsManagementPanel: View {
             guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。")) }
             let data = try Data(contentsOf: url)
             pending = try ChatPresetImportDraft(data); issue = nil; issueCode = nil
-        } catch { issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func export(_ values: [ChatPromptPreset]) async {
         guard !busy, isAvailable() else { return }; busy = true; defer { busy = false }
@@ -120,7 +123,7 @@ struct ChatPresetsManagementPanel: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             _ = try await chat.store.exportChatPresets(values, exportID: UUID(), directory: url); issue = nil; issueCode = nil
-        } catch { issue = error.localizedDescription; issueCode = (error as? WorkflowIssue)?.code }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
 }
 
@@ -151,7 +154,9 @@ struct ChatSpeechSettingsPanel: View {
     @State private var voice = ""
     @State private var rate: Double = 0.5
     @State private var voices: [ChatSystemVoice] = []
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     private func t(_ key: String, _ en: String, _ zh: String) -> String { workflowText(language, "chat.organization." + key, fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? zh : en) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -160,7 +165,7 @@ struct ChatSpeechSettingsPanel: View {
                 .font(.caption).foregroundStyle(.secondary)
             WorkbenchPicker(t("voice.choice", "System voice", "系统声音"), selection: Binding(get: { voice }, set: { value in
                 do { if value.isEmpty { try chat.speech.selectSystemDefaultVoice() } else { try chat.speech.selectVoice(id: value) }; voice = chat.speech.voiceID ?? ""; issue = nil }
-                catch { issue = error.localizedDescription }
+                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
             })) {
                 WorkbenchChoice(t("voice.systemDefault", "System default", "系统默认"), value:"")
                 WorkbenchChoiceForEach(voices) { WorkbenchChoice($0.name + " · " + (Locale(identifier: language?.effectiveLanguageIdentifier ?? "en").localizedString(forIdentifier: $0.language) ?? $0.language), value:$0.id) }
@@ -170,9 +175,9 @@ struct ChatSpeechSettingsPanel: View {
             }
             Text(t("voice.rate", "Reading speed", "朗读速度"))
             Slider(value: Binding(get: { rate }, set: { value in
-                do { try chat.speech.setRate(Float(value)); rate = Double(chat.speech.rate); issue = nil } catch { issue = error.localizedDescription }
+                do { try chat.speech.setRate(Float(value)); rate = Double(chat.speech.rate); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
             }), in: Double(chat.speech.rateRange.lowerBound)...Double(chat.speech.rateRange.upperBound))
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red) }
         }.onAppear { voices = chat.speech.availableVoices; voice = chat.speech.voiceID ?? ""; rate = Double(chat.speech.rate) }
             .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in voices = chat.speech.availableVoices }
     }
@@ -183,7 +188,9 @@ struct ChatSearchCredentialsPanel: View {
     var isAvailable: @MainActor () -> Bool = { true }
     @Environment(\.dLanguageStore) private var language
     @State private var busy = false
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     private func t(_ key: String, _ en: String, _ zh: String) -> String { workflowText(language, "chat.organization." + key, fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? zh : en) }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -203,7 +210,7 @@ struct ChatSearchCredentialsPanel: View {
                     }.disabled(busy || chat.isToolRunning)
                 }
             }
-            if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red) }
+            if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red) }
         }
     }
     private func choose(_ provider: ChatSearchProvider) async {
@@ -211,6 +218,6 @@ struct ChatSearchCredentialsPanel: View {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.message = t("credentials.fileHelp", "Choose a plain-text file containing only your API key, without a trailing newline.", "选择仅含您本人 API 密钥、末尾无换行的本地纯文本文件。")
         guard await panel.begin() == .OK, let url = panel.url, isAvailable() else { return }
-        do { try chat.configureSearchCredential(url, provider: provider); issue = nil } catch { issue = error.localizedDescription }
+        do { try chat.configureSearchCredential(url, provider: provider); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
 }

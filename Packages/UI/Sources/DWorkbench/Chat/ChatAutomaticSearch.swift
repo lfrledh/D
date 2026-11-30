@@ -7,6 +7,7 @@ public struct ChatAutomaticSearch: Codable, Sendable, Equatable {
     public let activityIDs: [UUID]
     public let issue: String?
     public let issueCode: String?
+    public var issueArguments: [String: String]? = nil
     public var generationStarted: Bool? = nil
 
     public var noticeKey: String? {

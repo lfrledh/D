@@ -53,8 +53,9 @@ public struct ChatToolActivity: Codable, Sendable, Equatable, Identifiable {
     /// Persisted before publication, so a save retry never repeats a network/tool call.
     public var resultJSON: String?
     public var output: WorkflowAssetReference?
-    public var issue: String?
+    public var issue: String? { didSet { issueCode = nil; issueArguments = nil } }
     public var issueCode: String?
+    public var issueArguments: [String: String]?
     /// nil for older receipts or when no reliable sent-request evidence exists.
     public var remoteOutcomeUnconfirmed: Bool?
     public var remoteRequestSent: Bool?

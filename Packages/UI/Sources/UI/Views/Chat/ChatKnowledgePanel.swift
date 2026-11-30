@@ -14,7 +14,9 @@ struct ChatKnowledgePanel: View {
     let wording: (String, String) -> String
     @State private var query = ""
     @State private var result: ChatKnowledgeSearchResult?
-    @State private var issue: String?
+    @State private var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    @State private var issueCode: String?
+    @State private var issueArguments: [String: String] = [:]
     @State private var task: Task<Void, Never>?
     @State private var ticket: UUID?
     @State private var rerankBudget = "512"
@@ -76,7 +78,7 @@ struct ChatKnowledgePanel: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                if let issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+                if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
                 if let result {
                     if result.excerpts.count > 1 {
                         VStack(alignment: .leading) {
@@ -115,7 +117,7 @@ struct ChatKnowledgePanel: View {
                 }
                 if chat.pendingKnowledgeRerankSaveID != nil {
                     Button(workflowText(copyLanguage, "chat.knowledgePanel.retrySavingRawOrderingNoInference")) {
-                        Task { do { try await chat.retryKnowledgeRerankSave() } catch { issue = error.localizedDescription } }
+                        Task { do { try await chat.retryKnowledgeRerankSave() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
                     }.disabled(chat.isRerankingKnowledge)
                         .help(workflowText(copyLanguage, "chat.knowledgePanel.retrySaveHelp"))
                 }
@@ -123,7 +125,7 @@ struct ChatKnowledgePanel: View {
                     DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.lastModelOrdering")) {
                         Text(workflowText(language, "chat.ordering.status." + last.status.rawValue)).font(.caption)
                         Text(last.query).textSelection(.enabled)
-                        if let issue = last.issue { Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red) }
+                        if let issue = last.issue { Text(ChatErrorText.display(issue, code: last.issueCode, arguments: last.issueArguments ?? [:], language: language)).foregroundStyle(.red) }
                         Text(last.node.operationID).font(.caption)
                         if let output = last.output { Button(workflowText(copyLanguage, "chat.knowledgePanel.rawOutput")) { preview(output) } }
                     }
@@ -146,7 +148,7 @@ struct ChatKnowledgePanel: View {
         return " · UTF-16 \(excerpt.utf16Offset)"
     }
     private func change(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
     }
     private func stop() {
         task?.cancel(); task = nil; ticket = nil
@@ -158,7 +160,7 @@ struct ChatKnowledgePanel: View {
         task = Task { @MainActor in
             defer { if ticket == current { task = nil } }
             do { try await chat.copyKnowledgeDocument(id, toPersonal: toPersonal) }
-            catch { if ticket == current { issue = error.localizedDescription } }
+            catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
         }
     }
     private func reorder(_ source: ChatKnowledgeSearchResult) {
@@ -171,7 +173,7 @@ struct ChatKnowledgePanel: View {
                 let ordered = try await chat.rerankKnowledge(source.excerpts, query: input, sessionID: owner, maximumOutputTokens: budget)
                 guard ticket == current, chat.state.selectedSessionID == owner, query == input else { return }
                 result = ChatKnowledgeSearchResult(excerpts: ordered, issues: source.issues)
-            } catch is CancellationError {} catch { if ticket == current { issue = error.localizedDescription } }
+            } catch is CancellationError {} catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
         }
     }
     private func search() {
@@ -184,7 +186,7 @@ struct ChatKnowledgePanel: View {
                 guard ticket == current, chat.state.selectedSessionID == owner else { return }
                 result = found
             } catch is CancellationError {} catch {
-                if ticket == current { issue = error.localizedDescription }
+                if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
             }
         }
     }
