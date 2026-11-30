@@ -8029,12 +8029,11 @@
     "chat.interchange.reason.tooManyLosses": "Import has too many unsupported fields or parts.",
     "chat.interchange.reason.lossDetailsTooLarge": "Import mapping details exceed the 2 MiB preview limit.",
     "chat.interchange.reason.lossApprovalRequired": "Import losses require explicit approval.",
-    "chat.interchange.reason.selectionIndexMissing": "The D import wrapper has no conversation selection index.",
     "chat.interchange.reason.duplicateMessageIdentity": "Selected session has duplicate message or attempt IDs.",
     "chat.interchange.reason.htmlExportLimit": "Selected path exceeds HTML export limit.",
     "chat.interchange.reason.matchingAttemptMissing": "Selected assistant message has no matching attempt.",
     "chat.interchange.reason.wrapperUnsupported": "Import wrapper, version, or message count is unsupported.",
-    "chat.interchange.reason.messageFields": "Message {index} needs string role and content.",
+    "chat.interchange.reason.messageFields": "Message {index} needs a string role and a content field.",
     "chat.interchange.reason.unknownRole": "Unknown role at {location}.",
     "chat.interchange.reason.textMissing": "No representable text at {location}.",
     "chat.interchange.reason.textTooLarge": "Imported text exceeds 1 MiB.",
@@ -8069,6 +8068,7 @@
     "chat.interchange.reason.conversationObject": "Conversation {index} is not an object.",
     "chat.interchange.reason.chatObject": "Conversation {index}.chat is not an object.",
     "chat.interchange.reason.historyMessageLimit": "Conversation {index} has too many history messages (limit 1,000).",
-    "chat.interchange.reason.previewUnavailable": "Import preview or approval is unavailable."
+    "chat.interchange.reason.previewUnavailable": "Import preview or approval is unavailable.",
+    "chat.interchange.reason.selectionIndexUnsupported": "The D import wrapper does not accept a conversation selection index."
   }
 }

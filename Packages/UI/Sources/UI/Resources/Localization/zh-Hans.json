@@ -8029,12 +8029,11 @@
     "chat.interchange.reason.tooManyLosses": "导入内容中无法支持的字段或片段过多。",
     "chat.interchange.reason.lossDetailsTooLarge": "导入映射详情超过 2 MiB 预览上限。",
     "chat.interchange.reason.lossApprovalRequired": "需要明确同意导入时无法保留的内容。",
-    "chat.interchange.reason.selectionIndexMissing": "D 导入文件缺少对话选择索引。",
     "chat.interchange.reason.duplicateMessageIdentity": "所选对话有重复的消息或尝试 ID。",
     "chat.interchange.reason.htmlExportLimit": "所选路径超过 HTML 导出上限。",
     "chat.interchange.reason.matchingAttemptMissing": "所选助手消息没有对应的生成尝试。",
     "chat.interchange.reason.wrapperUnsupported": "不支持此导入封装、版本或消息数量。",
-    "chat.interchange.reason.messageFields": "消息 {index} 的 role 和 content 必须为文字。",
+    "chat.interchange.reason.messageFields": "消息 {index} 的 role 必须为文字，并且必须包含 content 字段。",
     "chat.interchange.reason.unknownRole": "{location} 的角色无法识别。",
     "chat.interchange.reason.textMissing": "{location} 没有可表示的文字。",
     "chat.interchange.reason.textTooLarge": "导入文字超过 1 MiB。",
@@ -8069,6 +8068,7 @@
     "chat.interchange.reason.conversationObject": "对话 {index} 不是对象。",
     "chat.interchange.reason.chatObject": "对话 {index}.chat 不是对象。",
     "chat.interchange.reason.historyMessageLimit": "对话 {index} 的历史消息过多（上限 1,000 条）。",
-    "chat.interchange.reason.previewUnavailable": "导入预览或确认不可用。"
+    "chat.interchange.reason.previewUnavailable": "导入预览或确认不可用。",
+    "chat.interchange.reason.selectionIndexUnsupported": "D 导入封装不支持对话选择索引。"
   }
 }
