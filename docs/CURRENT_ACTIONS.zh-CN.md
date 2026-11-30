@@ -1,23 +1,27 @@
 # 当前行动与接手点
 
-## 当前施工：统一语言包阶段 1（2026-11-30）
+## 当前交付：统一语言包阶段 1（2026-11-30）
 
-用户已批准 `D-UI-I18N-PRINCIPLES-01`；在 main/施工分支共同基线 `69156f7b9179694779b2c440271f12db594b2543` 的实际后继上串行实施，当前未交付新 App。唯一 Lead 使用下述施工树；根目录的旧 inference-foundation 分支及个人 scheme 不动。规格、非目标和最终验收见[任务单](tasks/D-UI-I18N-PRINCIPLES-01.md)。
+`D-UI-I18N-PRINCIPLES-01` 已完成本批迁移、定向检查及普通 App 双语验收，待用户试用与独立审计。[任务回执](tasks/D-UI-I18N-PRINCIPLES-01.md#final-acceptance-20261130)列计数、分级与范围外问题；不因此关闭 I012/I017 或开始后续阶段。
 
-- 护栏、B7、显式语义 key、文件式语言发现、各区域错误身份/参数与默认名称已迁移；六项静态计数均零，专用分支仍13。正在完成最终消费者复核及普通候选，不能将静态零计数当原生验收完成。
-- 原始诊断、用户名称/正文、冻结请求和操作身份保持。组件检查与普通 App 验收分开；本轮尚未开始新候选原生验收。既有当前包、回退、具名反例和用户运行实例继续保护。
-- 本轮有界证据：`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261130-ui-i18n-principles`。每区域检查后调低基线并提交；不提高基线、不恢复旧分支。下面保留最近普通候选交付和仍开放工程事项，供接续查证。
+- 开工 main/施工分支共同基线 **69156f7b9179694779b2c440271f12db594b2543**；唯一写入树 `/Volumes/CodexProjects/Codex/D-Worktrees/D-UI-CONSOLIDATED-20261020`、分支 `codex/ui-consolidated-20261020`。生产 **c07d00a710d04b8d466c0b0c17ccfac46420af7e**，最后文档交付/远端读回见 `CurrentD/receipt.json` 和 N30/final-delivery.json，不回填包内生产标记。根目录旧 inference-foundation 与个人 scheme 保持。
+- 桌面“D 最新版”已实际打开 `/Volumes/CodexProjects/Codex/D-Development/CurrentD/Nov30-I18n-c07d00a7/D.app`；资源 **a1226881d0c6d19d8750f239cd484dd7bb8de447155409eb05acafa0f8b2b227**，完整 Archive 为 `N30/Archive-c07d00a7/D.xcarchive`。Release、strict/deep 开发签名、七引擎、零第三方权重、无测试/诊断注入及双架构符号已核。
+- 六项计数450/851/475/197/62/1均降为0；专用分支13、圆角112、plain按钮38未增加。中英各8067键；稳定错误code/参数、模型说明、默认命名和B7共用key已接线。原始诊断留存储/日志，显示不再反查中文原句。
+- 同一普通包取得中英各15张验收图：项目、四种Quick、聊天、示例、功能库、模型库、设置与五类实际错误。旧项目独立副本21个内容文件及原15份流程文件未变，新快照仅修订标识变化；新示例保存冷开保留名称/连接。普通新建、错误操作、保存/Quit与桌面冷开已实做，不是离屏或AX文本代图。
+- 完整8067-key `ja` 文件通过组件和单独签名夹具App的文件发现、选择、正常Quit/冷开；106个Mach-O section与普通包相同。它是带前缀的发现夹具，不是正式日语翻译，不随普通包发布。稀有错误仅定向组件/源码级，不称全部普通App触发；本批未重跑GPU或StoreKit，沿用未受影响证据。
+- 最近可用回退为 `Nov27-Copy-e1de72e7/D.app`；4898保留为最新合格I012反例，745/f928/5607与既有具名对照仍保护。接纳删除集合为空。普通QA实例73642/74364/74777及独立语言夹具74544/74698均正常退出，最后普通语言简中；输入源/VO/全局ask未改变，无新增本人步骤。
+- N30=`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261130-ui-i18n-principles`：`native-acceptance.json`、`evidence-gallery.html`（30张双语原图）、`native/actions.jsonl`、`metric-comparison.json`、`final-package-c07d00a7.json`、`package-language-check.json`、`old-project-cold-final.json`。范围外专用分支逐组在任务回执；节点划分/operationID/布局未改，旧名称不猜改。README原图不冒称本轮重新采集。
 
-## 最近普通候选与沿用结果
+## 11月27日历史交付与沿用结果
 
 更新：2026-11-27。上一轮Qwen官方设置、I012/I017有限调查与低内存补验已形成 **b712c80cac5fac7946d94b466b5d6acfb47e70ec** 交付点。本轮串行实施用户批准UI文本第1–20组，归I013；21–40未批准、不实施。唯一Lead写入与Mac操作，一位非实施者只读固定快照；不重新运行未受影响的GPU矩阵。
 
-## 准确对象
+## 11月27日历史对象
 
 - 施工树 `/Volumes/CodexProjects/Codex/D-Worktrees/D-UI-CONSOLIDATED-20261020`，分支 `codex/ui-consolidated-20261020`；开工main/施工分支均为 **b712c80cac5fac7946d94b466b5d6acfb47e70ec**，本批生产提交 **e1de72e705c1ebd46f0b5ede36a4fdda592a10be**。最后文档提交与包内生产身份分别记录。
 - 本批证据 C27=`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261127-ui-copy-01-20`。31项双语正文更新，52个指定帮助条件及文件详情重复段删除；正式中英各5766键，重复键/键集/占位符/帮助引用通过。第9条分流归档、缺记录、运行/保存、缺消息与缺种子，冻结请求保持；历史错误原文继续精确识别。
 - 定向19项UI/错误/帮助测试与4项Workbench方法（含3种种子情况）通过；非实施者只读复核固定16文件通过。新普通Release/完整Archive、签名/包内文本/双架构dSYM/七引擎/零权重已核；同包中英代表界面、实际新建/导入/选择保留草稿、保存/正常Quit/桌面冷开通过。稀有错误分支按组件或源码/资源级记录，不冒称普通App全部触发。
-- 当前桌面 `/Users/lfrledh/Desktop/D 最新版` 已读回 `/Volumes/CodexProjects/Codex/D-Development/CurrentD/Nov27-Copy-e1de72e7/D.app`；生产为上述e1de，七引擎资源继续为 **a1226881d0c6d19d8750f239cd484dd7bb8de447155409eb05acafa0f8b2b227**。完整Archive `C27/Archive-e1de72e7/D.xcarchive`，构建 `C27/release-final/build-report.json`，门禁 `C27/final-package-e1de72e7.json`；最终文档交付SHA/远端读回另记CurrentD/receipt.json，不伪改包内标记。
+- 11月27日当时桌面 `/Users/lfrledh/Desktop/D 最新版` 已读回 `/Volumes/CodexProjects/Codex/D-Development/CurrentD/Nov27-Copy-e1de72e7/D.app`；生产为上述e1de，七引擎资源继续为 **a1226881d0c6d19d8750f239cd484dd7bb8de447155409eb05acafa0f8b2b227**。完整Archive `C27/Archive-e1de72e7/D.xcarchive`，构建 `C27/release-final/build-report.json`，门禁 `C27/final-package-e1de72e7.json`；最终文档交付SHA/远端读回另记CurrentD/receipt.json，不伪改包内标记。
 - 4898为已验最近回退，745作为仍开放I012的旧基线额外保护；f928及825de3/d4ebddb/5d8ced/5607具名对照、模型和用户资料保护，本批接纳未删除App。个人scheme内容与未暂存状态保持。
 - 上轮证据 N27=`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261127-qwen-chat-low-memory`；其普通App/GPU/保存冷开与失败证据按本批影响继承，以下为前轮有效结果和仍开放项。
 

@@ -1,5 +1,15 @@
 # D-UI-CONSOLIDATED-01
 
+<a id="ui-i18n-stage1-20261130"></a>
+## 2026-11-30 统一语言包阶段1
+
+接续main/施工分支69156f7，按用户批准D-UI-I18N-PRINCIPLES-01完成区域迁移和单调护栏。生产c07d00a710d04b8d466c0b0c17ccfac46420af7e，资源a1226881…b2b227；桌面普通包Nov30-I18n-c07d00a7，完整Archive与源码/签名/七引擎/零权重已核。六计数450/851/475/197/62/1→0，专用分支13不增加；正式en/zh各8067键。稳定code/参数、显式key、A8创建语言与B7四模态共用名称落地，冻结请求/用户名称/operationID保持。
+
+同普通App中英各15张原图覆盖规定入口及5类安全真实错误；独立旧项目冷读保留内容，正常保存/Quit/桌面冷开完成。完整ja文件独立签名夹具自动发现/冷开通过，不随普通App发布，不是正式日语翻译。定向组件、原生与未验分级；唯一只读角色固定差分复核修正已纳入。任务详细回执、全部前后计数、截图索引、13处范围外个例规则和未验原因集中在[阶段1任务](D-UI-I18N-PRINCIPLES-01.md#final-acceptance-20261130)，不重复抄正文。
+
+N30=`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261130-ui-i18n-principles`；native-acceptance.json/evidence-gallery.html、final-package-c07d00a7.json、old-project-cold-final.json与最终Git读回为入口。e1de有效回退、4898最新I012失败对照及原有保护保持，无App删除。普通与夹具均正常退出，简中已恢复，输入源/VO/全局ask未改变。I012/I017仍开放，GPU和StoreKit不重跑；未启动后续阶段或21–40，交用户试用与独立审计。
+
+
 <a id="ui-copy-01-20-20261127"></a>
 ## 2026-11-27 已批准UI文本第1–20组
 
