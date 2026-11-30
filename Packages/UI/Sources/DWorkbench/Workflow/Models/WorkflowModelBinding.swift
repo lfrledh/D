@@ -19,7 +19,7 @@ public struct WorkflowImageRecipe: Sendable {
     /// Compatibility for existing one-image adapters. Never silently drops extra references.
     public init(make: @escaping @Sendable (WorkflowNode, String, UInt64, ImageReference?) throws -> ImageRequest) {
         self.make = { node, prompt, seed, references in
-            guard references.count <= 1 else { throw WorkflowIssue("此旧实现只接受单张参考图；不会丢弃其余输入。") }
+            guard references.count <= 1 else { throw WorkflowIssue("此旧实现只接受单张参考图；不会丢弃其余输入。", code: "workflow.issue.legacySingleReferenceImage") }
             return try make(node, prompt, seed, references.first)
         }
     }
@@ -37,16 +37,16 @@ public struct WorkflowImageRecipe: Sendable {
             let p = node.parameters
             let rawLoading = p["loadingStrategy"]?.string ?? "staged"
             guard let loading = ImageLoadingStrategy(rawValue: rawLoading == "automatic" ? "staged" : rawLoading) else {
-                throw WorkflowIssue("所选图像实现不支持此加载方式。")
+                throw WorkflowIssue("所选图像实现不支持此加载方式。", code: "workflow.issue.imageLoadingUnsupported")
             }
             let profile: ExecutionProfileReference
             if let saved = p["projectImageProfile"] {
                 guard let identifier = saved.string, let revision = p["projectImageProfileRevision"]?.integer,
-                      revision > 0 else { throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。") }
+                      revision > 0 else { throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch") }
                 let base = ExecutionProfileReference(identifier: identifier, revision: revision)
                 guard !dev, [ImageExecutionCapability.verified512.profile, capability.profile,
                              ImageExecutionCapability.referenceKlein4B.profile].contains(base) else {
-                    throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。")
+                    throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch")
                 }
                 profile = references.isEmpty ? base : ImageExecutionCapability.referenceKlein4B.profile
             } else {

@@ -607,7 +607,7 @@ public enum WorkflowLanguageExamples {
         var video = try node("d.video.generate", title: text("workflow.example.language.textToVideoBranch", "纯文字视频分支"))
         video.parameters["modelID"] = .text("")
         guard let previewVideo = WorkflowVideoPresets.fullPreview.applying(to: video) else {
-            throw WorkflowIssue("E04 视频节点无法应用完整短预览参数。")
+            throw WorkflowIssue("E04 视频节点无法应用完整短预览参数。", code: "workflow.issue.exampleVideoParameters")
         }
         video = previewVideo
 
@@ -835,7 +835,7 @@ public enum WorkflowLanguageExamples {
 
     private static func node(_ operationID: String, title: String) throws -> WorkflowNode {
         guard let operation = WorkflowRegistry.standard.operation(operationID) else {
-            throw WorkflowIssue("样例需要未注册操作：\(operationID)。")
+            throw WorkflowIssue("样例需要未注册操作：\(operationID)。", code: "workflow.issue.exampleOperationMissing", arguments: ["operationID": String(describing: operationID)])
         }
         var result = operation.definition.makeNode()
         result.title = title

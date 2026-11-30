@@ -27,11 +27,13 @@ public struct WorkflowCandidate: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let attemptID: UUID
     public var asset: WorkflowAssetReference?
-    public var error: String?
+    public var error: String? { didSet { errorCode = nil; errorArguments = nil } }
+    public var errorCode: String?
+    public var errorArguments: [String: String]?
     public let seed: String
     public init(id: UUID = UUID(), attemptID: UUID = UUID(), asset: WorkflowAssetReference? = nil,
-                error: String? = nil, seed: String) {
-        self.id = id; self.attemptID = attemptID; self.asset = asset; self.error = error; self.seed = seed
+                error: String? = nil, seed: String, errorCode: String? = nil, errorArguments: [String: String]? = nil) {
+        self.id = id; self.attemptID = attemptID; self.asset = asset; self.error = error; self.seed = seed; self.errorCode = errorCode; self.errorArguments = errorArguments
     }
 }
 public struct WorkflowExportReceipt: Codable, Sendable, Equatable {
@@ -153,8 +155,9 @@ public struct WorkflowStepRun: Codable, Sendable, Equatable, Identifiable {
     public var inputs: [String: WorkflowValue]
     public var outputs: [String: WorkflowValue]
     public var status: WorkflowStepStatus
-    public var error: String? { didSet { errorCode = nil } }
+    public var error: String? { didSet { errorCode = nil; errorArguments = nil } }
     public var errorCode: String?
+    public var errorArguments: [String: String]?
     public var decision: WorkflowDecision?
     public init(id: UUID = UUID(), node: WorkflowNode, signature: String, inputs: [String: WorkflowValue] = [:],
                 outputs: [String: WorkflowValue] = [:], status: WorkflowStepStatus = .queued) {
@@ -224,6 +227,40 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         self.reason = reason; self.nodeID = nodeID; self.port = port; self.code = code
         self.arguments = arguments.isEmpty ? nil : arguments
     }
+    /// Presentation only: callers retain and catch the original error type.
+    public static func presentation(for error: any Error) -> WorkflowIssue? {
+        if let issue = error as? WorkflowIssue { return issue }
+        if let issue = error as? StructuredTextError {
+            return .init(issue.localizedDescription, code: issue.code, arguments: issue.arguments)
+        }
+        if error is WorkflowSaveFailure {
+            return .init(error.localizedDescription, code: "workflow.failure.resultSaveIncomplete")
+        }
+        if let issue = error as? WorkflowOutputValidationFailure {
+            return .init(error.localizedDescription, code: issue.end.noticeKey())
+        }
+        if error is CancellationError { return .init(error.localizedDescription, code: "workflow.stepStatus.cancelled") }
+        guard let failure = error as? InferenceFailure else { return nil }
+        let code: String
+        var arguments: [String: String] = [:]
+        switch failure {
+        case .invalidRequest: code = "invalidRequest"
+        case .unknownBackend(let id): code = "unknownBackend"; arguments = ["id": id]
+        case .unsupportedCapability(let value): code = "unsupportedCapability"; arguments = ["capability": value.rawValue]
+        case .duplicateRun: code = "duplicateRun"
+        case .queueFull: code = "queueFull"
+        case .runtimeClosed: code = "runtimeClosed"
+        case .invalidResourceEstimate: code = "invalidResourceEstimate"
+        case .lowMemoryDecisionRequired: return .init(error.localizedDescription, code: "memory.waiting")
+        case .memoryBudgetExceeded(let required, let limit):
+            code = "memoryBudgetExceeded"; arguments = ["required": String(required), "limit": String(limit)]
+        case .consumerTooSlow: code = "consumerTooSlow"
+        case .backendFailed: code = "backendFailed"
+        case .inputIntegrityChanged: code = "inputIntegrityChanged"
+        case .resourceCleanupUnconfirmed: code = "resourceCleanupUnconfirmed"
+        }
+        return .init(error.localizedDescription, code: "workflow.failure." + code, arguments: arguments)
+    }
     public var errorDescription: String? { [port.map { "端口 \($0)" }, reason].compactMap { $0 }.joined(separator: "：") }
 }
 
@@ -247,11 +284,11 @@ public struct WorkflowPortDefinition: Sendable, Equatable, Identifiable {
         guard let kind = assetListKind, kinds.contains(.list),
               case .list(let element, let items)? = value.datum,
               element == .asset(kind), !items.isEmpty else {
-            throw WorkflowIssue("此输入需要规定类型的资产或非空有序资产列表。", port: id)
+            throw WorkflowIssue("此输入需要规定类型的资产或非空有序资产列表。", port: id, code: "workflow.validation.typedAssetInputRequired")
         }
         return try items.map { item in
             guard case .asset(let asset) = item.value, asset.kind == kind else {
-                throw WorkflowIssue("资产列表含不兼容的项目。", port: id)
+                throw WorkflowIssue("资产列表含不兼容的项目。", port: id, code: "workflow.validation.incompatibleAssetListItem")
             }
             return asset
         }

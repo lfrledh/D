@@ -171,21 +171,22 @@ public struct WorkflowAssetCollectionRequest: Codable, Sendable, Equatable, Iden
     public let origin: WorkflowCallReference?
     public let manualID: UUID?
     public var completed = false
-    public var error: String?
+    public var error: String? { didSet { errorCode = nil; errorArguments = nil } }
     public var errorCode: String?
+    public var errorArguments: [String: String]?
     public init(trigger: String, owner: WorkflowAssetLibraryOwner, sources: [WorkflowLibrarySource], folderID: UUID?, tagIDs: Set<UUID>? = nil, origin: WorkflowCallReference? = nil, manualID: UUID? = nil) throws {
         guard !sources.isEmpty, sources.count <= 4096 else { throw WorkflowIssue("Invalid collection request size.", code: "container.issue.collectionLimit") }
         self.owner = owner; self.sources = sources; self.folderID = folderID; self.tagIDs = tagIDs; self.origin = origin; self.manualID = manualID
         id = SHA256.hash(data: Data(trigger.utf8)).map { String(format: "%02x", $0) }.joined()
     }
-    private enum CodingKeys: String, CodingKey { case id, owner, sources, folderID, tagIDs, origin, manualID, completed, error, errorCode }
+    private enum CodingKeys: String, CodingKey { case id, owner, sources, folderID, tagIDs, origin, manualID, completed, error, errorCode, errorArguments }
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id); try c.encode(owner, forKey: .owner); try c.encode(sources, forKey: .sources)
         try c.encodeIfPresent(folderID, forKey: .folderID)
         try c.encodeIfPresent(tagIDs?.sorted { $0.uuidString < $1.uuidString }, forKey: .tagIDs)
         try c.encodeIfPresent(origin, forKey: .origin); try c.encodeIfPresent(manualID, forKey: .manualID)
-        try c.encode(completed, forKey: .completed); try c.encodeIfPresent(error, forKey: .error); try c.encodeIfPresent(errorCode, forKey: .errorCode)
+        try c.encode(completed, forKey: .completed); try c.encodeIfPresent(error, forKey: .error); try c.encodeIfPresent(errorCode, forKey: .errorCode); try c.encodeIfPresent(errorArguments, forKey: .errorArguments)
     }
     public static func event(_ record: WorkflowPlanCallRecord, previous: WorkflowPlanCallRecord?, owner: WorkflowAssetLibraryOwner) throws -> Self? {
         guard let rule = record.step.node.collectionRule else { return nil }

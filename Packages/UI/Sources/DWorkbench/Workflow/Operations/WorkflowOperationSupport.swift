@@ -3,21 +3,21 @@ import Foundation
 enum WorkflowScalarReader {
     static func text(_ field: String, in node: WorkflowNode) throws -> String {
         guard case .text(let value)? = node.parameters[field] else {
-            throw WorkflowIssue("字段 \(field) 必须是文字。", nodeID: node.id)
+            throw WorkflowIssue("字段 \(field) 必须是文字。", nodeID: node.id, code: "workflow.validation.textFieldRequired", arguments: ["field": String(describing: field)])
         }
         return value
     }
 
     static func integer(_ field: String, in node: WorkflowNode) throws -> Int {
         guard case .integer(let value)? = node.parameters[field] else {
-            throw WorkflowIssue("字段 \(field) 必须是整数。", nodeID: node.id)
+            throw WorkflowIssue("字段 \(field) 必须是整数。", nodeID: node.id, code: "workflow.validation.integerFieldRequired", arguments: ["field": String(describing: field)])
         }
         return value
     }
 
     static func decimal(_ field: String, in node: WorkflowNode) throws -> Double {
         guard case .decimal(let value)? = node.parameters[field], value.isFinite else {
-            throw WorkflowIssue("字段 \(field) 必须是有限小数。", nodeID: node.id)
+            throw WorkflowIssue("字段 \(field) 必须是有限小数。", nodeID: node.id, code: "workflow.validation.finiteDecimalFieldRequired", arguments: ["field": String(describing: field)])
         }
         return value
     }
@@ -25,22 +25,22 @@ enum WorkflowScalarReader {
 
 enum WorkflowLimits {
     static func positive(_ value: Int, field: String, node: WorkflowNode) throws {
-        guard value > 0 else { throw WorkflowIssue("字段 \(field) 必须大于零。", nodeID: node.id) }
+        guard value > 0 else { throw WorkflowIssue("字段 \(field) 必须大于零。", nodeID: node.id, code: "workflow.validation.positiveFieldRequired", arguments: ["field": String(describing: field)]) }
     }
 
     static func range(_ value: Double, _ range: ClosedRange<Double>, field: String, node: WorkflowNode) throws {
         guard range.contains(value) else {
-            throw WorkflowIssue("字段 \(field) 超出范围 \(range.lowerBound)...\(range.upperBound)。", nodeID: node.id)
+            throw WorkflowIssue("字段 \(field) 超出范围 \(range.lowerBound)...\(range.upperBound)。", nodeID: node.id, code: "workflow.validation.fieldOutsideRange", arguments: ["field": String(describing: field), "lowerBound": String(describing: range.lowerBound), "upperBound": String(describing: range.upperBound)])
         }
     }
 
     static func nonnegative(_ value: Double, field: String, node: WorkflowNode) throws {
-        guard value >= 0 else { throw WorkflowIssue("字段 \(field) 不能为负数。", nodeID: node.id) }
+        guard value >= 0 else { throw WorkflowIssue("字段 \(field) 不能为负数。", nodeID: node.id, code: "workflow.validation.nonnegativeFieldRequired", arguments: ["field": String(describing: field)]) }
     }
 
     static func positiveUnit(_ value: Double, field: String, node: WorkflowNode) throws {
         guard value > 0, value <= 1 else {
-            throw WorkflowIssue("字段 \(field) 必须大于零且不超过 1。", nodeID: node.id)
+            throw WorkflowIssue("字段 \(field) 必须大于零且不超过 1。", nodeID: node.id, code: "workflow.validation.unitIntervalFieldRequired", arguments: ["field": String(describing: field)])
         }
     }
 }
@@ -51,7 +51,7 @@ enum WorkflowTemplate {
             .replacingOccurrences(of: "{{input}}", with: "")
             .replacingOccurrences(of: "{{other}}", with: "")
         guard !remainder.contains("{{"), !remainder.contains("}}") else {
-            throw WorkflowIssue("模板只允许 {{input}} 和 {{other}}，且不会执行脚本。", nodeID: nodeID)
+            throw WorkflowIssue("模板只允许 {{input}} 和 {{other}}，且不会执行脚本。", nodeID: nodeID, code: "workflow.validation.textTemplateVariablesOnly", arguments: ["inputMarker": String(describing: "{{input}}"), "otherMarker": String(describing: "{{other}}")])
         }
     }
 
@@ -75,7 +75,7 @@ enum WorkflowTemplate {
             }
             result.append(contentsOf: remainder[..<selection.range.lowerBound])
             guard let value = selection.value else {
-                throw WorkflowIssue("模板引用的变量缺少值。", nodeID: nodeID)
+                throw WorkflowIssue("模板引用的变量缺少值。", nodeID: nodeID, code: "workflow.validation.textTemplateValueMissing")
             }
             result.append(value)
             remainder = remainder[selection.range.upperBound...]
@@ -104,7 +104,7 @@ enum WorkflowTemplate {
         }
         let text = try WorkflowScalarReader.text(fallback, in: context.node)
         guard !text.isEmpty else {
-            throw WorkflowIssue("模板引用的变量缺少值。", nodeID: context.node.id, port: port)
+            throw WorkflowIssue("模板引用的变量缺少值。", nodeID: context.node.id, port: port, code: "workflow.validation.textTemplateValueMissing")
         }
         try WorkflowExecution.ensureTextLimit(text, node: context.node, port: port)
         return (text, nil)
@@ -117,26 +117,26 @@ enum WorkflowExecution {
     static func requireModel(in node: WorkflowNode) throws {
         let modelID = try WorkflowScalarReader.text("modelID", in: node)
         guard !modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw WorkflowIssue("执行前必须绑定已登记模型的内容身份。", nodeID: node.id)
+            throw WorkflowIssue("执行前必须绑定已登记模型的内容身份。", nodeID: node.id, code: "workflow.validation.modelContentIdentityRequired")
         }
     }
 
     static func ensureTextLimit(_ text: String, node: WorkflowNode, port: String?) throws {
         guard text.utf8.count <= maximumTextBytes else {
-            throw WorkflowIssue("输入文字超过 \(maximumTextBytes) 字节。", nodeID: node.id, port: port)
+            throw WorkflowIssue("输入文字超过 \(maximumTextBytes) 字节。", nodeID: node.id, port: port, code: "workflow.validation.inputTextByteLimit", arguments: ["maximumTextBytes": String(describing: maximumTextBytes)])
         }
     }
 
     static func inputAsset(_ port: String, kind: WorkflowDataKind, context: WorkflowExecutionContext) throws -> WorkflowAssetReference {
         guard let value = context.inputs[port] else {
-            throw WorkflowIssue("输入尚未就绪。", nodeID: context.node.id, port: port)
+            throw WorkflowIssue("输入尚未就绪。", nodeID: context.node.id, port: port, code: "workflow.validation.boundInputNotReady")
         }
         return try asset(value, kind: kind, port: port, node: context.node)
     }
 
     static func asset(_ value: WorkflowValue, kind: WorkflowDataKind, port: String, node: WorkflowNode) throws -> WorkflowAssetReference {
         guard let reference = value.asset, reference.kind == kind else {
-            throw WorkflowIssue("输入实际类型不符。", nodeID: node.id, port: port)
+            throw WorkflowIssue("输入实际类型不符。", nodeID: node.id, port: port, code: "workflow.validation.actualInputTypeMismatch")
         }
         return reference
     }

@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
     let failure: String?
     let ordinal: Int
     var failureCode: String? = nil
+    var failureArguments: [String: String]? = nil
     var runtimeAnnotationKey: String? = nil
     var concept: String? = nil
     var producer: WorkflowNode? = nil
@@ -216,7 +217,7 @@ struct ContainerProjectionIdentity: Equatable {
                 return projected.map { item, runtime in
                     let validSource = isInput || record.step.outputs["output"] == value
                     return .init(id: record.id.uuidString + ":" + item.id, itemID: item.id, value: item.value, record: record,
-                        source: item.value?.asset.map(WorkflowLibrarySource.asset) ?? (validSource ? .runtime(runtime) : nil), failure: item.failure, ordinal: ordinal + 1)
+                        source: item.value?.asset.map(WorkflowLibrarySource.asset) ?? (validSource ? .runtime(runtime) : nil), failure: item.failure, ordinal: ordinal + 1, failureCode: item.failureCode, failureArguments: item.failureArguments)
                 }
             }
         }
@@ -292,7 +293,7 @@ struct ContainerProjectionIdentity: Equatable {
             if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.secondary) }
             if controller.collectionRequests.contains(where: { !$0.completed && $0.error != nil }) {
                 if let request = controller.collectionRequests.first(where: { !$0.completed && $0.error != nil }), let raw = request.error {
-                    WorkbenchIssueText(raw: raw, key: request.errorCode).foregroundStyle(.red)
+                    WorkbenchIssueText(raw: raw, key: request.errorCode, arguments: request.errorArguments ?? [:]).foregroundStyle(.red)
                 }
                 Button(t("retryCollection")) { Task { await retryCollection() } }
             }
@@ -430,7 +431,7 @@ struct ContainerProjectionIdentity: Equatable {
                         if item.consumers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")).font(.caption) }
                     }
                 }
-                if let failure = item.failure { WorkbenchIssueText(raw: failure, key: item.failureCode).foregroundStyle(.red) }
+                if let failure = item.failure { WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:]).foregroundStyle(.red) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 4 * scale) {
                 Image(systemName: "hand.draw").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
@@ -541,7 +542,7 @@ struct ContainerProjectionIdentity: Equatable {
                 do {
                     let value = try WorkflowAssetContainer.sourceValues([source], runs: controller.runs)[0]
                     return .init(id: source.key, itemID: source.key, value: value, record: nil, source: source, failure: nil, ordinal: index + 1)
-                } catch { return .init(id: source.key, itemID: source.key, value: nil, record: nil, source: nil, failure: error.localizedDescription, ordinal: index + 1, failureCode: (error as? WorkflowIssue)?.code ?? "container.issue.sourceUnavailable") }
+                } catch { return .init(id: source.key, itemID: source.key, value: nil, record: nil, source: nil, failure: error.localizedDescription, ordinal: index + 1, failureCode: WorkflowIssue.presentation(for: error)?.code ?? "container.issue.sourceUnavailable", failureArguments: WorkflowIssue.presentation(for: error)?.arguments) }
             }
         }
         rows = projectedRows().map { source in

@@ -5,8 +5,12 @@ public struct WorkflowStoredState: Sendable {
     public let archive: WorkflowArchive?
     public let readOnlyReason: String?
     public let originalBytes: Data?
-    public init(archive: WorkflowArchive?, readOnlyReason: String? = nil, originalBytes: Data? = nil) {
+    public let readOnlyCode: String?
+    public let readOnlyArguments: [String: String]?
+    public init(archive: WorkflowArchive?, readOnlyReason: String? = nil, originalBytes: Data? = nil,
+                readOnlyCode: String? = nil, readOnlyArguments: [String: String]? = nil) {
         self.archive = archive; self.readOnlyReason = readOnlyReason; self.originalBytes = originalBytes
+        self.readOnlyCode = readOnlyCode; self.readOnlyArguments = readOnlyArguments
     }
 }
 

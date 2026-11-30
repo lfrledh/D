@@ -109,7 +109,12 @@ public struct WorkflowPlanCheckpoint: Codable, Sendable, Equatable {
     public var state: WorkflowPlanState
     public var outputs: [String: WorkflowValue]
     public var externalInputs: [UUID: [String: WorkflowValue]] = [:]
-    public var error: String?
+    public var error: String? { didSet { errorCode = nil; errorArguments = nil; saveErrorCode = nil; saveErrorArguments = nil } }
+    public var errorCode: String?
+    public var errorArguments: [String: String]?
+    /// Separate from the calculation failure; neither changes the raw history.
+    public var saveErrorCode: String?
+    public var saveErrorArguments: [String: String]?
     public init(runID: UUID = UUID(), plan: WorkflowPlan, arguments: [String: WorkflowDatum] = [:], records: [WorkflowPlanCallRecord] = [],
                 state: WorkflowPlanState = .ready, outputs: [String: WorkflowValue] = [:]) {
         self.runID = runID; self.plan = plan; self.arguments = arguments; self.records = records; self.state = state; self.outputs = outputs

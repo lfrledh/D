@@ -17,7 +17,7 @@ enum WorkflowDataOperations {
             try WorkflowDataOperationSupport.requireOnlyInputs([], context: context)
             _ = try WorkflowScalarReader.text("publicName", in: context.node)
             guard let value = context.node.dataConfiguration?.value else {
-                throw WorkflowIssue("Data input has no frozen value.", nodeID: context.node.id)
+                throw WorkflowIssue("Data input has no frozen value.", nodeID: context.node.id, code: "workflow.validation.dataInputFrozenValueMissing")
             }
             try value.validate()
             return .outputs(["output": .data(value)])
@@ -46,7 +46,7 @@ enum WorkflowDataOperations {
             if let source {
                 try source.validate()
                 guard case .record(_, let values) = source else {
-                    throw WorkflowIssue("Template fields must be a record.", nodeID: context.node.id, port: "fields")
+                    throw WorkflowIssue("Template fields must be a record.", nodeID: context.node.id, port: "fields", code: "workflow.validation.templateFieldsRequireRecord")
                 }
                 fields = values
             } else {
@@ -75,7 +75,7 @@ enum WorkflowDataOperations {
             if let value = configuration?.value {
                 try value.validate()
                 guard case .record(_, let fields) = value else {
-                    throw WorkflowIssue("Record fallback must be a record.", nodeID: context.node.id)
+                    throw WorkflowIssue("Record fallback must be a record.", nodeID: context.node.id, code: "workflow.validation.recordFallbackType")
                 }
                 fallback = fields
             }
@@ -90,7 +90,7 @@ enum WorkflowDataOperations {
                 }
                 guard let value else {
                     if declaration.required {
-                        throw WorkflowIssue("Required record field is missing.", nodeID: context.node.id, port: declaration.name)
+                        throw WorkflowIssue("Required record field is missing.", nodeID: context.node.id, port: declaration.name, code: "workflow.validation.requiredRecordFieldMissing")
                     }
                     continue
                 }
@@ -114,10 +114,10 @@ enum WorkflowDataOperations {
             let input = try WorkflowDataOperationSupport.inputDatum("input", context: context)
             try input.validate()
             guard case .record = input else {
-                throw WorkflowIssue("Field input must be a record.", nodeID: context.node.id, port: "input")
+                throw WorkflowIssue("Field input must be a record.", nodeID: context.node.id, port: "input", code: "workflow.validation.fieldInputRequiresRecord")
             }
             guard let configuration = context.node.dataConfiguration, let expected = configuration.schema else {
-                throw WorkflowIssue("Field output schema is required.", nodeID: context.node.id)
+                throw WorkflowIssue("Field output schema is required.", nodeID: context.node.id, code: "workflow.validation.fieldOutputSchemaRequired")
             }
             try WorkflowDataOperationSupport.validatePath(configuration.path, node: context.node)
             let output = try input.value(at: configuration.path)
@@ -136,7 +136,7 @@ enum WorkflowDataOperations {
         execute: { context, _ in
             try WorkflowDataOperationSupport.validateListNode(context.node)
             guard let configuration = context.node.dataConfiguration, let element = configuration.schema else {
-                throw WorkflowIssue("List element schema is required.", nodeID: context.node.id)
+                throw WorkflowIssue("List element schema is required.", nodeID: context.node.id, code: "workflow.validation.listElementSchemaRequired")
             }
             try WorkflowDataOperationSupport.validateFields(configuration.fields, node: context.node)
             try WorkflowDataOperationSupport.requireOnlyInputs(Set(configuration.fields.map(\.name)), context: context)
@@ -146,12 +146,12 @@ enum WorkflowDataOperations {
             let mode = try WorkflowScalarReader.text("mode", in: context.node)
             let expectedPortType: WorkflowDataSchema = mode == "items" ? element : .list(element)
             guard configuration.fields.allSatisfy({ $0.type == expectedPortType }) else {
-                throw WorkflowIssue("List port types do not match the selected mode.", nodeID: context.node.id)
+                throw WorkflowIssue("List port types do not match the selected mode.", nodeID: context.node.id, code: "workflow.validation.listPortModeMismatch")
             }
             for port in configuration.fields {
                 guard context.inputs[port.name] != nil else {
                     if port.required {
-                        throw WorkflowIssue("Required list input is missing.", nodeID: context.node.id, port: port.name)
+                        throw WorkflowIssue("Required list input is missing.", nodeID: context.node.id, port: port.name, code: "workflow.validation.requiredListInputMissing")
                     }
                     continue
                 }
@@ -162,7 +162,7 @@ enum WorkflowDataOperations {
                 } else {
                     try value.validate(as: .list(element))
                     guard case .list(_, let nested) = value else {
-                        throw WorkflowIssue("Concat input must be a list.", nodeID: context.node.id, port: port.name)
+                        throw WorkflowIssue("Concat input must be a list.", nodeID: context.node.id, port: port.name, code: "workflow.validation.concatInputRequiresList")
                     }
                     items.append(contentsOf: nested)
                 }
@@ -189,7 +189,7 @@ enum WorkflowDataOperations {
             let input = try WorkflowDataOperationSupport.inputDatum("input", context: context)
             try input.validate()
             guard case .list(let element, let sourceItems) = input else {
-                throw WorkflowIssue("Filter input must be a list.", nodeID: context.node.id, port: "input")
+                throw WorkflowIssue("Filter input must be a list.", nodeID: context.node.id, port: "input", code: "workflow.validation.filterInputRequiresList")
             }
             let configuration = context.node.dataConfiguration ?? .init()
             try WorkflowDataOperationSupport.validateRules(configuration.rules, against: element, node: context.node)
@@ -244,21 +244,21 @@ enum WorkflowDataOperations {
             let input = try WorkflowDataOperationSupport.inputDatum("input", context: context)
             try input.validate()
             guard case .list(_, let items) = input else {
-                throw WorkflowIssue("Select input must be a list.", nodeID: context.node.id, port: "input")
+                throw WorkflowIssue("Select input must be a list.", nodeID: context.node.id, port: "input", code: "workflow.validation.selectInputRequiresList")
             }
             let method = try WorkflowScalarReader.text("method", in: context.node)
             let selected: WorkflowDataItem
             if method == "id" {
                 let itemID = try WorkflowScalarReader.text("itemID", in: context.node)
-                guard !itemID.isEmpty else { throw WorkflowIssue("Item ID must be explicit.", nodeID: context.node.id) }
+                guard !itemID.isEmpty else { throw WorkflowIssue("Item ID must be explicit.", nodeID: context.node.id, code: "workflow.validation.explicitItemIDRequired") }
                 guard let match = items.first(where: { $0.id == itemID }) else {
-                    throw WorkflowIssue("Unknown item ID.", nodeID: context.node.id)
+                    throw WorkflowIssue("Unknown item ID.", nodeID: context.node.id, code: "workflow.validation.itemIDUnknown")
                 }
                 selected = match
             } else {
                 let index = try WorkflowScalarReader.integer("index", in: context.node)
                 guard index >= 1, index <= items.count else {
-                    throw WorkflowIssue("One-based list index is out of range.", nodeID: context.node.id)
+                    throw WorkflowIssue("One-based list index is out of range.", nodeID: context.node.id, code: "workflow.validation.oneBasedIndexRange")
                 }
                 selected = items[index - 1]
             }
@@ -288,16 +288,16 @@ enum WorkflowDataOperations {
                   case .record = leftElement,
                   case .list(let rightElement, let rightItems) = right,
                   case .record = rightElement else {
-                throw WorkflowIssue("Pair inputs must be lists of records.", nodeID: context.node.id)
+                throw WorkflowIssue("Pair inputs must be lists of records.", nodeID: context.node.id, code: "workflow.validation.pairInputRequiresRecords")
             }
             guard let configuration = context.node.dataConfiguration else {
-                throw WorkflowIssue("Pair key path is required.", nodeID: context.node.id)
+                throw WorkflowIssue("Pair key path is required.", nodeID: context.node.id, code: "workflow.validation.pairKeyPathRequired")
             }
             try WorkflowDataOperationSupport.validatePath(configuration.path, node: context.node, allowEmpty: false)
             let leftKeySchema = try WorkflowDataOperationSupport.schema(at: configuration.path, in: leftElement, node: context.node)
             let rightKeySchema = try WorkflowDataOperationSupport.schema(at: configuration.path, in: rightElement, node: context.node)
             guard leftKeySchema == rightKeySchema else {
-                throw WorkflowIssue("Pair key types differ.", nodeID: context.node.id)
+                throw WorkflowIssue("Pair key types differ.", nodeID: context.node.id, code: "workflow.validation.pairKeyTypeMismatch")
             }
             try WorkflowDataOperationSupport.requirePairKey(leftKeySchema, node: context.node)
 
@@ -329,7 +329,7 @@ enum WorkflowDataOperations {
                 "rightUnmatched": .data(.list(element: rightElement, items: rightUnmatched)),
             ]
             for value in outputs.values {
-                guard let datum = value.datum else { throw WorkflowIssue("Pair produced a non-data output.", nodeID: context.node.id) }
+                guard let datum = value.datum else { throw WorkflowIssue("Pair produced a non-data output.", nodeID: context.node.id, code: "workflow.validation.pairOutputNotData") }
                 try datum.validate()
             }
             return .outputs(outputs)
@@ -348,7 +348,7 @@ enum WorkflowDataOperations {
             _ = try WorkflowDataOperationSupport.expectedItemCount(in: node)
             if node.dataConfiguration?.validationInputFormat == .jsonText {
                 guard let schema = node.dataConfiguration?.schema else {
-                    throw WorkflowIssue("Validation schema is required.", nodeID: node.id)
+                    throw WorkflowIssue("Validation schema is required.", nodeID: node.id, code: "workflow.validation.validationSchemaRequired")
                 }
                 try WorkflowStructuredText.validateSchema(schema)
                 try WorkflowDataConfiguration.validationReportSchema(for: schema).validateDefinition()
@@ -358,7 +358,7 @@ enum WorkflowDataOperations {
             try WorkflowDataOperationSupport.requireOnlyInputs(["input"], context: context)
             let input = try WorkflowDataOperationSupport.inputDatum("input", context: context)
             guard let expected = context.node.dataConfiguration?.schema else {
-                throw WorkflowIssue("Validation schema is required.", nodeID: context.node.id)
+                throw WorkflowIssue("Validation schema is required.", nodeID: context.node.id, code: "workflow.validation.validationSchemaRequired")
             }
             let strict = try WorkflowDataOperationSupport.flag("strict", in: context.node)
             let expectedItemCount = try WorkflowDataOperationSupport.expectedItemCount(in: context.node)
@@ -368,7 +368,7 @@ enum WorkflowDataOperations {
                 try WorkflowStructuredText.validateSchema(expected)
                 try WorkflowDataConfiguration.validationReportSchema(for: expected).validateDefinition()
                 guard case .text(let text) = input else {
-                    throw WorkflowIssue("JSON validation requires a Text value.", nodeID: context.node.id)
+                    throw WorkflowIssue("JSON validation requires a Text value.", nodeID: context.node.id, code: "workflow.validation.jsonValidationRequiresText")
                 }
                 jsonText = text
             } else { jsonText = nil }
@@ -380,7 +380,7 @@ enum WorkflowDataOperations {
                 if let jsonText { parsed = try WorkflowStructuredText.parse(jsonText, as: expected) }
                 else { try input.validate(as: expected); parsed = input }
                 if let expectedItemCount, parsed.items?.count != expectedItemCount {
-                    throw WorkflowIssue("Expected exactly \(expectedItemCount) list items; received \(parsed.items?.count ?? 0).")
+                    throw WorkflowIssue("Expected exactly \(expectedItemCount) list items; received \(parsed.items?.count ?? 0).", code: "workflow.validation.listItemCountMismatch", arguments: ["expectedItemCount": String(describing: expectedItemCount), "actualCount": String(describing: parsed.items?.count ?? 0)])
                 }
                 data = parsed; valid = true; issueMessages = []
             } catch {
@@ -393,7 +393,7 @@ enum WorkflowDataOperations {
                 WorkflowDataItem(id: "issue-\($0.offset + 1)", value: .text($0.element))
             }
             guard case .record(let reportSchema) = WorkflowDataConfiguration.validationReportSchema(for: expected) else {
-                throw WorkflowIssue("Invalid validation report schema.", nodeID: context.node.id)
+                throw WorkflowIssue("Invalid validation report schema.", nodeID: context.node.id, code: "workflow.validation.validationReportSchemaInvalid")
             }
             let report = WorkflowDatum.record(schema: reportSchema, fields: [
                 "valid": .boolean(valid),
@@ -453,23 +453,23 @@ private enum WorkflowDataOperationSupport {
     static func requireOnlyInputs(_ allowed: Set<String>, context: WorkflowExecutionContext) throws {
         let unknown = Set(context.inputs.keys).subtracting(allowed).sorted()
         guard unknown.isEmpty else {
-            throw WorkflowIssue("Unexpected input ports: \(unknown.joined(separator: ", ")).", nodeID: context.node.id)
+            throw WorkflowIssue("Unexpected input ports: \(unknown.joined(separator: ", ")).", nodeID: context.node.id, code: "workflow.validation.unexpectedInputPorts", arguments: ["ports": String(describing: unknown.joined(separator: ", "))])
         }
     }
 
     static func inputDatum(_ port: String, context: WorkflowExecutionContext) throws -> WorkflowDatum {
         guard let value = context.inputs[port] else {
-            throw WorkflowIssue("Input is not ready.", nodeID: context.node.id, port: port)
+            throw WorkflowIssue("Input is not ready.", nodeID: context.node.id, port: port, code: "workflow.validation.inputNotReady")
         }
         guard let datum = value.datum else {
-            throw WorkflowIssue("Input is not workflow data.", nodeID: context.node.id, port: port)
+            throw WorkflowIssue("Input is not workflow data.", nodeID: context.node.id, port: port, code: "workflow.validation.inputNotWorkflowData")
         }
         return datum
     }
 
     static func flag(_ field: String, in node: WorkflowNode) throws -> Bool {
         guard case .flag(let value)? = node.parameters[field] else {
-            throw WorkflowIssue("Field \(field) must be a Boolean.", nodeID: node.id)
+            throw WorkflowIssue("Field \(field) must be a Boolean.", nodeID: node.id, code: "workflow.validation.booleanFieldRequired", arguments: ["field": String(describing: field)])
         }
         return value
     }
@@ -477,34 +477,34 @@ private enum WorkflowDataOperationSupport {
     static func validateFields(_ fields: [WorkflowRecordField], node: WorkflowNode) throws {
         guard fields.count <= 256, Set(fields.map(\.name)).count == fields.count,
               fields.allSatisfy({ !$0.name.isEmpty && $0.name.utf8.count <= 256 }) else {
-            throw WorkflowIssue("Configured fields are duplicated or exceed safe limits.", nodeID: node.id)
+            throw WorkflowIssue("Configured fields are duplicated or exceed safe limits.", nodeID: node.id, code: "workflow.validation.configuredFieldsInvalid")
         }
     }
 
     static func validatePath(_ path: [String], node: WorkflowNode, allowEmpty: Bool = true) throws {
         guard (allowEmpty || !path.isEmpty), path.count <= 24,
               path.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 }) else {
-            throw WorkflowIssue("Field path is empty or exceeds safe limits.", nodeID: node.id)
+            throw WorkflowIssue("Field path is empty or exceeds safe limits.", nodeID: node.id, code: "workflow.validation.fieldPathInvalid")
         }
     }
 
     static func validateTemplate(_ template: String, node: WorkflowNode) throws {
         guard template.utf8.count <= maximumTextBytes else {
-            throw WorkflowIssue("Template text is too long.", nodeID: node.id)
+            throw WorkflowIssue("Template text is too long.", nodeID: node.id, code: "workflow.validation.templateTextLimit")
         }
         var remainder = template[...]
         while let opening = remainder.range(of: "{{") {
             guard !remainder[..<opening.lowerBound].contains("}}"),
                   let closing = remainder[opening.upperBound...].range(of: "}}") else {
-                throw WorkflowIssue("Template marker is malformed.", nodeID: node.id)
+                throw WorkflowIssue("Template marker is malformed.", nodeID: node.id, code: "workflow.validation.templateMarkerMalformed")
             }
             let name = remainder[opening.upperBound..<closing.lowerBound]
             guard !name.isEmpty, name.utf8.count <= 256, !name.contains("{"), !name.contains("}") else {
-                throw WorkflowIssue("Template field name is invalid.", nodeID: node.id)
+                throw WorkflowIssue("Template field name is invalid.", nodeID: node.id, code: "workflow.validation.templateFieldNameInvalid")
             }
             remainder = remainder[closing.upperBound...]
         }
-        guard !remainder.contains("}}") else { throw WorkflowIssue("Template marker is malformed.", nodeID: node.id) }
+        guard !remainder.contains("}}") else { throw WorkflowIssue("Template marker is malformed.", nodeID: node.id, code: "workflow.validation.templateMarkerMalformed") }
     }
 
     static func renderTemplate(_ template: String, fields: [String: WorkflowDatum], node: WorkflowNode) throws -> String {
@@ -517,11 +517,11 @@ private enum WorkflowDataOperationSupport {
                 remainder[..<opening.lowerBound], to: &result, byteCount: &resultByteCount, node: node
             )
             guard let closing = remainder[opening.upperBound...].range(of: "}}") else {
-                throw WorkflowIssue("Template marker is malformed.", nodeID: node.id)
+                throw WorkflowIssue("Template marker is malformed.", nodeID: node.id, code: "workflow.validation.templateMarkerMalformed")
             }
             let name = String(remainder[opening.upperBound..<closing.lowerBound])
             guard let value = fields[name] else {
-                throw WorkflowIssue("Template field is missing: \(name).", nodeID: node.id, port: name)
+                throw WorkflowIssue("Template field is missing: \(name).", nodeID: node.id, port: name, code: "workflow.validation.templateFieldMissing", arguments: ["name": String(describing: name)])
             }
             try appendTemplateFragment(
                 try scalarText(value, field: name, node: node),
@@ -543,7 +543,7 @@ private enum WorkflowDataOperationSupport {
     ) throws {
         let fragmentByteCount = fragment.utf8.count
         guard fragmentByteCount <= maximumTextBytes - byteCount else {
-            throw WorkflowIssue("Rendered template text is too long.", nodeID: node.id)
+            throw WorkflowIssue("Rendered template text is too long.", nodeID: node.id, code: "workflow.validation.renderedTemplateLimit")
         }
         result.append(contentsOf: fragment)
         byteCount += fragmentByteCount
@@ -555,14 +555,14 @@ private enum WorkflowDataOperationSupport {
         case .number(let number, _): return String(number)
         case .boolean(let flag): return flag ? "true" : "false"
         case .enumeration(let choice, _): return choice
-        default: throw WorkflowIssue("Template field must be Text, Number, Bool, or Enum.", nodeID: node.id, port: field)
+        default: throw WorkflowIssue("Template field must be Text, Number, Bool, or Enum.", nodeID: node.id, port: field, code: "workflow.validation.templateFieldTypeUnsupported")
         }
     }
 
     static func validateListNode(_ node: WorkflowNode) throws {
         let mode = try WorkflowScalarReader.text("mode", in: node)
         guard mode == "items" || mode == "concat" else {
-            throw WorkflowIssue("List mode must be items or concat.", nodeID: node.id)
+            throw WorkflowIssue("List mode must be items or concat.", nodeID: node.id, code: "workflow.validation.listModeInvalid")
         }
     }
 
@@ -570,7 +570,7 @@ private enum WorkflowDataOperationSupport {
         _ = try flag("ascending", in: node)
         let limit = try WorkflowScalarReader.integer("limit", in: node)
         guard (0 ... 4_096).contains(limit) else {
-            throw WorkflowIssue("Filter limit must be between 0 and 4096.", nodeID: node.id)
+            throw WorkflowIssue("Filter limit must be between 0 and 4096.", nodeID: node.id, code: "workflow.validation.filterLimitRange")
         }
     }
 
@@ -578,11 +578,11 @@ private enum WorkflowDataOperationSupport {
     static func expectedItemCount(in node: WorkflowNode) throws -> Int? {
         guard let parameter = node.parameters["expectedItemCount"] else { return nil }
         guard case .integer(let count) = parameter, (-1...4096).contains(count) else {
-            throw WorkflowIssue("List item count must be -1 (unrestricted) or 0...4096.", nodeID: node.id)
+            throw WorkflowIssue("List item count must be -1 (unrestricted) or 0...4096.", nodeID: node.id, code: "workflow.validation.listItemCountRange")
         }
         guard count != -1 else { return nil }
         guard case .list = node.dataConfiguration?.schema else {
-            throw WorkflowIssue("An item-count constraint requires a List schema.", nodeID: node.id)
+            throw WorkflowIssue("An item-count constraint requires a List schema.", nodeID: node.id, code: "workflow.validation.itemCountRequiresList")
         }
         return count
     }
@@ -593,7 +593,7 @@ private enum WorkflowDataOperationSupport {
         node: WorkflowNode
     ) throws {
         guard rules.count <= 256 else {
-            throw WorkflowIssue("Filter has too many rules.", nodeID: node.id)
+            throw WorkflowIssue("Filter has too many rules.", nodeID: node.id, code: "workflow.validation.filterRuleLimit")
         }
         for rule in rules {
             try validatePath(rule.path, node: node)
@@ -603,13 +603,13 @@ private enum WorkflowDataOperationSupport {
             }
             let fieldSchema = try schema(at: rule.path, in: element, node: node)
             guard let value = rule.value else {
-                throw WorkflowIssue("Comparison is missing its right value.", nodeID: node.id)
+                throw WorkflowIssue("Comparison is missing its right value.", nodeID: node.id, code: "workflow.validation.comparisonRightValueMissing")
             }
             try value.validate(as: fieldSchema)
             switch rule.comparison {
             case .less, .lessOrEqual, .greater, .greaterOrEqual:
                 guard isNumber(fieldSchema), case .number = value else {
-                    throw WorkflowIssue("Ordered comparison requires a number with the field's unit.", nodeID: node.id)
+                    throw WorkflowIssue("Ordered comparison requires a number with the field's unit.", nodeID: node.id, code: "workflow.validation.orderedComparisonUnitRequired")
                 }
             case .equals, .notEquals, .exists:
                 break
@@ -628,7 +628,7 @@ private enum WorkflowDataOperationSupport {
     static func validateSelectNode(_ node: WorkflowNode) throws {
         let method = try WorkflowScalarReader.text("method", in: node)
         guard method == "id" || method == "index" else {
-            throw WorkflowIssue("Selection method must be id or index.", nodeID: node.id)
+            throw WorkflowIssue("Selection method must be id or index.", nodeID: node.id, code: "workflow.validation.selectionMethodInvalid")
         }
         _ = try WorkflowScalarReader.text("itemID", in: node)
         _ = try WorkflowScalarReader.integer("index", in: node)
@@ -639,7 +639,7 @@ private enum WorkflowDataOperationSupport {
         for part in path {
             guard case .record(let fields) = current,
                   let field = fields.first(where: { $0.name == part }) else {
-                throw WorkflowIssue("Configured path does not exist in the schema: \(part).", nodeID: node.id)
+                throw WorkflowIssue("Configured path does not exist in the schema: \(part).", nodeID: node.id, code: "workflow.validation.configuredPathMissing", arguments: ["part": String(describing: part)])
             }
             current = field.type
         }
@@ -649,7 +649,7 @@ private enum WorkflowDataOperationSupport {
     static func requireSortable(_ schema: WorkflowDataSchema, node: WorkflowNode) throws {
         switch schema {
         case .text, .number, .boolean, .enumeration: return
-        default: throw WorkflowIssue("Sort key must be Text, Number, Bool, or Enum.", nodeID: node.id)
+        default: throw WorkflowIssue("Sort key must be Text, Number, Bool, or Enum.", nodeID: node.id, code: "workflow.validation.sortKeyTypeUnsupported")
         }
     }
 
@@ -660,10 +660,10 @@ private enum WorkflowDataOperationSupport {
         case .boolean(let value): return .boolean(value)
         case .enumeration(let value, let choices):
             guard let index = choices.firstIndex(of: value) else {
-                throw WorkflowIssue("Enum sort key is invalid.", nodeID: node.id)
+                throw WorkflowIssue("Enum sort key is invalid.", nodeID: node.id, code: "workflow.validation.enumSortKeyInvalid")
             }
             return .enumeration(index)
-        default: throw WorkflowIssue("Sort key must be Text, Number, Bool, or Enum.", nodeID: node.id)
+        default: throw WorkflowIssue("Sort key must be Text, Number, Bool, or Enum.", nodeID: node.id, code: "workflow.validation.sortKeyTypeUnsupported")
         }
     }
 
@@ -680,7 +680,7 @@ private enum WorkflowDataOperationSupport {
     static func requirePairKey(_ schema: WorkflowDataSchema, node: WorkflowNode) throws {
         switch schema {
         case .text, .number, .boolean, .enumeration: return
-        default: throw WorkflowIssue("Pair key must be Text, Number, Bool, or Enum.", nodeID: node.id)
+        default: throw WorkflowIssue("Pair key must be Text, Number, Bool, or Enum.", nodeID: node.id, code: "workflow.validation.pairKeyTypeUnsupported")
         }
     }
 
@@ -690,7 +690,7 @@ private enum WorkflowDataOperationSupport {
         case .number(let value, let unit): return .number(value, unit)
         case .boolean(let value): return .boolean(value)
         case .enumeration(let value, let choices): return .enumeration(value, choices)
-        default: throw WorkflowIssue("Pair key must be Text, Number, Bool, or Enum.", nodeID: node.id)
+        default: throw WorkflowIssue("Pair key must be Text, Number, Bool, or Enum.", nodeID: node.id, code: "workflow.validation.pairKeyTypeUnsupported")
         }
     }
 
@@ -707,7 +707,7 @@ private enum WorkflowDataOperationSupport {
             try value.validate(as: schema)
             let key = try pairKey(value, node: node)
             guard seen.insert(key).inserted else {
-                throw WorkflowIssue("Duplicate \(side) pair key.", nodeID: node.id)
+                throw WorkflowIssue("Duplicate \(side) pair key.", nodeID: node.id, code: "workflow.validation.pairKeyDuplicate", arguments: ["side": String(describing: side)])
             }
             return (key, item)
         }

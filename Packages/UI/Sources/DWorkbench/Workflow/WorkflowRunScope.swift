@@ -136,7 +136,7 @@ public enum WorkflowScopePlanner {
         case .downstream(let anchor, let includingAnchor):
             let complete = try compiler.compile(graph, tools: tools)
             guard graph.nodes.contains(where: { $0.id == anchor }) else {
-                throw WorkflowIssue("局部运行锚点不存在。", nodeID: anchor)
+                throw WorkflowIssue("局部运行锚点不存在。", nodeID: anchor, code: "workflow.validation.localRunAnchorMissing")
             }
             var selected = Set<UUID>()
             var frontier = [anchor]
@@ -149,13 +149,13 @@ public enum WorkflowScopePlanner {
                 }
             }
             guard !selected.isEmpty else {
-                throw WorkflowIssue("局部运行范围为空。", nodeID: anchor)
+                throw WorkflowIssue("局部运行范围为空。", nodeID: anchor, code: "workflow.issue.emptyRunScope")
             }
             plan = project(complete, graph: graph, selected: selected)
         }
 
         let selected = Set(plan.steps.map(\.node.id))
-        guard !selected.isEmpty else { throw WorkflowIssue("局部运行范围为空。") }
+        guard !selected.isEmpty else { throw WorkflowIssue("局部运行范围为空。", code: "workflow.issue.emptyRunScope") }
         let boundaries = graph.connections.compactMap { connection -> WorkflowScopeBoundary? in
             guard selected.contains(connection.targetNode), !selected.contains(connection.sourceNode) else {
                 return nil
@@ -210,17 +210,17 @@ public enum WorkflowScopePlanner {
         )
         try WorkflowCheckpointValidation.validate(source.checkpoint, expected: trusted, registry: registry)
         guard reference.address.runID == source.checkpoint.runID else {
-            throw WorkflowIssue("派生调用引用了其他运行。")
+            throw WorkflowIssue("派生调用引用了其他运行。", code: "workflow.issue.derivedCallRun")
         }
         guard let record = source.checkpoint.records.first(where: { $0.address == reference.address }),
               record.step.id == reference.stepID else {
-            throw WorkflowIssue("找不到完整地址和 stepID 同时匹配的调用记录。")
+            throw WorkflowIssue("找不到完整地址和 stepID 同时匹配的调用记录。", code: "workflow.issue.missingExactCall")
         }
         guard !requireTerminal || [.completed, .partial, .failed, .cancelled].contains(record.step.status) else {
-            throw WorkflowIssue("此调用状态不能派生为新的运行。", nodeID: record.step.node.id)
+            throw WorkflowIssue("此调用状态不能派生为新的运行。", nodeID: record.step.node.id, code: "workflow.validation.callStateCannotDerive")
         }
         guard record.step.inputsBound == true else {
-            throw WorkflowIssue("调用尚未绑定输入，不能派生为新的运行。", nodeID: record.step.node.id)
+            throw WorkflowIssue("调用尚未绑定输入，不能派生为新的运行。", nodeID: record.step.node.id, code: "workflow.validation.unboundCallCannotDerive")
         }
 
         let located = try locateCall(
@@ -230,10 +230,10 @@ public enum WorkflowScopePlanner {
             tools: tools
         )
         guard case .call = located.step.kind else {
-            throw WorkflowIssue("只有具体 Call 记录可以派生运行。", nodeID: located.node.id)
+            throw WorkflowIssue("只有具体 Call 记录可以派生运行。", nodeID: located.node.id, code: "workflow.validation.concreteCallRequired")
         }
         guard record.step.node.id == located.node.id else {
-            throw WorkflowIssue("调用记录的节点身份与完整地址不一致。", nodeID: located.node.id)
+            throw WorkflowIssue("调用记录的节点身份与完整地址不一致。", nodeID: located.node.id, code: "workflow.validation.callNodeAddressMismatch")
         }
 
         let derivedPlan = try rebuild(
@@ -245,7 +245,7 @@ public enum WorkflowScopePlanner {
         )
         guard derivedPlan.steps.count == 1, let derivedStep = derivedPlan.steps.first,
               derivedStep.sourceSignature == record.step.signature else {
-            throw WorkflowIssue("派生调用的独立重建签名与历史记录不一致。", nodeID: located.node.id)
+            throw WorkflowIssue("派生调用的独立重建签名与历史记录不一致。", nodeID: located.node.id, code: "workflow.validation.derivedCallSignatureMismatch")
         }
         let arguments = try projectedArguments(plan: derivedPlan, runtimeNode: record.step.node)
         return WorkflowResolvedCall(
@@ -287,7 +287,7 @@ public enum WorkflowScopePlanner {
         var trustedSourcePlans: [UUID: WorkflowPlan] = [:]
         for source in sources {
             guard sourcesByRunID[source.checkpoint.runID] == nil else {
-                throw WorkflowIssue("历史来源 runID 重复。")
+                throw WorkflowIssue("历史来源 runID 重复。", code: "workflow.issue.duplicateSourceRuns")
             }
             let expected = try rebuild(
                 graph: source.graph,
@@ -303,19 +303,19 @@ public enum WorkflowScopePlanner {
 
         let boundaries = Dictionary(grouping: destinationSlice.boundaries) { BoundaryKey($0) }
         guard boundaries.values.allSatisfy({ $0.count == 1 }) else {
-            throw WorkflowIssue("局部计划边界包含重复目标端口。")
+            throw WorkflowIssue("局部计划边界包含重复目标端口。", code: "workflow.issue.duplicateBoundaryPorts")
         }
         guard pins.count == destinationSlice.boundaries.count else {
-            throw WorkflowIssue("历史输入必须一对一覆盖全部局部计划边界。")
+            throw WorkflowIssue("历史输入必须一对一覆盖全部局部计划边界。", code: "workflow.issue.historicalBoundaryCoverage")
         }
         var pinsByBoundary: [BoundaryKey: WorkflowHistoricalInput] = [:]
         for pin in pins {
             let key = BoundaryKey(nodeID: pin.destinationNodeID, port: pin.destinationPort)
             guard boundaries[key] != nil else {
-                throw WorkflowIssue("历史输入覆盖了非边界或未知输入。", nodeID: pin.destinationNodeID, port: pin.destinationPort)
+                throw WorkflowIssue("历史输入覆盖了非边界或未知输入。", nodeID: pin.destinationNodeID, port: pin.destinationPort, code: "workflow.validation.historicalInputOutsideBoundary")
             }
             guard pinsByBoundary[key] == nil else {
-                throw WorkflowIssue("同一边界输入不能重复固定。", nodeID: pin.destinationNodeID, port: pin.destinationPort)
+                throw WorkflowIssue("同一边界输入不能重复固定。", nodeID: pin.destinationNodeID, port: pin.destinationPort, code: "workflow.validation.duplicateBoundaryInput")
             }
             pinsByBoundary[key] = pin
         }
@@ -324,18 +324,18 @@ public enum WorkflowScopePlanner {
         for boundary in destinationSlice.boundaries {
             let key = BoundaryKey(boundary)
             guard let pin = pinsByBoundary[key] else {
-                throw WorkflowIssue("局部计划边界缺少历史输入。", nodeID: boundary.destinationNodeID, port: boundary.destinationPort)
+                throw WorkflowIssue("局部计划边界缺少历史输入。", nodeID: boundary.destinationNodeID, port: boundary.destinationPort, code: "workflow.validation.boundaryHistoricalInputMissing")
             }
             guard pin.sourcePort == boundary.sourcePort else {
-                throw WorkflowIssue("历史输入端口不是原连接的来源端口。", nodeID: boundary.sourceNodeID, port: pin.sourcePort)
+                throw WorkflowIssue("历史输入端口不是原连接的来源端口。", nodeID: boundary.sourceNodeID, port: pin.sourcePort, code: "workflow.validation.historicalSourcePortMismatch")
             }
             let runID = pin.sourceCall.address.runID
             guard let source = sourcesByRunID[runID], let sourcePlan = trustedSourcePlans[runID] else {
-                throw WorkflowIssue("历史输入引用了未提供的精确运行。")
+                throw WorkflowIssue("历史输入引用了未提供的精确运行。", code: "workflow.issue.historicalRunMissing")
             }
             guard let record = source.checkpoint.records.first(where: { $0.address == pin.sourceCall.address }),
                   record.step.id == pin.sourceCall.stepID else {
-                throw WorkflowIssue("历史输入找不到完整地址和 stepID 同时匹配的调用。")
+                throw WorkflowIssue("历史输入找不到完整地址和 stepID 同时匹配的调用。", code: "workflow.issue.historicalCallMissing")
             }
             let located = try locateCall(
                 address: pin.sourceCall.address,
@@ -344,15 +344,15 @@ public enum WorkflowScopePlanner {
                 tools: tools
             )
             guard located.graph.id == destination.graph.id else {
-                throw WorkflowIssue("历史输入来源不属于目标工作流图。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort)
+                throw WorkflowIssue("历史输入来源不属于目标工作流图。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort, code: "workflow.validation.historicalSourceGraphMismatch")
             }
             guard located.node.id == boundary.sourceNodeID,
                   record.step.node.id == boundary.sourceNodeID else {
-                throw WorkflowIssue("历史输入不是原连接的来源节点。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort)
+                throw WorkflowIssue("历史输入不是原连接的来源节点。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort, code: "workflow.validation.historicalSourceNodeMismatch")
             }
             guard [.completed, .partial].contains(record.step.status),
                   let value = record.step.outputs[boundary.sourcePort] else {
-                throw WorkflowIssue("历史来源没有可固定的 completed/partial 真实输出。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort)
+                throw WorkflowIssue("历史来源没有可固定的 completed/partial 真实输出。", nodeID: boundary.sourceNodeID, port: boundary.sourcePort, code: "workflow.validation.historicalOutputUnavailable")
             }
             try validate(
                 value,
@@ -363,7 +363,7 @@ public enum WorkflowScopePlanner {
                 registry: registry
             )
             guard result[boundary.destinationNodeID]?[boundary.destinationPort] == nil else {
-                throw WorkflowIssue("历史输入重复覆盖目标端口。", nodeID: boundary.destinationNodeID, port: boundary.destinationPort)
+                throw WorkflowIssue("历史输入重复覆盖目标端口。", nodeID: boundary.destinationNodeID, port: boundary.destinationPort, code: "workflow.validation.duplicateHistoricalTargetInput")
             }
             result[boundary.destinationNodeID, default: [:]][boundary.destinationPort] = value
         }
@@ -398,11 +398,11 @@ public enum WorkflowScopePlanner {
               runtimeNode.operationID == "d.value.input",
               let publicName = runtimeNode.parameters["publicName"]?.string,
               let value = runtimeNode.dataConfiguration?.value else {
-            throw WorkflowIssue("派生调用无法从已验证运行节点恢复公开输入。", nodeID: runtimeNode.id)
+            throw WorkflowIssue("派生调用无法从已验证运行节点恢复公开输入。", nodeID: runtimeNode.id, code: "workflow.validation.derivedPublicInputUnavailable")
         }
         guard let field = plan.interface.inputs.first(where: { $0.name == publicName }),
               plan.interface.inputs.count == 1 else {
-            throw WorkflowIssue("派生调用的公开输入投影与运行节点不一致。", nodeID: runtimeNode.id)
+            throw WorkflowIssue("派生调用的公开输入投影与运行节点不一致。", nodeID: runtimeNode.id, code: "workflow.validation.derivedPublicInputMismatch")
         }
         try value.validate(as: field.type)
         return [publicName: value]
@@ -422,13 +422,13 @@ public enum WorkflowScopePlanner {
                   case .node(let nodeID) = address.path[offset],
                   let node = graph.nodes.first(where: { $0.id == nodeID }),
                   let step = plan.steps.first(where: { $0.node.id == nodeID }) else {
-                throw WorkflowIssue("调用完整地址不属于独立重建的图和计划。")
+                throw WorkflowIssue("调用完整地址不属于独立重建的图和计划。", code: "workflow.issue.callGraphAddress")
             }
             if offset == address.path.count - 1 {
                 return LocatedCall(graph: graph, node: node, step: step)
             }
             guard offset + 1 < address.path.count else {
-                throw WorkflowIssue("调用完整地址缺少控制选择器。", nodeID: nodeID)
+                throw WorkflowIssue("调用完整地址缺少控制选择器。", nodeID: nodeID, code: "workflow.validation.callControlSelectorMissing")
             }
             let selector = address.path[offset + 1]
             switch (node.control, step.kind, selector) {
@@ -445,12 +445,12 @@ public enum WorkflowScopePlanner {
                 guard nodeReference == planReference, planReference == addressReference,
                       let tool = tools.first(where: { $0.id == planReference.id && $0.version == planReference.version }),
                       try WorkflowPlanCompiler.digest(tool) == planReference.digest else {
-                    throw WorkflowIssue("调用地址中的工具身份、版本或摘要不匹配。", nodeID: nodeID)
+                    throw WorkflowIssue("调用地址中的工具身份、版本或摘要不匹配。", nodeID: nodeID, code: "workflow.validation.callToolReferenceMismatch")
                 }
                 graph = tool.graph
                 plan = bodyPlan
             default:
-                throw WorkflowIssue("调用地址选择器与冻结控制结构不匹配。", nodeID: nodeID)
+                throw WorkflowIssue("调用地址选择器与冻结控制结构不匹配。", nodeID: nodeID, code: "workflow.validation.callFrozenControlMismatch")
             }
             offset += 2
         }
@@ -465,7 +465,7 @@ public enum WorkflowScopePlanner {
         registry: WorkflowRegistry
     ) throws {
         guard let step = plan.steps.first(where: { $0.node.id == nodeID }) else {
-            throw WorkflowIssue("历史输入目标不在局部计划中。", nodeID: nodeID, port: port)
+            throw WorkflowIssue("历史输入目标不在局部计划中。", nodeID: nodeID, port: port, code: "workflow.validation.historicalTargetOutsidePlan")
         }
         try WorkflowInputContract(step: step, portID: port, tools: tools, registry: registry).validate(value)
     }

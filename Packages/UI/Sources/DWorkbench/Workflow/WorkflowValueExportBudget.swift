@@ -6,7 +6,7 @@ enum WorkflowValueExportBudget {
     static func validate(_ value: WorkflowDatum, limit: Int = 16 * 1_024 * 1_024) throws {
         var remaining = limit
         func add(_ bytes: Int) throws {
-            guard bytes >= 0, bytes <= remaining else { throw WorkflowIssue("结构化导出超过16 MiB编码预算。") }
+            guard bytes >= 0, bytes <= remaining else { throw WorkflowIssue("结构化导出超过16 MiB编码预算。", code: "workflow.issue.structuredExportBudget") }
             remaining -= bytes
         }
         func string(_ value: String) throws {

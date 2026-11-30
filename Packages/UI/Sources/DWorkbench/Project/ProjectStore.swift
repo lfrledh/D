@@ -3291,17 +3291,17 @@ extension ProjectStore {
         let decoder = JSONDecoder()
         guard let header = try? decoder.decode(Header.self, from: data) else { throw WorkflowIssue("流程快照已损坏，原件已保留。") }
         guard WorkflowArchive.supportedVersions.contains(header.version) else {
-            return .init(archive: nil, readOnlyReason: "流程格式 v\(header.version) 尚不支持；原始数据与连接已保留，只读。", originalBytes: data)
+            return .init(archive: nil, readOnlyReason: "流程格式 v\(header.version) 尚不支持；原始数据与连接已保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.version", readOnlyArguments: ["version": String(header.version)])
         }
         if let identity = try WorkflowArchiveInspection.unknownOperation(in: data) {
-            return .init(archive: nil, readOnlyReason: "未知操作或版本：\(identity)。保留整份原始流程，只读。", originalBytes: data)
+            return .init(archive: nil, readOnlyReason: "未知操作或版本：\(identity)。保留整份原始流程，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.operation", readOnlyArguments: ["identity": identity])
         }
         let archive: WorkflowArchive
         do { archive = try decoder.decode(WorkflowArchive.self, from: data) }
         catch { throw WorkflowIssue("流程数据无法解码；原始数据已保留。") }
         // Unknown properties must never disappear through Codable's default key ignoring.
         if try WorkflowArchiveInspection.containsUnknownFields(original: data, decoded: archive) {
-            return .init(archive: nil, readOnlyReason: "流程包含未识别字段，原件完整保留，只读。", originalBytes: data)
+            return .init(archive: nil, readOnlyReason: "流程包含未识别字段，原件完整保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.fields", readOnlyArguments: [:])
         }
         try validateWorkflowArchive(archive, assets: manifest.assets)
         validatedWorkflowRead = .init(pointer: pointer, bytes: data, assets: manifest.assets, archive: archive)
@@ -3354,7 +3354,7 @@ extension ProjectStore {
 
     private func editableWorkflow() throws -> WorkflowArchive {
         let state = try workflowState()
-        guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "流程只读。") }
+        guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "流程只读。", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
         return archive
     }
 

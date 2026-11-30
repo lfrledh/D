@@ -37,7 +37,7 @@ enum WorkflowExternalVideoOperations {
             inputs: inputs,
             outputs: [.init("output", "含声音的视频", kinds: [.video])], fields: fields, modelKind: .video, quickCategory: .video),
             validate: { node in
-                guard let seed = UInt64(node.parameters["seed"]?.string ?? "") else { throw WorkflowIssue("视频种子无效。") }
+                guard let seed = UInt64(node.parameters["seed"]?.string ?? "") else { throw WorkflowIssue("视频种子无效。", code: "workflow.issue.videoSeedInvalid") }
                 // Connected prompt values are validated after input binding; parameter
                 // checks must neither run a model nor rewrite a submitted prompt.
                 _ = try recipe.request(node: node, prompt: "Parameter validation", seed: seed)

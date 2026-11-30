@@ -12,7 +12,7 @@ enum WorkflowControlOperations {
                 .init("kind", "处理方式", .choice(WorkflowHumanTaskKind.allCases.map(\.rawValue)), .text("editText")),
                 .init("instruction", "需要处理什么", .text(multiline: true), .text("请检查并提交。"))]), execute: { context, _ in
                     guard let input = context.inputs["input"]?.datum,
-                          let kind = WorkflowHumanTaskKind(rawValue: context.node.parameters["kind"]?.string ?? "") else { throw WorkflowIssue("人工任务材料或类型缺失。") }
+                          let kind = WorkflowHumanTaskKind(rawValue: context.node.parameters["kind"]?.string ?? "") else { throw WorkflowIssue("人工任务材料或类型缺失。", code: "workflow.issue.humanMaterialMissing") }
                     try input.validate()
                     return .humanTask(.init(id: context.stepID, kind: kind,
                         title: context.node.parameters["instruction"]?.string ?? context.node.title,
@@ -23,6 +23,6 @@ enum WorkflowControlOperations {
         .init(definition: .init(id: "d.control." + suffix, title: title, detail: detail,
             inputs: [.init("input", "输入", kinds: input), .init("shared", "共享字段", kinds: [.record], required: false)],
             outputs: [.init("output", "结果", kinds: WorkflowDataKind.allCases), .init("exitReason", "退出原因", kinds: [.enumeration])]),
-              execute: { context, _ in throw WorkflowIssue("控制节点必须通过结构化计划执行。", nodeID: context.node.id) })
+              execute: { context, _ in throw WorkflowIssue("控制节点必须通过结构化计划执行。", nodeID: context.node.id, code: "workflow.validation.controlRequiresPlan") })
     }
 }

@@ -31,15 +31,15 @@ enum WorkflowLanguageOperations {
             .init("temperature", "温度", .decimal, .decimal(0.7)), .init("topP", "Top P", .decimal, .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text),
         validate: { node in
             guard (1...(visual ? 262144 : 32768)).contains(try WorkflowScalarReader.integer("maximumPromptTokens", in: node)),
-                  (1...(visual ? 262144 : 8192)).contains(try WorkflowScalarReader.integer("maximumOutputTokens", in: node)) else { throw WorkflowIssue("文字 token 范围无效。") }
+                  (1...(visual ? 262144 : 8192)).contains(try WorkflowScalarReader.integer("maximumOutputTokens", in: node)) else { throw WorkflowIssue("文字 token 范围无效。", code: "workflow.issue.textTokenRangeInvalid") }
             try WorkflowLimits.nonnegative(WorkflowScalarReader.decimal("temperature", in: node), field: "temperature", node: node)
-            guard let mode = node.parameters["outputMode"]?.string, (visual ? ["text", "json", "response"] : ["text", "json"]).contains(mode) else { throw WorkflowIssue("输出模式无效。") }
+            guard let mode = node.parameters["outputMode"]?.string, (visual ? ["text", "json", "response"] : ["text", "json"]).contains(mode) else { throw WorkflowIssue("输出模式无效。", code: "workflow.issue.outputModeInvalid") }
             if mode == "json" {
-                guard let schema = node.dataConfiguration?.schema else { throw WorkflowIssue("请明确 JSON 输出结构。") }
+                guard let schema = node.dataConfiguration?.schema else { throw WorkflowIssue("请明确 JSON 输出结构。", code: "workflow.issue.jsonSchemaRequired") }
                 try WorkflowStructuredText.validateSchema(schema)
             }
             let p = try WorkflowScalarReader.decimal("topP", in: node)
-            guard p > 0 && p <= 1 else { throw WorkflowIssue("Top P 必须大于0且不超过1。") }
+            guard p > 0 && p <= 1 else { throw WorkflowIssue("Top P 必须大于0且不超过1。", code: "workflow.issue.topPRange") }
             let sampling = TextRequest(prompt: "",
                 topK: node.parameters["topK"] == nil ? nil : try WorkflowScalarReader.integer("topK", in: node),
                 minP: node.parameters["minP"] == nil ? nil : Float(try WorkflowScalarReader.decimal("minP", in: node)),
@@ -51,7 +51,7 @@ enum WorkflowLanguageOperations {
             if visual {
                 if let template = node.parameters["chatTemplateOverride"] {
                     guard case .text(let source) = template, source.utf8.count <= 65_536 else {
-                        throw WorkflowIssue("聊天模板必须是至多64KiB的文字。")
+                        throw WorkflowIssue("聊天模板必须是至多64KiB的文字。", code: "workflow.issue.chatTemplateSize")
                     }
                 }
                 _ = try WorkflowLanguageMessageForm.thinking(node.parameters)
@@ -60,7 +60,7 @@ enum WorkflowLanguageOperations {
                 let min = try WorkflowScalarReader.integer("minimumPixels", in: node)
                 let max = try WorkflowScalarReader.integer("maximumPixels", in: node)
                 guard min >= 0, max >= 0, min == 0 || max == 0 || min <= max,
-                      try WorkflowScalarReader.integer("maximumVideoFrames", in: node) > 0 else { throw WorkflowIssue("视觉处理预算无效。") }
+                      try WorkflowScalarReader.integer("maximumVideoFrames", in: node) > 0 else { throw WorkflowIssue("视觉处理预算无效。", code: "workflow.issue.visionBudgetInvalid") }
             }
         }, execute: { context, services in
             let task = try await text(context.inputs["task"], fallback: context.node.parameters["task"]?.string ?? "", services: services)
@@ -79,24 +79,24 @@ enum WorkflowLanguageOperations {
             let response = try await services.readLanguageResponse(raw)
             let output: WorkflowDatum
             if node.parameters["outputMode"]?.string == "response" {
-                guard let response else { throw WorkflowIssue("此运行未保留结构化模型响应。") }
+                guard let response else { throw WorkflowIssue("此运行未保留结构化模型响应。", code: "workflow.issue.structuredResponseMissing") }
                 output = try responseValue(response, raw: raw)
             } else {
                 let value: String
                 if let response {
                     guard response.toolCalls.isEmpty, response.finishReason != .toolCalls, response.finishReason != .incomplete else {
-                        throw WorkflowIssue("本次响应包含工具请求或未完成内容；请选择 response 检查完整结果，不把前导文字交给下游。")
+                        throw WorkflowIssue("本次响应包含工具请求或未完成内容；请选择 response 检查完整结果，不把前导文字交给下游。", code: "workflow.issue.responseNeedsInspection")
                     }
                     guard let final = response.finalText, !final.isEmpty else {
-                        throw WorkflowIssue("本次没有最终正文；原始响应已保存。工具请求请选择 response 输出，不会自动执行。")
+                        throw WorkflowIssue("本次没有最终正文；原始响应已保存。工具请求请选择 response 输出，不会自动执行。", code: "workflow.issue.finalAnswerMissing")
                     }
                     if node.parameters["outputMode"]?.string == "json", response.finishReason != .stop {
-                        throw WorkflowIssue("响应未正常结束，不把截断或工具请求解析为最终 JSON。")
+                        throw WorkflowIssue("响应未正常结束，不把截断或工具请求解析为最终 JSON。", code: "workflow.issue.unfinishedResponseNotJSON")
                     }
                     value = final
                 } else { value = try await services.readText(raw) }
                 if node.parameters["outputMode"]?.string == "json" {
-                    guard let schema = node.dataConfiguration?.schema else { throw WorkflowIssue("请明确 JSON 输出结构。") }
+                    guard let schema = node.dataConfiguration?.schema else { throw WorkflowIssue("请明确 JSON 输出结构。", code: "workflow.issue.jsonSchemaRequired") }
                     output = try WorkflowStructuredText.parse(value, as: schema)
                 } else { output = .text(value) }
             }
@@ -146,7 +146,7 @@ enum WorkflowLanguageOperations {
         guard let value else { return fallback }
         if let text = value.datum?.text { return text }
         if let ref = value.asset, ref.kind == .text { return try await services.readText(ref) }
-        throw WorkflowIssue("此输入需要文字或明确的文字资产。")
+        throw WorkflowIssue("此输入需要文字或明确的文字资产。", code: "workflow.issue.textOrTextAssetRequired")
     }
 }
 private extension Optional where Wrapped == WorkflowValue {

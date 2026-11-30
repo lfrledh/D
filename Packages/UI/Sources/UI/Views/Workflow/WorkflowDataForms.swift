@@ -416,7 +416,11 @@ enum WorkflowDatumSnapshotText {
         case .result(let result):
             var lines = [t("result." + result.status.rawValue), schema(.result(result.expected), language: language)]
             lines.append(result.value.map { render($0, language: language) } ?? t("missing"))
-            lines.append(contentsOf: result.issues) // Original diagnostics are data, never translated.
+            lines.append(contentsOf: result.issues.enumerated().map { index, raw in
+                let code = result.issueCodes?.count == result.issues.count ? result.issueCodes?[index] : nil
+                let arguments = result.issueArguments?.count == result.issues.count ? result.issueArguments?[index] : nil
+                return ChatErrorText.display(raw, code: code, arguments: arguments ?? [:], language: language)
+            })
             return lines.joined(separator: "\n\n")
         case .asset(let asset):
             return workflowFormSchemaName(.asset(asset.kind), language: language) + "\n" + asset.assetID.uuidString

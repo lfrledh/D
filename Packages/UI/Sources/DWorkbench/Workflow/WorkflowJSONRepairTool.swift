@@ -15,11 +15,11 @@ public enum WorkflowJSONRepairTool {
         if let expectedItemCount {
             guard (0...4096).contains(expectedItemCount), case .list = schema,
                   example.items?.count == expectedItemCount else {
-                throw WorkflowIssue("The structural example must match the explicit list item count.")
+                throw WorkflowIssue("The structural example must match the explicit list item count.", code: "workflow.validation.structuralExampleCountMismatch")
             }
         }
         guard (1...2).contains(maximumRepairs) else {
-            throw WorkflowIssue("JSON repair count must be in 1...2.")
+            throw WorkflowIssue("JSON repair count must be in 1...2.", code: "workflow.validation.jsonRepairCountOutOfRange")
         }
 
         let schemaText = try encodedSchema(schema)
@@ -273,7 +273,7 @@ public enum WorkflowJSONRepairTool {
 
     private static func node(_ operationID: String, title: String) throws -> WorkflowNode {
         guard let operation = WorkflowRegistry.standard.operation(operationID) else {
-            throw WorkflowIssue("JSON repair tool requires unregistered operation: \(operationID).")
+            throw WorkflowIssue("JSON repair tool requires unregistered operation: \(operationID).", code: "workflow.validation.jsonRepairOperationUnregistered", arguments: ["operationID": String(describing: operationID)])
         }
         var result = operation.definition.makeNode()
         result.title = title

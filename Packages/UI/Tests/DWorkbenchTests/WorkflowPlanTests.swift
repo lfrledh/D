@@ -4,6 +4,37 @@ import Testing
 
 @Suite("Structured workflow plan r1") @MainActor
 struct WorkflowPlanTests {
+    @Test func executionAndSaveCausesRemainSeparateAcrossColdRetry() async throws {
+        let registry = try makeRegistry(), node = try makeNode("fixture.source", registry: makeRegistry())
+        let plan = try WorkflowPlanCompiler(registry: registry).compile(.init(nodes: [node]))
+        var calculations = 0, failSave = true
+        let executor = WorkflowPlanExecutor(registry: registry, executeCall: { _ in
+            calculations += 1
+            throw WorkflowIssue("raw calculation failure", code: "workflow.issue.fieldMissing", arguments: ["part": "input.amount"])
+        }, save: { checkpoint in
+            if failSave && checkpoint.records.contains(where: { $0.step.status == .failed }) {
+                throw WorkflowIssue("raw disk failure", code: "workflow.status.pendingSave")
+            }
+        })
+        do { _ = try await executor.execute(.init(plan: plan)); Issue.record("Expected controlled save failure") } catch {}
+        let checkpoint = try #require(executor.checkpoint)
+        #expect(checkpoint.state == .saving)
+        #expect(checkpoint.errorCode == "workflow.issue.fieldMissing")
+        #expect(checkpoint.errorArguments == ["part": "input.amount"])
+        #expect(checkpoint.saveErrorCode == "workflow.status.pendingSave")
+        #expect(checkpoint.error?.contains("raw calculation failure") == true)
+        #expect(checkpoint.error?.contains("raw disk failure") == true)
+        let saved = try JSONEncoder().encode(checkpoint)
+        let cold = try JSONDecoder().decode(WorkflowPlanCheckpoint.self, from: saved)
+        #expect(cold == checkpoint)
+        failSave = false
+        let final = try await executor.execute(cold)
+        #expect(calculations == 1 && final.state == .failed)
+        #expect(final.errorCode == checkpoint.errorCode && final.errorArguments == checkpoint.errorArguments)
+        #expect(final.saveErrorCode == nil)
+        #expect(final.records.first?.step.node == node)
+    }
+
     @Test func retryPreservesFailuresAlreadyCollectedByCompletedMap() async throws {
         let registry = try makeRegistry()
         let child = try makeNode("fixture.source", registry: registry)

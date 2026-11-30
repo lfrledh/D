@@ -91,13 +91,13 @@ public struct WorkflowBatchSeedSchedule: Codable, Sendable, Equatable {
     static func allocate(plan: WorkflowPlan, parent: WorkflowPlanCheckpoint? = nil,
                          strategy: WorkflowBatchSeedStrategy, count: Int,
                          registry: WorkflowRegistry, nextSeed: () -> UInt64, singleRun: Bool = false) throws -> [Self?] {
-        guard (1...64).contains(count) else { throw WorkflowIssue("种子分配次数超限。") }
+        guard (1...64).contains(count) else { throw WorkflowIssue("种子分配次数超限。", code: "workflow.issue.seedAllocationLimit") }
         let targets = targets(in: plan, registry: registry)
         guard !singleRun || (strategy == .fixed && count == 1 && parent == nil && targets.contains(where: \.explicitRandom)) else {
-            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。")
+            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。", code: "workflow.issue.batchSeedOperationMismatch")
         }
         guard strategy != .automatic || !targets.isEmpty else {
-            throw WorkflowIssue("当前范围没有提供种子参数的生成操作；请使用固定配方。")
+            throw WorkflowIssue("当前范围没有提供种子参数的生成操作；请使用固定配方。", code: "workflow.issue.seedParameterUnavailable")
         }
         let inherited = inheritedAssignments(from: parent, registry: registry)
         let allocatedTargets = singleRun ? targets.filter(\.explicitRandom) : strategy == .automatic ? targets : targets.filter(\.unspecified)
@@ -123,26 +123,26 @@ public struct WorkflowBatchSeedSchedule: Codable, Sendable, Equatable {
         let maxima = Dictionary(targets.map { ($0.path, $0.maximum) }, uniquingKeysWith: { first, _ in first })
         let records = Dictionary(checkpoint.records.map { ($0.address.path, $0) }, uniquingKeysWith: { first, _ in first })
         guard singleRun != true || (strategy == .fixed && inherited.isEmpty && !targets.filter(\.explicitRandom).isEmpty) else {
-            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。")
+            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。", code: "workflow.issue.batchSeedOperationMismatch")
         }
         let assignedTargets = singleRun == true ? targets.filter(\.explicitRandom) : targets.filter(\.unspecified)
         guard assignments.count <= 4_096, inherited.count <= 65_536,
               Set(assignments.map(\.path)).count == assignments.count,
               Set(inherited.map(\.path)).count == inherited.count,
               (strategy == .automatic ? !targets.isEmpty && Set(assignments.map(\.path)) == Set(targets.map(\.path)) : Set(assignments.map(\.path)) == Set(assignedTargets.map(\.path))) else {
-            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。")
+            throw WorkflowIssue("批次种子计划与真实生成操作不匹配。", code: "workflow.issue.batchSeedOperationMismatch")
         }
         for item in assignments {
             guard let maximum = maxima[item.path],
                   let seed = UInt64(item.value), String(seed) == item.value, seed <= maximum else {
-                throw WorkflowIssue("批次种子超出对应适配器的完整范围。")
+                throw WorkflowIssue("批次种子超出对应适配器的完整范围。", code: "workflow.issue.batchSeedRange")
             }
         }
         for item in inherited {
             guard let record = records[item.path],
                   Self.maximumSeed(for: record.step.node, registry: registry) != nil,
                   record.step.node.parameters["seed"]?.string == item.value else {
-                throw WorkflowIssue("继承种子与固定前缀调用不一致。")
+                throw WorkflowIssue("继承种子与固定前缀调用不一致。", code: "workflow.issue.inheritedSeedMismatch")
             }
         }
     }

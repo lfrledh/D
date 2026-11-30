@@ -20,7 +20,7 @@ enum WorkflowLanguageMessageForm {
         guard let value = parameters["loadingStrategy"] else { return nil }
         if value == .text("automatic") { return .resident }
         guard case .text(let raw) = value, let strategy = TextLoadingStrategy(rawValue: raw) else {
-            throw WorkflowIssue("文字加载方式无效；不会静默切换模型或精度。")
+            throw WorkflowIssue("文字加载方式无效；不会静默切换模型或精度。", code: "workflow.issue.textLoadingInvalid")
         }
         return strategy
     }
@@ -28,7 +28,7 @@ enum WorkflowLanguageMessageForm {
         guard let value = parameters["memoryBudgetGiB"] else { return nil }
         guard case .integer(let budget) = value, budget >= 0,
               let gib = UInt64(exactly: budget), gib <= UInt64(Int64.max) / 1_073_741_824 else {
-            throw WorkflowIssue("内存预算必须是非负的整数 GiB；0 使用运行时策略。")
+            throw WorkflowIssue("内存预算必须是非负的整数 GiB；0 使用运行时策略。", code: "workflow.issue.memoryBudgetRange")
         }
         return gib == 0 ? nil : gib * 1_073_741_824
     }
@@ -57,22 +57,22 @@ enum WorkflowLanguageMessageForm {
             let parts = try message.parts.map { part -> TextMessagePart in
                 switch part.type {
                 case "text":
-                    guard let text = part.text, part.index == nil else { throw WorkflowIssue("文字消息片段需要 text，不接受媒体 index。") }
+                    guard let text = part.text, part.index == nil else { throw WorkflowIssue("文字消息片段需要 text，不接受媒体 index。", code: "workflow.issue.textPartMediaIndex") }
                     return .text(text)
                 case "image":
-                    guard part.text == nil, let i = part.index, images.indices.contains(i) else { throw WorkflowIssue("图像消息 index 未对应已接入图像。") }
+                    guard part.text == nil, let i = part.index, images.indices.contains(i) else { throw WorkflowIssue("图像消息 index 未对应已接入图像。", code: "workflow.issue.imagePartIndex") }
                     usedImages.insert(i); return .image(images[i])
                 case "video":
-                    guard part.text == nil, let i = part.index, videos.indices.contains(i) else { throw WorkflowIssue("视频消息 index 未对应已接入视频。") }
+                    guard part.text == nil, let i = part.index, videos.indices.contains(i) else { throw WorkflowIssue("视频消息 index 未对应已接入视频。", code: "workflow.issue.videoPartIndex") }
                     usedVideos.insert(i); return .video(videos[i])
-                default: throw WorkflowIssue("消息片段 type 仅支持 text、image、video。")
+                default: throw WorkflowIssue("消息片段 type 仅支持 text、image、video。", code: "workflow.issue.messagePartType")
                 }
             }
             return TextMessage(role: message.role, parts: parts, reasoningContent: message.reasoningContent,
                 toolCalls: message.toolCalls, toolCallID: message.toolCallID)
         }
         guard usedImages == Set(images.indices), usedVideos == Set(videos.indices) else {
-            throw WorkflowIssue("消息未引用全部已接入媒体；不会静默忽略输入。")
+            throw WorkflowIssue("消息未引用全部已接入媒体；不会静默忽略输入。", code: "workflow.issue.messageUnusedMedia")
         }
         return messages
     }
@@ -84,34 +84,34 @@ enum WorkflowLanguageMessageForm {
     static func thinking(_ p: [String: WorkflowScalar]) throws -> TextThinkingOptions? {
         func flag(_ key: String) throws -> Bool? {
             switch p[key]?.string ?? "model" { case "model": nil; case "on": true; case "off": false
-            default: throw WorkflowIssue("未知的思考设置。") }
+            default: throw WorkflowIssue("未知的思考设置。", code: "workflow.issue.unknownThinkingSetting") }
         }
         let enabled = try flag("thinking"), preserve = try flag("preserveThinking")
         let value = p["reasoningEffort"]?.string ?? "model"
         let effort: TextReasoningEffort?
         if value == "model" { effort = nil }
-        else { guard let parsed = TextReasoningEffort(rawValue: value) else { throw WorkflowIssue("未知的思考强度。") }; effort = parsed }
+        else { guard let parsed = TextReasoningEffort(rawValue: value) else { throw WorkflowIssue("未知的思考强度。", code: "workflow.issue.unknownThinkingEffort") }; effort = parsed }
         return enabled == nil && preserve == nil && effort == nil ? nil : .init(enableThinking: enabled, reasoningEffort: effort, preserveThinking: preserve)
     }
     static func seed(_ p: [String: WorkflowScalar]) throws -> UInt64? {
         let text = p["seed"]?.string ?? ""
         if text.isEmpty { return nil }
-        guard let value = UInt64(text), String(value) == text else { throw WorkflowIssue("seed 需要完整 UInt64 十进制整数。") }
+        guard let value = UInt64(text), String(value) == text else { throw WorkflowIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required") }
         return value
     }
     private static func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
-        guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息或工具声明超过1MiB解析预算。") }
+        guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息或工具声明超过1MiB解析预算。", code: "workflow.issue.messageToolsParsingBudget") }
         return try JSONDecoder().decode(type, from: Data(text.utf8))
     }
     private static func objects(_ text: String) throws -> [[String: Any]] {
         guard text.utf8.count <= 1_048_576,
               let objects = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] else {
-            throw WorkflowIssue("消息和工具必须是对象数组，且不超过1MiB。")
+            throw WorkflowIssue("消息和工具必须是对象数组，且不超过1MiB。", code: "workflow.issue.messageToolsArrayRequired")
         }
         return objects
     }
     private static func keys(_ object: [String: Any], allowed: Set<String>) throws {
         let unknown = Set(object.keys).subtracting(allowed)
-        guard unknown.isEmpty else { throw WorkflowIssue("未支持的消息/工具字段：\(unknown.sorted().joined(separator: ", "))；未忽略输入。") }
+        guard unknown.isEmpty else { throw WorkflowIssue("未支持的消息/工具字段：\(unknown.sorted().joined(separator: ", "))；未忽略输入。", code: "workflow.validation.messageToolFieldsUnsupported", arguments: ["fields": String(describing: unknown.sorted().joined(separator: ", "))]) }
     }
 }

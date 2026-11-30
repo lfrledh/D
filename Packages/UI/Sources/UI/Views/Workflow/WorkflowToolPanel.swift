@@ -74,7 +74,7 @@ struct WorkflowToolPanel: View {
                 }
                 .disabled(controller.selectedNodeIDs.isEmpty)
                 }
-                if let error = controller.errorMessage { WorkbenchIssueText(raw: error, key: controller.errorCode).foregroundStyle(.red) }
+                if let error = controller.errorMessage { WorkbenchIssueText(raw: error, key: controller.errorCode, arguments: controller.errorArguments ?? [:]).foregroundStyle(.red) }
                 if selectionOnly { TextField(t("name", "新工具名称"), text: $name) }
                 if selectionOnly && boundary != nil {
                     TextField(t("purpose", "一句话说明用途（必填）"), text: $purpose)

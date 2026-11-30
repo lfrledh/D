@@ -53,13 +53,13 @@ public struct WorkflowTempoMap: Codable, Sendable, Equatable {
 
     public func validate() throws {
         guard beatsPerMinute.isFinite, (20...300).contains(beatsPerMinute) else {
-            throw WorkflowIssue("Tempo BPM must be finite and in 20...300.")
+            throw WorkflowIssue("Tempo BPM must be finite and in 20...300.", code: "workflow.validation.tempoBPMRange")
         }
         guard firstBeatSeconds.isFinite, (-120...120).contains(firstBeatSeconds) else {
-            throw WorkflowIssue("Tempo firstBeatSeconds must be in -120...120.")
+            throw WorkflowIssue("Tempo firstBeatSeconds must be in -120...120.", code: "workflow.validation.tempoFirstBeatRange")
         }
         guard (1...16).contains(numerator), [2, 4, 8, 16].contains(denominator) else {
-            throw WorkflowIssue("Tempo time signature is outside the supported range.")
+            throw WorkflowIssue("Tempo time signature is outside the supported range.", code: "workflow.validation.timeSignatureRange")
         }
     }
 
@@ -121,29 +121,29 @@ public struct WorkflowNoteSequence: Codable, Sendable, Equatable {
     }
 
     public func validate() throws {
-        guard version == 1 else { throw WorkflowIssue("Unsupported note-sequence version.") }
+        guard version == 1 else { throw WorkflowIssue("Unsupported note-sequence version.", code: "workflow.validation.noteSequenceVersion") }
         guard duration.isFinite, duration >= 0 else {
-            throw WorkflowIssue("Note-sequence duration must be a finite nonnegative endpoint.")
+            throw WorkflowIssue("Note-sequence duration must be a finite nonnegative endpoint.", code: "workflow.validation.noteSequenceDuration")
         }
-        guard notes.count <= 4_096 else { throw WorkflowIssue("A note sequence may contain at most 4096 notes.") }
-        guard Set(notes.map(\.id)).count == notes.count else { throw WorkflowIssue("Note IDs must be unique.") }
+        guard notes.count <= 4_096 else { throw WorkflowIssue("A note sequence may contain at most 4096 notes.", code: "workflow.validation.noteCountLimit") }
+        guard Set(notes.map(\.id)).count == notes.count else { throw WorkflowIssue("Note IDs must be unique.", code: "workflow.validation.noteIDsUnique") }
 
         var earliest = 0.0
         for note in notes {
-            guard !note.id.isEmpty, note.id.utf8.count <= 256 else { throw WorkflowIssue("Note ID is empty or too long.") }
-            guard (0...127).contains(note.pitch) else { throw WorkflowIssue("Note pitch must be in MIDI 0...127.") }
+            guard !note.id.isEmpty, note.id.utf8.count <= 256 else { throw WorkflowIssue("Note ID is empty or too long.", code: "workflow.validation.noteIDInvalid") }
+            guard (0...127).contains(note.pitch) else { throw WorkflowIssue("Note pitch must be in MIDI 0...127.", code: "workflow.validation.notePitchRange") }
             guard note.start.isFinite, note.end.isFinite, note.velocity.isFinite else {
-                throw WorkflowIssue("Note time and velocity must be finite.")
+                throw WorkflowIssue("Note time and velocity must be finite.", code: "workflow.validation.noteTimeVelocityFinite")
             }
             guard note.start >= -clock.limit, note.end >= -clock.limit,
                   note.start < note.end, note.end <= duration else {
-                throw WorkflowIssue("Note interval is outside the sequence endpoint or pickup limit.")
+                throw WorkflowIssue("Note interval is outside the sequence endpoint or pickup limit.", code: "workflow.validation.noteIntervalRange")
             }
-            guard (0...1).contains(note.velocity) else { throw WorkflowIssue("Note velocity must be in 0...1.") }
+            guard (0...1).contains(note.velocity) else { throw WorkflowIssue("Note velocity must be in 0...1.", code: "workflow.validation.noteVelocityRange") }
             earliest = min(earliest, note.start)
         }
         guard duration - earliest <= clock.limit else {
-            throw WorkflowIssue("Note-sequence occupied span exceeds the clock budget.")
+            throw WorkflowIssue("Note-sequence occupied span exceeds the clock budget.", code: "workflow.validation.noteSequenceSpanBudget")
         }
         try tempo?.validate()
         try musicValidateSources(sources)
@@ -180,11 +180,11 @@ public struct WorkflowNoteSequence: Codable, Sendable, Equatable {
         self.clock = clock
         duration = try musicNumber(fields, "duration", unit: clock.unit)
 
-        guard case .list(_, let items)? = fields["notes"] else { throw WorkflowIssue("Missing typed notes list.") }
+        guard case .list(_, let items)? = fields["notes"] else { throw WorkflowIssue("Missing typed notes list.", code: "workflow.validation.typedNotesMissing") }
         notes = try items.map { item in
             let noteFields = try musicRecord(item.value, expected: .record(Self.noteFields(clock: clock)))
             let id = try musicText(noteFields, "id")
-            guard item.id == id else { throw WorkflowIssue("Note list identity does not match note ID.") }
+            guard item.id == id else { throw WorkflowIssue("Note list identity does not match note ID.", code: "workflow.validation.noteListIdentityMismatch") }
             return WorkflowNoteEvent(
                 id: id,
                 pitch: try musicInteger(noteFields, "pitch", unit: "MIDI"),
@@ -194,9 +194,9 @@ public struct WorkflowNoteSequence: Codable, Sendable, Equatable {
             )
         }
 
-        guard let tempoDatum = fields["tempo"] else { throw WorkflowIssue("Missing tempo field.") }
+        guard let tempoDatum = fields["tempo"] else { throw WorkflowIssue("Missing tempo field.", code: "workflow.validation.tempoFieldMissing") }
         if case .none(let declared) = tempoDatum {
-            guard declared == WorkflowTempoMap.schema else { throw WorkflowIssue("Tempo optional schema is invalid.") }
+            guard declared == WorkflowTempoMap.schema else { throw WorkflowIssue("Tempo optional schema is invalid.", code: "workflow.validation.tempoOptionalSchemaInvalid") }
             tempo = nil
         } else {
             tempo = try WorkflowTempoMap(datum: tempoDatum)
@@ -271,14 +271,14 @@ public struct WorkflowChordEvent: Codable, Sendable, Equatable {
     func voicedPitches() throws -> [Int] {
         guard (0...11).contains(root), (-1...9).contains(octave),
               quality.intervals.indices.contains(inversion) else {
-            throw WorkflowIssue("Chord root, octave, or inversion is outside its supported range.")
+            throw WorkflowIssue("Chord root, octave, or inversion is outside its supported range.", code: "workflow.validation.chordPitchFieldsRange")
         }
         let rootPitch = (octave + 1) * 12 + root
         var pitches = quality.intervals.map { rootPitch + $0 }
         for index in 0..<inversion { pitches[index] += 12 }
         pitches.sort()
         guard pitches.allSatisfy({ (0...127).contains($0) }) else {
-            throw WorkflowIssue("Chord voicing exceeds MIDI 0...127.")
+            throw WorkflowIssue("Chord voicing exceeds MIDI 0...127.", code: "workflow.validation.chordVoicingRange")
         }
         return pitches
     }
@@ -304,25 +304,25 @@ public struct WorkflowChordTrack: Codable, Sendable, Equatable {
     public static var schema: WorkflowDataSchema { .record(schemaFields) }
 
     public func validate() throws {
-        guard version == 1 else { throw WorkflowIssue("Unsupported chord-track version.") }
+        guard version == 1 else { throw WorkflowIssue("Unsupported chord-track version.", code: "workflow.validation.chordTrackVersion") }
         guard duration.isFinite, duration >= 0 else {
-            throw WorkflowIssue("Chord-track duration must be a finite nonnegative endpoint.")
+            throw WorkflowIssue("Chord-track duration must be a finite nonnegative endpoint.", code: "workflow.validation.chordTrackDuration")
         }
-        guard chords.count <= 256 else { throw WorkflowIssue("A chord track may contain at most 256 chords.") }
-        guard Set(chords.map(\.id)).count == chords.count else { throw WorkflowIssue("Chord IDs must be unique.") }
+        guard chords.count <= 256 else { throw WorkflowIssue("A chord track may contain at most 256 chords.", code: "workflow.validation.chordCountLimit") }
+        guard Set(chords.map(\.id)).count == chords.count else { throw WorkflowIssue("Chord IDs must be unique.", code: "workflow.validation.chordIDsUnique") }
 
         var earliest = 0.0
         for chord in chords {
-            guard !chord.id.isEmpty, chord.id.utf8.count <= 256 else { throw WorkflowIssue("Chord ID is empty or too long.") }
+            guard !chord.id.isEmpty, chord.id.utf8.count <= 256 else { throw WorkflowIssue("Chord ID is empty or too long.", code: "workflow.validation.chordIDInvalid") }
             guard chord.start.isFinite, chord.end.isFinite,
                   chord.start >= -512, chord.end >= -512,
                   chord.start < chord.end, chord.end <= duration else {
-                throw WorkflowIssue("Chord interval is outside the track endpoint or pickup limit.")
+                throw WorkflowIssue("Chord interval is outside the track endpoint or pickup limit.", code: "workflow.validation.chordIntervalRange")
             }
             _ = try chord.voicedPitches()
             earliest = min(earliest, chord.start)
         }
-        guard duration - earliest <= 512 else { throw WorkflowIssue("Chord-track occupied span exceeds 512 quarter notes.") }
+        guard duration - earliest <= 512 else { throw WorkflowIssue("Chord-track occupied span exceeds 512 quarter notes.", code: "workflow.validation.chordTrackSpanBudget") }
         try tempo?.validate()
         try musicValidateSources(sources)
     }
@@ -355,13 +355,13 @@ public struct WorkflowChordTrack: Codable, Sendable, Equatable {
         try musicRequireText(fields, "format", equals: "d.music.chords")
         version = try musicInteger(fields, "version", unit: nil)
         duration = try musicNumber(fields, "duration", unit: "quarterNote")
-        guard case .list(_, let items)? = fields["chords"] else { throw WorkflowIssue("Missing typed chords list.") }
+        guard case .list(_, let items)? = fields["chords"] else { throw WorkflowIssue("Missing typed chords list.", code: "workflow.validation.typedChordsMissing") }
         chords = try items.map { item in
             let chordFields = try musicRecord(item.value, expected: .record(Self.chordFields))
             let id = try musicText(chordFields, "id")
-            guard item.id == id else { throw WorkflowIssue("Chord list identity does not match chord ID.") }
+            guard item.id == id else { throw WorkflowIssue("Chord list identity does not match chord ID.", code: "workflow.validation.chordListIdentityMismatch") }
             let qualityText = try musicEnumeration(chordFields, "quality")
-            guard let quality = WorkflowChordQuality(rawValue: qualityText) else { throw WorkflowIssue("Unknown chord quality.") }
+            guard let quality = WorkflowChordQuality(rawValue: qualityText) else { throw WorkflowIssue("Unknown chord quality.", code: "workflow.validation.chordQualityUnknown") }
             return WorkflowChordEvent(
                 id: id,
                 root: try musicInteger(chordFields, "root", unit: "pitchClass"),
@@ -372,9 +372,9 @@ public struct WorkflowChordTrack: Codable, Sendable, Equatable {
                 end: try musicNumber(chordFields, "end", unit: "quarterNote")
             )
         }
-        guard let tempoDatum = fields["tempo"] else { throw WorkflowIssue("Missing tempo field.") }
+        guard let tempoDatum = fields["tempo"] else { throw WorkflowIssue("Missing tempo field.", code: "workflow.validation.tempoFieldMissing") }
         if case .none(let declared) = tempoDatum {
-            guard declared == WorkflowTempoMap.schema else { throw WorkflowIssue("Tempo optional schema is invalid.") }
+            guard declared == WorkflowTempoMap.schema else { throw WorkflowIssue("Tempo optional schema is invalid.", code: "workflow.validation.tempoOptionalSchemaInvalid") }
             tempo = nil
         } else {
             tempo = try WorkflowTempoMap(datum: tempoDatum)
@@ -415,7 +415,7 @@ private let musicSourcesSchema = WorkflowDataSchema.list(.record(musicSourceFiel
 
 private func musicValidateSources(_ sources: [WorkflowAssetReference]) throws {
     let identities = sources.map { "\($0.assetID.uuidString):\($0.version.uuidString)" }
-    guard Set(identities).count == identities.count else { throw WorkflowIssue("Music source identities must be unique.") }
+    guard Set(identities).count == identities.count else { throw WorkflowIssue("Music source identities must be unique.", code: "workflow.validation.musicSourceIDsUnique") }
     for source in sources {
         try WorkflowDatum.asset(source).validate(as: .asset(source.kind))
     }
@@ -436,19 +436,19 @@ private func musicSourcesDatum(_ sources: [WorkflowAssetReference]) throws -> Wo
 }
 
 private func musicSources(from datum: WorkflowDatum?) throws -> [WorkflowAssetReference] {
-    guard let datum else { throw WorkflowIssue("Missing sources field.") }
+    guard let datum else { throw WorkflowIssue("Missing sources field.", code: "workflow.validation.musicSourcesMissing") }
     try datum.validate(as: musicSourcesSchema)
-    guard case .list(_, let items) = datum else { throw WorkflowIssue("Sources must be a typed list.") }
+    guard case .list(_, let items) = datum else { throw WorkflowIssue("Sources must be a typed list.", code: "workflow.validation.musicSourcesType") }
     let sources = try items.map { item in
         let fields = try musicRecord(item.value, expected: .record(musicSourceFields))
         guard let projectID = UUID(uuidString: try musicText(fields, "projectID")),
               let assetID = UUID(uuidString: try musicText(fields, "assetID")),
               let version = UUID(uuidString: try musicText(fields, "version")),
               let kind = WorkflowDataKind(rawValue: try musicText(fields, "kind")) else {
-            throw WorkflowIssue("Music source UUID or kind is invalid.")
+            throw WorkflowIssue("Music source UUID or kind is invalid.", code: "workflow.validation.musicSourceIdentityInvalid")
         }
         let identity = "\(assetID.uuidString):\(version.uuidString)"
-        guard item.id == identity else { throw WorkflowIssue("Music source list identity is not stable.") }
+        guard item.id == identity else { throw WorkflowIssue("Music source list identity is not stable.", code: "workflow.validation.musicSourceListIdentityUnstable") }
         return WorkflowAssetReference(projectID: projectID, assetID: assetID, version: version,
                                       kind: kind, sha256: try musicText(fields, "sha256"))
     }
@@ -461,7 +461,7 @@ private func musicClock(in datum: WorkflowDatum) throws -> WorkflowMusicClock {
           case .enumeration(let value, let choices)? = fields["clock"],
           choices == WorkflowMusicClock.allCases.map(\.rawValue),
           let clock = WorkflowMusicClock(rawValue: value) else {
-        throw WorkflowIssue("Music clock is missing or invalid.")
+        throw WorkflowIssue("Music clock is missing or invalid.", code: "workflow.validation.musicClockInvalid")
     }
     return clock
 }
@@ -469,29 +469,29 @@ private func musicClock(in datum: WorkflowDatum) throws -> WorkflowMusicClock {
 private func musicRecord(_ datum: WorkflowDatum,
                          expected: WorkflowDataSchema) throws -> [String: WorkflowDatum] {
     try datum.validate(as: expected)
-    guard case .record(_, let fields) = datum else { throw WorkflowIssue("Expected a versioned music record.") }
+    guard case .record(_, let fields) = datum else { throw WorkflowIssue("Expected a versioned music record.", code: "workflow.validation.versionedMusicRecordRequired") }
     return fields
 }
 
 private func musicText(_ fields: [String: WorkflowDatum], _ name: String) throws -> String {
-    guard case .text(let value)? = fields[name] else { throw WorkflowIssue("Music field \(name) must be text.") }
+    guard case .text(let value)? = fields[name] else { throw WorkflowIssue("Music field \(name) must be text.", code: "workflow.validation.musicTextFieldRequired", arguments: ["name": String(describing: name)]) }
     return value
 }
 
 private func musicRequireText(_ fields: [String: WorkflowDatum], _ name: String,
                               equals required: String) throws {
-    guard try musicText(fields, name) == required else { throw WorkflowIssue("Music field \(name) has an unsupported value.") }
+    guard try musicText(fields, name) == required else { throw WorkflowIssue("Music field \(name) has an unsupported value.", code: "workflow.validation.musicFieldValueUnsupported", arguments: ["name": String(describing: name)]) }
 }
 
 private func musicEnumeration(_ fields: [String: WorkflowDatum], _ name: String) throws -> String {
-    guard case .enumeration(let value, _)? = fields[name] else { throw WorkflowIssue("Music field \(name) must be an enumeration.") }
+    guard case .enumeration(let value, _)? = fields[name] else { throw WorkflowIssue("Music field \(name) must be an enumeration.", code: "workflow.validation.musicEnumFieldRequired", arguments: ["name": String(describing: name)]) }
     return value
 }
 
 private func musicNumber(_ fields: [String: WorkflowDatum], _ name: String,
                          unit: String?) throws -> Double {
     guard case .number(let value, let actualUnit)? = fields[name], actualUnit == unit, value.isFinite else {
-        throw WorkflowIssue("Music field \(name) has an invalid number or unit.")
+        throw WorkflowIssue("Music field \(name) has an invalid number or unit.", code: "workflow.validation.musicNumberFieldInvalid", arguments: ["name": String(describing: name)])
     }
     return value
 }
@@ -500,13 +500,13 @@ private func musicInteger(_ fields: [String: WorkflowDatum], _ name: String,
                           unit: String?) throws -> Int {
     let value = try musicNumber(fields, name, unit: unit)
     guard let integer = Int(exactly: value) else {
-        throw WorkflowIssue("Music field \(name) must be an integer.")
+        throw WorkflowIssue("Music field \(name) must be an integer.", code: "workflow.validation.musicIntegerFieldRequired", arguments: ["name": String(describing: name)])
     }
     return integer
 }
 
 private func musicRequireVersion(_ fields: [String: WorkflowDatum]) throws {
     guard try musicInteger(fields, "version", unit: nil) == 1 else {
-        throw WorkflowIssue("Unsupported music record version.")
+        throw WorkflowIssue("Unsupported music record version.", code: "workflow.validation.musicRecordVersionUnsupported")
     }
 }

@@ -32,7 +32,7 @@ actor WorkflowEventCollector {
                 case .textDelta(let delta):
                     let bytes = delta.utf8.count
                     guard bytes <= maximumBytes - retainedChannelBytes - byteCount else {
-                        throw WorkflowIssue("文字输出超过应用接收预算。")
+                        throw WorkflowIssue("文字输出超过应用接收预算。", code: "workflow.issue.textOutputBudget")
                     }
                     byteCount += bytes; deltaCount += 1
                     text += delta; revision += 1
@@ -41,7 +41,7 @@ actor WorkflowEventCollector {
                     // deltas are queued; no cumulative copies accumulate in flight.
                     let bytes = rawDelta.utf8.count + thoughtDelta.utf8.count + bodyDelta.utf8.count
                     guard bytes <= maximumBytes - retainedChannelBytes - byteCount else {
-                        throw WorkflowIssue("文字输出超过应用接收预算。")
+                        throw WorkflowIssue("文字输出超过应用接收预算。", code: "workflow.issue.textOutputBudget")
                     }
                     raw += rawDelta; reasoning += thoughtDelta; text += bodyDelta
                     retainedChannelBytes += rawDelta.utf8.count + thoughtDelta.utf8.count

@@ -46,7 +46,7 @@ public enum WorkflowMusicPrograms {
         try sequence.validate()
         try tempo.validate()
         guard sequence.clock == .seconds else {
-            throw WorkflowIssue("Music alignment accepts seconds input only; it never remaps beat input implicitly.")
+            throw WorkflowIssue("Music alignment accepts seconds input only; it never remaps beat input implicitly.", code: "workflow.validation.musicAlignmentSecondsOnly")
         }
 
         func beat(_ seconds: Double) -> Double {
@@ -65,7 +65,7 @@ public enum WorkflowMusicPrograms {
             var end = snapped(beat(note.end))
             if let step = snap.step, end <= start { end = start + step }
             guard start.isFinite, end.isFinite, start < end else {
-                throw WorkflowIssue("Aligned note boundaries are invalid.")
+                throw WorkflowIssue("Aligned note boundaries are invalid.", code: "workflow.validation.alignedNoteBoundsInvalid")
             }
             mapped.append(.init(id: note.id, pitch: note.pitch, start: start,
                                 end: end, velocity: note.velocity))
@@ -142,7 +142,7 @@ public enum WorkflowMusicPrograms {
                     cursor = end
                     index += 1
                     guard notes.count <= 4_096 else {
-                        throw WorkflowIssue("Generated chord notes exceed the 4096-note limit.")
+                        throw WorkflowIssue("Generated chord notes exceed the 4096-note limit.", code: "workflow.validation.chordNoteCountLimit")
                     }
                 }
             }
@@ -159,10 +159,10 @@ public enum WorkflowMusicPrograms {
         try Task.checkCancellation()
         try sequence.validate()
         guard [16_000, 44_100, 48_000].contains(sampleRate) else {
-            throw WorkflowIssue("Reference render sample rate must be 16000, 44100, or 48000.")
+            throw WorkflowIssue("Reference render sample rate must be 16000, 44100, or 48000.", code: "workflow.validation.referenceSampleRateInvalid")
         }
         if sequence.clock == .quarterNotes, sequence.tempo == nil {
-            throw WorkflowIssue("Beat-clock rendering requires a tempo map.")
+            throw WorkflowIssue("Beat-clock rendering requires a tempo map.", code: "workflow.validation.beatRenderTempoRequired")
         }
         func seconds(_ value: Double) -> Double {
             return workflowMusicTimelineSeconds(value, clock: sequence.clock, tempo: sequence.tempo)
@@ -170,10 +170,10 @@ public enum WorkflowMusicPrograms {
 
         let durationSeconds = seconds(sequence.duration)
         guard durationSeconds.isFinite, durationSeconds > 0, durationSeconds <= 120 else {
-            throw WorkflowIssue("Reference rendering requires audible-length duration in 0...120 seconds.")
+            throw WorkflowIssue("Reference rendering requires audible-length duration in 0...120 seconds.", code: "workflow.validation.referenceDurationInvalid")
         }
         guard sequence.notes.allSatisfy({ seconds($0.start) >= 0 && seconds($0.end) >= 0 }) else {
-            throw WorkflowIssue("Reference rendering rejects events mapped before the timeline origin; crop the pickup first.")
+            throw WorkflowIssue("Reference rendering rejects events mapped before the timeline origin; crop the pickup first.", code: "workflow.validation.referencePickupBeforeOrigin")
         }
 
         let audible = try sequence.notes.compactMap { note -> RenderNote? in
@@ -181,7 +181,7 @@ public enum WorkflowMusicPrograms {
             let start = seconds(note.start)
             let end = seconds(note.end)
             guard start >= 0, end > start, end <= durationSeconds else {
-                throw WorkflowIssue("Rendered note maps outside the nonnegative output duration.")
+                throw WorkflowIssue("Rendered note maps outside the nonnegative output duration.", code: "workflow.validation.renderedNoteOutsideDuration")
             }
             return RenderNote(pitch: note.pitch, start: start, end: end, velocity: note.velocity)
         }
@@ -190,16 +190,16 @@ public enum WorkflowMusicPrograms {
         var computationFrames = 0
         for note in audible {
             let frames = (note.end - note.start) * Double(sampleRate)
-            guard frames.isFinite, frames <= Double(Int.max) else { throw WorkflowIssue("Reference render budget overflow.") }
+            guard frames.isFinite, frames <= Double(Int.max) else { throw WorkflowIssue("Reference render budget overflow.", code: "workflow.validation.referenceBudgetOverflow") }
             let rounded = Int(frames.rounded(.up))
             guard computationFrames <= 100_000_000 - rounded else {
-                throw WorkflowIssue("Reference render exceeds the 100M note-sample budget.")
+                throw WorkflowIssue("Reference render exceeds the 100M note-sample budget.", code: "workflow.validation.referenceNoteSampleLimit")
             }
             computationFrames += rounded
         }
 
         let frameDouble = durationSeconds * Double(sampleRate)
-        guard frameDouble <= Double(Int.max) else { throw WorkflowIssue("Reference render frame count overflow.") }
+        guard frameDouble <= Double(Int.max) else { throw WorkflowIssue("Reference render frame count overflow.", code: "workflow.validation.referenceFrameOverflow") }
         let frameCount = Int(frameDouble.rounded(.up))
         var samples = [Float](repeating: 0, count: frameCount)
         let attack = 0.005
@@ -243,11 +243,11 @@ public enum WorkflowMusicPrograms {
     public static func midi(sequence: WorkflowNoteSequence) throws -> Data {
         try sequence.validate()
         if sequence.clock == .quarterNotes, sequence.tempo == nil {
-            throw WorkflowIssue("Beat-clock MIDI requires a tempo map.")
+            throw WorkflowIssue("Beat-clock MIDI requires a tempo map.", code: "workflow.validation.midiTempoRequired")
         }
         let tempoBPM = sequence.clock == .seconds ? 120 : sequence.tempo!.beatsPerMinute
         let micros = Int((60_000_000 / tempoBPM).rounded(.toNearestOrAwayFromZero))
-        guard (1...0xFF_FFFF).contains(micros) else { throw WorkflowIssue("MIDI tempo is outside the three-byte range.") }
+        guard (1...0xFF_FFFF).contains(micros) else { throw WorkflowIssue("MIDI tempo is outside the three-byte range.", code: "workflow.validation.midiTempoRange") }
 
         func seconds(_ value: Double) -> Double {
             return workflowMusicTimelineSeconds(value, clock: sequence.clock, tempo: sequence.tempo)
@@ -255,14 +255,14 @@ public enum WorkflowMusicPrograms {
         func tick(_ value: Double) throws -> Int {
             let scaled = seconds(value) * tempoBPM / 60 * 960
             guard scaled.isFinite, scaled >= 0, scaled <= Double(Int.max) else {
-                throw WorkflowIssue("MIDI tick is outside its safe range.")
+                throw WorkflowIssue("MIDI tick is outside its safe range.", code: "workflow.validation.midiTickRange")
             }
             return Int(scaled.rounded(.toNearestOrAwayFromZero))
         }
         guard sequence.notes.allSatisfy({
             seconds($0.start) >= 0 && seconds($0.end) >= 0
         }) else {
-            throw WorkflowIssue("MIDI export rejects events mapped before the timeline origin; crop the pickup first.")
+            throw WorkflowIssue("MIDI export rejects events mapped before the timeline origin; crop the pickup first.", code: "workflow.validation.midiPickupBeforeOrigin")
         }
 
         var byPitch: [Int: [(start: Double, end: Double, startTick: Int, endTick: Int)]] = [:]
@@ -272,13 +272,13 @@ public enum WorkflowMusicPrograms {
             let mappedEnd = seconds(note.end)
             let startTick = try tick(note.start)
             let endTick = try tick(note.end)
-            guard endTick > startTick else { throw WorkflowIssue("MIDI quantization collapsed a note to zero length.") }
+            guard endTick > startTick else { throw WorkflowIssue("MIDI quantization collapsed a note to zero length.", code: "workflow.validation.midiNoteCollapsed") }
             let prior = byPitch[note.pitch] ?? []
             guard prior.allSatisfy({ mappedStart >= $0.end || mappedEnd <= $0.start }) else {
-                throw WorkflowIssue("MIDI export rejects overlapping notes of the same pitch.")
+                throw WorkflowIssue("MIDI export rejects overlapping notes of the same pitch.", code: "workflow.validation.midiSamePitchOverlap")
             }
             guard prior.allSatisfy({ startTick >= $0.endTick || endTick <= $0.startTick }) else {
-                throw WorkflowIssue("MIDI tick quantization created a same-pitch overlap.")
+                throw WorkflowIssue("MIDI tick quantization created a same-pitch overlap.", code: "workflow.validation.midiQuantizedOverlap")
             }
             byPitch[note.pitch, default: []].append((mappedStart, mappedEnd, startTick, endTick))
             let velocity = max(1, min(127, Int((note.velocity * 127).rounded(.toNearestOrAwayFromZero))))
@@ -288,7 +288,7 @@ public enum WorkflowMusicPrograms {
         events.sort()
 
         let durationTick = try tick(sequence.duration)
-        guard durationTick >= (events.last?.tick ?? 0) else { throw WorkflowIssue("MIDI duration precedes its final note event.") }
+        guard durationTick >= (events.last?.tick ?? 0) else { throw WorkflowIssue("MIDI duration precedes its final note event.", code: "workflow.validation.midiDurationBeforeNote") }
 
         var track = Data()
         try appendVLQ(0, to: &track)
@@ -306,7 +306,7 @@ public enum WorkflowMusicPrograms {
         try appendVLQ(durationTick - previousTick, to: &track)
         track.append(contentsOf: [0xFF, 0x2F, 0x00])
 
-        guard track.count <= Int(UInt32.max) else { throw WorkflowIssue("MIDI track is too large.") }
+        guard track.count <= Int(UInt32.max) else { throw WorkflowIssue("MIDI track is too large.", code: "workflow.validation.midiTrackSize") }
         var file = Data("MThd".utf8)
         appendBigEndian(6, byteCount: 4, to: &file)
         appendBigEndian(0, byteCount: 2, to: &file)
@@ -360,14 +360,14 @@ private func validatePolyphony(_ notes: [RenderNote]) throws {
     var active = 0
     for boundary in boundaries {
         active += boundary.delta
-        guard active <= 32 else { throw WorkflowIssue("Reference render exceeds 32 simultaneous notes.") }
+        guard active <= 32 else { throw WorkflowIssue("Reference render exceeds 32 simultaneous notes.", code: "workflow.validation.referencePolyphonyLimit") }
     }
 }
 
 private func encodeFloat32WAV(samples: [Float], sampleRate: Int) throws -> Data {
     try Task.checkCancellation()
     let dataByteCount = samples.count * MemoryLayout<Float>.size
-    guard dataByteCount <= Int(UInt32.max) - 36 else { throw WorkflowIssue("WAV output is too large.") }
+    guard dataByteCount <= Int(UInt32.max) - 36 else { throw WorkflowIssue("WAV output is too large.", code: "workflow.validation.wavOutputSize") }
     var wave = Data(count: 44 + dataByteCount)
     try wave.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) throws in
         writeASCII("RIFF", at: 0, to: bytes)
@@ -418,7 +418,7 @@ private func appendBigEndian(_ value: Int, byteCount: Int, to data: inout Data) 
 }
 
 private func appendVLQ(_ value: Int, to data: inout Data) throws {
-    guard (0...0x0FFF_FFFF).contains(value) else { throw WorkflowIssue("MIDI VLQ value is outside its safe range.") }
+    guard (0...0x0FFF_FFFF).contains(value) else { throw WorkflowIssue("MIDI VLQ value is outside its safe range.", code: "workflow.validation.midiVariableLengthRange") }
     var bytes = [UInt8(value & 0x7F)]
     var remaining = value >> 7
     while remaining > 0 {

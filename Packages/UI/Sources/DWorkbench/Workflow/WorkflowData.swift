@@ -20,22 +20,22 @@ public indirect enum WorkflowDataSchema: Codable, Sendable, Equatable {
         var count = 0
         func visit(_ type: WorkflowDataSchema, depth: Int) throws {
             count += 1
-            guard depth <= 24, count <= 16_384 else { throw WorkflowIssue("数据类型定义层级或数量超限。") }
+            guard depth <= 24, count <= 16_384 else { throw WorkflowIssue("数据类型定义层级或数量超限。", code: "workflow.issue.dataSchemaLimit") }
             switch type {
             case .record(let fields):
                 guard fields.count <= 256, Set(fields.map(\.name)).count == fields.count,
                       fields.allSatisfy({ !$0.name.isEmpty && $0.name.utf8.count <= 256 }) else {
-                    throw WorkflowIssue("记录字段重复或无效。")
+                    throw WorkflowIssue("记录字段重复或无效。", code: "workflow.issue.dataRecordFieldsInvalid")
                 }
                 for field in fields { try visit(field.type, depth: depth + 1) }
             case .list(let element), .optional(let element), .result(let element): try visit(element, depth: depth + 1)
             case .enumeration(let choices):
                 guard !choices.isEmpty, choices.count <= 256, Set(choices).count == choices.count,
-                      choices.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 1024 }) else { throw WorkflowIssue("枚举选项无效。") }
+                      choices.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 1024 }) else { throw WorkflowIssue("枚举选项无效。", code: "workflow.issue.dataEnumOptionsInvalid") }
             case .number(let unit):
-                guard unit == nil || (!(unit?.isEmpty ?? true) && (unit?.utf8.count ?? 0) <= 64) else { throw WorkflowIssue("数字单位无效。") }
+                guard unit == nil || (!(unit?.isEmpty ?? true) && (unit?.utf8.count ?? 0) <= 64) else { throw WorkflowIssue("数字单位无效。", code: "workflow.issue.dataNumberUnitInvalid") }
             case .asset(let kind):
-                guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document].contains(kind) else { throw WorkflowIssue("此类型不能作为媒体资产。") }
+                guard [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document].contains(kind) else { throw WorkflowIssue("此类型不能作为媒体资产。", code: "workflow.issue.dataNotMedia") }
             default: break
             }
         }
@@ -64,9 +64,13 @@ public struct WorkflowDataResult: Codable, Sendable, Equatable {
     public var status: WorkflowDataOutcome
     public var expected: WorkflowDataSchema
     public var value: WorkflowDatum?
-    public var issues: [String]
-    public init(status: WorkflowDataOutcome, expected: WorkflowDataSchema, value: WorkflowDatum? = nil, issues: [String] = []) {
-        self.status = status; self.expected = expected; self.value = value; self.issues = issues
+    public var issues: [String] { didSet { issueCodes = nil; issueArguments = nil } }
+    /// Optional display metadata in the exact order of the original diagnostics.
+    public var issueCodes: [String?]?
+    public var issueArguments: [[String: String]]?
+    public init(status: WorkflowDataOutcome, expected: WorkflowDataSchema, value: WorkflowDatum? = nil, issues: [String] = [],
+                issueCodes: [String?]? = nil, issueArguments: [[String: String]]? = nil) {
+        self.status = status; self.expected = expected; self.value = value; self.issues = issues; self.issueCodes = issueCodes; self.issueArguments = issueArguments
     }
 }
 
@@ -108,8 +112,8 @@ public indirect enum WorkflowDatum: Codable, Sendable, Equatable {
     public func value(at path: [String]) throws -> Self {
         var value = self
         for part in path {
-            guard case .record(_, let fields) = value else { throw WorkflowIssue("字段路径经过非记录值：\(part)。") }
-            guard let next = fields[part] else { throw WorkflowIssue("缺少字段：\(part)。") }
+            guard case .record(_, let fields) = value else { throw WorkflowIssue("字段路径经过非记录值：\(part)。", code: "workflow.issue.fieldPathNotRecord", arguments: ["part": String(describing: part)]) }
+            guard let next = fields[part] else { throw WorkflowIssue("缺少字段：\(part)。", code: "workflow.issue.fieldMissing", arguments: ["part": String(describing: part)]) }
             value = next
         }
         return value
@@ -132,7 +136,7 @@ public indirect enum WorkflowDatum: Codable, Sendable, Equatable {
     }
     private func check(_ expected: WorkflowDataSchema, path: String, depth: Int, count: inout Int) throws {
         count += 1
-        guard depth <= 24, count <= 65_536 else { throw WorkflowIssue("数据层级或数量超过安全限制。") }
+        guard depth <= 24, count <= 65_536 else { throw WorkflowIssue("数据层级或数量超过安全限制。", code: "workflow.issue.dataValueLimit") }
         if case .optional(let inner) = expected {
             if case .none(let declared) = self {
                 if declared == inner { return }
@@ -143,37 +147,37 @@ public indirect enum WorkflowDatum: Codable, Sendable, Equatable {
         }
         switch (self, expected) {
         case (.text(let value), .text):
-            guard value.utf8.count <= 1_048_576 else { throw WorkflowIssue("\(path)：文字过长。") }
+            guard value.utf8.count <= 1_048_576 else { throw WorkflowIssue("\(path)：文字过长。", code: "workflow.issue.dataTextLength", arguments: ["path": String(describing: path)]) }
         case (.number(let value, let unit), .number(let required)):
-            guard value.isFinite, unit == required else { throw WorkflowIssue("\(path)：数字或单位不合法。") }
+            guard value.isFinite, unit == required else { throw WorkflowIssue("\(path)：数字或单位不合法。", code: "workflow.issue.dataNumberInvalid", arguments: ["path": String(describing: path)]) }
         case (.boolean, .boolean): break
         case (.enumeration(let value, let choices), .enumeration(let required)):
             guard choices == required, !choices.isEmpty, Set(choices).count == choices.count, choices.contains(value) else {
-                throw WorkflowIssue("\(path)：枚举值或选项不合法。")
+                throw WorkflowIssue("\(path)：枚举值或选项不合法。", code: "workflow.issue.dataEnumInvalid", arguments: ["path": String(describing: path)])
             }
         case (.record(let declared, let fields), .record(let required)):
             guard declared == required, required.count <= 256, Set(required.map(\.name)).count == required.count,
                   required.allSatisfy({ !$0.name.isEmpty && $0.name.utf8.count <= 256 }),
-                  Set(fields.keys).isSubset(of: Set(required.map(\.name))) else { throw WorkflowIssue("\(path)：记录结构不符或字段重复。") }
+                  Set(fields.keys).isSubset(of: Set(required.map(\.name))) else { throw WorkflowIssue("\(path)：记录结构不符或字段重复。", code: "workflow.issue.dataRecordInvalid", arguments: ["path": String(describing: path)]) }
             for field in required {
                 guard let value = fields[field.name] else {
-                    if field.required { throw WorkflowIssue("\(path)：缺少字段 \(field.name)。") }; continue
+                    if field.required { throw WorkflowIssue("\(path)：缺少字段 \(field.name)。", code: "workflow.issue.dataFieldMissing", arguments: ["path": String(describing: path), "name": String(describing: field.name)]) }; continue
                 }
                 try value.check(field.type, path: path + "." + field.name, depth: depth + 1, count: &count)
             }
         case (.list(let element, let items), .list(let required)):
             guard element == required, items.count <= 4_096, Set(items.map(\.id)).count == items.count,
-                  items.allSatisfy({ !$0.id.isEmpty && $0.id.utf8.count <= 256 }) else { throw WorkflowIssue("\(path)：列表类型、数量或成员身份不合法。") }
+                  items.allSatisfy({ !$0.id.isEmpty && $0.id.utf8.count <= 256 }) else { throw WorkflowIssue("\(path)：列表类型、数量或成员身份不合法。", code: "workflow.issue.dataListInvalid", arguments: ["path": String(describing: path)]) }
             for item in items { try item.value.check(required, path: path + "[" + item.id + "]", depth: depth + 1, count: &count) }
         case (.result(let result), .result(let required)):
-            guard result.expected == required, result.issues.count <= 256 else { throw WorkflowIssue("\(path)：结果结构不符。") }
+            guard result.expected == required, result.issues.count <= 256 else { throw WorkflowIssue("\(path)：结果结构不符。", code: "workflow.issue.dataResultInvalid", arguments: ["path": String(describing: path)]) }
             if result.status == .success {
-                guard let value = result.value, result.issues.isEmpty else { throw WorkflowIssue("\(path)：成功结果缺少合法数据。") }
+                guard let value = result.value, result.issues.isEmpty else { throw WorkflowIssue("\(path)：成功结果缺少合法数据。", code: "workflow.issue.dataSuccessMissing", arguments: ["path": String(describing: path)]) }
                 try value.check(required, path: path, depth: depth + 1, count: &count)
-            } else if result.value != nil { throw WorkflowIssue("\(path)：失败结果不能提供合法数据。") }
+            } else if result.value != nil { throw WorkflowIssue("\(path)：失败结果不能提供合法数据。", code: "workflow.issue.dataFailureContainsValue", arguments: ["path": String(describing: path)]) }
         case (.asset(let ref), .asset(let kind)):
-            guard ref.kind == kind, ref.sha256.count == 64, ref.sha256.allSatisfy({ $0.isHexDigit }) else { throw WorkflowIssue("\(path)：资产类型或摘要不符。") }
-        default: throw WorkflowIssue("\(path)：数据类型不符。")
+            guard ref.kind == kind, ref.sha256.count == 64, ref.sha256.allSatisfy({ $0.isHexDigit }) else { throw WorkflowIssue("\(path)：资产类型或摘要不符。", code: "workflow.issue.dataAssetMismatch", arguments: ["path": String(describing: path)]) }
+        default: throw WorkflowIssue("\(path)：数据类型不符。", code: "workflow.issue.dataTypeMismatch", arguments: ["path": String(describing: path)])
         }
     }
 }
@@ -189,15 +193,15 @@ public struct WorkflowDataRule: Codable, Sendable, Equatable {
     public func matches(_ data: WorkflowDatum) throws -> Bool {
         if comparison == .exists { return (try? data.value(at: path)).map { if case .none = $0 { false } else { true } } ?? false }
         let actual = try data.value(at: path)
-        guard let value else { throw WorkflowIssue("比较缺少右侧值。") }
+        guard let value else { throw WorkflowIssue("比较缺少右侧值。", code: "workflow.issue.comparisonRightMissing") }
         try actual.validate(); try value.validate()
-        guard actual.schema == value.schema else { throw WorkflowIssue("比较值的类型或单位不一致。") }
+        guard actual.schema == value.schema else { throw WorkflowIssue("比较值的类型或单位不一致。", code: "workflow.issue.comparisonTypeMismatch") }
         switch comparison {
         case .equals: return actual == value
         case .notEquals: return actual != value
         case .exists: return true
         default:
-            guard case .number(let left, _) = actual, case .number(let right, _) = value else { throw WorkflowIssue("大小比较需要同单位数字。") }
+            guard case .number(let left, _) = actual, case .number(let right, _) = value else { throw WorkflowIssue("大小比较需要同单位数字。", code: "workflow.issue.comparisonNumbersRequired") }
             switch comparison { case .less: return left < right; case .lessOrEqual: return left <= right
             case .greater: return left > right; case .greaterOrEqual: return left >= right; default: return false }
         }

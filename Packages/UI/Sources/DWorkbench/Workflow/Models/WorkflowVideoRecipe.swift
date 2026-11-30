@@ -23,16 +23,16 @@ public struct WorkflowVideoRecipe: Sendable {
               let fps = p["frameRate"]?.integer, let numerator = Int32(exactly: fps),
               let fixedStream = p["streamWeights"]?.flag,
               let guidance = p["guidance"]?.decimal else {
-            throw WorkflowIssue("视频节点缺少此模型的明确参数；不会改用另一配方。")
+            throw WorkflowIssue("视频节点缺少此模型的明确参数；不会改用另一配方。", code: "workflow.issue.videoExplicitParametersMissing")
         }
         let selection = p["memoryStrategySelection"]?.string ?? "fixed"
-        guard ["fixed", "automatic"].contains(selection) else { throw WorkflowIssue("Unknown video memory strategy selection.") }
+        guard ["fixed", "automatic"].contains(selection) else { throw WorkflowIssue("Unknown video memory strategy selection.", code: "workflow.validation.videoMemorySelectionUnknown") }
         let stream = selection == "automatic" ? false : fixedStream
         let options: VideoAdapterOptions
         if profile == .h3BF16Full {
             options = .h3(streamWeights: stream)
         } else {
-            guard let stg = p["stg"]?.decimal else { throw WorkflowIssue("LTX 缺少 STG 参数。") }
+            guard let stg = p["stg"]?.decimal else { throw WorkflowIssue("LTX 缺少 STG 参数。", code: "workflow.issue.ltxSTGMissing") }
             options = .ltx(streamWeights: stream, spatiotemporalGuidance: Float(stg))
         }
         let request = VideoRequest(prompt: prompt, negativePrompt: p["negativePrompt"]?.string ?? "",

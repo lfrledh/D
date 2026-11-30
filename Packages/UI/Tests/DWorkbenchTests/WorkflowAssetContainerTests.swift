@@ -3,6 +3,23 @@ import Testing
 @testable import DWorkbench
 
 struct WorkflowAssetContainerTests {
+    @Test func failurePresentationPreservesCandidateIdentityAndLegacyDecode() throws {
+        var candidate = WorkflowCandidate(error: "old raw bytes", seed: "42", errorCode: "workflow.issue.fieldMissing", errorArguments: ["part": "x"])
+        let projected = try #require(WorkflowAssetContainer.items(in: .collection([candidate])).first)
+        #expect(projected.id == candidate.id.uuidString && !projected.selectable)
+        #expect(projected.failure == candidate.error && projected.failureCode == candidate.errorCode)
+        #expect(projected.failureArguments == candidate.errorArguments)
+        let bytes = try JSONEncoder().encode(candidate)
+        #expect(try JSONDecoder().decode(WorkflowCandidate.self, from: bytes) == candidate)
+        var legacy = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        legacy.removeValue(forKey: "errorCode"); legacy.removeValue(forKey: "errorArguments")
+        let old = try JSONDecoder().decode(WorkflowCandidate.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(old.id == candidate.id && old.attemptID == candidate.attemptID && old.seed == candidate.seed)
+        #expect(old.error == candidate.error && old.errorCode == nil && old.errorArguments == nil)
+        candidate.error = "a different failure"
+        #expect(candidate.errorCode == nil && candidate.errorArguments == nil)
+    }
+
     @Test @MainActor func previewPassesCompleteValuesWithoutReviewOrPublication() async throws {
         let operation = try #require(WorkflowRegistry.standard.operation(WorkflowAssetContainer.previewID))
         let reference = WorkflowAssetReference(projectID: UUID(), assetID: UUID(), kind: .image, sha256: String(repeating: "b", count: 64))

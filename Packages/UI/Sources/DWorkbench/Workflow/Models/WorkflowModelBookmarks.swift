@@ -19,7 +19,7 @@ import Foundation
               let value = try? JSONDecoder().decode(Archive.self, from: data), value.version == 1,
               value.entries.count <= 128, Set(value.entries.map(\.identity)).count == value.entries.count,
               value.entries.allSatisfy({ !$0.identity.isEmpty && !$0.bookmark.isEmpty }) else {
-            throw WorkflowIssue("流程模型授权记录损坏，原值已保留；请恢复偏好备份，不会覆盖或改用其他模型。")
+            throw WorkflowIssue("流程模型授权记录损坏，原值已保留；请恢复偏好备份，不会覆盖或改用其他模型。", code: "workflow.issue.modelAuthorizationDamaged")
         }
         return value.entries
     }
@@ -28,7 +28,7 @@ import Foundation
         guard let object = settings.object(forKey: Self.installationKey) else { return [:] }
         guard let table = object as? [String: String], table.count <= 128,
               table.allSatisfy({ !$0.key.isEmpty && UUID(uuidString: $0.value) != nil }) else {
-            throw WorkflowIssue("图像安装绑定损坏，原记录已保留。")
+            throw WorkflowIssue("图像安装绑定损坏，原记录已保留。", code: "workflow.issue.imageBindingDamaged")
         }
         return table
     }
@@ -39,17 +39,17 @@ import Foundation
     }
     func rememberInstallation(identity: String, id: ModelID) throws {
         var table = try installations(); table[identity] = id.description
-        guard table.count <= 128 else { throw WorkflowIssue("已登记模型过多。") }
+        guard table.count <= 128 else { throw WorkflowIssue("已登记模型过多。", code: "workflow.issue.modelRecordCountLimit") }
         settings.set(table, forKey: Self.installationKey)
     }
     func remember(identity: String, kind: WorkflowModelKind, name: String, bookmark: Data) throws {
-        guard !identity.isEmpty, !bookmark.isEmpty else { throw WorkflowIssue("模型授权身份或书签为空。") }
+        guard !identity.isEmpty, !bookmark.isEmpty else { throw WorkflowIssue("模型授权身份或书签为空。", code: "workflow.issue.modelAuthorizationEmpty") }
         var values = try entries()
         values.removeAll { $0.identity == identity }
         values.append(.init(identity: identity, kind: kind, name: name, bookmark: bookmark))
-        guard values.count <= 128 else { throw WorkflowIssue("已登记模型过多，请保留现有记录。") }
+        guard values.count <= 128 else { throw WorkflowIssue("已登记模型过多，请保留现有记录。", code: "workflow.issue.modelRecordLimitPreserve") }
         let encoded = try JSONEncoder().encode(Archive(entries: values))
-        guard encoded.count <= 4 * 1024 * 1024 else { throw WorkflowIssue("模型授权记录超过限制。") }
+        guard encoded.count <= 4 * 1024 * 1024 else { throw WorkflowIssue("模型授权记录超过限制。", code: "workflow.issue.modelAuthorizationLimit") }
         var bound = try installations(); bound.removeValue(forKey: identity)
         settings.set(encoded, forKey: Self.key)
         settings.set(bound, forKey: Self.installationKey)

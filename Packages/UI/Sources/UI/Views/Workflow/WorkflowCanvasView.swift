@@ -851,7 +851,7 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
                             revealLibrary(.init(controller: controller, source: .call(.init(address: record.address, stepID: record.id)), name: record.step.node.title + " · " + WorkflowHumanPresentation.call(record, in: selectedResultRun.map(WorkflowWorkspacePanels.records) ?? [], language: languageStore)))
                         }.accessibilityIdentifier("call-locate-results")
                         HStack { Text(record.step.node.title).font(.headline);Spacer();WorkflowStatusBadge(status:record.step.status,comparison:.matching) }
-                        if let error=record.step.error { WorkbenchIssueText(raw: error, key: record.step.errorCode).foregroundStyle(.red).textSelection(.enabled) }
+                        if let error=record.step.error { WorkbenchIssueText(raw: error, key: record.step.errorCode, arguments: record.step.errorArguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
                         if WorkflowModelRoutes.isLanguage(record.step.node.operationID) {
                             WorkflowCallLanguageResultView(controller: controller, record: record)
                         }
@@ -918,7 +918,11 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
                     Text(run.graph.nodes.first(where: { $0.id == run.targetNodeID })?.title ?? text("workspace.unavailableTarget", "目标已不可访问")).font(.callout)
                     if let issue = run.planCheckpoint?.error {
                         let ended = [.cancelled, .rejected].contains(run.status) && run.planCheckpoint?.state == .cancelled && run.planCheckpoint?.records.contains { $0.step.humanTask?.rejected == true } == true
-                        WorkbenchIssueText(raw: issue, key: ended ? "workflow.human.ended" : (run.status == .saving ? nil : run.planCheckpoint?.records.last(where: { $0.step.languageEnd?.interrupted == true })?.step.errorCode)).foregroundStyle(.red)
+                        WorkbenchIssueText(raw: issue, key: ended ? "workflow.human.ended" : run.planCheckpoint?.errorCode,
+                            arguments: run.planCheckpoint?.errorArguments ?? [:]).foregroundStyle(.red)
+                        if let saveCode = run.planCheckpoint?.saveErrorCode {
+                            WorkbenchIssueText(raw: "", key: saveCode, arguments: run.planCheckpoint?.saveErrorArguments ?? [:]).foregroundStyle(.red)
+                        }
                     }
                     if WorkflowCanvasPresentation.canResume(run.status) {
                         recoveryActions(run)
@@ -1437,7 +1441,7 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
     private var statusStrip: some View {
         HStack(spacing: 10) {
             if let reason = controller.readOnlyReason {
-                Label(reason, systemImage: "lock.fill")
+                Label(ChatErrorText.display(reason, code: controller.readOnlyCode, arguments: controller.readOnlyArguments ?? [:], language: languageStore), systemImage: "lock.fill")
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("workflow-read-only")
             }
@@ -1455,13 +1459,21 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
             }
             Spacer()
             if let rawError = controller.errorMessage {
-                let error = controller.errorCode.map { workflowText(languageStore, $0, fallback: rawError) }
+                let error = controller.errorCode.map { workflowText(languageStore, $0, fallback: rawError, arguments: controller.errorArguments ?? [:]) }
                     ?? WorkbenchOwnedIssue.summary(rawError, language: languageStore)
                     ?? workflowRecoveryErrorText(rawError, runs: controller.runs, language: languageStore)
                 VStack(alignment: .leading, spacing: 4) {
                     Label(error, systemImage: "exclamationmark.triangle.fill").lineLimit(2)
                     if controller.errorCode != nil {
-                        DisclosureGroup(consistencyText(languageStore, "error.original")) { Text(rawError).textSelection(.enabled) }
+                        DisclosureGroup(consistencyText(languageStore, "error.original")) {
+                            Text(controller.errorCode ?? "").textSelection(.enabled)
+                            ForEach((controller.errorArguments ?? [:]).keys.sorted(), id: \.self) { name in
+                                Text(name + ": " + (controller.errorArguments?[name] ?? "")).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    if let saveCode = controller.saveErrorCode {
+                        WorkbenchIssueText(raw: "", key: saveCode, arguments: controller.saveErrorArguments ?? [:])
                     }
                 }.foregroundStyle(.red).help(error).accessibilityIdentifier("workflow-error")
                 Button(workflowText(languageStore, "workflow.action.close"),
@@ -2050,7 +2062,7 @@ private struct WorkflowNodeInspector: View {
                 }
                 if case .unavailable(let diagnostic) = comparison { WorkflowTechnicalDetails(value: diagnostic) }
                 if let error = step.error {
-                    WorkbenchIssueText(raw: error, key: step.errorCode)
+                    WorkbenchIssueText(raw: error, key: step.errorCode, arguments: step.errorArguments ?? [:])
                         .foregroundStyle(.red)
                 }
                 if step.status == .waiting {
@@ -2816,7 +2828,7 @@ struct WorkflowCandidatePreview: View {
                 }
                 }.buttonStyle(.plain).disabled(onSelect == nil)
                 if let error = candidate.error {
-                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    Label(ChatErrorText.display(error, code: candidate.errorCode, arguments: candidate.errorArguments ?? [:], language: languageStore), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             }
             .padding(7)

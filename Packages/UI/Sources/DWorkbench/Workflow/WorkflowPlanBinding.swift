@@ -5,7 +5,7 @@ import Foundation
 public enum WorkflowPlanBinding {
     public static func freeze(_ source: WorkflowPlan, defaults: [String: String], registry: WorkflowRegistry = .standard) throws -> WorkflowPlan {
         guard Set(defaults.keys).isSubset(of: Set(WorkflowModelKind.allCases.map(\.rawValue))),
-              defaults.values.allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") }) else { throw WorkflowIssue("模型默认身份无效。") }
+              defaults.values.allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") }) else { throw WorkflowIssue("模型默认身份无效。", code: "workflow.issue.defaultModelIdentityInvalid") }
         var result = source
         for i in result.steps.indices {
             if let kind = registry.operation(result.steps[i].node.operationID)?.definition.modelKind,

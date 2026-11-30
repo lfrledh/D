@@ -34,7 +34,7 @@ enum WorkflowMusicOperations {
             if let input = c.inputs["tempo"] { tempo = try WorkflowTempoMap(datum: await datum(input, services: s)) }
             else { tempo = .init(beatsPerMinute: p["bpm"]?.decimal ?? 120, firstBeatSeconds: p["firstBeatSeconds"]?.decimal ?? 0,
                 numerator: p["numerator"]?.integer ?? 4, denominator: p["denominator"]?.integer ?? 4) }
-            guard let snap = WorkflowMusicSnap(rawValue: p["snap"]?.string ?? "") else { throw WorkflowIssue("量化方式未知。") }
+            guard let snap = WorkflowMusicSnap(rawValue: p["snap"]?.string ?? "") else { throw WorkflowIssue("量化方式未知。", code: "workflow.issue.unknownQuantization") }
             return .outputs(["output": .data(try WorkflowMusicPrograms.align(sequence: sequence, tempo: tempo, snap: snap).datum())])
         })
     static let keys = WorkflowOperation(definition: .init(id: "d.music.keys", title: "查看调性候选", detail: "时长加权音阶匹配；分数不是概率，不替用户决定。",
@@ -54,7 +54,7 @@ enum WorkflowMusicOperations {
         fields: [.init("pattern", "织体", .choice(["sustained", "arpeggio"]), .text("sustained"))]), execute: { c, s in
             let value = try await datum(c.inputs["input"] ?? c.node.dataConfiguration?.value.map(WorkflowValue.data), services: s)
             let track = try WorkflowChordTrack(datum: value)
-            guard let pattern = WorkflowChordPattern(rawValue: c.node.parameters["pattern"]?.string ?? "") else { throw WorkflowIssue("和弦织体无效。") }
+            guard let pattern = WorkflowChordPattern(rawValue: c.node.parameters["pattern"]?.string ?? "") else { throw WorkflowIssue("和弦织体无效。", code: "workflow.issue.invalidChordTexture") }
             return .outputs(["output": .data(try track.datum()), "notes": .data(try WorkflowMusicPrograms.chordNotes(track: track, pattern: pattern).datum())])
         })
     static let render = WorkflowOperation(definition: .init(id: "d.music.render", title: "音符合成试听", detail: "确定性正弦参考音；供纠错试听，不冒充钢琴或歌声模型。",
@@ -77,7 +77,7 @@ enum WorkflowMusicOperations {
             if let value = c.inputs["notes"] { notes = try WorkflowNoteSequence(datum: await datum(value, services: s)) } else { notes = nil }
             let track: WorkflowChordTrack?
             if let value = c.inputs["chords"] { track = try WorkflowChordTrack(datum: await datum(value, services: s)) } else { track = nil }
-            guard let seed = UInt64(c.node.parameters["seed"]?.string ?? "") else { throw WorkflowIssue("音乐 seed 无效。") }
+            guard let seed = UInt64(c.node.parameters["seed"]?.string ?? "") else { throw WorkflowIssue("音乐 seed 无效。", code: "workflow.issue.invalidMusicSeed") }
             let sequence = try WorkflowMRT2Condition.make(notes: notes, chords: track, durationFrames: c.node.parameters["durationFrames"]?.integer ?? 100)
             let parents = Array(Set((notes?.sources ?? []) + (track?.sources ?? []) + c.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }))
                 .sorted { $0.assetID.uuidString < $1.assetID.uuidString }
@@ -97,26 +97,26 @@ enum WorkflowMusicOperations {
             })
     }
     @MainActor static func datum(_ value: WorkflowValue?, services: any WorkflowOperationServices) async throws -> WorkflowDatum {
-        guard let value else { throw WorkflowIssue("缺少音乐数据。") }
+        guard let value else { throw WorkflowIssue("缺少音乐数据。", code: "workflow.issue.musicDataMissing") }
         if let ref = value.asset {
-            guard [.notes, .chords, .tempo].contains(ref.kind) else { throw WorkflowIssue("需要明确的音符、和弦或速度资产。") }
+            guard [.notes, .chords, .tempo].contains(ref.kind) else { throw WorkflowIssue("需要明确的音符、和弦或速度资产。", code: "workflow.issue.explicitMusicAssetRequired") }
             return try JSONDecoder().decode(WorkflowDatum.self, from: await services.readData(ref))
         }
-        guard let datum = value.datum else { throw WorkflowIssue("需要结构化音乐数据。") }
+        guard let datum = value.datum else { throw WorkflowIssue("需要结构化音乐数据。", code: "workflow.issue.structuredMusicRequired") }
         try datum.validate(); return datum
     }
 }
 /// The 25 Hz rounding is explicit recipe behavior, never a change to editable score data.
 enum WorkflowMRT2Condition {
     static func make(notes: WorkflowNoteSequence?, chords: WorkflowChordTrack?, durationFrames: Int) throws -> AudioNoteSequence {
-        guard (1...400).contains(durationFrames) else { throw WorkflowIssue("当前 MRT2 配方支持1…400个25Hz条件帧。") }
+        guard (1...400).contains(durationFrames) else { throw WorkflowIssue("当前 MRT2 配方支持1…400个25Hz条件帧。", code: "workflow.issue.mrt2FrameRange") }
         var values: [WorkflowNoteSequence] = []
         if let notes { values.append(notes) }
         if let chords { values.append(try WorkflowMusicPrograms.chordNotes(track: chords, pattern: .sustained)) }
         var output: [AudioNoteEvent] = []
         for value in values {
             try value.validate()
-            if value.clock == .quarterNotes && value.tempo == nil { throw WorkflowIssue("拍时间音符需要显式速度映射。") }
+            if value.clock == .quarterNotes && value.tempo == nil { throw WorkflowIssue("拍时间音符需要显式速度映射。", code: "workflow.issue.beatNotesTempoRequired") }
             func seconds(_ time: Double) -> Double {
                 workflowMusicTimelineSeconds(time, clock: value.clock, tempo: value.tempo)
             }
@@ -125,7 +125,7 @@ enum WorkflowMRT2Condition {
                 guard start >= 0, end <= Double(durationFrames) / 25,
                       let a = Int(exactly: (start * 25).rounded(.toNearestOrAwayFromZero)),
                       let b = Int(exactly: (end * 25).rounded(.toNearestOrAwayFromZero)), b > a else {
-                    throw WorkflowIssue("音符超出小样范围或短于25Hz条件分辨率；请明确修改片段，不会静默截断。")
+                    throw WorkflowIssue("音符超出小样范围或短于25Hz条件分辨率；请明确修改片段，不会静默截断。", code: "workflow.issue.mrt2NoteRange")
                 }
                 output.append(.init(pitch: note.pitch, startFrame: a, endFrame: b))
             }

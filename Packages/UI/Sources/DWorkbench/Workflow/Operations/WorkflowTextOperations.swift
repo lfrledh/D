@@ -87,7 +87,7 @@ enum WorkflowTextOperations {
                 text = try WorkflowScalarReader.text("fallbackText", in: context.node)
                 parents = []
             }
-            guard !text.isEmpty else { throw WorkflowIssue("改写文字不能为空。", nodeID: context.node.id, port: "input") }
+            guard !text.isEmpty else { throw WorkflowIssue("改写文字不能为空。", nodeID: context.node.id, port: "input", code: "workflow.validation.rewriteTextEmpty") }
             try WorkflowExecution.ensureTextLimit(text, node: context.node, port: "input")
             let output = try await services.rewriteText(text, parents: parents, context: context)
             return .outputs(["output": .asset(output)])

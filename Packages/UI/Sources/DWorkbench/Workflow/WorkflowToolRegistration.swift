@@ -22,7 +22,7 @@ public struct WorkflowToolRegistration: Codable, Sendable, Equatable {
               Set(outputLabels.keys).isSubset(of: Set(interface.outputs.map(\.name))),
               (Array(inputLabels.values) + Array(outputLabels.values)).allSatisfy({
                   !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 256
-              }) else { throw WorkflowIssue("登记信息版本、用途或公开端口名称无效；执行端口身份不会被改写。") }
+              }) else { throw WorkflowIssue("登记信息版本、用途或公开端口名称无效；执行端口身份不会被改写。", code: "workflow.issue.toolRegistrationInvalid") }
     }
 
     /// Used only at an edit-history boundary, never during canvas presentation.

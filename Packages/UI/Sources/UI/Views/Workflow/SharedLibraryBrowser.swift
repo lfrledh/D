@@ -20,7 +20,7 @@ struct SharedLibraryCollectionFeedback {
               case .sources(let sources) = context.source,
               let request = controller.collectionRequests.first(where: { $0.id == requestID }),
               request.owner == controller.assetLibraryOwner, request.sources == sources else { return .obsolete }
-        if let error = request.error { return .failed(.init(error, code: request.errorCode)) }
+        if let error = request.error { return .failed(.init(error, code: request.errorCode, arguments: request.errorArguments ?? [:])) }
         if request.completed { return durablyCompleted || !(controller.isSaving || controller.hasPendingSaves) ? .completed : .pending }
         return .pending
     }

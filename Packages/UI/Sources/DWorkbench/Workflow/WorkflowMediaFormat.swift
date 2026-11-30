@@ -39,7 +39,7 @@ public enum WorkflowMediaFormat {
         case noteType: return try WorkflowNoteSequence(datum: datum).sources
         case chordType: return try WorkflowChordTrack(datum: datum).sources
         case tempoType: _ = try WorkflowTempoMap(datum: datum); return []
-        default: throw WorkflowIssue("不支持此结构化媒体格式。")
+        default: throw WorkflowIssue("不支持此结构化媒体格式。", code: "workflow.issue.structuredMediaUnsupported")
         }
     }
 }

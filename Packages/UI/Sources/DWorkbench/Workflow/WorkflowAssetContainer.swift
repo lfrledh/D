@@ -40,6 +40,8 @@ public enum WorkflowAssetContainer {
         public let id: String
         public let value: WorkflowValue?
         public let failure: String?
+        public var failureCode: String? = nil
+        public var failureArguments: [String: String]? = nil
         public var selectable: Bool { value != nil && failure == nil }
     }
 
@@ -51,7 +53,9 @@ public enum WorkflowAssetContainer {
             }
             return candidates.map { candidate in
                 Item(id: candidate.id.uuidString, value: candidate.asset.map(WorkflowValue.asset),
-                     failure: candidate.error ?? (candidate.asset == nil ? "Missing candidate asset" : nil))
+                     failure: candidate.error ?? (candidate.asset == nil ? "Missing candidate asset" : nil),
+                     failureCode: candidate.error != nil ? candidate.errorCode : (candidate.asset == nil ? "container.issue.missingCandidateAsset" : nil),
+                     failureArguments: candidate.errorArguments)
             }
         case .data(.list(_, let items)):
             try value.datum?.validate()
