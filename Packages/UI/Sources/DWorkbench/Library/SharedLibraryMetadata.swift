@@ -175,8 +175,39 @@ public struct SharedLibraryTagEditBaseline: Sendable {
 public enum SharedLibraryError: Error, LocalizedError, Equatable {
     case invalidName, duplicateName(String), missingTag, missingFolder, missingQuery
     case invalidKey, invalidReference, folderCycle, folderDepth, invalidMembership, tagInSavedQuery
-    case limitExceeded(String), unsupportedSchema(Int), corruptedMetadata(String)
+    case limitExceeded(String, presentationCode: String? = nil, arguments: [String: String]? = nil)
+    case unsupportedSchema(Int)
+    case corruptedMetadata(String, presentationCode: String? = nil, arguments: [String: String]? = nil)
     case invalidFileURL, externalChange, staleTagEdit, staleAnnotation, invalidProperty
+
+    public var presentation: WorkflowIssue {
+    let code: String
+    var arguments: [String: String] = [:]
+    switch self {
+    case .invalidName: code = "invalidName"
+    case .duplicateName(let name): code = "duplicateName"; arguments["name"] = name
+    case .missingTag: code = "missingTag"
+    case .missingFolder: code = "missingFolder"
+    case .missingQuery: code = "missingQuery"
+    case .invalidKey: code = "invalidKey"
+    case .invalidReference: code = "invalidReference"
+    case .folderCycle: code = "folderCycle"
+    case .folderDepth: code = "folderDepth"
+    case .invalidMembership: code = "invalidMembership"
+    case .tagInSavedQuery: code = "tagInSavedQuery"
+    case .limitExceeded(_, let key, let values):
+        return WorkflowIssue(localizedDescription, code: key ?? "metadata.error.limitExceededUnknown", arguments: values ?? [:])
+    case .unsupportedSchema(let version): code = "unsupportedSchema"; arguments["version"] = String(version)
+    case .corruptedMetadata(_, let key, let values):
+        return WorkflowIssue(localizedDescription, code: key ?? "metadata.error.corruptedUnknown", arguments: values ?? [:])
+    case .invalidFileURL: code = "invalidFileURL"
+    case .externalChange: code = "externalChange"
+    case .staleTagEdit: code = "staleTagEdit"
+    case .staleAnnotation: code = "staleAnnotation"
+    case .invalidProperty: code = "invalidProperty"
+    }
+        return WorkflowIssue(localizedDescription, code: "metadata.error." + code, arguments: arguments)
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -191,10 +222,10 @@ public enum SharedLibraryError: Error, LocalizedError, Equatable {
         case .folderDepth: "Folders can be at most four levels deep."
         case .invalidMembership: "Only manual folders accept members."
         case .tagInSavedQuery: "Edit saved queries that reference this tag before deleting it."
-        case .limitExceeded(let detail): "Metadata limit exceeded: \(detail)"
+        case .limitExceeded(let detail, _, _): "Metadata limit exceeded: \(detail)"
         case .unsupportedSchema(let version): "Unsupported library metadata schema \(version). Restore or upgrade the file before editing."
-        case .corruptedMetadata(let detail): "Library metadata needs recovery: \(detail)"
-        case .invalidProperty: "Invalid typed query or scope. Missing values are not zero. / 属性条件或范围无效。"
+        case .corruptedMetadata(let detail, _, _): "Library metadata needs recovery: \(detail)"
+        case .invalidProperty: "Invalid typed query or scope. Missing values are not zero."
         case .invalidFileURL: "Library metadata requires a local file URL."
         case .externalChange: "Library metadata changed on disk. Reopen or recover before editing."
         case .staleAnnotation: "This result information changed while editing. Your draft is retained; reopen to compare the current values."
@@ -238,12 +269,12 @@ public final class SharedLibraryStore {
         }
         let header: SharedLibraryHeader
         do { header = try JSONDecoder().decode(SharedLibraryHeader.self, from: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
         guard [1, 2, 3].contains(header.schema) else { throw SharedLibraryError.unsupportedSchema(header.schema) }
         try Self.rejectUnknownFields(data, schema: header.schema)
         let envelope: SharedLibraryEnvelope
         do { envelope = try JSONDecoder().decode(SharedLibraryEnvelope.self, from: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
         try Self.validate(envelope.metadata)
         metadata = envelope.metadata
         diskBaseline = data; diskSchema = header.schema
@@ -536,7 +567,7 @@ public final class SharedLibraryStore {
     private func persist(_ value: SharedLibraryMetadata) throws {
         let data = try JSONEncoder().encode(SharedLibraryEnvelope(schema: 3, metadata: value))
         guard data.count <= 8 * 1_024 * 1_024 else {
-            throw SharedLibraryError.limitExceeded("file exceeds 8 MiB")
+            throw SharedLibraryError.limitExceeded("file exceeds 8 MiB", presentationCode: "metadata.failure.fileSize")
         }
         guard let fileURL else { return }
         let current = try Self.readDisk(fileURL)
@@ -557,11 +588,11 @@ public final class SharedLibraryStore {
         do {
             let size = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber
             if let size, size.intValue > 8 * 1_024 * 1_024 {
-                throw SharedLibraryError.limitExceeded("file exceeds 8 MiB")
+                throw SharedLibraryError.limitExceeded("file exceeds 8 MiB", presentationCode: "metadata.failure.fileSize")
             }
             let data = try Data(contentsOf: fileURL)
             guard data.count <= 8 * 1_024 * 1_024 else {
-                throw SharedLibraryError.limitExceeded("file exceeds 8 MiB")
+                throw SharedLibraryError.limitExceeded("file exceeds 8 MiB", presentationCode: "metadata.failure.fileSize")
             }
             return data
         } catch {
@@ -578,34 +609,34 @@ public final class SharedLibraryStore {
     private static func rejectUnknownFields(_ data: Data, schema: Int) throws {
         let rootObject: Any
         do { rootObject = try JSONSerialization.jsonObject(with: data) }
-        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription) }
+        catch { throw SharedLibraryError.corruptedMetadata(error.localizedDescription, presentationCode: "metadata.failure.decoding", arguments: WorkflowIssue.causeArguments(for: error)) }
         guard let root = rootObject as? [String: Any], let body = root["metadata"] as? [String: Any] else {
-            throw SharedLibraryError.corruptedMetadata("invalid envelope")
+            throw SharedLibraryError.corruptedMetadata("invalid envelope", presentationCode: "metadata.failure.envelope")
         }
         try checkFields(root, allowed: ["schema", "metadata"])
         try checkFields(body, allowed: Set(["tags", "folders", "savedQueries", "tagAssignments", "importedLegacyKeys"]).union(schema >= 3 ? ["runtimeAnnotations"] : []))
         if let annotations = body["runtimeAnnotations"] {
             for annotation in try encodedValues(annotations) {
-                guard let fields = annotation as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid runtime annotation") }
+                guard let fields = annotation as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid runtime annotation", presentationCode: "metadata.failure.annotation") }
                 try checkFields(fields, allowed: ["name", "note", "favorite"])
             }
         }
         if let tags = body["tags"] {
             for tag in try encodedValues(tags) {
-                guard let fields = tag as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid tag") }
+                guard let fields = tag as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid tag", presentationCode: "metadata.failure.tag") }
                 try checkFields(fields, allowed: ["id", "name"])
             }
         }
         if let folders = body["folders"] {
             for folder in try encodedValues(folders) {
-                guard let fields = folder as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid folder") }
+                guard let fields = folder as? [String: Any] else { throw SharedLibraryError.corruptedMetadata("invalid folder", presentationCode: "metadata.failure.category") }
                 try checkFields(fields, allowed: ["id", "name", "parentID", "memberKeys"])
             }
         }
         if let savedQueries = body["savedQueries"] {
             for saved in try encodedValues(savedQueries) {
                 guard let fields = saved as? [String: Any], let query = fields["query"] as? [String: Any] else {
-                    throw SharedLibraryError.corruptedMetadata("invalid saved query")
+                    throw SharedLibraryError.corruptedMetadata("invalid saved query", presentationCode: "metadata.failure.query")
                 }
                 try checkFields(fields, allowed: ["id", "name", "query"])
                 try checkFields(query, allowed: Set(["text", "kinds", "roles", "inputs", "outputs",
@@ -630,7 +661,7 @@ public final class SharedLibraryStore {
     private static func checkFields(_ object: [String: Any], allowed: Set<String>) throws {
         let unknown = Set(object.keys).subtracting(allowed)
         guard unknown.isEmpty else {
-            throw SharedLibraryError.corruptedMetadata("unknown field: \(unknown.sorted().joined(separator: ", "))")
+            throw SharedLibraryError.corruptedMetadata("unknown field: \(unknown.sorted().joined(separator: ", "))", presentationCode: "metadata.failure.unknownField", arguments: ["fields": unknown.sorted().joined(separator: ", ")])
         }
     }
 
@@ -639,7 +670,7 @@ public final class SharedLibraryStore {
         if let array = object as? [Any], array.count.isMultiple(of: 2) {
             return stride(from: 1, to: array.count, by: 2).map { array[$0] }
         }
-        throw SharedLibraryError.corruptedMetadata("invalid dictionary encoding")
+        throw SharedLibraryError.corruptedMetadata("invalid dictionary encoding", presentationCode: "metadata.failure.dictionary")
     }
 
     private static func sameBytes(_ lhs: String, _ rhs: String) -> Bool {
@@ -670,14 +701,14 @@ public final class SharedLibraryStore {
                 + query.contentKinds.count + query.readiness.count + query.compatibility.count
                 + query.allTagIDs.count + query.anyTagIDs.count
         }
-        guard objects <= 10_000 else { throw SharedLibraryError.limitExceeded("10,000 metadata objects and relations") }
+        guard objects <= 10_000 else { throw SharedLibraryError.limitExceeded("10,000 metadata objects and relations", presentationCode: "metadata.failure.objects") }
         for (key, annotation) in value.runtimeAnnotations {
             guard WorkflowValueIdentity.isStorageKey(key) else { throw SharedLibraryError.invalidKey }
             try annotation.validate()
         }
         var tagNames: Set<Data> = []
         for (id, tag) in value.tags {
-            guard id == tag.id else { throw SharedLibraryError.corruptedMetadata("tag ID mismatch") }
+            guard id == tag.id else { throw SharedLibraryError.corruptedMetadata("tag ID mismatch", presentationCode: "metadata.failure.tagID") }
             guard try sameBytes(name(tag.name, maximum: 32), tag.name) else { throw SharedLibraryError.invalidName }
             guard tagNames.insert(Data(tag.name.utf8)).inserted else { throw SharedLibraryError.duplicateName(tag.name) }
         }
@@ -688,7 +719,7 @@ public final class SharedLibraryStore {
         guard value.importedLegacyKeys.allSatisfy(validKey) else { throw SharedLibraryError.invalidKey }
         var folderNames: [UUID?: Set<Data>] = [:]
         for (id, folder) in value.folders {
-            guard id == folder.id else { throw SharedLibraryError.corruptedMetadata("folder ID mismatch") }
+            guard id == folder.id else { throw SharedLibraryError.corruptedMetadata("folder ID mismatch", presentationCode: "metadata.failure.categoryID") }
             guard try sameBytes(name(folder.name, maximum: 80), folder.name) else { throw SharedLibraryError.invalidName }
             // Names are unique within each parent, not across the entire folder tree.
             guard folderNames[folder.parentID, default: []].insert(Data(folder.name.utf8)).inserted else {
@@ -708,10 +739,10 @@ public final class SharedLibraryStore {
         }
         var queryNames: Set<Data> = []
         for (id, saved) in value.savedQueries {
-            guard id == saved.id else { throw SharedLibraryError.corruptedMetadata("query ID mismatch") }
+            guard id == saved.id else { throw SharedLibraryError.corruptedMetadata("query ID mismatch", presentationCode: "metadata.failure.queryID") }
             guard try sameBytes(name(saved.name, maximum: 80), saved.name) else { throw SharedLibraryError.invalidName }
             guard queryNames.insert(Data(saved.name.utf8)).inserted else { throw SharedLibraryError.duplicateName(saved.name) }
-            guard saved.query.text.count <= 256 else { throw SharedLibraryError.limitExceeded("query text") }
+            guard saved.query.text.count <= 256 else { throw SharedLibraryError.limitExceeded("query text", presentationCode: "metadata.failure.queryText") }
             let ids = saved.query.allTagIDs.union(saved.query.anyTagIDs)
             guard ids.allSatisfy({ value.tags[$0] != nil }) else { throw SharedLibraryError.invalidReference }
         }

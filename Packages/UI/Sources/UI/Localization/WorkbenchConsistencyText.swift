@@ -15,37 +15,10 @@ import DWorkbench
 
 @MainActor private enum ConsistencyLanguageDefaults { static let english = UILanguageStore(preferredLanguages: ["en"]) }
 
-/// Known metadata failures use semantic keys; foreign and historical diagnostics
-/// remain verbatim. Neither the localized sentence nor the raw diagnostic is an ID.
+/// Typed metadata failures retain language-independent identity until presentation.
 @MainActor func sharedLibraryErrorText(_ error: any Error, language: UILanguageStore?) -> String {
-    if let issue = error as? WorkflowIssue, let key = issue.code {
-        return workflowText(language, key, fallback: issue.reason)
-    }
-    guard let error = error as? SharedLibraryError else { return error.localizedDescription }
-    let code: String
-    var arguments: [String: String] = [:]
-    switch error {
-    case .invalidName: code = "invalidName"
-    case .duplicateName(let name): code = "duplicateName"; arguments["name"] = name
-    case .missingTag: code = "missingTag"
-    case .missingFolder: code = "missingFolder"
-    case .missingQuery: code = "missingQuery"
-    case .invalidKey: code = "invalidKey"
-    case .invalidReference: code = "invalidReference"
-    case .folderCycle: code = "folderCycle"
-    case .folderDepth: code = "folderDepth"
-    case .invalidMembership: code = "invalidMembership"
-    case .tagInSavedQuery: code = "tagInSavedQuery"
-    case .limitExceeded(let detail): code = "limitExceeded"; arguments["detail"] = detail
-    case .unsupportedSchema(let version): code = "unsupportedSchema"; arguments["version"] = String(version)
-    case .corruptedMetadata(let detail): code = "corruptedMetadata"; arguments["detail"] = detail
-    case .invalidFileURL: code = "invalidFileURL"
-    case .externalChange: code = "externalChange"
-    case .staleTagEdit: code = "staleTagEdit"
-    case .staleAnnotation: code = "staleAnnotation"
-    case .invalidProperty: code = "invalidProperty"
-    }
-    return workflowText(language, "metadata.error." + code, arguments: arguments)
+    let issue = WorkflowIssue.presentation(for: error)
+    return workflowText(language, issue?.code ?? "workflow.stepStatus.failed", arguments: issue?.arguments ?? [:])
 }
 
 @MainActor func chatConnectionText(_ status: ChatMCPStatus, language: UILanguageStore?) -> String {

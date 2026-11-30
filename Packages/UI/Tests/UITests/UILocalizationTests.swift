@@ -505,3 +505,47 @@ extension UILocalizationTests {
         #expect(restored.arguments?["additionalCause.code"] == "5")
     }
 }
+
+extension UILocalizationTests {
+    @Test func libraryAndMusicFailuresKeepTypedReasonsWhenLanguageChanges() throws {
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let cases: [(MusicCreationDraft, String, String)] = [
+            (.init(), "0.01", "duration"),
+            (.init(notes: [.init(pitchText: "C4", startText: "bad", durationText: "1")], hasNoteCondition: true), "2", "noteStart"),
+            (.init(notes: [.init(pitchText: "C4", startText: "0", durationText: "0.01")], hasNoteCondition: true), "2", "noteDuration")
+        ]
+        for (draft, duration, field) in cases {
+            do { _ = try draft.makeSequence(durationText: duration); Issue.record("Invalid music field was accepted") }
+            catch {
+                let issue = try #require(WorkflowIssue.presentation(for: error))
+                let code = try #require(issue.code)
+                #expect(code.hasSuffix("." + field))
+                try language.select("zh-Hans")
+                let chinese = workflowText(language, code, arguments: issue.arguments ?? [:])
+                #expect(!chinese.contains("duration") && !chinese.contains("note") && !chinese.contains("{field}"))
+                try language.select("en")
+                #expect(workflowText(language, code) != chinese)
+            }
+        }
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent("library-localization-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("metadata.json")
+        let bytes = Data("{\"schema\":3,\"metadata\":{},\"unexpected\":true}".utf8)
+        try bytes.write(to: file)
+        do { _ = try SharedLibraryStore(fileURL: file); Issue.record("Unknown library field was accepted") }
+        catch {
+            let issue = try #require(WorkflowIssue.presentation(for: error))
+            #expect(issue.code == "metadata.failure.unknownField")
+            #expect(issue.arguments?["fields"] == "unexpected")
+            for locale in ["en", "zh-Hans"] {
+                try language.select(locale)
+                let text = sharedLibraryErrorText(error, language: language)
+                #expect(text.contains("unexpected") && !text.contains("{fields}"))
+                #expect(text.contains(locale == "en" ? "unknown fields" : "未知字段"))
+            }
+        }
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+}

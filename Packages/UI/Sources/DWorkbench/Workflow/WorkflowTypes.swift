@@ -247,6 +247,9 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
     public static func presentation(for error: any Error) -> WorkflowIssue? {
         if let model = error as? ModelLibraryError { return model.presentation }
         if let project = error as? ProjectStoreError { return project.presentation }
+        if let value = error as? SharedLibraryError { return value.presentation }
+        if let value = error as? LibraryTagsError { return value.presentation }
+        if let value = error as? ModelNodeTagStoreError { return value.presentation }
         if let extraction = error as? DocumentTextExtractionError { return extraction.presentation }
         if let value = error as? AudioMediaError { return value.presentation }
         if let value = error as? VideoInspectionError { return value.presentation }

@@ -37,7 +37,7 @@ final class WorkbenchBootstrap {
     private(set) var libraryModel: ModelLibraryModel?
     private(set) var nodeTags: ModelNodeTagStore?
     private(set) var sharedLibrary: SharedLibraryStore?
-    private(set) var sharedLibraryIssue: String?
+    private(set) var sharedLibraryIssue: WorkflowIssue?
     private(set) var languageStore = UILanguageStore()
     private(set) var startupError: String?
     private(set) var audioEngineIssue: String?
@@ -148,7 +148,7 @@ final class WorkbenchBootstrap {
                 tips?.start()
             }
             do { sharedLibrary = try SharedLibraryStore(fileURL: libraryDirectory.deletingLastPathComponent().appendingPathComponent("shared-library.json")) }
-            catch { sharedLibraryIssue = "资料整理记录无法读取，已保留原件：" + error.localizedDescription }
+            catch { sharedLibraryIssue = WorkflowIssue("资料整理记录无法读取，已保留原件：" + error.localizedDescription, code: "metadata.failure.startup", arguments: WorkflowIssue.causeArguments(for: error)) }
             let accessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("AudioProcessAccess", isDirectory: true)
             let availability = Self.prepareAudioEngine(resolve: {

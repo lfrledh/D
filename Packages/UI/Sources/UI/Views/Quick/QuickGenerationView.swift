@@ -589,6 +589,10 @@ struct QuickGenerationView: View {
                                 }
                                 LowMemoryExecutionDetails(records: run.executionRecords ?? [])
                                 if run.languageEnd == nil {
+                                    if let code = LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) {
+                                        WorkbenchIssueText(raw: run.issue ?? "", key: code)
+                                            .font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                                    }
                                     let failedCandidates = run.candidates.filter { $0.error != nil }
                                     if !failedCandidates.isEmpty {
                                         ForEach(failedCandidates) { candidate in
@@ -596,8 +600,8 @@ struct QuickGenerationView: View {
                                                 arguments: (candidate.errorArguments ?? [:]).merging(["candidateID": candidate.id.uuidString, "seed": candidate.seed]) { current, _ in current })
                                                 .font(.caption).foregroundStyle(.red).textSelection(.enabled)
                                         }
-                                    } else if let issue = run.issue {
-                                        WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) ?? run.issueCode, arguments: run.issueArguments ?? [:])
+                                    } else if let issue = run.issue, LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) == nil {
+                                        WorkbenchIssueText(raw: issue, key: run.issueCode, arguments: run.issueArguments ?? [:])
                                             .font(.caption).foregroundStyle(.red).textSelection(.enabled)
                                     }
                                 }

@@ -43,6 +43,6 @@ public struct WorkflowValueAnnotation: Codable, Sendable, Equatable {
     }
     public func validate() throws {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 256 else { throw SharedLibraryError.invalidName }
-        guard note.utf8.count <= 16_384 else { throw SharedLibraryError.limitExceeded("result note exceeds 16 KiB") }
+        guard note.utf8.count <= 16_384 else { throw SharedLibraryError.limitExceeded("result note exceeds 16 KiB", presentationCode: "metadata.failure.resultNote") }
     }
 }

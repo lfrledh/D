@@ -6,6 +6,15 @@ public enum LibraryTagsError: Error, Equatable, LocalizedError, Sendable {
     case tooManyTags(maximum: Int)
     case tagTooLong(tag: String, maximumCharacters: Int)
 
+    public var presentation: WorkflowIssue {
+        switch self {
+        case .emptyTag: WorkflowIssue(localizedDescription, code: "library.tags.emptyTag")
+        case .duplicateTag(let tag): WorkflowIssue(localizedDescription, code: "library.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
+        case .tooManyTags(let maximum): WorkflowIssue(localizedDescription, code: "library.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
+        case .tagTooLong(let tag, let maximumCharacters): WorkflowIssue(localizedDescription, code: "library.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .emptyTag:

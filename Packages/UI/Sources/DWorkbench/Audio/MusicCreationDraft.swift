@@ -40,7 +40,7 @@ public struct MusicCreationDraft: Codable, Sendable, Equatable {
         let durationFrames = try MusicDraftValue.frames(
             from: durationText,
             allowingZero: false,
-            field: "duration"
+            field: .duration
         )
 
         let events: [AudioNoteEvent]?
@@ -53,12 +53,12 @@ public struct MusicCreationDraft: Codable, Sendable, Equatable {
                 let startFrame = try MusicDraftValue.frames(
                     from: note.startText,
                     allowingZero: true,
-                    field: "note start"
+                    field: .noteStart
                 )
                 let noteDuration = try MusicDraftValue.frames(
                     from: note.durationText,
                     allowingZero: false,
-                    field: "note duration"
+                    field: .noteDuration
                 )
                 let (endFrame, overflow) = startFrame.addingReportingOverflow(noteDuration)
                 guard !overflow else {
@@ -80,27 +80,32 @@ private enum MusicDraftValue {
     private static let maximumTimeBytes = 64
     private static let maximumPitchBytes = 16
 
-    static func frames(from text: String, allowingZero: Bool, field: String) throws -> Int {
+    enum TimeField: String {
+        case duration, noteStart, noteDuration
+        var diagnosticName: String { switch self { case .duration: "duration"; case .noteStart: "note start"; case .noteDuration: "note duration" } }
+    }
+
+    static func frames(from text: String, allowingZero: Bool, field: TimeField) throws -> Int {
         let bytes = Array(text.utf8)
         guard !bytes.isEmpty, bytes.count <= maximumTimeBytes else {
-            throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+            throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
         }
 
         var dot: Int?
         for (index, byte) in bytes.enumerated() {
             if byte == 46 {
                 guard dot == nil else {
-                    throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+                    throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
                 }
                 dot = index
             } else if !(48...57).contains(byte) {
-                throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+                throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
             }
         }
 
         let wholeEnd = dot ?? bytes.count
         guard wholeEnd > 0, dot.map({ $0 + 1 < bytes.count }) ?? true else {
-            throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+            throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
         }
 
         var whole = 0
@@ -108,7 +113,7 @@ private enum MusicDraftValue {
             let (scaled, multiplyOverflow) = whole.multipliedReportingOverflow(by: 10)
             let (next, addOverflow) = scaled.addingReportingOverflow(Int(byte - 48))
             guard !multiplyOverflow, !addOverflow else {
-                throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+                throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
             }
             whole = next
         }
@@ -116,7 +121,7 @@ private enum MusicDraftValue {
         var fraction = dot.map { Array(bytes[($0 + 1)...]) } ?? []
         while fraction.last == 48 { fraction.removeLast() }
         guard fraction.count <= 2 else {
-            throw InferenceFailure.invalidRequest("\(field.capitalized) must align to 40 ms frames.", presentationCode: "media.request.invalidRequest.musicFieldAlignment", arguments: ["field": String(describing: field.capitalized)])
+            throw InferenceFailure.invalidRequest("\(field.diagnosticName.capitalized) must align to 40 ms frames.", presentationCode: "media.request.invalidRequest.musicFieldAlignment." + field.rawValue)
         }
 
         var hundredths = 0
@@ -126,13 +131,13 @@ private enum MusicDraftValue {
             hundredths = Int(fraction[0] - 48) * 10 + Int(fraction[1] - 48)
         }
         guard hundredths.isMultiple(of: 4) else {
-            throw InferenceFailure.invalidRequest("\(field.capitalized) must align to 40 ms frames.", presentationCode: "media.request.invalidRequest.musicFieldAlignment", arguments: ["field": String(describing: field.capitalized)])
+            throw InferenceFailure.invalidRequest("\(field.diagnosticName.capitalized) must align to 40 ms frames.", presentationCode: "media.request.invalidRequest.musicFieldAlignment." + field.rawValue)
         }
 
         let (wholeFrames, multiplyOverflow) = whole.multipliedReportingOverflow(by: 25)
         let (frames, addOverflow) = wholeFrames.addingReportingOverflow(hundredths / 4)
         guard !multiplyOverflow, !addOverflow, allowingZero ? frames >= 0 : frames > 0 else {
-            throw InferenceFailure.invalidRequest("Invalid \(field).", presentationCode: "media.request.invalidRequest.musicFieldInvalid", arguments: ["field": String(describing: field)])
+            throw InferenceFailure.invalidRequest("Invalid \(field.diagnosticName).", presentationCode: "media.request.invalidRequest.musicFieldInvalid." + field.rawValue)
         }
         return frames
     }

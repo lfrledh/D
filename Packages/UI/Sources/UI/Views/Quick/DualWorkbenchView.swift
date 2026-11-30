@@ -51,7 +51,7 @@ public struct DualWorkbenchView: View {
     let library: ModelLibraryModel
     let nodeTags: ModelNodeTagStore
     let metadata: SharedLibraryStore?
-    let metadataIssue: String?
+    let metadataIssue: WorkflowIssue?
     @State private var projects: [ProjectManifest] = []
     @State private var libraryMetadata: [String: ProjectAssetMetadataSnapshot] = [:]
     @State private var libraryRefreshGeneration = UUID()
@@ -212,7 +212,7 @@ public struct DualWorkbenchView: View {
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var noticesVisible = false
     public init(model: WorkbenchModel, quickModel: WorkbenchModel, quick: QuickGenerationController,
-                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: String? = nil, settingsRequest: Binding<UUID?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
+                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: WorkflowIssue? = nil, settingsRequest: Binding<UUID?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
         self._settingsRequest = settingsRequest
         self.windowHasSheet = windowHasSheet
         self.automaticWorkspace = automaticWorkspace
@@ -974,7 +974,7 @@ public struct DualWorkbenchView: View {
                 Button(baselineText(language, "label.back"), systemImage: "chevron.left") {
                     if let onBack { onBack() } else { libraryVisible = false }
                 }
-                Text(metadataIssue ?? consistencyText(language, "error.organization")).textSelection(.enabled)
+                WorkbenchIssueText(raw: metadataIssue?.reason ?? "", key: metadataIssue?.code ?? "consistency.error.organization", arguments: metadataIssue?.arguments ?? [:]).textSelection(.enabled)
                 Button(baselineText(language, "label.modelsAndDownloadsAction")) { libraryVisible = false; library.presentManagement() }
             }.padding()
         }

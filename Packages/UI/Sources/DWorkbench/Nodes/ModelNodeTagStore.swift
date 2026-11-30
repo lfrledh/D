@@ -7,6 +7,16 @@ public enum ModelNodeTagStoreError: Error, Equatable, LocalizedError, Sendable {
     case tooManyTags(maximum: Int)
     case tagTooLong(tag: String, maximumCharacters: Int)
 
+    public var presentation: WorkflowIssue {
+        switch self {
+        case .corruptRecord: WorkflowIssue(localizedDescription, code: "model.tags.corruptRecord")
+        case .emptyTag: WorkflowIssue(localizedDescription, code: "model.tags.emptyTag")
+        case .duplicateTag(let tag): WorkflowIssue(localizedDescription, code: "model.tags.duplicateTag", arguments: ["tag": String(describing: tag)])
+        case .tooManyTags(let maximum): WorkflowIssue(localizedDescription, code: "model.tags.tooManyTags", arguments: ["maximum": String(describing: maximum)])
+        case .tagTooLong(let tag, let maximumCharacters): WorkflowIssue(localizedDescription, code: "model.tags.tagTooLong", arguments: ["tag": String(describing: tag), "maximumCharacters": String(describing: maximumCharacters)])
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .corruptRecord:

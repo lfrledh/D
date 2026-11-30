@@ -278,8 +278,8 @@ struct SharedLibraryIssueText: View {
     let error: any Error
     @Environment(\.dLanguageStore) private var language
     var body: some View {
-        if let issue = error as? WorkflowIssue, let code = issue.code {
-            WorkbenchIssueText(raw: issue.localizedDescription, key: code)
+        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
+            WorkbenchIssueText(raw: issue.localizedDescription, key: code, arguments: issue.arguments ?? [:])
         } else { Text(sharedLibraryErrorText(error, language: language)) }
     }
 }
