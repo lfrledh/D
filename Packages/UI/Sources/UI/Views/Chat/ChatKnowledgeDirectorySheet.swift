@@ -41,7 +41,7 @@ struct ChatKnowledgeDirectorySheet: View {
                         // remaining selection must not import successful copies again.
                         for entry in entries {
                             do { try await importEntries([entry]); selected.remove(entry.url) }
-                            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]; break }
+                            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]; break }
                         }
                     }
                 }.disabled(importing || selected.isEmpty)

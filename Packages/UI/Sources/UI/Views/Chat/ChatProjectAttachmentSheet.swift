@@ -61,7 +61,7 @@ struct ChatLibraryAttachmentButton: View {
                         try await choice.adopt(in: chat, sessionID: sessionID, from: source)
                         try Task.checkCancellation()
                         onAdopted()
-                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }
             }.disabled(task != nil).accessibilityIdentifier("library-asset-to-chat")
             if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).foregroundStyle(.red).textSelection(.enabled) }
@@ -116,7 +116,7 @@ struct ChatProjectAttachmentSheet: View {
                         try Task.checkCancellation()
                         close()
                     }
-                    catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }
             }.disabled(task != nil || selected == nil)
                 .accessibilityIdentifier("chat-project-attachment-add")
@@ -124,7 +124,7 @@ struct ChatProjectAttachmentSheet: View {
             .workbenchCloseProtection(isDirty: false, isSaving: task != nil)
             .task {
                 do { choices = try await ChatProjectAttachmentChoice.load(from: chat.store) }
-                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 loaded = true
             }
             .onDisappear { task?.cancel() }

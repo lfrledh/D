@@ -27,7 +27,7 @@ public struct ChatAutomaticSearch: Codable, Sendable, Equatable {
     func validate() throws {
         guard activityIDs.count <= 2, Set(activityIDs).count == activityIDs.count,
               (issue?.utf8.count ?? 0) <= 16_384, (issueCode?.utf8.count ?? 0) <= 256 else {
-            throw WorkflowIssue("Invalid automatic search receipt.")
+            throw WorkflowIssue("Invalid automatic search receipt.", code: "chat.error.invalidAutomaticSearchReceipt")
         }
     }
 

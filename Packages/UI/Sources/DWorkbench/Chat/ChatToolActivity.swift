@@ -141,12 +141,12 @@ struct ChatAutomaticWebInput {
         comparable.toolActivities = captured.toolActivities
         if let addedAttachment, !captured.attachments.contains(where: { $0.reference == addedAttachment.reference }) {
             guard comparable.attachments.filter({ $0.reference == addedAttachment.reference }) == [addedAttachment] else {
-                throw WorkflowIssue("The adopted web source changed or was removed; no model request was sent.")
+                throw WorkflowIssue("The adopted web source changed or was removed; no model request was sent.", code: "chat.error.adoptedWebSourceChanged")
             }
             comparable.attachments.removeAll { $0.reference == addedAttachment.reference }
         }
         guard comparable == captured else {
-            throw WorkflowIssue("The conversation changed while preparing web sources. Results remain saved; no model request was sent.")
+            throw WorkflowIssue("The conversation changed while preparing web sources. Results remain saved; no model request was sent.", code: "chat.error.webSourceConversationChanged")
         }
     }
 }

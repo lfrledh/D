@@ -126,7 +126,7 @@ struct ChatSpeechPanel: View {
         }
     }
     private func change(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
 }
 

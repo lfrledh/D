@@ -37,7 +37,7 @@ public struct ChatImportedSource: Codable, Sendable, Equatable {
         guard wrapper || external,
               sourceIndex >= 0, sourceIndex < ChatInterchange.maximumMessages,
               sourceSHA256.count == 64, sourceSHA256.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
-            throw WorkflowIssue("Invalid imported transcript provenance.")
+            throw WorkflowIssue("Invalid imported transcript provenance.", code: "chat.error.invalidImportedProvenance")
         }
     }
 }
@@ -237,12 +237,12 @@ public struct ChatState: Codable, Sendable, Equatable {
             if let details = session.importLossDetails {
                 guard details.count <= 4096, details.reduce(0, { $0 + $1.byteCount }) <= ChatInterchange.LossBuffer.maximumBytes,
                       details.allSatisfy({ (0...ChatInterchange.maximumMessages).contains($0.count ?? 0) && (0..<ChatInterchange.maximumMessages).contains($0.messageIndex ?? 0) }) else {
-                    throw WorkflowIssue("Imported transcript mapping details exceed the supported limit.")
+                    throw WorkflowIssue("Imported transcript mapping details exceed the supported limit.", code: "chat.error.importMappingDetailsLimit")
                 }
             }
             let importNotes = session.importLossNotes ?? []
             guard importNotes.count <= 4096, importNotes.reduce(0, { $0 + $1.utf8.count }) <= 524_288 else {
-                throw WorkflowIssue("Imported transcript mapping notes exceed the supported limit.")
+                throw WorkflowIssue("Imported transcript mapping notes exceed the supported limit.", code: "chat.error.importMappingNotesLimit")
             }
             let activities = session.toolActivities ?? []
             guard activities.count <= 256, Set(activities.map(\.id)).count == activities.count,
@@ -287,7 +287,7 @@ public struct ChatState: Codable, Sendable, Equatable {
                     if message.importedSource != nil {
                         guard message.attemptID == nil, !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               message.parentID.flatMap({ byID[$0]?.role }) == .user else {
-                            throw WorkflowIssue("Imported assistant text cannot masquerade as a local model attempt.")
+                            throw WorkflowIssue("Imported assistant text cannot masquerade as a local model attempt.", code: "chat.error.importedAnswerNotLocalRun")
                         }
                         break
                     }

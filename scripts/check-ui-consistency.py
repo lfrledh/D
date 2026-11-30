@@ -119,6 +119,25 @@ def load_packs():
     return packs
 
 
+def placeholder_names(value):
+    names = set()
+    position = 0
+    for match in re.finditer(r"[{}]", value):
+        if match.start() < position:
+            continue
+        if match.group() != "{":
+            raise ValueError("unpaired closing brace")
+        end = value.find("}", match.start())
+        if end < 0:
+            raise ValueError("unclosed placeholder")
+        name = value[match.start() + 1:end]
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", name):
+            raise ValueError("invalid placeholder name")
+        names.add(name)
+        position = end + 1
+    return names
+
+
 def pack_problems(packs):
     problems = []
     if "zh-Hans" not in packs:
@@ -136,8 +155,12 @@ def pack_problems(packs):
         for key, value in strings.items():
             if CJK.search(value):
                 problems.append(f"{name}: 含中文 {key}")
-            if key in reference and sorted(PLACEHOLDER.findall(value)) != sorted(PLACEHOLDER.findall(reference[key])):
-                problems.append(f"{name}: 占位符不一致 {key}")
+            try:
+                names = placeholder_names(value)
+                if key in reference and names != placeholder_names(reference[key]):
+                    problems.append(f"{name}: 占位符不一致 {key}")
+            except ValueError as error:
+                problems.append(f"{name}: {key}: {error}")
     return problems
 
 

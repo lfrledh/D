@@ -117,7 +117,7 @@ struct ChatKnowledgePanel: View {
                 }
                 if chat.pendingKnowledgeRerankSaveID != nil {
                     Button(workflowText(copyLanguage, "chat.knowledgePanel.retrySavingRawOrderingNoInference")) {
-                        Task { do { try await chat.retryKnowledgeRerankSave() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+                        Task { do { try await chat.retryKnowledgeRerankSave() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
                     }.disabled(chat.isRerankingKnowledge)
                         .help(workflowText(copyLanguage, "chat.knowledgePanel.retrySaveHelp"))
                 }
@@ -148,7 +148,7 @@ struct ChatKnowledgePanel: View {
         return " · UTF-16 \(excerpt.utf16Offset)"
     }
     private func change(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
     private func stop() {
         task?.cancel(); task = nil; ticket = nil
@@ -160,7 +160,7 @@ struct ChatKnowledgePanel: View {
         task = Task { @MainActor in
             defer { if ticket == current { task = nil } }
             do { try await chat.copyKnowledgeDocument(id, toPersonal: toPersonal) }
-            catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+            catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
         }
     }
     private func reorder(_ source: ChatKnowledgeSearchResult) {
@@ -173,7 +173,7 @@ struct ChatKnowledgePanel: View {
                 let ordered = try await chat.rerankKnowledge(source.excerpts, query: input, sessionID: owner, maximumOutputTokens: budget)
                 guard ticket == current, chat.state.selectedSessionID == owner, query == input else { return }
                 result = ChatKnowledgeSearchResult(excerpts: ordered, issues: source.issues)
-            } catch is CancellationError {} catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+            } catch is CancellationError {} catch { if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
         }
     }
     private func search() {
@@ -186,7 +186,7 @@ struct ChatKnowledgePanel: View {
                 guard ticket == current, chat.state.selectedSessionID == owner else { return }
                 result = found
             } catch is CancellationError {} catch {
-                if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                if ticket == current { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
             }
         }
     }

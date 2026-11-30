@@ -51,7 +51,7 @@ struct ChatQuoteSheet: View {
                             else if action == .workflow { throw WorkflowIssue("工作流交接入口不可用；选段已保留。", code: "chat.error.workflowHandoffUnavailable") }
                         } else { try await chat.appendQuote(selection, instruction: instruction, sessionID: sessionID, assetID: publicationID) }
                         try Task.checkCancellation(); onSaved(); onClose()
-                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    } catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }
             }.disabled(task != nil)
             if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }

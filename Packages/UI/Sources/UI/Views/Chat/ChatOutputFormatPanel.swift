@@ -69,7 +69,7 @@ struct ChatOutputFormatPanel: View {
                             schema = try JSONDecoder().decode(WorkflowDataSchema.self, from: Data(schemaText.utf8))
                         } else { schema = nil }
                         try chat.setOutputFormat(.init(kind: kind, schema: schema), sessionID: sessionID); issue = nil
-                    } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }.accessibilityIdentifier("chat-output-format-apply").disabled(!hasChanges)
                 if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             }.padding(.top, 6)

@@ -62,7 +62,7 @@ struct ChatAnswerFieldSheet: View {
         task = Task { @MainActor in
             defer { task = nil }
             do { try await onSave(field, id, workflow); try Task.checkCancellation(); onClose() }
-            catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+            catch is CancellationError {} catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
         }
     }
 }

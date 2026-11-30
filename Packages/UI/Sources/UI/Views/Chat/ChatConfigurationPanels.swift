@@ -110,7 +110,7 @@ struct ChatPresetsPanel: View {
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
     private func perform(_ action: () throws -> Void) {
-        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        do { try action(); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
     private func load(_ preset: ChatPromptPreset?) {
         editingID = preset?.id
@@ -152,7 +152,7 @@ struct ChatPresetsPanel: View {
             guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged")) }
             issue = nil
             closeSaveApplied = false; editorOpen = false; draftLoaded = false
-        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]; throw error }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]; throw error }
     }
 
     var body: some View {
@@ -256,7 +256,7 @@ struct ChatPresetsPanel: View {
                     Button(closeSaveApplied ? workflowText(language, "chat.retrySave") : text("save", "Save chat preset", "保存聊天预设")) {
                         Task {
                             guard !saving else { return }
-                            do { try await saveAndFlush() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                            do { try await saveAndFlush() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                         }
                     }
                         .disabled(!isAvailable() || !chat.isLoaded || (!closeSaveApplied &&
@@ -301,12 +301,12 @@ struct ChatComparisonPanel: View {
     }
     private func perform(_ action: () throws -> Void) {
         do { try action(); issue = nil; issueCode = nil }
-        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
     private func launch(_ action: @escaping @MainActor () async throws -> Void) {
         Task {
             do { try await action(); issue = nil; issueCode = nil }
-            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+            catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
         }
     }
     private func status(_ attempt: ChatAttempt) -> String {

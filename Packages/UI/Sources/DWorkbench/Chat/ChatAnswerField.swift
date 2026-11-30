@@ -14,7 +14,7 @@ public struct ChatAnswerField: Sendable, Equatable {
               let format = answer.attempt?.outputFormat else { throw WorkflowIssue("此回答没有已保存的结构定义；请使用文字/选段交接。", code: "chat.error.answerSchemaUnavailable") }
         let report = format.check(answer.text)
         guard report.status == .valid, let datum = report.datum else {
-            throw WorkflowIssue(report.reason ?? "此回答尚未通过有类型的结构校验；原文仍可保存。")
+            throw WorkflowIssue(report.reason ?? "此回答尚未通过有类型的结构校验；原文仍可保存。", code: report.code ?? "chat.error.answerStructureInvalid", arguments: report.arguments ?? [:])
         }
         let value = try datum.value(at: path); try value.validate()
         self.sessionID = session.id; self.messageID = messageID

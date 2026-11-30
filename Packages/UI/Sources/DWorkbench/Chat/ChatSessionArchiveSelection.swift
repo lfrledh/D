@@ -25,7 +25,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
         try state.validate()
         guard WorkflowArchive.supportedVersions.contains(archive.version), archive.assets.count <= 32_768,
               let session = state.sessions.first(where: { $0.id == sessionID }) else {
-            throw WorkflowIssue("The selected chat session or workflow archive is invalid.")
+            throw WorkflowIssue("The selected chat session or workflow archive is invalid.", code: "chat.error.invalidSessionArchiveSelection")
         }
         guard session.attempts.allSatisfy({
                   $0.status != .running && $0.status != .saving &&
@@ -41,7 +41,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                   $0.record.status != .pending && $0.record.status != .running &&
                   $0.record.endedAt != nil && $0.pendingMemoryEntries == nil
               }) else {
-            throw WorkflowIssue("Finish or cancel active chat work and memory saves before archiving this session.")
+            throw WorkflowIssue("Finish or cancel active chat work and memory saves before archiving this session.", code: "chat.error.archiveSessionBusy")
         }
 
         var selected = session
@@ -83,13 +83,13 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
         for attempt in session.attempts {
             for use in attempt.memoryUses ?? [] {
                 if let scope = useScopes[use.id], scope != use.scope {
-                    throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.")
+                    throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.", code: "chat.error.frozenMemoryProvenanceMissing")
                 }
                 useScopes[use.id] = use.scope
                 usedIDs.insert(use.id)
                 if let local = localVersions[use.id] {
                     guard local.scopesAgree, local.scope == use.scope else {
-                        throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.")
+                        throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.", code: "chat.error.frozenMemoryProvenanceMissing")
                     }
                     if local.revisions.contains(use.revision) { continue }
                 }
@@ -97,13 +97,13 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                     let key = MemoryUseKey(use)
                     if !unresolvedKeys.contains(key) {
                         guard unresolvedKeys.count < 4_096 else {
-                            throw WorkflowIssue("External personal-memory provenance exceeds the archive limit.")
+                            throw WorkflowIssue("External personal-memory provenance exceeds the archive limit.", code: "chat.error.externalMemoryArchiveLimit")
                         }
                         unresolvedKeys.insert(key)
                         unresolved.append(use)
                     }
                 } else {
-                    throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.")
+                    throw WorkflowIssue("A frozen memory use has no matching identity, scope, and version.", code: "chat.error.frozenMemoryProvenanceMissing")
                 }
             }
         }
@@ -118,7 +118,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
             guard let first = versions.first, sourcedIDs.contains(first.id) else { continue }
             guard versions.allSatisfy({ $0.source == first.source && $0.scope == first.scope &&
                                         $0.createdAt == first.createdAt }) else {
-                throw WorkflowIssue("A session memory has conflicting source, scope, or creation history.")
+                throw WorkflowIssue("A session memory has conflicting source, scope, or creation history.", code: "chat.error.sessionMemoryProvenanceConflict")
             }
         }
         chat.memoryEntries = allMemories.filter { usedIDs.contains($0.id) || sourcedIDs.contains($0.id) }
@@ -174,7 +174,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                   record.metadata["importSourceSHA256"] == message.importedSource?.sourceSHA256,
                   record.metadata["importSourceIndex"] == message.importedSource.map({ String($0.sourceIndex) }),
                   record.metadata["importConversationIndex"] == message.importedSource?.conversationIndex.map(String.init) else {
-                throw WorkflowIssue("A saved answer has mismatched message or version provenance.")
+                throw WorkflowIssue("A saved answer has mismatched message or version provenance.", code: "chat.error.savedAnswerProvenanceMismatch")
             }
             roots.append(record.reference)
         }
@@ -186,20 +186,20 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                       let answerID = record.metadata["answerAssetID"].flatMap(UUID.init(uuidString:)),
                       answerID == messageID || revisionByID[answerID]?.messageID == messageID,
                       record.parents.count == 1, record.parents[0].assetID == answerID else {
-                    throw WorkflowIssue("A saved field has mismatched answer provenance.")
+                    throw WorkflowIssue("A saved field has mismatched answer provenance.", code: "chat.error.savedFieldProvenanceMismatch")
                 }
                 roots.append(record.reference)
             } else if record.operationID == "d.chat.quote" {
                 guard let sourceID = record.metadata["sourceID"].flatMap(UUID.init(uuidString:)),
                       record.metadata["sourceKind"] == "document" || messageByID[sourceID] != nil else {
-                    throw WorkflowIssue("A saved quotation has mismatched conversation provenance.")
+                    throw WorkflowIssue("A saved quotation has mismatched conversation provenance.", code: "chat.error.savedQuoteProvenanceMismatch")
                 }
                 roots.append(record.reference)
             }
         }
 
         guard Set(archive.assets.map { $0.reference.assetID }).count == archive.assets.count else {
-            throw WorkflowIssue("Workflow asset identities are duplicated.")
+            throw WorkflowIssue("Workflow asset identities are duplicated.", code: "chat.error.duplicateWorkflowAssetIdentities")
         }
         let records = Dictionary(uniqueKeysWithValues: archive.assets.map { ($0.reference.assetID, $0) })
         var visited = Set<UUID>(), visiting = Set<UUID>()
@@ -207,7 +207,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
             var stack: [(WorkflowAssetReference, Bool)] = [(root, false)]
             while let (reference, leaving) = stack.popLast() {
                 guard let record = records[reference.assetID], record.reference == reference else {
-                    throw WorkflowIssue("A chat asset reference is missing or points to another version.")
+                    throw WorkflowIssue("A chat asset reference is missing or points to another version.", code: "chat.error.chatAssetReferenceMismatch")
                 }
                 if leaving {
                     visiting.remove(reference.assetID)
@@ -215,7 +215,7 @@ public struct ChatSessionArchiveSelection: Sendable, Equatable {
                     continue
                 }
                 guard !visiting.contains(reference.assetID) else {
-                    throw WorkflowIssue("Chat asset provenance contains a cycle.")
+                    throw WorkflowIssue("Chat asset provenance contains a cycle.", code: "chat.error.chatAssetProvenanceCycle")
                 }
                 if visited.contains(reference.assetID) { continue }
                 visiting.insert(reference.assetID)

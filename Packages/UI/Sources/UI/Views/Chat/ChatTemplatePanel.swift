@@ -23,7 +23,7 @@ struct ChatTemplatePanel: View {
                     task = Task { @MainActor in
                         defer { task = nil }
                         do { result = try await chat.previewTemplate(sessionID: sessionID) }
-                        catch is CancellationError {} catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                        catch is CancellationError {} catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                     }
                 }.disabled(task != nil).accessibilityIdentifier("chat-preview-template")
                 if task != nil { Button(workflowText(language, "chat.templatePanel.cancelPreview")) { task?.cancel() } }
@@ -32,7 +32,7 @@ struct ChatTemplatePanel: View {
                         guard var node = chat.state.sessions.first(where: { $0.id == sessionID })?.configuration else { return }
                         node.parameters["chatTemplateOverride"] = .text("")
                         try chat.updateConfiguration(node, sessionID: sessionID); result = nil
-                    } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }.disabled(task != nil)
             }
             if let error { Text(ChatErrorText.display(error, code: errorCode, arguments: errorArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }

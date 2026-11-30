@@ -40,7 +40,7 @@ struct ChatDefaultsSettingsPanel: View {
             Text(draft == chat.defaultSystemPrompt ? t("defaults.saved", "Saved default", "已保存的默认规则") : t("defaults.unsaved", "Changes not saved", "修改尚未保存")).font(.caption).foregroundStyle(.secondary)
             HStack {
                 Button(t("defaults.save", "Save default", "保存默认规则")) {
-                    do { guard isAvailable() else { return }; try chat.setDefaultSystemPrompt(draft); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                    do { guard isAvailable() else { return }; try chat.setDefaultSystemPrompt(draft); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
                 }.disabled(draft == chat.defaultSystemPrompt)
                 Button(t("defaults.discard", "Revert edits", "放弃修改")) { draft = chat.defaultSystemPrompt }
                 Button(t("defaults.clear", "Clear editor", "清空编辑框")) { draft = "" }
@@ -99,7 +99,7 @@ struct ChatPresetsManagementPanel: View {
     private func commitImport(_ draft: ChatPresetImportDraft) async {
         guard !busy else { return }; busy = true; defer { busy = false }
         do { try await draft.save(chat: chat, isAvailable: isAvailable); pending = nil; issue = nil; issueCode = nil }
-        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
     private func importFile() async {
         guard !busy, pending?.applied != true, isAvailable() else { return }; busy = true; defer { busy = false }
@@ -112,7 +112,7 @@ struct ChatPresetsManagementPanel: View {
             guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。")) }
             let data = try Data(contentsOf: url)
             pending = try ChatPresetImportDraft(data); issue = nil; issueCode = nil
-        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
     private func export(_ values: [ChatPromptPreset]) async {
         guard !busy, isAvailable() else { return }; busy = true; defer { busy = false }
@@ -123,7 +123,7 @@ struct ChatPresetsManagementPanel: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             _ = try await chat.store.exportChatPresets(values, exportID: UUID(), directory: url); issue = nil; issueCode = nil
-        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
 }
 
@@ -165,7 +165,7 @@ struct ChatSpeechSettingsPanel: View {
                 .font(.caption).foregroundStyle(.secondary)
             WorkbenchPicker(t("voice.choice", "System voice", "系统声音"), selection: Binding(get: { voice }, set: { value in
                 do { if value.isEmpty { try chat.speech.selectSystemDefaultVoice() } else { try chat.speech.selectVoice(id: value) }; voice = chat.speech.voiceID ?? ""; issue = nil }
-                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
             })) {
                 WorkbenchChoice(t("voice.systemDefault", "System default", "系统默认"), value:"")
                 WorkbenchChoiceForEach(voices) { WorkbenchChoice($0.name + " · " + (Locale(identifier: language?.effectiveLanguageIdentifier ?? "en").localizedString(forIdentifier: $0.language) ?? $0.language), value:$0.id) }
@@ -175,7 +175,7 @@ struct ChatSpeechSettingsPanel: View {
             }
             Text(t("voice.rate", "Reading speed", "朗读速度"))
             Slider(value: Binding(get: { rate }, set: { value in
-                do { try chat.speech.setRate(Float(value)); rate = Double(chat.speech.rate); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                do { try chat.speech.setRate(Float(value)); rate = Double(chat.speech.rate); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
             }), in: Double(chat.speech.rateRange.lowerBound)...Double(chat.speech.rateRange.upperBound))
             if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red) }
         }.onAppear { voices = chat.speech.availableVoices; voice = chat.speech.voiceID ?? ""; rate = Double(chat.speech.rate) }
@@ -218,6 +218,6 @@ struct ChatSearchCredentialsPanel: View {
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.message = t("credentials.fileHelp", "Choose a plain-text file containing only your API key, without a trailing newline.", "选择仅含您本人 API 密钥、末尾无换行的本地纯文本文件。")
         guard await panel.begin() == .OK, let url = panel.url, isAvailable() else { return }
-        do { try chat.configureSearchCredential(url, provider: provider); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        do { try chat.configureSearchCredential(url, provider: provider); issue = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
 }

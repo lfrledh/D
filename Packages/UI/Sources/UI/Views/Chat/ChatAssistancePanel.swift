@@ -100,7 +100,7 @@ struct ChatAssistancePanel: View {
                 HStack {
                     Button(workflowText(copyLanguage, "chat.assistancePanel.runAllEnabledTasksInThisConversation")) {
                         do { try chat.runAssistance(sessionID: session.id); error = nil }
-                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                     }.disabled(chat.isRunning || chat.isAssisting || chat.pendingAssistanceSaveID != nil
                         || !ChatAssistanceKind.allCases.contains { (session.assistanceOptions ?? .init()).isEnabled($0) })
                     if chat.isAssisting {
@@ -109,13 +109,13 @@ struct ChatAssistancePanel: View {
                 }
                 if chat.pendingAssistanceSaveID != nil {
                     Button(workflowText(copyLanguage, "chat.assistancePanel.retrySavingAssistance")) {
-                        Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+                        Task { do { try await chat.retryAssistanceSave() } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] } }
                     }
                 }
                 if let phase = phaseText {
                     Text(phase).font(.caption)
                     if [.failed, .savePending, .retained].contains(chat.assistanceDisplayPhase), !chat.assistancePhase.isEmpty {
-                        DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) { Text(chat.assistancePhase).textSelection(.enabled) }
+                        DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) { WorkbenchIssueText(raw: chat.assistancePhase, key: chat.assistancePhaseCode, arguments: chat.assistancePhaseArguments ?? [:]).textSelection(.enabled) }
                     }
                 }
                 if let error { WorkbenchIssueText(raw: error, key: errorCode, arguments: errorArguments).foregroundStyle(.red).textSelection(.enabled) }
@@ -131,7 +131,7 @@ struct ChatAssistancePanel: View {
                                 ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
                                     Button(text) {
                                         do { try chat.appendAssistanceFollowUp(text, executionID: execution.id, sessionID: session.id) }
-                                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+                                        catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
                                     }
                                 }
                             }
@@ -202,6 +202,6 @@ struct ChatAssistancePanel: View {
                     followUps: budget(.followUps), memory: budget(.memory)), summaryThresholdEstimatedTokens: limit)
             try chat.setAssistanceOptions(section.merging(draft, into: current), sessionID: session.id)
             error = nil
-        } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = (error as? WorkflowIssue)?.arguments ?? [:] }
+        } catch { self.error = error.localizedDescription; errorCode = ChatToolIssue.code(error); errorArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
 }

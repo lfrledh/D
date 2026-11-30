@@ -6,14 +6,27 @@ import SwiftUI
 enum ChatArtifactEditorError: LocalizedError, Equatable {
     case returnedContentMismatch
     case missingPublishedOutput
-    case csv(String)
+    case csv(String, code: String, arguments: [String: String] = [:])
     case mermaidUnavailable
+
+    var code: String {
+        switch self {
+        case .returnedContentMismatch: "chat.error.artifactContentMismatch"
+        case .missingPublishedOutput: "chat.error.artifactOutputMissing"
+        case .csv(_, let code, _): code
+        case .mermaidUnavailable: "chat.error.mermaidRendererUnavailable"
+        }
+    }
+    var arguments: [String: String] {
+        if case .csv(_, _, let values) = self { return values }
+        return [:]
+    }
 
     var errorDescription: String? {
         switch self {
         case .returnedContentMismatch: "The saved artifact did not match the submitted version."
         case .missingPublishedOutput: "The saved artifact has no published output asset."
-        case .csv(let detail): "CSV preview: \(detail)"
+        case .csv(let detail, _, _): "CSV preview: \(detail)"
         case .mermaidUnavailable: "Mermaid preview is unavailable: no local renderer was provided."
         }
     }
@@ -40,8 +53,12 @@ final class ChatArtifactEditorState {
     private(set) var preview: ChatArtifactPreview?
     private(set) var previewNeedsRefresh = false
     private(set) var javaScriptEnabled = false
-    var issue: String?
-    var previewIssue: String?
+    var issue: String? { didSet { issueCode = nil; issueArguments = [:] } }
+    private(set) var issueCode: String?
+    private(set) var issueArguments: [String: String] = [:]
+    var previewIssue: String? { didSet { previewIssueCode = nil; previewIssueArguments = [:] } }
+    private(set) var previewIssueCode: String?
+    private(set) var previewIssueArguments: [String: String] = [:]
     var asksToDiscard = false
     private var editGeneration: UInt64 = 0
 
@@ -134,6 +151,8 @@ final class ChatArtifactEditorState {
         } catch {
             preview = nil
             previewIssue = error.localizedDescription
+            previewIssueCode = (error as? ChatArtifactEditorError)?.code ?? ChatToolIssue.code(error)
+            previewIssueArguments = (error as? ChatArtifactEditorError)?.arguments ?? ChatToolIssue.arguments(error) ?? [:]
         }
     }
 
@@ -185,6 +204,8 @@ final class ChatArtifactEditorState {
             }
         } catch {
             issue = error.localizedDescription
+            issueCode = (error as? ChatArtifactEditorError)?.code ?? ChatToolIssue.code(error)
+            issueArguments = (error as? ChatArtifactEditorError)?.arguments ?? ChatToolIssue.arguments(error) ?? [:]
         }
         isSaving = false
     }
@@ -289,12 +310,12 @@ struct ChatArtifactEditor: View {
                         .accessibilityIdentifier("chat-artifact-preview")
                 }
                 if let error = state.previewIssue {
-                    Text(ChatErrorText.display(error, language: language)).foregroundStyle(.red).textSelection(.enabled)
+                    Text(ChatErrorText.display(error, code: state.previewIssueCode, arguments: state.previewIssueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled)
                         .accessibilityIdentifier("chat-artifact-preview-error")
                 }
             }
             if let issue = state.issue {
-                Text(ChatErrorText.display(issue, language: language)).foregroundStyle(.red).textSelection(.enabled)
+                Text(ChatErrorText.display(issue, code: state.issueCode, arguments: state.issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled)
                     .accessibilityIdentifier("chat-artifact-save-error")
             }
             HStack {
@@ -361,7 +382,7 @@ enum ChatArtifactCSVPreview {
 
     static func document(_ source: String) throws -> String {
         guard source.utf8.count <= ChatArtifactContent.maximumSourceBytes else {
-            throw ChatArtifactEditorError.csv("Source exceeds 1 MiB of UTF-8.")
+            throw ChatArtifactEditorError.csv("Source exceeds 1 MiB of UTF-8.", code: "chat.error.csvSourceLimit", arguments: [:])
         }
         var rows: [[String]] = []
         var row: [String] = []
@@ -372,7 +393,7 @@ enum ChatArtifactCSVPreview {
         func finishField() throws {
             row.append(field)
             guard row.count <= maximumColumns else {
-                throw ChatArtifactEditorError.csv("More than \(maximumColumns) columns.")
+                throw ChatArtifactEditorError.csv("More than \(maximumColumns) columns.", code: "chat.error.csvColumnLimit", arguments: ["count": String(maximumColumns)])
             }
             field = ""
             state = .start
@@ -381,7 +402,7 @@ enum ChatArtifactCSVPreview {
             try finishField()
             rows.append(row)
             guard rows.count <= maximumRows else {
-                throw ChatArtifactEditorError.csv("More than \(maximumRows) rows.")
+                throw ChatArtifactEditorError.csv("More than \(maximumRows) rows.", code: "chat.error.csvRowLimit", arguments: ["count": String(maximumRows)])
             }
             row = []
         }
@@ -399,7 +420,7 @@ enum ChatArtifactCSVPreview {
                 else if separator { try finishRow(); endedWithSeparator = true; skipLF = scalar == "\r" }
                 else { field.append(String(scalar)); state = .unquoted; endedWithSeparator = false }
             case .unquoted:
-                if scalar == "\"" { throw ChatArtifactEditorError.csv("Unexpected quote in an unquoted field.") }
+                if scalar == "\"" { throw ChatArtifactEditorError.csv("Unexpected quote in an unquoted field.", code: "chat.error.csvUnexpectedQuote", arguments: [:]) }
                 else if scalar == "," { try finishField(); endedWithSeparator = false }
                 else if separator { try finishRow(); endedWithSeparator = true; skipLF = scalar == "\r" }
                 else { field.append(String(scalar)); endedWithSeparator = false }
@@ -411,10 +432,10 @@ enum ChatArtifactCSVPreview {
                 if scalar == "\"" { field.append("\""); state = .quoted; endedWithSeparator = false }
                 else if scalar == "," { try finishField(); endedWithSeparator = false }
                 else if separator { try finishRow(); endedWithSeparator = true; skipLF = scalar == "\r" }
-                else { throw ChatArtifactEditorError.csv("Unexpected character after a quoted field.") }
+                else { throw ChatArtifactEditorError.csv("Unexpected character after a quoted field.", code: "chat.error.csvUnexpectedCharacter", arguments: [:]) }
             }
         }
-        if state == .quoted { throw ChatArtifactEditorError.csv("Unclosed quoted field.") }
+        if state == .quoted { throw ChatArtifactEditorError.csv("Unclosed quoted field.", code: "chat.error.csvUnclosedQuote", arguments: [:]) }
         if !source.isEmpty && !endedWithSeparator { try finishRow() }
 
         var html = "<style>table{border-collapse:collapse;width:100%}td{border:1px solid #888;padding:4px;white-space:pre-wrap;vertical-align:top}</style><table>"
@@ -423,12 +444,12 @@ enum ChatArtifactCSVPreview {
             for cell in row { html += "<td>\(escape(cell))</td>" }
             html += "</tr>"
             guard html.utf8.count <= ChatArtifactContent.maximumSourceBytes else {
-                throw ChatArtifactEditorError.csv("Escaped table exceeds 1 MiB.")
+                throw ChatArtifactEditorError.csv("Escaped table exceeds 1 MiB.", code: "chat.error.csvEscapedTableLimit", arguments: [:])
             }
         }
         html += "</table>"
         guard html.utf8.count <= ChatArtifactContent.maximumSourceBytes else {
-            throw ChatArtifactEditorError.csv("Escaped table exceeds 1 MiB.")
+            throw ChatArtifactEditorError.csv("Escaped table exceeds 1 MiB.", code: "chat.error.csvEscapedTableLimit", arguments: [:])
         }
         return html
     }

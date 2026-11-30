@@ -30,7 +30,7 @@ struct ChatMCPPanel: View {
                 HStack {
                     Button(workflowText(copyLanguage, "chat.mCPPanel.connectAndListTools")) {
                         let captured = endpoint
-                        Task { do { try await chat.connectMCP(endpoint: captured, sessionID: session.id, permitted: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+                        Task { do { try await chat.connectMCP(endpoint: captured, sessionID: session.id, permitted: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
                     }.disabled(!permission || chat.mcpSessionID != nil || chat.isToolRunning)
                         .help(workflowText(copyLanguage, "chat.mCPPanel.connectHelp"))
                     if ownsConnection {
@@ -57,7 +57,7 @@ struct ChatMCPPanel: View {
                         Button(workflowText(copyLanguage, "chat.mCPPanel.sendTheseArgumentsAndCallTool")) {
                             guard case .connected(let address) = chat.mcpStatus else { return }
                             let request = ChatToolRequest.mcp(endpoint: address, tool: selected.name, argumentsJSON: arguments)
-                            Task { do { try await chat.executeTool(request, sessionID: session.id, mcpPermission: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:] } }
+                            Task { do { try await chat.executeTool(request, sessionID: session.id, mcpPermission: permission); issue = nil; issueCode = nil } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] } }
                         }.disabled(!permission || chat.isToolRunning || chat.isMCPConnecting)
                             .help(workflowText(copyLanguage, "chat.mCPPanel.runHelp"))
                     }

@@ -2,6 +2,32 @@ import XCTest
 @testable import DWorkbench
 
 final class ChatOutputFormatTests: XCTestCase {
+    func testStructuredFailureCarriesItsCauseThroughSavedReport() throws {
+        let format = ChatOutputFormat(kind: .schema, schema: .record([.init("amount", .number(unit: nil))]))
+        let report = format.check(#"{"amount":"private input"}"#)
+        XCTAssertEqual(report.code, "workflow.error.structured.expectedType")
+        XCTAssertEqual(report.arguments, ["path": "$[\"amount\"]", "expected": "number"])
+        XCTAssertFalse(try XCTUnwrap(report.reason).contains("private input"))
+        let data = try JSONEncoder().encode(report)
+        XCTAssertEqual(try JSONDecoder().decode(ChatOutputFormat.Report.self, from: data), report)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "code"); legacy.removeValue(forKey: "arguments")
+        let old = try JSONDecoder().decode(ChatOutputFormat.Report.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(old.reason, report.reason)
+        XCTAssertNil(old.code); XCTAssertNil(old.arguments)
+
+        let syntax = ChatOutputFormat(kind: .json).check(#"{"value":1 unexpected}"#)
+        XCTAssertEqual(syntax.code, "workflow.error.structured.objectSeparator")
+        XCTAssertEqual(syntax.arguments?["closingBrace"], "}")
+        XCTAssertEqual(syntax.arguments?["path"], "$")
+    }
+
+    func testCancellationIsNotMisreportedAsMCPFailure() throws {
+        XCTAssertEqual(ChatToolIssue.code(CancellationError()), "workflow.stepStatus.cancelled")
+        XCTAssertEqual(ChatToolIssue.code(ChatMCPError.cancelled), "chat.toolIssue.mcp.cancelled")
+        XCTAssertNil(ChatToolIssue.arguments(CancellationError()))
+    }
+
     func testAutomaticAndUnverifiedPresentationRequests() throws {
         let automatic = ChatOutputFormat()
         XCTAssertEqual(automatic.kind, .automatic)

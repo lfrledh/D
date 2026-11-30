@@ -171,7 +171,9 @@ public enum ChatGenerationPhase: String, Sendable {
     public var isMCPConnecting: Bool { mcpConnectionTask != nil }
     public private(set) var activeAssistanceSessionID: UUID?
     public private(set) var pendingAssistanceSaveID: UUID?
-    public private(set) var assistancePhase = ""
+    public private(set) var assistancePhase = "" { didSet { assistancePhaseCode = nil; assistancePhaseArguments = nil } }
+    public private(set) var assistancePhaseCode: String?
+    public private(set) var assistancePhaseArguments: [String: String]?
     public private(set) var assistanceDisplayPhase: ChatAssistancePhase = .idle
     public private(set) var assistancePhaseSessionID: UUID?
     public var isAssisting: Bool { activeAssistanceSessionID != nil }
@@ -265,9 +267,9 @@ public enum ChatGenerationPhase: String, Sendable {
             guard pending.count <= 1 else { throw WorkflowIssue("发现多个待恢复的辅助保存，请保留原件检查。", code: "chat.error.multipleAssistanceSaves") }
             pendingAssistanceSaveID = pending.first?.id
             assistancePhaseSessionID = pending.first?.record.source.sessionID
-            if pendingAssistanceSaveID != nil { assistancePhase = "个人记忆的保存尚待核对，请显式重试；不会重推理。"; assistanceDisplayPhase = .savePending }
+            if pendingAssistanceSaveID != nil { assistancePhase = "个人记忆的保存尚待核对，请显式重试；不会重推理。"; assistancePhaseCode = "chat.error.pendingPersonalMemorySave"; assistanceDisplayPhase = .savePending }
             if mutation != savedMutation { try await flush() }
-        } catch { self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = (error as? WorkflowIssue)?.arguments }
+        } catch { self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error) }
     }
     private func requireLoaded() throws {
         guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。") }
@@ -298,7 +300,7 @@ public enum ChatGenerationPhase: String, Sendable {
         debounce = Task { [weak self] in
             defer { if self?.debounceGeneration == generation { self?.debounce = nil } }
             do { try await Task.sleep(for: .milliseconds(checkpoint ? 2_000 : 350)); try await self?.flush() }
-            catch is CancellationError {} catch { self?.saveIssue = error.localizedDescription; self?.saveIssueCode = ChatToolIssue.code(error); self?.saveIssueArguments = (error as? WorkflowIssue)?.arguments }
+            catch is CancellationError {} catch { self?.saveIssue = error.localizedDescription; self?.saveIssueCode = ChatToolIssue.code(error); self?.saveIssueArguments = ChatToolIssue.arguments(error) }
         }
     }
     public func flush() async throws {
@@ -314,7 +316,7 @@ public enum ChatGenerationPhase: String, Sendable {
             announcePersistedTerminals(snapshot)
         }
         writeTail = task
-        do { try await task.value } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = (error as? WorkflowIssue)?.arguments; throw error }
+        do { try await task.value } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error); throw error }
     }
     /// Backup includes durable chat state only. A live or unpublished response must
     /// finish/save first; recheck after the actor hop used by sidecar publication.
@@ -681,7 +683,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 if record.status != .completed {
                     if rerankServices?.hasPendingSaves == true { pendingKnowledgeRerankSaveID = record.id }
                     if record.status == .running { record.status = rerankCancelled || error is CancellationError ? .cancelled : .failed }
-                    record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = (error as? WorkflowIssue)?.arguments
+                    record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = ChatToolIssue.arguments(error)
                     if record.output == nil { record.output = try? await store.workflowAssets(forStepID: record.id).first }
                     try updateRerank(record, sessionID: sessionID); try? await flush()
                 }
@@ -707,7 +709,7 @@ public enum ChatGenerationPhase: String, Sendable {
                   (current.knowledgeScope ?? []) == record.scope else { throw WorkflowIssue("重排期间会话或资料范围改变；未采用旧结果。", code: "chat.error.rerankScopeChanged") }
             try validateRerankSources(record.excerpts, scope: record.scope)
         } catch {
-            record.status = rerankCancelled ? .cancelled : .stale; record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = (error as? WorkflowIssue)?.arguments
+            record.status = rerankCancelled ? .cancelled : .stale; record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = ChatToolIssue.arguments(error)
             try updateRerank(record, sessionID: sessionID); try await flush(); throw error
         }
         record.status = .completed; record.order = ordered.map(\.id)
@@ -731,7 +733,7 @@ public enum ChatGenerationPhase: String, Sendable {
             if !service.hasPendingSaves {
                 pendingKnowledgeRerankSaveID = nil
                 if state.sessions[try index(session.id)].knowledgeReranks?.first(where: { $0.id == id })?.status == .failed {
-                    record.status = .failed; record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = (error as? WorkflowIssue)?.arguments
+                    record.status = .failed; record.issue = error.localizedDescription; record.issueCode = ChatToolIssue.code(error); record.issueArguments = ChatToolIssue.arguments(error)
                     try updateRerank(record, sessionID: session.id); try? await flush()
                 }
             }
@@ -1098,7 +1100,7 @@ public enum ChatGenerationPhase: String, Sendable {
             defer { assistanceTask = nil; activeAssistanceSessionID = nil
                     if pendingAssistanceSaveID == nil { assistanceServices = nil } }
             do { try await performAssistance(sessionID: sessionID) }
-            catch { assistancePhase = error.localizedDescription; assistanceDisplayPhase = assistanceCancelled ? .cancelled : .failed }
+            catch { assistancePhase = error.localizedDescription; assistancePhaseCode = ChatToolIssue.code(error); assistancePhaseArguments = ChatToolIssue.arguments(error); assistanceDisplayPhase = assistanceCancelled ? .cancelled : .failed }
         }
     }
     public func runAssistance(sessionID: UUID) throws {
@@ -1191,7 +1193,7 @@ public enum ChatGenerationPhase: String, Sendable {
                     // Application already occurred before a sidecar flush failed. Keep that truth
                     // and retain a save-only continuation, never re-apply generated content.
                     pendingAssistanceSaveID = execution.id
-                    assistancePhase = "辅助结果处理记录尚未保存：" + error.localizedDescription; assistanceDisplayPhase = .savePending
+                    assistancePhase = "辅助结果处理记录尚未保存：" + error.localizedDescription; assistancePhaseCode = ChatToolIssue.code(error); assistancePhaseArguments = ChatToolIssue.arguments(error); assistanceDisplayPhase = .savePending
                     return
                 }
                 if assistanceServices?.hasPendingSaves == true { pendingAssistanceSaveID = execution.id }
@@ -1199,9 +1201,9 @@ public enum ChatGenerationPhase: String, Sendable {
                 let status: ChatAssistanceStatus = assistanceCancelled ? .cancelled :
                     ((try? assistanceIsCurrent(execution, sessionID: sessionID)) == nil ? .stale : .failed)
                 try setAssistanceRecord(Self.endingAssistance(record, status: status, output: raw,
-                    issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: (error as? WorkflowIssue)?.arguments), sessionID: sessionID)
+                    issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: ChatToolIssue.arguments(error)), sessionID: sessionID)
                 try? await flush()
-                assistancePhase = error.localizedDescription; assistanceDisplayPhase = pendingAssistanceSaveID != nil ? .savePending : (status == .cancelled ? .cancelled : status == .stale ? .retained : .failed)
+                assistancePhase = error.localizedDescription; assistancePhaseCode = ChatToolIssue.code(error); assistancePhaseArguments = ChatToolIssue.arguments(error); assistanceDisplayPhase = pendingAssistanceSaveID != nil ? .savePending : (status == .cancelled ? .cancelled : status == .stale ? .retained : .failed)
                 if pendingAssistanceSaveID != nil || assistanceCancelled || status == .stale { return }
             }
         }
@@ -1298,7 +1300,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 // memory versions; no renewed consent is required merely to close or back up.
                 state.sessions[i].assistanceExecutions![j].pendingMemoryEntries = nil
                 state.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(execution.record,
-                    status: .stale, output: execution.record.output, issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: (error as? WorkflowIssue)?.arguments)
+                    status: .stale, output: execution.record.output, issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: ChatToolIssue.arguments(error))
                 changed()
                 try await flush()
                 return
@@ -1342,7 +1344,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 catch {
                     if !service.hasPendingSaves {
                         try setAssistanceRecord(Self.endingAssistance(execution.record, status: .failed,
-                            issue: "原文发布已终止，不能继续重试：" + error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: (error as? WorkflowIssue)?.arguments), sessionID: execution.record.source.sessionID)
+                            issue: "原文发布已终止，不能继续重试：" + error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: ChatToolIssue.arguments(error)), sessionID: execution.record.source.sessionID)
                         pendingAssistanceSaveID = nil; assistanceServices = nil
                         try await flush()
                     }
@@ -1353,13 +1355,15 @@ public enum ChatGenerationPhase: String, Sendable {
                 catch {
                     if state.sessions.flatMap({ $0.assistanceExecutions ?? [] }).first(where: { $0.id == id })?.record.status == .completed { throw error }
                     try setAssistanceRecord(Self.endingAssistance(execution.record, status: .stale, output: raw,
-                        issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: (error as? WorkflowIssue)?.arguments), sessionID: execution.record.source.sessionID)
+                        issue: error.localizedDescription, issueCode: ChatToolIssue.code(error), issueArguments: ChatToolIssue.arguments(error)), sessionID: execution.record.source.sessionID)
                     try await flush()
                 }
             }
             pendingAssistanceSaveID = nil; assistanceServices = nil
             let saved = state.sessions.flatMap { $0.assistanceExecutions ?? [] }.first { $0.id == id }?.record
             assistancePhase = saved?.status == .stale ? (saved?.issue ?? "辅助结果已保留，未采用。") : "辅助结果已保存"
+            assistancePhaseCode = saved?.status == .stale ? saved?.issueCode : nil
+            assistancePhaseArguments = saved?.status == .stale ? saved?.issueArguments : nil
             assistanceDisplayPhase = saved?.status == .stale ? .retained : .saved
         }
         assistanceRetryTask = task
@@ -1692,14 +1696,14 @@ public enum ChatGenerationPhase: String, Sendable {
                         state.sessions[si].attempts[ai].languageEnd = (error as? WorkflowOutputValidationFailure)?.end ?? content.end
                     }
                     state.sessions[si].attempts[ai].status = state.sessions[si].attempts[ai].rawText.isEmpty && error is CancellationError ? .cancelled : state.sessions[si].attempts[ai].settledContentStatus
-                    state.sessions[si].attempts[ai].issue = error.localizedDescription; state.sessions[si].attempts[ai].issueCode = ChatToolIssue.code(error); state.sessions[si].attempts[ai].issueArguments = (error as? WorkflowIssue)?.arguments
+                    state.sessions[si].attempts[ai].issue = error.localizedDescription; state.sessions[si].attempts[ai].issueCode = ChatToolIssue.code(error); state.sessions[si].attempts[ai].issueArguments = ChatToolIssue.arguments(error)
                     changed()
                 }
-                self.error = error is CancellationError ? nil : error.localizedDescription; self.errorCode = error is CancellationError ? nil : ChatToolIssue.code(error); self.errorArguments = (error as? WorkflowIssue)?.arguments
+                self.error = error is CancellationError ? nil : error.localizedDescription; self.errorCode = error is CancellationError ? nil : ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error)
                 let terminalEnd = services?.retainedLanguageContent(stepID: attemptID)?.end
                 phase = terminalEnd?.cause == .length ? "Length limit · partial answer kept / 长度上限 · 部分回答已保留" : error is CancellationError || terminalEnd?.cause == .stopped ? "已停止" : "生成失败"
                 displayPhase = terminalEnd?.cause == .stopped || error is CancellationError ? .stopped : .failed
-                do { try await flush() } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = (error as? WorkflowIssue)?.arguments }
+                do { try await flush() } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error) }
             }
         }
     }
@@ -1841,15 +1845,15 @@ public enum ChatGenerationPhase: String, Sendable {
                         state.sessions[si].attempts[ai].languageEnd = (error as? WorkflowOutputValidationFailure)?.end ?? content.end
                     }
                     state.sessions[si].attempts[ai].status = state.sessions[si].attempts[ai].settledContentStatus
-                    state.sessions[si].attempts[ai].issue = error.localizedDescription; state.sessions[si].attempts[ai].issueCode = ChatToolIssue.code(error); state.sessions[si].attempts[ai].issueArguments = (error as? WorkflowIssue)?.arguments
+                    state.sessions[si].attempts[ai].issue = error.localizedDescription; state.sessions[si].attempts[ai].issueCode = ChatToolIssue.code(error); state.sessions[si].attempts[ai].issueArguments = ChatToolIssue.arguments(error)
                     changed()
                 }
                 pendingSaveAttemptID = nil; services = nil
                 do { try await flush(); saveIssue = nil }
-                catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = (error as? WorkflowIssue)?.arguments }
+                catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error) }
             }
-            if !terminalSaveFailure { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = (error as? WorkflowIssue)?.arguments }
-            self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = (error as? WorkflowIssue)?.arguments
+            if !terminalSaveFailure { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error) }
+            self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error)
         }
     }
     public func prepareForTermination() async throws {
@@ -1929,7 +1933,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let options = captured.webOptions, options.allowed, options.automaticSearch,
               !captured.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let expectedInput = ChatAutomaticWebInput(captured)
-        guard let provider = options.provider else { throw WorkflowIssue("Choose a search provider and configure its API key before automatic search.") }
+        guard let provider = options.provider else { throw WorkflowIssue("Choose a search provider and configure its API key before automatic search.", code: "chat.error.searchProviderSetupRequired") }
         let previousIDs = Set((captured.toolActivities ?? []).map(\.id))
         func receipt(_ outcome: ChatAutomaticSearch.Outcome, error: Error? = nil) throws -> ChatAutomaticSearch {
             try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
@@ -1940,7 +1944,7 @@ public enum ChatGenerationPhase: String, Sendable {
             return .init(outcome: outcome,
                 activityIDs: (current.toolActivities ?? []).filter { !previousIDs.contains($0.id) }.map(\.id),
                 issue: error.map { String($0.localizedDescription.prefix(2048)) },
-                issueCode: error.flatMap(ChatToolIssue.code), issueArguments: (error as? WorkflowIssue)?.arguments)
+                issueCode: error.flatMap(ChatToolIssue.code), issueArguments: error.flatMap(ChatToolIssue.arguments))
         }
         let pageID: UUID
         do {
@@ -1949,7 +1953,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
             try expectedInput.validate(state.sessions[try index(sessionID)])
             guard let preview = searchResponse(activityID: searchID, sessionID: sessionID) else {
-                throw WorkflowIssue("Search results expired; explicitly search again. No request was repeated.")
+                throw WorkflowIssue("Search results expired; explicitly search again. No request was repeated.", code: "chat.error.searchResultsExpired")
             }
             guard let hit = preview.results.first else { return try receipt(.noResults) }
             pageID = try await executeTool(.pageRead(hit.url), sessionID: sessionID)
@@ -1983,7 +1987,7 @@ public enum ChatGenerationPhase: String, Sendable {
 
     public func configureSearchCredential(_ url: URL, provider: ChatSearchProvider) throws {
         try requireLoaded()
-        guard !isToolRunning else { throw WorkflowIssue("Wait for the current tool to stop before changing its credential.") }
+        guard !isToolRunning else { throw WorkflowIssue("Wait for the current tool to stop before changing its credential.", code: "chat.error.credentialToolBusy") }
         try searchCredentials.choose(url, provider: provider)
         configuredSearchProviders.insert(provider)
     }
@@ -2027,7 +2031,7 @@ public enum ChatGenerationPhase: String, Sendable {
         } else { allowed = state.sessions[i].webOptions?.allowed == true }
         guard !request.usesNetwork || allowed else { throw WorkflowIssue("请先允许本会话联网；没有发送查询。", code: "chat.error.networkPermission") }
         if case .providerSearch(_, let provider) = request {
-            guard state.sessions[i].webOptions?.provider == provider else { throw WorkflowIssue("Select this search provider before sending a query.") }
+            guard state.sessions[i].webOptions?.provider == provider else { throw WorkflowIssue("Select this search provider before sending a query.", code: "chat.error.searchProviderSelectionRequired") }
         }
         if case .python(_, let inputs) = request {
             let selected = Set(state.sessions[i].attachments.map(\.reference))
@@ -2104,7 +2108,7 @@ public enum ChatGenerationPhase: String, Sendable {
                     state.sessions[si].toolActivities?[ai].status = (error is CancellationError || Task.isCancelled || (error as? ChatMCPError) == .cancelled) ? .cancelled : .failed
                     state.sessions[si].toolActivities?[ai].issue = String(error.localizedDescription.prefix(2048))
                     state.sessions[si].toolActivities?[ai].issueCode = ChatToolIssue.code(error)
-                    state.sessions[si].toolActivities?[ai].issueArguments = (error as? WorkflowIssue)?.arguments
+                    state.sessions[si].toolActivities?[ai].issueArguments = ChatToolIssue.arguments(error)
                     if case .mcp = request {
                         state.sessions[si].toolActivities?[ai].remoteRequestSent = sent
                         state.sessions[si].toolActivities?[ai].remoteOutcomeUnconfirmed = sent != false ? true : nil
@@ -2127,7 +2131,7 @@ public enum ChatGenerationPhase: String, Sendable {
                                   expectedInput: ChatAutomaticWebInput?) async throws {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         if session.toolActivities?.first(where: { $0.id == activityID })?.request.hasTransientResult == true {
-            throw WorkflowIssue("Search snippets are not page text. Read a result before adopting its source.")
+            throw WorkflowIssue("Search snippets are not page text. Read a result before adopting its source.", code: "chat.error.searchSnippetNotPage")
         }
         guard let activity = session.toolActivities?.first(where: { $0.id == activityID }), activity.status == .completed,
               let result = activity.resultJSON else { throw WorkflowIssue("工具结果尚未完成。", code: "chat.error.toolResultPending") }

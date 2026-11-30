@@ -22,7 +22,7 @@ struct ChatConversationImportSheet: View {
     @State private var pendingSave = false
 
     private func report(_ error: Error) {
-        issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = (error as? WorkflowIssue)?.arguments ?? [:]
+        issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]
         issueKey = (error as? ChatInterchangeError).map { "chat.conversationImportSheet.error." + ($0.inputProblem?.rawValue ?? "structure") }
     }
 
