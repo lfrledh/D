@@ -2641,7 +2641,7 @@ private struct WorkflowStepValues: View {
     private(set) var identity: Identity?
     private(set) var data: Data?
     private(set) var sourceMetadata: String?
-    private(set) var failure: String?
+    private(set) var failure: WorkflowIssue?
     private var request: UUID?
 
     func invalidate() {
@@ -2665,7 +2665,7 @@ private struct WorkflowStepValues: View {
             data = bytes; sourceMetadata = source
         } catch {
             guard isCurrent() else { return }
-            data = nil; sourceMetadata = nil; failure = error.localizedDescription
+            data = nil; sourceMetadata = nil; failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }
@@ -2707,7 +2707,7 @@ struct WorkflowAssetPreview: View {
 
     private var identity: WorkflowAssetPreviewState.Identity { .init(controller: controller, reference: reference) }
     private var data: Data? { state.identity == identity ? state.data : nil }
-    private var failure: String? { state.identity == identity ? state.failure : nil }
+    private var failure: String? { state.identity == identity ? state.failure.map { workbenchIssueSummary($0, language: languageStore) } : nil }
     private var sourceMetadata: String? { state.identity == identity ? state.sourceMetadata : nil }
 
     var body: some View {
@@ -2955,7 +2955,7 @@ struct WorkflowWaitingDecision: View {
         } catch is CancellationError {
             // A removed waiting editor must not write its late load into another selection.
         } catch {
-            controller.errorMessage = error.localizedDescription
+            controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed"))
         }
     }
 

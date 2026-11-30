@@ -83,7 +83,7 @@ public struct WorkbenchSettingsView: View {
                             }
                             Text(text("cacheNote"))
                                 .font(.caption).foregroundStyle(.secondary)
-                            if let error = library.errorMessage { Text(error).foregroundStyle(.red) }
+                            if let error = library.errorMessage { WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red) }
                         }.formStyle(.grouped)
                     case .models:
                         ScrollView {

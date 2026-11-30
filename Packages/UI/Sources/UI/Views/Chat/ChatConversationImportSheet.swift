@@ -23,12 +23,12 @@ struct ChatConversationImportSheet: View {
 
     private func report(_ error: Error) {
         issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]
-        issueKey = (error as? ChatInterchangeError).map { "chat.conversationImportSheet.error." + ($0.inputProblem?.rawValue ?? "structure") }
+        issueKey = (error as? ChatInterchangeError)?.presentation.code
     }
 
     private func saveImport() async throws {
         guard let preview, !saving, preview.losses.isEmpty || acceptLosses else {
-            throw ChatInterchangeError.invalid("Import preview or approval is unavailable.")
+            throw ChatInterchangeError.invalid("Import preview or approval is unavailable.", code: "chat.interchange.reason.previewUnavailable")
         }
         saving = true
         defer { saving = false }
@@ -81,8 +81,7 @@ struct ChatConversationImportSheet: View {
             } else { Spacer() }
             if let issue {
                 if let issueKey {
-                    Text(workflowText(language, issueKey)).foregroundStyle(.red)
-                    DisclosureGroup(workflowText(language, "chat.conversationImportSheet.details")) { Text(issue).textSelection(.enabled) }
+                    WorkbenchIssueText(raw: issue, key: issueKey, arguments: issueArguments).foregroundStyle(.red)
                 } else { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             }
             HStack {
@@ -127,7 +126,7 @@ struct ChatImportLossList: View {
                 Text(workflowText(language, "chat.conversationImportSheet.loss." + loss.kind.rawValue,
                                   arguments: ["count": String(loss.count ?? 0)]))
                 DisclosureGroup(workflowText(language, "chat.conversationImportSheet.details")) {
-                    Text(verbatim: (loss.pointer ?? loss.location) + "\n" + loss.reason).textSelection(.enabled)
+                    Text(verbatim: (loss.pointer ?? loss.location) + "\n" + "chat.conversationImportSheet.loss." + loss.kind.rawValue).textSelection(.enabled)
                 }
             }.font(.caption)
         }

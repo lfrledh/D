@@ -31,7 +31,7 @@ struct SharedLibraryTagPresentation {
     var tagPresentation = SharedLibraryTagPresentation()
     private(set) var items: [WorkflowAssetReference: SharedLibraryItem] = [:]
     private(set) var identity: Identity?
-    private(set) var failure: String?
+    private(set) var failure: WorkflowIssue?
     private(set) var isLoading = false
     private var generation: UUID?
     func invalidate() { generation = nil; identity = nil; items = [:]; failure = nil; isLoading = false }
@@ -58,7 +58,7 @@ struct SharedLibraryTagPresentation {
             items = updated
         } catch {
             guard !Task.isCancelled, self.generation == generation, self.identity == identity else { return }
-            failure = error.localizedDescription
+            failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
     /// A result filter can outlive a tag. Keep every condition visible and removable
@@ -134,7 +134,7 @@ struct WorkflowResultQueryControls: View {
                 SharedLibraryPropertySummary(query: query, items: Array(state.items.values), context: .init(), store: store, fixedScopeDescription: scopeTitle)
             }
             if state.isLoading { Text(t("indexing")) }
-            else if let issue = state.failure { Text(issue).foregroundStyle(.orange) }
+            else if let issue = state.failure { Text(workbenchIssueSummary(issue, language: language)).foregroundStyle(.orange) }
             else if state.identity == nil || state.items.count < (state.identity?.references.count ?? 0) {
                 Text(t("incompleteIndex"))
             } else {

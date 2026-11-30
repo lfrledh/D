@@ -6,6 +6,8 @@ public struct WorkflowInputCompatibilityResult: Sendable, Equatable {
     public let reason: String
     public let converter: String?
     public var reasonCode: String = "diagnostic"
+    public var diagnosticCode: String? = nil
+    public var diagnosticArguments: [String: String] = [:]
 }
 
 /// One receiving port, shared with historical-input admission. This is not whole
@@ -87,7 +89,9 @@ public struct WorkflowInputContract: Sendable {
             if let schema, case .data(.text(let text)) = value, (try? WorkflowStructuredText.parse(text, as: schema)) != nil {
                 return .init(status: .conversion, reason: "可经 JSON 检查（严格）再读取报告的 data 字段得到接收结构；不会自动转换。", converter: "d.value.validate", reasonCode: "conversion")
             }
-            return .init(status: .incompatible, reason: error.localizedDescription, converter: nil)
+            let issue = WorkflowIssue.presentation(for: error)
+            return .init(status: .incompatible, reason: error.localizedDescription, converter: nil,
+                diagnosticCode: issue?.code, diagnosticArguments: issue?.arguments ?? WorkflowIssue.causeArguments(for: error))
         }
     }
     public static func conceptIdentity(of datum: WorkflowDatum) -> SharedLibraryConcept? {

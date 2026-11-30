@@ -164,7 +164,7 @@ struct ChatInterchangeTests {
             _ = try ChatInterchange.previewOpenAIMessagesV1(withTool)
             Issue.record("A tool loss exceeded the 4,096-loss budget.")
         } catch let error as ChatInterchangeError {
-            #expect(error == .invalid("Import has too many unsupported fields or parts."))
+            #expect(error == .invalid("Import has too many unsupported fields or parts.", code: "chat.interchange.reason.tooManyLosses"))
         }
     }
 }

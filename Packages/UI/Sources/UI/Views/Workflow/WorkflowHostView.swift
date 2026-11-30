@@ -159,7 +159,7 @@ struct WorkflowHostView: View {
                     guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     controller.bindModel(choice.id, to: target)
                     library.isPresented = false
-                } catch { library.errorMessage = error.localizedDescription }
+                } catch { library.report(error, context: "Model selection") }
             }
             let targetName = controller.graph?.nodes.first { $0.id == target.nodeID }.map { WorkflowHumanPresentation.name($0, in: controller.graph?.nodes ?? []) } ?? library.managementText("unknown", "未知")
             let targetTitle = (model.manifest?.name ?? "D") + " · " + ([controller.rootGraph?.name, controller.bodyPath.isEmpty ? nil : controller.graph?.name].compactMap { $0 }.joined(separator: " / ")) + " · " + targetName
@@ -175,7 +175,7 @@ struct WorkflowHostView: View {
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     controller.bindModel(item.identity, to: target)
                     library.isPresented = false
-                } catch { library.errorMessage = error.localizedDescription }
+                } catch { library.report(error, context: "Model selection") }
             }
             return
         }
@@ -191,7 +191,7 @@ struct WorkflowHostView: View {
                 guard await panel.begin() == .OK, let url = panel.url else { return }
                 try model.projectSession.checkWorkflowModelRegistration(target: target, controller: controller)
                 await model.projectSession.registerWorkflowModel(at: url, target: target, controller: controller)
-            } catch { controller.errorMessage = error.localizedDescription }
+            } catch { controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
         }
     }
     private func importFile(nodeID: UUID, controller: WorkflowController) async {
@@ -280,7 +280,7 @@ private struct WorkflowMediaPreviewPanel: View {
                     }
                     Text(reference.assetID.uuidString).font(.caption.monospaced()).textSelection(.enabled)
                 }
-            } else { Text(controller.errorMessage ?? (languageStore?.text("workflow.preview.preparing", fallback: "正在核对已保存媒体…") ?? "正在核对已保存媒体…")) }
+            } else { Text(controller.errorMessage != nil ? workflowText(languageStore, controller.errorCode ?? "workflow.stepStatus.failed", arguments: controller.errorArguments ?? [:]) : workflowText(languageStore, "workflow.preview.preparing")) }
         }
         .padding(20).frame(minWidth: 420, minHeight: 140)
         .task(id: reference) { ready = await session.prepareWorkflowPreview(reference, controller: controller, requestID: requestID) != nil }

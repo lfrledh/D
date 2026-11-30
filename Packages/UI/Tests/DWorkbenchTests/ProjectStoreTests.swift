@@ -250,6 +250,34 @@ struct ProjectStoreTests {
         }
     }
 
+    @Test func resultSaveRetryKeepsFirstCreationLanguageAndExactResult() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Names during retry")
+            let request = fixture.request()
+            _ = try await store.enqueue(request: request)
+            let image = try fixture.publishPNG(jobID: request.id)
+            let bytes = try Data(contentsOf: image)
+            let result = InferenceResult(artifacts: [.init(url: image, mediaType: "image/png")])
+            let firstNames: ProjectCreationNames = { var names = ProjectCreationNames(); names.candidate = "First language {number}"; return names }()
+            let laterNames: ProjectCreationNames = { var names = ProjectCreationNames(); names.candidate = "另一语言 {number}"; return names }()
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: fixture.project.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.project.path) }
+            await #expect(throws: ProjectStoreError.self) {
+                try await store.complete(id: request.id, result: result, names: firstNames)
+            }
+            #expect(await store.snapshot().assets.isEmpty)
+            #expect(try Data(contentsOf: image) == bytes)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.project.path)
+            let saved = try await store.complete(id: request.id, result: result, names: laterNames)
+            #expect(saved.assets.count == 1 && saved.assets.first?.name == "First language 1")
+            #expect(saved.jobs.first?.request == request && saved.jobs.first?.state == .completed)
+            try await store.close()
+            let cold = try await ProjectStore.open(at: fixture.project, creationNames: laterNames)
+            #expect(await cold.snapshot().assets == saved.assets)
+            try await cold.close()
+        }
+    }
+
     @Test func locationChangeFailsWithoutCreatingFallback() async throws {
         try await withFixture { fixture in
             let store = try await ProjectStore.create(at: fixture.project, name: "外盘")

@@ -131,7 +131,7 @@ struct WorkflowLibraryPreview: View {
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
-    @State private var failure: String?
+    @State private var failure: WorkflowIssue?
     @State private var retry = 0
     private var version: String? {
         if let exactVersion { return entry.id + "/" + exactVersion }
@@ -170,7 +170,7 @@ struct WorkflowLibraryPreview: View {
                 }
             } else if let excerpt = preview?.excerpt { Text(excerpt).font(.caption).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
             else if failure != nil {
-                Button { retry += 1 } label: { Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise") }.font(.caption).help(failure ?? "")
+                Button { retry += 1 } label: { Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise") }.font(.caption).help(failure.map { workbenchIssueSummary($0, language: language) } ?? "")
             } else { Image(systemName: entry.item.contentKind == .video ? "film" : entry.item.contentKind == .text ? "text.alignleft" : "photo").foregroundStyle(.secondary) }
         }
         .task(id: identity) {
@@ -186,7 +186,7 @@ struct WorkflowLibraryPreview: View {
                 let result = try await cache.preview(version: version, pixels: pixels, load: load)
                 try Task.checkCancellation(); preview = result
             } catch is CancellationError { }
-            catch { if !Task.isCancelled { failure = error.localizedDescription } }
+            catch { if !Task.isCancelled { failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") } }
         }
     }
 }

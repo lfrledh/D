@@ -144,7 +144,7 @@ struct WorkflowLibraryFilters: View {
     let save: ([String]) async throws -> Void
     @State private var values: [String] = []
     @State private var draft = ""
-    @State private var error: String?
+    @State private var error: WorkflowIssue?
     @State private var busy = false
     @Environment(\.dLanguageStore) private var language
     var body: some View {
@@ -172,7 +172,7 @@ struct WorkflowLibraryFilters: View {
                     .accessibilityIdentifier("canvas-tag-draft")
                 Button(workflowText(language, "canvas.tags.add")) { commit(values + [draft], addition: true) }
             }
-            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            if let error { Text(workbenchIssueSummary(error, language: language)).foregroundStyle(.red).font(.caption) }
         }.padding(16).frame(maxWidth: 330).disabled(busy || corrupt)
         .workbenchCloseProtection(isDirty: !draft.isEmpty, isSaving: busy)
         .onAppear { values = initial }
@@ -185,9 +185,9 @@ struct WorkflowLibraryFilters: View {
             Task { @MainActor in
                 defer { busy = false }
                 do { try await save(validated); values = validated; if addition { draft = "" }; error = nil }
-                catch { self.error = error.localizedDescription }
+                catch { self.error = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 }
 

@@ -12,6 +12,23 @@ struct AssetFileLocationsTests {
         try Data("原文 e\u{301} 👩🏽‍🎨".utf8).write(to: source)
         return (root, try await ProjectStore.create(at: root.appendingPathComponent("项目.dproject"), name: "位置"), source)
     }
+    @Test func missingProjectFileRetainsSystemCodeWithoutChangingItsRecord() async throws {
+        let (root, store, source) = try await fixture()
+        let imported = try await store.importWorkflowMediaFile(at: source, mode: .copy)
+        let saved = await store.snapshot()
+        let projectFile = store.rootURL.appendingPathComponent(imported.asset.relativePath)
+        let isolated = root.appendingPathComponent("held.txt")
+        try FileManager.default.moveItem(at: projectFile, to: isolated)
+        defer { try? FileManager.default.moveItem(at: isolated, to: projectFile) }
+        let detail = try await store.assetLocationOverview(imported.asset.id)
+        let missing = try #require(detail.locations.first { $0.location.role == .projectCopy })
+        #expect(missing.status == .pendingVerification && missing.issue == .checkFailed)
+        #expect(missing.diagnosticArguments["systemCode"] == "2")
+        #expect(await store.snapshot() == saved)
+        #expect(FileManager.default.fileExists(atPath: source.path))
+        try await store.close()
+    }
+
     @Test func browsingDoesNotHashButExplicitVerificationAndUseStillDo() async throws {
         let (_, store, source) = try await fixture()
         let asset = try await store.importWorkflowMediaFile(at: source, mode: .reference)

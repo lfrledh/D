@@ -438,7 +438,7 @@ public final class WorkbenchModel {
         if let warning = projectSession.forkCompatibilityIssue(for: id) {
             let alert = NSAlert()
             alert.messageText = nativeText("fork.title")
-            alert.informativeText = warning.code.map { workflowText(language, $0, fallback: warning.reason) } ?? warning.reason
+            alert.informativeText = workbenchIssueSummary(warning, language: language)
             alert.addButton(withTitle: nativeText("fork.continue"))
             alert.addButton(withTitle: nativeText("fork.cancel"))
             guard await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow) == .alertFirstButtonReturn else { return }

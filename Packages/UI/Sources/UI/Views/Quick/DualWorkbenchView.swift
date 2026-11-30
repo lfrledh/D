@@ -710,7 +710,7 @@ public struct DualWorkbenchView: View {
                     onRecent: { id in Task { if await model.openRecentProject(id: id) { projectsVisible = false; navigate(to: .workflow) } } },
                     onModels: { presentQuickModelSelection() })
                 if let error = model.errorMessage {
-                    Text(error).foregroundStyle(.red).textSelection(.enabled).padding()
+                    WorkbenchIssueText(raw: error, key: model.projectSession.errorCode, arguments: model.projectSession.errorArguments).foregroundStyle(.red).padding()
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)

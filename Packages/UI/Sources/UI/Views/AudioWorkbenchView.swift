@@ -702,11 +702,11 @@ public struct AudioWorkbenchView: View {
     }
 
     private var statusText: String {
-        if let controller, let message = controller.errorMessage {
-            return controller.errorCode.map { workflowText(consistencyLanguage, $0, arguments: controller.errorArguments) } ?? message
+        if let controller, controller.errorMessage != nil {
+            return workflowText(consistencyLanguage, controller.errorCode ?? "workflow.stepStatus.failed", arguments: controller.errorArguments)
         }
-        if let message = transport.errorMessage {
-            return transport.errorCode.map { workflowText(consistencyLanguage, $0, arguments: transport.errorArguments) } ?? message
+        if transport.errorMessage != nil {
+            return workflowText(consistencyLanguage, transport.errorCode ?? "workflow.stepStatus.failed", arguments: transport.errorArguments)
         }
         if let actionStatus { return consistencyText(consistencyLanguage, actionStatus) }
         return switch transport.state {

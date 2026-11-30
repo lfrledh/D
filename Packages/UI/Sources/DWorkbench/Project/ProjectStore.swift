@@ -4838,6 +4838,7 @@ extension ProjectStore {
             let status: AssetLocationStatus
             var reason: String?
             var issue: AssetFileIssue?
+            var diagnostic: WorkflowIssue?
             do {
                 let fd = try ProjectFiles.openRelativeFile(asset.relativePath, in: rootFD)
                 defer { Darwin.close(fd) }
@@ -4855,12 +4856,12 @@ extension ProjectStore {
             catch ProjectStoreError.externalModification { status = .changed; reason = "Content digest differs"; issue = .contentMismatch }
             catch ProjectStoreError.unsafePath { status = .corrupt; reason = "Not a safe regular file"; issue = .unsafeFile }
             catch {
-                // Older ProjectFiles errors retain prose, not an errno. Do not infer absence
-                // or permission loss from that text; keep the actual failure visible.
+                // Keep typed failure metadata; never infer file state from diagnostic prose.
                 status = .pendingVerification; reason = error.localizedDescription; issue = .checkFailed
+                diagnostic = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "files.issue.checkFailed", arguments: WorkflowIssue.causeArguments(for: error))
             }
             return .init(asset: asset, contentSHA256: digest, byteCount: nil,
-                         locations: [.init(location: location, status: status, reason: reason, resolvedURL: location.url, issue: issue)], selectedLocationID: id,
+                         locations: [.init(location: location, status: status, reason: reason, resolvedURL: location.url, issue: issue, diagnosticCode: diagnostic?.code, diagnosticArguments: diagnostic?.arguments ?? [:])], selectedLocationID: id,
                          knownUseCount: uses.count, knownUses: uses)
         }
         var states = [AssetLocationInspection]()
@@ -4883,7 +4884,7 @@ extension ProjectStore {
                 let contentChecked = deep
                 states.append(.init(location: location, status: contentChecked || verified ? .verified : .pendingVerification,
                     reason: contentChecked || verified ? nil : "文件身份变化或尚未显式核对内容。", resolvedURL: rootURL.appendingPathComponent(asset.relativePath), issue: contentChecked || verified ? nil : .metadataChanged))
-            } catch { states.append(.init(location: location, status: error as? ProjectStoreError == .externalModification ? .changed : .pendingVerification, reason: error.localizedDescription, resolvedURL: nil, issue: error as? ProjectStoreError == .externalModification ? .contentMismatch : AssetFileOperationFailure.classify(error))) }
+            } catch { states.append(.init(location: location, status: error as? ProjectStoreError == .externalModification ? .changed : .pendingVerification, reason: error.localizedDescription, resolvedURL: nil, issue: error as? ProjectStoreError == .externalModification ? .contentMismatch : AssetFileOperationFailure.classify(error), diagnosticCode: WorkflowIssue.presentation(for: error)?.code, diagnosticArguments: WorkflowIssue.causeArguments(for: error))) }
         }
         try Task.checkCancellation()
         return .init(asset: asset, contentSHA256: placements.sha256, byteCount: placements.byteCount,

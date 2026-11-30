@@ -179,7 +179,7 @@ struct WorkflowAssetOrganization: View {
 
 @MainActor @Observable final class AssetMetadataLoadState {
     private(set) var snapshot: ProjectAssetMetadataSnapshot?
-    private(set) var failure: String?
+    private(set) var failure: WorkflowIssue?
     private(set) var identity: WorkflowAssetPreviewState.Identity?
     private var generation: UUID?
     func invalidate() { generation = nil; identity = nil; snapshot = nil; failure = nil }
@@ -193,7 +193,7 @@ struct WorkflowAssetOrganization: View {
             snapshot = value
         } catch {
             guard !Task.isCancelled, self.generation == generation, self.identity == identity else { return }
-            failure = error.localizedDescription
+            failure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }
@@ -214,7 +214,7 @@ struct WorkflowAssetMetadataHost: View {
         VStack(alignment: .leading, spacing: 8) {
             if source != nil { Button(metadataText(language, "backResult")) { source = nil } }
             if state.identity == identity, let failure = state.failure {
-                Text(failure).font(.caption).foregroundStyle(.orange)
+                Text(workbenchIssueSummary(failure, language: language)).font(.caption).foregroundStyle(.orange)
             }
             if state.identity == identity, let snapshot = state.snapshot {
                 SharedAssetMetadataPanel(snapshot: snapshot, library: metadata,

@@ -410,7 +410,7 @@ extension EnvironmentValues {
                                     Text(match.displayTitle(language) + " · " + match.displayPort(language)).font(.callout)
                                     Text(workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).font(.caption.weight(.semibold))
                                     if match.result.reasonCode != "diagnostic" { Text(workflowText(language, "workflow.compatibility.reason." + match.result.reasonCode)).font(.caption) }
-                                    else { Text(match.result.reason).font(.caption).textSelection(.enabled) }
+                                    else { WorkbenchIssueText(raw: match.result.reason, key: match.result.diagnosticCode ?? "workflow.compatibility.status.incompatible", arguments: match.result.diagnosticArguments).font(.caption) }
                                     if let kind = match.modelKind {
                                         let choices = session.controller?.modelChoices.filter { $0.kind == kind && (WorkflowModelRoutes.operation(for: $0) ?? (kind == .music ? "d.music.generate" : kind == .image ? "d.image.generate" : kind == .text ? "d.model.language" : "")) == match.operationID } ?? []
                                         Text(choices.isEmpty ? workflowText(language, "workflow.compatibility.notInstalled") : workflowText(language, "workflow.compatibility.registeredModels", arguments: ["models": choices.map(\.displayName).joined(separator: " · ")])).font(.caption)

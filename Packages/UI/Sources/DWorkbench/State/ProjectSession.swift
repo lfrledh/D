@@ -65,14 +65,17 @@ public final class ProjectSession {
         catch { return error.localizedDescription }
     }
     public var textConfigurationError: String? {
-        if let error = parameterEditingErrors[.text] { return error }
+        parameterEditingErrors[.text] ?? textConfigurationIssue?.reason
+    }
+    public var textParameterEditingError: String? { parameterEditingErrors[.text] }
+    public var textConfigurationIssue: WorkflowIssue? {
         guard let text, let capability = textCapability else { return nil }
         let settings = text.editor.document.generationSettings
         do {
             try capability.validate(TextRequest(prompt: "validation", maxTokens: settings.maximumOutputTokens,
                 execution: .init(profile: settings.profile, maximumPromptTokens: settings.maximumPromptTokens)))
             return nil
-        } catch { return error.localizedDescription }
+        } catch { return WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed", arguments: WorkflowIssue.causeArguments(for: error)) }
     }
 
     public func updateTextGenerationSettings(_ value: TextGenerationSettings, documentID: UUID) {

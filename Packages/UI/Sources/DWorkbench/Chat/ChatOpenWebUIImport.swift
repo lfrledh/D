@@ -41,15 +41,15 @@ public enum ChatOpenWebUIImport {
     public static func preview(_ data: Data, selectedConversationIndex: Int? = nil) throws -> ChatInterchange.ImportPreview {
         let entries = try archive(data)
         guard entries.count == 1 || selectedConversationIndex != nil else {
-            throw invalid("Choose a conversation index from this \(entries.count)-conversation archive.")
+            throw invalid("Choose a conversation index from this \(entries.count)-conversation archive.", code: "chat.interchange.reason.chooseConversation", arguments: ["count": String(entries.count)])
         }
         let index = selectedConversationIndex ?? 0
-        guard entries.indices.contains(index) else { throw invalid("Conversation index is out of range.") }
+        guard entries.indices.contains(index) else { throw invalid("Conversation index is out of range.", code: "chat.interchange.reason.indexOutOfRange") }
         let entry = entries[index]
         guard let rawMessages = entry.history["messages"] as? [String: Any],
               !rawMessages.isEmpty, rawMessages.count <= ChatInterchange.maximumMessages,
               let currentID = entry.history["currentId"] as? String, !currentID.isEmpty else {
-            throw invalid("Selected conversation needs a bounded history.messages map and currentId.")
+            throw invalid("Selected conversation needs a bounded history.messages map and currentId.", code: "chat.interchange.reason.historyShape")
         }
 
         // Swift's String order is deterministic; ordinals of sorted map keys are sourceIndex.
@@ -68,23 +68,23 @@ public enum ChatOpenWebUIImport {
                   let role = raw["role"] as? String,
                   ["user", "assistant", "system", "tool"].contains(role),
                   let content = raw["content"] as? String else {
-                throw invalid("\(location) needs matching id, parentId, childrenIds, supported role, and text content.")
+                throw invalid("\(location) needs matching id, parentId, childrenIds, supported role, and text content.", code: "chat.interchange.reason.messageShape", arguments: ["location": String(location)])
             }
             let parent: String?
             if raw["parentId"] is NSNull { parent = nil }
             else if let value = raw["parentId"] as? String, !value.isEmpty { parent = value }
-            else { throw invalid("\(location).parentId must be null or a nonempty ID.") }
+            else { throw invalid("\(location).parentId must be null or a nonempty ID.", code: "chat.interchange.reason.parentID", arguments: ["location": String(location)]) }
             var children: [String] = []
             var uniqueChildren: Set<String> = []
             for value in childValues {
                 guard let child = value as? String, !child.isEmpty, uniqueChildren.insert(child).inserted else {
-                    throw invalid("\(location).childrenIds contains a duplicate or invalid ID.")
+                    throw invalid("\(location).childrenIds contains a duplicate or invalid ID.", code: "chat.interchange.reason.childIDs", arguments: ["location": String(location)])
                 }
                 children.append(child)
             }
             if let done = raw["done"] {
                 guard let number = done as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
-                    throw invalid("\(location).done must be a Boolean.")
+                    throw invalid("\(location).done must be a Boolean.", code: "chat.interchange.reason.completionFlag", arguments: ["location": String(location)])
                 }
                 guard number.boolValue else {
                     throw ChatInterchangeError.input(.unfinished, "\(location) is unfinished (done: false); finish or remove it before import.")
@@ -92,7 +92,7 @@ public enum ChatOpenWebUIImport {
                 try addLoss("\(location).done", "Completion flag omitted; no execution is inferred.", pointer: pointer + "/done", kind: .completion, field: "done", messageIndex: ordinal, to: &losses)
             }
             if role == "user" || role == "assistant" {
-                guard !content.isEmpty else { throw invalid("\(location) has no representable text.") }
+                guard !content.isEmpty else { throw invalid("\(location) has no representable text.", code: "chat.interchange.reason.messageTextMissing", arguments: ["location": String(location)]) }
             } else {
                 try addLoss(location, "\(role) message omitted; it is not authorized as a system prompt or executed as a tool.", pointer: pointer, kind: role == "system" ? .systemMessage : .tool, messageIndex: ordinal, to: &losses)
             }
@@ -109,47 +109,47 @@ public enum ChatOpenWebUIImport {
             nodes[key] = .init(id: id, parent: parent, children: children, role: role,
                                content: content, sourceIndex: ordinal)
         }
-        guard nodes[currentID] != nil else { throw invalid("currentId does not identify a history message.") }
+        guard nodes[currentID] != nil else { throw invalid("currentId does not identify a history message.", code: "chat.interchange.reason.currentIDMissing") }
 
         let roots = nodes.values.filter { $0.parent == nil }
-        guard roots.count == 1 else { throw invalid("History must have exactly one root message.") }
+        guard roots.count == 1 else { throw invalid("History must have exactly one root message.", code: "chat.interchange.reason.rootCount") }
         for node in nodes.values {
             if let parent = node.parent {
                 guard let ancestor = nodes[parent], ancestor.children.contains(node.id) else {
-                    throw invalid("History has a missing parent or a nonreciprocal child link.")
+                    throw invalid("History has a missing parent or a nonreciprocal child link.", code: "chat.interchange.reason.parentLink")
                 }
             }
         }
         for node in nodes.values {
             for child in node.children {
                 guard let descendant = nodes[child], descendant.parent == node.id else {
-                    throw invalid("History has a foreign child or a nonreciprocal parent link.")
+                    throw invalid("History has a foreign child or a nonreciprocal parent link.", code: "chat.interchange.reason.childLink")
                 }
             }
         }
         var visited: Set<String> = []
         var pending: [(String, ChatInterchange.ImportedMessage.Role)] = [(roots[0].id, .user)]
         while let (id, expectedRole) = pending.popLast() {
-            guard visited.insert(id).inserted else { throw invalid("History contains a cycle or repeated child.") }
+            guard visited.insert(id).inserted else { throw invalid("History contains a cycle or repeated child.", code: "chat.interchange.reason.repeatedChild") }
             let node = nodes[id]!
             var next = expectedRole
             if node.role == "user" || node.role == "assistant" {
                 let actual: ChatInterchange.ImportedMessage.Role = node.role == "user" ? .user : .assistant
                 guard actual == expectedRole else {
-                    throw invalid("Every history branch must alternate user and assistant, starting with user.")
+                    throw invalid("Every history branch must alternate user and assistant, starting with user.", code: "chat.interchange.reason.branchOrder")
                 }
                 next = actual == .user ? .assistant : .user
             }
             pending.append(contentsOf: node.children.map { ($0, next) })
         }
-        guard visited.count == nodes.count else { throw invalid("History contains a cycle or disconnected messages.") }
+        guard visited.count == nodes.count else { throw invalid("History contains a cycle or disconnected messages.", code: "chat.interchange.reason.disconnectedHistory") }
 
         var path: [Node] = []
         var cursor: String? = currentID
         var pathIDs: Set<String> = []
         while let id = cursor {
             guard pathIDs.insert(id).inserted, let node = nodes[id] else {
-                throw invalid("currentId parent path contains a cycle or missing message.")
+                throw invalid("currentId parent path contains a cycle or missing message.", code: "chat.interchange.reason.currentPath")
             }
             path.append(node)
             cursor = node.parent
@@ -164,14 +164,14 @@ public enum ChatOpenWebUIImport {
             }
             let role: ChatInterchange.ImportedMessage.Role = node.role == "user" ? .user : .assistant
             guard role == nextRole else {
-                throw invalid("Active path must alternate user and assistant, starting with user.")
+                throw invalid("Active path must alternate user and assistant, starting with user.", code: "chat.interchange.reason.activePathOrder")
             }
             textBytes += node.content.utf8.count
-            guard textBytes <= ChatInterchange.maximumTextBytes else { throw invalid("Mapped text exceeds 1 MiB.") }
+            guard textBytes <= ChatInterchange.maximumTextBytes else { throw invalid("Mapped text exceeds 1 MiB.", code: "chat.interchange.reason.mappedTextTooLarge") }
             mapped.append(.init(role: role, text: node.content, sourceIndex: node.sourceIndex))
             nextRole = role == .user ? .assistant : .user
         }
-        guard !mapped.isEmpty else { throw invalid("Active path contains no representable user/assistant text.") }
+        guard !mapped.isEmpty else { throw invalid("Active path contains no representable user/assistant text.", code: "chat.interchange.reason.activeTextMissing") }
         if nodes.count != path.count {
             try addLoss("chat.history.messages", "\(nodes.count - path.count) alternate-branch message(s) omitted; only the currentId path is imported.", pointer: entry.chatPointer + "/history/messages", kind: .branches, count: nodes.count - path.count, to: &losses)
         }
@@ -197,15 +197,15 @@ public enum ChatOpenWebUIImport {
         else if let object = root as? [String: Any] { rawEntries = [object] }
         else { throw ChatInterchangeError.input(.unsupported, "Expected a standard or legacy Open WebUI conversation object or array.") }
         guard !rawEntries.isEmpty, rawEntries.count <= maximumConversations else {
-            throw invalid("Archive must contain 1...\(maximumConversations) conversations.")
+            throw invalid("Archive must contain 1...\(maximumConversations) conversations.", code: "chat.interchange.reason.conversationCount", arguments: ["maximumConversations": String(maximumConversations)])
         }
         return try rawEntries.enumerated().map { index, value in
-            guard let object = value as? [String: Any] else { throw invalid("Conversation \(index) is not an object.") }
+            guard let object = value as? [String: Any] else { throw invalid("Conversation \(index) is not an object.", code: "chat.interchange.reason.conversationObject", arguments: ["index": String(index)]) }
             let outer: [String: Any]?
             let chat: [String: Any]
             if object.keys.contains("chat") {
                 guard let body = object["chat"] as? [String: Any] else {
-                    throw invalid("Conversation \(index).chat is not an object.")
+                    throw invalid("Conversation \(index).chat is not an object.", code: "chat.interchange.reason.chatObject", arguments: ["index": String(index)])
                 }
                 outer = object; chat = body
             } else { outer = nil; chat = object }
@@ -216,7 +216,7 @@ public enum ChatOpenWebUIImport {
                 throw ChatInterchangeError.input(.unsupported, "Conversation \(index) needs title and history.currentId/messages.")
             }
             guard messages.count <= ChatInterchange.maximumMessages else {
-                throw invalid("Conversation \(index) has too many history messages (limit 1,000).")
+                throw invalid("Conversation \(index) has too many history messages (limit 1,000).", code: "chat.interchange.reason.historyMessageLimit", arguments: ["index": String(index)])
             }
             return .init(entryPointer: root is [Any] ? "/" + String(index) : "", outer: outer, chat: chat, history: history, title: title)
         }
@@ -228,5 +228,5 @@ public enum ChatOpenWebUIImport {
         try losses.append(.init(location: location, reason: reason, kind: kind, count: count, field: field, messageIndex: messageIndex, pointer: pointer))
     }
 
-    private static func invalid(_ reason: String) -> ChatInterchangeError { .invalid(reason) }
+    private static func invalid(_ reason: String, code: String, arguments: [String: String] = [:]) -> ChatInterchangeError { .invalid(reason, code: code, arguments: arguments) }
 }

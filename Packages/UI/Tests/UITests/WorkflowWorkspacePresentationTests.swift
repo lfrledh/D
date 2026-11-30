@@ -281,8 +281,9 @@ private struct MetadataHostProbe: NSViewRepresentable {
         let failure = WorkflowCandidate(error: "failed before publication", seed: "none")
         #expect(results.keepsVisible(.collection([failure]), store: tags))
         #expect(results.keepsVisible(.data(.text("waiting for a decision")), store: tags))
-        await results.load(identity: .init(controller: controller, references: [b.record.reference])) { throw WorkflowIssue("Read unavailable") }
-        #expect(results.failure?.contains("Read unavailable") == true && !results.isLoading)
+        await results.load(identity: .init(controller: controller, references: [b.record.reference])) { throw WorkflowIssue("Read unavailable", code: "project.failure.systemError", arguments: ["systemCode": "28"]) }
+        #expect(results.failure?.reason.contains("Read unavailable") == true && !results.isLoading)
+        #expect(results.failure?.code == "project.failure.systemError" && results.failure?.arguments?["systemCode"] == "28")
         let before = await store.snapshot()
         let expected = ProjectAssetEditBaseline(project: before, asset: b.asset)
         try await controller.saveAssetAnnotations(expected: expected, name: nil, note: "Saved by current controller", isFavorite: nil)

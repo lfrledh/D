@@ -19,16 +19,19 @@ public enum TipProducts {
     public enum Status: String { case idle, loading, unavailable, purchasing, pending, cancelled, thanked, recorded, failed, uncertain }
     public enum CatalogStatus: String { case idle, loading, notConfigured, available, partial, unavailable }
     public private(set) var catalogStatus: CatalogStatus = .idle
-    public private(set) var catalogDiagnostic: String?
+    public private(set) var catalogDiagnostic: String? { didSet { catalogDiagnosticFields = [:] } }
+    private(set) var catalogDiagnosticFields: [String: String] = [:]
     public private(set) var products: [Product] = []
     public private(set) var status: Status = .idle
-    public private(set) var diagnostic: String?
+    public private(set) var diagnostic: String? { didSet { diagnosticFields = [:] } }
+    private(set) var diagnosticFields: [String: String] = [:]
     public var selectedID: String? { didSet { if oldValue != selectedID { additionalConfirmation = nil } } }
     public var presented = false
     public private(set) var localTest = false
     public enum RecoveryFailure: String { case platform, verification, storage, credentials, capacity }
     public private(set) var recoveryFailure: RecoveryFailure?
-    public private(set) var recoveryDiagnostic: String?
+    public private(set) var recoveryDiagnostic: String? { didSet { recoveryDiagnosticFields = [:] } }
+    private(set) var recoveryDiagnosticFields: [String: String] = [:]
     public enum RecoveryStatus { case idle, loading, ready, unavailable, failed }
     public private(set) var recoveryStatus: RecoveryStatus = .idle
     private(set) var verifiedScope: TipAccountScope?
@@ -107,7 +110,20 @@ public enum TipProducts {
                 unresolvedReceiptKeys = stored.unresolvedReceiptKeys; unmatchedPurchaseKey = stored.unmatchedPurchaseKey
                 status = protectedPaymentStatus ?? .idle
             }
-        } catch { journalIssue = String(describing: error); diagnostic = journalIssue; status = .uncertain }
+        } catch { journalIssue = String(describing: error); diagnostic = journalIssue; diagnosticFields = Self.fields(error); status = .uncertain }
+    }
+    private static func fields(_ error: any Error) -> [String: String] {
+        if let issue = error as? TipIssue {
+            switch issue {
+            case .invalidTransaction: return ["reason": "invalidTransaction"]
+            case .invalidJournal: return ["reason": "invalidJournal"]
+            case .journalTooLarge: return ["reason": "journalTooLarge"]
+            case .credentialUnavailable: return ["reason": "credentialUnavailable"]
+            case .credentialStatus(let status): return ["reason": "credentialStatus", "systemCode": String(status)]
+            }
+        }
+        let value = error as NSError
+        return ["domain": value.domain, "systemCode": String(value.code)]
     }
     deinit { listener?.cancel(); recovery?.cancel(); historyTask?.cancel() }
     public func start() {
@@ -137,7 +153,7 @@ public enum TipProducts {
             let loaded = try await Product.products(for: allowedIDs)
             finishProductLoad(loaded)
         } catch {
-            finishProductLoad([], failure: String(describing: error))
+            finishProductLoad([], failure: String(describing: error)); catalogDiagnosticFields = Self.fields(error)
         }
     }
     /// Catalog refresh never acknowledges or clears an unresolved payment.
@@ -221,14 +237,14 @@ public enum TipProducts {
             case .success(let result): await receive(result, purchase: id)
             case .userCancelled: completePurchase(id, phase: .cancelled)
             case .pending: completePurchase(id, phase: .pending)
-            @unknown default: completePurchase(id, phase: .unknown, reason: "Unknown StoreKit purchase outcome")
+            @unknown default: completePurchase(id, phase: .unknown, reason: "Unknown StoreKit purchase outcome", fields: ["reason": "unknownPurchaseOutcome"])
             }
         } catch StoreKitError.userCancelled {
             if let attempt { completePurchase(attempt, phase: .cancelled) }
         } catch {
             if let attempt, attempts[attempt.uuidString]?.phase != .prepared {
-                completePurchase(attempt, phase: .unknown, reason: String(describing: error))
-            } else { diagnostic = String(describing: error); status = .failed }
+                completePurchase(attempt, phase: .unknown, reason: String(describing: error), fields: Self.fields(error))
+            } else { diagnostic = String(describing: error); diagnosticFields = Self.fields(error); status = .failed }
         }
     }
     /// Only currently platform-verified records may be projected for the verified application account.
@@ -316,6 +332,7 @@ public enum TipProducts {
             default: failure = .platform
             }
             endRecovery(generation: generation, succeeded: false, failure: failure, diagnostic: String(describing: error))
+            if generation == recoveryGeneration { recoveryDiagnosticFields = Self.fields(error) }
         }
     }
     private static func fact(_ transaction: Transaction) -> TipReceipt {
@@ -355,7 +372,7 @@ public enum TipProducts {
         // Failure must leave this request prepared, with zero purchase calls.
         try writeJournal(next); attempts = next.attempts
     }
-    func completePurchase(_ id: UUID, phase: TipAttempt.Phase, reason: String? = nil) {
+    func completePurchase(_ id: UUID, phase: TipAttempt.Phase, reason: String? = nil, fields: [String: String] = [:]) {
         guard purchaseID == id, let old = attempts[id.uuidString],
               [.dispatching, .pending, .unknown].contains(old.phase),
               [.cancelled, .pending, .unknown].contains(phase) else { return }
@@ -365,7 +382,7 @@ public enum TipProducts {
             // unverified callback. Old unclassified unknown records stay blocked.
             attempts[id.uuidString]?.verificationFailed = false
         }
-        if let reason { diagnostic = reason }
+        if let reason { diagnostic = reason; diagnosticFields = fields }
         persistProtection()
         status = protectedPaymentStatus ?? (phase == .cancelled ? .cancelled : .uncertain)
     }
@@ -384,7 +401,7 @@ public enum TipProducts {
     }
     private func persistProtection() {
         do { try writeJournal(durableJournal); needsRetrySave = false }
-        catch { needsRetrySave = true; diagnostic = String(describing: error); status = .uncertain }
+        catch { needsRetrySave = true; diagnostic = String(describing: error); diagnosticFields = Self.fields(error); status = .uncertain }
     }
     /// Persists already captured facts only. Never calls purchase or invents an outcome.
     public func retrySave() {
@@ -412,11 +429,11 @@ public enum TipProducts {
         case .unverified(_, _):
             if let purchase {
                 attempts[purchase.uuidString]?.verificationFailed = true
-                completePurchase(purchase, phase: .unknown, reason: "StoreKit transaction verification failed")
+                completePurchase(purchase, phase: .unknown, reason: "StoreKit transaction verification failed", fields: ["reason": "transactionVerificationFailed"])
             }
-            else { markUnverified("StoreKit transaction verification failed") }
+            else { markUnverified("StoreKit transaction verification failed", fields: ["reason": "transactionVerificationFailed"]) }
         case .verified(let transaction):
-            guard transaction.productType == .consumable else { markUnverified("Unexpected StoreKit product type"); return }
+            guard transaction.productType == .consumable else { markUnverified("Unexpected StoreKit product type", fields: ["reason": "unexpectedProductType"]); return }
             await acceptVerified(Self.fact(transaction), credential: result.jwsRepresentation, purchase: purchase) { await transaction.finish() }
         }
     }
@@ -464,12 +481,12 @@ public enum TipProducts {
             } else if fact.revoked || (status == .uncertain && !pendingAcknowledgments.contains(fact.key)) {
                 eventRevision &+= 1; diagnostic = nil; status = .idle
             }
-        } catch { markUnverified(String(describing: error), receiptKey: fact.key) }
+        } catch { markUnverified(String(describing: error), receiptKey: fact.key, fields: Self.fields(error)) }
     }
-    func markUnverified(_ reason: String, receiptKey: String? = nil) {
+    func markUnverified(_ reason: String, receiptKey: String? = nil, fields: [String: String] = [:]) {
         if let receiptKey, unresolvedReceiptKeys.count < 4096 { unresolvedReceiptKeys.insert(receiptKey) }
         else { unknownPaymentOutcome = true }
-        eventRevision &+= 1; diagnostic = reason; status = .uncertain
+        eventRevision &+= 1; diagnostic = reason; diagnosticFields = fields; status = .uncertain
         persistProtection()
     }
     /// Called only after StoreKit verification; fact injection is restricted to @testable tests.

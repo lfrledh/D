@@ -1310,7 +1310,7 @@ private struct WorkflowNodeCard: View {
                     WorkbenchMenuAction(WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: false, language: languageStore)) {
                         guard scope.isCurrent(in: controller), let target = controller.canvasInsertionTarget() else { return }
                         do { try controller.addPreviewContainer(after: node.id, port: port.id, target: target) }
-                        catch { controller.errorMessage = error.localizedDescription }
+                        catch { controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }.disabled(readOnly || port.kinds.count != 1 || port.kinds == [.receipt])
                 }
             }

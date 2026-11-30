@@ -61,14 +61,29 @@ struct TipPanel: View {
                     if let failure = owner.recoveryFailure { Text(text("records." + failure.rawValue)) }
                 }.font(.caption).accessibilityIdentifier("tip-record-sync")
             }
-            if let diagnostic = owner.diagnostic {
-                DisclosureGroup(text("details")) { Text(diagnostic).font(.caption).textSelection(.enabled) }
+            if owner.diagnostic != nil {
+                DisclosureGroup(text("details")) {
+                    Text("tips." + owner.status.rawValue).font(.caption).textSelection(.enabled)
+                    ForEach(owner.diagnosticFields.keys.sorted(), id: \.self) { key in
+                        Text(key + ": " + (owner.diagnosticFields[key] ?? "")).font(.caption).textSelection(.enabled)
+                    }
+                }
             }
-            if let diagnostic = owner.catalogDiagnostic {
-                DisclosureGroup(text("details")) { Text(diagnostic).font(.caption).textSelection(.enabled) }
+            if owner.catalogDiagnostic != nil {
+                DisclosureGroup(text("details")) {
+                    Text("tips." + owner.catalogStatus.rawValue).font(.caption).textSelection(.enabled)
+                    ForEach(owner.catalogDiagnosticFields.keys.sorted(), id: \.self) { key in
+                        Text(key + ": " + (owner.catalogDiagnosticFields[key] ?? "")).font(.caption).textSelection(.enabled)
+                    }
+                }
             }
-            if let diagnostic = owner.recoveryDiagnostic {
-                DisclosureGroup(text("details")) { Text(diagnostic).font(.caption).textSelection(.enabled) }
+            if owner.recoveryDiagnostic != nil {
+                DisclosureGroup(text("details")) {
+                    Text("tips." + "records.failed").font(.caption).textSelection(.enabled)
+                    ForEach(owner.recoveryDiagnosticFields.keys.sorted(), id: \.self) { key in
+                        Text(key + ": " + (owner.recoveryDiagnosticFields[key] ?? "")).font(.caption).textSelection(.enabled)
+                    }
+                }
             }
             HStack {
                 Button(text("reload")) { Task { await owner.loadProducts() } }

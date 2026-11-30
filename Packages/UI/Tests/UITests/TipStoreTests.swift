@@ -4,6 +4,22 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct TipStoreTests {
+    @Test func diagnosticFieldsKeepSaveFailureAheadOfPurchaseFailure() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-display-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("tips.json"), value = owner(url)
+        let generation = value.beginRecovery(); try value.acceptScope(scope("A"), generation: generation)
+        value.endRecovery(generation: generation, succeeded: true)
+        let id = try begin(value)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        value.completePurchase(id, phase: .unknown, reason: "original purchase diagnostic", fields: ["reason": "originalPurchase"])
+        #expect(value.needsRetrySave && value.diagnostic != "original purchase diagnostic")
+        #expect(value.diagnosticFields["reason"] != "originalPurchase")
+        #expect(value.diagnosticFields["systemCode"] != nil)
+        #expect(value.attempts.count == 1 && value.attempts[id.uuidString]?.phase == .unknown)
+    }
+
     @Test func additionalRequestRequiresFreshExplicitConfirmationAndPreservesOldPending() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("D-tip-additional-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

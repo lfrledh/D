@@ -116,6 +116,8 @@ public struct AssetLocationInspection: Sendable, Identifiable {
     public let reason: String?
     public let resolvedURL: URL?
     public var issue: AssetFileIssue? = nil
+    public var diagnosticCode: String? = nil
+    public var diagnosticArguments: [String: String] = [:]
 }
 public struct AssetLocationOverview: Sendable {
     public let asset: ProjectAsset
@@ -255,7 +257,7 @@ enum AssetLocationFiles {
                     else if let original = location.url, original.path.hasPrefix("/Volumes/"), original.pathComponents.count > 2,
                             !FileManager.default.fileExists(atPath: "/Volumes/" + original.pathComponents[2]) { status = .offline }
                     else { status = .missing }
-                    return .init(location: location, status: status, reason: String(cString: strerror(code)), resolvedURL: url, issue: status == .offline ? .offline : (status == .needsAuthorization ? .authorization : .missing))
+                    return .init(location: location, status: status, reason: String(cString: strerror(code)), resolvedURL: url, issue: status == .offline ? .offline : (status == .needsAuthorization ? .authorization : .missing), diagnosticArguments: ["domain": NSPOSIXErrorDomain, "systemCode": String(code)])
                 }
                 guard s.st_mode & S_IFMT == S_IFREG, s.st_nlink == 1 else { return .init(location: location, status: .corrupt, reason: "Location is not an independent regular file", resolvedURL: url, issue: .unsafeFile) }
                 if !deep {
@@ -287,7 +289,7 @@ enum AssetLocationFiles {
             case .changed: .contentMismatch
             default: .checkFailed
             }
-            return .init(location: location, status: status, reason: error.localizedDescription, resolvedURL: location.url, issue: issue)
+            return .init(location: location, status: status, reason: error.localizedDescription, resolvedURL: location.url, issue: issue, diagnosticCode: WorkflowIssue.presentation(for: error)?.code, diagnosticArguments: WorkflowIssue.causeArguments(for: error))
         }
     }
 }

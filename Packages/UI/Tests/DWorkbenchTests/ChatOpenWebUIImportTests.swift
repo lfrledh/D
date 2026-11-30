@@ -45,6 +45,31 @@ struct ChatOpenWebUIImportTests {
         catch { return "Unexpected error: \(error)" }
     }
 
+    @Test(arguments: [0, 1, 2]) func structuralFailuresKeepDistinctPresentationReasons(kind: Int) throws {
+        var value = chat()
+        var history = try #require(value["history"] as? [String: Any])
+        var messages = try #require(history["messages"] as? [String: Any])
+        let expected: String
+        if kind == 0 {
+            history["currentId"] = "missing"; expected = "currentIDMissing"
+        } else if kind == 1 {
+            var child = try #require(messages["b-current"] as? [String: Any])
+            child["parentId"] = "missing"; messages["b-current"] = child; expected = "parentLink"
+        } else {
+            var child = try #require(messages["b-current"] as? [String: Any])
+            child["content"] = String(repeating: "x", count: ChatInterchange.maximumTextBytes + 1)
+            messages["b-current"] = child; expected = "mappedTextTooLarge"
+        }
+        history["messages"] = messages; value["history"] = history
+        do { _ = try ChatInterchange.previewImport(data(value)); Issue.record("Invalid history accepted") }
+        catch let error as ChatInterchangeError {
+            let projected = try #require(WorkflowIssue.presentation(for: error))
+            #expect(projected.code == "chat.interchange.reason." + expected)
+            #expect(projected.reason == error.localizedDescription)
+            #expect(ChatToolIssue.code(error) == projected.code)
+        }
+    }
+
     @Test func duplicateCheckHandlesWideMetadataWithoutCopyingWholeKeySets() throws {
         let metadata = Dictionary(uniqueKeysWithValues: (0..<12_000).map { ("k\($0)", $0) })
         let data = try JSONSerialization.data(withJSONObject: ["metadata": metadata])

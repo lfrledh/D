@@ -17,8 +17,8 @@ struct ChatRunFeedbackView: View {
                         row("chat.runFeedbackView.generationTokens", feedback.generationTokens.map(String.init))
                         row("chat.runFeedbackView.applicationElapsed", feedback.applicationSeconds.map { String(format: "%.3f s", $0) })
                         row("chat.runFeedbackView.backendElapsed", feedback.generationSeconds.map { String(format: "%.3f s", $0) })
-                        row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy)
-                    } else { Text(reading.issue ?? workflowText(language, "chat.runFeedbackView.reading")) }
+                        row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy.map { workflowText(language, "workflow.loading." + $0) })
+                    } else { Text(reading.issue.map { workbenchIssueSummary($0, language: language) } ?? workflowText(language, "chat.runFeedbackView.reading")) }
                 }.font(.caption).textSelection(.enabled)
                     .task(id: attempt.output) {
                         await reading.load { try await chat.runFeedback(for: attempt) }
@@ -35,7 +35,7 @@ struct ChatRunFeedbackView: View {
 /// SwiftUI has dismissed or replaced that inspection, so publication is guarded.
 @MainActor @Observable final class ChatRunFeedbackReading {
     private(set) var feedback: ChatRunFeedback?
-    private(set) var issue: String?
+    private(set) var issue: WorkflowIssue?
     private var ticket: UUID?
     func load(_ read: @MainActor () async throws -> ChatRunFeedback) async {
         let current = UUID(); ticket = current
@@ -46,7 +46,7 @@ struct ChatRunFeedbackView: View {
             feedback = value
         } catch {
             guard !Task.isCancelled, ticket == current else { return }
-            issue = error.localizedDescription
+            issue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
         }
     }
 }

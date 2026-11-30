@@ -6,12 +6,15 @@ import DWorkbench
     workflowText(language, issue.code ?? "workflow.stepStatus.failed", arguments: issue.arguments ?? [:])
 }
 
-struct WorkbenchIssueText: View {
+public struct WorkbenchIssueText: View {
     let raw: String
     var key: String? = nil
     var arguments: [String: String] = [:]
     @Environment(\.dLanguageStore) private var language
-    var body: some View {
+    public init(raw: String, key: String? = nil, arguments: [String: String] = [:]) {
+        self.raw = raw; self.key = key; self.arguments = arguments
+    }
+    public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workflowText(language, key ?? "workflow.stepStatus.failed", arguments: arguments))
             if key != nil || !arguments.isEmpty {

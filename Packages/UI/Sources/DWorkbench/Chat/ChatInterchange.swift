@@ -2,7 +2,7 @@ import CoreFoundation
 import Foundation
 
 public enum ChatInterchangeError: Error, LocalizedError, Sendable, Equatable {
-    case invalid(String)
+    case invalid(String, code: String = "chat.conversationImportSheet.error.structure", arguments: [String: String] = [:])
     public enum InputProblem: String, Sendable {
         case empty, tooLarge, invalidJSON, unsupported, unfinished, invalidEncoding
     }
@@ -13,8 +13,17 @@ public enum ChatInterchangeError: Error, LocalizedError, Sendable, Equatable {
         return nil
     }
 
+    public var presentation: WorkflowIssue {
+        switch self {
+        case .invalid(let reason, let code, let arguments):
+            return .init(reason, code: code, arguments: arguments)
+        case .input(let problem, let reason):
+            return .init(reason, code: "chat.conversationImportSheet.error." + problem.rawValue)
+        }
+    }
+
     public var errorDescription: String? {
-        switch self { case .invalid(let reason), .input(_, let reason): return reason }
+        switch self { case .invalid(let reason, _, _), .input(_, let reason): return reason }
     }
 }
 
@@ -92,10 +101,10 @@ public enum ChatInterchange {
         private var bytes = 0
         mutating func append(_ loss: Loss) throws {
             guard values.count < 4_096 else {
-                throw ChatInterchangeError.invalid("Import has too many unsupported fields or parts.")
+                throw ChatInterchangeError.invalid("Import has too many unsupported fields or parts.", code: "chat.interchange.reason.tooManyLosses")
             }
             guard loss.byteCount <= Self.maximumBytes - bytes else {
-                throw ChatInterchangeError.invalid("Import mapping details exceed the 2 MiB preview limit.")
+                throw ChatInterchangeError.invalid("Import mapping details exceed the 2 MiB preview limit.", code: "chat.interchange.reason.lossDetailsTooLarge")
             }
             bytes += loss.byteCount
             values.append(loss)
@@ -123,7 +132,7 @@ public enum ChatInterchange {
         /// An explicit acceptance step. The returned values still need Lead-owned storage wiring.
         public func accept(allowingLosses: Bool = false) throws -> AcceptedImport {
             guard losses.isEmpty || allowingLosses else {
-                throw ChatInterchangeError.invalid("Import losses require explicit approval.")
+                throw ChatInterchangeError.invalid("Import losses require explicit approval.", code: "chat.interchange.reason.lossApprovalRequired")
             }
             return AcceptedImport(format: format, version: version, systemPrompt: systemPrompt,
                                   messages: messages, acknowledgedLosses: losses)
@@ -145,7 +154,7 @@ public enum ChatInterchange {
         let root = try decodedRoot(data)
         if let object = root as? [String: Any], object.keys.contains("format") {
             guard selectedConversationIndex == nil else {
-                throw ChatInterchangeError.invalid("The D import wrapper has no conversation selection index.")
+                throw ChatInterchangeError.invalid("The D import wrapper has no conversation selection index.", code: "chat.interchange.reason.selectionIndexMissing")
             }
             return try previewOpenAIMessagesV1(data)
         }
@@ -169,13 +178,13 @@ public enum ChatInterchange {
     public static func exportHTML(session: ChatSession, leafID: UUID, labels: ExportLabels = .english) throws -> String {
         guard Set(session.messages.map(\.id)).count == session.messages.count,
               Set(session.attempts.map(\.id)).count == session.attempts.count else {
-            throw ChatInterchangeError.invalid("Selected session has duplicate message or attempt IDs.")
+            throw ChatInterchangeError.invalid("Selected session has duplicate message or attempt IDs.", code: "chat.interchange.reason.duplicateMessageIdentity")
         }
         let path = try session.path(to: leafID)
         let attempts = Dictionary(uniqueKeysWithValues: session.attempts.map { ($0.id, $0) })
         var sourceBytes = session.title.utf8.count + session.systemPrompt.utf8.count
         guard sourceBytes <= maximumHTMLSourceBytes else {
-            throw ChatInterchangeError.invalid("Selected path exceeds HTML export limit.")
+            throw ChatInterchangeError.invalid("Selected path exceeds HTML export limit.", code: "chat.interchange.reason.htmlExportLimit")
         }
         var html = "<!doctype html>\n<html lang=\"\(escaped(labels.languageTag))\"><head><meta charset=\"utf-8\">" +
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; base-uri 'none'; form-action 'none'\">" +
@@ -190,7 +199,7 @@ public enum ChatInterchange {
             } else if message.role == .assistant, message.importedSource == nil {
                 guard let id = message.attemptID, let attempt = attempts[id],
                       attempt.assistantMessageID == message.id else {
-                    throw ChatInterchangeError.invalid("Selected assistant message has no matching attempt.")
+                    throw ChatInterchangeError.invalid("Selected assistant message has no matching attempt.", code: "chat.interchange.reason.matchingAttemptMissing")
                 }
                 body = attempt.response?.finalText ?? attempt.rawText
             } else {
@@ -198,7 +207,7 @@ public enum ChatInterchange {
             }
             sourceBytes += body.utf8.count
             guard sourceBytes <= maximumHTMLSourceBytes else {
-                throw ChatInterchangeError.invalid("Selected path exceeds HTML export limit.")
+                throw ChatInterchangeError.invalid("Selected path exceeds HTML export limit.", code: "chat.interchange.reason.htmlExportLimit")
             }
             let heading = escaped(message.role == .user ? labels.user : labels.assistant)
             html += "<section><h2>\(heading)</h2><pre>\(escaped(body))</pre></section>"
@@ -226,7 +235,7 @@ public enum ChatInterchange {
         guard
               let rawMessages = root["messages"] as? [[String: Any]],
               !rawMessages.isEmpty, rawMessages.count <= maximumMessages else {
-            throw ChatInterchangeError.invalid("Import wrapper, version, or message count is unsupported.")
+            throw ChatInterchangeError.invalid("Import wrapper, version, or message count is unsupported.", code: "chat.interchange.reason.wrapperUnsupported")
         }
 
         var systemPrompt = ""
@@ -237,7 +246,7 @@ public enum ChatInterchange {
         var textBytes = 0
         for (index, raw) in rawMessages.enumerated() {
             guard let role = raw["role"] as? String, raw.keys.contains("content") else {
-                throw ChatInterchangeError.invalid("Message \(index) needs string role and content.")
+                throw ChatInterchangeError.invalid("Message \(index) needs string role and content.", code: "chat.interchange.reason.messageFields", arguments: ["index": String(index)])
             }
             let location = "messages[\(index)]"
             if role == "tool" {
@@ -246,26 +255,26 @@ public enum ChatInterchange {
                 continue
             }
             guard role == "system" || role == "user" || role == "assistant" else {
-                throw ChatInterchangeError.invalid("Unknown role at \(location).")
+                throw ChatInterchangeError.invalid("Unknown role at \(location).", code: "chat.interchange.reason.unknownRole", arguments: ["location": String(location)])
             }
             let content = try textContent(raw["content"]!, at: location, messageIndex: index, losses: &losses)
             guard !content.isEmpty else {
-                throw ChatInterchangeError.invalid("No representable text at \(location).")
+                throw ChatInterchangeError.invalid("No representable text at \(location).", code: "chat.interchange.reason.textMissing", arguments: ["location": String(location)])
             }
             textBytes += content.utf8.count
             guard textBytes <= maximumTextBytes else {
-                throw ChatInterchangeError.invalid("Imported text exceeds 1 MiB.")
+                throw ChatInterchangeError.invalid("Imported text exceeds 1 MiB.", code: "chat.interchange.reason.textTooLarge")
             }
             if role == "system" {
                 guard !sawSystem, messages.isEmpty, index == 0 else {
-                    throw ChatInterchangeError.invalid("System prompt must occur once, before dialogue.")
+                    throw ChatInterchangeError.invalid("System prompt must occur once, before dialogue.", code: "chat.interchange.reason.systemPromptOrder")
                 }
                 sawSystem = true
                 systemPrompt = content
             } else {
                 let mapped: ImportedMessage.Role = role == "user" ? .user : .assistant
                 guard mapped == nextRole else {
-                    throw ChatInterchangeError.invalid("User and assistant messages must alternate, starting with user.")
+                    throw ChatInterchangeError.invalid("User and assistant messages must alternate, starting with user.", code: "chat.interchange.reason.messageOrder")
                 }
                 messages.append(.init(role: mapped, text: content, sourceIndex: index))
                 nextRole = mapped == .user ? .assistant : .user
@@ -276,7 +285,7 @@ public enum ChatInterchange {
             }
         }
         guard !messages.isEmpty else {
-            throw ChatInterchangeError.invalid("Import contains no user/assistant text.")
+            throw ChatInterchangeError.invalid("Import contains no user/assistant text.", code: "chat.interchange.reason.conversationTextMissing")
         }
         return .init(format: sourceFormat, version: sourceVersion, systemPrompt: systemPrompt,
                      messages: messages, losses: losses.values)
@@ -285,17 +294,17 @@ public enum ChatInterchange {
     private static func textContent(_ value: Any, at location: String, messageIndex: Int, losses: inout LossBuffer) throws -> String {
         if let text = value as? String { return text }
         guard let parts = value as? [Any], !parts.isEmpty, parts.count <= maximumMessages else {
-            throw ChatInterchangeError.invalid("Content at \(location) must be text or a bounded parts array.")
+            throw ChatInterchangeError.invalid("Content at \(location) must be text or a bounded parts array.", code: "chat.interchange.reason.contentShape", arguments: ["location": String(location)])
         }
         var text = ""
         for (index, part) in parts.enumerated() {
             let partLocation = "\(location).content[\(index)]"
             guard let object = part as? [String: Any], let type = object["type"] as? String else {
-                throw ChatInterchangeError.invalid("Content part at \(partLocation) needs a string type.")
+                throw ChatInterchangeError.invalid("Content part at \(partLocation) needs a string type.", code: "chat.interchange.reason.partType", arguments: ["partLocation": String(partLocation)])
             }
             if type == "text" {
                 guard let fragment = object["text"] as? String else {
-                    throw ChatInterchangeError.invalid("Text part at \(partLocation) needs string text.")
+                    throw ChatInterchangeError.invalid("Text part at \(partLocation) needs string text.", code: "chat.interchange.reason.partText", arguments: ["partLocation": String(partLocation)])
                 }
                 text += fragment
                 for key in object.keys.sorted() where key != "type" && key != "text" {
@@ -329,7 +338,7 @@ public enum ChatInterchange {
             } else if byte == 0x7B || byte == 0x5B {
                 depth += 1
                 guard depth <= maximumJSONDepth else {
-                    throw ChatInterchangeError.invalid("JSON nesting exceeds \(maximumJSONDepth).")
+                    throw ChatInterchangeError.invalid("JSON nesting exceeds \(maximumJSONDepth).", code: "chat.interchange.reason.jsonDepth", arguments: ["maximumJSONDepth": String(maximumJSONDepth)])
                 }
             } else if byte == 0x7D || byte == 0x5D {
                 depth -= 1
@@ -348,7 +357,7 @@ public enum ChatInterchange {
             case 0x7B, 0x5B:
                 containers.append(bytes[index] == 0x7B ? Set<String>() : nil)
                 guard containers.count <= maximumJSONDepth else {
-                    throw ChatInterchangeError.invalid("JSON nesting exceeds \(maximumJSONDepth).")
+                    throw ChatInterchangeError.invalid("JSON nesting exceeds \(maximumJSONDepth).", code: "chat.interchange.reason.jsonDepth", arguments: ["maximumJSONDepth": String(maximumJSONDepth)])
                 }
             case 0x7D, 0x5D:
                 if !containers.isEmpty { containers.removeLast() }
@@ -369,7 +378,7 @@ public enum ChatInterchange {
                    containers[containers.count - 1] != nil {
                     let key = try JSONSerialization.jsonObject(with: Data(bytes[start...index]), options: [.fragmentsAllowed]) as? String
                     guard let key, containers[containers.count - 1]?.insert(key).inserted == true else {
-                        throw ChatInterchangeError.invalid("Duplicate JSON object member.")
+                        throw ChatInterchangeError.invalid("Duplicate JSON object member.", code: "chat.interchange.reason.duplicateMember")
                     }
                 }
             default: break

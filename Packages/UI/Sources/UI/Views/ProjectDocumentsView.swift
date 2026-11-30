@@ -408,7 +408,7 @@ public struct ProjectDocumentsView: View {
                     .questionParameters(model.showingTextSources)
                     .generationControls(capability: project.textCapability,
                         recommendation: model.executionRecommendations,
-                        configurationError: project.textConfigurationError,
+                        configurationError: project.textParameterEditingError ?? project.textConfigurationIssue.map { workbenchIssueSummary($0, language: language) },
                         onChange: { value in
                             guard project.navigationEpoch == epoch else { return }
                             project.updateTextGenerationSettings(value, documentID: id)

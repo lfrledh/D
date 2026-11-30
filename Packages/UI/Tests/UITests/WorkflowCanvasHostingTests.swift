@@ -389,7 +389,7 @@ extension WorkflowCanvasHostingTests {
         }
         // Current failures clear content and provenance together.
         await state.load(identity: first, preview: { throw WorkflowIssue("current failure") }, metadata: { "must not appear" })
-        #expect(state.data == nil && state.sourceMetadata == nil && state.failure?.contains("current failure") == true)
+        #expect(state.data == nil && state.sourceMetadata == nil && state.failure?.reason.contains("current failure") == true)
         #expect(try await store.workflowText(ref) == "original preview")
         try await c.close(); try await store.close()
     }

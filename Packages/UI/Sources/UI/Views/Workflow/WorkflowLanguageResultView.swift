@@ -13,7 +13,7 @@ struct WorkflowLanguageResultView: View {
     var pendingSave = false
     @State private var loaded: WorkflowLanguageContent?
     @State private var loadedReference: WorkflowAssetReference?
-    @State private var readFailure: String?
+    @State private var readFailure: WorkflowIssue?
     @State private var failureReference: WorkflowAssetReference?
     @Environment(\.dLanguageStore) private var language
     private var content: WorkflowLanguageContent? {
@@ -47,13 +47,13 @@ struct WorkflowLanguageResultView: View {
                     .accessibilityLabel(workflowText(language, "partial.copy"))
                     DisclosureGroup(workflowText(language, "partial.details")) {
                         Text(content.rawText).textSelection(.enabled)
-                        if let diagnostic = (end ?? content.end)?.diagnostic { Text(diagnostic).font(.caption).textSelection(.enabled) }
+                        if let terminal = end ?? content.end, terminal.diagnostic != nil { Text(terminal.noticeKey(reasoningOnly: content.reasoningOnly)).font(.caption).textSelection(.enabled) }
                     }.font(.caption)
                 }
             } else if !streaming.isEmpty {
                 Text(streaming).textSelection(.enabled)
             } else if reference != nil, failureReference == reference, let readFailure {
-                WorkbenchIssueText(raw: readFailure).font(.caption)
+                WorkbenchIssueText(raw: readFailure.reason, key: readFailure.code, arguments: readFailure.arguments ?? [:]).font(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,7 +68,7 @@ struct WorkflowLanguageResultView: View {
             catch is CancellationError { }
             catch {
                 guard !Task.isCancelled else { return }
-                readFailure = error.localizedDescription; failureReference = reference
+                readFailure = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed"); failureReference = reference
             }
         }
     }

@@ -366,8 +366,13 @@ struct ProjectFilesView: View {
                     Text(location.resolvedURL?.path ?? location.location.url?.path ?? word("unknown"))
                         .font(.caption).textSelection(.enabled)
                     if let issue = location.issue { Text(word("issue." + issue.rawValue)).font(.caption).foregroundStyle(.orange) }
-                    if let reason = location.reason {
-                        DisclosureGroup(word("technical")) { Text(reason).font(.caption.monospaced()).textSelection(.enabled) }
+                    if location.reason != nil {
+                        DisclosureGroup(word("technical")) {
+                            Text(location.diagnosticCode ?? "files.issue." + (location.issue ?? .checkFailed).rawValue).font(.caption.monospaced()).textSelection(.enabled)
+                            ForEach(location.diagnosticArguments.keys.sorted(), id: \.self) { key in
+                                Text(key + ": " + (location.diagnosticArguments[key] ?? "")).font(.caption.monospaced()).textSelection(.enabled)
+                            }
+                        }
                     }
                     if location.status == .needsAuthorization { Text(word("authorization.help")).font(.caption) }
                     Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(consistencyLanguage, "remaining.originalCreated") : consistencyText(consistencyLanguage, "remaining.thisCopyCreated")): \(date(location.location.contentCreatedAt))")

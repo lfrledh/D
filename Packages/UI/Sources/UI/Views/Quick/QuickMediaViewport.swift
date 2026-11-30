@@ -9,7 +9,7 @@ struct QuickMediaViewport: View {
     let reference: WorkflowAssetReference
     @State private var image: NSImage?
     @State private var player: AVPlayer?
-    @State private var issue: String?
+    @State private var issue: WorkflowIssue?
     @State private var zoom: CGFloat = 1
     @State private var offset = CGSize.zero
     @GestureState private var dragOffset = CGSize.zero
@@ -37,7 +37,7 @@ struct QuickMediaViewport: View {
                             .offset(x: offset.width + dragOffset.width, y: offset.height + dragOffset.height)
                     } else if let player {
                         VideoPlayer(player: player).frame(width: proxy.size.width, height: proxy.size.height)
-                    } else if let issue { Text(issue).foregroundStyle(.red).padding().textSelection(.enabled) }
+                    } else if let issue { Text(workbenchIssueSummary(issue, language: language)).foregroundStyle(.red).padding().textSelection(.enabled) }
                     else { ProgressView(refinementText("loading", fallback: "正在读取预览…")) }
                 }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
                     .contentShape(Rectangle())
@@ -85,12 +85,12 @@ struct QuickMediaViewport: View {
                     try Task.checkCancellation()
                     guard let decoded = NSImage(data: data) else { throw WorkflowIssue(refinementText("imageUnreadable", fallback: "图像不可读取；原素材仍保留。"), code: "refinement.quick.media.imageUnreadable") }
                     image = decoded
-                } else { issue = refinementText("viewInDetails", fallback: "该结果请从详情查看。") }
+                } else { issue = .init("View this result in details.", code: "refinement.quick.media.viewInDetails") }
                 #if DEBUG
                 WorkbenchCategoryUpdateProbe.phase("media-prepared")
                 #endif
             } catch is CancellationError { }
-            catch { if !Task.isCancelled { issue = error.localizedDescription } }
+            catch { if !Task.isCancelled { issue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") } }
         }
         .onDisappear { player?.pause() }
     }

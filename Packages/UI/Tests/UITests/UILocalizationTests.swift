@@ -8,6 +8,17 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func appFailureSummaryIncludesTypedCauseInBothLanguages() throws {
+        let store = UILanguageStore(preferredLanguages: ["en"])
+        let cause = ProjectStoreError.unsafePath("demo.dproject")
+        let issue = WorkflowIssue("original raw", code: "app.startup.quickUnavailable", arguments: WorkflowIssue.causeArguments(for: cause))
+        let en = workbenchIssueSummary(issue, language: store)
+        #expect(en.contains("demo.dproject") && en.contains("unsafe") && !en.contains("original raw"))
+        try store.select("zh-Hans")
+        let zh = workbenchIssueSummary(issue, language: store)
+        #expect(zh.contains("demo.dproject") && zh.contains("不安全"))
+        #expect(issue.arguments?["causeCode"] == "project.failure.unsafePath")
+    }
     @Test func newProjectNamesFollowCreationLanguageAndColdReadKeepsUserNames() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("creation-language-" + UUID().uuidString)

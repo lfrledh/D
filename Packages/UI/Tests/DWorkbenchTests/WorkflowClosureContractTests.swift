@@ -84,7 +84,9 @@ import Testing
         let contract = try WorkflowInputContract(step: .init(node: node, inputs: []), portID: "input")
         let notes = WorkflowNoteSequence(clock: .seconds, notes: [], duration: 1, sources: [])
         #expect(contract.compatibility(with: .data(try notes.datum())).status == .direct)
-        #expect(contract.compatibility(with: .data(.record(schema: [], fields: [:]))).status == .incompatible)
+        let mismatch = contract.compatibility(with: .data(.record(schema: [], fields: [:])))
+        #expect(mismatch.status == .incompatible)
+        #expect(mismatch.diagnosticCode != nil)
         let ref = WorkflowAssetReference(projectID: UUID(), assetID: UUID(), version: UUID(), kind: .notes, sha256: String(repeating: "a", count: 64))
         #expect(contract.compatibility(with: .asset(ref)).status == .unverified)
         #expect(contract.compatibility(with: .data(.asset(ref))).status == .unverified)
@@ -114,7 +116,9 @@ import Testing
             node.title = "Custom name / 用户自定义同名文字"
             let contract = try WorkflowInputContract(step: .init(node: node, inputs: []), portID: port)
             #expect(contract.compatibility(with: .data(valid)).status == .direct)
-            #expect(contract.compatibility(with: .data(.record(schema: [], fields: [:]))).status == .incompatible)
+            let mismatch = contract.compatibility(with: .data(.record(schema: [], fields: [:])))
+        #expect(mismatch.status == .incompatible)
+        #expect(mismatch.diagnosticCode != nil)
             node.operationID = "custom.unknown"; node.title = "音符序列"
             #expect(throws: WorkflowIssue.self) { try WorkflowInputContract(step: .init(node: node, inputs: []), portID: port) }
         }
