@@ -4510,7 +4510,7 @@ extension ProjectStore {
         do {
             var dependencies = [ProjectBackupModelDependency](), files = [ProjectBackupInput]()
             if !modelIDs.isEmpty {
-                guard let modelLibrary else { throw ModelLibraryError.unavailable("模型库不可用；未创建缺少已选择权重的备份。") }
+                guard let modelLibrary else { throw ModelLibraryError.unavailable("模型库不可用；未创建缺少已选择权重的备份。", presentationCode: "model.failure.backupLibraryUnavailable") }
                 for id in Set(modelIDs) {
                     try Task.checkCancellation()
                     let lease = try await modelLibrary.acquireForBackup(id); leases.append(lease)
@@ -4528,7 +4528,7 @@ extension ProjectStore {
                             var git = Insecure.SHA1(); git.update(data: Data("blob \(file.size)\0".utf8)); git.update(data: data)
                             guard data.count == file.size,
                                   git.finalize().map({ String(format: "%02x", $0) }).joined() == file.sha256.lowercased() else {
-                                throw ModelLibraryError.integrity("模型配置与固定版本不符：\(file.path)")
+                                throw ModelLibraryError.integrity("模型配置与固定版本不符：\(file.path)", presentationCode: "model.failure.fixedConfigurationMismatch", arguments: ["path": String(describing: file.path)])
                             }
                             digest = AssetLocationFiles.hash(data)
                         }

@@ -76,7 +76,7 @@ public struct ModelLibraryView: View {
     public var body: some View {
         VStack(spacing: 0) {
             if let error = model.errorMessage ?? model.snapshot?.queueError {
-                HStack { Image(systemName: "exclamationmark.triangle"); WorkbenchIssueText(raw: error, key: model.errorMessage != nil ? model.errorCode : nil, arguments: model.errorArguments).textSelection(.enabled); Spacer(); Button(text("dismiss", "收起")) { model.clearError() } }
+                HStack { Image(systemName: "exclamationmark.triangle"); WorkbenchIssueText(raw: error, key: model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode, arguments: model.errorMessage != nil ? model.errorArguments : model.snapshot?.queueErrorArguments ?? [:]).textSelection(.enabled); Spacer(); Button(text("dismiss", "收起")) { model.clearError() } }
                     .font(.callout).padding(12).background(.orange.opacity(0.1))
             }
             if let notice = model.preparationNotice { Text(notice).font(.callout).padding(8) }
@@ -361,7 +361,7 @@ public struct ModelLibraryView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             if let reason = record.locationIssue { Text(text(reason.rawValue)).foregroundStyle(.orange) }
-            if let error = record.error { ModelLibraryFailureText(raw: error, space: record.spaceFailure) }
+            if let error = record.error { ModelLibraryFailureText(raw: error, space: record.spaceFailure, code: record.errorCode, arguments: record.errorArguments ?? [:]) }
             VStack(alignment: .leading, spacing: 10) {
                 if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution, record.storage == .managed {
                     Button(text("completeTokenizer", "")) { Task { await model.continueResource(resource) } }
@@ -452,12 +452,15 @@ public struct ModelLibraryView: View {
             field("postAction", "下载完成后", task.postAction == .filesOnly ? text("filesOnly", "仅下载文件") : text("downloadRegister", "下载后登记"))
             if let deadline = task.earliestRetry { field("earliest", "最早重试", deadline.formatted()) }
             if let first = task.firstError {
-                Text(text("firstError")); ModelLibraryFailureText(raw: first, space: task.firstSpaceFailure)
+                Text(text("firstError")); ModelLibraryFailureText(raw: first, space: task.firstSpaceFailure, code: task.firstErrorCode, arguments: task.firstErrorArguments ?? [:])
             }
             if let error = task.error {
-                Text(text("latestError")); ModelLibraryFailureText(raw: error, space: task.spaceFailure)
+                Text(text("latestError")); ModelLibraryFailureText(raw: error, space: task.spaceFailure, code: task.errorCode, arguments: task.errorArguments ?? [:])
             }
-            if let error = task.postActionError { field("postError", "文件已完成，后续动作待处理", error) }
+            if let error = task.postActionError {
+                Text(text("postError", "文件已完成，后续动作待处理"))
+                ModelLibraryFailureText(raw: error, space: nil, code: task.postActionErrorCode, arguments: task.postActionErrorArguments ?? [:])
+            }
             field("location", "来源与目标", taskLocation(task))
             if task.state == .failed || task.state == .waitingRetry {
                 HStack {
@@ -695,11 +698,13 @@ struct ModelStorageDownloadSettings: View {
 private struct ModelLibraryFailureText: View {
     let raw: String
     let space: ModelSpaceFailure?
+    var code: String? = nil
+    var arguments: [String: String] = [:]
     var body: some View {
         if let space {
             WorkbenchIssueText(raw: raw, key: "modelManagement.insufficientSpace",
                 arguments: ["required": ModelLibraryModel.formatBytes(space.required),
                             "available": ModelLibraryModel.formatBytes(space.available)])
-        } else { WorkflowTechnicalDetails(value: raw) }
+        } else { WorkbenchIssueText(raw: raw, key: code ?? "modelManagement.operationFailed", arguments: arguments) }
     }
 }

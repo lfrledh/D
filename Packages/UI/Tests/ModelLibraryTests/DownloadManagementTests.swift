@@ -583,6 +583,9 @@ extension DownloadManagementTests {
         fault.arm("completion.beforeWrite"); await transfer.openGate()
         let failed = try await wait(library) { $0.queueError != nil }
         #expect(failed.downloads[0].firstError?.contains("503") == true)
+        #expect(failed.downloads[0].firstErrorCode == "model.failure.temporaryServer")
+        #expect(failed.downloads[0].firstErrorArguments == ["status": "503"])
+        #expect(failed.queueErrorCode == "model.failure.queueStateSaveFailed")
         #expect(failed.queueError?.contains("Injected") == true)
         #expect(failed.downloads[1].attempts == 0)
         clock.advance(to: clock.now.addingTimeInterval(300))
@@ -1060,6 +1063,7 @@ extension DownloadManagementTests {
         fault.clear()
         try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
         #expect(await library.snapshot().downloads[0].postActionError == nil)
+        #expect(await library.snapshot().downloads[0].postActionErrorCode == nil)
         #expect(await library.snapshot().resources[0].record.registrationState == .registered)
         #expect(await transfer.requests == count)
         try await library.shutdown()

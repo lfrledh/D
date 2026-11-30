@@ -174,7 +174,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public private(set) var errorArguments: [String: String]?
     public private(set) var saveErrorCode: String?
     public private(set) var saveErrorArguments: [String: String]?
-    public func reportIssue(_ issue: WorkflowIssue) { errorMessage = issue.reason; errorCode = issue.code; errorArguments = issue.arguments }
+    public func reportIssue(_ issue: WorkflowIssue) { let presentation = WorkflowIssue.presentation(for: issue) ?? issue; errorMessage = issue.reason; errorCode = presentation.code; errorArguments = presentation.arguments }
     public var mediaPreviewReference: WorkflowAssetReference?
     /// The existing project recording owner may temporarily reserve interactive work.
     @ObservationIgnored public var externalOperationBusy: () -> Bool = { false }
@@ -268,9 +268,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                       cp.records.contains(where: { $0.step.status == .saving && $0.step.node.control == nil }) else { continue }
                 // In-memory unpublished bytes cannot be reconstructed after a process exit.
                 // Preserve partial evidence and require a newly authorized attempt.
-                cp.state = .interrupted; cp.error = "上次未发布的结果不可恢复；原记录保留，未重新计算。"
+                cp.state = .interrupted; cp.error = "上次未发布的结果不可恢复；原记录保留，未重新计算。"; cp.errorCode = "workflow.failure.unpublishedResultInterrupted"
                 for ci in cp.records.indices where cp.records[ci].step.status == .saving {
-                    cp.records[ci].step.status = .interrupted; cp.records[ci].step.error = cp.error
+                    cp.records[ci].step.status = .interrupted; cp.records[ci].step.error = cp.error; cp.records[ci].step.errorCode = cp.errorCode; cp.records[ci].step.errorArguments = cp.errorArguments
                 }
                 capture(cp, runIndex: ri)
             }
@@ -297,12 +297,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                     for j in checkpoint.records.indices where [.running, .queued, .cancelling].contains(checkpoint.records[j].step.status) {
                         checkpoint.records[j].step.status = .interrupted
                         checkpoint.records[j].step.error = "上次进程已停止；未自动重新计算。"
+                        checkpoint.records[j].step.errorCode = "workflow.failure.previousProcessStopped"
                     }
                     runs[i].planCheckpoint = checkpoint
                 }
                 for j in runs[i].steps.indices where [.running, .queued, .cancelling].contains(runs[i].steps[j].status) {
                     runs[i].steps[j].status = .interrupted
                     runs[i].steps[j].error = "上次进程已停止；未自动重新计算。"
+                        runs[i].steps[j].errorCode = "workflow.failure.previousProcessStopped"
                 }
             }
             selectedGraphID = graphs.first?.id; selectedNodeID = graph?.nodes.first?.id
@@ -2433,8 +2435,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             } else { errorMessage = nil; setProgress(.init("workflowSaved")) }
             await onChange()
         } catch {
-            if let latest = saver.checkpoint { capture(pausedIfReady(latest), runIndex: ri) }
-            reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")); setProgress(.init("savePending"))
+            if let latest = saver.checkpoint {
+                capture(pausedIfReady(latest), runIndex: ri)
+                errorMessage = latest.error ?? error.localizedDescription
+                errorCode = latest.errorCode ?? latest.saveErrorCode
+                errorArguments = latest.errorCode == nil ? latest.saveErrorArguments : latest.errorArguments
+                saveErrorCode = latest.errorCode == nil ? nil : latest.saveErrorCode
+                saveErrorArguments = latest.errorCode == nil ? nil : latest.saveErrorArguments
+            } else {
+                reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed"))
+            }
+            setProgress(.init("savePending"))
         }
     }
 

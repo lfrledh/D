@@ -169,13 +169,13 @@ public enum ModelCatalog {
     public static func flux2() throws -> ModelCatalogEntry {
         struct Manifest: Decodable { let schemaVersion: Int; let repository: String; let revision: String; let files: [ModelFile] }
         guard let url = Bundle.module.url(forResource: "flux2-klein-model", withExtension: "json") else {
-            throw ModelLibraryError.invalidCatalog("缺少固定模型清单。")
+            throw ModelLibraryError.invalidCatalog("缺少固定模型清单。", presentationCode: "model.failure.fixedManifestMissing")
         }
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
         guard manifest.schemaVersion == 1,
               manifest.repository == "mzbac/FLUX.2-klein-4B-q8",
               manifest.revision == "ef52ee019fd1d0e75ae4deb40476ba65989716d7", manifest.files.count == 18 else {
-            throw ModelLibraryError.invalidCatalog("模型清单与已验证版本不符。")
+            throw ModelLibraryError.invalidCatalog("模型清单与已验证版本不符。", presentationCode: "model.failure.fixedManifestMismatch")
         }
         return ModelCatalogEntry(id: flux2ID, title: "FLUX.2 Klein 4B q8", repository: manifest.repository,
             revision: manifest.revision, files: manifest.files, imageProfile: .flux2Klein,
@@ -210,7 +210,9 @@ public struct ModelRecord: Identifiable, Codable, Sendable, Equatable {
     public var availability: ModelAvailability
     public var downloadedBytes: UInt64
     public private(set) var totalBytes: UInt64
-    public var error: String? { didSet { spaceFailure = nil } }
+    public var error: String? { didSet { spaceFailure = nil; errorCode = nil; errorArguments = nil } }
+    public var errorCode: String?
+    public var errorArguments: [String: String]?
     public var spaceFailure: ModelSpaceFailure?
     public var locationIssue: ModelLocationIssue?
     public var directory: URL?
@@ -220,14 +222,15 @@ public struct ModelRecord: Identifiable, Codable, Sendable, Equatable {
     public init(id: ModelID, catalogID: String, revision: String, storage: ModelStorageKind,
                 state: ModelInstallationState, availability: ModelAvailability, downloadedBytes: UInt64,
                 totalBytes: UInt64, error: String?, directory: URL?, activeLeaseCount: Int,
-                registrationState: ModelRegistrationState = .registered) {
+                registrationState: ModelRegistrationState = .registered, errorCode: String? = nil, errorArguments: [String: String]? = nil) {
         self.id = id; self.catalogID = catalogID; self.revision = revision; self.storage = storage
         self.state = state; self.availability = availability; self.downloadedBytes = downloadedBytes
         self.totalBytes = totalBytes; self.error = error; self.directory = directory
         self.activeLeaseCount = activeLeaseCount; self.registrationState = registrationState
+        self.errorCode = errorCode; self.errorArguments = errorArguments
     }
     private enum CodingKeys: String, CodingKey {
-        case id, catalogID, revision, storage, state, availability, downloadedBytes, totalBytes, error, directory, activeLeaseCount, registrationState, locationIssue, spaceFailure
+        case id, catalogID, revision, storage, state, availability, downloadedBytes, totalBytes, error, directory, activeLeaseCount, registrationState, locationIssue, spaceFailure, errorCode, errorArguments
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -241,6 +244,8 @@ public struct ModelRecord: Identifiable, Codable, Sendable, Equatable {
             registrationState: try c.decodeIfPresent(ModelRegistrationState.self, forKey: .registrationState) ?? (state == .installed ? .registered : .unregistered))
         locationIssue = try c.decodeIfPresent(ModelLocationIssue.self, forKey: .locationIssue)
         spaceFailure = try c.decodeIfPresent(ModelSpaceFailure.self, forKey: .spaceFailure)
+        errorCode = try c.decodeIfPresent(String.self, forKey: .errorCode)
+        errorArguments = try c.decodeIfPresent([String: String].self, forKey: .errorArguments)
     }
 }
 
@@ -255,6 +260,8 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var downloads: [ModelDownloadTask] = []
     public var queueState: ModelDownloadQueueState = .waitingForResume
     public var queueError: String? = nil
+    public var queueErrorCode: String? = nil
+    public var queueErrorArguments: [String: String]? = nil
 }
 
 public struct ModelCopyProgress: Sendable, Equatable {
@@ -270,20 +277,50 @@ public struct ModelUsageLease: Sendable {
 }
 
 public enum ModelLibraryError: Error, LocalizedError, Sendable {
-    case invalidCatalog(String), unavailable(String), busy(String), unsafePath(String)
+    case invalidCatalog(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case unavailable(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case busy(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case unsafePath(String, presentationCode: String? = nil, arguments: [String: String] = [:])
     case operationPaused
     case unsupportedLocalFiles
     case libraryLocationRequired
-    case fileAccess(reason: String, code: Int32)
-    case integrity(String), download(String), accessDenied(String), storage(String), insufficientSpace(required: UInt64, available: UInt64)
+    case fileAccess(reason: String, code: Int32, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case integrity(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case download(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case accessDenied(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case storage(String, presentationCode: String? = nil, arguments: [String: String] = [:])
+    case insufficientSpace(required: UInt64, available: UInt64)
+    /// Presentation metadata does not change the typed failure or its raw diagnostic.
+    public var presentation: WorkflowIssue {
+        let code: String
+        let arguments: [String: String]
+        switch self {
+        case .invalidCatalog(_, let supplied, let values): code = supplied ?? "model.failure.invalidCatalog"; arguments = values
+        case .unavailable(_, let supplied, let values): code = supplied ?? "model.failure.unavailable"; arguments = values
+        case .busy(_, let supplied, let values): code = supplied ?? "model.failure.busy"; arguments = values
+        case .unsafePath(_, let supplied, let values): code = supplied ?? "model.failure.unsafePath"; arguments = values
+        case .integrity(_, let supplied, let values): code = supplied ?? "model.failure.integrity"; arguments = values
+        case .download(_, let supplied, let values): code = supplied ?? "model.failure.download"; arguments = values
+        case .accessDenied(_, let supplied, let values): code = supplied ?? "model.failure.accessDenied"; arguments = values
+        case .storage(_, let supplied, let values): code = supplied ?? "model.failure.storage"; arguments = values
+        case .operationPaused: code = "model.failure.operationPaused"; arguments = [:]
+        case .unsupportedLocalFiles: code = "modelManagement.local.noSupportedModel"; arguments = [:]
+        case .libraryLocationRequired: code = "modelManagement.local.libraryLocationRequired"; arguments = [:]
+        case .fileAccess(_, let value, let supplied, let values):
+            code = supplied ?? "model.failure.fileAccess"; arguments = supplied == nil ? ["code": String(value)] : values
+        case .insufficientSpace(let required, let available):
+            code = "model.failure.insufficientSpaceBytes"; arguments = ["required": String(required), "available": String(available)]
+        }
+        return WorkflowIssue(errorDescription ?? "", code: code, arguments: arguments)
+    }
     public var errorDescription: String? {
         switch self {
-        case .invalidCatalog(let reason), .unavailable(let reason), .busy(let reason), .unsafePath(let reason),
-             .integrity(let reason), .download(let reason), .accessDenied(let reason), .storage(let reason): reason
+        case .invalidCatalog(let reason, _, _), .unavailable(let reason, _, _), .busy(let reason, _, _), .unsafePath(let reason, _, _),
+             .integrity(let reason, _, _), .download(let reason, _, _), .accessDenied(let reason, _, _), .storage(let reason, _, _): reason
         case .unsupportedLocalFiles: "No complete supported model recipe matches this folder. Check the exact model, components and file sizes."
         case .libraryLocationRequired: "Choose a model library location before copying."
         case .operationPaused: "操作已暂停，可稍后继续。"
-        case .fileAccess(let reason, _): reason
+        case .fileAccess(let reason, _, _, _): reason
         case .insufficientSpace(let required, let available):
             "Insufficient model storage: required free bytes \(required), available bytes \(available)."
         }
@@ -365,11 +402,17 @@ public struct ModelDownloadTask: Identifiable, Codable, Sendable, Equatable {
     public var attempts: Int
     public var automaticRetries: Int
     public var earliestRetry: Date?
-    public var error: String? { didSet { spaceFailure = nil } }
+    public var error: String? { didSet { spaceFailure = nil; errorCode = nil; errorArguments = nil } }
+    public var errorCode: String?
+    public var errorArguments: [String: String]?
     public var spaceFailure: ModelSpaceFailure?
-    public var firstError: String? { didSet { firstSpaceFailure = nil } }
+    public var firstError: String? { didSet { firstSpaceFailure = nil; firstErrorCode = nil; firstErrorArguments = nil } }
+    public var firstErrorCode: String?
+    public var firstErrorArguments: [String: String]?
     public var firstSpaceFailure: ModelSpaceFailure?
-    public var postActionError: String?
+    public var postActionError: String? { didSet { postActionErrorCode = nil; postActionErrorArguments = nil } }
+    public var postActionErrorCode: String?
+    public var postActionErrorArguments: [String: String]?
     public let createdAt: Date?
     public let acquisitionSnapshot: ModelAcquisitionSnapshot?
     public var completedAt: Date?
@@ -440,5 +483,17 @@ extension ModelLibrarySnapshot {
             }
             return entry.preparation == .none && entry.workflowIdentity == identity
         }
+    }
+}
+
+// Failure presentation travels with its owner; assigning a replacement raw error
+// clears obsolete metadata. No display text is used to infer identity or retry state.
+extension ModelRecord {
+    mutating func retainFailure(_ failure: any Error) {
+        error = failure.localizedDescription
+        let issue = WorkflowIssue.presentation(for: failure)
+        errorCode = issue?.code ?? "modelManagement.operationFailed"
+        errorArguments = issue?.arguments
+        spaceFailure = ModelSpaceFailure(error: failure)
     }
 }

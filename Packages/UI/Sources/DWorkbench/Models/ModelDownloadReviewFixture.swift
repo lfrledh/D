@@ -9,7 +9,7 @@ public enum ModelDownloadReviewFixture {
         guard source.scheme == "http", source.host == "127.0.0.1", source.port != nil,
               source.user == nil, source.password == nil, source.query == nil, source.fragment == nil,
               source.path.isEmpty || source.path == "/" else {
-            throw ModelLibraryError.invalidCatalog("Review fixture requires an explicit loopback HTTP peer.")
+            throw ModelLibraryError.invalidCatalog("Review fixture requires an explicit loopback HTTP peer.", presentationCode: "model.failure.reviewLoopbackRequired")
         }
         let data = Data(repeating: 0x47, count: 18 * 1024 * 1024)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

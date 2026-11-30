@@ -225,11 +225,30 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
     public var arguments: [String: String]?
     public init(_ reason: String, nodeID: UUID? = nil, port: String? = nil, code: String? = nil, arguments: [String: String] = [:]) {
         self.reason = reason; self.nodeID = nodeID; self.port = port; self.code = code
-        self.arguments = arguments.isEmpty ? nil : arguments
+        var values = arguments
+        if let port { values["port"] = port }
+        self.arguments = values.isEmpty ? nil : values
     }
     /// Presentation only: callers retain and catch the original error type.
     public static func presentation(for error: any Error) -> WorkflowIssue? {
-        if let issue = error as? WorkflowIssue { return issue }
+        if let model = error as? ModelLibraryError { return model.presentation }
+        if let credential = error as? ModelCredentialIssue {
+            return .init(credential.localizedDescription, code: "modelManagement.accessError." + credential.localizationKey,
+                arguments: credential.statusCode.map { ["code": String($0)] } ?? [:])
+        }
+        if let transport = error as? ModelTransientDownloadError {
+            return .init(transport.localizedDescription,
+                code: transport.status == nil ? "model.failure.temporaryConnection" : "model.failure.temporaryServer",
+                arguments: transport.status.map { ["status": String($0)] } ?? [:])
+        }
+        if case ModelAtomicWriteError.publishedButUnsynced(let failure) = error {
+            return .init(error.localizedDescription, code: "model.failure.publishedStateSyncIncomplete",
+                arguments: ["cause": failure.presentation.code ?? "model.failure.storage"])
+        }
+        if var issue = error as? WorkflowIssue {
+            if let port = issue.port { var values = issue.arguments ?? [:]; values["port"] = port; issue.arguments = values }
+            return issue
+        }
         if let issue = error as? StructuredTextError {
             return .init(issue.localizedDescription, code: issue.code, arguments: issue.arguments)
         }

@@ -2052,7 +2052,7 @@ public final class ProjectSession {
                 } else if let legacyReference {
                     reference = legacyReference
                 } else {
-                    throw ModelLibraryError.unavailable("尚未选择可用模型。")
+                    throw ModelLibraryError.unavailable("尚未选择可用模型。", presentationCode: "model.failure.usableModelNotSelected")
                 }
                 let frozenInput: ImageRequest
                 if let referenceID {

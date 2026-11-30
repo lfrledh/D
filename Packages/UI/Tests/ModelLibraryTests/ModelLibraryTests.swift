@@ -394,7 +394,7 @@ struct ModelLibraryTests {
                 throw ModelLibraryError.storage("injected after index rename")
             })
             Issue.record("The injected index sync failure must be reported")
-        } catch ModelLibraryError.storage(let reason) {
+        } catch ModelLibraryError.storage(let reason, _, _) {
             #expect(reason.contains("索引目录同步未确认"))
             #expect(reason.contains("injected after index rename"))
         }
@@ -816,5 +816,36 @@ extension ModelLibraryTests {
         #expect(a == b)
         #expect(await library.availabilityCheckCount == before + 1)
         try await library.shutdown()
+    }
+}
+
+extension ModelLibraryTests {
+    @Test func failurePresentationRoundTripKeepsTypedReasonAndLegacyIdentity() throws {
+        let failure = ModelLibraryError.integrity("原始诊断", presentationCode: "model.failure.modelFileIdentityMismatch", arguments: ["path": "weights.bin"])
+        var record = ModelRecord(id: .init(), catalogID: "exact", revision: "original", storage: .external,
+            state: .failed, availability: .unavailable, downloadedBytes: 5, totalBytes: 5,
+            error: nil, directory: nil, activeLeaseCount: 0)
+        record.retainFailure(failure)
+        #expect(record.error == "原始诊断")
+        #expect(record.errorCode == "model.failure.modelFileIdentityMismatch" && record.errorArguments == ["path": "weights.bin"])
+        let data = try JSONEncoder().encode(record)
+        #expect(try JSONDecoder().decode(ModelRecord.self, from: data) == record)
+        var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "errorCode"); legacy.removeValue(forKey: "errorArguments")
+        let old = try JSONDecoder().decode(ModelRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(old.id == record.id && old.revision == record.revision && old.error == record.error && old.errorCode == nil)
+        record.error = "replacement diagnostic"
+        #expect(record.errorCode == nil && record.errorArguments == nil)
+        if case .integrity(let raw, _, _) = failure { #expect(raw == "原始诊断") }
+        else { Issue.record("Presentation changed the failure classification") }
+        var task = ModelDownloadTask(resourceID: .init(rawValue: record.id.rawValue), catalogID: "exact", recipeIdentity: "recipe", postAction: .register)
+        task.error = "latest"; task.errorCode = "model.failure.download"; task.errorArguments = ["attempt": "2"]
+        task.firstError = "first"; task.firstErrorCode = "model.failure.temporaryServer"; task.firstErrorArguments = ["status": "503"]
+        task.postActionError = "post"; task.postActionErrorCode = "model.failure.storage"
+        let cold = try JSONDecoder().decode(ModelDownloadTask.self, from: JSONEncoder().encode(task))
+        #expect(cold == task)
+        task.postActionError = nil
+        #expect(task.postActionErrorCode == nil && task.firstErrorCode == cold.firstErrorCode && task.errorCode == cold.errorCode)
+        #expect(task.id == cold.id && task.attemptID == cold.attemptID && task.generation == cold.generation)
     }
 }

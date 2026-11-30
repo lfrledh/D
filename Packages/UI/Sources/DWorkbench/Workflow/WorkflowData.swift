@@ -80,6 +80,29 @@ public indirect enum WorkflowDatum: Codable, Sendable, Equatable {
     case list(element: WorkflowDataSchema, items: [WorkflowDataItem])
     case none(WorkflowDataSchema), result(WorkflowDataResult), asset(WorkflowAssetReference)
 
+    /// Business comparisons ignore only display metadata. Synthesized equality
+    /// remains exact for stored checkpoints, identity validation and persistence.
+    fileprivate func hasSameValue(as other: Self) -> Bool {
+        switch (self, other) {
+        case (.result(let left), .result(let right)):
+            guard left.status == right.status, left.expected == right.expected, left.issues == right.issues else { return false }
+            switch (left.value, right.value) {
+            case (.none, .none): return true
+            case (.some(let a), .some(let b)): return a.hasSameValue(as: b)
+            default: return false
+            }
+        case (.record(let aSchema, let a), .record(let bSchema, let b)):
+            return aSchema == bSchema && a.count == b.count && a.allSatisfy { key, value in
+                b[key].map { value.hasSameValue(as: $0) } ?? false
+            }
+        case (.list(let aType, let a), .list(let bType, let b)):
+            return aType == bType && a.count == b.count && zip(a, b).allSatisfy {
+                $0.id == $1.id && $0.value.hasSameValue(as: $1.value)
+            }
+        default: return self == other
+        }
+    }
+
     public var schema: WorkflowDataSchema {
         switch self {
         case .text: .text
@@ -197,8 +220,8 @@ public struct WorkflowDataRule: Codable, Sendable, Equatable {
         try actual.validate(); try value.validate()
         guard actual.schema == value.schema else { throw WorkflowIssue("比较值的类型或单位不一致。", code: "workflow.issue.comparisonTypeMismatch") }
         switch comparison {
-        case .equals: return actual == value
-        case .notEquals: return actual != value
+        case .equals: return actual.hasSameValue(as: value)
+        case .notEquals: return !actual.hasSameValue(as: value)
         case .exists: return true
         default:
             guard case .number(let left, _) = actual, case .number(let right, _) = value else { throw WorkflowIssue("大小比较需要同单位数字。", code: "workflow.issue.comparisonNumbersRequired") }

@@ -24,12 +24,12 @@ struct URLSessionModelRangeTransport: ModelRangeTransport {
         try Task.checkCancellation()
         guard range.start <= range.end, range.end < range.total,
               range.count <= 16 * 1024 * 1024 else {
-            throw ModelLibraryError.download("下载分段范围无效。")
+            throw ModelLibraryError.download("下载分段范围无效。", presentationCode: "model.failure.downloadRangeInvalid")
         }
         let token: String?
         if let credential = range.credential {
             guard ModelDownloadRequestPolicy.isHuggingFaceResolve(range.url, path: range.authorizedPath) else {
-                throw ModelLibraryError.download("令牌下载来源不符合固定仓库路径。")
+                throw ModelLibraryError.download("令牌下载来源不符合固定仓库路径。", presentationCode: "model.failure.credentialOriginMismatch")
             }
             token = try credential.token()
         } else { token = nil }
@@ -56,7 +56,7 @@ struct URLSessionModelRangeTransport: ModelRangeTransport {
         } catch is CancellationError { throw CancellationError() }
         catch let error as ModelLibraryError { throw error }
         catch let error as ModelTransientDownloadError { throw error }
-        catch { throw ModelLibraryError.download("网络下载失败；请检查连接后重试。") }
+        catch { throw ModelLibraryError.download("网络下载失败；请检查连接后重试。", presentationCode: "model.failure.networkDownloadFailed") }
     }
 }
 
@@ -117,16 +117,16 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
 
     init(range: ModelByteRange, descriptor: Int32, allowsLocalHTTP: Bool, token: String?) throws {
         guard range.start <= range.end, range.end < range.total, range.count <= 16 * 1024 * 1024 else {
-            throw ModelLibraryError.download("下载分段范围无效。")
+            throw ModelLibraryError.download("下载分段范围无效。", presentationCode: "model.failure.downloadRangeInvalid")
         }
         self.range = range
         self.allowsLocalHTTP = allowsLocalHTTP
         self.token = token
         guard ModelDownloadRequestPolicy.safe(range.url, allowsLocalHTTP: allowsLocalHTTP) else {
-            throw ModelLibraryError.download("下载来源 URL 不安全。")
+            throw ModelLibraryError.download("下载来源 URL 不安全。", presentationCode: "model.failure.unsafeDownloadURL")
         }
         self.descriptor = Darwin.dup(descriptor)
-        guard self.descriptor >= 0 else { throw ModelDirectory.failure("复制下载文件引用") }
+        guard self.descriptor >= 0 else { throw ModelDirectory.failure("复制下载文件引用", presentationCode: "model.fileFailure.duplicateDownloadReference") }
     }
     deinit { Darwin.close(descriptor) }
 
@@ -156,7 +156,7 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
                 mayAuthenticate: &value.redirectMayAuthenticate, allowsLocalHTTP: allowsLocalHTTP)
         }
         guard let redirected else {
-            state.withLock { $0.failure = ModelLibraryError.download("下载重定向不安全，已停止。") }
+            state.withLock { $0.failure = ModelLibraryError.download("下载重定向不安全，已停止。", presentationCode: "model.failure.unsafeDownloadRedirect") }
             completionHandler(nil); task.cancel(); return
         }
         completionHandler(redirected)
@@ -166,7 +166,7 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         let expectedRange = "bytes \(range.start)-\(range.end)/\(range.total)"
         if let http = response as? HTTPURLResponse, allowed(http.url), [401, 403].contains(http.statusCode) {
-            state.withLock { $0.failure = ModelLibraryError.accessDenied("模型来源拒绝访问（HTTP \(http.statusCode)）；请在来源平台完成所需访问手续。") }
+            state.withLock { $0.failure = ModelLibraryError.accessDenied("模型来源拒绝访问（HTTP \(http.statusCode)）；请在来源平台完成所需访问手续。", presentationCode: "model.failure.sourceAccessDenied", arguments: ["status": String(describing: http.statusCode)]) }
             completionHandler(.cancel); return
         }
         if let http = response as? HTTPURLResponse, allowed(http.url), [408, 429, 500, 502, 503, 504].contains(http.statusCode) {
@@ -186,7 +186,7 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
               http.value(forHTTPHeaderField: "Content-Range") == expectedRange,
               http.value(forHTTPHeaderField: "Content-Length").flatMap(UInt64.init) == range.count,
               [nil, "identity"].contains(http.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()) else {
-            state.withLock { $0.failure = ModelLibraryError.download("服务器未返回准确的 206 分段范围或长度，已停止下载。") }
+            state.withLock { $0.failure = ModelLibraryError.download("服务器未返回准确的 206 分段范围或长度，已停止下载。", presentationCode: "model.failure.downloadResponseRangeMismatch") }
             completionHandler(.cancel); return
         }
         state.withLock { $0.accepted = true }
@@ -197,7 +197,7 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
         let stop = state.withLock { value -> Bool in
             guard value.accepted, !value.cancelled, value.failure == nil else { return true }
             guard UInt64(data.count) <= range.count - value.received else {
-                value.failure = ModelLibraryError.download("下载内容超过声明的分段长度。"); return true
+                value.failure = ModelLibraryError.download("下载内容超过声明的分段长度。", presentationCode: "model.failure.downloadSegmentOversized"); return true
             }
             do { try ModelDirectory.write(data, to: descriptor); value.received += UInt64(data.count); return false }
             catch { value.failure = error; return true }
@@ -215,11 +215,11 @@ final class ModelRangeReceiver: NSObject, URLSessionDataDelegate, Sendable {
                [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .dnsLookupFailed].contains(urlError.code) {
                 return (continuation, ModelTransientDownloadError(status: nil, retryAfter: nil))
             }
-            if error != nil { return (continuation, ModelLibraryError.download("网络下载失败；请检查连接后重试。")) }
+            if error != nil { return (continuation, ModelLibraryError.download("网络下载失败；请检查连接后重试。", presentationCode: "model.failure.networkDownloadFailed")) }
             guard value.accepted, value.received == range.count else {
-                return (continuation, ModelLibraryError.download("下载分段不完整；已保留前面的完整分段。"))
+                return (continuation, ModelLibraryError.download("下载分段不完整；已保留前面的完整分段。", presentationCode: "model.failure.downloadSegmentIncomplete"))
             }
-            guard fsync(descriptor) == 0 else { return (continuation, ModelDirectory.failure("保存下载分段")) }
+            guard fsync(descriptor) == 0 else { return (continuation, ModelDirectory.failure("保存下载分段", presentationCode: "model.fileFailure.saveDownloadSegment")) }
             return (continuation, nil)
         }
         if let failure = result.1 { result.0?.resume(throwing: failure) }

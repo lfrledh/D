@@ -111,7 +111,7 @@ struct ModelDownloadCredential: Sendable {
     }
 
     private static var invalidFile: ModelLibraryError {
-        .accessDenied("所选令牌文件不可用或内容无效；请重新选择单个纯文本令牌文件。")
+        .accessDenied("所选令牌文件不可用或内容无效；请重新选择单个纯文本令牌文件。", presentationCode: "model.failure.credentialFileInvalid")
     }
 }
 

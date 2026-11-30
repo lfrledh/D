@@ -95,7 +95,7 @@ public final class ModelLibraryModel {
         guard acquisitionRequest?.id == requestID, errorMessage == nil else { return }
         if useTarget, let target = request.target {
             do {
-                guard target.isCurrent() else { throw WorkflowIssue(managementText("targetChanged", "选用目标或配置已改变，资源保留。")) }
+                guard target.isCurrent() else { throw WorkflowIssue(managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                 try await target.bind(resource.record.id) { [weak self] in self?.acquisitionRequest?.id == requestID && target.isCurrent() }
             } catch { errorMessage = error.localizedDescription; return }
             guard acquisitionRequest?.id == requestID else { return }
@@ -293,7 +293,7 @@ public final class ModelLibraryModel {
     }
 
     public func connectDownloadToken(_ token: String, saveToKeychain: Bool) async throws {
-        guard canChangeDownloadCredential else { throw WorkflowIssue(managementText("credentialBusy", "请等待当前模型操作完成后设置访问令牌。")) }
+        guard canChangeDownloadCredential else { throw WorkflowIssue(managementText("credentialBusy", "请等待当前模型操作完成后设置访问令牌。"), code: "modelManagement.credentialBusy") }
         globalOperation = .choosingCredential
         defer { globalOperation = nil }
         do { try await library.connectDownloadToken(token, saveToKeychain: saveToKeychain) }
@@ -772,28 +772,31 @@ public final class ModelLibraryModel {
     }
 
     func credentialMessage(_ error: Error) -> String {
-        if let issue = error as? WorkflowIssue, let key = issue.code { return workflowText(language, key) + "\n" + issue.reason }
-        guard let issue = error as? ModelCredentialIssue else { return error.localizedDescription }
-        let message = managementText("accessError." + issue.localizationKey)
-        return issue.statusCode.map { message.replacingOccurrences(of: "{code}", with: String($0)) } ?? message
+        if let issue = error as? ModelCredentialIssue {
+            let message = managementText("accessError." + issue.localizationKey)
+            return issue.statusCode.map { message.replacingOccurrences(of: "{code}", with: String($0)) } ?? message
+        }
+        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
+            return workflowText(language, code, arguments: issue.arguments ?? [:])
+        }
+        return managementText("operationFailed")
     }
     func report(_ error: Error, context: String) {
-        if let issue = error as? WorkflowIssue, let code = issue.code {
-            errorMessage = issue.reason; errorCode = code; errorArguments = [:]
-        } else if case ModelLibraryError.insufficientSpace(let required, let available) = error {
-            errorMessage = error.localizedDescription
+        // Keep the original diagnostic for error ownership; UI resolves only code + arguments.
+        errorMessage = "\(context)。\n\(error.localizedDescription)"
+        if case ModelLibraryError.insufficientSpace(let required, let available) = error {
             errorCode = "modelManagement.insufficientSpace"
             errorArguments = ["required": Self.formatBytes(required), "available": Self.formatBytes(available)]
-        } else if case ModelLibraryError.unsupportedLocalFiles = error {
-            errorMessage = error.localizedDescription
-            errorCode = "modelManagement.local.noSupportedModel"
-        } else if case ModelLibraryError.libraryLocationRequired = error {
-            errorMessage = error.localizedDescription
-            errorCode = "modelManagement.local.libraryLocationRequired"
+        } else if let issue = error as? ModelCredentialIssue {
+            errorCode = "modelManagement.accessError." + issue.localizationKey
+            errorArguments = issue.statusCode.map { ["code": String($0)] } ?? [:]
         } else {
-            errorMessage = "\(context)。\n\(credentialMessage(error))"
+            let issue = WorkflowIssue.presentation(for: error)
+            errorCode = issue?.code ?? "modelManagement.operationFailed"
+            errorArguments = issue?.arguments ?? [:]
         }
     }
+
 }
 
 extension ModelLibraryModel {
@@ -908,12 +911,12 @@ extension ModelLibraryModel {
         do {
             await refresh()
             guard isCurrent(), let entry = Self.nodeDownloadEntry(operationID: operationID, identity: identity, catalog: catalog) else {
-                throw WorkflowIssue(nodeText("unavailable", "此配置没有内置下载，或目标已改变。已有文件和节点保留。"))
+                throw WorkflowIssue(nodeText("unavailable", "此配置没有内置下载，或目标已改变。已有文件和节点保留。"), code: "workflow.node.prepare.unavailable")
             }
             if rootURL == nil { await chooseRoot() }
             guard isCurrent(), rootURL != nil else { return false }
             guard !isChoosingLocation, globalOperation == nil else {
-                throw WorkflowIssue(nodeText("busy", "请等待当前模型库操作完成后重试。"))
+                throw WorkflowIssue(nodeText("busy", "请等待当前模型库操作完成后重试。"), code: "workflow.node.prepare.busy")
             }
             // Initialization can suspend in refresh or directory authorization.
             // Until the exact copy is known, any explicit revocation invalidates
@@ -930,7 +933,7 @@ extension ModelLibraryModel {
             }
             let resource = tasks.first?.resourceID ?? (candidates.count == 1 ? candidates.first?.id : nil)
             guard let resource, candidates.contains(where: { $0.id == resource }) else {
-                throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"))
+                throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
             }
             guard nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
             nodePreparations[identity] = .init(entry: entry, resource: resource)
@@ -969,11 +972,11 @@ extension ModelLibraryModel {
                 guard let resource = current.resources.first(where: { $0.id == request.resource }),
                       resource.record.catalogID == request.entry.id, resource.record.revision == request.entry.revision,
                       resource.control.fileState != .deleted && resource.control.fileState != .deleting else {
-                    throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"))
+                    throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
                 }
                 let download = current.downloads.last { $0.resourceID == request.resource }
                 if let download, download.state == .failed || download.state == .cancelled {
-                    throw WorkflowIssue(download.error ?? nodeText("stopped", "下载已停止；节点与已下载文件保留。请明确重试。"))
+                    throw WorkflowIssue(download.error ?? nodeText("stopped", "下载已停止；节点与已下载文件保留。请明确重试。"), code: download.errorCode ?? "workflow.node.prepare.stopped", arguments: download.errorArguments ?? [:])
                 }
                 guard resource.control.automaticRegistrationRevoked != true else { finished = true; continue }
                 guard resource.control.fileState == .verified else { continue }
@@ -984,7 +987,7 @@ extension ModelLibraryModel {
                 guard resource.record.state == .installed else { continue }
                 guard nodePreparations[identity]?.token == request.token else { continue }
                 if resource.record.registrationState != .registered {
-                    if let error = download?.postActionError { throw WorkflowIssue(error) }
+                    if let error = download?.postActionError { throw WorkflowIssue(error, code: download?.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download?.postActionErrorArguments ?? [:]) }
                     // Explicit authorization from this request also covers an
                     // already-running files-only task after its exact copy finishes.
                     try await library.registerResource(request.resource)

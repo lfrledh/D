@@ -37,3 +37,32 @@ struct WorkflowDataTests {
         #expect(throws: WorkflowIssue.self) { try nested.validate() }
     }
 }
+
+extension WorkflowDataTests {
+    @Test func resultPresentationDoesNotChangeBusinessEquality() throws {
+        let old: WorkflowDatum = .result(.init(status: .failed, expected: .text, issues: ["retained raw"]))
+        let new: WorkflowDatum = .result(.init(status: .failed, expected: .text, issues: ["retained raw"],
+            issueCodes: ["workflow.issue.fieldMissing"], issueArguments: [["part": "amount"]]))
+        let nested: (WorkflowDatum) -> WorkflowDatum = { value in
+            .record(schema: [.init("results", .list(.result(.text)))], fields: [
+                "results": .list(element: .result(.text), items: [.init(id: "same", value: value)])])
+        }
+        for (left, right) in [(old, new), (nested(old), nested(new))] {
+            #expect(left != right) // Persistence comparisons still detect the display metadata.
+            #expect(try WorkflowDataRule(comparison: .equals, value: left).matches(right))
+            #expect(try !WorkflowDataRule(comparison: .notEquals, value: left).matches(right))
+            #expect(try JSONDecoder().decode(WorkflowDatum.self, from: JSONEncoder().encode(right)) == right)
+        }
+        let changed: WorkflowDatum = .result(.init(status: .failed, expected: .text, issues: ["different raw"]))
+        #expect(try !WorkflowDataRule(comparison: .equals, value: old).matches(changed))
+    }
+    @Test func inputPortSurvivesFailureProjectionAndColdRead() throws {
+        for port in ["primary", "reference"] {
+            let issue = WorkflowIssue("retained raw", port: port, code: "workflow.issue.fieldMissing", arguments: ["part": "value"])
+            let projection = try #require(WorkflowIssue.presentation(for: issue))
+            #expect(projection.port == port && projection.reason == issue.reason)
+            #expect(projection.arguments == ["part": "value", "port": port])
+            #expect(try JSONDecoder().decode(WorkflowIssue.self, from: JSONEncoder().encode(projection)) == projection)
+        }
+    }
+}

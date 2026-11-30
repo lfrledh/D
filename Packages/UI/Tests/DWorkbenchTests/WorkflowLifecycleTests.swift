@@ -3204,7 +3204,7 @@ extension WorkflowLifecycleTests {
         // failed computation; neither may turn into a model acquisition.
         for failFinalWrite in [false, true] {
             c.beforeHistorySave = {
-                if !failFinalWrite || c.runs.last?.status == .failed { throw WorkflowIssue("DHA repeated history write") }
+                if !failFinalWrite || c.runs.last?.status == .failed { throw WorkflowIssue("DHA repeated history write", code: "workflow.status.pendingSave") }
             }
             await c.resume(runID: run.id)
             let retry = try #require(c.runs.last)
@@ -3212,6 +3212,8 @@ extension WorkflowLifecycleTests {
             #expect(retry.planCheckpoint?.error?.hasPrefix(failure.localizedDescription) == true)
             #expect(retry.planCheckpoint?.error?.contains("DHA repeated history write") == true)
             #expect(c.errorMessage == retry.planCheckpoint?.error && c.hasPendingSaves)
+            #expect(c.errorCode == (cleanup ? "workflow.failure.resourceCleanupUnconfirmed" : "workflow.failure.inputIntegrityChanged"))
+            #expect(c.saveErrorCode == "workflow.status.pendingSave")
             #expect(await f.engine.requests == [request] && f.probe.resolutions == 1)
         }
         c.beforeHistorySave = {}
@@ -4223,5 +4225,40 @@ extension WorkflowLifecycleTests {
         #expect(seeds == (random ? [11, 22] : [11]))
         #expect((original.steps.last?.outputs == next.steps.last?.outputs) == !random)
         try await c.close(); try await store.close()
+    }
+}
+
+extension WorkflowLifecycleTests {
+    @Test(arguments: [false, true])
+    func coldInterruptionCarriesStablePresentation(unpublished: Bool) async throws {
+        let (_, store, engine, c) = try await fixture()
+        var input = try #require(c.registry.operation("d.value.input")).definition.makeNode()
+        input.dataConfiguration = .init(value: .text("preserved"))
+        let graph = WorkflowGraph(nodes: [input])
+        let initial = try #require(try await store.workflowState().archive)
+        _ = try await store.saveWorkflow(graphs: [graph], runs: [], expectedRevision: initial.revision)
+        await c.load()
+        let stage = try await c.createBatchStage(selection: .through(input.id), pins: [], repetitions: 1,
+            expectedGraphID: graph.id, expectedRevision: graph.revision)
+        await c.runBatchStage(stage)
+        var saved = try #require(try await store.workflowState().archive)
+        saved.runs[0].status = unpublished ? .saving : .running
+        saved.runs[0].steps[0].status = unpublished ? .saving : .running
+        saved.runs[0].planCheckpoint?.state = unpublished ? .saving : .running
+        saved.runs[0].planCheckpoint?.records[0].step.status = unpublished ? .saving : .running
+        saved.batchStages?[0].state = .running
+        saved.batchStages?[0].attempts[0].state = unpublished ? .savingBlocked : .dispatched
+        _ = try await store.saveWorkflow(graphs: saved.graphs, runs: saved.runs, expectedRevision: saved.revision,
+            batchStages: saved.batchStages, containerSubmissions: saved.containerSubmissions, collectionRequests: saved.collectionRequests)
+        c.deactivateAfterClose()
+        let cold = WorkflowController(services: c.services); await cold.load()
+        let run = try #require(cold.runs.first)
+        let code = unpublished ? "workflow.failure.unpublishedResultInterrupted" : "workflow.failure.previousProcessStopped"
+        #expect(run.status == .interrupted)
+        #expect(run.steps[0].errorCode == code)
+        #expect(run.planCheckpoint?.records[0].step.errorCode == code)
+        #expect(run.steps[0].node == saved.runs[0].steps[0].node)
+        #expect(await engine.requests.isEmpty)
+        try await cold.close(); try await store.close()
     }
 }

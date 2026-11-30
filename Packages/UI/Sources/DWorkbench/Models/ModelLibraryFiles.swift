@@ -70,7 +70,7 @@ final class ModelDirectory: Sendable {
         guard !parts.isEmpty, !path.hasPrefix("/"), !path.contains("\\"),
               path.utf8.allSatisfy({ $0 >= 32 && $0 != 127 }),
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
-            throw ModelLibraryError.unsafePath("模型路径不安全：\(path)")
+            throw ModelLibraryError.unsafePath("模型路径不安全：\(path)", presentationCode: "model.failure.unsafeModelPath", arguments: ["path": String(describing: path)])
         }
         return parts
     }
@@ -78,24 +78,24 @@ final class ModelDirectory: Sendable {
     /// Canonicalize only an explicitly selected/state root, never a child model path.
     /// Foundation standardization aliases /private/var back to symlink /var on macOS.
     static func canonicalURL(_ url: URL) throws -> URL {
-        guard url.isFileURL, !url.path.contains("\0") else { throw ModelLibraryError.unsafePath("需要有效本地目录。") }
-        guard let path = realpath(url.path, nil) else { throw accessFailure("解析已授权目录") }
+        guard url.isFileURL, !url.path.contains("\0") else { throw ModelLibraryError.unsafePath("需要有效本地目录。", presentationCode: "model.failure.localDirectoryRequired") }
+        guard let path = realpath(url.path, nil) else { throw accessFailure("解析已授权目录", presentationCode: "model.fileFailure.resolveAuthorizedDirectory") }
         defer { free(path) }
         return URL(fileURLWithPath: String(cString: path), isDirectory: true)
     }
 
     static func openAbsolute(_ url: URL) throws -> Int32 {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.path.contains("\0") else {
-            throw ModelLibraryError.unsafePath("需要本地绝对目录。")
+            throw ModelLibraryError.unsafePath("需要本地绝对目录。", presentationCode: "model.failure.absoluteDirectoryRequired")
         }
         let parts = url.path.split(separator: "/").map(String.init)
-        guard parts.allSatisfy({ $0 != "." && $0 != ".." }) else { throw ModelLibraryError.unsafePath("目录路径包含非规范分量。") }
+        guard parts.allSatisfy({ $0 != "." && $0 != ".." }) else { throw ModelLibraryError.unsafePath("目录路径包含非规范分量。", presentationCode: "model.failure.noncanonicalDirectory") }
         var fd = Darwin.open("/", parts.isEmpty ? readFlags : O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw accessFailure("打开文件系统") }
+        guard fd >= 0 else { throw accessFailure("打开文件系统", presentationCode: "model.fileFailure.openFilesystem") }
         for (index, part) in parts.enumerated() {
             let next = Darwin.openat(fd, part, index == parts.count - 1 ? readFlags : O_SEARCH | O_NOFOLLOW | O_CLOEXEC)
             let code = errno; Darwin.close(fd)
-            guard next >= 0 else { throw accessFailure("打开目录 \(part)", code: code) }
+            guard next >= 0 else { throw accessFailure("打开目录 \(part)", code: code, presentationCode: "model.fileFailure.openDirectory", arguments: ["path": part]) }
             fd = next
         }
         return fd
@@ -105,7 +105,7 @@ final class ModelDirectory: Sendable {
         let current = try Self.openAbsolute(url)
         defer { Darwin.close(current) }
         guard try identity.sameNode(Self.identity(current, regular: false)) else {
-            throw ModelLibraryError.unavailable("模型目录已移动、替换或断开，请重新定位。")
+            throw ModelLibraryError.unavailable("模型目录已移动、替换或断开，请重新定位。", presentationCode: "model.failure.modelDirectoryChanged")
         }
     }
 
@@ -117,12 +117,12 @@ final class ModelDirectory: Sendable {
 
     func openDirectory(_ path: String, create: Bool = false) throws -> Int32 {
         var fd = Darwin.dup(descriptor)
-        guard fd >= 0 else { throw Self.failure("复制目录引用") }
+        guard fd >= 0 else { throw Self.failure("复制目录引用", presentationCode: "model.fileFailure.duplicateDirectoryReference") }
         do {
             for part in try Self.parts(path) {
-                if create, mkdirat(fd, part, 0o700) != 0, errno != EEXIST { throw Self.failure("创建模型目录") }
+                if create, mkdirat(fd, part, 0o700) != 0, errno != EEXIST { throw Self.failure("创建模型目录", presentationCode: "model.fileFailure.createModelDirectory") }
                 let next = Darwin.openat(fd, part, Self.readFlags)
-                guard next >= 0 else { throw Self.accessFailure("打开模型子目录") }
+                guard next >= 0 else { throw Self.accessFailure("打开模型子目录", presentationCode: "model.fileFailure.openModelSubdirectory") }
                 Darwin.close(fd); fd = next
             }
             return fd
@@ -132,7 +132,7 @@ final class ModelDirectory: Sendable {
     func parent(_ path: String, create: Bool = false) throws -> (Int32, String) {
         let parts = try Self.parts(path)
         let fd = parts.count == 1 ? Darwin.dup(descriptor) : try openDirectory(parts.dropLast().joined(separator: "/"), create: create)
-        guard fd >= 0 else { throw Self.failure("打开文件父目录") }
+        guard fd >= 0 else { throw Self.failure("打开文件父目录", presentationCode: "model.fileFailure.openFileParent") }
         return (fd, parts.last!)
     }
 
@@ -142,7 +142,7 @@ final class ModelDirectory: Sendable {
         defer { Darwin.close(parent) }
         let flags = (writing ? O_RDWR : O_RDONLY) | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | (create ? O_CREAT | O_EXCL : 0)
         let fd = Darwin.openat(parent, name, flags, 0o600)
-        guard fd >= 0 else { throw Self.accessFailure("打开模型文件 \(path)") }
+        guard fd >= 0 else { throw Self.accessFailure("打开模型文件 \(path)", presentationCode: "model.fileFailure.openModelFile", arguments: ["path": path]) }
         do { _ = try Self.identity(fd, regular: true); return fd }
         catch { Darwin.close(fd); throw error }
     }
@@ -155,15 +155,15 @@ final class ModelDirectory: Sendable {
     func read(_ path: String, maximum: Int = 16 * 1024 * 1024) throws -> Data {
         let fd = try openFile(path); defer { Darwin.close(fd) }
         let before = try Self.identity(fd, regular: true)
-        guard before.size >= 0, before.size <= maximum else { throw ModelLibraryError.integrity("状态文件大小异常。") }
+        guard before.size >= 0, before.size <= maximum else { throw ModelLibraryError.integrity("状态文件大小异常。", presentationCode: "model.failure.stateFileSizeInvalid") }
         var result = Data(), buffer = [UInt8](repeating: 0, count: min(max(Int(before.size), 1), 1024 * 1024))
         while result.count < before.size {
             let n = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, min($0.count, Int(before.size) - result.count)) }
             if n < 0 && errno == EINTR { continue }
-            guard n > 0 else { throw Self.failure("读取完整文件") }
+            guard n > 0 else { throw Self.failure("读取完整文件", presentationCode: "model.fileFailure.readCompleteFile") }
             result.append(contentsOf: buffer.prefix(n))
         }
-        guard try Self.identity(fd, regular: true) == before else { throw ModelLibraryError.integrity("读取期间文件发生变化。") }
+        guard try Self.identity(fd, regular: true) == before else { throw ModelLibraryError.integrity("读取期间文件发生变化。", presentationCode: "model.failure.fileChangedWhileReading") }
         return result
     }
 
@@ -174,23 +174,23 @@ final class ModelDirectory: Sendable {
         defer { Darwin.close(parent) }
         let temporary = ".write-" + UUID().uuidString
         let fd = Darwin.openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw Self.failure("创建状态临时文件") }
+        guard fd >= 0 else { throw Self.failure("创建状态临时文件", presentationCode: "model.fileFailure.createTemporaryState") }
         defer { Darwin.close(fd); _ = unlinkat(parent, temporary, 0) }
         try Self.write(data, to: fd)
-        guard fsync(fd) == 0 else { throw Self.failure("保存状态文件") }
+        guard fsync(fd) == 0 else { throw Self.failure("保存状态文件", presentationCode: "model.fileFailure.saveState") }
         if replace {
             var existing = stat()
             if fstatat(parent, name, &existing, AT_SYMLINK_NOFOLLOW) == 0 {
-                guard existing.st_mode & S_IFMT == S_IFREG, existing.st_nlink == 1 else { throw ModelLibraryError.unsafePath("拒绝替换异常状态文件。") }
-            } else if errno != ENOENT { throw Self.failure("检查状态文件") }
+                guard existing.st_mode & S_IFMT == S_IFREG, existing.st_nlink == 1 else { throw ModelLibraryError.unsafePath("拒绝替换异常状态文件。", presentationCode: "model.failure.stateReplacementRejected") }
+            } else if errno != ENOENT { throw Self.failure("检查状态文件", presentationCode: "model.fileFailure.inspectState") }
         }
         try validateLocation()
         let flags: UInt32 = replace ? 0 : UInt32(RENAME_EXCL)
-        guard renameatx_np(parent, temporary, parent, name, flags) == 0 else { throw Self.failure("提交状态文件") }
+        guard renameatx_np(parent, temporary, parent, name, flags) == 0 else { throw Self.failure("提交状态文件", presentationCode: "model.fileFailure.commitState") }
         do { try afterRename?() }
         catch { throw ModelAtomicWriteError.publishedButUnsynced(.storage("状态文件已替换，但目录同步未确认：\(error.localizedDescription)")) }
         guard fsync(parent) == 0 else {
-            throw ModelAtomicWriteError.publishedButUnsynced(Self.failure("状态文件已替换，但目录同步失败"))
+            throw ModelAtomicWriteError.publishedButUnsynced(Self.failure("状态文件已替换，但目录同步失败", presentationCode: "model.fileFailure.syncPublishedState"))
         }
     }
 
@@ -204,29 +204,29 @@ final class ModelDirectory: Sendable {
         func walk(_ fd: Int32, prefix: String) throws {
             let cursor = Darwin.openat(fd, ".", Self.readFlags)
             guard cursor >= 0, let stream = fdopendir(cursor) else {
-                if cursor >= 0 { Darwin.close(cursor) }; throw Self.failure("枚举模型目录")
+                if cursor >= 0 { Darwin.close(cursor) }; throw Self.failure("枚举模型目录", presentationCode: "model.fileFailure.enumerateModelDirectory")
             }
             defer { closedir(stream) }
             while true {
                 errno = 0
-                guard let entry = readdir(stream) else { if errno != 0 { throw Self.failure("枚举模型目录") }; break }
+                guard let entry = readdir(stream) else { if errno != 0 { throw Self.failure("枚举模型目录", presentationCode: "model.fileFailure.enumerateModelDirectory") }; break }
                 let name = withUnsafePointer(to: &entry.pointee.d_name) {
                     $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
                 }
                 if name == "." || name == ".." { continue }
                 let path = prefix + name
                 var value = stat()
-                guard fstatat(fd, name, &value, AT_SYMLINK_NOFOLLOW) == 0 else { throw Self.failure("检查模型条目") }
+                guard fstatat(fd, name, &value, AT_SYMLINK_NOFOLLOW) == 0 else { throw Self.failure("检查模型条目", presentationCode: "model.fileFailure.inspectModelEntry") }
                 if value.st_mode & S_IFMT == S_IFDIR {
                     if let allowedDirectories, !allowedDirectories.contains(path) {
-                        throw ModelLibraryError.integrity("模型目录包含清单外目录：\(path)")
+                        throw ModelLibraryError.integrity("模型目录包含清单外目录：\(path)", presentationCode: "model.failure.unlistedModelDirectory", arguments: ["path": String(describing: path)])
                     }
                     let child = Darwin.openat(fd, name, Self.readFlags)
-                    guard child >= 0 else { throw Self.failure("打开模型子目录") }
+                    guard child >= 0 else { throw Self.failure("打开模型子目录", presentationCode: "model.fileFailure.openModelSubdirectory") }
                     defer { Darwin.close(child) }
                     try walk(child, prefix: path + "/")
                 } else if value.st_mode & S_IFMT == S_IFREG, value.st_nlink == 1 { result[path] = ModelFileIdentity(value) }
-                else { throw ModelLibraryError.unsafePath("模型目录包含符号链接或特殊文件：\(path)") }
+                else { throw ModelLibraryError.unsafePath("模型目录包含符号链接或特殊文件：\(path)", presentationCode: "model.failure.unsupportedModelFile", arguments: ["path": String(describing: path)]) }
             }
         }
         try walk(descriptor, prefix: "")
@@ -255,11 +255,11 @@ final class ModelDirectory: Sendable {
 
     func verifyRequired(_ files: [ModelFile]) throws -> ModelRequiredTree {
         let paths = Set(files.map(\.path))
-        guard paths.count == files.count else { throw ModelLibraryError.integrity("模型必要路径重复。") }
+        guard paths.count == files.count else { throw ModelLibraryError.integrity("模型必要路径重复。", presentationCode: "model.failure.duplicateRequiredPath") }
         let before = try requiredTree(paths: paths)
         try verifyDigests(files, before: before.files)
         guard try requiredTree(paths: paths) == before else {
-            throw ModelLibraryError.integrity("模型必要目录或文件在校验期间发生变化。")
+            throw ModelLibraryError.integrity("模型必要目录或文件在校验期间发生变化。", presentationCode: "model.failure.requiredFilesChangedDuringValidation")
         }
         return before
     }
@@ -269,7 +269,7 @@ final class ModelDirectory: Sendable {
     func copyRequired(_ files: [ModelFile], from source: ModelDirectory, expected: ModelRequiredTree,
                       progress: @Sendable (String, UInt64, ModelFileIdentity) async throws -> Void) async throws {
         guard try source.requiredTree(paths: Set(files.map(\.path))) == expected else {
-            throw ModelLibraryError.integrity("复制前原始模型必要文件已改变。")
+            throw ModelLibraryError.integrity("复制前原始模型必要文件已改变。", presentationCode: "model.failure.sourceChangedBeforeCopy")
         }
         var buffer = [UInt8](repeating: 0, count: 4 * 1024 * 1024)
         var total: UInt64 = 0
@@ -278,7 +278,7 @@ final class ModelDirectory: Sendable {
             let input = try source.openFile(file.path)
             defer { Darwin.close(input) }
             guard try Self.identity(input, regular: true) == expected.files[file.path] else {
-                throw ModelLibraryError.integrity("复制时原始文件已改变：\(file.path)")
+                throw ModelLibraryError.integrity("复制时原始文件已改变：\(file.path)", presentationCode: "model.failure.sourceFileChangedDuringCopy", arguments: ["path": String(describing: file.path)])
             }
             let output = try openFile(file.path, writing: true, create: true)
             defer { Darwin.close(output) }
@@ -291,19 +291,19 @@ final class ModelDirectory: Sendable {
                     Darwin.read(input, $0.baseAddress, min($0.count, Int(remaining)))
                 }
                 if count < 0 && errno == EINTR { continue }
-                guard count > 0 else { throw Self.failure("读取原始模型文件") }
+                guard count > 0 else { throw Self.failure("读取原始模型文件", presentationCode: "model.fileFailure.readSourceModelFile") }
                 try Self.write(Data(buffer.prefix(count)), to: output)
                 remaining -= UInt64(count); total += UInt64(count)
                 let current = try Self.identity(output, regular: true)
-                guard current.sameNode(created) else { throw ModelLibraryError.integrity("复制目标已被替换。") }
+                guard current.sameNode(created) else { throw ModelLibraryError.integrity("复制目标已被替换。", presentationCode: "model.failure.copyDestinationReplaced") }
                 try await progress(file.path, total, current)
             }
             guard fsync(output) == 0, try Self.identity(input, regular: true) == expected.files[file.path] else {
-                throw ModelLibraryError.integrity("复制期间原始文件改变或目标保存失败：\(file.path)")
+                throw ModelLibraryError.integrity("复制期间原始文件改变或目标保存失败：\(file.path)", presentationCode: "model.failure.copySourceOrSaveFailed", arguments: ["path": String(describing: file.path)])
             }
         }
         guard try source.requiredTree(paths: Set(files.map(\.path))) == expected else {
-            throw ModelLibraryError.integrity("复制期间原始模型必要文件已改变。")
+            throw ModelLibraryError.integrity("复制期间原始模型必要文件已改变。", presentationCode: "model.failure.requiredSourceChangedDuringCopy")
         }
         // File fsync does not persist the directory entries naming those files.
         // Flush known children before their parents while this is still a private
@@ -315,17 +315,17 @@ final class ModelDirectory: Sendable {
         }) {
             let directory = try openDirectory(path)
             defer { Darwin.close(directory) }
-            guard fsync(directory) == 0 else { throw Self.failure("同步复制模型子目录") }
+            guard fsync(directory) == 0 else { throw Self.failure("同步复制模型子目录", presentationCode: "model.fileFailure.syncCopiedSubdirectory") }
         }
-        guard fsync(descriptor) == 0 else { throw Self.failure("同步复制模型内容目录") }
+        guard fsync(descriptor) == 0 else { throw Self.failure("同步复制模型内容目录", presentationCode: "model.fileFailure.syncCopiedContents") }
     }
 
     func verify(_ files: [ModelFile]) throws -> [String: ModelFileIdentity] {
         let expected = Set(files.map(\.path))
         let before = try entries(expectedPaths: expected)
-        guard Set(before.keys) == expected else { throw ModelLibraryError.integrity("模型目录包含清单外文件，或缺少必要文件。") }
+        guard Set(before.keys) == expected else { throw ModelLibraryError.integrity("模型目录包含清单外文件，或缺少必要文件。", presentationCode: "model.failure.modelClosureMismatch") }
         try verifyDigests(files, before: before)
-        guard try entries(expectedPaths: expected) == before else { throw ModelLibraryError.integrity("模型目录在校验期间发生变化。") }
+        guard try entries(expectedPaths: expected) == before else { throw ModelLibraryError.integrity("模型目录在校验期间发生变化。", presentationCode: "model.failure.modelDirectoryChangedDuringValidation") }
         return before
     }
 
@@ -335,7 +335,7 @@ final class ModelDirectory: Sendable {
             let fd = try openFile(file.path); defer { Darwin.close(fd) }
             let initial = try Self.identity(fd, regular: true)
             guard initial.size >= 0, UInt64(initial.size) == file.size, initial == before[file.path] else {
-                throw ModelLibraryError.integrity("模型文件大小或身份不符：\(file.path)")
+                throw ModelLibraryError.integrity("模型文件大小或身份不符：\(file.path)", presentationCode: "model.failure.modelFileIdentityMismatch", arguments: ["path": String(describing: file.path)])
             }
             var sha256 = SHA256(), gitBlob = Insecure.SHA1()
             if file.digestAlgorithm == .gitBlobSHA1 {
@@ -346,7 +346,7 @@ final class ModelDirectory: Sendable {
                 try Task.checkCancellation()
                 let n = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, min($0.count, Int(min(remaining, 1024 * 1024)))) }
                 if n < 0 && errno == EINTR { continue }
-                guard n > 0 else { throw Self.failure("读取模型进行校验") }
+                guard n > 0 else { throw Self.failure("读取模型进行校验", presentationCode: "model.fileFailure.readModelForVerification") }
                 let block = Data(buffer.prefix(n))
                 if file.digestAlgorithm == .sha256 { sha256.update(data: block) }
                 else { gitBlob.update(data: block) }
@@ -357,39 +357,39 @@ final class ModelDirectory: Sendable {
                 : gitBlob.finalize().map { String(format: "%02x", $0) }.joined()
             guard digest == file.sha256.lowercased(),
                   try Self.identity(fd, regular: true) == initial else {
-                throw ModelLibraryError.integrity("\(file.digestAlgorithm == .sha256 ? "SHA-256" : "Git blob SHA-1") 校验失败或文件发生变化：\(file.path)")
+                throw ModelLibraryError.integrity("\(file.digestAlgorithm == .sha256 ? "SHA-256" : "Git blob SHA-1") 校验失败或文件发生变化：\(file.path)", presentationCode: "model.failure.modelDigestMismatch", arguments: ["algorithm": String(describing: file.digestAlgorithm == .sha256 ? "SHA-256" : "Git blob SHA-1"), "path": String(describing: file.path)])
             }
         }
     }
 
     func removeCreatedEmptyFile(_ path: String, expected: ModelFileIdentity) throws {
         guard expected.size == 0, try fileIdentity(path) == expected else {
-            throw ModelLibraryError.unsafePath("新建断点文件已改变，未删除。")
+            throw ModelLibraryError.unsafePath("新建断点文件已改变，未删除。", presentationCode: "model.failure.newPartialFileChanged")
         }
         let (parent, name) = try parent(path); defer { Darwin.close(parent) }
-        guard unlinkat(parent, name, 0) == 0, fsync(parent) == 0 else { throw Self.failure("回退未保存的空断点文件") }
+        guard unlinkat(parent, name, 0) == 0, fsync(parent) == 0 else { throw Self.failure("回退未保存的空断点文件", presentationCode: "model.fileFailure.rollbackEmptyPartialFile") }
     }
 
     func removeKnownFiles(_ known: [String: ModelFileIdentity]) throws {
         let actual = try entries(expectedPaths: Set(known.keys))
-        guard actual == known else { throw ModelLibraryError.unsafePath("目录含有未知或已改变的文件，未删除任何内容。") }
+        guard actual == known else { throw ModelLibraryError.unsafePath("目录含有未知或已改变的文件，未删除任何内容。", presentationCode: "model.failure.unknownFilesRetained") }
         for (path, identity) in known {
             let (parent, name) = try parent(path); defer { Darwin.close(parent) }
             var current = stat()
             guard fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
                   ModelFileIdentity(current) == identity, current.st_mode & S_IFMT == S_IFREG else {
-                throw ModelLibraryError.unsafePath("删除前文件发生变化，已停止。")
+                throw ModelLibraryError.unsafePath("删除前文件发生变化，已停止。", presentationCode: "model.failure.fileChangedBeforeDeletion")
             }
-            guard unlinkat(parent, name, 0) == 0 else { throw Self.failure("移除已确认的模型文件") }
+            guard unlinkat(parent, name, 0) == 0 else { throw Self.failure("移除已确认的模型文件", presentationCode: "model.fileFailure.removeVerifiedModelFile") }
         }
         let directories = Set(known.keys.flatMap { path -> [String] in
             let p = path.split(separator: "/"); return (1..<p.count).map { p.prefix($0).joined(separator: "/") }
         }).sorted { $0.count > $1.count }
         for path in directories {
             let (parent, name) = try parent(path); defer { Darwin.close(parent) }
-            guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw Self.failure("移除空模型子目录") }
+            guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw Self.failure("移除空模型子目录", presentationCode: "model.fileFailure.removeEmptyModelSubdirectory") }
         }
-        guard fsync(descriptor) == 0 else { throw Self.failure("保存模型目录更改") }
+        guard fsync(descriptor) == 0 else { throw Self.failure("保存模型目录更改", presentationCode: "model.fileFailure.saveModelDirectoryChanges") }
     }
 
     /// Resume a previously persisted deletion intent. Missing owned leaves are
@@ -397,13 +397,13 @@ final class ModelDirectory: Sendable {
     func removeRemainingKnownFiles(_ known: [String: ModelFileIdentity], beforeUnlink: (String) throws -> Void = { _ in }) throws {
         let actual = try entries(expectedPaths: Set(known.keys))
         guard actual.allSatisfy({ known[$0.key] == $0.value }) else {
-            throw ModelLibraryError.unsafePath("删除目录含有未知或已改变的文件。")
+            throw ModelLibraryError.unsafePath("删除目录含有未知或已改变的文件。", presentationCode: "model.failure.deletionDirectoryChanged")
         }
         for path in actual.keys.sorted() {
             try beforeUnlink(path)
             let (parent, name) = try parent(path); defer { Darwin.close(parent) }
-            guard try fileIdentity(path) == actual[path] else { throw ModelLibraryError.unsafePath("删除前文件身份改变。") }
-            guard unlinkat(parent, name, 0) == 0, fsync(parent) == 0 else { throw Self.failure("移除已确认文件") }
+            guard try fileIdentity(path) == actual[path] else { throw ModelLibraryError.unsafePath("删除前文件身份改变。", presentationCode: "model.failure.deletionIdentityChanged") }
+            guard unlinkat(parent, name, 0) == 0, fsync(parent) == 0 else { throw Self.failure("移除已确认文件", presentationCode: "model.fileFailure.removeVerifiedFile") }
         }
         let directories = Set(known.keys.flatMap { path -> [String] in
             let parts = path.split(separator: "/")
@@ -413,21 +413,21 @@ final class ModelDirectory: Sendable {
             // An earlier attempt may already have removed this empty parent.
             var value = stat()
             if fstatat(descriptor, path, &value, AT_SYMLINK_NOFOLLOW) != 0 {
-                guard errno == ENOENT else { throw Self.failure("检查删除目录") }; continue
+                guard errno == ENOENT else { throw Self.failure("检查删除目录", presentationCode: "model.fileFailure.inspectDeletionDirectory") }; continue
             }
             let (parent, name) = try parent(path); defer { Darwin.close(parent) }
-            guard unlinkat(parent, name, AT_REMOVEDIR) == 0, fsync(parent) == 0 else { throw Self.failure("移除空目录") }
+            guard unlinkat(parent, name, AT_REMOVEDIR) == 0, fsync(parent) == 0 else { throw Self.failure("移除空目录", presentationCode: "model.fileFailure.removeEmptyDirectory") }
         }
         try validateLocation()
-        guard fsync(descriptor) == 0 else { throw Self.failure("保存删除结果") }
+        guard fsync(descriptor) == 0 else { throw Self.failure("保存删除结果", presentationCode: "model.fileFailure.saveDeletionResult") }
     }
 
     static func identity(_ fd: Int32, regular: Bool) throws -> ModelFileIdentity {
         var value = stat()
-        guard fstat(fd, &value) == 0 else { throw accessFailure("检查文件类型") }
+        guard fstat(fd, &value) == 0 else { throw accessFailure("检查文件类型", presentationCode: "model.fileFailure.inspectFileType") }
         guard value.st_mode & S_IFMT == (regular ? S_IFREG : S_IFDIR),
               !regular || value.st_nlink == 1 else {
-            throw ModelLibraryError.unsafePath("模型文件类型或硬链接不符合要求。")
+            throw ModelLibraryError.unsafePath("模型文件类型或硬链接不符合要求。", presentationCode: "model.failure.modelFileTypeInvalid")
         }
         return ModelFileIdentity(value)
     }
@@ -437,14 +437,16 @@ final class ModelDirectory: Sendable {
             while offset < bytes.count {
                 let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
                 if n < 0 && errno == EINTR { continue }
-                guard n > 0 else { throw failure("写入文件，请检查磁盘空间") }; offset += n
+                guard n > 0 else { throw failure("写入文件，请检查磁盘空间", presentationCode: "model.fileFailure.writeFileCheckSpace") }; offset += n
             }
         }
     }
-    static func failure(_ action: String, code: Int32 = errno) -> ModelLibraryError {
-        .storage("\(action)：\(String(cString: strerror(code)))")
+    static func failure(_ action: String, code: Int32 = errno, presentationCode: String? = nil, arguments: [String: String] = [:]) -> ModelLibraryError {
+        var values = arguments; values["systemCode"] = String(code)
+        return .storage("\(action)：\(String(cString: strerror(code)))", presentationCode: presentationCode, arguments: values)
     }
-    private static func accessFailure(_ action: String, code: Int32 = errno) -> ModelLibraryError {
-        .fileAccess(reason: "\(action)：\(String(cString: strerror(code)))", code: code)
+    private static func accessFailure(_ action: String, code: Int32 = errno, presentationCode: String? = nil, arguments: [String: String] = [:]) -> ModelLibraryError {
+        var values = arguments; values["systemCode"] = String(code)
+        return .fileAccess(reason: "\(action)：\(String(cString: strerror(code)))", code: code, presentationCode: presentationCode, arguments: values)
     }
 }

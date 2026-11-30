@@ -71,14 +71,16 @@ public actor ModelLibrary {
     private var disk: DiskState { didSet { stateDidChange() } }
     private var rootScope: ModelScopedLocation?
     private var libraryRoot: ModelDirectory?
-    private var preparedRecoveryIssue: (id: ModelID, message: String)?
+    private var preparedRecoveryIssue: (id: ModelID, message: String, code: String?, arguments: [String: String]?)?
     private var libraryLock: ModelFileHandle?
     private var externalScopes: [ModelID: ModelScopedLocation] = [:]
     private var workers: [ModelID: Task<Void, Never>] = [:]
     private var leases: [UUID: ModelUsageLease] = [:] { didSet { stateDidChange() } }
     private var preparationJobs: [ModelID: (job: Task<URL, any Error>, lease: ModelUsageLease, scope: ModelScopedLocation)] = [:]
     private var accepting = true
-    private var queueError: String? { didSet { stateDidChange(urgent: true) } }
+    private var queueError: String? { didSet { queueErrorCode = nil; queueErrorArguments = nil; stateDidChange(urgent: true) } }
+    private var queueErrorCode: String?
+    private var queueErrorArguments: [String: String]?
     private var retryWake: Task<Void, Never>?
     private var activeDownload: (task: UUID, attempt: UUID, generation: UUID, resource: ModelID)?
     private var queuePausing = false
@@ -112,7 +114,7 @@ public actor ModelLibrary {
                   components.path.isEmpty || components.path == "/",
                   components.scheme == "https" ||
                     (components.scheme == "http" && ["127.0.0.1", "localhost", "::1"].contains(components.host ?? "")) else {
-                throw ModelLibraryError.invalidCatalog("下载来源 URL 不安全。")
+                throw ModelLibraryError.invalidCatalog("下载来源 URL 不安全。", presentationCode: "model.failure.unsafeDownloadURL")
             }
         }
         try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
@@ -127,7 +129,7 @@ public actor ModelLibrary {
         if let originalIndex {
             disk = try JSONDecoder().decode(DiskState.self, from: originalIndex)
             guard [1, 2].contains(disk.schemaVersion), Set(disk.records.map(\.record.id)).count == disk.records.count else {
-                throw ModelLibraryError.integrity("模型库索引版本无效或记录重复，原文件已保留。")
+                throw ModelLibraryError.integrity("模型库索引版本无效或记录重复，原文件已保留。", presentationCode: "model.failure.libraryIndexInvalid")
             }
         } else { disk = DiskState() }
         // A local publication survives an index-write failure. Recover only the
@@ -135,7 +137,7 @@ public actor ModelLibrary {
         if try Self.exists("local-publication.json", in: directory) {
             let pending = try JSONDecoder().decode(LocalPublication.self, from: directory.read("local-publication.json", maximum: 32 * 1024 * 1024)).record
             guard pending.record.storage == .managed, pending.publicationRoot != nil else {
-                throw ModelLibraryError.integrity("Invalid local model publication recovery record.")
+                throw ModelLibraryError.integrity("Invalid local model publication recovery record.", presentationCode: "model.failure.localRecoveryInvalid")
             }
             if !disk.records.contains(where: { $0.record.id == pending.record.id }) { disk.records.append(pending) }
         }
@@ -146,7 +148,7 @@ public actor ModelLibrary {
             let pending = try JSONDecoder().decode(PreparedPublication.self,
                 from: directory.read("prepared-publication.json", maximum: 32 * 1024 * 1024))
             guard pending.record.record.storage == .external, pending.record.publicationRoot != nil,
-                  pending.record.control?.role == .execution else { throw ModelLibraryError.integrity("Invalid prepared publication recovery record.") }
+                  pending.record.control?.role == .execution else { throw ModelLibraryError.integrity("Invalid prepared publication recovery record.", presentationCode: "model.failure.preparedRecoveryInvalid") }
             pendingPreparedID = pending.record.record.id
             if !disk.records.contains(where: { $0.record.id == pendingPreparedID }) { disk.records.append(pending.record) }
         }
@@ -156,7 +158,7 @@ public actor ModelLibrary {
             let value = disk.records[index]
             guard let entry = catalog.first(where: { $0.id == value.record.catalogID }), entry.revision == value.record.revision,
                   value.files.allSatisfy({ path, progress in entry.files.contains { $0.path == path && progress.completed <= $0.size } }) else {
-                throw ModelLibraryError.integrity("模型索引与固定目录不一致。")
+                throw ModelLibraryError.integrity("模型索引与固定目录不一致。", presentationCode: "model.failure.modelIndexMismatch")
             }
             let identity = try Self.recipeIdentity(entry)
             if let recorded = value.recipeIdentity {
@@ -167,7 +169,7 @@ public actor ModelLibrary {
                         disk.records[index].recipeIdentity = identity
                     } else {
                     guard try Self.isWanTokenizerUpgrade(from: recorded, to: entry) else {
-                        throw ModelLibraryError.integrity("固定下载配方已改变；保留已有文件，拒绝混合断点。")
+                        throw ModelLibraryError.integrity("固定下载配方已改变；保留已有文件，拒绝混合断点。", presentationCode: "model.failure.downloadRecipeChanged")
                     }
                     migratedWanIDs.insert(value.record.id)
                     disk.records[index].precedingRecipeIdentity = recorded
@@ -180,6 +182,7 @@ public actor ModelLibrary {
                         }
                         disk.records[index].record.state = .paused
                         disk.records[index].record.error = value.record.error
+                        disk.records[index].record.errorCode = value.record.errorCode; disk.records[index].record.errorArguments = value.record.errorArguments
                         disk.records[index].control?.fileState = .partial
                         disk.records[index].control?.requiresTokenizerUpgrade = true
                     }
@@ -192,7 +195,7 @@ public actor ModelLibrary {
                       entry.revision == "ef52ee019fd1d0e75ae4deb40476ba65989716d7",
                       entry.files == legacy.files,
                       entry.files.allSatisfy({ $0.digestAlgorithm == .sha256 && $0.sourceRepository == nil && $0.sourceRevision == nil && $0.remotePath == nil }) else {
-                    throw ModelLibraryError.integrity("旧索引缺少下载配方身份，拒绝恢复。")
+                    throw ModelLibraryError.integrity("旧索引缺少下载配方身份，拒绝恢复。", presentationCode: "model.failure.legacyRecipeIdentityMissing")
                 }
                 disk.records[index].recipeIdentity = identity
             }
@@ -204,7 +207,7 @@ public actor ModelLibrary {
             disk.records[index].record.activeLeaseCount = 0
             if !migratedWanIDs.contains(value.record.id), [.queued, .downloading, .pausing, .verifying, .publishing].contains(value.record.state) {
                 disk.records[index].record.state = .paused
-                disk.records[index].record.error = "上次操作中断；请点击继续，不会自动恢复下载。"
+                disk.records[index].record.error = "上次操作中断；请点击继续，不会自动恢复下载。"; disk.records[index].record.errorCode = "model.failure.previousOperationInterrupted"
             }
         }
         if let bookmark = disk.rootBookmark {
@@ -216,7 +219,7 @@ public actor ModelLibrary {
         try recoverLocalPublication()
         do { try recoverPreparedPublication() }
         catch {
-            if let id = pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription) }
+            if let id = pendingPreparedID { preparedRecoveryIssue = (id, error.localizedDescription, WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed", WorkflowIssue.presentation(for: error)?.arguments) }
             else { throw error }
         }
         for value in disk.records where value.record.storage == .external {
@@ -230,7 +233,7 @@ public actor ModelLibrary {
             let backup = "index.wan-tokenizer-v1.backup.json"
             if try Self.exists(backup, in: directory) {
                 guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("Wan 升级备份已存在且内容不同，未修改索引。")
+                    throw ModelLibraryError.integrity("Wan 升级备份已存在且内容不同，未修改索引。", presentationCode: "model.failure.wanUpgradeBackupConflict")
                 }
             } else { try directory.atomicWrite(originalIndex, to: backup) }
         }
@@ -239,7 +242,7 @@ public actor ModelLibrary {
             let backup = "index.ace-source-v1.backup.json"
             if try Self.exists(backup, in: directory) {
                 guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.")
+                    throw ModelLibraryError.integrity("ACE source backup differs; existing files and index were not replaced.", presentationCode: "model.failure.aceSourceBackupConflict")
                 }
             } else { try directory.atomicWrite(originalIndex, to: backup) }
         }
@@ -248,14 +251,14 @@ public actor ModelLibrary {
             let backup = "index.v1.backup.json"
             if try Self.exists(backup, in: directory) {
                 guard try directory.read(backup, maximum: 32 * 1024 * 1024) == originalIndex else {
-                    throw ModelLibraryError.integrity("旧索引备份已存在且内容不同；原索引未修改。")
+                    throw ModelLibraryError.integrity("旧索引备份已存在且内容不同；原索引未修改。", presentationCode: "model.failure.legacyIndexBackupConflict")
                 }
             } else { try directory.atomicWrite(originalIndex, to: backup) }
         }
         disk.schemaVersion = 2
         disk.downloads = disk.downloads ?? []
         guard Set(disk.downloads!.map(\.id)).count == disk.downloads!.count else {
-            throw ModelLibraryError.integrity("下载任务身份重复。")
+            throw ModelLibraryError.integrity("下载任务身份重复。", presentationCode: "model.failure.duplicateDownloadIdentity")
         }
         for index in disk.downloads!.indices {
             var task = disk.downloads![index]
@@ -269,7 +272,7 @@ public actor ModelLibrary {
             guard task.catalogID == resource.record.catalogID,
                   task.recipeIdentity == resource.recipeIdentity || (task.state.isTerminal && task.recipeIdentity == resource.precedingRecipeIdentity),
                   task.attempts >= 0, (0...3).contains(task.automaticRetries) else {
-                throw ModelLibraryError.integrity("下载任务与资源配方不符。")
+                throw ModelLibraryError.integrity("下载任务与资源配方不符。", presentationCode: "model.failure.downloadResourceRecipeMismatch")
             }
             if task.state.isActive { disk.downloads![index].state = .queued }
         }
@@ -277,7 +280,7 @@ public actor ModelLibrary {
         // cannot prove which attempt last handled the files, so remains unknown.
         for index in disk.records.indices where disk.records[index].control?.downloadOwner == nil {
             let tasks = disk.downloads!.filter { $0.resourceID.modelID == disk.records[index].record.id && !$0.state.isTerminal }
-            guard tasks.count <= 1 else { throw ModelLibraryError.integrity("同一文件存在多个未结束的下载任务。") }
+            guard tasks.count <= 1 else { throw ModelLibraryError.integrity("同一文件存在多个未结束的下载任务。", presentationCode: "model.failure.multipleActiveDownloads") }
             if let task = tasks.first { disk.records[index].control?.downloadOwner = .init(task) }
         }
         disk.queueState = .waitingForResume
@@ -385,37 +388,37 @@ public actor ModelLibrary {
             if stored.control?.fileState == .deleted || stored.deletion != nil { availability = .unavailable }
             else if stored.record.storage == .managed {
                 do {
-                    guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。") }
+                    guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。", presentationCode: "model.failure.libraryUnavailable") }
                     try root.validateLocation(); availability = .available
                     if let expected = stored.verifiedRoot {
                         let directory = try root.child("Installations/" + stored.record.id.description)
-                        guard expected.sameNode(directory.identity) else { throw ModelLibraryError.integrity("模型位置已改变。") }
+                        guard expected.sameNode(directory.identity) else { throw ModelLibraryError.integrity("模型位置已改变。", presentationCode: "model.failure.modelLocationChanged") }
                         guard try stored.verifiedFiles.allSatisfy({ try directory.fileIdentity($0.key) == $0.value }) else {
-                            throw ModelLibraryError.integrity("已知模型文件改变。")
+                            throw ModelLibraryError.integrity("已知模型文件改变。", presentationCode: "model.failure.knownModelFileChanged")
                         }
                         location = directory.url
                     }
                 } catch {
                     availability = .unavailable
-                    if case ModelLibraryError.fileAccess(_, let code) = error { fileFailure = code }
+                    if case ModelLibraryError.fileAccess(_, let code, _, _) = error { fileFailure = code }
                 }
             } else if let scope = externalScopes[stored.record.id] {
                 do {
                     let directory = try ModelDirectory(scope.url)
                     if let expected = stored.verifiedRoot, !expected.sameNode(directory.identity) {
-                        throw ModelLibraryError.integrity("模型位置已改变。")
+                        throw ModelLibraryError.integrity("模型位置已改变。", presentationCode: "model.failure.modelLocationChanged")
                     }
                     if !stored.verifiedFiles.isEmpty {
                         let current = try directory.requiredTree(paths: Set(stored.verifiedFiles.keys))
                         guard current.files == stored.verifiedFiles,
                               stored.verifiedDirectories == nil || current.directories == stored.verifiedDirectories else {
-                            throw ModelLibraryError.integrity("已知模型文件或父目录改变。")
+                            throw ModelLibraryError.integrity("已知模型文件或父目录改变。", presentationCode: "model.failure.knownModelParentChanged")
                         }
                     }
                     location = scope.url; availability = .available
                 } catch {
                     availability = .unavailable
-                    if case ModelLibraryError.fileAccess(_, let code) = error { fileFailure = code }
+                    if case ModelLibraryError.fileAccess(_, let code, _, _) = error { fileFailure = code }
                 }
             } else { availability = .needsAuthorization }
             let locationIssue: ModelLocationIssue?
@@ -446,7 +449,7 @@ public actor ModelLibrary {
             var record = stored.record
             if let pending = preparedRecoveryIssue, pending.id == record.id {
                 record.availability = .unavailable; record.registrationState = .unregistered
-                record.error = pending.message
+                record.error = pending.message; record.errorCode = pending.code; record.errorArguments = pending.arguments
             }
             record.activeLeaseCount = leaseCounts[record.id, default: 0]
             if record.storage == .managed, stored.control?.fileState == .partial,
@@ -461,18 +464,18 @@ public actor ModelLibrary {
                      records: records, downloadCredentialConnected: disk.downloadCredentialBookmark != nil || disk.downloadCredentialAccount != nil || inlineDownloadCredential != nil,
                      copyProgress: currentCopy,
                      resources: zip(records, disk.records).map { .init(record: $0.0, control: $0.1.control ?? .init(fileState: .unchecked, origin: .local)) },
-                     downloads: disk.downloads ?? [], queueState: disk.queueState ?? .waitingForResume, queueError: queueError)
+                     downloads: disk.downloads ?? [], queueState: disk.queueState ?? .waitingForResume, queueError: queueError, queueErrorCode: queueErrorCode, queueErrorArguments: queueErrorArguments)
     }
 
     public func checkDownloadAccess(taskID: UUID) async throws {
         try requireAdmission()
         guard let task = disk.downloads?.first(where: { $0.id == taskID }),
               let entry = catalog.first(where: { $0.id == task.catalogID }), !entry.files.isEmpty, sourceBaseURL == nil else {
-            throw ModelLibraryError.accessDenied("当前任务没有可核对的固定模型来源。")
+            throw ModelLibraryError.accessDenied("当前任务没有可核对的固定模型来源。", presentationCode: "model.failure.taskModelOriginMissing")
         }
         try await checkCatalogAccess(catalogID: entry.id)
         guard disk.downloads?.contains(where: { $0.id == task.id && $0.generation == task.generation && $0.attemptID == task.attemptID }) == true else {
-            throw ModelLibraryError.busy("下载任务已改变；请重新选择当前任务。")
+            throw ModelLibraryError.busy("下载任务已改变；请重新选择当前任务。", presentationCode: "model.failure.downloadSelectionChanged")
         }
     }
 
@@ -480,7 +483,7 @@ public actor ModelLibrary {
     public func checkCatalogAccess(catalogID: String) async throws {
         try requireAdmission()
         let entry = try catalogEntry(catalogID)
-        guard !entry.files.isEmpty, sourceBaseURL == nil else { throw ModelLibraryError.accessDenied("当前配置没有可核对的固定模型来源。") }
+        guard !entry.files.isEmpty, sourceBaseURL == nil else { throw ModelLibraryError.accessDenied("当前配置没有可核对的固定模型来源。", presentationCode: "model.failure.configurationModelOriginMissing") }
         let intent = credentialIntent, credential = downloadCredential
         let groups = Dictionary(grouping: entry.files) { ($0.source?.rawValue ?? "huggingFace") + ":" + ($0.sourceRepository ?? entry.repository) + "@" + ($0.sourceRevision ?? entry.revision) }
         for key in groups.keys.sorted() {
@@ -559,12 +562,12 @@ public actor ModelLibrary {
 
     public func configureRoot(at selected: URL) throws {
         try requireAdmission()
-        guard localAddition == nil, workers.isEmpty, preparationJobs.isEmpty, copyJob == nil, leases.isEmpty else { throw ModelLibraryError.busy("模型正在下载、校验或用于任务；请等待结束后更换模型库位置。") }
+        guard localAddition == nil, workers.isEmpty, preparationJobs.isEmpty, copyJob == nil, leases.isEmpty else { throw ModelLibraryError.busy("模型正在下载、校验或用于任务；请等待结束后更换模型库位置。", presentationCode: "model.failure.libraryLocationBusy") }
         let scope = try ModelScopedLocation(selected)
         let hasManaged = disk.records.contains { $0.record.storage == .managed }
         let candidate = try ModelDirectory(scope.url)
         if hasManaged, !(try Self.exists(".d-model-library/owner.json", in: candidate)) {
-            throw ModelLibraryError.busy("已有受管理模型。当前仅支持原模型库在同一磁盘卷内移动；请选择包含原模型库的位置，不会接管跨卷复制的内容。")
+            throw ModelLibraryError.busy("已有受管理模型。当前仅支持原模型库在同一磁盘卷内移动；请选择包含原模型库的位置，不会接管跨卷复制的内容。", presentationCode: "model.failure.managedLibraryMoveOnly")
         }
         let previousDisk = disk, previousRoot = libraryRoot, previousScope = rootScope, previousLock = libraryLock
         do {
@@ -611,10 +614,10 @@ public actor ModelLibrary {
         let value = try stored(id)
         guard value.record.state != .installed && value.record.state != .preparationRequired else { return }
         if value.record.storage == .external {
-            guard let scope = externalScopes[id] else { throw ModelLibraryError.unavailable("请重新授权模型文件夹。") }
+            guard let scope = externalScopes[id] else { throw ModelLibraryError.unavailable("请重新授权模型文件夹。", presentationCode: "model.failure.modelFolderAuthorizationRequired") }
             launchVerification(id, scope: scope)
         } else {
-            guard libraryRoot != nil else { throw ModelLibraryError.unavailable("模型库磁盘不可用，请重新定位。") }
+            guard libraryRoot != nil else { throw ModelLibraryError.unavailable("模型库磁盘不可用，请重新定位。", presentationCode: "model.failure.libraryDriveRelocationRequired") }
             setState(id, .queued); try persist(); launchInstallation(id)
         }
     }
@@ -622,23 +625,23 @@ public actor ModelLibrary {
 
     public func restart(_ id: ModelID, resumeQueue: Bool = true) async throws {
         try requireAdmission()
-        guard !cleanupReservations.contains(id), !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于任务，不能重新安装。") }
+        guard !cleanupReservations.contains(id), !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于任务，不能重新安装。", presentationCode: "model.failure.modelReinstallBusy") }
         if workers[id] != nil { try await pause(id) }
         try requireIdleWorker()
         let value = try stored(id)
         guard value.record.storage == .managed,
               value.record.state != .installed && value.record.state != .preparationRequired else {
-            throw ModelLibraryError.busy("仅未完成的受管理安装可以重新开始。")
+            throw ModelLibraryError.busy("仅未完成的受管理安装可以重新开始。", presentationCode: "model.failure.installationRestartUnsupported")
         }
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。", presentationCode: "model.failure.libraryUnavailable") }
         guard !(try Self.exists("Installations/" + id.description, in: root)) else {
-            throw ModelLibraryError.busy("该安装已有发布目录，请继续完整校验或处理移除错误；不会重新下载并遗忘原目录。")
+            throw ModelLibraryError.busy("该安装已有发布目录，请继续完整校验或处理移除错误；不会重新下载并遗忘原目录。", presentationCode: "model.failure.publishedInstallationRetained")
         }
         let content = try stagingContent(id, create: true)
         let actual = try content.entries(expectedPaths: Set(try entry(for: id).files.map(\.path)))
         for (path, identity) in actual {
             guard value.files[path]?.identity.sameNode(identity) == true else {
-                throw ModelLibraryError.unsafePath("暂存目录包含未知文件，未清理；请检查该模型的暂存目录。")
+                throw ModelLibraryError.unsafePath("暂存目录包含未知文件，未清理；请检查该模型的暂存目录。", presentationCode: "model.failure.unknownStagingRetained")
             }
         }
         // Redownloading changes bytes, not the user's registration intent.
@@ -663,7 +666,7 @@ public actor ModelLibrary {
         let directory = try ModelDirectory(scope.url)
         guard !disk.records.contains(where: { $0.record.storage == .managed &&
             $0.verifiedRoot?.sameNode(directory.identity) == true }) else {
-            throw ModelLibraryError.busy("所选目录已属于 D 管理的安装，请使用现有记录。")
+            throw ModelLibraryError.busy("所选目录已属于 D 管理的安装，请使用现有记录。", presentationCode: "model.failure.managedSelectionExists")
         }
         if let existing = disk.records.first(where: { $0.record.catalogID == catalogID &&
             $0.record.storage == .external && $0.verifiedRoot?.sameNode(directory.identity) == true }) {
@@ -713,11 +716,11 @@ public actor ModelLibrary {
         let original = try stored(sourceID)
         guard original.record.storage == .external,
               [.installed, .preparationRequired].contains(original.record.state) else {
-            throw ModelLibraryError.unavailable("请先校验保留原位置的模型，再复制到模型库。")
+            throw ModelLibraryError.unavailable("请先校验保留原位置的模型，再复制到模型库。", presentationCode: "model.failure.externalVerificationRequired")
         }
         if let existing = disk.records.first(where: { $0.record.catalogID == original.record.catalogID && $0.record.storage == .managed && $0.control?.role == original.control?.role && $0.control?.parentResourceID?.modelID == sourceID && $0.control?.fileState != .deleted }) {
             guard [.installed, .preparationRequired].contains(existing.record.state) else {
-                throw ModelLibraryError.busy("已有同版本受管理安装尚未完成，请先处理该记录。")
+                throw ModelLibraryError.busy("已有同版本受管理安装尚未完成，请先处理该记录。", presentationCode: "model.failure.managedVersionIncomplete")
             }
             _ = try resolved(existing)
             return existing.record.id
@@ -732,12 +735,12 @@ public actor ModelLibrary {
         let verifiedSource = try stored(sourceID)
         let expected = ModelRequiredTree(files: verifiedSource.verifiedFiles, directories: verifiedSource.verifiedDirectories ?? [:])
         guard try source.requiredTree(paths: Set(copyFiles.map(\.path))) == expected else {
-            throw ModelLibraryError.integrity("原始模型必要文件已改变，请重新校验。")
+            throw ModelLibraryError.integrity("原始模型必要文件已改变，请重新校验。", presentationCode: "model.failure.sourceReverificationRequired")
         }
         let id = ModelID()
         copyKnownFiles = [:]
         let staging = try root.child("Staging")
-        guard !(try Self.exists(id.description, in: staging)) else { throw ModelLibraryError.busy("暂存标识冲突，请重试。") }
+        guard !(try Self.exists(id.description, in: staging)) else { throw ModelLibraryError.busy("暂存标识冲突，请重试。", presentationCode: "model.failure.stagingIdentityConflict") }
         let stage = try staging.child(id.description, create: true)
         let marker = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + entry.revision).utf8)
         let content: ModelDirectory
@@ -753,11 +756,11 @@ public actor ModelLibrary {
                 } else {
                     guard try stage.entries(expectedPaths: []).isEmpty,
                           unlinkat(staging.descriptor, id.description, AT_REMOVEDIR) == 0 else {
-                        throw ModelLibraryError.unsafePath("复制暂存目录含未知文件，已保留。")
+                        throw ModelLibraryError.unsafePath("复制暂存目录含未知文件，已保留。", presentationCode: "model.failure.copyUnknownStagingRetained")
                     }
                 }
             } catch {
-                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)")
+                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copySetupCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")])
             }
             throw setupError
         }
@@ -786,7 +789,7 @@ public actor ModelLibrary {
             try Task.checkCancellation()
             guard try source.requiredTree(paths: Set(copyFiles.map(\.path))) == expected,
                   try content.entries(expectedPaths: Set(copyFiles.map(\.path))) == verified else {
-                throw ModelLibraryError.integrity("发布前原始文件或复制内容已改变。")
+                throw ModelLibraryError.integrity("发布前原始文件或复制内容已改变。", presentationCode: "model.failure.copyChangedBeforePublication")
             }
             let installations = try root.child("Installations")
             try root.validateLocation(); try content.validateLocation()
@@ -802,24 +805,24 @@ public actor ModelLibrary {
                 control: copiedControl)
             try stageLocalPublication(publishedRecord, stagePath: "Staging/" + id.description + "/Content")
             guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0 else {
-                throw ModelDirectory.failure("原子发布复制模型")
+                throw ModelDirectory.failure("原子发布复制模型", presentationCode: "model.fileFailure.publishCopiedModel")
             }
             publishedFiles = verified
             guard fsync(installations.descriptor) == 0, fsync(stage.descriptor) == 0 else {
-                throw ModelDirectory.failure("同步复制模型发布目录")
+                throw ModelDirectory.failure("同步复制模型发布目录", presentationCode: "model.fileFailure.syncPublishedCopyDirectory")
             }
             try Task.checkCancellation()
             let installed = try installations.child(id.description)
             guard installed.identity.sameNode(content.identity),
                   try installed.entries(expectedPaths: Set(copyFiles.map(\.path))) == verified else {
-                throw ModelLibraryError.integrity("发布后复制文件已改变，已保留原件。")
+                throw ModelLibraryError.integrity("发布后复制文件已改变，已保留原件。", presentationCode: "model.failure.copyChangedAfterPublication")
             }
             indexPublished = true // Published bytes are never deleted because index saving failed.
             do { try commitLocalPublication(publishedRecord, afterRename: afterIndexRename) }
             catch {
                 if case ModelAtomicWriteError.publishedButUnsynced(let reason) = error {
                     indexPublished = true
-                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)")
+                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)", presentationCode: "model.failure.copyIndexSyncUnconfirmed", arguments: ["path": String(describing: installed.url.path), "cause": String(describing: WorkflowIssue.presentation(for: reason)?.code ?? "\((reason as NSError).domain):\((reason as NSError).code)")])
                 }
                 throw error
             }
@@ -837,16 +840,16 @@ public actor ModelLibrary {
                 let installed = try installations.child(id.description)
                 guard installed.identity.sameNode(content.identity),
                       try installed.entries(expectedPaths: Set(copyFiles.map(\.path))) == publishedFiles else {
-                    throw ModelLibraryError.unsafePath("复制目录发布后发生变化，未回退；原件与索引未覆盖。")
+                    throw ModelLibraryError.unsafePath("复制目录发布后发生变化，未回退；原件与索引未覆盖。", presentationCode: "model.failure.publishedCopyRollbackRejected")
                 }
                 try installed.removeKnownFiles(publishedFiles)
                 guard unlinkat(installations.descriptor, id.description, AT_REMOVEDIR) == 0,
-                      fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("回退未登记的复制目录") }
+                      fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("回退未登记的复制目录", presentationCode: "model.fileFailure.rollbackUnregisteredCopy") }
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil) }
-                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)") }
+                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyRollbackCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")]) }
             } else {
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: content) }
-                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)") }
+                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")]) }
             }
             throw error
         }
@@ -863,27 +866,27 @@ public actor ModelLibrary {
 
     private func cleanupCopyStage(stage: ModelDirectory, staging: ModelDirectory, marker: Data,
                                   content: ModelDirectory?, knownDirectories: [String: ModelFileIdentity] = [:]) throws {
-        guard try stage.read("owner") == marker else { throw ModelLibraryError.unsafePath("复制暂存所有权已改变，保留文件。") }
+        guard try stage.read("owner") == marker else { throw ModelLibraryError.unsafePath("复制暂存所有权已改变，保留文件。", presentationCode: "model.failure.copyStagingOwnerChanged") }
         if let content {
             // A cancelled split copy may have created its second empty directory
             // before writing its first leaf. Only our exact still-empty directory
             // may be removed; unknown entries still make the normal guard fail.
             for (name, identity) in knownDirectories {
                 let child = try content.child(name)
-                guard child.identity.sameNode(identity) else { throw ModelLibraryError.unsafePath("Copy staging directory changed; files retained.") }
+                guard child.identity.sameNode(identity) else { throw ModelLibraryError.unsafePath("Copy staging directory changed; files retained.", presentationCode: "model.failure.copyStagingDirectoryChanged") }
                 if (try? child.entries(expectedPaths: []).isEmpty) == true {
-                    guard unlinkat(content.descriptor, name, AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("Remove owned empty copy directory") }
+                    guard unlinkat(content.descriptor, name, AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("Remove owned empty copy directory", presentationCode: "model.fileFailure.removeOwnedEmptyCopy") }
                 }
             }
             let actual = try content.entries(expectedPaths: Set(copyKnownFiles.keys))
-            guard actual == copyKnownFiles else { throw ModelLibraryError.unsafePath("复制暂存文件已改变，保留文件。") }
+            guard actual == copyKnownFiles else { throw ModelLibraryError.unsafePath("复制暂存文件已改变，保留文件。", presentationCode: "model.failure.copyStagingFileChanged") }
             try content.removeKnownFiles(actual)
-            guard unlinkat(stage.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("移除空复制暂存目录") }
+            guard unlinkat(stage.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("移除空复制暂存目录", presentationCode: "model.fileFailure.removeEmptyCopyStaging") }
         }
         let owner = try stage.fileIdentity("owner")
         try stage.removeKnownFiles(["owner": owner])
         guard unlinkat(staging.descriptor, stage.url.lastPathComponent, AT_REMOVEDIR) == 0,
-              fsync(staging.descriptor) == 0 else { throw ModelDirectory.failure("移除空复制暂存任务") }
+              fsync(staging.descriptor) == 0 else { throw ModelDirectory.failure("移除空复制暂存任务", presentationCode: "model.fileFailure.removeEmptyCopyTask") }
     }
 
     public func rebind(_ id: ModelID, to selected: URL,
@@ -892,13 +895,13 @@ public actor ModelLibrary {
         // Rebinding also owns the heavy-operation slot. Downloads enqueued while
         // its validator runs must be reconsidered after either outcome drains.
         defer { scheduleDownloads() }
-        guard !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("模型仍用于运行或排队任务，不能重新定位。") }
+        guard !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("模型仍用于运行或排队任务，不能重新定位。", presentationCode: "model.failure.modelRelocationBusy") }
         let previous = try stored(id)
         guard !(previous.needsWanTokenizerUpgrade == true && previous.control?.role == .execution) else {
-            throw ModelLibraryError.unavailable("旧 Wan 执行包缺少独立分词资源。请补齐原始资源并重新准备执行包；旧文件未修改。")
+            throw ModelLibraryError.unavailable("旧 Wan 执行包缺少独立分词资源。请补齐原始资源并重新准备执行包；旧文件未修改。", presentationCode: "model.failure.wanTokenizerUpgradeRequired")
         }
         guard previous.record.storage == .external else {
-            throw ModelLibraryError.busy("受管理模型请通过更换模型库位置来重新定位整个模型库。")
+            throw ModelLibraryError.busy("受管理模型请通过更换模型库位置来重新定位整个模型库。", presentationCode: "model.failure.managedRelocationRequired")
         }
         let candidate = try ModelScopedLocation(selected)
         let previousScope = externalScopes[id]
@@ -912,12 +915,12 @@ public actor ModelLibrary {
                 let directory = try ModelDirectory(candidate.url)
                 let verified: ModelRequiredTree
                 if previous.control?.role == .execution {
-                    guard let preparedValidator else { throw ModelLibraryError.unavailable("执行包验证引擎尚不可用。") }
+                    guard let preparedValidator else { throw ModelLibraryError.unavailable("执行包验证引擎尚不可用。", presentationCode: "model.failure.preparedValidationEngineUnavailable") }
                     let reference = try await preparedValidator(directory.url)
                     guard reference.directory.standardizedFileURL == directory.url.standardizedFileURL,
                           reference.revision?.isEmpty == false,
                           previous.control?.executionRevision == nil || previous.control?.executionRevision == reference.revision else {
-                        throw ModelLibraryError.integrity("执行包身份与原记录不符。")
+                        throw ModelLibraryError.integrity("执行包身份与原记录不符。", presentationCode: "model.failure.preparedRecordIdentityMismatch")
                     }
                     let job = Task.detached { try directory.verifyRequired(Self.preparedFiles(in: directory, entry: entry)) }
                     verified = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
@@ -952,15 +955,15 @@ public actor ModelLibrary {
     private func rollbackRebinding(_ id: ModelID, previous: StoredRecord, scope: ModelScopedLocation?, error: any Error) {
         if error is CancellationError { cancelledOperations.insert(id) }
         externalScopes[id] = scope
-        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription }
+        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription; $0.record.errorCode = "model.failure.relocationValidationIncomplete"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] }
         do { try persist() }
-        catch { mutate(id) { $0.record.error = "重新定位失败且状态暂未保存；原位置和文件仍保留。" } }
+        catch { mutate(id) { $0.record.error = "重新定位失败且状态暂未保存；原位置和文件仍保留。"; $0.record.errorCode = "model.failure.relocationStateNotSaved" } }
         workers.removeValue(forKey: id)
     }
 
     public func profile(for id: ModelID) throws -> ImageModelProfile {
         guard let profile = try entry(for: id).imageProfile else {
-            throw ModelLibraryError.unavailable("所选模型没有已接线的旧图像推理配置。")
+            throw ModelLibraryError.unavailable("所选模型没有已接线的旧图像推理配置。", presentationCode: "model.failure.legacyImageConfigurationMissing")
         }
         return profile
     }
@@ -970,13 +973,13 @@ public actor ModelLibrary {
         let value = try stored(id)
         guard value.record.registrationState == .registered, value.deletion == nil,
               value.control?.fileState != .deleted else {
-            throw ModelLibraryError.unavailable("该资源未登记或文件已删除；请在模型与下载中处理。")
+            throw ModelLibraryError.unavailable("该资源未登记或文件已删除；请在模型与下载中处理。", presentationCode: "model.failure.resourceNotRegistered")
         }
         guard value.record.state == .installed else {
             if value.record.state == .preparationRequired {
-                throw ModelLibraryError.unavailable("模型原始文件已校验，但仍需准备执行引擎；当前不能用于任务。")
+                throw ModelLibraryError.unavailable("模型原始文件已校验，但仍需准备执行引擎；当前不能用于任务。", presentationCode: "model.failure.preparationStillRequired")
             }
-            throw ModelLibraryError.unavailable("模型尚未完成安装和完整校验。")
+            throw ModelLibraryError.unavailable("模型尚未完成安装和完整校验。", presentationCode: "model.failure.installationVerificationIncomplete")
         }
         do {
             let directory = try resolved(value)
@@ -1001,7 +1004,7 @@ public actor ModelLibrary {
                       completeAddition: (@Sendable (URL) async throws -> ModelReference)? = nil,
                       additionOwner: UUID? = nil) async throws -> URL {
         try requireAdmission(); try requireIdleWorker(additionOwner: additionOwner)
-        guard try canPrepareVideo(id) else { throw ModelLibraryError.unavailable("此模型暂未提供原生准备操作。") }
+        guard try canPrepareVideo(id) else { throw ModelLibraryError.unavailable("此模型暂未提供原生准备操作。", presentationCode: "model.failure.nativePreparationUnavailable") }
         let original = try stored(id), entry = try entry(for: id)
         let source = try resolved(original)
         let scope = try ModelScopedLocation(selectedParent)
@@ -1067,7 +1070,7 @@ public actor ModelLibrary {
            case .resourceCleanupUnconfirmed = error as? InferenceFailure {
             // Retain the task, source lease and destination scope. A returned
             // error is not proof that the child process stopped using files.
-            mutate(id) { $0.record.error = error.localizedDescription }
+            mutate(id) { $0.record.retainFailure(error) }
             return
         }
         if preparationJobs[id]?.lease.id == lease.id { preparationJobs.removeValue(forKey: id) }
@@ -1086,10 +1089,10 @@ public actor ModelLibrary {
         try requireAdmission()
         let value = try stored(id)
         guard value.control?.role != .execution else {
-            throw ModelLibraryError.unavailable("Prepared execution-package backup is not supported by this backup format. The original package can be backed up separately.")
+            throw ModelLibraryError.unavailable("Prepared execution-package backup is not supported by this backup format. The original package can be backed up separately.", presentationCode: "model.failure.preparedBackupUnsupported")
         }
         guard value.deletion == nil, value.control?.fileState != .deleted, [.installed, .preparationRequired].contains(value.record.state) else {
-            throw ModelLibraryError.unavailable("模型尚未完成安装和完整校验，不能备份。")
+            throw ModelLibraryError.unavailable("模型尚未完成安装和完整校验，不能备份。", presentationCode: "model.failure.backupVerificationIncomplete")
         }
         let directory = try resolved(value)
         let lease = ModelUsageLease(id: UUID(), modelID: id,
@@ -1105,7 +1108,7 @@ public actor ModelLibrary {
     public func remove(_ id: ModelID) async throws {
         try requireAdmission(); try requireIdleWorker()
         try recoverLocalPublication(); try settlePreparedPublication(for: id)
-        guard !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于运行或排队任务，不能移除。") }
+        guard !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于运行或排队任务，不能移除。", presentationCode: "model.failure.modelRemovalBusy") }
         let value = try stored(id)
         if value.record.storage == .external {
             let previousRecords = disk.records, previousScope = externalScopes[id]
@@ -1129,10 +1132,10 @@ public actor ModelLibrary {
     }
 
     private func performRemoval(_ id: ModelID, original: StoredRecord) async throws {
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。", presentationCode: "model.failure.libraryUnavailable") }
         if try Self.exists("Installations/" + id.description, in: root) {
             guard original.verifiedRoot != nil else {
-                throw ModelLibraryError.unsafePath("已发布目录尚无完整校验记录，请先恢复校验；未删除或遗忘该目录。")
+                throw ModelLibraryError.unsafePath("已发布目录尚无完整校验记录，请先恢复校验；未删除或遗忘该目录。", presentationCode: "model.failure.publishedValidationMissing")
             }
             let directory = try resolved(original)
             let entry = try entry(for: id)
@@ -1143,12 +1146,12 @@ public actor ModelLibrary {
             try directory.removeKnownFiles(verified)
             let installations = try root.child("Installations")
             guard unlinkat(installations.descriptor, id.description, AT_REMOVEDIR) == 0,
-                  fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("移除空模型安装目录") }
+                  fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("移除空模型安装目录", presentationCode: "model.fileFailure.removeEmptyInstallation") }
         } else {
             let content = try stagingContent(id, create: true)
             let actual = try content.entries(expectedPaths: Set(try entry(for: id).files.map(\.path)))
             guard actual.allSatisfy({ path, identity in original.files[path]?.identity.sameNode(identity) == true }) else {
-                throw ModelLibraryError.unsafePath("暂存目录包含未知或已替换的内容，未删除。")
+                throw ModelLibraryError.unsafePath("暂存目录包含未知或已替换的内容，未删除。", presentationCode: "model.failure.stagingContentChanged")
             }
             try Task.checkCancellation()
             try content.removeKnownFiles(actual)
@@ -1157,15 +1160,15 @@ public actor ModelLibrary {
         if try Self.exists("Staging/" + id.description, in: root) {
             let stage = try root.child("Staging/" + id.description)
             if try Self.exists("Content", in: stage) {
-                guard unlinkat(stage.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("清理空暂存目录") }
+                guard unlinkat(stage.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("清理空暂存目录", presentationCode: "model.fileFailure.cleanupEmptyStaging") }
             }
             let expected = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + original.record.revision).utf8)
-            guard try stage.read("owner") == expected else { throw ModelLibraryError.unsafePath("暂存目录所有权已改变，已停止清理。") }
+            guard try stage.read("owner") == expected else { throw ModelLibraryError.unsafePath("暂存目录所有权已改变，已停止清理。", presentationCode: "model.failure.stagingCleanupOwnerChanged") }
             let marker = try stage.fileIdentity("owner")
             try stage.removeKnownFiles(["owner": marker])
             let staging = try root.child("Staging")
             guard unlinkat(staging.descriptor, id.description, AT_REMOVEDIR) == 0,
-                  fsync(staging.descriptor) == 0 else { throw ModelDirectory.failure("清理暂存任务") }
+                  fsync(staging.descriptor) == 0 else { throw ModelDirectory.failure("清理暂存任务", presentationCode: "model.fileFailure.cleanupStagingTask") }
         }
     }
     private func finishRemoval(_ id: ModelID) {
@@ -1200,7 +1203,7 @@ public actor ModelLibrary {
                 _ = await copyJob.result
                 while self.copyJob != nil { await Task.yield() }
             }
-            guard leases.isEmpty else { throw ModelLibraryError.busy("推理任务仍持有模型，请先取消并等待资源释放。") }
+            guard leases.isEmpty else { throw ModelLibraryError.busy("推理任务仍持有模型，请先取消并等待资源释放。", presentationCode: "model.failure.modelLeaseActive") }
             try persist()
             externalScopes = [:]; libraryRoot = nil; libraryLock = nil; rootScope = nil
         } catch {
@@ -1260,22 +1263,22 @@ public actor ModelLibrary {
         if let error {
             if error is CancellationError { cancelledOperations.insert(id) }
             setState(id, error is CancellationError ? .paused : .failed)
-            mutate(id) { $0.record.error = error is CancellationError ? nil : error.localizedDescription; $0.record.spaceFailure = ModelSpaceFailure(error: error) }
+            mutate(id) { if error is CancellationError { $0.record.error = nil } else { $0.record.retainFailure(error) } }
         }
         do { try persist() }
-        catch { mutate(id) { $0.record.error = [$0.record.error, "状态保存失败：" + error.localizedDescription].compactMap { $0 }.joined(separator: "\n") } }
+        catch { mutate(id) { $0.record.error = [$0.record.error, "状态保存失败：" + error.localizedDescription].compactMap { $0 }.joined(separator: "\n"); $0.record.errorCode = "model.failure.stateSaveFailed"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] } }
         workers.removeValue(forKey: id)
         scheduleDownloads()
     }
 
     private func performInstallation(_ id: ModelID) async throws {
         let entry = try entry(for: id)
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         let installations = try root.child("Installations", create: true)
         if try Self.exists(id.description, in: installations) {
             let candidate = try installations.child(id.description)
             guard let expected = try stored(id).publicationRoot, expected.sameNode(candidate.identity) else {
-                throw ModelLibraryError.unsafePath("安装位置已有未知内容，未覆盖或删除。")
+                throw ModelLibraryError.unsafePath("安装位置已有未知内容，未覆盖或删除。", presentationCode: "model.failure.installationUnknownContent")
             }
             if try stored(id).needsWanTokenizerUpgrade == true {
                 let stored = try stored(id)
@@ -1283,7 +1286,7 @@ public actor ModelLibrary {
                       stored.control?.role != .execution, !leases.values.contains(where: { $0.modelID == id }),
                       let previous = stored.precedingRecipeIdentity,
                       try Self.isWanTokenizerUpgrade(from: previous, to: entry) else {
-                    throw ModelLibraryError.integrity("此旧执行包或外部资源需重新校验并准备；未写入原始目录。")
+                    throw ModelLibraryError.integrity("此旧执行包或外部资源需重新校验并准备；未写入原始目录。", presentationCode: "model.failure.legacyResourcePreparationRequired")
                 }
                 let existing = try candidate.entries(expectedPaths: Set(entry.files.map(\.path)))
                 for (path, identity) in existing {
@@ -1291,11 +1294,11 @@ public actor ModelLibrary {
                         guard progress.identity.sameNode(identity), identity.size >= 0,
                               UInt64(identity.size) >= progress.completed,
                               UInt64(identity.size) <= min(file.size, progress.completed + Self.chunkBytes) else {
-                            throw ModelLibraryError.integrity("Wan 分词资源断点已改变，未写入。")
+                            throw ModelLibraryError.integrity("Wan 分词资源断点已改变，未写入。", presentationCode: "model.failure.wanTokenizerPartialChanged")
                         }
                     } else {
                         guard let expected = stored.files[path]?.identity ?? stored.verifiedFiles[path], expected == identity else {
-                            throw ModelLibraryError.integrity("Wan 升级前资源身份已改变，未写入。")
+                            throw ModelLibraryError.integrity("Wan 升级前资源身份已改变，未写入。", presentationCode: "model.failure.wanUpgradeIdentityChanged")
                         }
                     }
                 }
@@ -1306,7 +1309,7 @@ public actor ModelLibrary {
                             mutate(id) { $0.files[file.path] = .init(completed: file.size, identity: old) }
                         } else {
                             guard file.path.hasPrefix("google/umt5-xxl/"), existing[file.path] == nil else {
-                                throw ModelLibraryError.integrity("Wan 升级只允许补充固定分词资源，未重写权重。")
+                                throw ModelLibraryError.integrity("Wan 升级只允许补充固定分词资源，未重写权重。", presentationCode: "model.failure.wanTokenizerUpgradeOnly")
                             }
                             try createDownloadLeaf(file.path, model: id, content: candidate)
                         }
@@ -1318,9 +1321,9 @@ public actor ModelLibrary {
                 try checkpoint("wanTokenizerUpgrade.directorySync")
                 for path in ["google/umt5-xxl", "google"] {
                     let directory = try candidate.child(path)
-                    guard fsync(directory.descriptor) == 0 else { throw ModelDirectory.failure("保存分词资源目录") }
+                    guard fsync(directory.descriptor) == 0 else { throw ModelDirectory.failure("保存分词资源目录", presentationCode: "model.fileFailure.saveTokenizerDirectory") }
                 }
-                guard fsync(candidate.descriptor) == 0 else { throw ModelDirectory.failure("保存模型目录") }
+                guard fsync(candidate.descriptor) == 0 else { throw ModelDirectory.failure("保存模型目录", presentationCode: "model.fileFailure.saveModelDirectory") }
             }
             setState(id, .verifying)
             let job = Task.detached { try candidate.verify(entry.files) }
@@ -1333,7 +1336,7 @@ public actor ModelLibrary {
         let existing = try content.entries(expectedPaths: Set(entry.files.map(\.path)))
         for (path, identity) in existing {
             guard try stored(id).files[path]?.identity.sameNode(identity) == true else {
-                throw ModelLibraryError.unsafePath("暂存文件身份未知，未覆盖；请检查安装目录。")
+                throw ModelLibraryError.unsafePath("暂存文件身份未知，未覆盖；请检查安装目录。", presentationCode: "model.failure.unknownStagingIdentity")
             }
         }
         let remaining = entry.totalBytes - min(entry.totalBytes, try stored(id).record.downloadedBytes)
@@ -1366,11 +1369,11 @@ public actor ModelLibrary {
         try root.validateLocation(); try content.validateLocation()
         guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0,
               fsync(installations.descriptor) == 0, fsync(stage.descriptor) == 0 else {
-            throw ModelDirectory.failure("原子发布模型（不会覆盖已有内容）")
+            throw ModelDirectory.failure("原子发布模型（不会覆盖已有内容）", presentationCode: "model.fileFailure.publishModelWithoutOverwrite")
         }
         let installed = try installations.child(id.description)
         guard installed.identity.sameNode(content.identity), try installed.entries(expectedPaths: Set(entry.files.map(\.path))) == verifiedFiles else {
-            throw ModelLibraryError.integrity("发布后模型身份发生变化，已保留文件。")
+            throw ModelLibraryError.integrity("发布后模型身份发生变化，已保留文件。", presentationCode: "model.failure.publishedModelIdentityChanged")
         }
         verified(id, directory: installed, files: verifiedFiles)
     }
@@ -1399,7 +1402,7 @@ public actor ModelLibrary {
         if offset == file.size {
             let fd = try content.openFile(file.path, writing: false); defer { Darwin.close(fd) }
             guard try ModelDirectory.identity(fd, regular: true) == stored(id).files[file.path]?.identity else {
-                throw ModelLibraryError.integrity("完整模型文件身份已改变，未重新写入：\(file.path)")
+                throw ModelLibraryError.integrity("完整模型文件身份已改变，未重新写入：\(file.path)", presentationCode: "model.failure.completeFileChanged", arguments: ["path": String(describing: file.path)])
             }
             return
         }
@@ -1408,10 +1411,10 @@ public actor ModelLibrary {
         let actual = try ModelDirectory.identity(fd, regular: true)
         guard let expected = try stored(id).files[file.path], expected.identity.sameNode(actual),
               actual.size >= 0, UInt64(actual.size) >= offset, UInt64(actual.size) <= min(file.size, offset + Self.chunkBytes) else {
-            throw ModelLibraryError.integrity("断点文件已被替换或大小异常：\(file.path)")
+            throw ModelLibraryError.integrity("断点文件已被替换或大小异常：\(file.path)", presentationCode: "model.failure.partialFileChanged", arguments: ["path": String(describing: file.path)])
         }
         guard ftruncate(fd, off_t(offset)) == 0, lseek(fd, off_t(offset), SEEK_SET) == off_t(offset) else {
-            throw ModelDirectory.failure("恢复下载断点")
+            throw ModelDirectory.failure("恢复下载断点", presentationCode: "model.fileFailure.recoverDownloadPartial")
         }
         while offset < file.size {
             try Task.checkCancellation(); try content.validateLocation()
@@ -1427,7 +1430,7 @@ public actor ModelLibrary {
             try content.validateLocation()
             offset = end + 1
             let current = try ModelDirectory.identity(fd, regular: true)
-            guard current.sameNode(expected.identity), current.size == offset else { throw ModelLibraryError.integrity("下载文件发生变化。") }
+            guard current.sameNode(expected.identity), current.size == offset else { throw ModelLibraryError.integrity("下载文件发生变化。", presentationCode: "model.failure.downloadFileChanged") }
             progressMutation = true
             defer { progressMutation = false }
             mutate(id) {
@@ -1439,11 +1442,11 @@ public actor ModelLibrary {
     }
 
     private func stagingContent(_ id: ModelID, create: Bool) throws -> ModelDirectory {
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         let stage = try root.child("Staging/" + id.description, create: create)
         let marker = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + (try stored(id).record.revision)).utf8)
         if try Self.exists("owner", in: stage) {
-            guard try stage.read("owner") == marker else { throw ModelLibraryError.unsafePath("暂存目录所有权不符。") }
+            guard try stage.read("owner") == marker else { throw ModelLibraryError.unsafePath("暂存目录所有权不符。", presentationCode: "model.failure.stagingOwnerMismatch") }
         } else { try stage.atomicWrite(marker, to: "owner", replace: false) }
         return try stage.child("Content", create: create)
     }
@@ -1453,9 +1456,9 @@ public actor ModelLibrary {
         let root = try selected.child(".d-model-library", create: create)
         let marker = Data(disk.libraryID.uuidString.utf8)
         if try Self.exists("owner.json", in: root) {
-            guard try root.read("owner.json") == marker else { throw ModelLibraryError.unsafePath("所选位置属于另一个模型库，未接管或覆盖。") }
+            guard try root.read("owner.json") == marker else { throw ModelLibraryError.unsafePath("所选位置属于另一个模型库，未接管或覆盖。", presentationCode: "model.failure.otherLibraryLocation") }
         } else {
-            guard create, try root.entries(expectedPaths: []).isEmpty else { throw ModelLibraryError.unsafePath("模型库目录含未知内容。") }
+            guard create, try root.entries(expectedPaths: []).isEmpty else { throw ModelLibraryError.unsafePath("模型库目录含未知内容。", presentationCode: "model.failure.unknownLibraryContent") }
             try root.atomicWrite(marker, to: "owner.json", replace: false)
         }
         let volume = try scope.url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
@@ -1492,7 +1495,7 @@ public actor ModelLibrary {
     private func validateRootIdentity(_ root: ModelDirectory) throws {
         let managed = disk.records.filter { $0.record.storage == .managed && $0.control?.fileState != .deleted && $0.deletion == nil }
         guard !managed.isEmpty else { return }
-        let rejected = ModelLibraryError.unavailable("所选位置是模型库的副本或已替换的目录。当前仅支持原模型库在同一磁盘卷内移动；原位置和模型记录已保留。")
+        let rejected = ModelLibraryError.unavailable("所选位置是模型库的副本或已替换的目录。当前仅支持原模型库在同一磁盘卷内移动；原位置和模型记录已保留。", presentationCode: "model.failure.libraryCopyRelocationRejected")
         if let expected = disk.rootIdentity ?? libraryRoot?.identity {
             guard expected.sameNode(root.identity) else { throw rejected }
             return
@@ -1519,14 +1522,14 @@ public actor ModelLibrary {
     private func resolved(_ stored: StoredRecord) throws -> ModelDirectory {
         let directory: ModelDirectory
         if stored.record.storage == .managed {
-            guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库所在磁盘不可用。") }
+            guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库所在磁盘不可用。", presentationCode: "model.failure.libraryVolumeUnavailable") }
             directory = try root.child("Installations/" + stored.record.id.description)
         } else {
-            guard let scope = externalScopes[stored.record.id] else { throw ModelLibraryError.unavailable("模型目录需要重新授权。") }
+            guard let scope = externalScopes[stored.record.id] else { throw ModelLibraryError.unavailable("模型目录需要重新授权。", presentationCode: "model.failure.modelDirectoryAuthorizationRequired") }
             directory = try ModelDirectory(scope.url)
         }
         guard let identity = stored.verifiedRoot, identity.sameNode(directory.identity) else {
-            throw ModelLibraryError.integrity("模型文件已改变或位置不符，请重新校验。")
+            throw ModelLibraryError.integrity("模型文件已改变或位置不符，请重新校验。", presentationCode: "model.failure.modelFileReverificationRequired")
         }
         let entry = try entry(for: stored.record.id)
         if stored.record.storage == .external {
@@ -1537,10 +1540,10 @@ public actor ModelLibrary {
                 let verified = try directory.verifyRequired(entry.files)
                 guard verified.files == stored.verifiedFiles,
                       verified == current else {
-                    throw ModelLibraryError.integrity("旧模型记录的必要文件已改变，请重新校验。")
+                    throw ModelLibraryError.integrity("旧模型记录的必要文件已改变，请重新校验。", presentationCode: "model.failure.legacyRecordFilesChanged")
                 }
                 guard let index = disk.records.firstIndex(where: { $0.record.id == stored.record.id }) else {
-                    throw ModelLibraryError.unavailable("模型记录不存在。")
+                    throw ModelLibraryError.unavailable("模型记录不存在。", presentationCode: "model.failure.modelRecordMissing")
                 }
                 let previous = disk.records[index].verifiedDirectories
                 disk.records[index].verifiedDirectories = verified.directories
@@ -1553,11 +1556,11 @@ public actor ModelLibrary {
             }
             let directories = disk.records.first(where: { $0.record.id == stored.record.id })?.verifiedDirectories ?? [:]
             guard current == ModelRequiredTree(files: stored.verifiedFiles, directories: directories) else {
-                throw ModelLibraryError.integrity("模型必要文件或目录已改变，请重新校验。")
+                throw ModelLibraryError.integrity("模型必要文件或目录已改变，请重新校验。", presentationCode: "model.failure.requiredFileReverificationRequired")
             }
         } else {
             guard try directory.entries(expectedPaths: Set(stored.verifiedFiles.keys)) == stored.verifiedFiles else {
-                throw ModelLibraryError.integrity("模型文件已改变或位置不符，请重新校验。")
+                throw ModelLibraryError.integrity("模型文件已改变或位置不符，请重新校验。", presentationCode: "model.failure.modelFileReverificationRequired")
             }
         }
         return directory
@@ -1576,12 +1579,12 @@ public actor ModelLibrary {
         return url
     }
     private func requireSpace(_ remaining: UInt64) throws {
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库未配置。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库未配置。", presentationCode: "model.failure.libraryNotConfigured") }
         var status = statvfs()
-        guard fstatvfs(root.descriptor, &status) == 0 else { throw ModelDirectory.failure("检查磁盘空间") }
+        guard fstatvfs(root.descriptor, &status) == 0 else { throw ModelDirectory.failure("检查磁盘空间", presentationCode: "model.fileFailure.checkDiskSpace") }
         let available = availableBytesOverride ?? UInt64(status.f_bavail) * UInt64(status.f_frsize)
         let (required, overflow) = remaining.addingReportingOverflow(64 * 1024 * 1024)
-        guard !overflow else { throw ModelLibraryError.invalidCatalog("模型总大小溢出。") }
+        guard !overflow else { throw ModelLibraryError.invalidCatalog("模型总大小溢出。", presentationCode: "model.failure.modelSizeOverflow") }
         guard available >= required else { throw ModelLibraryError.insufficientSpace(required: required, available: available) }
     }
     private func persist(purpose: String = "state", afterRename: (@Sendable () throws -> Void)? = nil) throws {
@@ -1594,16 +1597,16 @@ public actor ModelLibrary {
                 try checkpoint(purpose + ".afterRename"); try afterRename?()
             })
         }
-        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; retryWake?.cancel(); throw error }
+        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"]; retryWake?.cancel(); throw error }
     }
-    private func requireAdmission() throws { if !accepting { throw ModelLibraryError.busy("模型库正在关闭，请等待应用退出。") } }
+    private func requireAdmission() throws { if !accepting { throw ModelLibraryError.busy("模型库正在关闭，请等待应用退出。", presentationCode: "model.failure.libraryShuttingDown") } }
     private func requireIdleWorker(allowingCleanup: ModelID? = nil, additionOwner: UUID? = nil) throws {
         if (localAddition != nil && localAddition?.id != additionOwner) || !workers.isEmpty || !preparationJobs.isEmpty || copyJob != nil || cleanupReservations.contains(where: { $0 != allowingCleanup }) {
-            throw ModelLibraryError.busy("请先等待或暂停当前模型操作。")
+            throw ModelLibraryError.busy("请先等待或暂停当前模型操作。", presentationCode: "model.failure.modelOperationBusy")
         }
     }
     private func stored(_ id: ModelID) throws -> StoredRecord {
-        guard let result = disk.records.first(where: { $0.record.id == id }) else { throw ModelLibraryError.unavailable("模型记录不存在。") }; return result
+        guard let result = disk.records.first(where: { $0.record.id == id }) else { throw ModelLibraryError.unavailable("模型记录不存在。", presentationCode: "model.failure.modelRecordMissing") }; return result
     }
     private func mutate(_ id: ModelID, _ body: (inout StoredRecord) -> Void) {
         if let index = disk.records.firstIndex(where: { $0.record.id == id }) { body(&disk.records[index]); disk.revision &+= 1 }
@@ -1617,7 +1620,7 @@ public actor ModelLibrary {
         }
     }
     private func catalogEntry(_ id: String) throws -> ModelCatalogEntry {
-        guard let value = catalog.first(where: { $0.id == id }) else { throw ModelLibraryError.invalidCatalog("不支持的模型目录条目。") }; return value
+        guard let value = catalog.first(where: { $0.id == id }) else { throw ModelLibraryError.invalidCatalog("不支持的模型目录条目。", presentationCode: "model.failure.catalogEntryUnsupported") }; return value
     }
     private func entry(for id: ModelID) throws -> ModelCatalogEntry { try catalogEntry(stored(id).record.catalogID) }
     private static func isWanTokenizerUpgrade(from recorded: String, to entry: ModelCatalogEntry) throws -> Bool {
@@ -1669,22 +1672,22 @@ public actor ModelLibrary {
         var value = stat()
         if fstatat(parent, name, &value, AT_SYMLINK_NOFOLLOW) == 0 { return true }
         if errno == ENOENT { return false }
-        throw ModelDirectory.failure("检查模型库路径")
+        throw ModelDirectory.failure("检查模型库路径", presentationCode: "model.fileFailure.checkLibraryPath")
     }
     private static func lock(in directory: ModelDirectory, path: String) throws -> ModelFileHandle {
         let descriptor = try directory.openFile(path, writing: true, create: !(try exists(path, in: directory)))
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
-            Darwin.close(descriptor); throw ModelLibraryError.busy("模型库正由另一个应用实例使用。")
+            Darwin.close(descriptor); throw ModelLibraryError.busy("模型库正由另一个应用实例使用。", presentationCode: "model.failure.libraryUsedByAnotherApp")
         }
         return ModelFileHandle(descriptor)
     }
     private static func validateCatalog(_ entries: [ModelCatalogEntry]) throws {
-        guard !entries.isEmpty, Set(entries.map(\.id)).count == entries.count else { throw ModelLibraryError.invalidCatalog("模型目录为空或重复。") }
+        guard !entries.isEmpty, Set(entries.map(\.id)).count == entries.count else { throw ModelLibraryError.invalidCatalog("模型目录为空或重复。", presentationCode: "model.failure.catalogEmptyOrDuplicate") }
         for entry in entries {
             guard validRepository(entry.repository), validRevision(entry.revision),
                   !entry.id.isEmpty, !entry.title.isEmpty,
                   !entry.files.isEmpty, entry.files.count <= 16_384,
-                  Set(entry.files.map(\.path)).count == entry.files.count else { throw ModelLibraryError.invalidCatalog("模型版本或文件清单无效。") }
+                  Set(entry.files.map(\.path)).count == entry.files.count else { throw ModelLibraryError.invalidCatalog("模型版本或文件清单无效。", presentationCode: "model.failure.modelVersionOrManifestInvalid") }
             let paths = Set(entry.files.map(\.path))
             var total: UInt64 = 0
             for file in entry.files {
@@ -1698,7 +1701,7 @@ public actor ModelLibrary {
                       (file.sourceRevision == nil || validRevision(file.sourceRevision!)),
                       validRemotePath(file.remotePath ?? file.path),
                       !(1..<parts.count).contains(where: { paths.contains(parts.prefix($0).joined(separator: "/")) }) else {
-                    throw ModelLibraryError.invalidCatalog("模型文件大小、摘要或路径冲突。")
+                    throw ModelLibraryError.invalidCatalog("模型文件大小、摘要或路径冲突。", presentationCode: "model.failure.modelFileMetadataConflict")
                 }
             }
         }
@@ -1758,7 +1761,7 @@ extension ModelLibrary {
     }
     private func taskIndex(_ id: UUID) throws -> Int {
         guard let index = disk.downloads?.firstIndex(where: { $0.id == id }) else {
-            throw ModelLibraryError.unavailable("下载任务已不存在。")
+            throw ModelLibraryError.unavailable("下载任务已不存在。", presentationCode: "model.failure.downloadTaskMissing")
         }
         return index
     }
@@ -1771,7 +1774,7 @@ extension ModelLibrary {
     }
     public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true) throws -> [ModelDownloadTask] {
         try requireAdmission()
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("请先选择模型库位置。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("请先选择模型库位置。", presentationCode: "model.failure.librarySelectionRequired") }
         try root.validateLocation()
         let previous = disk
         let wasEmpty = (disk.downloads ?? []).allSatisfy { $0.state.isTerminal }
@@ -1780,11 +1783,11 @@ extension ModelLibrary {
         do {
         for catalogID in catalogIDs {
             let entry = try catalogEntry(catalogID), recipe = try Self.recipeIdentity(entry)
-            guard !entry.localPreparedOnly else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.") }
+            guard !entry.localPreparedOnly else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.", presentationCode: "model.failure.localRecipeOnly") }
             let existing = disk.records.first { $0.record.storage == .managed && $0.record.catalogID == catalogID && $0.recipeIdentity == recipe && $0.control?.fileState != .deleted && $0.deletion == nil }
             let id: ModelID
             if let existing {
-                guard !cleanupReservations.contains(existing.record.id) else { throw ModelLibraryError.busy("这份模型文件正在清理，请稍后重试。") }
+                guard !cleanupReservations.contains(existing.record.id) else { throw ModelLibraryError.busy("这份模型文件正在清理，请稍后重试。", presentationCode: "model.failure.modelCleanupBusy") }
                 id = existing.record.id
             } else {
                 try requireSpace(entry.totalBytes)
@@ -1796,7 +1799,7 @@ extension ModelLibrary {
                     control: .init(fileState: .partial, origin: .download)))
             }
             if let deadline = try stored(id).control?.retryNotBefore, deadline > now() {
-                throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。")
+                throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。", presentationCode: "model.failure.sourceRetryDeadline", arguments: ["date": String(describing: deadline.formatted())])
             }
             if let current = downloadForResource(id), !current.state.isTerminal {
                 result.append(current); continue
@@ -1826,7 +1829,7 @@ extension ModelLibrary {
         try requireAdmission()
         let id = resource.modelID, value = try stored(id)
         guard value.deletion == nil, value.control?.role != .execution, value.control?.fileState == .verified, value.record.state == .installed else {
-            throw ModelLibraryError.unavailable("文件须完整校验并完成必要准备，才能登记。")
+            throw ModelLibraryError.unavailable("文件须完整校验并完成必要准备，才能登记。", presentationCode: "model.failure.registrationPrerequisites")
         }
         _ = try resolved(value)
         let previous = try stored(id), previousTasks = disk.downloads
@@ -1846,7 +1849,7 @@ extension ModelLibrary {
         let value = try stored(id)
         guard !leases.values.contains(where: { $0.modelID == id }), workers[id] == nil,
               preparationJobs[id] == nil, currentCopy?.sourceID != id else {
-            throw ModelLibraryError.busy("该资源正在使用、排队或准备，不能解除登记。")
+            throw ModelLibraryError.busy("该资源正在使用、排队或准备，不能解除登记。", presentationCode: "model.failure.unregistrationBusy")
         }
         mutate(id) { $0.record.registrationState = .unregistered; $0.control?.automaticRegistrationRevoked = true }
         event(id, "unregistered")
@@ -1868,14 +1871,14 @@ extension ModelLibrary {
         }) else {
             if disk.records.contains(where: { value in
                 (value.retiredLocations ?? []).contains { $0.url.standardizedFileURL == url || (physical != nil && $0.root?.sameNode(physical!) == true) }
-            }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.") }
+            }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired") }
             return nil
         }
         let entry = try entry(for: value.record.id)
         let exactPitchContent = ModelCatalog.isPitch(entry) && value.record.revision == ModelCatalog.pitchSourceRevision
             && value.control?.role != .execution && reference.revision == PitchAnalysisRequest.modelSHA256
         guard exactPitchContent || reference.revision == (value.control?.executionRevision ?? value.record.revision) else {
-            throw ModelLibraryError.unavailable("已知模型资源的版本引用不符。")
+            throw ModelLibraryError.unavailable("已知模型资源的版本引用不符。", presentationCode: "model.failure.knownResourceRevisionMismatch")
         }
         return try acquire(value.record.id)
     }
@@ -1884,7 +1887,7 @@ extension ModelLibrary {
         for id in ids {
             guard (disk.downloads ?? []).first(where: { $0.id == id })?.state.isTerminal == true, activeDownload?.task != id,
                   !(disk.downloads ?? []).contains(where: { $0.id == id && cleanupReservations.contains($0.resourceID.modelID) }) else {
-                throw ModelLibraryError.busy("只能清除已完成、失败或取消的下载记录。")
+                throw ModelLibraryError.busy("只能清除已完成、失败或取消的下载记录。", presentationCode: "model.failure.historyClearStateInvalid")
             }
         }
         let previous = disk.downloads
@@ -1899,7 +1902,7 @@ extension ModelLibrary {
         guard value.needsWanTokenizerUpgrade == true, value.control?.requiresTokenizerUpgrade == true,
               value.control?.role != .execution, let old = value.precedingRecipeIdentity,
               try Self.isWanTokenizerUpgrade(from: old, to: entry(for: resource.modelID)) else {
-            throw ModelLibraryError.unavailable("该资源没有待补齐的分词资源。")
+            throw ModelLibraryError.unavailable("该资源没有待补齐的分词资源。", presentationCode: "model.failure.tokenizerUpgradeNotPending")
         }
         return try continuePartial(resource, resumeQueue: false)
     }
@@ -1907,10 +1910,10 @@ extension ModelLibrary {
         try requireAdmission()
         let value = try stored(resource.modelID)
         guard !cleanupReservations.contains(resource.modelID), value.record.storage == .managed, value.deletion == nil, value.control?.fileState != .deleted else {
-            throw ModelLibraryError.unavailable("该资源没有可继续的受管理下载。")
+            throw ModelLibraryError.unavailable("该资源没有可继续的受管理下载。", presentationCode: "model.failure.managedDownloadNotResumable")
         }
         if let deadline = value.control?.retryNotBefore, deadline > now() {
-            throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。")
+            throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。", presentationCode: "model.failure.sourceRetryDeadline", arguments: ["date": String(describing: deadline.formatted())])
         }
         if let current = downloadForResource(resource.modelID), current.state.isActive { return current }
         let previous = disk
@@ -1919,7 +1922,7 @@ extension ModelLibrary {
         if let current = downloadForResource(resource.modelID), !current.state.isTerminal {
             index = try taskIndex(current.id)
             if let earliest = current.earliestRetry, earliest > now() {
-                throw ModelLibraryError.busy("来源要求等待至 \(earliest.formatted()) 后再试。")
+                throw ModelLibraryError.busy("来源要求等待至 \(earliest.formatted()) 后再试。", presentationCode: "model.failure.sourceResumeDeadline", arguments: ["date": String(describing: earliest.formatted())])
             }
             disk.downloads![index].state = .queued
             disk.downloads![index].automaticRetries = 0
@@ -1930,7 +1933,7 @@ extension ModelLibrary {
                 acquisitionSnapshot: downloadForResource(resource.modelID)?.acquisitionSnapshot)
             if value.control?.fileState == .verified { task.state = .completed; task.completedAt = now() }
             if let earliest = downloadForResource(resource.modelID)?.earliestRetry, earliest > now() {
-                throw ModelLibraryError.busy("来源要求等待至 \(earliest.formatted()) 后再试。")
+                throw ModelLibraryError.busy("来源要求等待至 \(earliest.formatted()) 后再试。", presentationCode: "model.failure.sourceResumeDeadline", arguments: ["date": String(describing: earliest.formatted())])
             }
             disk.downloads = (disk.downloads ?? []) + [task]; index = disk.downloads!.count - 1
         }
@@ -1953,12 +1956,12 @@ extension ModelLibrary {
         let task = disk.downloads![try taskIndex(id)]
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               [.paused, .failed, .cancelled].contains(task.state) else {
-            throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。")
+            throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
         }
         let resource = try stored(task.resourceID.modelID)
         guard resource.control?.fileState != .verified,
               ![.installed, .preparationRequired].contains(resource.record.state) else {
-            throw ModelLibraryError.busy("模型文件已经完成；请到模型管理查看，不会重新开始旧下载记录。")
+            throw ModelLibraryError.busy("模型文件已经完成；请到模型管理查看，不会重新开始旧下载记录。", presentationCode: "model.failure.completedDownloadNotRestarted")
         }
         return try continuePartial(task.resourceID, postAction: task.postAction, resumeQueue: false)
     }
@@ -1968,7 +1971,7 @@ extension ModelLibrary {
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               task.state == .failed || task.state == .cancelled,
               !cleanupReservations.contains(task.resourceID.modelID) else {
-            throw ModelLibraryError.busy("下载任务已改变；未停止或清理其他任务。")
+            throw ModelLibraryError.busy("下载任务已改变；未停止或清理其他任务。", presentationCode: "model.failure.downloadCommandStale")
         }
         try await restart(task.resourceID.modelID, resumeQueue: false)
     }
@@ -1977,7 +1980,7 @@ extension ModelLibrary {
         let index = try taskIndex(id), task = disk.downloads![index]
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               task.state == .completed, task.postAction == .register,
-              !cleanupReservations.contains(task.resourceID.modelID) else { throw ModelLibraryError.busy("下载记录已改变。") }
+              !cleanupReservations.contains(task.resourceID.modelID) else { throw ModelLibraryError.busy("下载记录已改变。", presentationCode: "model.failure.downloadRecordChanged") }
         try registerResource(task.resourceID, clearingTask: id)
     }
 
@@ -1985,8 +1988,8 @@ extension ModelLibrary {
         try requireAdmission()
         let captured = disk.downloads![try taskIndex(id)]
         let resource = captured.resourceID
-        guard captured.generation == expectedGeneration else { throw ModelLibraryError.busy("下载任务已改变，请重新查看。") }
-        guard !cleanupReservations.contains(resource.modelID) else { throw ModelLibraryError.busy("这项任务正在处理文件。") }
+        guard captured.generation == expectedGeneration else { throw ModelLibraryError.busy("下载任务已改变，请重新查看。", presentationCode: "model.failure.downloadReviewRequired") }
+        guard !cleanupReservations.contains(resource.modelID) else { throw ModelLibraryError.busy("这项任务正在处理文件。", presentationCode: "model.failure.downloadFilesBusy") }
         cleanupReservations.insert(resource.modelID)
         defer { cleanupReservations.remove(resource.modelID); scheduleDownloads() }
         func validatePartial() throws {
@@ -2000,7 +2003,7 @@ extension ModelLibrary {
                   !(disk.downloads ?? []).contains(where: { $0.id != id && $0.resourceID == resource && !$0.state.isTerminal }),
                   let root = libraryRoot,
                   !(try Self.exists("Installations/" + resource.modelID.description, in: root)) else {
-                throw ModelLibraryError.busy("文件已完成、正在使用或状态已改变。未删除文件或记录，请重新查看。")
+                throw ModelLibraryError.busy("文件已完成、正在使用或状态已改变。未删除文件或记录，请重新查看。", presentationCode: "model.failure.downloadDeletionRejected")
             }
         }
         if cleanupPartial { try validatePartial() }
@@ -2008,7 +2011,7 @@ extension ModelLibrary {
         if cleanupPartial {
             try validatePartial()
             do { try await deleteOwnedCopy(resource) }
-            catch { throw ModelLibraryError.storage("未完成文件清理尚未完成，下载记录已保留。\n" + error.localizedDescription) }
+            catch { throw ModelLibraryError.storage("未完成文件清理尚未完成，下载记录已保留。\n" + error.localizedDescription, presentationCode: "model.failure.partialCleanupIncomplete") }
         }
         // clearDownloadHistory also rejects our reservation. Remove only our own
         // reservation after all writes and optional cleanup have ended.
@@ -2016,18 +2019,18 @@ extension ModelLibrary {
         do { try clearDownloadHistory([id]) } catch {
             guard cleanupPartial else { throw error }
             if case ModelAtomicWriteError.publishedButUnsynced = error {
-                throw ModelLibraryError.storage("未完成文件已清理；记录删除后的同步未完成，请重新查看。\n" + error.localizedDescription)
+                throw ModelLibraryError.storage("未完成文件已清理；记录删除后的同步未完成，请重新查看。\n" + error.localizedDescription, presentationCode: "model.failure.deletedHistorySyncIncomplete")
             }
-            throw ModelLibraryError.storage("未完成文件已清理，下载记录尚未删除。请重试删除记录。\n" + error.localizedDescription)
+            throw ModelLibraryError.storage("未完成文件已清理，下载记录尚未删除。请重试删除记录。\n" + error.localizedDescription, presentationCode: "model.failure.partialHistoryRemovalIncomplete")
         }
     }
     public func moveWaitingDownload(_ id: UUID, before next: UUID?) throws {
         try requireAdmission()
         let index = try taskIndex(id), value = disk.downloads![index]
-        guard value.state == .queued, value.attempts == 0 else { throw ModelLibraryError.busy("只有未开始的等待项可排序。") }
+        guard value.state == .queued, value.attempts == 0 else { throw ModelLibraryError.busy("只有未开始的等待项可排序。", presentationCode: "model.failure.reorderWaitingOnly") }
         if let next {
             let other = disk.downloads![try taskIndex(next)]
-            guard other.id != id, other.state == .queued, other.attempts == 0 else { throw ModelLibraryError.busy("目标不是未开始的等待项。") }
+            guard other.id != id, other.state == .queued, other.attempts == 0 else { throw ModelLibraryError.busy("目标不是未开始的等待项。", presentationCode: "model.failure.reorderTargetStarted") }
         }
         disk.downloads!.remove(at: index)
         let destination = next.flatMap { next in disk.downloads!.firstIndex { $0.id == next } } ?? disk.downloads!.endIndex
@@ -2049,7 +2052,7 @@ extension ModelLibrary {
     private func stopDownload(_ id: UUID, state: ModelDownloadState) async throws {
         try requireAdmission()
         let index = try taskIndex(id), task = disk.downloads![index]
-        guard !task.state.isTerminal else { throw ModelLibraryError.busy("该任务已经结束。") }
+        guard !task.state.isTerminal else { throw ModelLibraryError.busy("该任务已经结束。", presentationCode: "model.failure.taskAlreadyFinished") }
         disk.downloads![index].state = state
         let worker = workers[task.resourceID.modelID]
         worker?.cancel()
@@ -2074,8 +2077,8 @@ extension ModelLibrary {
     }
     public func resumeQueue(includePaused: Bool = false) throws {
         try requireAdmission()
-        guard !queuePausing else { throw ModelLibraryError.busy("队列仍在暂停，请等待写入结束。") }
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。") }
+        guard !queuePausing else { throw ModelLibraryError.busy("队列仍在暂停，请等待写入结束。", presentationCode: "model.failure.queuePauseInProgress") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         try root.validateLocation()
         let previous = disk
         do {
@@ -2105,12 +2108,12 @@ extension ModelLibrary {
             let task = disk.downloads![index], id = task.resourceID.modelID
             let previous = disk
             do {
-                guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用，队列等待重新定位。") }
+                guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用，队列等待重新定位。", presentationCode: "model.failure.queueDriveUnavailable") }
                 try root.validateLocation()
                 let record = try stored(id)
                 guard record.deletion == nil, record.control?.fileState != .deleted, record.recipeIdentity == task.recipeIdentity,
                       record.control?.downloadOwner?.matches(task) == true else {
-                    throw ModelLibraryError.integrity("下载资源已改变。")
+                    throw ModelLibraryError.integrity("下载资源已改变。", presentationCode: "model.failure.downloadResourceChanged")
                 }
                 disk.downloads![index].state = .downloading
                 disk.downloads![index].attemptID = UUID(); disk.downloads![index].generation = UUID()
@@ -2128,7 +2131,7 @@ extension ModelLibrary {
                     // explicit queue recovery able to persist and dispatch it again.
                     disk.downloads![index].state = .queued
                 } else { disk = previous }
-                queueError = "队列等待处理：" + error.localizedDescription; disk.revision &+= 1
+                queueError = "队列等待处理：" + error.localizedDescription; queueErrorCode = "model.failure.queueWaiting"; queueErrorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"]; disk.revision &+= 1
             }
             return
         }
@@ -2154,9 +2157,13 @@ extension ModelLibrary {
             } else {
                 let message = error.localizedDescription
                 disk.downloads![index].error = message
+                disk.downloads![index].errorCode = WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"
+                disk.downloads![index].errorArguments = WorkflowIssue.presentation(for: error)?.arguments
                 disk.downloads![index].spaceFailure = ModelSpaceFailure(error: error)
                 if disk.downloads![index].firstError == nil {
                     disk.downloads![index].firstError = message
+                    disk.downloads![index].firstErrorCode = disk.downloads![index].errorCode
+                    disk.downloads![index].firstErrorArguments = disk.downloads![index].errorArguments
                     disk.downloads![index].firstSpaceFailure = ModelSpaceFailure(error: error)
                 }
                 disk.downloads![index].state = .failed
@@ -2177,7 +2184,7 @@ extension ModelLibrary {
                     }
                 }
                 setState(id, .failed)
-                mutate(id) { $0.record.error = message; $0.record.spaceFailure = ModelSpaceFailure(error: error) }
+                mutate(id) { $0.record.retainFailure(error) }
             }
         } else {
             disk.downloads![index].state = .completed; disk.downloads![index].completedAt = now()
@@ -2190,7 +2197,7 @@ extension ModelLibrary {
             if disk.downloads![index].state == .completed {
                 disk.downloads![index].state = .paused
                 disk.downloads![index].completedAt = nil
-                disk.downloads![index].error = "文件已保留；完成状态保存未获确认，请继续核验。"
+                disk.downloads![index].error = "文件已保留；完成状态保存未获确认，请继续核验。"; disk.downloads![index].errorCode = "model.failure.completionSaveUnconfirmed"
             }
         }
         workers.removeValue(forKey: id); activeDownload = nil
@@ -2214,6 +2221,8 @@ extension ModelLibrary {
         do { try registerResource(resource); disk.downloads![index].postActionError = nil }
         catch {
             disk.downloads![index].postActionError = error.localizedDescription
+            disk.downloads![index].postActionErrorCode = WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"
+            disk.downloads![index].postActionErrorArguments = WorkflowIssue.presentation(for: error)?.arguments
             mutate(disk.downloads![index].resourceID.modelID) { $0.record.registrationState = .pending }
         }
         do { try persist() } catch { /* download remains completed; secondary persistence error gates queue */ }
@@ -2225,17 +2234,17 @@ extension ModelLibrary {
         guard value.record.storage == .managed, !leases.values.contains(where: { $0.modelID == id }),
               !(disk.downloads ?? []).contains(where: { $0.resourceID == resource && !$0.state.isTerminal && $0.state != .paused }),
               !disk.records.contains(where: { $0.control?.parentResourceID == resource && $0.control?.role != .execution && $0.control?.fileState != .deleted }) else {
-            throw ModelLibraryError.busy("该副本不受 D 管理，或仍有任务、准备副本及使用引用。")
+            throw ModelLibraryError.busy("该副本不受 D 管理，或仍有任务、准备副本及使用引用。", presentationCode: "model.failure.copyDeletionNotOwned")
         }
         guard value.control?.fileState != .deleted else { return }
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         if value.deletion == nil {
             let published = try Self.exists("Installations/" + id.description, in: root)
             let directory = published ? try resolved(value) : try stagingContent(id, create: true)
             let files = try directory.entries(expectedPaths: value.control?.role == .execution ? Set(value.verifiedFiles.keys) : Set(try entry(for: id).files.map(\.path)))
             if !published {
                 guard files.allSatisfy({ value.files[$0.key]?.identity.sameNode($0.value) == true }) else {
-                    throw ModelLibraryError.unsafePath("暂存中有未知文件；未删除。")
+                    throw ModelLibraryError.unsafePath("暂存中有未知文件；未删除。", presentationCode: "model.failure.unknownStagingNotDeleted")
                 }
             }
             mutate(id) {
@@ -2254,15 +2263,15 @@ extension ModelLibrary {
         do {
             if try Self.exists(intent.path, in: root) {
                 let directory = try root.child(intent.path)
-                guard intent.root.sameNode(directory.identity) else { throw ModelLibraryError.unsafePath("删除目标身份已改变。") }
+                guard intent.root.sameNode(directory.identity) else { throw ModelLibraryError.unsafePath("删除目标身份已改变。", presentationCode: "model.failure.deletionTargetChanged") }
                 try directory.removeRemainingKnownFiles(intent.files) { try checkpoint("delete.unlink." + $0) }
                 let (parent, name) = try root.parent(intent.path); defer { Darwin.close(parent) }
-                guard unlinkat(parent, name, AT_REMOVEDIR) == 0, fsync(parent) == 0 else { throw ModelDirectory.failure("删除空副本目录") }
+                guard unlinkat(parent, name, AT_REMOVEDIR) == 0, fsync(parent) == 0 else { throw ModelDirectory.failure("删除空副本目录", presentationCode: "model.fileFailure.deleteEmptyCopy") }
             }
             mutate(id) { $0.control?.fileState = .deleted; $0.deletion = nil; $0.record.availability = .unavailable; $0.record.error = nil }
             event(id, "filesDeleted"); try persist(purpose: "deleteResult")
         } catch {
-            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription }
+            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription; $0.record.errorCode = "model.failure.copyDeletionIncomplete"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] }
             try? persist(); throw error
         }
         scheduleDownloads()
@@ -2303,7 +2312,7 @@ extension ModelLibrary {
         }
         let output = try await prepareVideo(id, in: parent, checkpoint: { _ in }, completeAddition: validate)
         guard let child = try preparedAdditionResource(for: id), try stored(child.modelID).record.directory?.standardizedFileURL.path == output.standardizedFileURL.path else {
-            throw ModelLibraryError.integrity("Prepared model identity changed after addition.")
+            throw ModelLibraryError.integrity("Prepared model identity changed after addition.", presentationCode: "model.failure.preparedIdentityChangedAfterAddition")
         }
         return child
     }
@@ -2316,19 +2325,19 @@ extension ModelLibrary {
             $0.control?.role == .execution && $0.control?.fileState == .verified && $0.deletion == nil &&
             $0.recipeIdentity == parent.recipeIdentity && $0.record.catalogID == parent.record.catalogID &&
             $0.record.revision == parent.record.revision }
-        guard children.count <= 1 else { throw ModelLibraryError.integrity("More than one prepared copy matches this source; select the exact copy in the model library.") }
+        guard children.count <= 1 else { throw ModelLibraryError.integrity("More than one prepared copy matches this source; select the exact copy in the model library.", presentationCode: "model.failure.preparedCopiesAmbiguous") }
         return children.first.map { .init(rawValue: $0.record.id.rawValue) }
     }
 
     private func registerDuringPreparation(_ id: ModelID, parentID: ModelID, owner: UUID,
         validate: @escaping @Sendable (URL) async throws -> ModelReference) async throws {
         guard preparationJobs[parentID]?.lease.id == owner, leases[owner]?.modelID == parentID else {
-            throw ModelLibraryError.integrity("Model preparation owner changed.")
+            throw ModelLibraryError.integrity("Model preparation owner changed.", presentationCode: "model.failure.preparationOwnerChanged")
         }
         let original = try stored(id), directory = try resolved(original)
         guard original.control?.parentResourceID?.modelID == parentID, original.control?.role == .execution,
               original.control?.automaticRegistrationRevoked != true else {
-            throw ModelLibraryError.integrity("Prepared model addition was revoked or changed.")
+            throw ModelLibraryError.integrity("Prepared model addition was revoked or changed.", presentationCode: "model.failure.preparedAdditionRevoked")
         }
         let lease = ModelUsageLease(id: UUID(), modelID: id,
             reference: .init(directory: directory.url, revision: original.record.revision))
@@ -2340,7 +2349,7 @@ extension ModelLibrary {
             try Task.checkCancellation()
             guard preparationJobs[parentID]?.lease.id == owner, leases[owner]?.modelID == parentID,
                   try stored(id).control?.automaticRegistrationRevoked != true else {
-                throw ModelLibraryError.integrity("Model preparation owner changed.")
+                throw ModelLibraryError.integrity("Model preparation owner changed.", presentationCode: "model.failure.preparationOwnerChanged")
             }
             try commitPreparedRegistration(id, reference: reference, original: original)
         } catch { preparedRegistrationFailed(id, error: error); throw error }
@@ -2357,7 +2366,7 @@ extension ModelLibrary {
         try settlePreparedPublication(for: id)
         let original = try stored(id)
         guard original.control?.role == .execution, original.control?.fileState == .verified else {
-            throw ModelLibraryError.unavailable("该资源不是已确认的执行包。")
+            throw ModelLibraryError.unavailable("该资源不是已确认的执行包。", presentationCode: "model.failure.preparedResourceUnconfirmed")
         }
         let directory = try resolved(original)
         let lease = ModelUsageLease(id: UUID(), modelID: id, reference: .init(directory: directory.url, revision: original.record.revision))
@@ -2392,7 +2401,7 @@ extension ModelLibrary {
     private func commitPreparedRegistration(_ id: ModelID, reference: ModelReference, original: StoredRecord) throws {
         let current = try resolved(original)
         guard reference.directory.standardizedFileURL == current.url.standardizedFileURL, reference.revision?.isEmpty == false else {
-            throw ModelLibraryError.integrity("执行包验证返回错误的资源身份。")
+            throw ModelLibraryError.integrity("执行包验证返回错误的资源身份。", presentationCode: "model.failure.preparedValidationIdentityMismatch")
         }
         mutate(id) { $0.control?.executionRevision = reference.revision; $0.record.registrationState = .registered; $0.record.error = nil; $0.control?.automaticRegistrationRevoked = false }
         event(id, "registered")
@@ -2403,7 +2412,7 @@ extension ModelLibrary {
         }
     }
     private func preparedRegistrationFailed(_ id: ModelID, error: any Error) {
-        mutate(id) { $0.record.error = error.localizedDescription }; try? persist()
+        mutate(id) { $0.record.retainFailure(error) }; try? persist()
     }
     private func preparedRegistrationEnded(_ id: ModelID) { workers[id] = nil; scheduleDownloads() }
 }
@@ -2417,15 +2426,15 @@ extension ModelLibrary {
         guard !leases.values.contains(where: { $0.modelID == id }), original.deletion == nil,
               (original.control?.fileState != .partial || (original.needsWanTokenizerUpgrade == true && original.record.storage == .external && original.control?.role != .execution)),
               original.control?.fileState != .deleted else {
-            throw ModelLibraryError.busy("资源正在使用、未完成或已删除，不能完整校验。")
+            throw ModelLibraryError.busy("资源正在使用、未完成或已删除，不能完整校验。", presentationCode: "model.failure.fullVerificationUnavailable")
         }
         // External rebind already verifies and preserves the original registration.
         if original.record.storage == .external {
-            guard let url = original.record.directory else { throw ModelLibraryError.unavailable("原位置尚不可用。") }
+            guard let url = original.record.directory else { throw ModelLibraryError.unavailable("原位置尚不可用。", presentationCode: "model.failure.originalLocationUnavailable") }
             try await rebind(id, to: url, preparedValidator: preparedValidator)
             return
         }
-        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。") }
+        guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库不可用。", presentationCode: "model.failure.libraryUnavailable") }
         try root.validateLocation()
         let directory = try root.child("Installations/" + id.description)
         let remountTree: ModelRequiredTree?
@@ -2439,7 +2448,7 @@ extension ModelLibrary {
                   expected.inode == directory.identity.inode,
                   let volume = disk.rootVolumeUUID,
                   try root.url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString == volume else {
-                throw ModelLibraryError.unsafePath("原副本身份已改变。")
+                throw ModelLibraryError.unsafePath("原副本身份已改变。", presentationCode: "model.failure.originalCopyChanged")
             }
             let current = try directory.requiredTree(paths: Set(original.verifiedFiles.keys))
             guard !original.verifiedFiles.isEmpty,
@@ -2450,7 +2459,7 @@ extension ModelLibrary {
                   (original.verifiedDirectories ?? [:]).allSatisfy({ path, identity in
                       identity.device == expected.device && current.directories[path]?.inode == identity.inode &&
                           current.directories[path]?.device == directory.identity.device
-                  }) else { throw ModelLibraryError.unsafePath("原副本身份已改变。") }
+                  }) else { throw ModelLibraryError.unsafePath("原副本身份已改变。", presentationCode: "model.failure.originalCopyChanged") }
             remountTree = current
         } else { remountTree = nil }
         let entry = try entry(for: id)
@@ -2459,7 +2468,7 @@ extension ModelLibrary {
         catch {
             if case ModelAtomicWriteError.publishedButUnsynced = error {
                 setState(id, .failed)
-                mutate(id) { $0.record.error = error.localizedDescription }
+                mutate(id) { $0.record.retainFailure(error) }
                 try? persist()
             } else { mutate(id) { $0 = original } }
             throw error
@@ -2471,7 +2480,7 @@ extension ModelLibrary {
                 let tree = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
                 try Task.checkCancellation()
                 if let remountTree, tree != remountTree {
-                    throw ModelLibraryError.unsafePath("原副本身份已改变。")
+                    throw ModelLibraryError.unsafePath("原副本身份已改变。", presentationCode: "model.failure.originalCopyChanged")
                 }
                 await self.verified(id, directory: directory, files: tree.files, directories: tree.directories)
                 if original.control?.role == .execution { await self.restoreVerifiedExecutionState(id, original: original) }
@@ -2501,7 +2510,7 @@ extension ModelLibrary {
         let prepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
         let reference: ModelReference?
         if prepared {
-            guard let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.") }
+            guard let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
             reference = try await validatePrepared(directory.url)
         } else { reference = nil }
         var matches = [ModelLocalFileSelection]()
@@ -2535,11 +2544,11 @@ extension ModelLibrary {
         let directory = try ModelDirectory(scope.url)
         let isPrepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
         if isPrepared {
-            guard entry.preparation != .none, let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.") }
+            guard entry.preparation != .none, let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
             let reference = try await validatePrepared(directory.url)
             guard reference.directory.standardizedFileURL == directory.url.standardizedFileURL,
                   entry.workflowIdentity == "video:" + (reference.revision ?? "") else {
-                throw ModelLibraryError.integrity("Prepared files do not match this exact model and precision.")
+                throw ModelLibraryError.integrity("Prepared files do not match this exact model and precision.", presentationCode: "model.failure.preparedExactModelMismatch")
             }
             return .init(directory: directory.url, catalogID: entry.id, revision: entry.revision, prepared: true, supportsOriginal: true,
                          estimatedBytes: nil, rootIdentity: directory.identity)
@@ -2573,12 +2582,12 @@ extension ModelLibrary {
         try recoverLocalPublication()
         let scope = try ModelScopedLocation(selection.directory), directory = try ModelDirectory(scope.url)
         defer { withExtendedLifetime(scope) {} }
-        guard directory.identity == selection.rootIdentity else { throw ModelLibraryError.integrity("Selected model folder changed. Choose it again.") }
+        guard directory.identity == selection.rootIdentity else { throw ModelLibraryError.integrity("Selected model folder changed. Choose it again.", presentationCode: "model.failure.selectedFolderChanged") }
         let entry = try catalogEntry(selection.catalogID)
-        guard entry.revision == selection.revision else { throw ModelLibraryError.integrity("Selected model revision changed.") }
+        guard entry.revision == selection.revision else { throw ModelLibraryError.integrity("Selected model revision changed.", presentationCode: "model.failure.selectedRevisionChanged") }
         guard storage == .managed || selection.supportsOriginal else { throw WorkflowIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
         if selection.prepared {
-            guard let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.") }
+            guard let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
             return try await registerPreparedLocal(at: directory.url, entry: entry, storage: storage, additionOwner: owner, validate: validatePrepared)
         }
         if Self.localVideoProfile(entry) != nil {
@@ -2596,7 +2605,7 @@ extension ModelLibrary {
             try registerResource(.init(rawValue: result.rawValue))
             return result
         }
-        guard let validatePrepared, let root = libraryRoot else { throw ModelLibraryError.unavailable("Choose a model library and a supported preparation engine.") }
+        guard let validatePrepared, let root = libraryRoot else { throw ModelLibraryError.unavailable("Choose a model library and a supported preparation engine.", presentationCode: "model.failure.libraryAndPreparerRequired") }
         try root.validateLocation()
         // Retry an already published exact prepared child, including registration
         // failure, without rerunning conversion or copying the raw source first.
@@ -2617,7 +2626,7 @@ extension ModelLibrary {
         validate: @escaping @Sendable (URL) async throws -> ModelReference) async throws -> ModelID {
         let scope = try ModelScopedLocation(url), source = try ModelDirectory(scope.url)
         if let owner = disk.records.first(where: { $0.record.storage == .managed && $0.verifiedRoot?.sameNode(source.identity) == true }) {
-            guard owner.record.catalogID == entry.id, storage == .managed else { throw ModelLibraryError.busy("This folder already belongs to a managed installation; use its existing record.") }
+            guard owner.record.catalogID == entry.id, storage == .managed else { throw ModelLibraryError.busy("This folder already belongs to a managed installation; use its existing record.", presentationCode: "model.failure.managedFolderExistingRecord") }
             try await registerPreparedResource(.init(rawValue: owner.record.id.rawValue), additionOwner: additionOwner, validate: validate)
             return owner.record.id
         }
@@ -2802,7 +2811,7 @@ extension ModelLibrary {
         try stageLocalPublication(record, stagePath: "Staging/" + id.description + "/Content", afterRename: { try copyCheckpoint("localVideo.journalPublished") })
         journaled = true
         guard renameatx_np(stage.descriptor, "Content", installations.descriptor, id.description, UInt32(RENAME_EXCL)) == 0,
-              fsync(stage.descriptor) == 0, fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("Publish prepared model") }
+              fsync(stage.descriptor) == 0, fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("Publish prepared model", presentationCode: "model.fileFailure.publishPreparedModel") }
         try commitLocalPublication(record)
         try? cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil)
         try await registerPreparedResource(.init(rawValue: id.rawValue), additionOwner: owner, validate: exactValidator)
@@ -2823,7 +2832,7 @@ extension ModelLibrary {
             let manifest = try JSONDecoder().decode(ExternalVideoModelManifest.self, from: data)
             try manifest.validate()
             guard entry.workflowIdentity == "video:" + manifest.profile.modelIdentity, entry.revision == manifest.modelRevision else {
-                throw ModelLibraryError.integrity("Prepared pack differs from the exact local recipe.")
+                throw ModelLibraryError.integrity("Prepared pack differs from the exact local recipe.", presentationCode: "model.failure.preparedLocalRecipeMismatch")
             }
             return entry.files + [.init(path: ExternalVideoModelManifest.filename, size: UInt64(data.count), sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())]
         }
@@ -2863,18 +2872,18 @@ extension ModelLibrary {
         let record = pending.record, final = "Installations/" + record.record.id.description
         try root.validateLocation()
         if !(try Self.exists(final, in: root)) {
-            guard let stagePath = pending.stagePath else { throw ModelLibraryError.storage("Published model location is missing; recovery retained.") }
+            guard let stagePath = pending.stagePath else { throw ModelLibraryError.storage("Published model location is missing; recovery retained.", presentationCode: "model.failure.publishedRecoveryLocationMissing") }
             let stage = try root.child(stagePath)
             guard record.publicationRoot?.sameNode(stage.identity) == true,
-                  try stage.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else { throw ModelLibraryError.integrity("Model recovery files changed; all files retained.") }
+                  try stage.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else { throw ModelLibraryError.integrity("Model recovery files changed; all files retained.", presentationCode: "model.failure.modelRecoveryFilesChanged") }
             let (parent, leaf) = try root.parent(stagePath); defer { Darwin.close(parent) }
             let destination = try root.child("Installations")
             guard renameatx_np(parent, leaf, destination.descriptor, record.record.id.description, UInt32(RENAME_EXCL)) == 0,
-                  fsync(parent) == 0, fsync(destination.descriptor) == 0 else { throw ModelDirectory.failure("Recover model publication") }
+                  fsync(parent) == 0, fsync(destination.descriptor) == 0 else { throw ModelDirectory.failure("Recover model publication", presentationCode: "model.fileFailure.recoverModelPublication") }
         }
         let directory = try root.child(final)
         guard record.publicationRoot?.sameNode(directory.identity) == true,
-              try directory.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else { throw ModelLibraryError.integrity("Published recovery identity changed; files retained.") }
+              try directory.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else { throw ModelLibraryError.integrity("Published recovery identity changed; files retained.", presentationCode: "model.failure.publishedRecoveryIdentityChanged") }
         if !disk.records.contains(where: { $0.record.id == record.record.id }) { disk.records.append(record) }
         try persist(purpose: "localRecovery")
         try clearLocalPublication()
@@ -2898,36 +2907,36 @@ extension ModelLibrary {
               let sourceID = record.control?.parentResourceID?.modelID,
               !pending.stageLeaf.contains("/"), pending.stageLeaf.hasPrefix(".d-"),
               !pending.finalLeaf.contains("/"), pending.finalLeaf != ".", pending.finalLeaf != ".." else {
-            throw ModelLibraryError.integrity("Invalid prepared publication recovery record.")
+            throw ModelLibraryError.integrity("Invalid prepared publication recovery record.", presentationCode: "model.failure.preparedRecoveryInvalid")
         }
         let source = try stored(sourceID)
         guard source.record.catalogID == record.record.catalogID, source.record.revision == record.record.revision,
-              source.recipeIdentity == record.recipeIdentity else { throw ModelLibraryError.integrity("Prepared source identity changed; files retained.") }
+              source.recipeIdentity == record.recipeIdentity else { throw ModelLibraryError.integrity("Prepared source identity changed; files retained.", presentationCode: "model.failure.preparedSourceChanged") }
         let scope = try ModelScopedLocation.restore(pending.parentBookmark), parent = try ModelDirectory(scope.url)
         guard pending.parentIdentity.sameNode(parent.identity),
               record.record.directory?.standardizedFileURL.path == parent.url.appendingPathComponent(pending.finalLeaf).standardizedFileURL.path else {
-            throw ModelLibraryError.integrity("Prepared destination identity changed; files retained.")
+            throw ModelLibraryError.integrity("Prepared destination identity changed; files retained.", presentationCode: "model.failure.preparedDestinationChanged")
         }
         if !(try Self.exists(pending.finalLeaf, in: parent)) {
             let stage = try parent.child(pending.stageLeaf)
             guard record.publicationRoot?.sameNode(stage.identity) == true,
                   try stage.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else {
-                throw ModelLibraryError.integrity("Prepared recovery files changed; all files retained.")
+                throw ModelLibraryError.integrity("Prepared recovery files changed; all files retained.", presentationCode: "model.failure.preparedRecoveryFilesChanged")
             }
             guard renameatx_np(parent.descriptor, pending.stageLeaf, parent.descriptor, pending.finalLeaf, UInt32(RENAME_EXCL)) == 0,
-                  fsync(parent.descriptor) == 0 else { throw ModelDirectory.failure("Recover prepared model publication") }
+                  fsync(parent.descriptor) == 0 else { throw ModelDirectory.failure("Recover prepared model publication", presentationCode: "model.fileFailure.recoverPreparedPublication") }
         }
         let directory = try parent.child(pending.finalLeaf)
         guard record.publicationRoot?.sameNode(directory.identity) == true,
               try directory.entries(expectedPaths: Set(record.verifiedFiles.keys)) == record.verifiedFiles else {
-            throw ModelLibraryError.integrity("Published prepared model changed; files retained.")
+            throw ModelLibraryError.integrity("Published prepared model changed; files retained.", presentationCode: "model.failure.publishedPreparedModelChanged")
         }
         let outputScope = try ModelScopedLocation(directory.url)
         record.bookmark = outputScope.bookmark
         if let index = disk.records.firstIndex(where: { $0.record.id == record.record.id }) {
             let existing = disk.records[index]
             guard existing.verifiedRoot?.sameNode(directory.identity) == true,
-                  existing.verifiedFiles == record.verifiedFiles else { throw ModelLibraryError.integrity("Prepared inventory owner changed.") }
+                  existing.verifiedFiles == record.verifiedFiles else { throw ModelLibraryError.integrity("Prepared inventory owner changed.", presentationCode: "model.failure.preparedInventoryOwnerChanged") }
             // Startup may have projected the journal before access was restored.
             // Persist the renewed scope without overwriting registration/revocation.
             disk.records[index].bookmark = outputScope.bookmark
@@ -2947,14 +2956,14 @@ extension ModelLibrary {
         defer { Darwin.close(parent) }
         guard try stateDirectory.fileIdentity(name) == identity,
               unlinkat(parent, name, 0) == 0, fsync(parent) == 0 else {
-            throw ModelLibraryError.storage("Could not retire model publication recovery record.")
+            throw ModelLibraryError.storage("Could not retire model publication recovery record.", presentationCode: "model.failure.publicationRecoveryRetirementFailed")
         }
     }
     private func commitLocalPublication(_ record: StoredRecord, afterRename: @escaping @Sendable () throws -> Void = {}) throws {
         // A preparer has already persisted its exact pre-publication intent.
-        guard try Self.exists("local-publication.json", in: stateDirectory) else { throw ModelLibraryError.storage("Model publication recovery record is missing; files retained.") }
+        guard try Self.exists("local-publication.json", in: stateDirectory) else { throw ModelLibraryError.storage("Model publication recovery record is missing; files retained.", presentationCode: "model.failure.publicationRecoveryMissing") }
         let pending = try JSONDecoder().decode(LocalPublication.self, from: stateDirectory.read("local-publication.json", maximum: 32 * 1024 * 1024))
-        guard pending.record.record.id == record.record.id else { throw ModelLibraryError.integrity("Model publication owner changed.") }
+        guard pending.record.record.id == record.record.id else { throw ModelLibraryError.integrity("Model publication owner changed.", presentationCode: "model.failure.publicationOwnerChanged") }
         if !disk.records.contains(where: { $0.record.id == record.record.id }) { disk.records.append(record) }
         try persist(afterRename: afterRename)
         try clearLocalPublication()

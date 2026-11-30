@@ -918,9 +918,9 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
                     Text(run.graph.nodes.first(where: { $0.id == run.targetNodeID })?.title ?? text("workspace.unavailableTarget", "目标已不可访问")).font(.callout)
                     if let issue = run.planCheckpoint?.error {
                         let ended = [.cancelled, .rejected].contains(run.status) && run.planCheckpoint?.state == .cancelled && run.planCheckpoint?.records.contains { $0.step.humanTask?.rejected == true } == true
-                        WorkbenchIssueText(raw: issue, key: ended ? "workflow.human.ended" : run.planCheckpoint?.errorCode,
-                            arguments: run.planCheckpoint?.errorArguments ?? [:]).foregroundStyle(.red)
-                        if let saveCode = run.planCheckpoint?.saveErrorCode {
+                        WorkbenchIssueText(raw: issue, key: ended ? "workflow.human.ended" : (run.planCheckpoint?.errorCode ?? run.planCheckpoint?.saveErrorCode),
+                            arguments: (run.planCheckpoint?.errorCode == nil ? run.planCheckpoint?.saveErrorArguments : run.planCheckpoint?.errorArguments) ?? [:]).foregroundStyle(.red)
+                        if run.planCheckpoint?.errorCode != nil, let saveCode = run.planCheckpoint?.saveErrorCode {
                             WorkbenchIssueText(raw: "", key: saveCode, arguments: run.planCheckpoint?.saveErrorArguments ?? [:]).foregroundStyle(.red)
                         }
                     }

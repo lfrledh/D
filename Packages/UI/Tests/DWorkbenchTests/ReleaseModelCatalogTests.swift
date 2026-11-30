@@ -231,7 +231,7 @@ struct ReleaseModelCatalogTests {
         do {
             _ = try await fixture.library([changed], transport: transport)
             Issue.record("Changed component reopened an existing recipe")
-        } catch ModelLibraryError.integrity(let message) {
+        } catch ModelLibraryError.integrity(let message, _, _) {
             #expect(message.contains("配方"))
         } catch {
             Issue.record("Expected changed recipe rejection, got \(error)")
@@ -250,7 +250,7 @@ struct ReleaseModelCatalogTests {
             try await URLSessionModelRangeTransport(allowsLocalHTTP: true).download(
                 .init(url: server.url, start: 0, end: 2, total: 3), to: fd)
             Issue.record("HTTP \(status) was accepted")
-        } catch ModelLibraryError.accessDenied(let message) {
+        } catch ModelLibraryError.accessDenied(let message, _, _) {
             #expect(message.contains(String(status)))
         } catch {
             Issue.record("Expected accessDenied for HTTP \(status), got \(error)")
