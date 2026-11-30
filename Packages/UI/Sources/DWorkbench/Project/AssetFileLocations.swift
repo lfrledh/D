@@ -71,9 +71,11 @@ public struct AssetFileOperationFailure: Error, LocalizedError, Sendable {
     public let stage: Stage
     public let destination: URL?
     public let diagnostic: String
+    public let presentationArguments: [String: String]
     public var errorDescription: String? { diagnostic }
-    public init(_ issue: AssetFileIssue, stage: Stage = .notPublished, destination: URL? = nil, diagnostic: String) {
+    public init(_ issue: AssetFileIssue, stage: Stage = .notPublished, destination: URL? = nil, diagnostic: String, cause: (any Error)? = nil) {
         self.issue = issue; self.stage = stage; self.destination = destination; self.diagnostic = diagnostic
+        self.presentationArguments = cause.map { WorkflowIssue.causeArguments(for: $0) } ?? [:]
     }
     public static func classify(_ error: Error) -> AssetFileIssue {
         if let failure = error as? Self { return failure.issue }

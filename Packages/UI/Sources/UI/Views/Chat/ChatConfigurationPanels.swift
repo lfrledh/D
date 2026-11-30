@@ -105,7 +105,7 @@ struct ChatPresetsPanel: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.utf8.count <= 256
     }
 
-    private func text(_ key: String, _ english: String, _ chinese: String) -> String {
+    private func text(_ key: String, _ english: String = "", _ chinese: String = "") -> String {
         workflowText(language, "chat.config." + key,
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
@@ -122,11 +122,10 @@ struct ChatPresetsPanel: View {
         editorOpen = true; draftLoaded = true
     }
     private func save() {
-        guard isAvailable() else { issue = workflowText(language, "chat.organization.defaults.targetChanged"); return }
+        guard isAvailable() else { issue = workflowText(language, "chat.organization.defaults.targetChanged"); issueCode = "chat.organization.defaults.targetChanged"; return }
         guard validName, !invalidCapture else { return }
         guard editingID == nil || original != nil else {
-            issue = text("removed", "This preset was removed. Create a new preset to save these edits.",
-                "此预设已被删除。请新建预设以保存编辑。")
+            issue = text("removed"); issueCode = "chat.config.removed"
             return
         }
         let instruction = selectionInstruction.isEmpty ? nil : selectionInstruction
@@ -138,18 +137,18 @@ struct ChatPresetsPanel: View {
         if issue == nil { editorOpen = false; draftLoaded = false }
     }
     private func saveAndFlush() async throws {
-        guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged")) }
+        guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
         saving = true; defer { saving = false }
         if !closeSaveApplied {
             save()
             guard issue == nil, !draftLoaded else {
-                throw WorkflowIssue(issue ?? text("closeSaveInvalid", "Complete a valid preset name and settings before saving.", "请填写有效的预设名称并完成参数后再保存。"))
+                throw WorkflowIssue(issue ?? text("closeSaveInvalid"), code: issueCode ?? "chat.config.closeSaveInvalid", arguments: issueArguments)
             }
             closeSaveApplied = true; editorOpen = true; draftLoaded = true
         }
         do {
             try await chat.flush()
-            guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged")) }
+            guard isAvailable() else { throw WorkflowIssue(workflowText(language, "chat.organization.defaults.targetChanged"), code: "chat.organization.defaults.targetChanged") }
             issue = nil
             closeSaveApplied = false; editorOpen = false; draftLoaded = false
         } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:]; throw error }
@@ -157,11 +156,11 @@ struct ChatPresetsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsHeading { Text(text("presets", "Chat presets", "聊天预设")).font(.headline) }
-            Text(text("future", "Applying a preset changes future answers only.", "应用预设只影响之后的回答。"))
+            if showsHeading { Text(text("presets")).font(.headline) }
+            Text(text("future"))
                 .font(.caption).foregroundStyle(.secondary)
             if chat.state.presets.isEmpty {
-                Text(text("empty", "No saved presets", "尚无已保存预设"))
+                Text(text("empty"))
                     .foregroundStyle(.secondary)
             }
             ForEach(chat.state.presets) { preset in
@@ -169,36 +168,36 @@ struct ChatPresetsPanel: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(preset.name).lineLimit(1)
                         Text(preset.configuration == nil
-                            ? text("promptOnly", "Answer rules only", "仅回答规则")
-                            : text("withSettings", "Answer rules and model settings", "回答规则与模型设置"))
+                            ? text("promptOnly")
+                            : text("withSettings"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Button(text("apply", "Apply", "应用")) {
+                    Button(text("apply")) {
                         if let sessionID { perform { try chat.applyPreset(preset.id, sessionID: sessionID) } }
                     }
                     .disabled(session == nil || session?.archived == true || session?.contextChoices?.deletedAt != nil || !chat.isLoaded || chat.saveIssue != nil)
                     .accessibilityIdentifier("chat-preset-apply-\(preset.id.uuidString)")
                     WorkbenchMenu {
-                        WorkbenchMenuAction(text("edit", "Edit…", "编辑…")) { load(preset) }
-                        WorkbenchMenuAction(text("duplicate", "Duplicate", "复制")) {
+                        WorkbenchMenuAction(text("edit")) { load(preset) }
+                        WorkbenchMenuAction(text("duplicate")) {
                             perform { _ = try chat.copyPreset(preset.id,
-                                name: preset.name + text("copySuffix", " Copy", " 副本")) }
+                                name: preset.name + text("copySuffix")) }
                         }
-                        WorkbenchMenuAction(text("delete", "Delete", "删除"), role: .destructive) {
+                        WorkbenchMenuAction(text("delete"), role: .destructive) {
                             perform { try chat.removePreset(preset.id) }
                             if editingID == preset.id && issue == nil { editorOpen = false }
                         }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton)
-                        .accessibilityLabel(text("presetActions", "Preset actions", "预设操作") + ": " + preset.name)
+                        .accessibilityLabel(text("presetActions") + ": " + preset.name)
                 }
             }.disabled(closeSaveApplied)
             HStack {
-                Button(text("new", "New chat preset…", "新建聊天预设…")) { load(nil) }
+                Button(text("new")) { load(nil) }
                 Spacer()
-                Button(text("import", "Import…", "导入…"), action: onImport)
-                Button(text("export", "Export all chat presets…", "导出全部聊天预设…")) { onExport(chat.state.presets) }
+                Button(text("import"), action: onImport)
+                Button(text("export")) { onExport(chat.state.presets) }
                     .help(workflowText(language, "chat.config.exportHelp"))
                     .disabled(chat.state.presets.isEmpty)
             }.disabled(closeSaveApplied)
@@ -221,39 +220,38 @@ struct ChatPresetsPanel: View {
         DisclosureGroup(isExpanded: Binding(get: { editorOpen }, set: { if !closeSaveApplied && !saving { editorOpen = $0 } })) {
             VStack(alignment: .leading, spacing: 8) {
                 Group {
-                TextField(text("name", "Name", "名称"), text: $name)
-                    .accessibilityLabel(text("name", "Name", "名称"))
+                TextField(text("name"), text: $name)
+                    .accessibilityLabel(text("name"))
                     .accessibilityIdentifier("chat-preset-name")
-                Text(text("system", "System prompt", "系统提示"))
+                Text(text("system"))
                 TextSourcesQuestionEditor(value: prompt, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
                     accessibilityIdentifier: "chat-preset-prompt", onEdit: { if !closeSaveApplied && !saving { prompt = $0 } })
                     .id("prompt:" + (editingID?.uuidString ?? "new"))
-                    .accessibilityLabel(text("system", "System prompt", "系统提示"))
+                    .accessibilityLabel(text("system"))
                     .frame(height: 90).workbenchInputSurface()
-                Text(text("selection", "Selection instruction (optional)", "选段指令（可选）"))
+                Text(text("selection"))
                 TextSourcesQuestionEditor(value: selectionInstruction, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
                     accessibilityIdentifier: "chat-preset-selection", onEdit: { if !closeSaveApplied && !saving { selectionInstruction = $0 } })
                     .id("selection:" + (editingID?.uuidString ?? "new"))
-                    .accessibilityLabel(text("selection", "Selection instruction (optional)", "选段指令（可选）"))
+                    .accessibilityLabel(text("selection"))
                     .frame(height: 70).workbenchInputSurface()
-                Toggle(text(editingID == nil ? "capture" : "updateConfiguration", "Save model and parameters", "保存模型和参数"),
+                Toggle(text(editingID == nil ? "capture" : "updateConfiguration"),
                     isOn: $captureConfiguration)
-                    .help(editingID == nil ? "" : text("updateConfigurationHelp", "", ""))
+                    .help(editingID == nil ? "" : text("updateConfigurationHelp"))
                     .disabled(session?.configuration == nil)
                 if invalidCapture {
-                    Text(text("invalid", "Finish the current numeric input before capturing settings.",
-                        "请先完成当前数值输入，再保存参数。"))
+                    Text(text("invalid"))
                         .font(.caption).foregroundStyle(.red)
                 }
                 }.disabled(closeSaveApplied)
                 HStack {
-                    Button(text("restore", "Restore saved version", "恢复已保存版本")) { load(original) }
+                    Button(text("restore")) { load(original) }
                         .disabled(original == nil || closeSaveApplied)
-                        .help(text("restoreHelp", "", ""))
+                        .help(text("restoreHelp"))
                     Spacer()
-                    Button(text("cancel", "Cancel", "取消")) { editorOpen = false; draftLoaded = false; issue = nil }
+                    Button(text("cancel")) { editorOpen = false; draftLoaded = false; issue = nil }
                         .disabled(closeSaveApplied)
-                    Button(closeSaveApplied ? workflowText(language, "chat.retrySave") : text("save", "Save chat preset", "保存聊天预设")) {
+                    Button(closeSaveApplied ? workflowText(language, "chat.retrySave") : text("save")) {
                         Task {
                             guard !saving else { return }
                             do { try await saveAndFlush() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
@@ -266,8 +264,8 @@ struct ChatPresetsPanel: View {
                 }
             }.padding(.top, 8)
         } label: {
-            Text(original == nil ? text("create", "New chat preset", "新建聊天预设") :
-                text("editTitle", "Edit chat preset", "编辑聊天预设"))
+            Text(original == nil ? text("create") :
+                text("editTitle"))
         }
         .accessibilityIdentifier("chat-preset-editor")
     }
@@ -295,7 +293,7 @@ struct ChatComparisonPanel: View {
 
     private var session: ChatSession? { chat.state.sessions.first { $0.id == sessionID } }
     private var source: ChatAttempt? { session?.attempts.first { $0.id == sourceAttemptID } }
-    private func text(_ key: String, _ english: String, _ chinese: String) -> String {
+    private func text(_ key: String, _ english: String = "", _ chinese: String = "") -> String {
         workflowText(language, "chat.config." + key,
             fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
@@ -310,17 +308,7 @@ struct ChatComparisonPanel: View {
         }
     }
     private func status(_ attempt: ChatAttempt) -> String {
-        let english: String = switch attempt.status {
-        case .running: "Running"; case .completed: "Completed"; case .partial: "Partial"
-        case .cancelled: "Cancelled"; case .failed: "Failed"; case .interrupted: "Interrupted"
-        case .saving: "Saving"
-        }
-        let chinese: String = switch attempt.status {
-        case .running: "生成中"; case .completed: "已完成"; case .partial: "部分完成"
-        case .cancelled: "已取消"; case .failed: "失败"; case .interrupted: "已中断"
-        case .saving: "保存中"
-        }
-        return text("status." + attempt.status.rawValue, english, chinese)
+        return workflowText(language, "chat.status." + attempt.status.rawValue)
     }
     private func scalar(_ value: WorkflowScalar) -> String {
         switch value {
@@ -334,23 +322,22 @@ struct ChatComparisonPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(text("comparison", "Compare answers", "比较回答")).font(.headline)
+                Text(text("comparison")).font(.headline)
                 Spacer()
-                Button(text("close", "Close", "关闭"), action: onClose)
+                Button(text("close"), action: onClose)
                     .accessibilityIdentifier("chat-comparison-close")
             }
             if let session, let source {
-                Text(text("fixedInput", "All answers below use the same frozen question, context, media, and system prompt.",
-                    "下列回答使用同一份冻结的问题、上下文、媒体和系统提示。"))
+                Text(text("fixedInput"))
                     .font(.caption).foregroundStyle(.secondary)
-                DisclosureGroup(text("input", "Frozen input", "冻结输入")) {
+                DisclosureGroup(text("input")) {
                     if let user = session.messages.first(where: { $0.id == source.userMessageID }) {
-                        Text(text("question", "Question", "问题") + ": " + user.text)
+                        Text(text("question") + ": " + user.text)
                             .textSelection(.enabled)
                     }
-                    Text(text("system", "System prompt", "系统提示") + ": " + source.systemPrompt)
+                    Text(text("system") + ": " + source.systemPrompt)
                         .textSelection(.enabled)
-                    Text(text("mediaPorts", "Attachment types", "附件类型") + ": " +
+                    Text(text("mediaPorts") + ": " +
                          (source.inputs.isEmpty ? "—" : source.inputs.keys.sorted().map { key in
                              WorkflowCanvasPresentation.portTitle(operationID: source.node.operationID, portID: key,
                                  fallback: key, input: true, language: language)
@@ -365,14 +352,14 @@ struct ChatComparisonPanel: View {
                     }.padding(.vertical, 4)
                 }
                 HStack {
-                    Button(text("compareCurrent", "Compare with current model and settings", "用当前模型与参数新增比较")) {
+                    Button(text("compareCurrent")) {
                         launch { try await ChatConfigurationActions.compareCurrent(source,
                             sessionID: sessionID, chat: chat) }
                     }
                     .disabled(!ChatConfigurationActions.canCompare(session, source: source, chat: chat))
                     .accessibilityIdentifier("chat-comparison-new")
-                    .help(text("compareHelp", "", ""))
-                    Button(text("reproduce", "Reproduce source exactly", "精确重现原回答")) {
+                    .help(text("compareHelp"))
+                    Button(text("reproduce")) {
                         launch { try await chat.reproduce(sourceAttemptID, sessionID: sessionID) }
                     }
                     .disabled(!ChatRunAdmission.allowsReplay(session, attempt: source,
@@ -381,15 +368,14 @@ struct ChatComparisonPanel: View {
                     .accessibilityIdentifier("chat-comparison-reproduce")
                     .help(workflowText(language, "chat.clarity.reproduceHelp"))
                 }
-                Text(text("draft", "Once selected, this answer will be used to continue the conversation. Your draft will be kept.",
-                    "选择后，将以这条回答继续对话。输入框中的内容会保留。"))
+                Text(text("draft"))
                     .font(.caption).foregroundStyle(.secondary)
                 if let originalError = source.issue {
-                    Text(text("sourceIssue", "Error from the original answer", "原回答的错误信息") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
+                    Text(text("sourceIssue") + ": " + ChatErrorText.display(originalError, code: source.issueCode, arguments: source.issueArguments ?? [:], language: language))
                         .font(.caption).foregroundStyle(.red).textSelection(.enabled)
                 }
             } else {
-                Text(text("missing", "The source answer is no longer in this conversation.", "原回答已不在此对话中。"))
+                Text(text("missing"))
                     .foregroundStyle(.secondary)
             }
             if let issue { WorkbenchIssueText(raw: issue, key: issueCode, arguments: issueArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
@@ -402,20 +388,20 @@ struct ChatComparisonPanel: View {
 
     private func answer(_ attempt: ChatAttempt, session: ChatSession, source: ChatAttempt) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(attempt.id == source.id ? text("source", "Source", "原回答") :
-                text("candidate", "Candidate", "候选回答"))
+            Text(attempt.id == source.id ? text("source") :
+                text("candidate"))
                 .font(.subheadline.bold())
             Text(status(attempt)).font(.caption).foregroundStyle(.secondary)
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
             }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
-            Text(text("model", "Model", "模型") + ": " + (descriptor?.title ?? workflowText(language, "chat.clarity.notRecorded")))
+            Text(text("model") + ": " + (descriptor?.title ?? workflowText(language, "chat.clarity.notRecorded")))
             ModelSpecificationFields(descriptor: descriptor, font: .caption)
                 .font(.caption).textSelection(.enabled)
-            Text(text("seed", "Seed", "种子") + ": " +
+            Text(text("seed") + ": " +
                  (attempt.node.parameters["seed"]?.string ?? "—"))
                 .font(.caption).textSelection(.enabled)
-            DisclosureGroup(text("settings", "Frozen settings", "冻结参数")) {
+            DisclosureGroup(text("settings")) {
                 ForEach(attempt.node.parameters.keys.sorted().filter {
                     !["modelID", "seed", "messagesJSON", "task", "outputMode"].contains($0)
                 }, id: \.self) { key in
@@ -434,7 +420,7 @@ struct ChatComparisonPanel: View {
             if let issue = attempt.issue {
                 WorkbenchIssueText(raw: issue, key: attempt.issueCode, arguments: attempt.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled)
             }
-            Button(text("choose", "Choose this answer", "选择此回答")) {
+            Button(text("choose")) {
                 perform { try ChatConfigurationActions.choose(attempt, sessionID: sessionID, chat: chat) }
             }
             .disabled(!ChatConfigurationActions.canChoose(session, attempt: attempt, chat: chat))

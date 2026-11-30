@@ -42,7 +42,7 @@ struct WorkflowToolPanel: View {
                 TextField(t("purpose", "一句话说明用途（必填）"), text: $purpose)
                 TextField(t("detail", "详细说明（可选）"), text: $detail, axis: .vertical).lineLimit(2...5)
                 if let graph = controller.graph {
-                    Button(t(graph.toolSource == nil ? "publishGraph" : "publishVersion", graph.toolSource == nil ? "保存自定义节点" : "发布新定义版本（旧实例不变）")) {
+                    Button(t(graph.toolSource == nil ? "publishGraph" : "publishVersion")) {
                         guard graph.id == formGraphID, graph.revision == formRevision else {
                             publicationErrorCode = nil; publicationError = t("stale", ""); return
                         }
@@ -186,7 +186,7 @@ struct WorkflowToolPanel: View {
             }
         }
     }
-    private func t(_ suffix: String, _ fallback: String) -> String { language?.text("workflow.language.tools." + suffix, fallback: fallback) ?? fallback }
+    private func t(_ suffix: String, _ fallback: String = "") -> String { workflowText(language, "workflow.language.tools." + suffix, fallback: fallback) }
 }
 
 private extension WorkflowToolDefinition {

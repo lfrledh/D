@@ -948,7 +948,7 @@ public final class ProjectSession {
         child.temporaryChatStorage = owned
         temporaryChatSession = child // Retain cleanup ownership even if activation fails.
         try await child.activateInternalWorkspace(owned.store)
-        guard let chat = child.chat, chat.isLoaded else { throw WorkflowIssue(child.chat?.error ?? "临时会话未打开。") }
+        guard let chat = child.chat, chat.isLoaded else { throw WorkflowIssue(child.chat?.error ?? "临时会话未打开。", code: child.chat?.errorCode ?? "project.failure.temporaryChatNotOpen", arguments: child.chat?.errorArguments ?? [:]) }
         _ = try chat.newSession(title: creationText("refinement.shell.temporary", "Temporary chat"))
         child.refreshWorkflowModels()
         return child
@@ -2395,7 +2395,7 @@ public final class ProjectSession {
             guard chat === controller, self.store === store, chatCapture?.id == id else { return }
             let identity = await audio.startRecordingWithIdentity(name: recordingName)
             guard chatCapture?.id == id else { return }
-            guard let identity else { throw WorkflowIssue(audio.errorMessage ?? "录音未开始。") }
+            guard let identity else { throw WorkflowIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments ?? [:]) }
             chatCapture?.identity = identity
         } catch {
             if chatCapture?.id == id { chatCapture = nil; chatRecordingSessionID = nil }

@@ -162,6 +162,8 @@ public struct ProjectAssetMetadataSnapshot: Sendable, Equatable {
     public let job: ProjectJob?
     public let occurrences: [SharedLibraryAssetOccurrence]?
     public let sourceIssue: String?
+    public let sourceIssueCode: String?
+    public let sourceIssueArguments: [String: String]
     public var request: InferenceRequest? { record?.request ?? job?.request }
     public var requestedSeed: String? {
         guard let request else { return nil }
@@ -181,9 +183,9 @@ public struct ProjectAssetMetadataSnapshot: Sendable, Equatable {
                      width: asset.metadata.width, height: asset.metadata.height, registeredAt: asset.createdAt,
                      model: source, parents: record?.parents, occurrences: occurrences)
     }
-    public init(project: ProjectManifest, asset: ProjectAsset, record: WorkflowAssetRecord?, job: ProjectJob?, occurrences: [SharedLibraryAssetOccurrence]?, sourceIssue: String?) {
+    public init(project: ProjectManifest, asset: ProjectAsset, record: WorkflowAssetRecord?, job: ProjectJob?, occurrences: [SharedLibraryAssetOccurrence]?, sourceIssue: String?, sourceIssueCode: String? = nil, sourceIssueArguments: [String: String] = [:]) {
         projectID = project.id; instanceID = project.effectiveInstanceID; projectName = project.name; self.asset = asset
-        self.record = record; self.job = job; self.occurrences = occurrences; self.sourceIssue = sourceIssue
+        self.record = record; self.job = job; self.occurrences = occurrences; self.sourceIssue = sourceIssue; self.sourceIssueCode = sourceIssueCode; self.sourceIssueArguments = sourceIssueArguments
     }
 }
 public struct ProjectAssetEditBaseline: Sendable {

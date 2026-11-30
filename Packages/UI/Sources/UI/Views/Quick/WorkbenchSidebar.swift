@@ -231,9 +231,7 @@ struct WorkbenchSidebar<Content: View>: View {
                 .padding(leading ? .leading : .trailing, WorkbenchSidebarLayout.buttonInset)
                 .help(title)
                 .accessibilityLabel(title)
-                .accessibilityValue(workflowText(language, expanded ? "sidebar.expanded" : "sidebar.collapsed",
-                    fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true
-                        ? (expanded ? "已展开" : "已收起") : (expanded ? "Expanded" : "Collapsed")))
+                .accessibilityValue(workflowText(language, expanded ? "sidebar.expanded" : "sidebar.collapsed"))
                 .accessibilityIdentifier(identifier).workbenchHelp(leading ? "LEFT-TOGGLE" : "RIGHT-TOGGLE")
 
             }

@@ -123,7 +123,7 @@ import Foundation
                 let kind = asset.workflowContentKind
                 let activityID = "asset-instance:" + project.effectiveInstanceID.uuidString + ":" + asset.id.uuidString
                 let snapshot = metadata[activityID] ?? ProjectAssetMetadataSnapshot(project: project, asset: asset, record: nil,
-                    job: nil, occurrences: nil, sourceIssue: workflowText(language, "metadata.panel.sourceNotIndexed"))
+                    job: nil, occurrences: nil, sourceIssue: "Source not indexed", sourceIssueCode: "metadata.panel.sourceNotIndexed")
                 let receivers = Set(registry.definitions.filter { definition in
                     guard let kind else { return false }
                     return definition.inputs.contains { $0.kinds.contains(kind) }

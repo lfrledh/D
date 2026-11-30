@@ -53,7 +53,7 @@ struct ChatDefaultsSettingsPanel: View {
             ChatPresetsManagementPanel(chat: chat, isAvailable: isAvailable, sessionID: chat.state.selectedSessionID)
         }.onAppear { if !loaded { draft = chat.defaultSystemPrompt; loaded = true } }
             .workbenchCloseProtection(isDirty: loaded && draft != chat.defaultSystemPrompt, save: {
-                guard isAvailable() else { throw WorkflowIssue(t("defaults.targetChanged", "The workspace changed. Reopen Settings from the intended workspace.", "设置目标已改变，请回到目标工作区后重新打开设置。")) }
+                guard isAvailable() else { throw WorkflowIssue(t("defaults.targetChanged", "The workspace changed. Reopen Settings from the intended workspace.", "设置目标已改变，请回到目标工作区后重新打开设置。"), code: "chat.organization.defaults.targetChanged") }
                 try chat.setDefaultSystemPrompt(draft)
             })
     }
@@ -109,7 +109,7 @@ struct ChatPresetsManagementPanel: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。")) }
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue(t("presets.importLimit", "Preset file must be at most 2 MiB.", "预设文件不能超过 2 MiB。"), code: "chat.organization.presets.importLimit") }
             let data = try Data(contentsOf: url)
             pending = try ChatPresetImportDraft(data); issue = nil; issueCode = nil
         } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }

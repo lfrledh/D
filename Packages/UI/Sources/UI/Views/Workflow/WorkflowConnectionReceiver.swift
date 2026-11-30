@@ -46,7 +46,7 @@ final class WorkflowConnectionHitView: NSView {
     var midpoint = CGPoint.zero
     var canDisconnect = false
     var cutAvailable = true
-    var disconnectTitle = "断开连接"
+    var disconnectTitle = "" // Assigned by the localized representable before interaction.
     var onSelect: () -> Void = {}
     var onDisconnect: () -> Void = {}
     private(set) var hovering = false

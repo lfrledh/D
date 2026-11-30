@@ -83,7 +83,7 @@ struct QuickMediaViewport: View {
                 } else if reference.kind == .image {
                     let data = try await store.workflowData(reference)
                     try Task.checkCancellation()
-                    guard let decoded = NSImage(data: data) else { throw WorkflowIssue(refinementText("imageUnreadable", fallback: "图像不可读取；原素材仍保留。")) }
+                    guard let decoded = NSImage(data: data) else { throw WorkflowIssue(refinementText("imageUnreadable", fallback: "图像不可读取；原素材仍保留。"), code: "refinement.quick.media.imageUnreadable") }
                     image = decoded
                 } else { issue = refinementText("viewInDetails", fallback: "该结果请从详情查看。") }
                 #if DEBUG

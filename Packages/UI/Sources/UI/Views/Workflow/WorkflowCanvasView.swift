@@ -111,38 +111,15 @@ func workflowText(
 
 @MainActor private enum WorkflowLanguageDefaults { static let chinese = UILanguageStore(preferredLanguages: ["zh-Hans"]) }
 
-// These are display-only projections of the two existing terminal-failure
-// messages. Unknown progress and the diagnostic payload remain unchanged.
+// Old records retain their raw diagnostics; only stable metadata selects UI text.
 @MainActor
 func workflowRecoveryProgressText(_ value: String, language: UILanguageStore?) -> String {
-    let key: String
-    switch value {
-    case "计算已失败，失败记录尚未保存；请重试保存记录。": key = "workflow.failureRecord.pending"
-    case "失败记录已保存；流程仍失败。需要重新计算时，请明确重试计算。": key = "workflow.failureRecord.saved"
-    default: return value
-    }
-    return workflowText(language, key, fallback: value)
+    value
 }
 
 @MainActor
 func workflowRecoveryErrorText(_ value: String, runs: [WorkflowRun], language: UILanguageStore?) -> String {
-    let separator = "\n失败记录保存错误："
-    let bytes = Array(value.utf8)
-    let boundaries = Set(runs.compactMap { run -> Int? in
-        guard run.status == .saving || run.status == .failed,
-              let checkpoint = run.planCheckpoint, checkpoint.runID == run.id,
-              let recordedError = checkpoint.error, recordedError.utf8.elementsEqual(bytes),
-              let record = checkpoint.records.last(where: { $0.address.path.count == 1 && $0.step.status == .failed }),
-              record.address.runID == run.id, let primary = record.step.error,
-              bytes.starts(with: (primary + separator).utf8) else { return nil }
-        return primary.utf8.count
-    })
-    // No inferred delimiter: verify it against the stored primary diagnostic and
-    // exact run/checkpoint identity. Ambiguous histories remain unmodified.
-    guard boundaries.count == 1, let boundary = boundaries.first else { return value }
-    let title = workflowText(language, "workflow.failureRecord.saveError")
-    return String(decoding: bytes.prefix(boundary), as: UTF8.self) + "\n" + title
-        + String(decoding: bytes.dropFirst(boundary + separator.utf8.count), as: UTF8.self)
+    workflowText(language, "workflow.stepStatus.failed")
 }
 
 /// Native presentation for editable workflow graphs. Persistence and execution remain owned by
@@ -625,7 +602,7 @@ public struct WorkflowCanvasView: View {
     }
 
     private func text(_ key: String, _ fallback: String) -> String {
-        workflowText(languageStore, key, fallback: fallback)
+        workflowText(languageStore, key)
     }
     private var selectedNodes: [WorkflowNode] {
         WorkflowObjectSelection.nodes(in: controller.graph, single: controller.selectedNodeID,
@@ -1474,7 +1451,6 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
             Spacer()
             if let rawError = controller.errorMessage {
                 let error = controller.errorCode.map { workflowText(languageStore, $0, fallback: rawError, arguments: controller.errorArguments ?? [:]) }
-                    ?? WorkbenchOwnedIssue.summary(rawError, language: languageStore)
                     ?? workflowRecoveryErrorText(rawError, runs: controller.runs, language: languageStore)
                 VStack(alignment: .leading, spacing: 4) {
                     Label(error, systemImage: "exclamationmark.triangle.fill").lineLimit(2)
@@ -1629,7 +1605,7 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
     private func openValue(_ value:WorkflowValue,_ call:WorkflowCallReference,_ title:String, port: String? = nil, side: WorkflowViewerValueSide = .output) {
         guard let viewerModel,viewerModel.projectSession.workflow === controller else { return }
         do { try viewerModel.viewers.open(.init(title:title,subtitle:controller.runs.first { $0.id == call.address.runID }.map { WorkflowHumanPresentation.run($0,in:controller.runs,stages:controller.batchStages,language:languageStore) } ?? "",value:value,call:call,port:port,side:side,usesCallTitle: true),model:viewerModel,language:languageStore) }
-        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(error.localizedDescription)) }
+        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
     }
     private func openCall(_ run:WorkflowRun,record:WorkflowPlanCallRecord) {
         let port=record.step.outputs.keys.sorted().first
@@ -2707,8 +2683,7 @@ struct WorkflowRunRecoveryButton: View {
             $0.address.path.count == 1 && $0.step.status == .failed
         } == true
         let key = savingFailure ? "workflow.action.saveFailureRecord" : run.status == .failed ? "workflow.action.retryComputation" : run.status == .saving ? "workflow.dock.retrySave" : "workflow.action.resume"
-        let fallback = savingFailure ? "重试保存失败记录" : run.status == .failed ? "重试计算" : run.status == .saving ? "重试保存" : "继续流程"
-        Button(workflowText(languageStore, key, fallback: fallback)) {
+        Button(workflowText(languageStore, key)) {
             Task {
                 if run.status == .saving { await controller.retryRunSaving(runID: run.id) }
                 else { await controller.resume(runID: run.id) }
@@ -2758,7 +2733,7 @@ struct WorkflowAssetPreview: View {
                             if let openViewerAsset { openViewerAsset(reference) }
                             else if let viewerModel,viewerModel.projectSession.workflow === controller {
                                 do { try viewerModel.viewers.open(.init(title:controller.availableAssets.first { $0.id == reference.assetID }?.name ?? "D",subtitle:viewerModel.manifest?.name ?? "",value:.asset(reference)),model:viewerModel,language:languageStore) }
-                                catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(error.localizedDescription)) }
+                                catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                             } else { inspectImage=image }
                         } label: {
                             Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 180)
@@ -2972,7 +2947,7 @@ struct WorkflowWaitingDecision: View {
                         languageStore,
                         "workflow.decision.invalidText",
                         fallback: "确认文字不是有效 UTF-8。"
-                    ))
+                    ), code: "workflow.decision.invalidText")
                 }
                 draft = text
             }
@@ -3243,12 +3218,8 @@ enum WorkflowCanvasPresentation {
     /// Plan output is an opaque controller-owned display value. Never classify or parse it here.
     static func planLines(_ lines: [String]) -> [String] { lines }
 
-    static func kind(_ kind: WorkflowDataKind) -> String {
-        switch kind { case .text: "文字"; case .image: "图像"; case .images: "图像集合"; case .receipt: "导出回执"; default: kind.rawValue }
-    }
-
     @MainActor static func kind(_ kind: WorkflowDataKind, language: UILanguageStore?) -> String {
-        workflowText(language, "workflow.kind.\(kind.rawValue)", fallback: self.kind(kind))
+        workflowText(language, "workflow.kind.\(kind.rawValue)", fallback: kind.rawValue)
     }
 
     /// A readable summary only; the full kinds remain the compatibility contract.
@@ -3264,10 +3235,6 @@ enum WorkflowCanvasPresentation {
         }
         let requirement = workflowText(language, port.required ? "workflow.port.required" : "workflow.port.optional", fallback: port.required ? "必选" : "可选")
         return workflowText(language, "workflow.port.detail", arguments: ["kinds": types, "requirement": requirement])
-    }
-
-    static func portDetail(_ port: WorkflowPortDefinition) -> String {
-        "\(port.kinds.map { kind($0) }.joined(separator: "/")) · \(port.required ? "必选" : "可选")"
     }
 
     @MainActor static func portDetail(_ port: WorkflowPortDefinition, language: UILanguageStore?) -> String {
@@ -3309,14 +3276,8 @@ enum WorkflowCanvasPresentation {
         if value == "automatic" { return workflowText(language, "memory.automatic") }
         if value == "resident" { return workflowText(language, "memory.resident") }
         if value == "ssdLayered" { return workflowText(language, "memory.layered") }
-        let fallback: String
-        switch value {
-        case "resident": fallback = "常驻内存（精度不变）"
-        case "staged": fallback = "分阶段加载（精度不变）"
-        case "ssdLayered": fallback = "省内存（SSD 分层加载，精度不变）"
-        default: return value
-        }
-        return workflowText(language, "workflow.loading." + value, fallback: fallback)
+        guard value == "staged" else { return value }
+        return workflowText(language, "workflow.loading.staged")
     }
 
     @MainActor static func fieldTitle(

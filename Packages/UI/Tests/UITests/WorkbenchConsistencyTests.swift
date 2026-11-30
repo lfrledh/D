@@ -606,14 +606,17 @@ extension WorkbenchConsistencyTests {
 }
 
 extension WorkbenchConsistencyTests {
-    @Test func ownedErrorSummariesPreserveUnknownDiagnosticsAndIdentityText() {
-        let en = UILanguageStore(preferredLanguages: ["en"]), zh = UILanguageStore(preferredLanguages: ["zh-Hans"])
-        for (raw, key) in WorkbenchOwnedIssue.keys {
-            #expect(en.text(key, fallback: "MISSING") != "MISSING")
-            #expect(WorkbenchOwnedIssue.summary(raw, language: en) == en.text(key, fallback: "MISSING"))
-            #expect(WorkbenchOwnedIssue.summary(raw, language: zh) == raw)
+    @Test func typedErrorDisplayPreservesIdentityArguments() throws {
+        let name = "用户作品 / User work"
+        let source = WorkflowIssue("private raw", code: "metadata.error.duplicateName", arguments: ["name": name])
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
+            let shown = sharedLibraryErrorText(source, language: language)
+            #expect(shown.contains(name) && !shown.contains("private raw"))
         }
-        #expect(WorkbenchOwnedIssue.summary("用户自己的中文诊断／模型输出 42", language: en) == nil)
+        let external = WorkflowIssue(presenting: NSError(domain: NSPOSIXErrorDomain, code: 13), fallbackCode: "workflow.stepStatus.failed")
+        #expect(external.arguments?["domain"] == NSPOSIXErrorDomain)
+        #expect(external.arguments?["systemCode"] == "13")
     }
     @Test func collapsedInvalidPropertyDraftReportsFailureWithoutApplying() async throws {
         var query = SharedLibraryQuery(); query.text = "保留关键词"

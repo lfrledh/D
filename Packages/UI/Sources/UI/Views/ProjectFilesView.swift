@@ -45,12 +45,13 @@ enum ProjectFilesPresentation {
     let store: ProjectStore
     let controller: WorkflowController?
     let staleMessage: String
+    var staleCode: String = "systemMenu.stale"
     let isCurrent: () -> Bool
     var didImport: @MainActor () async -> Void = {}
     func perform(choose: () async throws -> (URL, AssetImportMode)?) async throws -> Bool {
-        guard isCurrent() else { throw WorkflowIssue(staleMessage) }
+        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         guard let (url, mode) = try await choose() else { return false }
-        guard isCurrent() else { throw WorkflowIssue(staleMessage) }
+        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         if let controller { try await controller.importLibraryFileReportingFailure(url, mode: mode) }
@@ -66,11 +67,12 @@ enum ProjectFilesPresentation {
     let store: ProjectStore
     let reference: WorkflowAssetReference
     let staleMessage: String
+    var staleCode: String = "systemMenu.stale"
     let isCurrent: () -> Bool
     func perform(choose: () async -> URL?) async throws -> Bool {
-        guard isCurrent() else { throw WorkflowIssue(staleMessage) }
+        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         guard let destination = await choose() else { return false }
-        guard isCurrent() else { throw WorkflowIssue(staleMessage) }
+        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
         _ = try await store.exportWorkflowAssets([reference], name: "D-" + UUID().uuidString.prefix(8), exportID: UUID(), directory: destination)
@@ -139,7 +141,7 @@ struct ProjectFilesView: View {
     let modelLibrary: ModelLibrary
     let onContentsChanged: @MainActor (ProjectStore, UUID, Bool) async -> Void
     let saveDraftsForBackup: @MainActor (ProjectStore, UUID) async throws -> Void
-    let onOpenRestored: (URL) async -> String?
+    let onOpenRestored: (URL) async -> WorkflowIssue?
     var onOpenGraph: (UUID, UUID) -> Bool = { _, _ in false }
     let onClose: () -> Void
     var initialAssetID: UUID? = nil
@@ -282,7 +284,7 @@ struct ProjectFilesView: View {
             }
             if receiptKind == .restore, let restoredURL {
                 Button(word("openRestored")) {
-                    Task { if let error = await onOpenRestored(restoredURL) { message = .init(key: "files.error.open", diagnostic: error) } }
+                    Task { if let error = await onOpenRestored(restoredURL) { message = ProjectFilesMessage.failure(error) } }
                 }
                     .disabled(busy)
             }

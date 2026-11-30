@@ -152,7 +152,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         switch mode { case 1: .only(target); case 2: .downstream(target,includingAnchor:true); case 3: .downstream(target,includingAnchor:false); default: .through(target) }
     }
     @MainActor init(controller:WorkflowController,target:UUID,mode:Int) throws {
-        guard let graph=controller.rootGraph,controller.bodyPath.isEmpty else { throw WorkflowIssue("Root workflow required / 需要在主流程中查看运行计划。") }
+        guard let graph=controller.rootGraph,controller.bodyPath.isEmpty else { throw WorkflowIssue("Root workflow required", code: "workflow.plan.rootRequired") }
         self.owner=ObjectIdentifier(controller);project=controller.projectID;instance=controller.projectInstanceID
         self.graph=graph;tools=controller.tools;defaults=controller.services.capturedModelDefaults()
         self.target=target;self.mode=mode; runs=controller.runs

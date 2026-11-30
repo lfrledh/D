@@ -62,7 +62,7 @@ enum WorkflowACEOperation {
         case "repaint": operation = .inpaint; edit = .repaint(strength: Float(p["repaintStrength"]?.decimal ?? 1))
         default: throw WorkflowIssue("未知ACE操作。", code: "workflow.issue.aceOperationUnknown")
         }
-        if operation != .generate, source == nil { throw WorkflowIssue("Cover / repaint 必须提供原声音频。", code: "workflow.issue.aceReferenceAudioRequired") }
+        if operation != .generate, source == nil { throw WorkflowIssue("Cover", code: "workflow.issue.aceReferenceAudioRequired") }
         let bpm = p["bpm"]?.integer ?? 0, key = p["keyScale"]?.string ?? ""
         let options = ACERequest(vocal: hasLyrics ? .lyrics(text: lyrics, language: p["language"]?.string ?? "en") : .instrumental,
             bpm: bpm == 0 ? nil : bpm, keyScale: key.isEmpty ? nil : key,

@@ -389,19 +389,24 @@ struct SharedLibraryBrowserRenameDrafts {
         return provider
     }
 
-    @MainActor static func insertionIssue(for entry: SharedLibraryBrowserEntry,
-                                         controller: WorkflowController?, language: UILanguageStore?) -> String? {
+    @MainActor static func insertionFailure(for entry: SharedLibraryBrowserEntry,
+                                         controller: WorkflowController?) -> WorkflowIssue? {
         guard let controller else { return nil } // Existing explicit Add opens the target first.
         if !controller.canEditCanvas {
-            return metadataText(language, "canvasUnavailable")
+            return WorkflowIssue("Canvas unavailable", code: "metadata.panel.canvasUnavailable")
         }
         guard case .operation(let id, let modelID) = entry.selection, let modelID else { return nil }
         guard let definition = controller.registry.operation(id)?.definition, definition.modelKind != nil,
               (controller.modelChoices.contains(where: { $0.id == modelID && $0.kind == definition.modelKind })
                 || WorkflowModelRoutes.draftChoice(operationID: id, modelID: modelID)?.kind == definition.modelKind) else {
-            return metadataText(language, "modelIdentityBeforeAdd")
+            return WorkflowIssue("Model identity changed", code: "metadata.panel.modelIdentityBeforeAdd")
         }
         return nil
+    }
+
+    @MainActor static func insertionIssue(for entry: SharedLibraryBrowserEntry,
+                                         controller: WorkflowController?, language: UILanguageStore?) -> String? {
+        insertionFailure(for: entry, controller: controller).map { sharedLibraryErrorText($0, language: language) }
     }
 
     static func quickUseAllowed(_ entry: SharedLibraryBrowserEntry) -> Bool {
@@ -466,7 +471,7 @@ public struct SharedLibraryBrowser: View {
     @State private var collectedLocation: WorkflowLibraryContext?
     @State private var collectionFeedback: SharedLibraryCollectionFeedback?
     @State private var collectionNoticeIntent: UUID?
-    @State private var errorMessage: String?
+    @State private var errorMessage: WorkflowIssue?
     private struct TagRequest: Identifiable {
         let id = UUID()
         let targets: [SharedLibraryTagTarget]
@@ -540,7 +545,7 @@ public struct SharedLibraryBrowser: View {
         nonmutating set { state.focusedKey = newValue }
     }
 
-    private func word(_ key: String, _ fallback: String) -> String {
+    private func word(_ key: String, _ fallback: String = "") -> String {
         workflowText(language, "baseline02.library." + key, fallback: fallback)
     }
     private var tags: [SharedLibraryTag] { store.metadata.tags.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
@@ -603,7 +608,7 @@ public struct SharedLibraryBrowser: View {
             if let errorMessage {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
-                    Text(errorMessage).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    WorkbenchIssueText(raw: errorMessage.reason, key: errorMessage.code, arguments: errorMessage.arguments ?? [:]).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     Button { self.errorMessage = nil } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(word("dismissError", "关闭错误"))
                 }.font(.caption).foregroundStyle(.red).padding(8)
@@ -671,7 +676,7 @@ public struct SharedLibraryBrowser: View {
                             return (url, .copy)
                         }
                     }
-                } catch { errorMessage = sharedLibraryErrorText(error, language: language) }
+                } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }
             return true
         }
@@ -703,7 +708,7 @@ public struct SharedLibraryBrowser: View {
         .modifier(LibraryPanelSurface(enabled: !compact))
         .workbenchPopover(isPresented: $showFilters, title: workflowText(language, "childPanel.name.filters"), arrowEdge: .bottom) { filterPopover }
         .workbenchSheet(isPresented: Binding(get: { headerOnly && errorMessage != nil }, set: { if !$0 { errorMessage = nil } }), title: word("unavailable", "当前不可用")) {
-            Text(errorMessage ?? "").textSelection(.enabled).padding(24).frame(width: 420)
+            WorkbenchIssueText(raw: errorMessage?.reason ?? "", key: errorMessage?.code, arguments: errorMessage?.arguments ?? [:]).textSelection(.enabled).padding(24).frame(width: 420)
         }
         .workbenchSheet(item: $saveQueryRequest, title: workflowText(language, "childPanel.name.query")) { request in SharedLibrarySaveQuerySheet(request: request, store: store) { saveQueryRequest = nil } }
         .workbenchSheet(isPresented: $showOrganizer, title: workflowText(language, "childPanel.name.organizer")) { organizer }
@@ -1145,7 +1150,7 @@ public struct SharedLibraryBrowser: View {
                 guard insertionController === controller, controller.assetLibraryOwner == owner,
                       controller.canEditLibraryMetadata else { throw SharedLibraryError.staleAnnotation }
                 if redo { try await controller.redoCollection() } else { try await controller.undoCollection() }
-            } catch { errorMessage = error.localizedDescription }
+            } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
     }
     private func editFolderMembership(_ values: [SharedLibraryBrowserEntry], validations: [() throws -> Void], folder: UUID, adding: Bool) {
@@ -1365,7 +1370,7 @@ public struct SharedLibraryBrowser: View {
                         let sameInstance = matches.filter { $0.metadataSnapshot?.instanceID == snapshot.instanceID }
                         if let target = sameInstance.first ?? (matches.count == 1 ? matches.first : nil) {
                             focusedKey = target.id; compactDetailKey = compact ? target.id : nil
-                        } else { errorMessage = metadataText(language, "sourceMissing") }
+                        } else { errorMessage = WorkflowIssue("sourceMissing", code: "metadata.panel.sourceMissing") }
                     })
             } else if let runtime = entry.runtimeValue, let identity = runtime.annotationIdentity {
                 RuntimeValueMetadataPanel(value: runtime, identity: identity, title: entry.item.title, library: store, validate: tagValidation(entry))
@@ -1421,13 +1426,13 @@ public struct SharedLibraryBrowser: View {
     }
     private func openSaveQuery() {
         guard workflowContext == nil else {
-            errorMessage=workspaceText(language, "relatedSaveScope")
+            errorMessage = WorkflowIssue("relatedSaveScope", code: "metadata.panel.workspace.relatedSaveScope")
             return
         }
         do {
             let captured = try SharedLibraryBrowserLogic.queryForSaving(query, scope: scope, store: store)
             saveQueryRequest = .init(query: captured, scopeTitle: scopeTitle, tagTitles: Dictionary(uniqueKeysWithValues: captured.allTagIDs.union(captured.anyTagIDs).map { ($0, state.tagPresentation.title($0, tags: store.metadata.tags, missing: metadataText(language, "deletedTagCondition"))) }))
-        } catch { errorMessage = sharedLibraryErrorText(error, language: language) }
+        } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
     private func filterGroup<Value: Hashable>(
@@ -1494,7 +1499,7 @@ public struct SharedLibraryBrowser: View {
     private func contentConditionGroup(_ title: String, path: WritableKeyPath<SharedLibraryQuery, Set<WorkflowDataKind>>) -> some View {
         DisclosureGroup(title) {
             ForEach(SharedLibraryContentGroup.allCases, id: \.self) { group in
-                let label = word("contentGroup." + group.rawValue, ["text":"文字与文档", "image":"图像", "video":"视频", "audio":"音频", "other":"其他"] [group.rawValue] ?? "其他")
+                let label = word("contentGroup." + group.rawValue)
                 if tagSearch.isEmpty || label.localizedStandardContains(tagSearch) {
                     Toggle(label, isOn: Binding(get: { group.kinds.isSubset(of: query[keyPath: path]) }, set: { enabled in
                         if enabled { query[keyPath: path].formUnion(group.kinds) }
@@ -1588,7 +1593,7 @@ public struct SharedLibraryBrowser: View {
             case .folders: folderOrganizer
             case .saved: savedOrganizer
             }
-            if let errorMessage { Text(errorMessage).foregroundStyle(.red).font(.caption) }
+            if let errorMessage { WorkbenchIssueText(raw: errorMessage.reason, key: errorMessage.code, arguments: errorMessage.arguments ?? [:]).foregroundStyle(.red).font(.caption) }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity)
         .workbenchCloseProtection(isDirty: !newName.isEmpty || renameDrafts.hasDrafts)
     }
@@ -1770,12 +1775,12 @@ public struct SharedLibraryBrowser: View {
             if let issue = error as? SharedLibraryBrowserIssue {
                 switch issue {
                 case .folderCannotBeSaved:
-                    errorMessage = word("folderNotSaved", "当前分类的成员无法存为智能筛选；请先切换浏览范围。")
+                    errorMessage = WorkflowIssue("folderNotSaved", code: "baseline02.library.folderNotSaved")
                 case .conflictingKindScope:
-                    errorMessage = word("conflictingScope", "当前类别与筛选条件冲突，无法保存。")
+                    errorMessage = WorkflowIssue("conflictingScope", code: "baseline02.library.conflictingScope")
                 }
             } else {
-                errorMessage = sharedLibraryErrorText(error, language: language)
+                errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
             return false
         }
@@ -1785,7 +1790,7 @@ public struct SharedLibraryBrowser: View {
     }
     private func acceptDrop(_ values: [String], action: (Set<String>) throws -> Void) -> Bool {
         guard let keys = SharedLibraryBrowserLogic.validatedDropKeys(values, entries: entries) else {
-            errorMessage = word("invalidDrop", "拖放条目不属于当前资料库")
+            errorMessage = WorkflowIssue("invalidDrop", code: "baseline02.library.invalidDrop")
             return false
         }
         do {
@@ -1794,28 +1799,28 @@ public struct SharedLibraryBrowser: View {
             errorMessage = nil
             return true
         }
-        catch { errorMessage = sharedLibraryErrorText(error, language: language); return false }
+        catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed"); return false }
     }
     private func dispatchFunction(_ action: SharedLibraryBrowserAction, entry: SharedLibraryBrowserEntry, function: String) {
         guard let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries),
               SharedLibraryBrowserLogic.allows(action, entry: current) else {
-            errorMessage = word("staleEntry", "条目已变化，请重新选择。"); return
+            errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry"); return
         }
         if case .add = action {
-            if let reason = insertionIssue(current) { errorMessage = reason; return }; onAdd(current)
+            if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }; onAdd(current)
         } else if case .use = action { onUse(current) }
     }
     private func dispatch(_ action: SharedLibraryBrowserAction, key: String) {
         guard let current = SharedLibraryBrowserLogic.currentEntry(
             key: key, entries: entries, action: action
         ) else {
-            errorMessage = word("staleEntry", "条目已变化，请重新选择。")
+            errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry")
             return
         }
         switch action {
         case .use: onUse(current)
         case .add:
-            if let reason = insertionIssue(current) { errorMessage = reason; return }
+            if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }
             onAdd(current)
         case .preview: onPreview(current)
         case .location: onLocation(current)
@@ -1825,8 +1830,8 @@ public struct SharedLibraryBrowser: View {
     private func acceptCollectionDrop(_ values: [WorkflowCanvasTransfer], into target: SharedLibraryBrowserScope) -> Bool {
         guard onCollect != nil, values.count == 1, let payload = values[0].libraryPayload,
               let controller = insertionController, controller.assetLibraryOwner == payload.owner else { return false }
-        if case .saved = target { errorMessage = workflowText(language, "container.savedDrop"); return true }
-        if case .tag = target { errorMessage = workflowText(language, "container.tagDrop"); return true }
+        if case .saved = target { errorMessage = WorkflowIssue("container.savedDrop", code: "container.savedDrop"); return true }
+        if case .tag = target { errorMessage = WorkflowIssue("container.tagDrop", code: "container.tagDrop"); return true }
         let folder: UUID? = { if case .folder(let id) = target { return id }; return nil }()
         let requestID = UUID()
         collectionNoticeIntent = requestID; collectionFeedback = nil; collectionNotice = nil; collectionNoticeCode = nil; collectedLocation = nil
@@ -1885,7 +1890,7 @@ public struct SharedLibraryBrowser: View {
         if onCollect != nil, let controller, let owner = controller.assetLibraryOwner, current.item.kind == .asset {
             let selected = dragEntries(for: key)
             guard !selectedKeys.contains(key) || selected.count == validSelection.count else {
-                errorMessage = workflowText(language, "container.hiddenSelection")
+                errorMessage = WorkflowIssue("container.hiddenSelection", code: "container.hiddenSelection")
                 return NSItemProvider()
             }
             guard !selected.isEmpty, selected.count <= 64, selected.allSatisfy({ $0.item.assetFacts?.projectID == owner.projectID && $0.item.assetFacts?.instanceID == owner.instanceID }) else { return NSItemProvider() }
@@ -1895,9 +1900,9 @@ public struct SharedLibraryBrowser: View {
                 for entry in selected {
                     if let source = entry.collectionSource { items.append(.source(source)) }
                     else if let readPreview { items.append(.original(try await readPreview(entry).token)) }
-                    else { throw WorkflowIssue(workflowText(language, "container.stale")) }
+                    else { throw WorkflowIssue(workflowText(language, "container.stale"), code: "container.stale") }
                 }
-                guard controller.assetLibraryOwner == owner else { throw WorkflowIssue(workflowText(language, "container.stale")) }
+                guard controller.assetLibraryOwner == owner else { throw WorkflowIssue(workflowText(language, "container.stale"), code: "container.stale") }
                 return try WorkflowCanvasTransfer.libraryItems(owner: owner, items: items).encoded()
             }
             let provider = NSItemProvider(); provider.suggestedName = selected.count == 1 ? current.item.title : workflowText(language, "container.selected") + " \(selected.count)"

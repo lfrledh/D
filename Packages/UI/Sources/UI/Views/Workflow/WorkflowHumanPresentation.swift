@@ -130,9 +130,8 @@ enum WorkflowOutputComparisonText {
         case .matching: ""
         case .changed: workflowText(language, "workflow.status.staleInput")
         case .missingUpstream: workflowText(language, "workflow.status.missingUpstream")
-        case .unavailable(let diagnostic):
-            WorkbenchOwnedIssue.summary(diagnostic, language: language)
-                ?? workflowText(language, "workflow.status.comparisonFailed")
+        case .unavailable:
+            workflowText(language, "workflow.status.comparisonFailed")
         }
     }
     @MainActor static func help(_ reason: WorkflowOutputComparison, language: UILanguageStore?) -> String {
@@ -140,7 +139,7 @@ enum WorkflowOutputComparisonText {
         case .matching: ""
         case .changed: workflowText(language, "workflow.status.staleInput.help")
         case .missingUpstream: workflowText(language, "workflow.status.missingUpstream.help")
-        case .unavailable(let diagnostic): diagnostic
+        case .unavailable: workflowText(language, "workflow.status.comparisonFailed")
         }
     }
 }

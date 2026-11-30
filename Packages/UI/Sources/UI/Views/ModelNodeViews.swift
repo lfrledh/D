@@ -61,7 +61,7 @@ public struct ModelNodeDetail: View {
     public let node: ModelNodeDescriptor
     private var displayNode: ModelNodeDescriptor { ModelNodeUILocalization.display(node, language: legacyLanguage) }
     private let tagState: ModelNodeTagReadState
-    private let onTagsChange: ([String]) -> String?
+    private let onTagsChange: ([String]) -> WorkflowIssue?
     private let organizationTags: AnyView?
     @State private var tagEditor: ModelNodeTagEditorState
     private var layoutProbe: ((String, CGRect) -> Void)?
@@ -69,7 +69,7 @@ public struct ModelNodeDetail: View {
     public init(
         node: ModelNodeDescriptor,
         tagState: ModelNodeTagReadState,
-        onTagsChange: @escaping ([String]) -> String?, organizationTags: AnyView? = nil
+        onTagsChange: @escaping ([String]) -> WorkflowIssue?, organizationTags: AnyView? = nil
     ) {
         self.node = node
         self.tagState = tagState
@@ -174,7 +174,7 @@ public struct ModelNodeDetail: View {
                     .modelNodeMeasured("model-node-tag-add-\(node.id)", probe: layoutProbe)
             }
             if let error = tagEditor.errorMessage {
-                WorkbenchIssueText(raw: error).font(.caption).foregroundStyle(.red)
+                WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).font(.caption).foregroundStyle(.red)
                     .accessibilityIdentifier("model-node-tag-error-\(node.id)")
             }
         }
@@ -249,13 +249,13 @@ public struct ModelNodeDetail: View {
 
 enum ModelNodeTagProposal: Equatable {
     case success([String])
-    case failure(String)
+    case failure(WorkflowIssue)
 }
 
 struct ModelNodeTagEditorState: Equatable {
     var tags: [String]
     var draft = ""
-    var errorMessage: String?
+    var errorMessage: WorkflowIssue?
     var isEditable: Bool
 
     init(tagState: ModelNodeTagReadState) {
@@ -283,7 +283,7 @@ struct ModelNodeTagEditorState: Equatable {
         errorMessage = nil
     }
 
-    mutating func reject(_ error: String) {
+    mutating func reject(_ error: WorkflowIssue) {
         errorMessage = error
     }
 
@@ -294,12 +294,12 @@ struct ModelNodeTagEditorState: Equatable {
 
     func proposedAddition() -> ModelNodeTagProposal {
         let candidate = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !candidate.isEmpty else { return .failure("请输入标签内容。") }
-        guard !tags.contains(candidate) else { return .failure("这个标签已经存在。") }
+        guard !candidate.isEmpty else { return .failure(.init("Empty tag.", code: "consistency.ownedIssue.e42")) }
+        guard !tags.contains(candidate) else { return .failure(.init("Duplicate tag.", code: "consistency.ownedIssue.e43")) }
         return .success(tags + [candidate])
     }
 
-    mutating func addDraft(using persist: ([String]) -> String?) {
+    mutating func addDraft(using persist: ([String]) -> WorkflowIssue?) {
         guard isEditable else { return }
         switch proposedAddition() {
         case .failure(let message):
@@ -313,7 +313,7 @@ struct ModelNodeTagEditorState: Equatable {
         }
     }
 
-    mutating func remove(_ tag: String, using persist: ([String]) -> String?) {
+    mutating func remove(_ tag: String, using persist: ([String]) -> WorkflowIssue?) {
         guard isEditable else { return }
         let proposed = tags.filter { $0 != tag }
         if let error = persist(proposed) {

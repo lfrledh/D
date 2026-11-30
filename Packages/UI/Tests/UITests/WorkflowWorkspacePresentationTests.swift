@@ -703,7 +703,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(SharedLibraryBrowserLogic.insertionIssue(for: entry, controller: f.controller, language: language) == nil)
         #expect(language.text("workflow.node.prepare.notReady", fallback: "missing").contains(locale == "en" ? "not ready" : "未就绪"))
         #expect(language.text("workflow.node.prepare.download", fallback: "missing") == (locale == "en" ? "Download Model" : "下载模型"))
-        #expect(WorkbenchOwnedIssue.summary("此模型身份与操作不匹配，且不是受支持的目录草稿。", language: language)?.contains(locale == "en" ? "does not match" : "不匹配") == true)
+        #expect(workflowText(language, "workflow.node.prepare.identityMismatch").contains(locale == "en" ? "does not match" : "不匹配") == true)
         try await f.close()
     }
 
@@ -1247,7 +1247,7 @@ extension WorkflowWorkspacePresentationTests {
             let choice = try #require(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity))
             let definition = try #require(f.controller.registry.operation(operation)?.definition)
             #expect(WorkbenchModelCard.selectedName(definition: definition, modelID: identity,
-                choices: [], language: nil) == (SharedLibraryProjection.descriptor(for: choice)?.title ?? choice.displayName))
+                choices: [], language: nil) == (SharedLibraryProjection.descriptor(for: choice).map { ModelNodeUILocalization.display($0, language: nil).title } ?? choice.displayName))
             #expect(WorkbenchModelCard.selectedName(definition: definition, modelID: identity + "unknown",
                 choices: [], language: nil) == nil)
             let noModel = try #require(f.controller.registry.operation("d.text.input")?.definition)
@@ -1418,7 +1418,7 @@ extension WorkflowWorkspacePresentationTests {
         let failedID = try await c.requestCollection(sources, owner: owner, folderID: UUID(), requestID: UUID())
         let failed = SharedLibraryCollectionFeedback(requestID: failedID, context: feedback.context)
         await c.processCollectionRequests { _ in throw WorkflowIssue("controlled classification failure") }
-        #expect(failed.status(in: c) == .failed(.init("controlled classification failure", code: "container.issue.collectionClassifyPending")))
+        #expect(failed.status(in: c) == .failed(.init("controlled classification failure", code: "container.issue.collectionClassifyPending", arguments: ["causeCode": "DWorkbench.WorkflowIssue"])))
         #expect(feedback.status(in: c) == .completed)
         #expect(await f.engine.submissions == 0)
         try await other.close(); try await f.close()

@@ -198,34 +198,14 @@ public final class ModelLibraryModel {
     private(set) var installationStates: [String] = []
     private(set) var preparationProjectionCount = 0
 
-    public enum GlobalOperation: Sendable {
+    public enum GlobalOperation: String, Sendable {
         case choosingRoot, choosingCredential, registering, copying, preparing
-
-        public var title: String {
-            switch self {
-            case .choosingRoot: "正在连接模型库…"
-            case .choosingCredential: "正在连接下载令牌…"
-            case .registering: "正在校验本地模型…"
-            case .copying: "正在校验并复制必要模型文件…"
-            case .preparing: "正在准备模型…"
-            }
-        }
+        @MainActor public var title: String { workflowText(nil, "modelManagement.operation." + rawValue) }
     }
 
-    public enum PendingAction: Sendable {
+    public enum PendingAction: String, Sendable {
         case pausing, stopping, resuming, retrying, restarting, relinking, removing
-
-        public var title: String {
-            switch self {
-            case .pausing: "正在暂停…"
-            case .stopping: "正在停止…"
-            case .resuming: "正在恢复下载…"
-            case .retrying: "正在重试…"
-            case .restarting: "正在重新下载…"
-            case .relinking: "正在校验新位置…"
-            case .removing: "正在移除…"
-            }
-        }
+        @MainActor public var title: String { workflowText(nil, "modelManagement.pending." + rawValue) }
     }
 
     isolated deinit {

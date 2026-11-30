@@ -12,6 +12,22 @@ private actor FilePresentationNoInferenceEngine: InferenceEngine {
 
 @Suite("Project file status presentation")
 struct ProjectFilesPresentationTests {
+    @Test @MainActor func wrappedFileFailureKeepsStageAndActualUnderlyingCause() throws {
+        let failure = AssetFileOperationFailure(.checkFailed, stage: .writtenCommit,
+            destination: URL(fileURLWithPath: "/fixture/published.png"), diagnostic: "private original",
+            cause: ProjectStoreError.io("private I/O text", presentationCode: "project.failure.systemError", arguments: ["systemCode": "28"]))
+        let message = ProjectFilesMessage.failure(failure)
+        #expect(message.key == "files.error.copyCommit")
+        #expect(message.diagnostic?.contains("project.failure.systemError") == true)
+        #expect(message.diagnostic?.contains("28") == true)
+        #expect(message.diagnostic?.contains("writtenCommit") == true)
+        #expect(message.diagnostic?.contains("private original") == false)
+        let external = AssetFileOperationFailure(.authorization, diagnostic: "private external",
+            cause: NSError(domain: NSPOSIXErrorDomain, code: 13))
+        let detail = ProjectFilesMessage.failure(external).diagnostic ?? ""
+        #expect(detail.contains(NSPOSIXErrorDomain) && detail.contains("13"))
+    }
+
     @Test @MainActor func typedMessagesKeepOperationStageAndUserNamesAcrossLanguages() throws {
         #expect(AssetFileOperationFailure.classify(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)) == .missing)
         #expect(AssetFileOperationFailure.classify(NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)) == .missing)

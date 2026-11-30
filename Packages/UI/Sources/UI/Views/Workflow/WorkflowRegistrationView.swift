@@ -80,7 +80,7 @@ struct WorkflowDependencySummary: View {
             if let issue { WorkbenchIssueText(raw: issue.reason, key: issue.code).foregroundStyle(.orange) }
         }.task(id: graph.revision.uuidString + graph.nodes.map { $0.id.uuidString }.joined()) {
             do { rows = try WorkflowDefinitionDependency.inspect(graph, tools: controller.tools, registry: controller.registry); issue = nil }
-            catch { rows = []; issue = error as? WorkflowIssue ?? WorkflowIssue(error.localizedDescription) }
+            catch { rows = []; issue = error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
     }
 }

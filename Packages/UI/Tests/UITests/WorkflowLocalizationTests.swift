@@ -31,62 +31,26 @@ struct WorkflowLocalizationTests {
     }
 
     @Test(arguments: ["zh-Hans", "en"])
-    func failureRecordFeedbackTranslatesWithoutChangingDiagnostics(locale: String) throws {
+    func failureRecordMetadataSurvivesColdReadWithoutSentenceLookup(locale: String) throws {
         let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
-        let pending = "计算已失败，失败记录尚未保存；请重试保存记录。"
-        let saved = "失败记录已保存；流程仍失败。需要重新计算时，请明确重试计算。"
-        #expect(workflowRecoveryProgressText(pending, language: language) == (locale == "en"
-            ? "The run failed, and its record has not been saved. Retry saving first." : "运行失败，记录尚未保存。请先重试保存。"))
-        #expect(workflowRecoveryProgressText(saved, language: language) == (locale == "en"
-            ? "The failure record has been saved. Run again if you need to retry the computation."
-            : "失败记录已保存。需要重新计算时，请重新运行。"))
-        let primary = "DHA integrity / 私有路径/a%20b {runID}\n原始严重诊断"
-        let secondary = "write failed: /原样/🙂 {stepID}\nsecondary details"
-        let raw = primary + "\n失败记录保存错误：" + secondary
-        let run = failureFeedbackRun(primary: primary, secondary: secondary)
-        #expect(workflowRecoveryErrorText(raw, runs: [run], language: language) == primary + "\n"
-            + (locale == "en" ? "Failure record save error: " : "失败记录保存错误：") + secondary)
-        #expect(workflowRecoveryErrorText(primary, runs: [run], language: language) == primary)
-        #expect(workflowRecoveryProgressText(primary, language: language) == primary)
-        #expect(workflowRecoveryProgressText(pending, language: nil) == "运行失败，记录尚未保存。请先重试保存。")
-        #expect(workflowRecoveryErrorText(raw, runs: [run], language: nil) == raw)
-        #expect(raw == primary + "\n失败记录保存错误：" + secondary)
-    }
-
-    @Test(arguments: ["zh-Hans", "en"])
-    func failureRecordTranslationRequiresAnUnambiguousRecordedBoundary(locale: String) throws {
-        let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
-        let primary = "DHA original\n失败记录保存错误：inside original e\u{301}"
-        let secondary = "\u{301}save detail\n失败记录保存错误：inside secondary 🙂"
-        let raw = primary + "\n失败记录保存错误：" + secondary
-        let run = failureFeedbackRun(primary: primary, secondary: secondary)
-        let expected = primary + "\n" + (locale == "en" ? "Failure record save error: " : "失败记录保存错误：") + secondary
-        #expect(Array(workflowRecoveryErrorText(raw, runs: [run], language: language).utf8) == Array(expected.utf8))
-        #expect(workflowRecoveryErrorText(raw, runs: [], language: language) == raw)
-        #expect(workflowRecoveryErrorText(raw + "!", runs: [run], language: language) == raw + "!")
-        var mismatched = run; mismatched.planCheckpoint?.runID = UUID()
-        #expect(workflowRecoveryErrorText(raw, runs: [mismatched], language: language) == raw)
-        mismatched = run; mismatched.planCheckpoint?.records[0].address.runID = UUID()
-        #expect(workflowRecoveryErrorText(raw, runs: [mismatched], language: language) == raw)
-        mismatched = run; mismatched.status = .completed
-        #expect(workflowRecoveryErrorText(raw, runs: [mismatched], language: language) == raw)
-        mismatched = run; mismatched.planCheckpoint?.error = raw.precomposedStringWithCanonicalMapping
-        #expect(workflowRecoveryErrorText(raw, runs: [mismatched], language: language) == raw)
-        let alternate = failureFeedbackRun(primary: "DHA original", secondary: "inside original e\u{301}\n失败记录保存错误：" + secondary)
-        #expect(workflowRecoveryErrorText(raw, runs: [run, alternate], language: language) == raw)
-    }
-
-    private func failureFeedbackRun(primary: String, secondary: String) -> WorkflowRun {
-        let node = WorkflowNode(operationID: "d.image.generate", title: "Failure fixture")
+        let node = WorkflowNode(operationID: "d.image.generate", title: "User-owned title")
         let graph = WorkflowGraph(nodes: [node])
         var step = WorkflowStepRun(node: node, signature: "fixture")
-        step.status = .failed; step.error = primary
-        var run = WorkflowRun(graph: graph, targetNodeID: node.id, steps: [step], status: .saving)
+        step.status = .failed; step.error = "private diagnostic e\u{301}"
+        step.errorCode = "workflow.failure.inputIntegrityChanged"
+        var run = WorkflowRun(graph: graph, targetNodeID: node.id, steps: [step], status: .failed)
         let plan = WorkflowPlan(graphID: graph.id, graphRevision: graph.revision, steps: [.init(node: node, inputs: [])])
-        run.planCheckpoint = .init(runID: run.id, plan: plan,
-            records: [.init(address: .init(runID: run.id, path: [.node(node.id)]), step: step)], state: .saving)
-        run.planCheckpoint?.error = primary + "\n失败记录保存错误：" + secondary
-        return run
+        run.planCheckpoint = .init(runID: run.id, plan: plan, records: [.init(address: .init(runID: run.id, path: [.node(node.id)]), step: step)], state: .saving)
+        run.planCheckpoint?.error = "private calculation and save diagnostic"
+        run.planCheckpoint?.errorCode = step.errorCode
+        run.planCheckpoint?.saveErrorCode = "project.failure.systemError"
+        run.planCheckpoint?.saveErrorArguments = ["systemCode": "28"]
+        let restored = try JSONDecoder().decode(WorkflowRun.self, from: JSONEncoder().encode(run))
+        #expect(restored.steps[0].error == step.error && restored.planCheckpoint?.error == run.planCheckpoint?.error)
+        #expect(restored.steps[0].node.title == node.title)
+        #expect(workflowText(language, try #require(restored.steps[0].errorCode)) != "—")
+        #expect(workflowText(language, try #require(restored.planCheckpoint?.saveErrorCode), arguments: restored.planCheckpoint?.saveErrorArguments ?? [:]).contains("28"))
+        #expect(workflowProgressText(.init("failureRecordPending"), language: language) == workflowText(language, "workflow.failureRecord.pending"))
     }
 
     @Test func loadingChoicesTranslateWithoutChangingStoredValues() throws {
@@ -117,7 +81,10 @@ struct WorkflowLocalizationTests {
             let prefix = "workflow.operation." + definition.id
             inventory[prefix + ".title"] = definition.title
             inventory[prefix + ".detail"] = definition.detail
-            for field in definition.fields { inventory[prefix + ".field." + field.id] = field.title }
+            for field in definition.fields {
+                let key = ["loadingStrategy", "memoryStrategySelection"].contains(field.id) ? "memory.loading" : prefix + ".field." + field.id
+                inventory[key] = field.title
+            }
             for port in definition.inputs { inventory[prefix + ".input." + port.id] = port.title }
             for port in definition.outputs { inventory[prefix + ".output." + port.id] = port.title }
         }

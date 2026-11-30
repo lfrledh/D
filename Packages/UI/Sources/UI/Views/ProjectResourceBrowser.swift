@@ -71,7 +71,7 @@ public struct ProjectResourceBrowser: View {
             testingActions?(ProjectResourceBrowserTestingActions(
                 select: { selectedID = $0 }, setIncludeOtherModes: { includesOtherModes = $0 },
                 openSelected: { open(selectedItem) },
-                selectedAudioDescription: { selectedAsset?.metadata.audio.map { recordedAudioDescription($0) } }
+                selectedAudioDescription: { selectedAsset?.metadata.audio.map { recordedAudioDescription($0, language: legacyLanguage) } }
             ))
         }
     }
@@ -235,7 +235,7 @@ private struct ResourcePreview: View {
                 Text(workflowText(legacyLanguage, "consistency.legacy.ProjectResourceBrowser.186"))
                     .font(.caption).foregroundStyle(.secondary)
             } else if isKnownAudio(asset.mediaType) {
-                Text(recordedAudioDescription(asset.metadata.audio))
+                Text(recordedAudioDescription(asset.metadata.audio, language: legacyLanguage))
                     .foregroundStyle(.secondary)
                 Text(workflowText(legacyLanguage, "consistency.legacy.ProjectResourceBrowser.187"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -290,10 +290,11 @@ private struct ResourcePreview: View {
     }
 }
 
-private func recordedAudioDescription(_ metadata: AudioAssetMetadata?) -> String {
-    guard let metadata else { return "没有记录可用的音频元数据。" }
+@MainActor private func recordedAudioDescription(_ metadata: AudioAssetMetadata?, language: UILanguageStore?) -> String {
+    guard let metadata else { return workflowText(language, "project.audio.noRecordedMetadata") }
     let format = metadata.format
-    return "记录的音频：\(format.container.rawValue.uppercased()) · \(Int(format.sampleRate)) Hz · \(format.channelCount) 声道 · \(format.frameCount) 帧"
+    return workflowText(language, "project.audio.recordedMetadata", arguments: ["container": format.container.rawValue.uppercased(),
+        "rate": String(Int(format.sampleRate)), "channels": String(format.channelCount), "frames": String(format.frameCount)])
 }
 
 private extension View {

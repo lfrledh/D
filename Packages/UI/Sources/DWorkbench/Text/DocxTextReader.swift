@@ -10,7 +10,7 @@ enum DocxTextReader {
         let parts = try readParts(data, xmlLimit: 16 * 1_024 * 1_024)
         let root = PackageReader(kind: .document)
         try parse(parts["word/document.xml"]!, using: root)
-        guard root.matches == 1, root.hasBody else { throw WorkflowIssue("DOCX 主正文结构无效。") }
+        guard root.matches == 1, root.hasBody else { throw WorkflowIssue("DOCX 主正文结构无效。", code: "document.docx.bodyStructure") }
     }
 
     static func extract(_ data: Data, outputLimit: Int) throws -> String {
@@ -20,7 +20,7 @@ enum DocxTextReader {
         let reader = BodyReader(limit: outputLimit)
         try parse(parts["word/document.xml"]!, using: reader)
         if let error = reader.error { throw error }
-        guard reader.hasDocument, reader.hasBody else { throw WorkflowIssue("DOCX 主正文 XML 损坏或命名空间不支持。") }
+        guard reader.hasDocument, reader.hasBody else { throw WorkflowIssue("DOCX 主正文 XML 损坏或命名空间不支持。", code: "document.docx.bodyXML") }
         try Task.checkCancellation()
         return reader.text
     }
@@ -32,9 +32,9 @@ enum DocxTextReader {
         var parts: [String: Data] = [:], count = 0
         for entry in archive {
             try Task.checkCancellation(); count += 1
-            guard count <= 2048 else { throw WorkflowIssue("DOCX 条目超过读取预算。") }
+            guard count <= 2048 else { throw WorkflowIssue("DOCX 条目超过读取预算。", code: "document.docx.entryBudget") }
             guard required.contains(entry.path) else { continue }
-            guard parts[entry.path] == nil, entry.type == .file else { throw WorkflowIssue("DOCX 必需部件重复或不是普通条目。") }
+            guard parts[entry.path] == nil, entry.type == .file else { throw WorkflowIssue("DOCX 必需部件重复或不是普通条目。", code: "document.docx.requiredPart") }
             let limit = entry.path == "word/document.xml" ? xmlLimit : 1_048_576
             guard entry.uncompressedSize <= UInt64(limit) else { throw DocumentTextExtractionError.outputTooLarge }
             var xml = Data()
@@ -44,16 +44,16 @@ enum DocxTextReader {
                 xml.append(bytes)
             }
             guard UInt64(xml.count) == entry.uncompressedSize, crc == entry.checksum else {
-                throw WorkflowIssue("DOCX 部件长度或校验和不匹配。")
+                throw WorkflowIssue("DOCX 部件长度或校验和不匹配。", code: "document.docx.partIntegrity")
             }
             parts[entry.path] = xml
         }
-        guard Set(parts.keys) == required else { throw WorkflowIssue("DOCX 缺少正文、内容类型或根关系；普通ZIP不能冒充文档。") }
+        guard Set(parts.keys) == required else { throw WorkflowIssue("DOCX 缺少正文、内容类型或根关系；普通ZIP不能冒充文档。", code: "document.docx.missingParts") }
         let types = PackageReader(kind: .types), relationships = PackageReader(kind: .relationships)
         try parse(parts["[Content_Types].xml"]!, using: types)
         try parse(parts["_rels/.rels"]!, using: relationships)
         guard types.matches == 1, relationships.matches == 1 else {
-            throw WorkflowIssue("DOCX 主正文声明/关系不支持；本读取器只读取标准word/document.xml内部部件。")
+            throw WorkflowIssue("DOCX 主正文声明/关系不支持；本读取器只读取标准word/document.xml内部部件。", code: "document.docx.relationships")
         }
         return parts
     }
@@ -64,14 +64,14 @@ enum DocxTextReader {
         else { source = String(data: xml, encoding: .utf8) }
         guard let source, !source.contains("\0"),
               !source.localizedCaseInsensitiveContains("<!DOCTYPE"), !source.localizedCaseInsensitiveContains("<!ENTITY") else {
-            throw WorkflowIssue("DOCX XML 编码不支持或包含不允许的实体声明。")
+            throw WorkflowIssue("DOCX XML 编码不支持或包含不允许的实体声明。", code: "document.docx.encoding")
         }
         let parser = XMLParser(data: xml)
         parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false
         parser.externalEntityResolvingPolicy = .never; parser.delegate = delegate
         let parsed = parser.parse()
         if let body = delegate as? BodyReader, let error = body.error { throw error }
-        guard parsed else { throw WorkflowIssue("DOCX XML损坏或超过读取预算。") }
+        guard parsed else { throw WorkflowIssue("DOCX XML损坏或超过读取预算。", code: "document.docx.xmlBudget") }
     }
 
     private final class PackageReader: NSObject, XMLParserDelegate {
@@ -115,7 +115,7 @@ enum DocxTextReader {
     /// not ZIP64, multipart, encrypted, or ambiguous/trailing packages.
     private static func validateZIP32(_ data: Data) throws {
         let bytes = Array(data)
-        func fail() -> WorkflowIssue { WorkflowIssue("DOCX 压缩目录损坏，或使用了未支持的ZIP64、分卷、加密格式。") }
+        func fail() -> WorkflowIssue { WorkflowIssue("DOCX 压缩目录损坏，或使用了未支持的ZIP64、分卷、加密格式。", code: "document.docx.archiveFormat") }
         func fits(_ p: Int, _ n: Int, before end: Int? = nil) -> Bool {
             let end = end ?? bytes.count
             return p >= 0 && n >= 0 && p <= end && n <= end - p
@@ -196,9 +196,9 @@ enum DocxTextReader {
                     qualifiedName: String?, attributes: [String: String]) {
             depth += 1
             do { try Task.checkCancellation() } catch { self.error = error; parser.abortParsing(); return }
-            guard depth <= 128 else { error = WorkflowIssue("DOCX XML 嵌套超过预算。"); parser.abortParsing(); return }
+            guard depth <= 128 else { error = WorkflowIssue("DOCX XML 嵌套超过预算。", code: "document.docx.xmlDepth"); parser.abortParsing(); return }
             if namespaceURI == "http://schemas.openxmlformats.org/markup-compatibility/2006", name == "AlternateContent" {
-                error = WorkflowIssue("DOCX 包含互斥兼容内容；请先导出PDF或纯文本，避免重复或遗漏正文。")
+                error = WorkflowIssue("DOCX 包含互斥兼容内容；请先导出PDF或纯文本，避免重复或遗漏正文。", code: "document.docx.alternateContent")
                 parser.abortParsing(); return
             }
             guard namespaces.contains(namespaceURI ?? "") else { return }
@@ -215,7 +215,7 @@ enum DocxTextReader {
         func parser(_ parser: XMLParser, foundCDATA data: Data) {
             guard textDepth != nil else { return }
             guard let string = String(data: data, encoding: .utf8) else {
-                error = WorkflowIssue("DOCX CDATA编码无效。"); parser.abortParsing(); return
+                error = WorkflowIssue("DOCX CDATA编码无效。", code: "document.docx.cdata"); parser.abortParsing(); return
             }
             append(string, parser: parser)
         }
@@ -229,7 +229,7 @@ enum DocxTextReader {
             depth -= 1
         }
         func parser(_ parser: XMLParser, resolveExternalEntityName name: String, systemID: String?) -> Data? {
-            error = WorkflowIssue("DOCX 外部实体不允许读取。"); parser.abortParsing(); return nil
+            error = WorkflowIssue("DOCX 外部实体不允许读取。", code: "document.docx.externalEntity"); parser.abortParsing(); return nil
         }
     }
 }

@@ -244,7 +244,7 @@ struct ChatToolsPanel: View {
                 WorkbenchPicker(workflowText(copyLanguage, "chat.toolsPanel.to"), selection: $to) { WorkbenchChoiceForEach(units.filter { $0.family == from.family }, id: \.rawValue) { WorkbenchChoice(workflowText(copyLanguage, "chat.toolsPanel.unit." + $0.rawValue), value:$0) } }
             }
             Button(workflowText(copyLanguage, "chat.toolsPanel.convert")) {
-                guard let number = Double(left) else { issue = workflowText(copyLanguage, "chat.toolsPanel.enterANumber"); return }
+                guard let number = Double(left) else { issue = workflowText(copyLanguage, "chat.toolsPanel.enterANumber"); issueCode = "chat.toolsPanel.enterANumber"; return }
                 run(.units(.init(value: number, from: from, to: to)))
             }.disabled(chat.isToolRunning)
         case "time":
@@ -282,7 +282,7 @@ struct ChatToolsPanel: View {
     }
     private func pageReadIssue(_ url: URL) -> String? {
         do { try ChatWebPageClient.validateReadURL(url); return nil }
-        catch { return ChatErrorText.display(error.localizedDescription, language: language) }
+        catch { return ChatErrorText.display(error.localizedDescription, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:], language: language) }
     }
 
 }

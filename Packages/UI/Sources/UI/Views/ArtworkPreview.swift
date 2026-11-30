@@ -61,7 +61,7 @@ struct ArtworkThumbnail: View {
 }
 
 enum ArtworkZoom: String, CaseIterable {
-    case fit = "适合窗口"
+    case fit = "fit"
     case actual = "100%"
     case double = "200%"
     case quadruple = "400%"

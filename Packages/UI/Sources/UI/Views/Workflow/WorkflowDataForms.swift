@@ -350,7 +350,7 @@ enum WorkflowFormSupport {
         try nextType.validateDefinition()
         guard !nextName.isEmpty, nextName.utf8.count <= 256,
               !result.fields.enumerated().contains(where: { $0.offset != index && $0.element.name == nextName }) else {
-            throw WorkflowIssue("Field names must be nonempty and unique.")
+            throw WorkflowIssue("Field names must be nonempty and unique.", code: "workflow.validation.recordFieldNames")
         }
 
         var fallbackFields: [String: WorkflowDatum] = [:]

@@ -29,16 +29,6 @@ struct ChatDisplayPreferencesPanel: View {
     private enum PaletteField: String, CaseIterable {
         case foreground, secondary, canvas, panel, accent
 
-        var title: (String, String) {
-            switch self {
-            case .foreground: return ("Primary text", "主要文字")
-            case .secondary: return ("Secondary text", "次要文字")
-            case .canvas: return ("Canvas background", "画布背景")
-            case .panel: return ("Panel background", "面板背景")
-            case .accent: return ("Accent and links", "强调色与链接")
-            }
-        }
-
         func value(in palette: WorkbenchPalette) -> String {
             switch self {
             case .foreground: palette.foreground
@@ -60,32 +50,32 @@ struct ChatDisplayPreferencesPanel: View {
         }
     }
 
-    private func wording(_ en: String, _ zh: String) -> String {
+    private func wording(_ en: String = "", _ zh: String = "") -> String {
         language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? zh : en
     }
 
-    private func label(_ key: String, _ en: String, _ zh: String) -> String {
+    private func label(_ key: String, _ en: String = "", _ zh: String = "") -> String {
         workflowText(language, "refinement.appearance." + key, fallback: wording(en, zh))
     }
 
     private func issueLabel(_ issue: String) -> String {
         if issue == "invalid color or transparency" {
-            return label("contrast.invalid", "Invalid color or transparency", "颜色或透明度无效")
+            return label("contrast.invalid")
         }
         let parts = issue.components(separatedBy: " on ")
         guard parts.count == 2 else { return issue }
         let ink: String
         switch parts[0] {
-        case "foreground": ink = label("contrast.foreground", "primary text", "主要文字")
-        case "secondary": ink = label("contrast.secondary", "secondary text", "次要文字")
-        case "accent": ink = label("contrast.accent", "accent", "强调色")
+        case "foreground": ink = label("contrast.foreground")
+        case "secondary": ink = label("contrast.secondary")
+        case "accent": ink = label("contrast.accent")
         default: return issue
         }
         let background: String
         switch parts[1] {
-        case "canvas": background = label("contrast.canvas", "canvas", "画布")
-        case "panel": background = label("contrast.panel", "panel", "面板")
-        case "opaque panel": background = label("contrast.opaquePanel", "opaque panel fallback", "不透明面板回退")
+        case "canvas": background = label("contrast.canvas")
+        case "panel": background = label("contrast.panel")
+        case "opaque panel": background = label("contrast.opaquePanel")
         default: return issue
         }
         return workflowText(language, "refinement.appearance.contrast.pair",
@@ -134,7 +124,7 @@ struct ChatDisplayPreferencesPanel: View {
     private func paletteField(_ field: PaletteField) -> some View {
         let key = draftKey(field)
         let draft = hexDrafts[key]
-        let title = label("palette." + field.rawValue, field.title.0, field.title.1)
+        let title = label("palette." + field.rawValue)
         return VStack(alignment: .leading, spacing: 3) {
             ColorPicker(title, selection: Binding(get: { paletteColor(field.value(in: selectedPalette)) }, set: { value in
                 guard let rgb = NSColor(value).usingColorSpace(.sRGB) else { return }
@@ -147,8 +137,7 @@ struct ChatDisplayPreferencesPanel: View {
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("workbench-\(key)")
             if let draft, !WorkbenchPalette.isValidHex(draft) {
-                Text(label("palette.invalid", "Use #RRGGBB (six hexadecimal digits). The saved color is unchanged.",
-                           "请输入 #RRGGBB（六位十六进制）。已保存颜色不会改变。"))
+                Text(label("palette.invalid"))
                     .font(.caption).foregroundStyle(.red)
             }
         }
@@ -157,13 +146,13 @@ struct ChatDisplayPreferencesPanel: View {
     private func appearancePreview(for scheme: ColorScheme) -> some View {
         let palette = state.preferences.resolvedAppearance.palette(for: scheme)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(label("preview.title", "Preview", "预览")).font(.caption.weight(.semibold))
+            Text(label("preview.title")).font(.caption.weight(.semibold))
             VStack(alignment: .leading, spacing: 5) {
-                Text(label("preview.heading", "A new idea", "新的灵感"))
+                Text(label("preview.heading"))
                     .font(.headline).foregroundStyle(palette.foregroundColor)
-                Text(label("preview.body", "Your work stays in your project.", "作品保存在你的项目中。"))
+                Text(label("preview.body"))
                     .font(.subheadline).foregroundStyle(palette.secondaryColor)
-                Text(label("preview.link", "View details", "查看详情"))
+                Text(label("preview.link"))
                     .font(.subheadline).foregroundStyle(palette.accentColor)
             }
             .padding(12)
@@ -171,28 +160,28 @@ struct ChatDisplayPreferencesPanel: View {
             .workbenchPanel(cornerRadius: 12)
             HStack(alignment: .top, spacing: 12) {
                 ZStack(alignment: .topLeading) {
-                    Text(label("preview.node", "Example node", "示例节点")).padding(12)
+                    Text(label("preview.node")).padding(12)
                         .frame(width: 140, height: 76).workbenchPanel(cornerRadius: 12)
                         .workbenchSurface(.node, group: previewGroup + ":back")
-                    Text(label("preview.result", "Example result", "示例结果")).padding(12)
+                    Text(label("preview.result")).padding(12)
                         .frame(width: 140, height: 76).workbenchPanel(cornerRadius: 12)
                         .workbenchSurface(.node, group: previewGroup + ":front").offset(x: 26, y: 26)
                 }.frame(width: 170, height: 110)
                 VStack(spacing: 0) {
                     HStack {
-                        Text(label("preview.tools", "Preview tools", "预览工具"))
+                        Text(label("preview.tools"))
                         Spacer()
-                        WorkbenchMenu(label("preview.menu", "Preview menu", "预览菜单")) {
-                            WorkbenchMenuAction(label("preview.fake", "Example action", "示例操作")) { }
-                            WorkbenchSubmenu(label("preview.submenu", "Example submenu", "示例子菜单")) {
-                                WorkbenchMenuAction(label("preview.fake", "Example action", "示例操作")) { }
+                        WorkbenchMenu(label("preview.menu")) {
+                            WorkbenchMenuAction(label("preview.fake")) { }
+                            WorkbenchSubmenu(label("preview.submenu")) {
+                                WorkbenchMenuAction(label("preview.fake")) { }
                             }
                         }
                     }.padding(8).workbenchPanel(cornerRadius: 0).workbenchSurface(.scrollEdge)
                     WorkbenchScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(1...12, id: \.self) { index in
-                                Text(label("preview.row", "Example", "示例") + " " + String(index)).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(label("preview.row") + " " + String(index)).frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }.padding(8)
                     }.frame(height: 70)
@@ -302,20 +291,19 @@ struct ChatDisplayPreferencesPanel: View {
     var body: some View {
         Form {
             if state.hasInvalidStoredRecord {
-                Text(label("invalidRecord", "Saved chat display settings are invalid. The original record is preserved. Reset it to edit these settings.",
-                           "已保存的聊天显示设置无效。原始记录已保留。重置后才能编辑这些设置。"))
+                Text(label("invalidRecord"))
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("chat-display-invalid-record")
-                Button(label("resetSettings", "Reset display settings", "重置显示设置")) { state.reset() }
+                Button(label("resetSettings")) { state.reset() }
                     .accessibilityIdentifier("chat-display-reset")
             }
 
             Section {
-            WorkbenchPicker(label("theme", "Appearance", "外观"), selection: Binding(
+            WorkbenchPicker(label("theme"), selection: Binding(
                 get: { state.preferences.theme }, set: { value in change { $0.theme = value } })) {
-                    WorkbenchChoice(label("system", "System", "跟随系统"), value:ChatDisplayPreferences.Theme.system)
-                    WorkbenchChoice(label("light", "Light", "浅色"), value:ChatDisplayPreferences.Theme.light)
-                    WorkbenchChoice(label("dark", "Dark", "深色"), value:ChatDisplayPreferences.Theme.dark)
+                    WorkbenchChoice(label("system"), value:ChatDisplayPreferences.Theme.system)
+                    WorkbenchChoice(label("light"), value:ChatDisplayPreferences.Theme.light)
+                    WorkbenchChoice(label("dark"), value:ChatDisplayPreferences.Theme.dark)
                 }
                 .accessibilityIdentifier("chat-display-theme").workbenchHelp("SETTINGS-THEME")
 
@@ -323,33 +311,33 @@ struct ChatDisplayPreferencesPanel: View {
 
             canvasSettings
 
-            Section(label("effects", "Effects", "视觉效果")) {
+            Section(label("effects")) {
                 if state.preferences.appearance?.local == nil {
                 VStack(alignment: .leading) {
-                    Text("\(label("backgroundTransparency", "Canvas color blend", "画布底色占比")): \(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100))%")
+                    Text("\(label("backgroundTransparency")): \(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100))%")
                     WorkbenchValueSlider(value: state.preferences.resolvedAppearance.backgroundTransparency,
-                        label: label("backgroundTransparency", "Canvas color blend", "画布底色占比"), preview: { blendDraft = $0 },
+                        label: label("backgroundTransparency"), preview: { blendDraft = $0 },
                         commit: { value in change { preferences in
                             var appearance = preferences.resolvedAppearance; appearance.backgroundTransparency = value; preferences.appearance = appearance
                         } }).frame(height: 24)
-                        .accessibilityLabel(label("backgroundTransparency", "Canvas color blend", "画布底色占比"))
+                        .accessibilityLabel(label("backgroundTransparency"))
                         .accessibilityValue("\(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100))%")
                         .accessibilityIdentifier("workbench-background-transparency")
-                        .help(label("backgroundBlendHint", "0% panel color; 100% canvas color.", "0% 为面板色，100% 为画布色。"))
+                        .help(label("backgroundBlendHint"))
                 }
                 }
                 VStack(alignment: .leading) {
-                    Text("\(label("motion", "Decorative motion", "装饰性动态")): \(Int(state.preferences.resolvedAppearance.motion * 100))%")
+                    Text("\(label("motion")): \(Int(state.preferences.resolvedAppearance.motion * 100))%")
                     WorkbenchValueSlider(value: state.preferences.resolvedAppearance.motion,
-                        label: label("motion", "Decorative motion", "装饰性动态"), preview: { motionDraft = $0 },
+                        label: label("motion"), preview: { motionDraft = $0 },
                         commit: { value in change { preferences in
                             var appearance = preferences.resolvedAppearance; appearance.motion = value; preferences.appearance = appearance
                         } }).frame(height: 24)
-                        .accessibilityLabel(label("motion", "Decorative motion", "装饰性动态"))
+                        .accessibilityLabel(label("motion"))
                         .accessibilityValue("\(Int(state.preferences.resolvedAppearance.motion * 100))%")
                         .accessibilityIdentifier("workbench-motion").workbenchHelp("SETTINGS-MOTION")
                 }
-                Toggle(label("lightweight", "Lightweight appearance", "轻量外观"), isOn: Binding(
+                Toggle(label("lightweight"), isOn: Binding(
                     get: { state.preferences.resolvedAppearance.lightweight },
                     set: { value in change { preferences in
                         var appearance = preferences.resolvedAppearance
@@ -357,35 +345,33 @@ struct ChatDisplayPreferencesPanel: View {
                         preferences.appearance = appearance
                     } }))
                     .accessibilityIdentifier("workbench-lightweight")
-                Text(label("performanceNote",
-                           "Glass samples only D’s background. Lightweight appearance uses solid panels and removes decorative motion.",
-                           "玻璃只采样 D 的背景。轻量外观使用实色面板并关闭装饰性动态。"))
+                Text(label("performanceNote"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .disabled(state.hasInvalidStoredRecord)
             Section(consistencyText(language, "copy.textDisplay")) {
             Stepper(value: Binding(get: { state.preferences.textPointSize },
                                    set: { value in change { $0.textPointSize = value } }), in: 12...28) {
-                Text("\(label("textSize", "Text size", "文字大小")): \(state.preferences.textPointSize) pt")
+                Text("\(label("textSize")): \(state.preferences.textPointSize) pt")
             }
             .accessibilityIdentifier("chat-display-text-size")
 
             Stepper(value: Binding(get: { state.preferences.transcriptWidth },
                                    set: { value in change { $0.transcriptWidth = value } }), in: 480...1100, step: 20) {
-                Text("\(label("transcriptWidth", "Transcript width", "记录宽度")): \(state.preferences.transcriptWidth) pt")
+                Text("\(label("transcriptWidth")): \(state.preferences.transcriptWidth) pt")
             }
             .accessibilityIdentifier("chat-display-transcript-width")
 
-            Toggle(label("wrapCode", "Wrap code lines", "代码自动换行"), isOn: Binding(
+            Toggle(label("wrapCode"), isOn: Binding(
                 get: { state.preferences.wrapsCode }, set: { value in change { $0.wrapsCode = value } }))
                 .accessibilityIdentifier("chat-display-code-wrap")
 
             }.disabled(state.hasInvalidStoredRecord)
             DisclosureGroup(consistencyText(language, "copy.advancedColors")) {
-            Section(label("colors", "Workbench colors", "工作台配色")) {
-                WorkbenchPicker(label("editingPalette", "Editing palette", "编辑配色"), selection: $editingScheme) {
-                    WorkbenchChoice(label("light", "Light", "浅色"), value:ColorScheme.light)
-                    WorkbenchChoice(label("dark", "Dark", "深色"), value:ColorScheme.dark)
+            Section(label("colors")) {
+                WorkbenchPicker(label("editingPalette"), selection: $editingScheme) {
+                    WorkbenchChoice(label("light"), value:ColorScheme.light)
+                    WorkbenchChoice(label("dark"), value:ColorScheme.dark)
                 }
                 .accessibilityIdentifier("workbench-palette-selection")
                 ForEach(PaletteField.allCases, id: \.self) { field in
@@ -394,13 +380,13 @@ struct ChatDisplayPreferencesPanel: View {
                 let issues = selectedPalette.contrastIssues(
                     backgroundTransparency: state.preferences.resolvedAppearance.backgroundTransparency)
                 if !issues.isEmpty {
-                    Text(label("contrast.low", "Low contrast: ", "对比度较低：") +
-                         issues.map(issueLabel).joined(separator: label("contrast.separator", ", ", "、")))
+                    Text(label("contrast.low") +
+                         issues.map(issueLabel).joined(separator: label("contrast.separator")))
                         .font(.caption).foregroundStyle(.red)
                         .accessibilityIdentifier("workbench-low-contrast")
                 }
                 appearancePreview(for: editingScheme)
-                Button(label("resetPalette", "Reset selected palette", "重置当前配色")) {
+                Button(label("resetPalette")) {
                     let scheme = editingScheme
                     if change({ preferences in
                         var appearance = preferences.resolvedAppearance

@@ -86,10 +86,10 @@ enum VideoCreationButtonHandler {
         return (try? draft.makeRequest()) != nil
     }
 
-    static func submissionMessage(_ draft: VideoCreationDraft, hostAllowsGeneration: Bool) -> String {
-        guard !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "请输入提示词。" }
-        guard isValid(draft) else { return "参数不受当前视频模型支持；输入保持不变。" }
-        guard hostAllowsGeneration else { return "尚不能生成，请检查模型状态或等待当前任务结束。" }
-        return "准备就绪。"
+    @MainActor static func submissionMessage(_ draft: VideoCreationDraft, hostAllowsGeneration: Bool, language: UILanguageStore? = nil) -> String {
+        guard !draft.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return workflowText(language, "consistency.audio.copy52") }
+        guard isValid(draft) else { return workflowText(language, "video.creation.invalidParameters") }
+        guard hostAllowsGeneration else { return workflowText(language, "consistency.audio.copy59") }
+        return workflowText(language, "consistency.audio.copy60")
     }
 }

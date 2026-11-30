@@ -854,7 +854,7 @@ struct WorkflowGraphSurface: View {
               !readOnly, controller.canEditCanvas, controller.readOnlyReason == nil,
               controller.graph == nil || scope.isCurrent(in: controller) else { return false }
         if intersectsNode(rawPoint) {
-            controller.errorMessage = workflowText(languageStore, "container.dropTarget")
+            controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
             return true
         }
         return onDropCanvasFile(url, rawPoint)
@@ -884,7 +884,7 @@ struct WorkflowGraphSurface: View {
         guard scope.isCurrent(in: controller) else { return false }
         if item.libraryPayload != nil {
             if intersectsNode(rawPoint) {
-                controller.errorMessage = workflowText(languageStore, "container.dropTarget")
+                controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
                 return true
             }
         }
@@ -1423,7 +1423,7 @@ private struct WorkflowNodeCard: View {
 
     private func acceptAsset(_ items: [WorkflowCanvasTransfer]) -> Bool {
         if items.count == 1, items[0].libraryPayload != nil {
-            controller.errorMessage = workflowText(languageStore, "container.dropTarget")
+            controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
             return true
         }
         guard items.count == 1, !readOnly, controller.canEditCanvas,

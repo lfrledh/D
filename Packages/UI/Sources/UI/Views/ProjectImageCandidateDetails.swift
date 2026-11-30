@@ -113,7 +113,7 @@ struct ProjectImageMetadataEditor: View {
             .workbenchCloseProtection(isDirty: name != originalName || note != originalNote, isSaving: saving, save: { try await saveDraft() })
     }
     private func saveDraft() async throws {
-        guard let owner, let baseline else { throw WorkflowIssue("作品所属实例不可访问，草稿保留。") }
+        guard let owner, let baseline else { throw WorkflowIssue("作品所属实例不可访问，草稿保留。", code: "consistency.ownedIssue.e41") }
         try await model.projectSession.saveAssetAnnotations(owner: owner, expected: baseline,
             name: name.utf8.elementsEqual(baseline.name.utf8) ? nil : name,
             note: note.utf8.elementsEqual(baseline.note.utf8) ? nil : note)

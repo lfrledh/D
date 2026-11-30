@@ -83,7 +83,7 @@ public struct ModelLibraryView: View {
             if let operation = model.globalOperation {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text(text("operation." + String(describing: operation), operation.title))
+                    Text(text("operation." + String(describing: operation)))
                     if operation == .preparing { Button(text("cancel", "取消")) { model.cancelPreparation() } }
                     if operation == .copying || operation == .registering { Button(text("cancel", "取消")) { model.cancelImport() } }
                     Spacer()
@@ -168,10 +168,10 @@ public struct ModelLibraryView: View {
                 }.frame(maxHeight: .infinity)
                 Divider()
                 HStack(spacing: 8) {
-                    Text(text("queue." + (model.snapshot?.queueState.rawValue ?? "waitingForResume"), "等待队列开始")).lineLimit(2)
+                    Text(text("queue." + (model.snapshot?.queueState.rawValue ?? "waitingForResume"))).lineLimit(2)
                     Spacer(minLength: 4)
                     if let speed = rate.bytesPerSecond, speed > 0 { Text(ModelLibraryModel.formatBytes(UInt64(speed)) + "/s").monospacedDigit() }
-                    Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue", "开始全部")) {
+                    Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
                         Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
                     }.disabled(model.rootURL == nil || model.queueCommandPending)
                         .help(text("background", "关闭面板后，下载继续。"))
@@ -262,7 +262,7 @@ public struct ModelLibraryView: View {
             Button(text("acquire", "新建下载…")) { model.requestAcquisition() }
                 .accessibilityIdentifier("model-manager-acquire")
             if model.workspace == "downloads" {
-                Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue", "开始全部")) {
+                Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
                     Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
                 }.disabled(model.rootURL == nil || model.queueCommandPending)
             }
@@ -525,8 +525,8 @@ public struct ModelLibraryView: View {
         return ModelAcquisitionInformation.descriptor(entry)
     }
     private func taskStatus(_ task: ModelDownloadTask) -> String {
-        if let pending = model.pendingDownloadAction(for: task) { return text("pending." + String(describing: pending), pending.title) }
-        if task.state == .queued, !model.queueIsRunning { return text("waitingQueue", "等待队列开始") }
+        if let pending = model.pendingDownloadAction(for: task) { return text("pending." + String(describing: pending)) }
+        if task.state == .queued, !model.queueIsRunning { return text("waitingQueue") }
         if task.state == .completed, task.postActionError != nil, model.currentDownloadResource(for: task)?.record.registrationState != .registered { return text("registrationIncomplete", "下载完成 · 登记未完成") }
         return downloadState(task.state)
     }
@@ -540,7 +540,7 @@ public struct ModelLibraryView: View {
             case .downloading, .verifying, .publishing:
                 Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task.id) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
             case .paused, .cancelled, .failed:
-                Button(text(!model.queueIsRunning ? "queueOne" : task.state == .paused ? "continue" : task.state == .failed ? "retry" : "start", "继续")) { Task { await model.continueTask(task) } }
+                Button(text(!model.queueIsRunning ? "queueOne" : task.state == .paused ? "continue" : task.state == .failed ? "retry" : "start")) { Task { await model.continueTask(task) } }
                     .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
             case .completed:
                 let resource = model.currentDownloadResource(for: task)
@@ -569,7 +569,7 @@ public struct ModelLibraryView: View {
                 WorkbenchMenuAction(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
             }
             WorkbenchMenuDivider()
-            WorkbenchMenuAction(text(task.state == .completed ? "deleteRecord" : "deleteTask", "删除…"), role: .destructive) {
+            WorkbenchMenuAction(text(task.state == .completed ? "deleteRecord" : "deleteTask"), role: .destructive) {
                 cleanupPartial = false; deletingTask = task
             }
         }.disabled(model.pendingActions[task.resourceID.modelID] != nil)

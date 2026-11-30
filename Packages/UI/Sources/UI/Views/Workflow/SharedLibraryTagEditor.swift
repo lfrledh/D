@@ -17,7 +17,7 @@ struct SharedLibraryTagTarget: Identifiable {
         switch state {
         case .valid(let names): (names, nil)
         case .missing: ([], nil)
-        case .corrupt: ([], "Legacy tags are damaged / 旧标签损坏，原记录已保留，暂停整合。")
+        case .corrupt: ([], "Legacy tags are damaged")
         }
     }
 }
@@ -146,7 +146,7 @@ struct SharedLibraryTagEditor: View {
     }
     private func saveDraft() throws {
         try validateTarget()
-        guard name.isEmpty else { throw WorkflowIssue(text("invalidName", "")) }
+        guard name.isEmpty else { throw WorkflowIssue(text("invalidName", ""), code: "metadata.tags.invalidName") }
         let keys = Set(targets.filter { !$0.isRuntime }.map(\.key)).subtracting(baseline.integratedKeys)
         var legacy: [String: [String]] = [:]
         for target in targets where keys.contains(target.key) {
@@ -232,7 +232,7 @@ struct WorkflowAssetMetadataHost: View {
         let requested = target, expected = identity
         await state.load(identity: expected) {
             let value = try await controller.services.store.assetMetadataSnapshot(id: requested.assetID, reference: requested)
-            guard controller.canReadLibraryMetadata, controller.projectInstanceID == value.instanceID else { throw WorkflowIssue("Metadata owner closed / 所属实例已关闭。") }
+            guard controller.canReadLibraryMetadata, controller.projectInstanceID == value.instanceID else { throw WorkflowIssue("Metadata owner closed", code: "metadata.failure.ownerClosed") }
             return value
         }
     }
@@ -245,7 +245,7 @@ struct WorkflowAssetMetadataHost: View {
             guard controller.canReadLibraryMetadata, controller.projectID == project,
                   controller.projectInstanceID == instance,
                   assetID.map({ id in controller.availableAssets.contains { $0.id == id } }) ?? true else {
-                throw WorkflowIssue("The current project or selected content has changed. These changes have not been saved. / 当前项目或所选内容已发生变化，本次修改尚未保存。", code: "metadata.error.targetUnavailable")
+                throw WorkflowIssue("The current project or selected content has changed. These changes have not been saved.", code: "metadata.error.targetUnavailable")
             }
             guard controller.canEditLibraryMetadata else {
                 throw WorkflowIssue("Metadata editing is temporarily busy.", code: "container.issue.busy")

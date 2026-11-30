@@ -35,25 +35,25 @@ public struct WorkbenchSettingsView: View {
         let first = Section(rawValue: initialSection) ?? .appearance
         _selected = State(initialValue: first); _visited = State(initialValue: [first])
     }
-    private func text(_ key: String, _ en: String, _ zh: String) -> String {
+    private func text(_ key: String, _ en: String = "", _ zh: String = "") -> String {
         language.text("refinement.settings." + key,
             fallback: language.effectiveLanguageIdentifier.hasPrefix("zh") ? zh : en)
     }
     private func title(_ section: Section) -> String {
         switch section {
         case .about: workflowText(language, "tips.about")
-        case .appearance: text("appearance", "Appearance", "外观")
-        case .files: text("files", "Files", "文件")
+        case .appearance: text("appearance")
+        case .files: text("files")
         case .models: workflowText(language, "modelManagement.storageTitle")
-        case .network: text("networkCredentials", "Network and access", "网络与访问")
-        case .defaults: text("chatDefaults", "Chat", "聊天")
-        case .voice: text("voice", "Sound", "声音")
-        case .language: text("language", "Language", "语言")
-        case .assistance: text("operation", "Keyboard and Mouse", "键盘与鼠标")
+        case .network: text("networkCredentials")
+        case .defaults: text("chatDefaults")
+        case .voice: text("voice")
+        case .language: text("language")
+        case .assistance: text("operation")
         }
     }
     private var unavailableChat: some View {
-        Text(text("chatUnavailable2", "No chat workspace is available. Opening this page does not create one.", "当前没有可用的聊天工作区；打开此页不会新建会话。")).foregroundStyle(.secondary)
+        Text(text("chatUnavailable2")).foregroundStyle(.secondary)
     }
     @ViewBuilder private func settingsPage(_ section: Section) -> some View {
         switch section {
@@ -70,20 +70,18 @@ public struct WorkbenchSettingsView: View {
                     case .files:
                         Form {
                             if let projectPath {
-                                LabeledContent(text("targetProject", "Target project", "目标项目"), value: projectPath)
-                                Button(text("projectFiles", "Project files, locations and backups…", "项目文件、位置与备份…"), action: { onProjectFiles?() })
+                                LabeledContent(text("targetProject"), value: projectPath)
+                                Button(text("projectFiles"), action: { onProjectFiles?() })
                                     .accessibilityIdentifier("settings-project-files").disabled(onProjectFiles == nil)
                             } else {
-                                Text(text("noProject", "No project is open.", "尚未打开项目。"))
-                                Button(text("openProject", "Open or create a project…", "打开或新建项目…"), action: { onProjectFiles?() })
+                                Text(text("noProject"))
+                                Button(text("openProject"), action: { onProjectFiles?() })
                                     .accessibilityIdentifier("settings-open-project").disabled(onProjectFiles == nil)
                             }
                             if onProjectFiles == nil {
-                                Text(text("filesUnavailable", "Project navigation is unavailable while the workspace is not ready. Open a project from the application File menu or resolve the startup error.",
-                                          "工作区尚未就绪，项目导航不可用。请从应用文件菜单打开项目，或先处理启动错误。")).font(.caption).foregroundStyle(.secondary)
+                                Text(text("filesUnavailable")).font(.caption).foregroundStyle(.secondary)
                             }
-                            Text(text("cacheNote", "The runtime manages caches and temporary output. Moving model files respects active resource protection.",
-                                      "缓存与临时产物由现有运行时管理。更改模型位置仍遵守正在使用的资源保护。"))
+                            Text(text("cacheNote"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let error = library.errorMessage { Text(error).foregroundStyle(.red) }
                         }.formStyle(.grouped)
@@ -97,7 +95,7 @@ public struct WorkbenchSettingsView: View {
                     case .network:
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                Text(text("proxyNote", "D uses the system network configuration.", "沿用系统网络配置。")).font(.caption).foregroundStyle(.secondary)
+                                Text(text("proxyNote")).font(.caption).foregroundStyle(.secondary)
                                 Divider()
                                 if let chat { ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid()) } else { unavailableChat }
                             }.padding(20)
@@ -114,7 +112,7 @@ public struct WorkbenchSettingsView: View {
                     case .voice:
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                Toggle(text("endSound", "Sound after a result is saved", "结果保存后播放提示音"), isOn: Binding(
+                                Toggle(text("endSound"), isOn: Binding(
                                     get: { model.chatDisplaySettings.preferences.endSound == true },
                                     set: { value in var next = model.chatDisplaySettings.preferences; next.endSound = value; model.chatDisplaySettings.update(next) }))
                                     .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
@@ -128,24 +126,24 @@ public struct WorkbenchSettingsView: View {
                                 Text(title(.assistance)).font(.headline)
                                 WorkflowKeyboardSettings(state: model.chatDisplaySettings)
                                 Divider()
-                                WorkbenchPicker(text("sendShortcut", "Send shortcut", "发送快捷键"), selection: Binding(
+                                WorkbenchPicker(text("sendShortcut"), selection: Binding(
                                     get: { model.chatDisplaySettings.preferences.sendShortcut },
                                     set: { value in var next = model.chatDisplaySettings.preferences; next.sendShortcut = value; model.chatDisplaySettings.update(next) })) {
                                         WorkbenchChoice("Command–Return", value:ChatDisplayPreferences.SendShortcut.commandReturn)
-                                        WorkbenchChoice(text("return", "Return", "回车"), value:ChatDisplayPreferences.SendShortcut.return)
+                                        WorkbenchChoice(text("return"), value:ChatDisplayPreferences.SendShortcut.return)
                                     }.accessibilityIdentifier("chat-display-send-shortcut")
                                     .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                Text(text("inputHelp2", "System composition, selection and Undo remain available. Shift–Return inserts a newline.", "保留系统组字、选区及撤销。Shift–回车换行。"))
+                                Text(text("inputHelp2"))
                                 Divider()
-                                Text(text("canvas", "Canvas", "画布")).font(.headline)
+                                Text(text("canvas")).font(.headline)
                                 HStack {
-                                    Text(text("wheelSpeed", "Wheel zoom speed", "滚轮缩放速度")).workbenchHelp("WORKSPACE-ZOOM-SPEED")
+                                    Text(text("wheelSpeed")).workbenchHelp("WORKSPACE-ZOOM-SPEED")
                                     Spacer()
                                     Text(String(format: "%.2f×", model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1))
                                         .monospacedDigit()
                                 }
                                 HStack {
-                                    Text(text("slow", "Slow", "慢"))
+                                    Text(text("slow"))
                                     Slider(value: Binding(get: { model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1 },
                                         set: { value in
                                             var next = model.chatDisplaySettings.preferences
@@ -153,15 +151,14 @@ public struct WorkbenchSettingsView: View {
                                             model.chatDisplaySettings.update(next)
                                         }), in: WorkflowCanvasNavigationPreferences.speedRange)
                                         .accessibilityIdentifier("canvas-wheel-speed")
-                                        .accessibilityLabel(text("wheelSpeed", "Wheel zoom speed", "滚轮缩放速度"))
-                                    Text(text("fast", "Fast", "快"))
-                                    Button(text("resetWheelSpeed", "Reset Default", "恢复默认")) {
+                                        .accessibilityLabel(text("wheelSpeed"))
+                                    Text(text("fast"))
+                                    Button(text("resetWheelSpeed")) {
                                         var next = model.chatDisplaySettings.preferences; next.canvasNavigation = .init()
                                         model.chatDisplaySettings.update(next)
                                     }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                                 }.disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                Text(text("canvasHelp", "Canvas: pointer selects and connects; hand pans; wheel zooms. Show All Nodes changes the viewport, not node positions.",
-                                          "画布：指针选择和连接；手形平移；滚轮缩放。“显示全部节点”只移动视野，不重排节点。"))
+                                Text(text("canvasHelp"))
                             }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
                         }
         }
@@ -173,7 +170,7 @@ public struct WorkbenchSettingsView: View {
                 WorkbenchFeatureGuideButton(store: featureHelp)
             }.padding(.horizontal, 16).padding(.top, 4)
             if chat != nil && !isChatContextValid() {
-                Text(text("targetChanged2", "The captured workspace changed. Reopen Settings from the intended workspace.", "设置目标已改变，请回到目标工作区后重新打开设置。")).foregroundStyle(.red).padding(.horizontal)
+                Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal)
             }
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {

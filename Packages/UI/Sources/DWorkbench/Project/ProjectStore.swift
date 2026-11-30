@@ -2172,7 +2172,7 @@ public actor ProjectStore {
                 Darwin.close(leafDirectory)
                 // Partial directories are normal after interruption. A missing final leaf is not an error.
                 if status != 0, failure == ENOENT { continue }
-                guard status == 0 else { throw ProjectStoreError.io(String(cString: strerror(failure))) }
+                guard status == 0 else { throw ProjectStoreError.io(String(cString: strerror(failure)), presentationCode: "project.failure.systemError", arguments: ["systemCode": String(failure)]) }
                 let asset: ProjectAsset
                 if case .video(let video) = candidate.jobs[index].request.input {
                     let url = rootURL.appendingPathComponent(relative)
@@ -3319,9 +3319,10 @@ extension ProjectStore {
 
     private func libraryMetadataSnapshots(assetID: UUID?, exactReference: WorkflowAssetReference?) throws -> [ProjectAssetMetadataSnapshot] {
         try checkLocation(); try verifyUnchangedManifest()
-        var archive: WorkflowArchive?, issue: String?
-        do { let state = try workflowState(); archive = state.archive; issue = state.readOnlyReason }
-        catch { issue = error.localizedDescription }
+        var archive: WorkflowArchive?, issue: String?, issueCode: String?
+        var issueArguments: [String: String] = [:]
+        do { let state = try workflowState(); archive = state.archive; issue = state.readOnlyReason; issueCode = state.readOnlyCode; issueArguments = state.readOnlyArguments ?? [:] }
+        catch { issue = error.localizedDescription; let presentation = WorkflowIssue.presentation(for: error); issueCode = presentation?.code ?? "workflow.stepStatus.failed"; issueArguments = presentation?.arguments ?? ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)] }
         let records = Dictionary(grouping: (archive?.assets ?? []).filter { exactReference == nil || $0.reference == exactReference }, by: { $0.reference.assetID })
         let jobs = Dictionary(manifest.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var occurrences: [WorkflowAssetReference: [SharedLibraryAssetOccurrence]] = [:]
@@ -3342,15 +3343,15 @@ extension ProjectStore {
             let record = candidates.count == 1 ? candidates[0] : nil
             return .init(project: manifest, asset: asset, record: record, job: asset.jobID.flatMap { jobs[$0] },
                          occurrences: archive == nil ? nil : candidates.flatMap { occurrences[$0.reference] ?? [] },
-                         sourceIssue: issue ?? (candidates.count > 1 ? "Multiple recorded versions; choose an exact result / 多个版本，请从精确结果查看来源。" : nil))
+                         sourceIssue: issue ?? (candidates.count > 1 ? "Multiple recorded versions; choose an exact result." : nil), sourceIssueCode: issue == nil ? (candidates.count > 1 ? "metadata.failure.multipleVersions" : nil) : issueCode, sourceIssueArguments: issueArguments)
         }
     }
 
     public func assetMetadataSnapshot(id: UUID, reference: WorkflowAssetReference? = nil) throws -> ProjectAssetMetadataSnapshot {
         guard let snapshot = try libraryMetadataSnapshots(assetID: id, exactReference: reference).first else { throw ProjectStoreError.missingAsset }
         if let reference {
-            guard reference.projectID == snapshot.projectID, reference.assetID == id else { throw WorkflowIssue("Asset identity mismatch / 素材身份不符。", code: "project.failure.assetIdentityMismatch") }
-            guard snapshot.record?.reference == reference else { throw WorkflowIssue(snapshot.sourceIssue ?? "Exact asset version unavailable / 此素材版本未登记。") }
+            guard reference.projectID == snapshot.projectID, reference.assetID == id else { throw WorkflowIssue("Asset identity mismatch", code: "project.failure.assetIdentityMismatch") }
+            guard snapshot.record?.reference == reference else { throw WorkflowIssue(snapshot.sourceIssue ?? "Exact asset version unavailable.", code: snapshot.sourceIssueCode ?? "metadata.failure.versionUnavailable", arguments: snapshot.sourceIssueArguments) }
         }
         return snapshot
     }
@@ -3927,7 +3928,7 @@ extension ProjectStore {
               let image = CGImageSourceCreateWithData(data as CFData, nil),
               (CGImageSourceGetType(image) as String?) == "public.png",
               let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else {
-            throw WorkflowIssue("Clipboard image is not a supported PNG. / 剪贴板图像不是受支持的PNG。", code: "project.failure.clipboardPNGUnsupported")
+            throw WorkflowIssue("Clipboard image is not a supported PNG.", code: "project.failure.clipboardPNGUnsupported")
         }
         return try publishWorkflowAsset(data: data, mediaType: "image/png", metadata: .init(
             width: props[kCGImagePropertyPixelWidth as String] as? Int,
@@ -5011,7 +5012,7 @@ extension ProjectStore {
             }
             guard matches.count == 1 else {
                 let error = failures.first
-                let failure = error.map { AssetFileOperationFailure(AssetFileOperationFailure.classify($0), diagnostic: String(reflecting: $0) + "\n" + $0.localizedDescription) }
+                let failure = error.map { AssetFileOperationFailure(AssetFileOperationFailure.classify($0), diagnostic: String(reflecting: $0) + "\n" + $0.localizedDescription, cause: $0) }
                 results.append(.init(id: asset.id, matched: false, message: error?.localizedDescription ?? (matches.isEmpty ? "No matching file" : "Multiple matching files"),
                     outcome: matches.isEmpty && error != nil ? .failed : (matches.isEmpty ? .noMatch : .ambiguous), assetName: asset.name, sourcePath: source, failure: failure)); continue
             }
@@ -5021,7 +5022,7 @@ extension ProjectStore {
                 results.append(.init(id: asset.id, matched: true, message: "Relinked", outcome: .relocated, assetName: asset.name, sourcePath: source))
             } catch {
                 results.append(.init(id: asset.id, matched: false, message: error.localizedDescription, outcome: error is CancellationError ? .cancelled : .failed,
-                    assetName: asset.name, sourcePath: source, failure: .init(AssetFileOperationFailure.classify(error), diagnostic: String(reflecting: error) + "\n" + error.localizedDescription)))
+                    assetName: asset.name, sourcePath: source, failure: .init(AssetFileOperationFailure.classify(error), diagnostic: String(reflecting: error) + "\n" + error.localizedDescription, cause: error)))
             }
         }
         return results
@@ -5110,7 +5111,7 @@ extension ProjectStore {
         } catch {
             if let published {
                 throw AssetFileOperationFailure(AssetFileOperationFailure.classify(error), stage: stage,
-                    destination: published, diagnostic: String(reflecting: error) + "\n" + error.localizedDescription)
+                    destination: published, diagnostic: String(reflecting: error) + "\n" + error.localizedDescription, cause: error)
             }
             throw error
         }
@@ -5133,7 +5134,7 @@ extension ProjectStore {
             } catch {
                 results.append(.init(id: item.asset.id, matched: false, message: error.localizedDescription,
                     outcome: error is CancellationError ? .cancelled : .failed, assetName: item.asset.name, sourcePath: source,
-                    failure: error as? AssetFileOperationFailure ?? .init(AssetFileOperationFailure.classify(error), diagnostic: String(reflecting: error) + "\n" + error.localizedDescription)))
+                    failure: error as? AssetFileOperationFailure ?? .init(AssetFileOperationFailure.classify(error), diagnostic: String(reflecting: error) + "\n" + error.localizedDescription, cause: error)))
             }
             if let result = results.last { afterItem(result) }
         }

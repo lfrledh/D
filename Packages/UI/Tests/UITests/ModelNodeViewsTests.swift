@@ -30,12 +30,12 @@ struct ModelNodeViewsTests {
     func tagEditorUsesRealStoreCallbackAndPreservesDraftAccordingToAction() throws {
         let modelID = "editor-\(UUID().uuidString)"
         let store = ModelNodeTagStore()
-        let persist: ([String]) -> String? = { tags in
+        let persist: ([String]) -> WorkflowIssue? = { tags in
             do {
                 try store.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return error.localizedDescription
+                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
 
@@ -55,9 +55,9 @@ struct ModelNodeViewsTests {
 
         editor = ModelNodeTagEditorState(tagState: .valid(["收藏"]))
         editor.draft = " 收藏 "
-        #expect(editor.proposedAddition() == .failure("这个标签已经存在。"))
+        #expect(editor.proposedAddition() == .failure(.init("Duplicate tag.", code: "consistency.ownedIssue.e43")))
         editor.draft = " \n "
-        #expect(editor.proposedAddition() == .failure("请输入标签内容。"))
+        #expect(editor.proposedAddition() == .failure(.init("Empty tag.", code: "consistency.ownedIssue.e42")))
 
         let suiteName = "D.ModelNodeViewsTests.\(UUID().uuidString)"
         let settings = try #require(UserDefaults(suiteName: suiteName))
@@ -73,24 +73,24 @@ struct ModelNodeViewsTests {
                 try persistedStore.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return error.localizedDescription
+                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "候选")
-        #expect(editor.errorMessage == ModelNodeTagStoreError.corruptRecord.localizedDescription)
+        #expect(editor.errorMessage?.code == WorkflowIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
 
         editor.remove("收藏") { tags in
             do {
                 try persistedStore.setTags(tags, for: modelID)
                 return nil
             } catch {
-                return error.localizedDescription
+                return WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
             }
         }
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "候选")
-        #expect(editor.errorMessage == ModelNodeTagStoreError.corruptRecord.localizedDescription)
+        #expect(editor.errorMessage?.code == WorkflowIssue.presentation(for: ModelNodeTagStoreError.corruptRecord)?.code)
 
         var corruptEditor = ModelNodeTagEditorState(tagState: .corrupt)
         corruptEditor.draft = "不会提交"
@@ -108,20 +108,20 @@ struct ModelNodeViewsTests {
     func sameNodeIncomingCorruptionLocksEditorWithoutResettingLocalState() {
         var editor = ModelNodeTagEditorState(tagState: .valid(["收藏"]))
         editor.draft = "保留草稿"
-        editor.reject("保留错误")
+        editor.reject(.init("保留错误", code: "workflow.stepStatus.failed"))
 
         editor.applyIncomingReadState(.valid(["外部刷新不覆盖本地状态"]))
         editor.applyIncomingReadState(.missing)
         #expect(editor.isEditable)
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "保留草稿")
-        #expect(editor.errorMessage == "保留错误")
+        #expect(editor.errorMessage?.reason == "保留错误")
 
         editor.applyIncomingReadState(.corrupt)
         #expect(!editor.isEditable)
         #expect(editor.tags == ["收藏"])
         #expect(editor.draft == "保留草稿")
-        #expect(editor.errorMessage == "保留错误")
+        #expect(editor.errorMessage?.reason == "保留错误")
 
         var callbackWasCalled = false
         editor.addDraft { _ in

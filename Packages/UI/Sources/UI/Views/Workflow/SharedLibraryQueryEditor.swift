@@ -7,7 +7,7 @@ struct SharedLibraryQueryDraft {
     var query: SharedLibraryQuery
     init(query: SharedLibraryQuery, context: String) { original = query; self.query = query; self.context = context }
     func validated(current: SharedLibraryQuery, context: String) throws -> SharedLibraryQuery {
-        guard current == original, context == self.context else { throw WorkflowIssue("The filter context changed. Reopen the filter editor.") }
+        guard current == original, context == self.context else { throw WorkflowIssue("The filter context changed. Reopen the filter editor.", code: "library.filterContextChanged") }
         try query.scope?.validate(); try query.properties?.validate(); try query.facts?.validate()
         return query
     }
@@ -47,7 +47,7 @@ struct SharedLibraryFilterEditor: View {
                 TextField(t("tagSearch"), text: $tagSearch)
                 tagsGroup(t("allTags"), \.allTagIDs)
                 tagsGroup(t("anyTags"), \.anyTagIDs)
-                group(t("kind"), SharedLibraryItemKind.allCases, \.kinds) { t("kind." + $0.rawValue, ["model":"模型", "component":"组件", "program":"程序", "asset":"素材", "tool":"工具"][$0.rawValue] ?? $0.rawValue, $0.rawValue.capitalized) }
+                group(t("kind"), SharedLibraryItemKind.allCases, \.kinds) { t("kind." + $0.rawValue) }
                 group(t("roles"), Array(Set(items.map(\.role).filter { !$0.isEmpty })).sorted(), \.roles) { SharedLibraryRolePresentation.label($0, language: language) }
                 group(t("inputs"), WorkflowDataKind.allCases, \.inputs) { WorkflowCanvasPresentation.kind($0, language: language) }
                 group(t("outputs"), WorkflowDataKind.allCases, \.outputs) { WorkflowCanvasPresentation.kind($0, language: language) }

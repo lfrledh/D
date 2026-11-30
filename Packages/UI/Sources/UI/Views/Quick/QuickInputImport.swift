@@ -59,10 +59,7 @@ import Foundation
             if cancelled { return workflowText(language, "quick.input.cancelled") }
             return failures.isEmpty ? nil : failures.map { $0.display(language) }.joined(separator: "\n")
         }
-        var message: String? {
-            if cancelled { return "导入已取消；已保存的素材仍在资料库，当前输入未修改。" }
-            return failures.isEmpty ? nil : failures.map(\.raw).joined(separator: "\n")
-        }
+        @MainActor var message: String? { display(nil) }
     }
 
     static func clipboardItems(_ pasteboard: NSPasteboard = .general) throws -> [Item] {
@@ -145,7 +142,7 @@ import Foundation
                 if port.assetListKind.map({ $0 == reference.kind }) ?? port.kinds.contains(reference.kind) {
                     compatible.append(reference)
                 } else {
-                    var failure = Failure(raw: label.display(language) + "：素材已保留在资料库，但类型不符合此端口。", key: "quick.input.issue.incompatible", arguments: [:])
+                    var failure = Failure(raw: "The asset was saved in the library but does not match this port.", key: "quick.input.issue.incompatible", arguments: [:])
                     failure.label = label
                     failure.labelIsNameArgument = true
                     result.failures.append(failure)
@@ -164,7 +161,7 @@ import Foundation
         catch { result.cancelled = true; return result }
         guard !compatible.isEmpty else { return result }
         if port.assetListKind == nil && compatible.count > 1 {
-            result.failures.append(.init(raw: "此端口一次只能绑定一个素材；有 \(compatible.count) 个兼容项，均已保留在资料库，请明确选择一个。", key: "quick.input.issue.multiple", arguments: ["count": String(compatible.count)]))
+            result.failures.append(.init(raw: "This port accepts one asset; explicitly select from the saved compatible items.", key: "quick.input.issue.multiple", arguments: ["count": String(compatible.count)]))
             return result
         }
         do {

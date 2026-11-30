@@ -1,11 +1,11 @@
 {
-  "bilingual_strings": 59,
+  "bilingual_strings": 0,
   "corner_radius_literals": 112,
   "hashed_keys": 0,
-  "issues_without_code": 46,
+  "issues_without_code": 0,
   "pack_problems": 0,
   "plain_buttons": 38,
-  "raw_ui_chinese": 298,
-  "reverse_lookup_entries": 225,
+  "raw_ui_chinese": 0,
+  "reverse_lookup_entries": 0,
   "specialized_branches": 13
 }

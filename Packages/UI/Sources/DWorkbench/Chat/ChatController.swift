@@ -58,7 +58,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let reference = attempt.output else { return .init(metadata: [:]) }
         let archive = try await store.workflowState().archive
         guard let record = archive?.assets.first(where: { $0.reference == reference }) else {
-            throw WorkflowIssue("Measured output metadata is unavailable. / 找不到该输出的实际记录。", code: "chat.error.outputMetadata")
+            throw WorkflowIssue("Measured output metadata is unavailable.", code: "chat.error.outputMetadata")
         }
         return .init(metadata: record.metadata)
     }
@@ -272,7 +272,7 @@ public enum ChatGenerationPhase: String, Sendable {
         } catch { self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error) }
     }
     private func requireLoaded() throws {
-        guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。") }
+        guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
         guard saveIssue == nil else { throw WorkflowIssue("聊天记录保存失败，请先重试保存。", code: "chat.error.retryChatSave") }
     }
     private func index(_ id: UUID) throws -> Int {
@@ -304,7 +304,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
     public func flush() async throws {
-        guard isLoaded else { throw WorkflowIssue(error ?? "聊天记录尚未读取。") }
+        guard isLoaded else { throw WorkflowIssue(error ?? "聊天记录尚未读取。", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
         let preceding = writeTail
         let task = Task { @MainActor [self] in
             _ = try? await preceding?.value
@@ -550,7 +550,7 @@ public enum ChatGenerationPhase: String, Sendable {
                                     name: String, sessionID: UUID) async throws -> UUID {
         try requireEditableAttachments(sessionID)
         guard [.text, .image, .video, .document].contains(reference.kind) else {
-            throw WorkflowIssue("This attachment needs an explicit conversion first. / 此素材需要先显式转换。", code: "chat.error.attachmentNeedsConversion")
+            throw WorkflowIssue("This attachment needs an explicit conversion first.", code: "chat.error.attachmentNeedsConversion")
         }
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
         let copied = source === store ? reference : try await store.copyWorkflowAsset(reference, from: source)
@@ -572,14 +572,14 @@ public enum ChatGenerationPhase: String, Sendable {
         let i = try index(sessionID)
         guard [-1, 1].contains(offset), let old = state.sessions[i].attachments.firstIndex(where: { $0.id == id }),
               state.sessions[i].attachments.indices.contains(old + offset) else {
-            throw WorkflowIssue("Attachment position is no longer available. / 附件位置已经变化。", code: "chat.error.attachmentPositionChanged")
+            throw WorkflowIssue("Attachment position is no longer available.", code: "chat.error.attachmentPositionChanged")
         }
         state.sessions[i].attachments.swapAt(old, old + offset); changed()
     }
     private func requireEditableAttachments(_ sessionID: UUID) throws {
         try requireLoaded(); let session = state.sessions[try index(sessionID)]
         guard allowsSubmission(), !isDiscarding, !session.archived, session.contextChoices?.deletedAt == nil else {
-            throw WorkflowIssue("This conversation cannot accept attachments. / 此会话目前不能修改附件。", code: "chat.error.attachmentsUnavailable")
+            throw WorkflowIssue("This conversation cannot accept attachments.", code: "chat.error.attachmentsUnavailable")
         }
     }
 
@@ -1680,7 +1680,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 displayPhase = .saving
                 try await finishAttempt(sessionID: sessionID, attemptID: attemptID, reference: raw)
                 phase = state.sessions.first(where: { $0.id == sessionID })?.attempts.first(where: { $0.id == attemptID })?.response?.finishReason == .length
-                    ? "Length limit · partial answer kept / 长度上限 · 部分回答已保留" : "Completed / 已完成"
+                    ? "Length limit · partial answer kept" : "Completed"
                 displayPhase = .saving
                 try await flush()
             } catch {
@@ -1701,7 +1701,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 }
                 self.error = error is CancellationError ? nil : error.localizedDescription; self.errorCode = error is CancellationError ? nil : ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error)
                 let terminalEnd = services?.retainedLanguageContent(stepID: attemptID)?.end
-                phase = terminalEnd?.cause == .length ? "Length limit · partial answer kept / 长度上限 · 部分回答已保留" : error is CancellationError || terminalEnd?.cause == .stopped ? "已停止" : "生成失败"
+                phase = terminalEnd?.cause == .length ? "Length limit · partial answer kept" : error is CancellationError || terminalEnd?.cause == .stopped ? "已停止" : "生成失败"
                 displayPhase = terminalEnd?.cause == .stopped || error is CancellationError ? .stopped : .failed
                 do { try await flush() } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error) }
             }
@@ -1972,7 +1972,7 @@ public enum ChatGenerationPhase: String, Sendable {
 
     public func setWebOptions(_ options: ChatWebOptions, sessionID: UUID) throws {
         // Withdrawal remains effective even when durable saving has failed.
-        guard isLoaded else { throw WorkflowIssue(error ?? "Chat state is not loaded.") }
+        guard isLoaded else { throw WorkflowIssue(error ?? "Chat state is not loaded.", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
         if options.allowed { try requireLoaded() }
         let i = try index(sessionID)
         guard !options.automaticSearch || options.allowed else { throw WorkflowIssue("自动搜索需要先允许联网。", code: "chat.error.automaticSearchPermission") }
@@ -2167,7 +2167,7 @@ public enum ChatGenerationPhase: String, Sendable {
                                                        allowingLosses: Bool, importID: UUID = UUID(),
                                                        selectedConversationIndex: Int? = nil,
                                                        defaultTitle: String = "Imported conversation") async throws -> UUID {
-        guard isLoaded else { throw WorkflowIssue(error ?? "Chat history has not loaded.") }
+        guard isLoaded else { throw WorkflowIssue(error ?? "Chat history has not loaded.", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
         guard allowsSubmission(), !isDiscarding else { throw WorkflowIssue("会话正在关闭。", code: "chat.error.sessionClosing") }
         let preview = try ChatInterchange.previewImport(data, selectedConversationIndex: selectedConversationIndex)
         let imported = try preview.accept(allowingLosses: allowingLosses)
@@ -2253,7 +2253,7 @@ public enum ChatGenerationPhase: String, Sendable {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         let data = try encoder.encode(receipt)
         guard data.count <= 1_048_576 else { throw WorkflowIssue("完整执行来源超过素材预算；未截断。", code: "chat.error.executionProvenanceBudget") }
-        let source = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", name: "Python execution / 执行来源",
+        let source = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", name: creationText("chat.source.pythonExecution", "Python execution"),
             parents: inputs, operationID: "d.chat.python.receipt.v1", stepID: activityID,
             details: ["chatSessionID": sessionID.uuidString, "toolActivityID": activityID.uuidString],
             assetID: identifier("receipt")).record.reference
@@ -2269,7 +2269,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Store owns immutable bytes; ChatState retains the editable version history.
     /// A failed sidecar save is retried with the same publication identity.
     public func saveArtifact(_ content: ChatArtifactContent) async throws -> ChatArtifactContent {
-        guard isLoaded else { throw WorkflowIssue(error ?? "聊天记录尚未读取。") }
+        guard isLoaded else { throw WorkflowIssue(error ?? "聊天记录尚未读取。", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
         try content.validate()
         guard allowsSubmission(), artifactSaves.insert(content.id).inserted else {
             throw WorkflowIssue("成果正在保存，或项目已离开。", code: "chat.error.artifactSaveBusy")

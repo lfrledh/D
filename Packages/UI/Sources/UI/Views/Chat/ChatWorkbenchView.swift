@@ -823,7 +823,7 @@ struct ChatWorkbenchView: View {
                     importEntries: { entries in
                         guard chat.state.sessions.contains(where: { $0.id == owner }) else { throw WorkflowIssue("原会话已离开。", code: "chat.error.originalSessionClosed") }
                         await importURLs(entries.map(\.url), sessionID: owner, knowledge: true, directoryEntries: entries)
-                        if let issue = issues[owner] { throw WorkflowIssue(issue) }
+                        if let issue = issues[owner] { throw WorkflowIssue(issue, code: issueCodes[owner] ?? "workflow.stepStatus.failed", arguments: issueArguments[owner] ?? [:]) }
                     }, close: { sheets.detail = nil })
                     .onDisappear { if scoped { url.stopAccessingSecurityScopedResource() } }
             case .artifact(let content):
@@ -1768,10 +1768,7 @@ ScrollViewReader { proxy in
     }
 
     private func requestSectionTitle(_ section: ChatRequestInspection.Section) -> String {
-        let titles = ["source": "来源与身份（技术详情）", "input": "回答规则与格式", "messages": "实际发送的消息",
-            "memory": "采用的记忆与摘要来源", "media": "媒体处理记录", "tools": "自定义工具声明",
-            "template": "模型输入模板", "parameters": "本次模型参数", "seed": "本次随机种子", "response": "回答与用量记录"]
-        return newLabel("requestSection." + section.id, english: section.title, chinese: titles[section.id] ?? section.title)
+        return newLabel("requestSection." + section.id, english: section.title)
     }
     @ViewBuilder private func requestFields(_ section: ChatRequestInspection.Section, attempt: ChatAttempt) -> some View {
         if section.id == "input" {
@@ -1788,11 +1785,8 @@ ScrollViewReader { proxy in
         }
     }
     private func requestField(_ field: ChatRequestInspection.Field, section: String, attempt: UUID) -> some View {
-        let names = ["system": "这次使用的回答规则", "format": "回答格式（提示要求与生成后校验）",
-            "messages": "消息快照", "displayLimit": "本地展示保护"]
         return VStack(alignment: .leading, spacing: 2) {
-            Text(newLabel("requestField." + section + "." + field.id, english: field.label,
-                chinese: section == "input" ? names[field.id] ?? field.label : field.label))
+            Text(newLabel("requestField." + section + "." + field.id, english: field.label))
                 .font(.caption).foregroundStyle(.secondary)
             Text(field.value.isEmpty ? newLabel("notSpecified") : field.value)
                 .font(.caption.monospaced()).textSelection(.enabled)
@@ -2513,12 +2507,7 @@ ScrollViewReader { proxy in
         }
     }
     private func status(_ attempt: ChatAttempt) -> String {
-        let fallback: String = switch attempt.status {
-        case .running: "生成中"; case .completed: "已完成"; case .partial: "部分完成"
-        case .cancelled: "已取消"; case .failed: "失败"; case .interrupted: "已中断"
-        case .saving: "保存中"
-        }
-        return label("status." + attempt.status.rawValue, fallback)
+        return workflowText(language, "chat.status." + attempt.status.rawValue)
     }
     private func attachmentKind(_ kind: WorkflowDataKind) -> String {
         switch kind {
@@ -2618,7 +2607,7 @@ ScrollViewReader { proxy in
         guard await panel.begin() == .OK, let url = panel.url, owner === chat, store === chat.store else { return }
         let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            guard ["wav", "caf"].contains(url.pathExtension.lowercased()) else { throw WorkflowIssue(panel.message) }
+            guard ["wav", "caf"].contains(url.pathExtension.lowercased()) else { throw WorkflowIssue(panel.message, code: "chat.audioImport") }
             guard let sessionID = try composerOwner(sessionID, creating: true) else { return }
             let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
             let asset = try await store.importWorkflowMediaFile(at: url)
@@ -2700,7 +2689,7 @@ ScrollViewReader { proxy in
             let manifest = await store.snapshot()
             let state = try await store.workflowState()
             guard owner === chat, store === chat.store else { return }
-            guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "素材记录不可读。") }
+            guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "Asset record is unreadable.", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
             var failures: [AttachmentImportFailure] = []
             for item in items {
                 guard owner === chat, store === chat.store, chat.isLoaded,
@@ -2727,7 +2716,7 @@ ScrollViewReader { proxy in
                         manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID),
                           let asset = manifest.assets.first(where: { $0.id == assetID }),
                           let reference = archive.assets.first(where: { $0.reference.assetID == assetID })?.reference else {
-                        throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"))
+                        throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
                     }
                     try await chat.addAttachment(reference, name: asset.name, sessionID: sessionID)
                 } catch {
@@ -2768,7 +2757,7 @@ ScrollViewReader { proxy in
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue("Preset file must be at most 2 MiB. / 预设文件不能超过2MiB。", code: "chat.error.presetFileLimit") }
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 2_097_152 else { throw WorkflowIssue("Preset file must be at most 2 MiB.", code: "chat.error.presetFileLimit") }
             let data = try Data(contentsOf: url)
             let presets = try ChatPresetFile.decode(data)
             present(.presetImport(presets, data))
@@ -2829,7 +2818,7 @@ ScrollViewReader { proxy in
         let value: String
         do {
             if html {
-                guard let session = snapshot, let leaf = session.selectedLeafID else { throw WorkflowIssue("No selected conversation path. / 尚无所选会话路径。", code: "chat.error.noSelectedPath") }
+                guard let session = snapshot, let leaf = session.selectedLeafID else { throw WorkflowIssue("No selected conversation path.", code: "chat.error.noSelectedPath") }
                 value = try ChatInterchange.exportHTML(session: session, leafID: leaf, labels: labels)
             } else { value = try chat.exportSelectedPath(sessionID: sessionID, markdown: markdown, labels: labels) }
         }

@@ -639,7 +639,7 @@ private struct DocumentNameContext: Identifiable {
     let id = UUID()
     let documentID: UUID?
     let name: String
-    var title: String { documentID == nil ? "新建创作" : "重命名创作" }
+    var titleKey: String { documentID == nil ? "project.document.newTitle" : "project.document.renameTitle" }
 }
 
 private struct DocumentNameEditor: View {
@@ -660,9 +660,9 @@ private struct DocumentNameEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(context.title).font(.headline)
+            Text(workflowText(legacyLanguage, context.titleKey)).font(.headline)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(context.title)
+                .accessibilityLabel(workflowText(legacyLanguage, context.titleKey))
                 .accessibilityIdentifier("document-name-title")
             TextField(workflowText(legacyLanguage, "consistency.legacy.WorkbenchView.52"), text: $name)
                 .textFieldStyle(WorkbenchGlassTextFieldStyle())

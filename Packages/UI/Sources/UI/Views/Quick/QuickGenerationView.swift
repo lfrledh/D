@@ -76,7 +76,7 @@ struct QuickGenerationView: View {
     @State private var inputAction: InputAction?
     @State private var preview: WorkflowAssetReference?
     @Environment(\.dLanguageStore) private var language
-    private func inputLabel(_ key: String, english: String, chinese: String) -> String {
+    private func inputLabel(_ key: String, english: String = "", chinese: String = "") -> String {
         workflowText(language, "quick.input." + key,
                      fallback: language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english)
     }
@@ -358,14 +358,14 @@ struct QuickGenerationView: View {
                                         Button(baselineText(language, "label.importAction")) {
                                             _ = startInputAction { ticket in await importInput(port: port, draft: draft, ticket: ticket) }
                                         }
-                                        Button(inputLabel("paste", english: "Paste", chinese: "粘贴")) {
+                                        Button(inputLabel("paste")) {
                                             _ = startInputAction { ticket in await pasteInput(port: port, draft: draft, ticket: ticket) }
                                         }
                                         .disabled(inputAction != nil)
                                     }
                                     .disabled(inputAction != nil)
                                     HStack(spacing: 8) {
-                                        Text(inputLabel("dropFiles", english: "Drop Finder files", chinese: "拖入 Finder 文件"))
+                                        Text(inputLabel("dropFiles"))
                                             .frame(maxWidth: .infinity, minHeight: 34)
                                             .workbenchInputSurface()
                                             .dropDestination(for: URL.self) { urls, _ in
@@ -374,7 +374,7 @@ struct QuickGenerationView: View {
                                                     await applyInput(urls.map(QuickInputImport.Item.file), port: port, draft: draft, ticket: ticket)
                                                 }
                                             }
-                                        Text(inputLabel("dropAssets", english: "Drop library assets", chinese: "拖入资料库素材"))
+                                        Text(inputLabel("dropAssets"))
                                             .frame(maxWidth: .infinity, minHeight: 34)
                                             .workbenchInputSurface()
                                             .dropDestination(for: WorkflowCanvasTransfer.self) { items, _ in
@@ -618,11 +618,7 @@ struct QuickGenerationView: View {
                             }.padding(16).workbenchPanel(cornerRadius: 14)
     }
     private func statusTitle(_ status: QuickRunRecord.Status) -> String {
-        let fallback: String = switch status {
-        case .running: "运行中"; case .completed: "已完成"; case .partial: "部分完成"
-        case .cancelled: "已取消"; case .failed: "失败"; case .interrupted: "已中断"
-        }
-        return workflowText(language, "baseline02.quick.status." + status.rawValue, fallback: fallback)
+        return workflowText(language, "baseline02.quick.status." + status.rawValue)
     }
     private func readinessTitle(_ id: String) -> String {
         switch model.projectSession.explicitModelReadiness[id] ?? .unknown {
@@ -685,14 +681,12 @@ struct QuickGenerationView: View {
         guard canShowInputFeedback(ticket, draft: draft, controller: controller, store: store) else { return }
         inputIssueCode = nil
         inputIssue = result.cancelled
-            ? inputLabel("cancelled", english: "Import cancelled. Already saved assets remain in the library; the current input was not changed.",
-                         chinese: "导入已取消；已保存的素材仍在资料库，当前输入未修改。")
+            ? inputLabel("cancelled")
             : result.message
         inputImportResult = result
         inputNoticeKey = nil
         inputNotice = result.copied > 0
-            ? inputLabel("copied", english: "Assets from another project were copied into this project; the originals are unchanged.",
-                         chinese: "跨项目素材已复制到当前项目；来源原件保持不变。")
+            ? inputLabel("copied")
             : nil
     }
     private func editInput(_ action: () throws -> Void) {

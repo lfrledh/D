@@ -102,24 +102,19 @@ enum TextSourcesHistoryPresentation {
         let text: String
     }
 
-    static func disposition(_ value: TextSourceAnswerDisposition) -> String {
-        switch value {
-        case .pending: "等待处理"
-        case .accepted: "已采用"
-        case .rejected: "已拒绝"
-        case .undone: "已撤销"
-        }
+    @MainActor static func disposition(_ value: TextSourceAnswerDisposition, language: UILanguageStore? = nil) -> String {
+        workflowText(language, "text.sources.disposition." + value.rawValue)
     }
 
     /// Citation labels are defined by the submission's excerpt order, not source order.
     /// Source resolution uses the immutable submission snapshot, including revision and digest.
-    static func excerptRows(sources: [TextSourceSnapshot], excerpts: [TextSourceExcerpt]) -> [ExcerptRow] {
+    @MainActor static func excerptRows(sources: [TextSourceSnapshot], excerpts: [TextSourceExcerpt], language: UILanguageStore? = nil) -> [ExcerptRow] {
         excerpts.enumerated().map { index, excerpt in
             let source = sources.first {
                 $0.id == excerpt.sourceID && $0.revision == excerpt.sourceRevision && $0.sha256 == excerpt.sourceSHA256
             }
             return ExcerptRow(id: excerpt.id, label: "[S\(index + 1)]",
-                              sourceName: source?.displayName ?? "资料身份不匹配",
+                              sourceName: source?.displayName ?? workflowText(language, "text.sources.sourceMismatch"),
                               sourceRevision: excerpt.sourceRevision, sourceDigest: excerpt.sourceSHA256,
                               text: excerpt.text)
         }
@@ -403,7 +398,7 @@ public struct TextSourcesView: View {
 
     private func recordBlock(_ record: TextSourceAnswerRecord) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(TextSourcesHistoryPresentation.disposition(record.disposition))
+            Text(TextSourcesHistoryPresentation.disposition(record.disposition, language: legacyLanguage))
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(consistencyText(legacyLanguage, "copy.TextSourcesView.0", arguments: ["v0": String(describing: record.submission.question)])).font(.caption).fixedSize(horizontal: false, vertical: true)
             Text(record.answer).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -422,7 +417,7 @@ public struct TextSourcesView: View {
     }
 
     @ViewBuilder private func submittedExcerpts(_ sources: [TextSourceSnapshot], excerpts: [TextSourceExcerpt]) -> some View {
-        let rows = TextSourcesHistoryPresentation.excerptRows(sources: sources, excerpts: excerpts)
+        let rows = TextSourcesHistoryPresentation.excerptRows(sources: sources, excerpts: excerpts, language: legacyLanguage)
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(workflowText(legacyLanguage, "consistency.legacy.TextSourcesView.146")).font(.caption.weight(.semibold))

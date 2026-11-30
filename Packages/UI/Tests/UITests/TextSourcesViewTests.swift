@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import UI
 
-struct TextSourcesViewTests {
+@MainActor struct TextSourcesViewTests {
     @Test func selectionAcceptsChineseAndCombinedEmojiOnlyAtCharacterBoundaries() throws {
         let source = try source(text: "中文👩‍👩‍👧‍👦资料", name: "中文.txt")
         let text = try source.validatedText() as NSString

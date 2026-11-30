@@ -84,7 +84,7 @@ struct SharedAssetMetadataPanel: View {
             }
             GroupBox(t("source")) {
                 VStack(alignment: .leading, spacing: 7) {
-                    if let issue = snapshot.sourceIssue { Label(issue, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+                    if let issue = snapshot.sourceIssue { Label(ChatErrorText.display(issue, code: snapshot.sourceIssueCode, arguments: snapshot.sourceIssueArguments, language: language), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
                     if let model = snapshot.facts.model {
                         row(model.kind == .recordedIdentity ? t("model") : t("localModel"), model.kind == .recordedIdentity ? t("modelNameUnrecorded") : URL(fileURLWithPath: model.value).lastPathComponent)
                         row(t("revision"), model.revision == nil ? unknown : t("exactRecordedVersion"))
@@ -238,7 +238,7 @@ struct AssetAnnotationEditor: View {
     }
     private func saveDraft() async throws {
         try validate()
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue(t("resultName")) }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkflowIssue(t("resultName"), code: "metadata.panel.resultName") }
         try await save(.init(name: name, note: note, favorite: favorite))
     }
 }

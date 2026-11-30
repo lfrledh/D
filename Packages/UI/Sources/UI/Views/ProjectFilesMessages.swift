@@ -62,6 +62,9 @@ struct ProjectFilesMessage {
                 }
             }
         }
+        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
+            return .init(key: code, arguments: issue.arguments ?? [:], diagnostic: diagnostic)
+        }
         let issue = AssetFileOperationFailure.classify(error)
         return .init(key: "files.issue." + issue.rawValue, diagnostic: diagnostic)
     }
@@ -72,7 +75,9 @@ struct ProjectFilesMessage {
         if let issue = WorkflowIssue.presentation(for: error) {
             fields = issue.arguments ?? [:]; fields["code"] = issue.code
         } else if let failure = error as? AssetFileOperationFailure {
-            fields = ["code": "files.issue." + failure.issue.rawValue, "stage": String(describing: failure.stage)]
+            fields = failure.presentationArguments
+            fields["code"] = "files.issue." + failure.issue.rawValue
+            fields["stage"] = String(describing: failure.stage)
             fields["destination"] = failure.destination?.path
         } else if let failure = error as? ProjectBackupError {
             switch failure {

@@ -72,13 +72,13 @@ import SwiftUI
                     guard (!options.batch && draft.mode == 0) || inputs.count == draft.slice.boundaries.count else { return }
                     close()
                     Task {
-                        guard draft.isCurrent(in:controller) else { controller.errorMessage=text("stalePlan");return }
+                        guard draft.isCurrent(in:controller) else { controller.reportIssue(WorkflowIssue("Run plan changed", code: "metadata.panel.workspace.stalePlan"));return }
                         if isBatch {
                             do {
                                 let id = try await controller.createBatchStage(selection: draft.selection, pins: inputs,
                                     repetitions: count, expectedGraphID: draft.graph.id, expectedRevision: draft.graph.revision, seedStrategy: selectedSeed)
                                 await controller.runBatchStage(id)
-                            } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(error.localizedDescription)) }
+                            } catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                         } else if draft.mode == 0 { await controller.run(target:draft.target,only:false) }
                         else { await controller.runScoped(draft.selection,pins:inputs,expectedGraphID:draft.graph.id,expectedRevision:draft.graph.revision) }
                     }

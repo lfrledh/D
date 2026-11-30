@@ -338,8 +338,8 @@ struct ChatArtifactEditor: View {
         .interactiveDismissDisabled(state.isDirty || state.isSaving)
         .workbenchCloseProtection(isDirty: state.isDirty, isSaving: state.isSaving, save: {
             await state.save(using: onSave)
-            if let issue = state.issue { throw WorkflowIssue(issue) }
-            guard !state.isDirty else { throw WorkflowIssue(workflowText(language, "chat.artifactEditor.discardUnsavedEdits")) }
+            if let issue = state.issue { throw WorkflowIssue(issue, code: state.issueCode ?? "workflow.stepStatus.failed", arguments: state.issueArguments) }
+            guard !state.isDirty else { throw WorkflowIssue(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"), code: "chat.artifactEditor.discardUnsavedEdits") }
         })
         .workbenchConfirmation(workflowText(language, "chat.artifactEditor.discardUnsavedEdits"),
                             isPresented: $state.asksToDiscard) {
