@@ -229,6 +229,19 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         if let port { values["port"] = port }
         self.arguments = values.isEmpty ? nil : values
     }
+    /// Preserve a nested owned cause without storing translated text. The UI
+    /// formats the cause through the same language pack; details keep its parameters.
+    public static func causeArguments(for error: any Error) -> [String: String] {
+        let issue = presentation(for: error)
+        var values = ["causeCode": issue?.code ?? "workflow.stepStatus.failed"]
+        if let arguments = issue?.arguments {
+            for (name, value) in arguments { values["cause." + name] = value }
+        } else if issue == nil {
+            values["cause.domain"] = (error as NSError).domain
+            values["cause.systemCode"] = String((error as NSError).code)
+        }
+        return values
+    }
     /// Presentation only: callers retain and catch the original error type.
     public static func presentation(for error: any Error) -> WorkflowIssue? {
         if let model = error as? ModelLibraryError { return model.presentation }
@@ -243,7 +256,7 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         }
         if case ModelAtomicWriteError.publishedButUnsynced(let failure) = error {
             return .init(error.localizedDescription, code: "model.failure.publishedStateSyncIncomplete",
-                arguments: ["cause": failure.presentation.code ?? "model.failure.storage"])
+                arguments: causeArguments(for: failure))
         }
         if var issue = error as? WorkflowIssue {
             if let port = issue.port { var values = issue.arguments ?? [:]; values["port"] = port; issue.arguments = values }

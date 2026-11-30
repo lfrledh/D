@@ -163,7 +163,7 @@ private struct WorkbenchModelRecoveryCellView: View {
             VStack(alignment: .leading, spacing: 6) {
                 WorkflowModelPreparationView(identity: identity)
                 if let issue = project.explicitModelIssues[identity] {
-                    WorkbenchIssueText(raw: issue).font(.caption).textSelection(.enabled)
+                    WorkbenchIssueText(raw: issue, key: project.explicitModelIssueCodes[identity], arguments: project.explicitModelIssueArguments[identity] ?? [:]).font(.caption).textSelection(.enabled)
                 }
                 Button(workflowText(language, "modelManagement.title"), action: onRecover)
                     .accessibilityIdentifier("model-recovery")

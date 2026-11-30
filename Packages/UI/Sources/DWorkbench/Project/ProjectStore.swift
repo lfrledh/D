@@ -493,7 +493,7 @@ public actor ProjectStore {
     private func preparePublishedPitchInput(_ reference: WorkflowAssetReference, ownerID: UUID,
                                             runID: UUID, range: AudioFrameRange?) throws -> PitchAnalysisRequest {
         let (url, asset) = try workflowMedia(reference)
-        guard reference.kind == .audio, let audio = asset.metadata.audio else { throw WorkflowIssue("需要已发布的原声音频。") }
+        guard reference.kind == .audio, let audio = asset.metadata.audio else { throw WorkflowIssue("需要已发布的原声音频。", code: "project.failure.publishedOriginalAudioRequired") }
         let inspection = try AudioMediaInspector.inspect(at: url)
         try ProjectFiles.requireRegisteredAudio(inspection, matches: audio)
         let selected = range ?? .init(startFrame: 0, endFrame: audio.format.frameCount)
@@ -986,7 +986,7 @@ public actor ProjectStore {
                   name == nil || current.name.utf8.elementsEqual(expected.name.utf8),
                   note == nil || current.note.utf8.elementsEqual(expected.note.utf8),
                   isFavorite == nil || current.isFavorite == expected.favorite else {
-                throw WorkflowIssue("作品注释已改变。草稿保留，请重新打开比较后保存。 / Asset annotations changed; draft retained.")
+                throw WorkflowIssue("作品注释已改变。草稿保留，请重新打开比较后保存。 / Asset annotations changed; draft retained.", code: "project.failure.assetAnnotationsChanged")
             }
         }
         var candidate = manifest
@@ -3276,10 +3276,10 @@ extension ProjectStore {
         try checkLocation(); try verifyUnchangedManifest()
         guard let pointer = manifest.workflowSnapshot else { return .init(archive: WorkflowArchive(revision: emptyWorkflowRevision)) }
         guard pointer.byteCount > 0, pointer.byteCount <= 32 * 1_024 * 1_024,
-              PitchSourceIdentity.isDigest(pointer.sha256) else { throw WorkflowIssue("流程快照索引无效。") }
+              PitchSourceIdentity.isDigest(pointer.sha256) else { throw WorkflowIssue("流程快照索引无效。", code: "project.failure.workflowSnapshotIndexInvalid") }
         let data = try ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: 32 * 1_024 * 1_024)
         guard data.count == pointer.byteCount, Self.workflowHash(data) == pointer.sha256 else {
-            throw WorkflowIssue("流程快照与已保存摘要不符；已停止写入，不覆盖原记录。")
+            throw WorkflowIssue("流程快照与已保存摘要不符；已停止写入，不覆盖原记录。", code: "project.failure.workflowSnapshotDigestMismatch")
         }
         if let cached = validatedWorkflowRead, cached.pointer == pointer,
            cached.bytes == data, cached.assets == manifest.assets {
@@ -3289,7 +3289,7 @@ extension ProjectStore {
         validatedWorkflowRead = nil
         struct Header: Decodable { let version: Int }
         let decoder = JSONDecoder()
-        guard let header = try? decoder.decode(Header.self, from: data) else { throw WorkflowIssue("流程快照已损坏，原件已保留。") }
+        guard let header = try? decoder.decode(Header.self, from: data) else { throw WorkflowIssue("流程快照已损坏，原件已保留。", code: "project.failure.workflowSnapshotCorrupt") }
         guard WorkflowArchive.supportedVersions.contains(header.version) else {
             return .init(archive: nil, readOnlyReason: "流程格式 v\(header.version) 尚不支持；原始数据与连接已保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.version", readOnlyArguments: ["version": String(header.version)])
         }
@@ -3298,7 +3298,7 @@ extension ProjectStore {
         }
         let archive: WorkflowArchive
         do { archive = try decoder.decode(WorkflowArchive.self, from: data) }
-        catch { throw WorkflowIssue("流程数据无法解码；原始数据已保留。") }
+        catch { throw WorkflowIssue("流程数据无法解码；原始数据已保留。", code: "project.failure.workflowDataDecodeFailed") }
         // Unknown properties must never disappear through Codable's default key ignoring.
         if try WorkflowArchiveInspection.containsUnknownFields(original: data, decoded: archive) {
             return .init(archive: nil, readOnlyReason: "流程包含未识别字段，原件完整保留，只读。", originalBytes: data, readOnlyCode: "workflow.readOnly.fields", readOnlyArguments: [:])
@@ -3346,7 +3346,7 @@ extension ProjectStore {
     public func assetMetadataSnapshot(id: UUID, reference: WorkflowAssetReference? = nil) throws -> ProjectAssetMetadataSnapshot {
         guard let snapshot = try libraryMetadataSnapshots(assetID: id, exactReference: reference).first else { throw ProjectStoreError.missingAsset }
         if let reference {
-            guard reference.projectID == snapshot.projectID, reference.assetID == id else { throw WorkflowIssue("Asset identity mismatch / 素材身份不符。") }
+            guard reference.projectID == snapshot.projectID, reference.assetID == id else { throw WorkflowIssue("Asset identity mismatch / 素材身份不符。", code: "project.failure.assetIdentityMismatch") }
             guard snapshot.record?.reference == reference else { throw WorkflowIssue(snapshot.sourceIssue ?? "Exact asset version unavailable / 此素材版本未登记。") }
         }
         return snapshot
@@ -3381,7 +3381,7 @@ extension ProjectStore {
     public func setAssetCollection(_ sources: [WorkflowLibrarySource], collected: Bool,
                                    expected: WorkflowAssetCollection) throws -> WorkflowAssetCollection {
         var archive = try editableWorkflow()
-        guard archive.assetCollection == expected else { throw WorkflowIssue("Asset library changed before saving.") }
+        guard archive.assetCollection == expected else { throw WorkflowIssue("Asset library changed before saving.", code: "project.failure.assetLibraryChangedBeforeSave") }
         for source in sources {
             try validateCollectionSource(source, archive: archive)
             if case .runtime(let runtime) = source { try runtime.validateForCollection(in: archive.runs) }
@@ -3395,7 +3395,7 @@ extension ProjectStore {
     public func replaceAssetCollection(_ value: WorkflowAssetCollection, expected: WorkflowAssetCollection) throws {
         var archive = try editableWorkflow()
         guard archive.assetCollection == expected, value.legacyAssetIDs == expected.legacyAssetIDs,
-              value.legacyRuntimeKeys == expected.legacyRuntimeKeys else { throw WorkflowIssue("Asset library changed before Undo.") }
+              value.legacyRuntimeKeys == expected.legacyRuntimeKeys else { throw WorkflowIssue("Asset library changed before Undo.", code: "project.failure.assetLibraryChangedBeforeUndo") }
         archive.assetCollection = value; archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets)
     }
@@ -3403,7 +3403,7 @@ extension ProjectStore {
         switch source {
         case .asset(let reference):
             guard reference.projectID == manifest.id, archive.assets.contains(where: { $0.reference == reference }),
-                  manifest.assets.contains(where: { $0.id == reference.assetID }) else { throw WorkflowIssue("Collection asset version is unavailable.") }
+                  manifest.assets.contains(where: { $0.id == reference.assetID }) else { throw WorkflowIssue("Collection asset version is unavailable.", code: "project.failure.collectionAssetVersionUnavailable") }
         case .runtime(let source): _ = try source.resolve(in: archive.runs)
         }
     }
@@ -3411,7 +3411,7 @@ extension ProjectStore {
     /// Draft configuration and execution history are saved together; Store retains all published asset records.
     public func saveWorkflow(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
         var archive = try editableWorkflow()
-        guard archive.revision == expectedRevision else { throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。") }
+        guard archive.revision == expectedRevision else { throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave") }
         archive.graphs = graphs; archive.runs = runs; archive.revision = UUID()
         if let tools { archive.tools = tools }
         if let batchStages { archive.batchStages = batchStages }
@@ -3429,7 +3429,7 @@ extension ProjectStore {
               archive.assets.count <= 32_768, Set(archive.graphs.map(\.id)).count == archive.graphs.count,
               Set(archive.runs.map(\.id)).count == archive.runs.count,
               Set(archive.assets.map { $0.reference.assetID }).count == archive.assets.count else {
-            throw WorkflowIssue("流程数量、版本或身份不合法；请另存项目或检查数据。")
+            throw WorkflowIssue("流程数量、版本或身份不合法；请另存项目或检查数据。", code: "project.failure.workflowCountVersionOrIdentityInvalid")
         }
         try WorkflowArchiveInspection.validateStructure(archive)
         if let collection = archive.assetCollection {
@@ -3440,9 +3440,9 @@ extension ProjectStore {
                       (key.hasPrefix("value:") && PitchSourceIdentity.isDigest(String(key.dropFirst(6))))
                   }),
                   Set(collection.included.keys).isDisjoint(with: collection.excluded),
-                  collection.included.allSatisfy({ collection.retained[$0.key] == $0.value }) else { throw WorkflowIssue("Invalid asset collection metadata.") }
+                  collection.included.allSatisfy({ collection.retained[$0.key] == $0.value }) else { throw WorkflowIssue("Invalid asset collection metadata.", code: "project.failure.assetCollectionMetadataInvalid") }
             for (key, source) in collection.retained.merging(collection.included, uniquingKeysWith: { _, included in included }) {
-                guard key == source.key else { throw WorkflowIssue("Asset collection identity mismatch.") }
+                guard key == source.key else { throw WorkflowIssue("Asset collection identity mismatch.", code: "project.failure.assetCollectionIdentityMismatch") }
                 try validateCollectionSource(source, archive: archive)
             }
         }
@@ -3451,18 +3451,18 @@ extension ProjectStore {
             guard archive.version >= 4, requests.filter({ $0.manualID != nil && !$0.completed }).count <= 256,
                   requests.filter({ $0.manualID != nil && $0.completed }).count <= 128,
                   requests.count <= archive.runs.reduce(0, { $0 + ($1.planCheckpoint?.records.count ?? 0) }) + 384,
-                  Set(requests.compactMap { $0.origin?.stepID }).count == requests.filter { $0.origin != nil }.count, Set(requests.map(\.id)).count == requests.count else { throw WorkflowIssue("Invalid collection requests.") }
+                  Set(requests.compactMap { $0.origin?.stepID }).count == requests.filter { $0.origin != nil }.count, Set(requests.map(\.id)).count == requests.count else { throw WorkflowIssue("Invalid collection requests.", code: "project.failure.collectionRequestsInvalid") }
             for request in requests {
                 guard request.owner.projectID == manifest.id, PitchSourceIdentity.isDigest(request.id), !request.sources.isEmpty,
-                      request.sources.count <= 4096, Set(request.sources.map(\.key)).count == request.sources.count else { throw WorkflowIssue("Collection request identity mismatch.") }
+                      request.sources.count <= 4096, Set(request.sources.map(\.key)).count == request.sources.count else { throw WorkflowIssue("Collection request identity mismatch.", code: "project.failure.collectionRequestIdentityMismatch") }
                 if let origin = request.origin {
                     guard request.manualID == nil,
                           let record = archive.runs.first(where: { $0.id == origin.address.runID })?.planCheckpoint?.records.first(where: { $0.id == origin.stepID && $0.address == origin.address }),
                           let expected = try WorkflowAssetCollectionRequest.event(record, previous: nil, owner: request.owner),
-                          request.id == expected.id, request.sources == expected.sources, request.folderID == expected.folderID, request.tagIDs == expected.tagIDs else { throw WorkflowIssue("Collection request differs from its frozen origin.") }
+                          request.id == expected.id, request.sources == expected.sources, request.folderID == expected.folderID, request.tagIDs == expected.tagIDs else { throw WorkflowIssue("Collection request differs from its frozen origin.", code: "project.failure.collectionRequestFrozenOriginMismatch") }
                 } else {
                     guard let manualID = request.manualID,
-                          request.id == (try WorkflowAssetCollectionRequest(trigger: "manual:" + manualID.uuidString, owner: request.owner, sources: request.sources, folderID: request.folderID, manualID: manualID)).id else { throw WorkflowIssue("Manual collection identity mismatch.") }
+                          request.id == (try WorkflowAssetCollectionRequest(trigger: "manual:" + manualID.uuidString, owner: request.owner, sources: request.sources, folderID: request.folderID, manualID: manualID)).id else { throw WorkflowIssue("Manual collection identity mismatch.", code: "project.failure.manualCollectionIdentityMismatch") }
                 }
                 for source in request.sources { try validateCollectionSource(source, archive: archive) }
             }
@@ -3474,7 +3474,7 @@ extension ProjectStore {
             guard ref.projectID == manifest.id, let format = WorkflowMediaFormat.descriptor(known[ref.assetID]?.mediaType ?? ""), ref.kind == format.kind,
                   PitchSourceIdentity.isDigest(ref.sha256), let asset = known[ref.assetID],
                   asset.mediaType == known[ref.assetID]?.mediaType else {
-                throw WorkflowIssue("流程资产身份或媒体类型不合法。")
+                throw WorkflowIssue("流程资产身份或媒体类型不合法。", code: "project.failure.workflowAssetIdentityOrTypeInvalid")
             }
             if let metadata = asset.metadata.audio, asset.relativePath.hasPrefix("WorkflowAssets/") {
                 var policy: AudioInspectionPolicy = asset.role == .original ? .workflowOriginal : .generated
@@ -3484,7 +3484,7 @@ extension ProjectStore {
                           metadata.format.sampleRate == 48_000, metadata.format.channelCount == 2,
                           metadata.format.bitDepth == 32, metadata.format.floatingPoint,
                           metadata.format.frameCount == (try ProjectFiles.expectedWorkflowAudioFrames(audio, details: record.metadata)) else {
-                        throw WorkflowIssue("ACE保存记录与媒体规格不一致。")
+                        throw WorkflowIssue("ACE保存记录与媒体规格不一致。", code: "project.failure.aceSavedMediaSpecificationsMismatch")
                     }
                     policy = .aceGenerated
                 }
@@ -3493,19 +3493,19 @@ extension ProjectStore {
         }
         let refs = Set(archive.assets.map(\.reference))
         func validateRef(_ ref: WorkflowAssetReference) throws {
-            guard refs.contains(ref) else { throw WorkflowIssue("流程引用不属于本项目的已发布版本。") }
+            guard refs.contains(ref) else { throw WorkflowIssue("流程引用不属于本项目的已发布版本。", code: "project.failure.workflowReferenceNotPublishedInProject") }
         }
         func validateValue(_ value: WorkflowValue) throws {
             switch value {
             case .asset(let ref): try validateRef(ref)
             case .collection(let items):
-                guard items.count <= 8, Set(items.map(\.id)).count == items.count else { throw WorkflowIssue("候选集合身份或数量无效。") }
+                guard items.count <= 8, Set(items.map(\.id)).count == items.count else { throw WorkflowIssue("候选集合身份或数量无效。", code: "project.failure.candidateCollectionIdentityOrCountInvalid") }
                 for item in items { if let ref = item.asset { try validateRef(ref) } }
             case .data(let datum):
                 try datum.validate()
                 for ref in datum.assetReferences { try validateRef(ref) }
             case .receipt(let receipt):
-                guard receipt.names.count == receipt.hashes.count else { throw WorkflowIssue("导出回执无效。") }
+                guard receipt.names.count == receipt.hashes.count else { throw WorkflowIssue("导出回执无效。", code: "project.failure.exportReceiptInvalid") }
             }
         }
         for record in archive.assets { for parent in record.parents { try validateRef(parent) } }
@@ -3515,7 +3515,7 @@ extension ProjectStore {
         func validateSources(_ node: WorkflowNode) throws {
             if let sources = node.librarySources {
                 guard node.operationID == WorkflowAssetContainer.sourceID, !sources.isEmpty,
-                      sources.count <= 64, Set(sources.map(\.key)).count == sources.count else { throw WorkflowIssue("Invalid source container references.") }
+                      sources.count <= 64, Set(sources.map(\.key)).count == sources.count else { throw WorkflowIssue("Invalid source container references.", code: "project.failure.sourceContainerReferencesInvalid") }
                 let values = try sources.map { source -> WorkflowValue in
                     if let cached = resolvedSources[source.key] { return cached }
                     try validateCollectionSource(source, archive: archive)
@@ -3524,7 +3524,7 @@ extension ProjectStore {
                 }
                 let output = WorkflowAssetContainer.sourceOutput(sources, values: values)
                 guard node.parameters["kind"]?.string == (output?.kind.rawValue ?? "mixed"),
-                      node.dataConfiguration?.schema == output?.datum?.schema else { throw WorkflowIssue("Source container type differs from its exact saved values.") }
+                      node.dataConfiguration?.schema == output?.datum?.schema else { throw WorkflowIssue("Source container type differs from its exact saved values.", code: "project.failure.sourceContainerTypeMismatch") }
             }
             switch node.control {
             case .branch(_, let yes, let no): for child in yes.nodes + no.nodes { try validateSources(child) }
@@ -3542,7 +3542,7 @@ extension ProjectStore {
         try WorkflowArchiveInspection.validateScopeHistory(archive.runs, tools: archive.tools ?? [])
         for run in archive.runs {
             guard run.graph.nodes.contains(where: { $0.id == run.targetNodeID }),
-                  Set(run.steps.map(\.id)).count == run.steps.count else { throw WorkflowIssue("流程运行快照无效。") }
+                  Set(run.steps.map(\.id)).count == run.steps.count else { throw WorkflowIssue("流程运行快照无效。", code: "project.failure.workflowRunSnapshotInvalid") }
             // validateScopeHistory above validates each run and its source once
             // against this exact archive; assets and publication checks stay below.
             if let checkpoint = run.planCheckpoint {
@@ -3551,11 +3551,11 @@ extension ProjectStore {
             }
             for step in run.steps {
                 if run.planCheckpoint == nil {
-                    guard run.graph.nodes.contains(step.node) else { throw WorkflowIssue("步骤不属于运行快照。") }
+                    guard run.graph.nodes.contains(step.node) else { throw WorkflowIssue("步骤不属于运行快照。", code: "project.failure.stepOutsideRunSnapshot") }
                 }
                 for v in Array(step.inputs.values) + Array(step.outputs.values) { try validateValue(v) }
                 if let decision = step.decision {
-                    guard decision.waitingStepID == step.id else { throw WorkflowIssue("人工决定不属于此等待点。") }
+                    guard decision.waitingStepID == step.id else { throw WorkflowIssue("人工决定不属于此等待点。", code: "project.failure.humanDecisionWaitingPointMismatch") }
                     if let ref = decision.output { try validateRef(ref) }
                     if let value = decision.typedOutput { try validateValue(value) }
                 }
@@ -3572,7 +3572,7 @@ extension ProjectStore {
         try validateWorkflowArchive(archive, assets: assets)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(archive)
-        guard data.count <= 32 * 1_024 * 1_024 else { throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。") }
+        guard data.count <= 32 * 1_024 * 1_024 else { throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit") }
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: Self.workflowHash(data))
         let directory = try ProjectFiles.openOrCreateDirectory("Workflows", in: rootFD)
         defer { Darwin.close(directory) }
@@ -3632,15 +3632,15 @@ extension ProjectStore {
         if let record = archive.assets.first(where: { $0.reference.assetID == assetID }),
            let asset = manifest.assets.first(where: { $0.id == assetID }) {
             guard record.reference.sha256 == hash, asset.mediaType == mediaType,
-                  record.operationID == operationID, asset.role == (operationID == "d.asset.import" ? .original : .result) else { throw WorkflowIssue("资产身份重复且内容不符。") }
+                  record.operationID == operationID, asset.role == (operationID == "d.asset.import" ? .original : .result) else { throw WorkflowIssue("资产身份重复且内容不符。", code: "project.failure.duplicateAssetIdentityContentMismatch") }
             _ = try workflowData(record.reference)
             return .init(record: record, asset: asset)
         }
         guard !manifest.assets.contains(where: { $0.id == assetID }), !name.isEmpty,
               let format = WorkflowMediaFormat.descriptor(mediaType),
-              data.count <= format.maximumBytes else { throw WorkflowIssue("发布内容类型、大小或身份不合法。") }
+              data.count <= format.maximumBytes else { throw WorkflowIssue("发布内容类型、大小或身份不合法。", code: "project.failure.publishedContentInvalid") }
         if mediaType == "text/plain" || mediaType == "text/markdown" {
-            guard data.count <= 1_048_576, String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("文字必须为不超过 1 MiB 的 UTF-8。") }
+            guard data.count <= 1_048_576, String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("文字必须为不超过 1 MiB 的 UTF-8。", code: "project.failure.textEncodingOrSizeInvalid") }
         } else if mediaType == WorkflowTextResponseFile.mediaType {
             _ = try WorkflowTextResponseFile.decodeContent(data)
         } else if format.kind == .document {
@@ -3654,7 +3654,7 @@ extension ProjectStore {
                   let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
                   width > 0, height > 0, width <= 8192, height <= 8192, width * height <= 32 * 1_024 * 1_024,
                   metadata.width == width, metadata.height == height,
-                  CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw WorkflowIssue("图片内容与声明不符或无法完整解码。") }
+                  CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch") }
         }
         if format.kind == .audio {
             let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes)
@@ -3663,7 +3663,7 @@ extension ProjectStore {
             let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (isACE ? .aceGenerated : .generated))
             guard inspection.contentSHA256 == hash,
                   ProjectFiles.audioMediaType(inspection.format.container) == mediaType else {
-                throw WorkflowIssue("音频内容或容器与冻结输入不一致。")
+                throw WorkflowIssue("音频内容或容器与冻结输入不一致。", code: "project.failure.audioFrozenInputMismatch")
             }
             let origin: AudioOrigin
             if original { origin = .importedFile }
@@ -3674,30 +3674,30 @@ extension ProjectStore {
                       inspection.format.channelCount == 2, inspection.format.floatingPoint,
                       inspection.format.bitDepth == 32,
                       inspection.format.frameCount == (try ProjectFiles.expectedWorkflowAudioFrames(audio, details: details)) else {
-                    throw WorkflowIssue("音频产物不符合实际请求的采样率、声道或时长。")
+                    throw WorkflowIssue("音频产物不符合实际请求的采样率、声道或时长。", code: "project.failure.audioOutputSpecificationsMismatch")
                 }
                 origin = .modelGenerated
             } else { origin = .programGenerated }
             metadata = .init(audio: .init(format: inspection.format, contentSHA256: hash, origin: copiedAudioOrigin ?? origin))
         } else if format.kind == .video {
             guard let verifiedVideo, verifiedVideo.contentSHA256 == hash,
-                  verifiedVideo.byteCount == data.count else { throw WorkflowIssue("视频必须先经过完整媒体检查。") }
+                  verifiedVideo.byteCount == data.count else { throw WorkflowIssue("视频必须先经过完整媒体检查。", code: "project.failure.videoMediaInspectionRequired") }
             metadata = .init(width: verifiedVideo.width, height: verifiedVideo.height, video: verifiedVideo)
         } else if [.notes, .chords, .tempo, .pitch].contains(format.kind) {
             let embeddedParents = try WorkflowMediaFormat.validateStructure(data, mediaType: mediaType)
             if mediaType == PitchAnalysisResult.mediaType {
                 let result = try PitchResultFile.decode(data)
-                guard let request, case .pitch(let pitch) = request.input else { throw WorkflowIssue("音高产物缺少冻结的识别请求。") }
+                guard let request, case .pitch(let pitch) = request.input else { throw WorkflowIssue("音高产物缺少冻结的识别请求。", code: "project.failure.pitchRecognitionRequestMissing") }
                 try Self.validatePitchResult(result, request: pitch, runID: request.id)
                 guard let parent = parents.first(where: { $0.kind == .audio && $0.assetID == result.source.assetID && $0.sha256 == result.source.contentSHA256 }),
                       let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }),
                       let audio = sourceAsset.metadata.audio,
                       audio.contentSHA256 == result.source.contentSHA256,
                       audio.format.sampleRate == result.source.sampleRate,
-                      audio.format.frameCount == result.source.frameCount else { throw WorkflowIssue("音高来源不属于已发布的原声版本。") }
+                      audio.format.frameCount == result.source.frameCount else { throw WorkflowIssue("音高来源不属于已发布的原声版本。", code: "project.failure.pitchSourceNotPublishedOriginal") }
                 _ = try workflowData(parent)
             }
-            guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw WorkflowIssue("结构数据来源必须保留在资产来源关系中。") }
+            guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw WorkflowIssue("结构数据来源必须保留在资产来源关系中。", code: "project.failure.structuredDataSourceRelationshipRequired") }
             metadata = .init()
         }
         for parent in parents { _ = try workflowData(parent) }
@@ -3723,7 +3723,7 @@ extension ProjectStore {
     /// never a successful asset record; a retry must match the exact bytes.
     private func stageWorkflowMedia(_ data: Data, assetID: UUID, suffix: String, limit: Int) throws -> URL {
         try checkLocation()
-        guard data.count <= limit else { throw WorkflowIssue("媒体超过此格式的读取预算。") }
+        guard data.count <= limit else { throw WorkflowIssue("媒体超过此格式的读取预算。", code: "project.failure.mediaReadBudgetExceeded") }
         let folder = try ProjectFiles.openOrCreateDirectory("WorkflowAssets", in: rootFD)
         defer { Darwin.close(folder) }
         let directory = try ProjectFiles.openOrCreateDirectory(assetID.uuidString, in: folder)
@@ -3732,7 +3732,7 @@ extension ProjectStore {
         var info = stat()
         if fstatat(directory, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 {
             guard try ProjectFiles.read(relative: filename, in: directory, limit: limit) == data else {
-                throw WorkflowIssue("已有未登记资产内容不同，保留原件并停止。")
+                throw WorkflowIssue("已有未登记资产内容不同，保留原件并停止。", code: "project.failure.existingUnregisteredAssetContentMismatch")
             }
         } else {
             guard errno == ENOENT else { throw ProjectFiles.error() }
@@ -3755,7 +3755,7 @@ extension ProjectStore {
         try checkLocation()
         guard inspected.contentSHA256 == Self.workflowHash(data) else { throw ProjectStoreError.externalModification }
         if let request {
-            guard case .video(let actual) = request.input, actual == expected else { throw WorkflowIssue("视频请求与检查期望不一致。") }
+            guard case .video(let actual) = request.input, actual == expected else { throw WorkflowIssue("视频请求与检查期望不一致。", code: "project.failure.videoRequestInspectionMismatch") }
         }
         return try publishWorkflowAsset(data: data, mediaType: "video/mp4", metadata: .init(), name: name,
             parents: parents, operationID: operationID, stepID: stepID, request: request, details: details,
@@ -3765,10 +3765,10 @@ extension ProjectStore {
     public func workflowData(_ ref: WorkflowAssetReference) throws -> Data {
         let archive = try editableWorkflow()
         guard ref.projectID == manifest.id, archive.assets.contains(where: { $0.reference == ref }),
-              let asset = manifest.assets.first(where: { $0.id == ref.assetID }) else { throw WorkflowIssue("资产版本不属于当前项目。") }
-        guard let format = WorkflowMediaFormat.descriptor(asset.mediaType), format.kind == ref.kind else { throw WorkflowIssue("媒体类型不匹配。") }
+              let asset = manifest.assets.first(where: { $0.id == ref.assetID }) else { throw WorkflowIssue("资产版本不属于当前项目。", code: "project.failure.assetVersionOutsideCurrentProject") }
+        guard let format = WorkflowMediaFormat.descriptor(asset.mediaType), format.kind == ref.kind else { throw WorkflowIssue("媒体类型不匹配。", code: "project.failure.mediaTypeMismatch") }
         let data = try readAssetData(asset, limit: format.maximumBytes)
-        guard Self.workflowHash(data) == ref.sha256 else { throw WorkflowIssue("原始资产已改变；停止执行，未重新绑定新内容。") }
+        guard Self.workflowHash(data) == ref.sha256 else { throw WorkflowIssue("原始资产已改变；停止执行，未重新绑定新内容。", code: "project.failure.originalAssetChanged") }
         return data
     }
 
@@ -3777,27 +3777,27 @@ extension ProjectStore {
         try Task.checkCancellation()
         try checkLocation(); try verifyUnchangedManifest()
         let snapshot = try assetMetadataSnapshot(id: id, reference: reference)
-        guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw WorkflowIssue("此素材格式尚不支持只读查看。") }
+        guard let format = WorkflowMediaFormat.descriptor(snapshot.asset.mediaType) else { throw WorkflowIssue("此素材格式尚不支持只读查看。", code: "project.failure.assetReadOnlyPreviewUnsupported") }
         let bytes = try readAssetData(snapshot.asset, limit: format.maximumBytes, cancellable: true)
         try Task.checkCancellation()
         let digest = Self.workflowHash(bytes)
         let expected = reference?.sha256 ?? snapshot.record?.reference.sha256 ?? snapshot.asset.metadata.imageContentSHA256
             ?? snapshot.asset.metadata.audio?.contentSHA256 ?? snapshot.asset.metadata.video?.contentSHA256 ?? snapshot.asset.metadata.pitch?.contentSHA256
-        guard expected == nil || expected == digest else { throw WorkflowIssue("素材内容与固定版本不符；未登记或替换内容。") }
+        guard expected == nil || expected == digest else { throw WorkflowIssue("素材内容与固定版本不符；未登记或替换内容。", code: "project.failure.assetFixedVersionMismatch") }
         try Task.checkCancellation()
         return .init(token: .init(snapshot: snapshot, sha256: digest, kind: format.kind), metadata: snapshot, data: bytes)
     }
 
     public func readOnlyAsset(_ token: ProjectReadOnlyAsset) throws -> ProjectReadOnlyContent {
-        guard token.projectID == manifest.id, token.instanceID == manifest.effectiveInstanceID else { throw WorkflowIssue("只读素材所属实例已改变。") }
+        guard token.projectID == manifest.id, token.instanceID == manifest.effectiveInstanceID else { throw WorkflowIssue("只读素材所属实例已改变。", code: "project.failure.readOnlyAssetInstanceChanged") }
         let result = try readOnlyAsset(id: token.assetID, reference: token.registeredReference)
-        guard result.token == token else { throw WorkflowIssue("只读素材版本已改变；没有改用最新文件。") }
+        guard result.token == token else { throw WorkflowIssue("只读素材版本已改变；没有改用最新文件。", code: "project.failure.readOnlyAssetVersionChanged") }
         return result
     }
 
     public func readOnlyAudioPolicy(_ token: ProjectReadOnlyAsset) throws -> AudioInspectionPolicy {
         let content = try readOnlyAsset(token)
-        guard token.kind == .audio else { throw WorkflowIssue("不是音频素材。") }
+        guard token.kind == .audio else { throw WorkflowIssue("不是音频素材。", code: "project.failure.audioAssetRequired") }
         return try audioInspectionPolicy(for: content.metadata.asset)
     }
 
@@ -3815,12 +3815,12 @@ extension ProjectStore {
     }
 
     public func workflowText(_ reference: WorkflowAssetReference) throws -> String {
-        guard reference.kind == .text else { throw WorkflowIssue("需要文字资产。") }
+        guard reference.kind == .text else { throw WorkflowIssue("需要文字资产。", code: "project.failure.textAssetRequired") }
         let bytes = try workflowData(reference)
         if manifest.assets.first(where: { $0.id == reference.assetID })?.mediaType == WorkflowTextResponseFile.mediaType {
             return try WorkflowTextResponseFile.decodeContent(bytes).rawText
         }
-        guard let text = String(data: bytes, encoding: .utf8) else { throw WorkflowIssue("文字不是完整 UTF-8。") }
+        guard let text = String(data: bytes, encoding: .utf8) else { throw WorkflowIssue("文字不是完整 UTF-8。", code: "project.failure.textUTF8Incomplete") }
         return text
     }
 
@@ -3860,27 +3860,27 @@ extension ProjectStore {
             guard expected.projectID == manifest.id, expected.instanceID == manifest.effectiveInstanceID,
                   expected.assetID == id, let asset = manifest.assets.first(where: { $0.id == id }),
                   asset.mediaType == expected.mediaType, asset.relativePath == expected.relativePath,
-                  WorkflowMediaFormat.descriptor(asset.mediaType)?.kind == expected.kind else { throw WorkflowIssue("Dragged original identity changed.") }
+                  WorkflowMediaFormat.descriptor(asset.mediaType)?.kind == expected.kind else { throw WorkflowIssue("Dragged original identity changed.", code: "project.failure.draggedOriginalIdentityChanged") }
         }
         var archive = try editableWorkflow()
         var active = Set<UUID>()
         func pin(_ assetID: UUID) throws -> WorkflowAssetReference {
-            guard active.count < 128, !active.contains(assetID) else { throw WorkflowIssue("既有素材的来源循环或过深。") }
+            guard active.count < 128, !active.contains(assetID) else { throw WorkflowIssue("既有素材的来源循环或过深。", code: "project.failure.existingAssetSourceCycleOrDepthExceeded") }
             if let record = archive.assets.first(where: { $0.reference.assetID == assetID }) {
                 if let asset = manifest.assets.first(where: { $0.id == assetID }) {
-                    guard let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw WorkflowIssue("素材格式不支持。") }
+                    guard let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw WorkflowIssue("素材格式不支持。", code: "project.failure.assetFormatUnsupported") }
                     let bytes = try readAssetData(asset, limit: format.maximumBytes)
-                    guard (assetID != id || expected == nil || (expected?.sha256 == Self.workflowHash(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), Self.workflowHash(bytes) == record.reference.sha256 else { throw WorkflowIssue("已发布素材改变，拒绝重新绑定。") }
-                } else { throw WorkflowIssue("素材不存在。") }
+                    guard (assetID != id || expected == nil || (expected?.sha256 == Self.workflowHash(bytes) && (expected?.registeredReference == nil || expected?.registeredReference == record.reference))), Self.workflowHash(bytes) == record.reference.sha256 else { throw WorkflowIssue("已发布素材改变，拒绝重新绑定。", code: "project.failure.publishedAssetChangedRebindingRefused") }
+                } else { throw WorkflowIssue("素材不存在。", code: "project.failure.assetMissing") }
                 return record.reference
             }
             guard let asset = manifest.assets.first(where: { $0.id == assetID }),
-                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw WorkflowIssue("此素材不属于当前已适配的格式。") }
+                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw WorkflowIssue("此素材不属于当前已适配的格式。", code: "project.failure.assetFormatNotAdapted") }
             let data = try readAssetData(asset, limit: format.maximumBytes)
             let digest = Self.workflowHash(data)
-            guard assetID != id || expected == nil || (expected?.sha256 == digest && expected?.registeredReference == nil) else { throw WorkflowIssue("Dragged original bytes changed before registration.") }
+            guard assetID != id || expected == nil || (expected?.sha256 == digest && expected?.registeredReference == nil) else { throw WorkflowIssue("Dragged original bytes changed before registration.", code: "project.failure.draggedOriginalBytesChangedBeforeRegistration") }
             if let expected = asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ?? asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256, expected != digest {
-                throw WorkflowIssue("已登记原件的摘要改变；未将新内容冒充原件。")
+                throw WorkflowIssue("已登记原件的摘要改变；未将新内容冒充原件。", code: "project.failure.registeredOriginalDigestChanged")
             }
             let ref = WorkflowAssetReference(projectID: manifest.id, assetID: assetID,
                 kind: format.kind, sha256: digest)
@@ -3924,7 +3924,7 @@ extension ProjectStore {
               let image = CGImageSourceCreateWithData(data as CFData, nil),
               (CGImageSourceGetType(image) as String?) == "public.png",
               let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else {
-            throw WorkflowIssue("Clipboard image is not a supported PNG. / 剪贴板图像不是受支持的PNG。")
+            throw WorkflowIssue("Clipboard image is not a supported PNG. / 剪贴板图像不是受支持的PNG。", code: "project.failure.clipboardPNGUnsupported")
         }
         return try publishWorkflowAsset(data: data, mediaType: "image/png", metadata: .init(
             width: props[kCGImagePropertyPixelWidth as String] as? Int,
@@ -3964,7 +3964,7 @@ extension ProjectStore {
         }
         guard let image = CGImageSourceCreateWithData(data as CFData, nil),
               let type = CGImageSourceGetType(image) as String?, ["public.png", "public.jpeg"].contains(type),
-              let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else { throw WorkflowIssue("请选择当前支持的UTF-8文字/代码/CSV、PDF、DOCX、PNG、JPEG、PCM WAV/CAF或音乐结构文件。") }
+              let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else { throw WorkflowIssue("请选择当前支持的UTF-8文字/代码/CSV、PDF、DOCX、PNG、JPEG、PCM WAV/CAF或音乐结构文件。", code: "project.failure.supportedAssetFileRequired") }
         let media = MediaMetadata(width: props[kCGImagePropertyPixelWidth as String] as? Int,
                                   height: props[kCGImagePropertyPixelHeight as String] as? Int,
                                   bitDepth: props[kCGImagePropertyDepth as String] as? Int,
@@ -3977,7 +3977,7 @@ extension ProjectStore {
     public func readWorkflowBackendImage(_ artifact: ArtifactReference, runID: UUID) throws -> Data {
         try checkLocation()
         // Same backend-owned output convention used by ProjectJob. Never follow an arbitrary backend URL.
-        guard artifact.mediaType == "image/png" else { throw WorkflowIssue("后端媒体类型无效。") }
+        guard artifact.mediaType == "image/png" else { throw WorkflowIssue("后端媒体类型无效。", code: "project.failure.backendMediaTypeInvalid") }
         let relative = try ProjectFiles.relativeArtifact(artifact.url, root: rootURL, jobID: runID)
         return try ProjectFiles.read(relative: relative, in: rootFD, limit: 64 * 1_024 * 1_024)
     }
@@ -3987,23 +3987,23 @@ extension ProjectStore {
         let relative: String, limit: Int
         switch request.input {
         case .audio:
-            guard artifact.mediaType == "audio/wav" else { throw WorkflowIssue("音频后端输出格式不符。") }
+            guard artifact.mediaType == "audio/wav" else { throw WorkflowIssue("音频后端输出格式不符。", code: "project.failure.audioBackendOutputFormatMismatch") }
             relative = try ProjectFiles.relativeAudioArtifact(artifact.url, root: rootURL, jobID: request.id)
             limit = AudioLimits.maximumGeneratedBytes
         case .video:
-            guard artifact.mediaType == "video/mp4" else { throw WorkflowIssue("视频后端输出格式不符。") }
+            guard artifact.mediaType == "video/mp4" else { throw WorkflowIssue("视频后端输出格式不符。", code: "project.failure.videoBackendOutputFormatMismatch") }
             relative = try ProjectFiles.relativeVideoArtifact(artifact.url, root: rootURL, jobID: request.id)
             limit = WorkflowMediaFormat.descriptor("video/mp4")!.maximumBytes
         case .pitch(let pitch):
             guard artifact.mediaType == PitchAnalysisResult.mediaType,
                   artifact.url.standardizedFileURL == rootURL.appendingPathComponent("Tasks/\(request.id.uuidString)/pitch.json").standardizedFileURL else {
-                throw WorkflowIssue("音高后端输出位置不符。")
+                throw WorkflowIssue("音高后端输出位置不符。", code: "project.failure.pitchBackendOutputLocationMismatch")
             }
             relative = "Tasks/\(request.id.uuidString)/pitch.json"; limit = PitchAnalysisResult.maximumJSONBytes
             let data = try ProjectFiles.read(relative: relative, in: rootFD, limit: limit)
             try Self.validatePitchResult(PitchResultFile.decode(data), request: pitch, runID: request.id)
             return data
-        default: throw WorkflowIssue("此入口只读取音频、视频或音高的任务输出。")
+        default: throw WorkflowIssue("此入口只读取音频、视频或音高的任务输出。", code: "project.failure.taskOutputMediaTypeUnsupported")
         }
         return try ProjectFiles.read(relative: relative, in: rootFD, limit: limit)
     }
@@ -4015,7 +4015,7 @@ extension ProjectStore {
         let archive = try editableWorkflow()
         guard !refs.isEmpty, refs.count <= 8, !name.isEmpty, name.utf8.count <= 128,
               !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0") else {
-            throw WorkflowIssue("导出名称必须是单个安全文件名。")
+            throw WorkflowIssue("导出名称必须是单个安全文件名。", code: "project.failure.exportFilenameInvalid")
         }
         struct Recipe: Codable {
             struct Item: Codable {
@@ -4028,7 +4028,7 @@ extension ProjectStore {
         }
         func item(_ ref: WorkflowAssetReference, filename: String?) throws -> Recipe.Item {
             guard let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
-                  let record = archive.assets.first(where: { $0.reference == ref }) else { throw WorkflowIssue("来源资产缺失。") }
+                  let record = archive.assets.first(where: { $0.reference == ref }) else { throw WorkflowIssue("来源资产缺失。", code: "project.failure.sourceAssetMissing") }
             // Reference-image requests contain a private normalized-pixel URL; portable recipe retains only source IDs.
             let input: InferenceInput?
             var seed: String?
@@ -4053,7 +4053,7 @@ extension ProjectStore {
         var files: [(String, Data)] = []; var recipeItems: [Recipe.Item] = []; var provenance: [Recipe.Item] = []
         var visited = Set<WorkflowAssetReference>(), active = Set<WorkflowAssetReference>()
         func collect(_ ref: WorkflowAssetReference, depth: Int) throws {
-            guard depth <= 128, visited.count < 4096, !active.contains(ref) else { throw WorkflowIssue("来源链循环或超出导出预算。") }
+            guard depth <= 128, visited.count < 4096, !active.contains(ref) else { throw WorkflowIssue("来源链循环或超出导出预算。", code: "project.failure.sourceChainCycleOrExportBudgetExceeded") }
             if visited.contains(ref) { return }
             active.insert(ref)
             let record = try item(ref, filename: nil)
@@ -4063,7 +4063,7 @@ extension ProjectStore {
         for (i, ref) in refs.enumerated() {
             let data = try workflowData(ref)
             let record = try item(ref, filename: nil)
-            guard let ext = WorkflowMediaFormat.descriptor(record.mediaType)?.suffix else { throw WorkflowIssue("导出资产类型无效。") }
+            guard let ext = WorkflowMediaFormat.descriptor(record.mediaType)?.suffix else { throw WorkflowIssue("导出资产类型无效。", code: "project.failure.exportAssetTypeInvalid") }
             let file = "\(i + 1).\(ext)"; files.append((file, data)); recipeItems.append(try item(ref, filename: file))
             try collect(ref, depth: 0)
         }
@@ -4095,7 +4095,7 @@ extension ProjectStore {
     /// Explicit value export uses the same non-overwriting atomic package publication as media.
     public func exportWorkflowDatum(_ value: WorkflowDatum, format: String, name: String, exportID: UUID, directory: URL) throws -> WorkflowExportReceipt {
         try checkLocation(); try value.validate()
-        guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。") }
+        guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。", code: "project.failure.exportFormatUnsupported") }
         for reference in value.assetReferences { _ = try workflowData(reference) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let bytes: Data, suffix: String
@@ -4103,7 +4103,7 @@ extension ProjectStore {
             bytes = try WorkflowMusicPrograms.midi(sequence: WorkflowNoteSequence(datum: value)); suffix = "mid"
         } else if format == "auto", case .text(let text) = value { bytes = Data(text.utf8); suffix = "txt" }
         else { try WorkflowValueExportBudget.validate(value); bytes = try encoder.encode(value); suffix = "json" }
-        guard bytes.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("结构化导出超过16 MiB预算。") }
+        guard bytes.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("结构化导出超过16 MiB预算。", code: "project.failure.structuredExportSizeLimit") }
         struct ValueRecipe: Codable { let format: String; let version: Int; let exportID: UUID; let parents: [WorkflowAssetReference]; let encoding: String }
         let recipe = try encoder.encode(ValueRecipe(format: "d.workflow.value-export", version: 1, exportID: exportID,
             parents: value.assetReferences, encoding: suffix == "json" ? "D typed datum v1; preserves units and schema" : suffix))
@@ -4113,7 +4113,7 @@ extension ProjectStore {
     private func publishWorkflowExport(files: [(String, Data)], name: String, exportID: UUID, directory: URL) throws -> WorkflowExportReceipt {
         guard !name.isEmpty, name.utf8.count <= 128, !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0"),
               !files.isEmpty, files.count <= 10, Set(files.map(\.0)).count == files.count,
-              files.allSatisfy({ !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("\\") && !$0.0.contains("..") && !$0.0.contains("\0") && $0.0 != "receipt.json" }) else { throw WorkflowIssue("导出名称或内容清单无效。") }
+              files.allSatisfy({ !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("\\") && !$0.0.contains("..") && !$0.0.contains("\0") && $0.0 != "receipt.json" }) else { throw WorkflowIssue("导出名称或内容清单无效。", code: "project.failure.exportNameOrManifestInvalid") }
         let parent = try ProjectFiles.openDirectory(directory); defer { Darwin.close(parent) }
         let packageName = name + "-" + exportID.uuidString + ".dexport"
         let destination = directory.appendingPathComponent(packageName, isDirectory: true)
@@ -4130,7 +4130,7 @@ extension ProjectStore {
             }
             for (filename, data) in files {
                 guard try ProjectFiles.read(relative: filename, in: existing, limit: data.count) == data else {
-                    throw WorkflowIssue("同名导出包内容改变，未覆盖。")
+                    throw WorkflowIssue("同名导出包内容改变，未覆盖。", code: "project.failure.existingExportPackageChanged")
                 }
             }
             return saved
@@ -4141,20 +4141,20 @@ extension ProjectStore {
         let staging = try ProjectFiles.openDirectory(temporary); defer { Darwin.close(staging) }
         var stagingInfo = stat(), targetInfo = stat()
         guard fstat(staging, &stagingInfo) == 0, fstat(parent, &targetInfo) == 0,
-              stagingInfo.st_dev == targetInfo.st_dev else { throw WorkflowIssue("导出暂存位置不在目标卷；未发布。") }
+              stagingInfo.st_dev == targetInfo.st_dev else { throw WorkflowIssue("导出暂存位置不在目标卷；未发布。", code: "project.failure.exportStagingVolumeMismatch") }
         let content = try ProjectFiles.openOrCreateDirectory("content", in: staging); defer { Darwin.close(content) }
         for (filename, data) in files + [("receipt.json", receiptData)] {
             try ProjectFiles.publish(in: content, name: filename, replacing: false) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
             }
-            guard try ProjectFiles.read(relative: filename, in: content, limit: data.count) == data else { throw WorkflowIssue("导出回读不一致，未发布。") }
+            guard try ProjectFiles.read(relative: filename, in: content, limit: data.count) == data else { throw WorkflowIssue("导出回读不一致，未发布。", code: "project.failure.exportReadbackMismatch") }
         }
         guard fsync(content) == 0 else { throw ProjectFiles.error() }
         guard renameatx_np(staging, "content", parent, packageName, UInt32(RENAME_EXCL)) == 0 else {
             if errno == EEXIST { throw ProjectStoreError.alreadyExists(packageName) }
             throw ProjectFiles.error()
         }
-        guard fsync(parent) == 0 else { throw WorkflowIssue("导出包已发布，但目录同步失败；请保留并检查，重试不会覆盖。") }
+        guard fsync(parent) == 0 else { throw WorkflowIssue("导出包已发布，但目录同步失败；请保留并检查，重试不会覆盖。", code: "project.failure.exportPublishedDirectorySyncFailed") }
         // Remove only our now-empty OS-created staging directory. A failed partial package is deliberately retained.
         if let owner = try? ProjectFiles.openDirectory(temporary.deletingLastPathComponent()) {
             _ = unlinkat(owner, temporary.lastPathComponent, AT_REMOVEDIR); Darwin.close(owner)
@@ -4278,7 +4278,7 @@ extension ProjectStore {
         func normalized(_ value: Data) throws -> Data {
             try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
         }
-        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。") }
+        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues") }
         try state.validate()
         return (state, data)
     }
@@ -4313,7 +4313,7 @@ extension ProjectStore {
         var value = state; value.revision = previous.revision + 1
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(value)
-        guard data.count <= Self.maximumChatStateBytes else { throw WorkflowIssue("聊天记录超过16MiB，原件未被替换。") }
+        guard data.count <= Self.maximumChatStateBytes else { throw WorkflowIssue("聊天记录超过16MiB，原件未被替换。", code: "project.failure.chatRecordSizeLimit") }
         var info = stat()
         let exists = fstatat(rootFD, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0
         do {
@@ -4361,7 +4361,7 @@ extension ProjectStore {
         func normalized(_ value: Data) throws -> Data {
             try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
         }
-        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("快速记录含有不能安全保存的扩展或数值，原件未改。") }
+        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("快速记录含有不能安全保存的扩展或数值，原件未改。", code: "project.failure.quickRecordUnsafeExtensionsOrValues") }
         try state.validate(); return (state, data)
     }
     @discardableResult public func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64) throws -> UInt64 {
@@ -4399,7 +4399,7 @@ extension ProjectStore {
         var value = state; value.revision = previous.revision + 1
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(value)
-        guard data.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。") }
+        guard data.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit") }
         var info = stat()
         let exists = fstatat(rootFD, "quick-creation.json", &info, AT_SYMLINK_NOFOLLOW) == 0
         do {
@@ -4438,7 +4438,7 @@ extension ProjectStore {
         var active = Set<WorkflowAssetReference>()
         func copy(_ ref: WorkflowAssetReference) async throws -> WorkflowAssetReference {
             if let existing = visited[ref] { return existing }
-            guard visited.count + active.count < 128, active.insert(ref).inserted else { throw WorkflowIssue("素材来源循环或超过一次复制的安全范围。") }
+            guard visited.count + active.count < 128, active.insert(ref).inserted else { throw WorkflowIssue("素材来源循环或超过一次复制的安全范围。", code: "project.failure.assetSourceCopyScopeExceeded") }
             defer { active.remove(ref) }
             let snapshot = try await source.workflowCopySnapshot(ref)
             if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
@@ -4449,7 +4449,7 @@ extension ProjectStore {
                 }
                 guard existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
-                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("目标已有不同来源的同身份素材；未覆盖。") }
+                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("目标已有不同来源的同身份素材；未覆盖。", code: "project.failure.destinationAssetOriginConflict") }
                 _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             var parents: [WorkflowAssetReference] = []
@@ -4458,11 +4458,11 @@ extension ProjectStore {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             if ref.kind == .notes {
                 var value = try WorkflowNoteSequence(datum: JSONDecoder().decode(WorkflowDatum.self, from: data))
-                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw WorkflowIssue("音符来源缺少已复制父项。") }; return mapped }
+                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw WorkflowIssue("音符来源缺少已复制父项。", code: "project.failure.noteSourceCopiedParentMissing") }; return mapped }
                 data = try encoder.encode(value.datum())
             } else if ref.kind == .chords {
                 var value = try WorkflowChordTrack(datum: JSONDecoder().decode(WorkflowDatum.self, from: data))
-                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw WorkflowIssue("和弦来源缺少已复制父项。") }; return mapped }
+                value.sources = try value.sources.map { original in guard let mapped = visited[original] else { throw WorkflowIssue("和弦来源缺少已复制父项。", code: "project.failure.chordSourceCopiedParentMissing") }; return mapped }
                 data = try encoder.encode(value.datum())
             }
             var details = snapshot.record.metadata
@@ -4480,7 +4480,7 @@ extension ProjectStore {
             if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 guard existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
-                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("复制期间目标身份已有不同来源，未替换。") }
+                      existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("复制期间目标身份已有不同来源，未替换。", code: "project.failure.copyDestinationIdentityOriginChanged") }
                 _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             let result = try publishWorkflowAsset(data: data, mediaType: snapshot.asset.mediaType,
@@ -4552,7 +4552,7 @@ extension ProjectStore {
     /// mutable external inputs are snapshotted now. No caches or device bookmarks are portable.
     public func backupPlan(modelDependencies: [ProjectBackupModelDependency] = [],
                            modelFiles: [ProjectBackupInput] = []) throws -> ProjectBackupPlan {
-        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份；请显式保存需要的成果。") }
+        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份；请显式保存需要的成果。", code: "project.failure.temporarySessionBackupRequiresExplicitSave") }
         try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         var portable = manifest
         var inputs = [ProjectBackupInput](), missing = [String]()
@@ -4625,7 +4625,7 @@ extension ProjectStore {
     /// selected immutable dependency bytes are copied; unrelated projects/graphs,
     /// preferences, bookmarks, and model weights never enter this projection.
     public func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64) throws -> ProjectBackupPlan {
-        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。") }
+        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         let captured = try readChatState()
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
@@ -4660,7 +4660,7 @@ extension ProjectStore {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let archiveData = try encoder.encode(selection.archive), chatData = try encoder.encode(selection.chat)
         guard archiveData.count <= 32 * 1_024 * 1_024, chatData.count <= Self.maximumChatStateBytes else {
-            throw WorkflowIssue("会话包超出既有存储预算；原会话未改变。")
+            throw WorkflowIssue("会话包超出既有存储预算；原会话未改变。", code: "project.failure.sessionPackageStorageBudgetExceeded")
         }
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: archiveData.count,
             sha256: AssetLocationFiles.hash(archiveData))
@@ -4745,7 +4745,7 @@ extension ProjectStore {
             func inspect(_ graph: WorkflowGraph, root: WorkflowGraph, tool: WorkflowToolDefinition? = nil,
                          rootNodeID: UUID? = nil, path: [String] = [], displayPath: [AssetKnownUse.PathPart] = [], depth: Int = 0, history: Bool = false) throws {
                 try Task.checkCancellation()
-                guard depth <= 16 else { throw WorkflowIssue("素材使用位置超过嵌套深度上限。") }
+                guard depth <= 16 else { throw WorkflowIssue("素材使用位置超过嵌套深度上限。", code: "project.failure.assetUsageNestingLimit") }
                 for node in graph.nodes {
                     let nodePath = path + ["流程 \(graph.name) (\(graph.id))", "节点 \(node.title) (\(node.id))"]
                     let visiblePath = displayPath + [.graph(graph.name, graph.id), .node(node.title, node.id)]

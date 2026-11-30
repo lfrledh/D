@@ -47,9 +47,27 @@ struct QuickGenerationView: View {
     @State private var inputImportResult: QuickInputImport.Result?
     private var inputIssue: String? {
         get { inputImportResult?.message ?? inputIssueRaw }
-        nonmutating set { inputImportResult = nil; inputIssueRaw = newValue }
+        nonmutating set { inputImportResult = nil; inputIssueRaw = newValue; inputIssueCode = nil; inputIssueArguments = [:] }
     }
     @State private var inputIssueCode: String?
+    @State private var inputIssueArguments: [String: String] = [:]
+    private func visibleIssue(suppressComplexAudio: Bool = false) -> WorkflowIssue? {
+        if let raw = inputIssue { return WorkflowIssue(raw, code: inputIssueCode, arguments: inputIssueArguments) }
+        if let raw = quick.inputIssue, !(suppressComplexAudio && quick.category == .audio && quick.inputIssueCode == "quick.audio.complex") {
+            var arguments = quick.inputIssueArguments
+            if let definition {
+                if let id = arguments["field"], let field = definition.fields.first(where: { $0.id == id }) {
+                    arguments["field"] = WorkflowCanvasPresentation.fieldTitle(operationID: definition.id, field: field, language: language)
+                }
+                if let id = arguments["port"], let port = definition.inputs.first(where: { $0.id == id }) {
+                    arguments["port"] = WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: true, language: language)
+                }
+            }
+            return WorkflowIssue(raw, code: quick.inputIssueCode, arguments: arguments)
+        }
+        if let raw = quick.saveIssue { return WorkflowIssue(raw, code: quick.saveIssueCode, arguments: quick.saveIssueArguments) }
+        return quick.error.map { WorkflowIssue($0, code: quick.errorCode, arguments: quick.errorArguments) }
+    }
     @State private var inputNotice: String?
     @State private var inputNoticeKey: String?
     private var displayedInputNotice: String? {
@@ -130,8 +148,8 @@ struct QuickGenerationView: View {
                     }
                     if let result = inputImportResult, result.display(language) != nil {
                         QuickInputImportIssueText(result: result).font(.caption).foregroundStyle(.red)
-                    } else if let issue = inputIssue ?? (quick.category == .audio && quick.inputIssueCode == "quick.audio.complex" ? nil : quick.inputIssue) ?? quick.saveIssue ?? quick.error {
-                        WorkbenchIssueText(raw: issue, key: inputIssue != nil ? inputIssueCode : (quick.inputIssue == issue ? quick.inputIssueCode : (quick.error == issue ? quick.errorCode : nil))).font(.caption).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
+                    } else if let issue = visibleIssue(suppressComplexAudio: true) {
+                        WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).font(.caption).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
                     }
                     generationBar
                     }.padding(12).workbenchPanel(cornerRadius: 16)
@@ -391,10 +409,10 @@ struct QuickGenerationView: View {
                             }
                             if let result = inputImportResult, result.display(language) != nil {
                                 QuickInputImportIssueText(result: result).foregroundStyle(.red)
-                            } else if let issue = inputIssue ?? quick.inputIssue ?? quick.saveIssue ?? quick.error { WorkbenchIssueText(raw: issue, key: inputIssue != nil ? inputIssueCode : (quick.inputIssue == issue ? quick.inputIssueCode : (quick.error == issue ? quick.errorCode : nil))).foregroundStyle(.red).textSelection(.enabled) }
+                            } else if let issue = visibleIssue() { WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
                             if let notice = displayedInputNotice { Text(notice).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
                         } else {
-                            if let error = quick.error { WorkbenchIssueText(raw: error, key: quick.errorCode).foregroundStyle(.red).textSelection(.enabled) }
+                            if let error = quick.error { WorkbenchIssueText(raw: error, key: quick.errorCode, arguments: quick.errorArguments).foregroundStyle(.red).textSelection(.enabled) }
                             ContentUnavailableView(baselineText(language, "label.startWithAModel"), systemImage: "square.stack.3d.up",
                                 description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
                             Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
@@ -519,7 +537,7 @@ struct QuickGenerationView: View {
             onAssetsChanged()
             guard quick.store === source, selectedMedia == reference else { return }
             inputIssue = nil; inputIssueCode = nil; inputNoticeKey = "quick.audio.saved"
-        } catch { if quick.store === source, selectedMedia == reference { inputIssue = error.localizedDescription; inputIssueCode = (error as? WorkflowIssue)?.code } }
+        } catch { if quick.store === source, selectedMedia == reference { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] } }
     }
     private var currentRuns: [QuickRunRecord] {
         guard let latest = quick.visibleRuns.first else { return [] }
@@ -570,7 +588,7 @@ struct QuickGenerationView: View {
                                     }
                                 }
                                 LowMemoryExecutionDetails(records: run.executionRecords ?? [])
-                                if let issue = run.issue, run.languageEnd == nil { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords)).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+                                if let issue = run.issue, run.languageEnd == nil { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(run.executionRecords) ?? run.issueCode, arguments: run.issueArguments ?? [:]).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                                 if [.failed, .cancelled, .interrupted, .partial].contains(run.status) {
                                     Button(baselineText(language, "retry.generate", fallback: "按本次输入重新生成")) { quick.retryAttempt(run.id) }
                                         .disabled(!quick.canRetry(run))
@@ -638,7 +656,7 @@ struct QuickGenerationView: View {
             await applyInput(try QuickInputImport.clipboardItems(), port: port, draft: draft, ticket: ticket)
         } catch {
             if canShowInputFeedback(ticket, draft: draft, controller: controller, store: store) {
-                inputIssue = error.localizedDescription; inputIssueCode = (error as? WorkflowIssue)?.code
+                inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
             }
         }
     }
@@ -663,7 +681,7 @@ struct QuickGenerationView: View {
     }
     private func editInput(_ action: () throws -> Void) {
         do { try action(); inputIssue = nil; inputIssueCode = nil }
-        catch { inputIssue = error.localizedDescription; inputIssueCode = (error as? WorkflowIssue)?.code }
+        catch { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] }
     }
     private var exportMenuCommand: WorkbenchGenerationCommand? {
         guard contentVisible, [.image, .video, .audio].contains(quick.category), let reference = selectedMedia else { return nil }
@@ -685,7 +703,7 @@ struct QuickGenerationView: View {
                 panel.title = systemMenuText(language, "export")
                 return await panel.begin() == .OK ? panel.url : nil
             }
-        } catch { inputIssue = error.localizedDescription; inputIssueCode = (error as? WorkflowIssue)?.code }
+        } catch { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] }
     }
 
 }
@@ -775,14 +793,14 @@ struct QuickAssetPreview: View {
     @State private var player: AVPlayer?
     @State private var text: String?
     @State private var noticeKey: String?
-    @State private var issue: String?
+    @State private var issue: WorkflowIssue?
     var body: some View {
         Group {
             if let image { Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: compact ? 260 : 550) }
             else if let player { VideoPlayer(player: player).frame(height: reference.kind == .audio ? 90 : (compact ? 240 : 400)) }
             else if let text { Text(text).textSelection(.enabled).lineLimit(compact ? 8 : nil) }
             else if let noticeKey { Text(workflowText(language, noticeKey)).foregroundStyle(.secondary) }
-            else if let issue { Text(issue).foregroundStyle(.red) }
+            else if let issue { WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).foregroundStyle(.red) }
             else { ProgressView(baselineText(language, "label.readingAssetAction")) }
         }
         .task(id: identity) {
@@ -804,7 +822,7 @@ struct QuickAssetPreview: View {
                     else if reference.kind == .document { noticeKey = "quick.preview.document" }
                     else { text = String(data: data, encoding: .utf8); if text == nil { noticeKey = "quick.preview.unsupportedText" } }
                 }
-            } catch { if current() { issue = error.localizedDescription } }
+            } catch { if current() { issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed") } }
         }
         .onDisappear { requestGeneration = nil; player?.pause(); player = nil }
     }
@@ -822,7 +840,10 @@ private struct QuickInputImportIssueText: View {
                     Text(failure.display(language)).textSelection(.enabled)
                     if failure.key != nil {
                         DisclosureGroup(consistencyText(language, "error.original")) {
-                            Text(failure.raw).textSelection(.enabled)
+                            Text(failure.key ?? "workflow.stepStatus.failed").textSelection(.enabled)
+                            ForEach(failure.arguments.keys.sorted(), id: \.self) { name in
+                                Text(name + ": " + (failure.arguments[name] ?? "")).textSelection(.enabled)
+                            }
                         }
                     }
                 }

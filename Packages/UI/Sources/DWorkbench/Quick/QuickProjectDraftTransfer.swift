@@ -7,7 +7,7 @@ enum QuickProjectDraftTransfer {
     static func image(_ source: ProjectDraft, capability: ImageExecutionCapability,
                       modelID: String, title: String, reference: WorkflowAssetReference?) throws -> QuickDraft {
         guard let definition = WorkflowRegistry.standard.operation("d.image.generate")?.definition else {
-            throw WorkflowIssue("Unknown operation")
+            throw WorkflowIssue("Unknown operation", code: "quick.failure.unknownOperation")
         }
         var node = definition.makeNode(); node.title = title
         node.parameters["modelID"] = .text(modelID)
@@ -24,7 +24,7 @@ enum QuickProjectDraftTransfer {
         let savedProfile = source.imageSettings.executionProfile
         guard [ImageExecutionCapability.verified512.profile, capability.profile,
                ImageExecutionCapability.referenceKlein4B.profile].contains(savedProfile) else {
-            throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。")
+            throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "quick.failure.modelExecutionRecipeMismatch")
         }
         node.parameters["projectImageProfile"] = .text(savedProfile.identifier)
         node.parameters["projectImageProfileRevision"] = .integer(savedProfile.revision)
@@ -34,7 +34,7 @@ enum QuickProjectDraftTransfer {
 
     static func video(_ source: VideoCreationDraft, modelID: String, title: String) throws -> QuickDraft {
         guard let definition = WorkflowRegistry.standard.operation("d.video.generate")?.definition else {
-            throw WorkflowIssue("Unknown operation")
+            throw WorkflowIssue("Unknown operation", code: "quick.failure.unknownOperation")
         }
         var node = definition.makeNode(); node.title = title
         node.parameters["modelID"] = .text(modelID)

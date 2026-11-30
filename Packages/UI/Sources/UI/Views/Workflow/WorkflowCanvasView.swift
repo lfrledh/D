@@ -92,7 +92,17 @@ func workflowText(
     arguments: [String: String] = [:]
 ) -> String {
     let language = store ?? WorkflowLanguageDefaults.chinese
-    return language.text(key, fallback: language.sourceFallback(key, fallback: fallback.isEmpty ? "—" : fallback), arguments: arguments)
+    func resolve(_ values: [String: String], depth: Int) -> [String: String] {
+        guard depth < 8, let cause = values["causeCode"] else { return values }
+        var result = values
+        let nested = values.reduce(into: [String: String]()) { result, item in
+            if item.key.hasPrefix("cause.") { result[String(item.key.dropFirst(6))] = item.value }
+        }
+        result["cause"] = language.text(cause, fallback: language.sourceFallback(cause, fallback: "—"),
+            arguments: resolve(nested, depth: depth + 1))
+        return result
+    }
+    return language.text(key, fallback: language.sourceFallback(key, fallback: fallback.isEmpty ? "—" : fallback), arguments: resolve(arguments, depth: 0))
 }
 
 @MainActor private enum WorkflowLanguageDefaults { static let chinese = UILanguageStore(preferredLanguages: ["zh-Hans"]) }

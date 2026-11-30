@@ -39,7 +39,7 @@ public final class ModelLibraryModel {
         await refresh()
         guard acquisitionIntent == intent, acquisitionRequest == nil else { return }
         guard isCurrent(), let entry = Self.nodeDownloadEntry(operationID: operationID, identity: identity, catalog: catalog) else {
-            errorMessage = nodeText("targetChanged", "目标已改变；文件保留，未绑定到其他节点。")
+            errorMessage = nodeText("targetChanged", "目标已改变；文件保留，未绑定到其他节点。"); errorCode = "workflow.node.prepare.targetChanged"
             return
         }
         acquisitionRequest = .init(catalogIDs: [entry.id], target: .init(title: title, operationID: operationID,
@@ -50,7 +50,7 @@ public final class ModelLibraryModel {
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
         guard !entries.isEmpty, entries.allSatisfy({ !$0.localPreparedOnly && catalog.contains($0) }) else {
-            errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。")
+            errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
             return
         }
         acquisitionSubmissionID = requestID
@@ -60,7 +60,7 @@ public final class ModelLibraryModel {
         if useTarget {
             guard register, let target = request.target, target.isCurrent(), entries.count == 1,
                   Self.nodeDownloadEntry(operationID: target.operationID, identity: target.identity, catalog: catalog) == entries[0] else {
-                errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。")
+                errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
                 return
             }
             accepted = await prepareNode(operationID: target.operationID, identity: target.identity, isCurrent: target.isCurrent, bind: target.bind)
@@ -81,7 +81,7 @@ public final class ModelLibraryModel {
               let entry = catalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }),
               !useTarget || (request.target?.isCurrent() == true && request.target.map {
                   Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) == entry
-              } == true) else { errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); return }
+              } == true) else { errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"; return }
         acquisitionSubmissionID = requestID
         defer { if acquisitionSubmissionID == requestID { acquisitionSubmissionID = nil } }
         errorMessage = nil
@@ -90,14 +90,14 @@ public final class ModelLibraryModel {
         if resource.record.registrationState != .registered { await registerResource(resource) }
         else {
             do { _ = try await library.resolve(resource.record.id) }
-            catch { errorMessage = error.localizedDescription; return }
+            catch { report(error, context: managementText("operationFailed")); return }
         }
         guard acquisitionRequest?.id == requestID, errorMessage == nil else { return }
         if useTarget, let target = request.target {
             do {
                 guard target.isCurrent() else { throw WorkflowIssue(managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                 try await target.bind(resource.record.id) { [weak self] in self?.acquisitionRequest?.id == requestID && target.isCurrent() }
-            } catch { errorMessage = error.localizedDescription; return }
+            } catch { report(error, context: managementText("operationFailed")); return }
             guard acquisitionRequest?.id == requestID else { return }
         }
         acquisitionRequest = nil; workspace = "resources"; selectedResource = resource.id
@@ -569,7 +569,7 @@ public final class ModelLibraryModel {
                                  storage: ModelStorageKind = .external) async {
         guard !isChoosingLocation, globalOperation == nil, !hasActiveWork else { return }
         guard let entry = catalog.first(where: { $0.id == catalogID }) else {
-            errorMessage = managementText("catalogMissing", "所选模型不在内置模型目录中。"); return
+            errorMessage = managementText("catalogMissing", "所选模型不在内置模型目录中。"); errorCode = "modelManagement.catalogMissing"; return
         }
         isChoosingLocation = true
         let panel = NSOpenPanel()
@@ -783,7 +783,7 @@ public final class ModelLibraryModel {
     }
     func report(_ error: Error, context: String) {
         // Keep the original diagnostic for error ownership; UI resolves only code + arguments.
-        errorMessage = "\(context)。\n\(error.localizedDescription)"
+        errorMessage = WorkflowIssue.presentation(for: error) == nil ? "\(context)。\n\(error.localizedDescription)" : error.localizedDescription
         if case ModelLibraryError.insufficientSpace(let required, let available) = error {
             errorCode = "modelManagement.insufficientSpace"
             errorArguments = ["required": Self.formatBytes(required), "available": Self.formatBytes(available)]
@@ -809,7 +809,7 @@ extension ModelLibraryModel {
               resource.map({ Self.acquisitionResources(entry, snapshot: snapshot).contains($0) }) ?? true else { return }
         if let target = request.target {
             guard target.isCurrent(), Self.nodeDownloadEntry(operationID: target.operationID, identity: target.identity, catalog: catalog) == entry else {
-                errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); return
+                errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"; return
             }
             let generation = UUID()
             let current: @MainActor () -> Bool = { [weak self] in
@@ -819,14 +819,14 @@ extension ModelLibraryModel {
                 guard let self else { return }
                 guard self.selectionGeneration == generation, self.isPresented else { return }
                 guard current(), self.snapshot?.runnableResources(identity: target.identity).contains(where: { $0.record.id == id }) == true else {
-                    self.errorMessage = self.managementText("targetChanged", "选用目标或配置已改变，资源保留。"); return
+                    self.errorMessage = self.managementText("targetChanged", "选用目标或配置已改变，资源保留。"); self.errorCode = "modelManagement.targetChanged"; return
                 }
                 do {
                     try await target.bind(id, current)
                     guard current() else { return }
                     self.isPresented = false; self.clearSelectionContext()
                 } catch {
-                    if self.selectionGeneration == generation, self.isPresented { self.errorMessage = error.localizedDescription }
+                    if self.selectionGeneration == generation, self.isPresented { self.report(error, context: self.managementText("operationFailed")) }
                 }
             }
             selectionGeneration = generation
@@ -845,7 +845,7 @@ extension ModelLibraryModel {
         clearSelectionContext(); workspace = "downloads"; loadInventory(); isPresented = true
     }
     public func loadInventory() {
-        do { readOnlyConfigurations = try inventoryProvider?() ?? [] } catch { errorMessage = error.localizedDescription }
+        do { readOnlyConfigurations = try inventoryProvider?() ?? [] } catch { report(error, context: managementText("operationFailed")) }
     }
     public func presentSelection(selected: ModelID? = nil, identity: String? = nil, allowsReselectingCurrent: Bool = false, action: @escaping @MainActor (ModelID) async -> Void) {
         clearSelectionContext(); workspace = "resources"; loadInventory()
@@ -941,7 +941,7 @@ extension ModelLibraryModel {
             await refresh()
             return errorMessage == nil
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, context: managementText("operationFailed"))
             return false
         }
     }
@@ -998,7 +998,7 @@ extension ModelLibraryModel {
                 preparationNotice = managementText("local.registeredPendingAdmission", "模型文件已登记；执行适配仍需检查，尚未开始生成。")
                 finished = true
             } catch {
-                errorMessage = error.localizedDescription; finished = true
+                report(error, context: managementText("operationFailed")); finished = true
             }
         }
     }
@@ -1100,7 +1100,7 @@ extension ModelLibraryModel {
     public func prepareResource(_ id: ModelID) async {
         guard !isChoosingLocation, globalOperation == nil else { return }
         guard let validate = preparedValidator else {
-            errorMessage = managementText("prepareUnavailable"); return
+            errorMessage = managementText("prepareUnavailable"); errorCode = "modelManagement.prepareUnavailable"; return
         }
         globalOperation = .preparing; errorMessage = nil; preparationNotice = nil
         do {
@@ -1126,7 +1126,7 @@ extension ModelLibraryModel {
     }
     private func command(_ body: () async throws -> Void) async {
         errorMessage = nil
-        do { try await body() } catch is CancellationError { } catch { errorMessage = error.localizedDescription }
+        do { try await body() } catch is CancellationError { } catch { report(error, context: managementText("operationFailed")) }
         await refresh()
     }
     func managementText(_ key: String, _ fallback: String = "") -> String {

@@ -473,6 +473,7 @@ extension ModelLibraryPresentationTests {
                     #expect(resource.record.registrationState == .pending) // Existing register intent is pending after its write fails.
                     #expect(!resource.control.events.contains { $0.action == "registered" })
                     #expect(model.errorMessage?.contains("isolated registration") == true)
+                    #expect(model.errorCode == "model.failure.storage")
                     faults.withLock { $0.armed = false }
                     try await library.pauseQueue() // Unrelated save cannot resurrect success.
                 }
@@ -691,6 +692,7 @@ extension ModelLibraryPresentationTests {
         let before = await transfer.count
         await model.continueTask(stopped)
         #expect(model.errorMessage != nil)
+        #expect(model.errorCode == "model.failure.downloadTaskMissing" || model.errorCode == "model.failure.downloadTaskChanged")
         #expect(await transfer.count == before)
         #expect(model.snapshot?.resources.first?.control.fileState == .verified)
         #expect(model.snapshot?.downloads.count == 1)
@@ -1166,5 +1168,18 @@ extension ModelLibraryPresentationTests {
         model.captureSelectionPresentation("New target") { true }
         #expect(model.selectionDisabled(for: id))
         try await library.shutdown()
+    }
+}
+
+extension ModelLibraryPresentationTests {
+    @Test func nestedModelFailureChangesLanguageWithoutLosingCauseArguments() {
+        let failure = ModelLibraryError.storage("保存状态文件：raw errno", presentationCode: "model.fileFailure.saveState", arguments: ["systemCode": "28"])
+        let arguments = WorkflowIssue.causeArguments(for: failure)
+        let en = UILanguageStore(preferredLanguages: ["en"]), zh = UILanguageStore(preferredLanguages: ["zh-Hans"])
+        let english = workflowText(en, "model.failure.queueStateSaveFailed", arguments: arguments)
+        let chinese = workflowText(zh, "model.failure.queueStateSaveFailed", arguments: arguments)
+        #expect(english.contains("Save the state file: 28") && !english.contains("model.fileFailure"))
+        #expect(chinese.contains("保存状态文件：28") && !chinese.contains("model.fileFailure"))
+        #expect(arguments == ["causeCode": "model.fileFailure.saveState", "cause.systemCode": "28"])
     }
 }

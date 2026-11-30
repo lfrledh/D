@@ -93,7 +93,7 @@ enum ModelVideoPreparation {
         } catch {
             // Keep partial output as evidence/recovery material. Never remove a path
             // whose contents may have changed; an unfinished pack is never returned.
-            throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)"), "path": String(describing: stage.url.path)])
+            throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: WorkflowIssue.causeArguments(for: error).merging(["path": stage.url.path]) { _, value in value })
         }
     }
 

@@ -124,7 +124,7 @@ public final class WorkbenchModel {
     public var manifest: ProjectManifest? { projectSession.manifest }
     public var projectURL: URL? { projectSession.projectURL }
     public var modelName: String? { projectSession.modelName }
-    public var modelStatus: String { projectSession.modelStatus }
+    public var modelStatus: String { projectSession.modelStatusCode.map { workflowText(language, $0) } ?? projectSession.modelStatus }
     public var selectedModelID: ModelID? { projectSession.selectedModelID }
     public var imageProfile: ImageModelProfile { projectSession.imageProfile }
     public var imageCapability: ImageExecutionCapability { projectSession.imageCapability }
@@ -848,7 +848,7 @@ public final class WorkbenchModel {
     // Cancelling a file panel or refusing to start never republishes an old error.
     private func reportNavigationFailure(_ callback: ((WorkflowIssue) -> Void)?) {
         guard let message = projectSession.errorMessage else { return }
-        callback?(WorkflowIssue(message, code: projectSession.errorCode))
+        callback?(WorkflowIssue(message, code: projectSession.errorCode, arguments: projectSession.errorArguments))
     }
 
     public func registerModel() async {

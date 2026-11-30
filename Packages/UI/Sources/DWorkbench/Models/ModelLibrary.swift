@@ -760,7 +760,7 @@ public actor ModelLibrary {
                     }
                 }
             } catch {
-                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copySetupCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")])
+                throw ModelLibraryError.storage("复制未开始，暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copySetupCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error))
             }
             throw setupError
         }
@@ -822,7 +822,7 @@ public actor ModelLibrary {
             catch {
                 if case ModelAtomicWriteError.publishedButUnsynced(let reason) = error {
                     indexPublished = true
-                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)", presentationCode: "model.failure.copyIndexSyncUnconfirmed", arguments: ["path": String(describing: installed.url.path), "cause": String(describing: WorkflowIssue.presentation(for: reason)?.code ?? "\((reason as NSError).domain):\((reason as NSError).code)")])
+                    throw ModelLibraryError.storage("复制模型及索引已发布，但索引目录同步未确认；已保留完整复制目录：\(installed.url.path)。\(reason.localizedDescription)", presentationCode: "model.failure.copyIndexSyncUnconfirmed", arguments: WorkflowIssue.causeArguments(for: reason).merging(["path": installed.url.path]) { _, value in value })
                 }
                 throw error
             }
@@ -846,10 +846,10 @@ public actor ModelLibrary {
                 guard unlinkat(installations.descriptor, id.description, AT_REMOVEDIR) == 0,
                       fsync(installations.descriptor) == 0 else { throw ModelDirectory.failure("回退未登记的复制目录", presentationCode: "model.fileFailure.rollbackUnregisteredCopy") }
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: nil) }
-                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyRollbackCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")]) }
+                catch { throw ModelLibraryError.storage("复制未登记，发布内容已回退；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyRollbackCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error)) }
             } else {
                 do { try cleanupCopyStage(stage: stage, staging: staging, marker: marker, content: content) }
-                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyCleanupIncomplete", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")]) }
+                catch { throw ModelLibraryError.storage("复制未登记，原件保留；暂存清理未完成：\(error.localizedDescription)", presentationCode: "model.failure.copyCleanupIncomplete", arguments: WorkflowIssue.causeArguments(for: error)) }
             }
             throw error
         }
@@ -955,7 +955,7 @@ public actor ModelLibrary {
     private func rollbackRebinding(_ id: ModelID, previous: StoredRecord, scope: ModelScopedLocation?, error: any Error) {
         if error is CancellationError { cancelledOperations.insert(id) }
         externalScopes[id] = scope
-        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription; $0.record.errorCode = "model.failure.relocationValidationIncomplete"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] }
+        mutate(id) { $0 = previous; $0.record.error = "新位置校验未完成，已保留原位置：" + error.localizedDescription; $0.record.errorCode = "model.failure.relocationValidationIncomplete"; $0.record.errorArguments = WorkflowIssue.causeArguments(for: error) }
         do { try persist() }
         catch { mutate(id) { $0.record.error = "重新定位失败且状态暂未保存；原位置和文件仍保留。"; $0.record.errorCode = "model.failure.relocationStateNotSaved" } }
         workers.removeValue(forKey: id)
@@ -1266,7 +1266,14 @@ public actor ModelLibrary {
             mutate(id) { if error is CancellationError { $0.record.error = nil } else { $0.record.retainFailure(error) } }
         }
         do { try persist() }
-        catch { mutate(id) { $0.record.error = [$0.record.error, "状态保存失败：" + error.localizedDescription].compactMap { $0 }.joined(separator: "\n"); $0.record.errorCode = "model.failure.stateSaveFailed"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] } }
+        catch { mutate(id) {
+            // persist already exposes the independent save failure on queueError.
+            // Keep the primary operation cause when updating its raw history.
+            let primaryCode = $0.record.errorCode, primaryArguments = $0.record.errorArguments
+            $0.record.error = [$0.record.error, "状态保存失败：" + error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
+            $0.record.errorCode = primaryCode ?? "model.failure.stateSaveFailed"
+            $0.record.errorArguments = primaryCode == nil ? WorkflowIssue.causeArguments(for: error) : primaryArguments
+        } }
         workers.removeValue(forKey: id)
         scheduleDownloads()
     }
@@ -1597,7 +1604,7 @@ public actor ModelLibrary {
                 try checkpoint(purpose + ".afterRename"); try afterRename?()
             })
         }
-        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"]; retryWake?.cancel(); throw error }
+        catch { queueError = "状态保存失败；队列已停止：" + error.localizedDescription; queueErrorCode = "model.failure.queueStateSaveFailed"; queueErrorArguments = WorkflowIssue.causeArguments(for: error); retryWake?.cancel(); throw error }
     }
     private func requireAdmission() throws { if !accepting { throw ModelLibraryError.busy("模型库正在关闭，请等待应用退出。", presentationCode: "model.failure.libraryShuttingDown") } }
     private func requireIdleWorker(allowingCleanup: ModelID? = nil, additionOwner: UUID? = nil) throws {
@@ -2131,7 +2138,7 @@ extension ModelLibrary {
                     // explicit queue recovery able to persist and dispatch it again.
                     disk.downloads![index].state = .queued
                 } else { disk = previous }
-                queueError = "队列等待处理：" + error.localizedDescription; queueErrorCode = "model.failure.queueWaiting"; queueErrorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"]; disk.revision &+= 1
+                queueError = "队列等待处理：" + error.localizedDescription; queueErrorCode = "model.failure.queueWaiting"; queueErrorArguments = WorkflowIssue.causeArguments(for: error); disk.revision &+= 1
             }
             return
         }
@@ -2271,7 +2278,7 @@ extension ModelLibrary {
             mutate(id) { $0.control?.fileState = .deleted; $0.deletion = nil; $0.record.availability = .unavailable; $0.record.error = nil }
             event(id, "filesDeleted"); try persist(purpose: "deleteResult")
         } catch {
-            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription; $0.record.errorCode = "model.failure.copyDeletionIncomplete"; $0.record.errorArguments = ["cause": WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"] }
+            mutate(id) { $0.record.error = "副本删除未完成：" + error.localizedDescription; $0.record.errorCode = "model.failure.copyDeletionIncomplete"; $0.record.errorArguments = WorkflowIssue.causeArguments(for: error) }
             try? persist(); throw error
         }
         scheduleDownloads()

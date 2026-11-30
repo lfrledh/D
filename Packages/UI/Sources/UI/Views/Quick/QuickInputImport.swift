@@ -31,7 +31,9 @@ import Foundation
         var labelIsNameArgument = false
         var binding = false
         init(_ error: any Error, label: String? = nil, binding: Bool = false) {
-            raw = error.localizedDescription; key = (error as? WorkflowIssue)?.code
+            raw = error.localizedDescription
+            let presentation = WorkflowIssue.presentation(for: error)
+            key = presentation?.code ?? "workflow.stepStatus.failed"; arguments = presentation?.arguments ?? [:]
             self.label = label.map(ItemLabel.original); self.binding = binding
         }
         init(raw: String, key: String, arguments: [String: String]) {

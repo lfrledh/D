@@ -613,9 +613,10 @@ struct QuickGenerationTests {
         await #expect(throws: (any Error).self) { try await quick.flush() }
         #expect(try Data(contentsOf: file) == unknown)
         #expect(quick.saveIssue != nil && !quick.canStart)
+        #expect(quick.saveIssueCode != nil)
         // Controlled fixture restores its own bytes; this is not a recovery path for user data.
         try original.write(to: file)
-        await quick.retrySave(); #expect(quick.saveIssue == nil)
+        await quick.retrySave(); #expect(quick.saveIssue == nil && quick.saveIssueCode == nil && quick.saveIssueArguments.isEmpty)
         let before = try Data(contentsOf: file)
         let modified = Data(String(decoding: before, as: UTF8.self).replacingOccurrences(of: "重写这段话", with: "外部修改内容").utf8)
         try modified.write(to: file)
@@ -920,7 +921,7 @@ struct QuickGenerationTests {
         let runID = UUID(), attempt = WorkflowCandidate(seed: "42")
         let draft = try #require(quick.draft)
         state.runs.append(.init(id: runID, draft: draft, createdAt: Date(), status: status,
-            outputs: [:], candidates: [attempt], issue: nil))
+            outputs: [:], candidates: [attempt], issue: "原始失败", issueCode: "quick.failure.fieldNeedsInteger", issueArguments: ["field": "count"]))
         _ = try await store.saveQuickCreationState(state, expectedRevision: state.revision)
         let raw = try await store.publishWorkflowAsset(data: Data("published before crash".utf8), mediaType: "text/plain",
             name: "retained", operationID: draft.node.operationID, stepID: runID)
@@ -933,6 +934,8 @@ struct QuickGenerationTests {
         #expect(restored.isLoaded)
         let recovered = try #require(restored.state.runs.last)
         #expect(recovered.status == (status == .running ? .interrupted : status))
+        if status == .running { #expect(recovered.issueCode == "quick.failure.interrupted" && recovered.issueArguments == nil) }
+        else { #expect(recovered.issueCode == "quick.failure.fieldNeedsInteger" && recovered.issueArguments == ["field": "count"]) }
         #expect(Set(recovered.outputs.values.compactMap(\.asset)) == Set([raw.record.reference, candidate.record.reference]))
         #expect(await engine.requests.isEmpty)
         try await restored.flush(); try await reopened.close()
@@ -1020,5 +1023,22 @@ extension QuickGenerationTests {
         quick.setParameter("mode", value: .text("generate"), draftID: draft.id)
         #expect(quick.inputIssue == nil)
         try await quick.prepareForTermination(); try await canvas.close(); try await store.close()
+    }
+}
+
+extension QuickGenerationTests {
+    @Test func failureMetadataRoundTripAndLegacyRecordRemainReadable() throws {
+        let definition = try #require(WorkflowRegistry.standard.operation("d.model.language")?.definition)
+        let draft = QuickDraft(id: "owned", node: definition.makeNode())
+        var run = QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .failed, outputs: [:], candidates: [], issue: nil)
+        run.retainFailure(WorkflowIssue("raw诊断", code: "quick.failure.fieldNeedsInteger", arguments: ["field": "count"]))
+        let bytes = try JSONEncoder().encode(run)
+        #expect(try JSONDecoder().decode(QuickRunRecord.self, from: bytes) == run)
+        var legacy = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        legacy.removeValue(forKey: "issueCode"); legacy.removeValue(forKey: "issueArguments")
+        let restored = try JSONDecoder().decode(QuickRunRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(restored.id == run.id && restored.issue == "raw诊断" && restored.issueCode == nil)
+        run.issue = "another raw failure"
+        #expect(run.issueCode == nil && run.issueArguments == nil)
     }
 }

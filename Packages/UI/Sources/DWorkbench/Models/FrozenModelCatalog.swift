@@ -15,7 +15,7 @@ enum FrozenModelCatalog {
         do {
             document = try JSONDecoder().decode(Document.self, from: Data(contentsOf: url))
         } catch {
-            throw ModelLibraryError.invalidCatalog("固定模型目录资源无法读取或格式无效：\(error.localizedDescription)", presentationCode: "model.failure.catalogResourceInvalid", arguments: ["cause": String(describing: WorkflowIssue.presentation(for: error)?.code ?? "\((error as NSError).domain):\((error as NSError).code)")])
+            throw ModelLibraryError.invalidCatalog("固定模型目录资源无法读取或格式无效：\(error.localizedDescription)", presentationCode: "model.failure.catalogResourceInvalid", arguments: WorkflowIssue.causeArguments(for: error))
         }
         guard document.schemaVersion == 1, document.entries.count == 20,
               Set(document.entries.map(\.id)).count == document.entries.count else {

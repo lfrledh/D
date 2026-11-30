@@ -244,6 +244,7 @@ struct WorkflowModelReadinessTests {
             await check.value
             #expect(owner.explicitModelReadiness[fixture.identity] == .unavailable)
             #expect(owner.explicitModelIssues[fixture.identity] != nil)
+            #expect(owner.explicitModelIssueCodes[fixture.identity] != nil)
             #expect(await fixture.engine.submissions == 0)
             #expect(await owner.requestClose())
         }

@@ -156,6 +156,19 @@ struct ProjectSessionTests {
             throw error
         }
     }
+    @Test func documentIssueKeepsTypedArgumentsAndClearsWithRawReplacement() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+        subject.presentDocumentError(WorkflowIssue("原始诊断", code: "project.failure.assetIdentityMismatch", arguments: ["id": "owned"]))
+        #expect(subject.errorMessage == "原始诊断")
+        #expect(subject.errorCode == "project.failure.assetIdentityMismatch" && subject.errorArguments == ["id": "owned"])
+        subject.errorMessage = "other raw diagnostic"
+        #expect(subject.errorCode == nil && subject.errorArguments.isEmpty)
+        subject.clearError()
+        #expect(subject.errorMessage == nil)
+    }
+
     private func temporaryDirectory() throws -> URL {
         let base = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
         let directory = base.appendingPathComponent(UUID().uuidString, isDirectory: true)

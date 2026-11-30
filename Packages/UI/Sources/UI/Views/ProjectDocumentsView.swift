@@ -122,7 +122,7 @@ public struct ProjectDocumentsView: View {
         }
         .workbenchConfirmation(consistencyText(language, "error.incomplete"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.clearError() } })) {
             Button(workflowText(language, "common.done")) { model.clearError() }
-        } message: { WorkbenchIssueText(raw: model.errorMessage ?? "", key: model.projectSession.errorCode) }
+        } message: { WorkbenchIssueText(raw: model.errorMessage ?? "", key: model.projectSession.errorCode, arguments: model.projectSession.errorArguments) }
         .workbenchSheet(isPresented: Binding(get: { library?.isPresented ?? false }, set: { library?.isPresented = $0 }),
             title: workflowText(language, "modelManagement.modelTitle")) {
             if let library { ModelLibraryView(model: library) }
@@ -266,7 +266,7 @@ public struct ProjectDocumentsView: View {
                         PitchAnalysisView(result: model.projectSession.pitchResult,
                             isBusy: model.projectSession.pitchIsBusy,
                             isStale: model.projectSession.pitchIsStale,
-                            status: model.projectSession.pitchStatus,
+                            status: model.projectSession.pitchStatusCode.map { workflowText(legacyLanguage, $0, arguments: model.projectSession.pitchStatusArguments) } ?? model.projectSession.pitchStatus,
                             hasSaved: model.projectSession.pitchHasSaved,
                             canAnalyze: model.projectSession.canAnalyzePitch,
                             onAnalyze: { Task { await model.projectSession.analyzePitch() } },
@@ -332,7 +332,7 @@ public struct ProjectDocumentsView: View {
                 set: { session.updateAudioCreationDraft($0, contextID: context, documentID: document.id) }),
                 source: session.audioCreationSource, candidates: session.audioCreationCandidates,
                 selectedAssetID: document.selectedAssetID, adoptedAssetID: document.adoptedAssetID,
-                modelStatus: session.audioModelStatus, canGenerate: session.canGenerateAudioCreation,
+                modelStatus: session.audioModelStatusCode.map { workflowText(legacyLanguage, $0) } ?? session.audioModelStatus, canGenerate: session.canGenerateAudioCreation,
                 isBusy: session.isBusy || session.isRegisteringAudioModel,
                 progress: jobID.flatMap { session.progress[$0] },
                 status: jobID.flatMap { session.phaseCodes[$0].map { workspaceText(legacyLanguage, "phase." + $0) } ?? session.phases[$0] } ?? session.audioCreationSaveStatus,
