@@ -60,7 +60,7 @@ struct FluxDevInventoryTests {
         do {
             _ = try LocalFluxDevInventory.inspect(missingFixture.request(), manifest: missingFixture.manifest)
             Issue.record("Missing Dev text encoder shard unexpectedly passed admission")
-        } catch InferenceFailure.invalidRequest(let reason) {
+        } catch InferenceFailure.invalidRequest(let reason, _, _) {
             #expect(reason.contains("Cannot open image model file"))
         } catch {
             Issue.record("Expected missing-file admission failure, received \(error)")
@@ -82,7 +82,7 @@ struct FluxDevInventoryTests {
         do {
             _ = try LocalFluxDevInventory.inspect(completeFixture.request(), manifest: altered)
             Issue.record("Dev manifest with substituted digest algorithm unexpectedly passed admission")
-        } catch InferenceFailure.invalidRequest(let reason) {
+        } catch InferenceFailure.invalidRequest(let reason, _, _) {
             #expect(reason.contains("digest"))
         } catch {
             Issue.record("Expected digest algorithm failure, received \(error)")

@@ -358,7 +358,7 @@ private func expectInvalidImageRequest(containing text: String? = nil, _ operati
     do {
         try operation()
         Issue.record("Invalid image installation/request unexpectedly passed")
-    } catch InferenceFailure.invalidRequest(let reason) {
+    } catch InferenceFailure.invalidRequest(let reason, _, _) {
         if let text { #expect(reason.contains(text)) }
     } catch {
         Issue.record("Expected invalidRequest, received \(error)")
