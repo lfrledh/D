@@ -1218,3 +1218,36 @@ extension ModelLibraryPresentationTests {
         }
     }
 }
+
+
+extension ModelLibraryPresentationTests {
+    @Test func completedLocalCopyCanRetryThroughUIWithNoNewCopyBudget() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("LocalSpaceRetry-" + UUID().uuidString)
+        let source = root.appendingPathComponent("source"), destination = root.appendingPathComponent("library")
+        for url in [source, destination] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bytes = Data("exact small copy fixture".utf8)
+        try bytes.write(to: source.appendingPathComponent("weights.bin"))
+        let entry = ModelCatalogEntry(id: "space-ui", title: "Space fixture", repository: "fixture/ui", revision: String(repeating: "a", count: 40),
+            files: [.init(path: "weights.bin", size: UInt64(bytes.count), sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let state = root.appendingPathComponent("state")
+        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: state, catalog: [entry])
+        try await library!.configureRoot(at: destination)
+        let selection = try await library!.inspectLocalFiles(at: source, catalogID: entry.id, validatePrepared: nil)
+        let copy = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
+        try await library!.shutdown(); library = nil
+        let reopened = try await ModelLibrary(stateDirectory: state, catalog: [entry], availableBytesOverride: 0)
+        let model = ModelLibraryModel(library: reopened)
+        await model.refresh(); await model.chooseLocalFiles(at: source, catalogID: entry.id)
+        let restoredSelection = try #require(model.localFileSelection)
+        let space = try #require(await model.localFileSpace(restoredSelection))
+        #expect(space.additionalBytes == 0 && space.requiredFreeBytes == 0 && space.availableBytes == 0)
+        // This is the real UI consumer and submission, not a duplicate capacity
+        // predicate. Real metadata save errors still use the existing retry path.
+        #expect(await model.submitLocalFiles(storage: .managed))
+        #expect(model.errorMessage == nil)
+        #expect(await reopened.snapshot().records.filter { $0.storage == .managed }.map(\.id) == [copy])
+        try await reopened.shutdown()
+    }
+}

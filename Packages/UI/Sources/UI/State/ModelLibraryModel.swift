@@ -582,27 +582,41 @@ public final class ModelLibraryModel {
         await refresh()
     }
 
-    public func copyExisting(_ id: ModelID) async {
-        guard !isChoosingLocation, globalOperation == nil, !hasActiveWork else { return }
-        if rootURL == nil { await chooseRoot() }
-        guard rootURL != nil else { return }
-        globalOperation = .copying
-        let task = Task { @MainActor in
-            do {
-                let current = await library.snapshot()
-                guard let record = current.records.first(where: { $0.id == id }), let directory = record.directory else {
-                    throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
-                }
-                let selection = try await library.inspectLocalFiles(at: directory, catalogID: record.catalogID, validatePrepared: preparedValidator)
-                _ = try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: preparedValidator)
+    /// Inspect the exact existing source for the shared confirmation form. No copy,
+    /// preparation, registration or model selection occurs until that form submits.
+    func beginCopyExisting(_ id: ModelID, acceptsResult: @MainActor () -> Bool) async {
+        guard !isChoosingLocation, globalOperation == nil, !hasActiveWork, acceptsResult(),
+              let intent = beginLocalInspection() else { return }
+        isChoosingLocation = true
+        defer { isChoosingLocation = false }
+        do {
+            let current = await library.snapshot()
+            guard localInspectionID == intent, !Task.isCancelled, acceptsResult() else { return }
+            guard let resource = current.resources.first(where: { $0.record.id == id }),
+                  (resource.record.storage == .external || resource.record.state == .preparationRequired), resource.control.role != .execution,
+                  ![.deleted, .deleting].contains(resource.control.fileState),
+                  let directory = resource.record.directory else {
+                throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
             }
-            catch is CancellationError { }
-            catch { report(error, context: managementText("copyFailed", "模型复制未完成")) }
+            let record = resource.record
+            let choices = try await library.inspectLocalCandidates(at: directory, catalogID: record.catalogID,
+                revision: record.revision, validatePrepared: preparedValidator)
+            let latest = await library.snapshot()
+            guard localInspectionID == intent, !Task.isCancelled, acceptsResult() else { return }
+            guard let retained = latest.resources.first(where: { $0.record.id == id }),
+                  retained.record.storage == record.storage, retained.control.role != .execution,
+                  (retained.record.storage == .external || retained.record.state == .preparationRequired),
+                  retained.record.catalogID == record.catalogID, retained.record.revision == record.revision,
+                  retained.record.directory?.standardizedFileURL.path == directory.standardizedFileURL.path,
+                  ![.deleted, .deleting].contains(retained.control.fileState), choices.count == 1 else {
+                throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
+            }
+            localFileChoices = choices; localFileSelection = choices[0]
+        } catch {
+            if localInspectionID == intent, !Task.isCancelled, acceptsResult() {
+                report(error, context: managementText("importFailed"))
+            }
         }
-        importTask = task
-        await task.value
-        importTask = nil; globalOperation = nil
-        await refresh()
     }
 
     public func cancelImport() { importTask?.cancel() }
@@ -1081,10 +1095,12 @@ extension ModelLibraryModel {
         let next = snapshot?.downloads.first { $0.id != id && $0.state == .queued && $0.attempts == 0 }?.id
         await command { try await self.library.moveWaitingDownload(id, before: next) }
     }
-    public func prepareResource(_ id: ModelID) async {
-        guard !isChoosingLocation, globalOperation == nil else { return }
+    /// Returns true after a saved-child retry or a reported failure. A false
+    /// result asks the caller to present the shared file-use confirmation form.
+    func retryPreparedResource(_ id: ModelID) async -> Bool {
+        guard !isChoosingLocation, globalOperation == nil else { return true }
         guard let validate = preparedValidator else {
-            errorMessage = managementText("prepareUnavailable"); errorCode = "modelManagement.prepareUnavailable"; return
+            errorMessage = managementText("prepareUnavailable"); errorCode = "modelManagement.prepareUnavailable"; return true
         }
         globalOperation = .preparing; errorMessage = nil; preparationNotice = nil
         do {
@@ -1098,15 +1114,13 @@ extension ModelLibraryModel {
                     catch { self.report(error, context: self.managementText("prepareFailed")) }
                 }
                 preparation = task; await task.value; preparation = nil; globalOperation = nil
-                await refresh(); return
+                await refresh(); return true
             }
         } catch {
-            globalOperation = nil; report(error, context: managementText("prepareFailed")); return
+            globalOperation = nil; report(error, context: managementText("prepareFailed")); return true
         }
         globalOperation = nil
-        await prepareVideo(id, successNotice: "prepared") { id, parent in
-            self.selectedResource = try await self.library.prepareAndRegisterVideo(id, in: parent, validate: validate)
-        }
+        return false
     }
     private func command(_ body: () async throws -> Void) async {
         errorMessage = nil

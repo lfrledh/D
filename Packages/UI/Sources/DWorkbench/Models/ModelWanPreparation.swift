@@ -109,6 +109,12 @@ enum ModelWanPreparation {
         } catch is CancellationError { throw CancellationError() }
         catch {
             if case .resourceCleanupUnconfirmed = error as? InferenceFailure { throw error }
+            // The converter owns its incomplete-file identities and cleans them before
+            // returning. Do not claim retained files when it removed its private stage.
+            // A complete marker, unknown output or unconfirmed child cleanup is retained;
+            // this layer must not infer deletion ownership from allowed tensor names.
+            var remaining = stat()
+            if fstatat(parent.descriptor, stageName, &remaining, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT { throw error }
             throw ModelLibraryError.storage("Wan 准备未完成：\(error.localizedDescription)。本次暂存保留在 \(stageURL.path)；原件未修改。", presentationCode: "model.failure.wanPreparationIncomplete", arguments: WorkflowIssue.causeArguments(for: error).merging(["path": stageURL.path]) { _, value in value })
         }
     }

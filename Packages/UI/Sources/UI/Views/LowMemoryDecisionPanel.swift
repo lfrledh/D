@@ -162,14 +162,17 @@ struct ModelFileCopyDecisionPanel: View {
             if let issue { WorkbenchIssueText(raw: issue.errorDescription ?? String(describing: issue), key: issue.code, arguments: issue.arguments ?? [:]) }
             Spacer(minLength: 4)
             HStack {
-                Button(workflowText(language, "common.cancel")) { resolve(false) }.buttonStyle(WorkbenchGlassButtonStyle())
+                Button(text("cancel")) { resolve(false) }.buttonStyle(WorkbenchGlassButtonStyle())
                 Spacer()
                 Button(text("local.copy")) { resolve(true) }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                    .disabled(choosing || proposal.destination == nil || (proposal.availableBytes ?? 0) < proposal.requiredFreeBytes)
+                    .disabled(choosing || storage != .managed || proposal.destination == nil || (proposal.availableBytes ?? 0) < proposal.requiredFreeBytes)
             }
         }.padding(20).id(proposal.id)
     }
-    private func resolve(_ copy: Bool) { owner.resolveFiles(proposalID: proposal.id, entryToken: proposal.entryToken, copy: copy) }
+    private func resolve(_ copy: Bool) {
+        guard !copy || storage == .managed else { return }
+        owner.resolveFiles(proposalID: proposal.id, entryToken: proposal.entryToken, copy: copy)
+    }
     private func chooseLocation() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         choosing = true

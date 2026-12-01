@@ -2671,8 +2671,20 @@ extension ModelLibrary {
             guard storage == .managed, let validatePrepared else { throw WorkflowIssue("This format requires a model copy.", code: "modelManagement.local.originalUnsupported") }
             return try await addRawVideo(selection, entry: entry, source: directory, owner: owner, validate: validatePrepared)
         }
+        if storage == .managed, let space = try localFileSpace(selection), space.additionalBytes > 0 {
+            try requireSpace(space.additionalBytes)
+        }
         let prior = Dictionary(uniqueKeysWithValues: disk.records.map { ($0.record.id, $0.record.registrationState) })
-        let source = try await registerExternal(at: directory.url, catalogID: entry.id, additionOwner: owner)
+        let source: ModelID
+        if storage == .managed, entry.preparation == .required,
+           let owned = disk.records.first(where: { $0.record.storage == .managed && $0.record.catalogID == entry.id &&
+               $0.record.revision == entry.revision && $0.record.state == .preparationRequired &&
+               $0.control?.role != .execution && $0.control?.fileState == .verified && $0.deletion == nil &&
+               $0.verifiedRoot?.sameNode(directory.identity) == true }) {
+            // Reuse this exact downloaded raw installation. Preparation creates
+            // only the execution child, without re-registering/copying the raw bytes.
+            _ = try resolved(owned); source = owned.record.id
+        } else { source = try await registerExternal(at: directory.url, catalogID: entry.id, additionOwner: owner) }
         if storage == .external {
             // Only an explicit new original-file selection removes a previous
             // execution-copy binding. A missing copy never silently rebinds.
@@ -2685,9 +2697,6 @@ extension ModelLibrary {
         // authorize the source as a second execution installation.
         if prior[source] != .registered, try stored(source).record.registrationState == .registered { try unregister(source) }
         if entry.preparation == .none {
-            if ModelACEPreparation.supports(entry), try stored(source).control?.preparationRecipe != ModelACEPreparation.recipe {
-                if let space = try localFileSpace(selection) { try requireSpace(space.additionalBytes) }
-            }
             let result = try await copyExistingToLibrary(source, checkpoint: { _ in }, additionOwner: owner)
             if ModelACEPreparation.supports(entry) {
                 mutate(result) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
@@ -2834,7 +2843,8 @@ extension ModelLibrary {
             try await registerPreparedResource(.init(rawValue: prior.record.id.rawValue), additionOwner: owner, validate: exactValidator)
             return prior.record.id
         }
-        try requireSpace(entry.totalBytes + 65_536)
+        guard let space = try localFileSpace(selection) else { throw ModelLibraryError.unsupportedLocalFiles }
+        try requireSpace(space.additionalBytes)
         let id = ModelID(), staging = try root.child("Staging")
         let stage = try staging.child(id.description, create: true)
         let marker = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + entry.revision).utf8)
@@ -3330,26 +3340,155 @@ public extension ModelLibrary {
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) throws -> ModelFileSpace? {
         let entry = try catalogEntry(selection.catalogID)
-        guard ModelACEPreparation.supports(entry) else { return nil }
-        let source = try ModelDirectory(selection.directory)
-        guard source.identity.sameNode(selection.rootIdentity) else { throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged") }
-        let derived = try ModelACEPreparation.estimatedDerivedBytes(in: source)
-        let existingSource = disk.records.first { $0.record.catalogID == entry.id && $0.verifiedRoot?.sameNode(source.identity) == true }
-        let copy = existingSource.flatMap { original in disk.records.first {
-            $0.record.storage == .managed && $0.record.catalogID == entry.id && $0.control?.parentResourceID?.modelID == original.record.id &&
-            $0.control?.fileState == .verified && $0.deletion == nil
-        } }
-        if let copy { _ = try resolved(copy) }
-        let prepared = try copy.map { try $0.control?.preparationRecipe == ModelACEPreparation.recipe || completedACEStage(for: $0.record.id) } ?? false
-        let bytes = (copy == nil ? entry.totalBytes : 0) + (prepared ? 0 : derived)
+        let scope = try ModelScopedLocation(selection.directory), source = try ModelDirectory(scope.url)
+        defer { withExtendedLifetime(scope) {} }
+        guard entry.revision == selection.revision, source.identity.sameNode(selection.rootIdentity) else {
+            throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged")
+        }
+        func add(_ lhs: UInt64, _ rhs: UInt64) throws -> UInt64 {
+            let (value, overflow) = lhs.addingReportingOverflow(rhs)
+            guard !overflow else { throw ModelLibraryError.invalidCatalog("Model size overflow.", presentationCode: "model.failure.modelSizeOverflow") }
+            return value
+        }
+        func size(_ files: [ModelFile], in directory: ModelDirectory? = nil) throws -> UInt64 {
+            if let directory {
+                let tree = try directory.requiredTree(paths: Set(files.map(\.path)))
+                guard files.allSatisfy({ tree.files[$0.path]?.size == Int64(exactly: $0.size) }) else {
+                    throw ModelLibraryError.integrity("Model files changed.", presentationCode: "model.failure.preparedExactModelMismatch")
+                }
+            }
+            return try files.reduce(0) { try add($0, $1.size) }
+        }
+        let original = disk.records.first {
+            $0.record.catalogID == entry.id && $0.record.revision == entry.revision && $0.deletion == nil &&
+            $0.verifiedRoot?.sameNode(source.identity) == true &&
+            ($0.control?.role == .execution) == selection.prepared
+        }
+        var retained: UInt64
+        var additional: UInt64
+        if selection.prepared {
+            retained = try size(Self.preparedFiles(in: source, entry: entry), in: source)
+            let existing = original.flatMap { owner in
+                owner.record.storage == .managed ? owner : disk.records.first {
+                    $0.record.storage == .managed && $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
+                    $0.control?.parentResourceID?.modelID == owner.record.id && $0.control?.role == .execution &&
+                    $0.control?.fileState == .verified && $0.deletion == nil
+                }
+            }
+            if let existing {
+                let directory = try resolved(existing)
+                retained = try size(Self.preparedFiles(in: directory, entry: entry), in: directory)
+            }
+            additional = existing == nil ? retained : 0
+        } else if let profile = Self.localVideoProfile(entry) {
+            guard !selection.needsTextEncoder else { return nil }
+            let companionScope = try selection.textEncoderDirectory.map(ModelScopedLocation.init)
+            let companion = try companionScope.map { try ModelDirectory($0.url) }
+            defer { withExtendedLifetime(companionScope) {} }
+            guard !selection.splitVideoSource || companion?.identity == selection.textEncoderRootIdentity else {
+                throw ModelLibraryError.integrity("Selected model changed.", presentationCode: "model.failure.selectedFolderChanged")
+            }
+            _ = try size(selection.splitVideoSource ? Self.videoSourceFiles(entry, prefix: "model/") : entry.files, in: source)
+            if selection.splitVideoSource { _ = try size(Self.videoSourceFiles(entry, prefix: "text_encoder/"), in: companion) }
+            let roots = [source.identity] + (companion.map { [$0.identity] } ?? [])
+            let existing = disk.records.first {
+                $0.record.catalogID == entry.id && $0.record.revision == entry.revision && $0.record.storage == .managed &&
+                $0.localSourceRoots?.count == roots.count && zip($0.localSourceRoots ?? [], roots).allSatisfy({ $0.sameNode($1) }) &&
+                $0.control?.role == .execution && $0.control?.fileState == .verified &&
+                $0.control?.automaticRegistrationRevoked != true && $0.deletion == nil
+            }
+            let marker = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
+            retained = try add(size(entry.files), UInt64(marker.count))
+            if let existing {
+                let directory = try resolved(existing)
+                retained = try size(Self.preparedFiles(in: directory, entry: entry), in: directory)
+            }
+            additional = existing == nil ? retained : 0
+        } else if ModelACEPreparation.supports(entry) {
+            let rawBytes = try size(entry.files, in: source)
+            let derived = try ModelACEPreparation.estimatedDerivedBytes(in: source)
+            let copy = original.flatMap { owner in disk.records.first {
+                $0.record.storage == .managed && $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
+                $0.control?.parentResourceID?.modelID == owner.record.id && $0.control?.role == owner.control?.role &&
+                $0.control?.fileState == .verified && $0.deletion == nil
+            } }
+            let sourcePrepared = try Self.exists(ModelACEPreparation.directory, in: source)
+            retained = try sourcePrepared ? size(ModelACEPreparation.requiredFiles(in: source, entry: entry), in: source) : add(rawBytes, derived)
+            if let copy {
+                let directory = try resolved(copy)
+                let prepared = try copy.control?.preparationRecipe == ModelACEPreparation.recipe || completedACEStage(for: copy.record.id)
+                if try prepared && Self.exists(ModelACEPreparation.directory, in: directory) {
+                    retained = try size(ModelACEPreparation.requiredFiles(in: directory, entry: entry), in: directory)
+                }
+                additional = prepared ? 0 : derived
+            } else { additional = retained }
+        } else {
+            let rawBytes = try size(entry.files, in: source)
+            let needsPreparation = entry.preparation == .required
+            let existing = original.flatMap { owner in disk.records.first {
+                $0.record.storage == .managed && $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
+                $0.control?.parentResourceID?.modelID == owner.record.id &&
+                $0.control?.role == (needsPreparation ? .execution : owner.control?.role) &&
+                $0.control?.fileState == .verified && $0.deletion == nil
+            } }
+            // A downloaded raw installation remains in the library after packing.
+            // An external original stays outside the managed-retained figure.
+            let retainedRaw = needsPreparation && original?.record.storage == .managed ? rawBytes : 0
+            if let existing {
+                let directory = try resolved(existing)
+                let files = needsPreparation ? try Self.preparedFiles(in: directory, entry: entry) : entry.files
+                retained = try add(retainedRaw, size(files, in: directory)); additional = 0
+            } else {
+                let output: UInt64
+                if let profile = ModelVideoPreparation.profile(for: entry) {
+                    let marker = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "profile": profile,
+                        "modelRevision": entry.revision], options: [.sortedKeys])
+                    output = try add(rawBytes, UInt64(marker.count))
+                } else if needsPreparation {
+                    guard let prepared = try Self.localWanPreparationBytes(for: entry) else { return nil }
+                    output = prepared
+                } else { output = rawBytes }
+                retained = try add(retainedRaw, output); additional = output
+            }
+        }
         var available: UInt64?
         if let root = libraryRoot {
             try root.validateLocation(); var status = statvfs()
             guard fstatvfs(root.descriptor, &status) == 0 else { throw ModelDirectory.failure("Check model destination space", presentationCode: "model.fileFailure.checkDiskSpace") }
             available = availableBytesOverride ?? UInt64(status.f_bavail) * UInt64(status.f_frsize)
         }
-        return .init(destination: libraryRoot?.url.appendingPathComponent("Installations"), retainedBytes: entry.totalBytes + derived,
-            additionalBytes: bytes, requiredFreeBytes: bytes + 64 * 1024 * 1024, availableBytes: available)
+        // These paths write one private stage and rename it in place. No second
+        // publication copy exists; reserve full logical copy fallback plus the
+        // same bounded metadata headroom as requireSpace, even on APFS.
+        // A completed-copy retry performs no large write. Allow the existing save
+        // path to try and report its own real I/O failure instead of reserving a
+        // second copy budget (or 64 MiB) before every retry.
+        return .init(destination: libraryRoot?.url.appendingPathComponent("Installations"), retainedBytes: retained,
+            additionalBytes: additional, requiredFreeBytes: additional == 0 ? 0 : try add(additional, 64 * 1024 * 1024), availableBytes: available)
+    }
+    /// Fixed original-names-tensor-shards-v1 recipe, not the raw checkpoint size.
+    /// 242 BF16 T5 + 825 mixed BF16/F32 DiT + 194 F32 VAE tensor data bytes.
+    /// Sizes are tied to the catalog's exact source digests; another recipe must
+    /// supply its own accounting rather than inherit this estimate.
+    internal static func localWanPreparationBytes(for entry: ModelCatalogEntry) throws -> UInt64? {
+        let originals: [ModelFile] = [
+            .init(path: "models_t5_umt5-xxl-enc-bf16.pth", size: 11_361_920_418,
+                sha256: "7cace0da2b446bbbbc57d031ab6cf163a3d59b366da94e5afe36745b746fd81d"),
+            .init(path: "diffusion_pytorch_model.safetensors", size: 5_676_070_424,
+                sha256: "96b6b242ca1c2f24e9d02cd6596066fab6d310e2d7538f33ae267cb18d957e8f"),
+            .init(path: "Wan2.1_VAE.pth", size: 507_609_880,
+                sha256: "38071ab59bd94681c686fa51d75a1968f64e470262043be31f7a094e442fd981")
+        ]
+        let required = originals + WanTokenizerResource.files.map { ModelFile(path: $0.sourcePath, size: $0.size, sha256: $0.sha256) }
+        guard ModelWanPreparation.supports(entry), entry.repository == "Wan-AI/Wan2.1-T2V-1.3B",
+              entry.preparation == .required, entry.files.count == required.count,
+              required.allSatisfy({ file in entry.files.contains { $0.path == file.path && $0.size == file.size &&
+                  $0.sha256 == file.sha256 && $0.digestAlgorithm == .sha256 } }) else { return nil }
+        let tensorData: UInt64 = 11_361_820_672 + 2_873_143_552 + 507_570_124
+        let tokenizer = WanTokenizerResource.files.reduce(UInt64(0)) { $0 + $1.size }
+        // Current fixed tensor headers are at most 120 B; allow 4 KiB each.
+        // The manifest reader accepts at most 2 MiB, including conversion stats.
+        return tensorData + 1_261 * 4_096 + tokenizer + 2 * 1_024 * 1_024
     }
     func configureFilePreparationLocation(_ url: URL, proposal: ModelFilePreparationProposal) throws -> ModelFilePreparationProposal {
         let entry = try catalogEntry(proposal.catalogID), source = try ModelDirectory(proposal.source.directory)

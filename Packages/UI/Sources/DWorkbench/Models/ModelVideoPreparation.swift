@@ -47,13 +47,18 @@ enum ModelVideoPreparation {
         let stageName = ".d-video-preparing-" + UUID().uuidString
         guard mkdirat(parent.descriptor, stageName, 0o700) == 0 else { throw ModelDirectory.failure("创建执行包暂存目录", presentationCode: "model.fileFailure.createPreparedStaging") }
         let stage = try parent.child(stageName)
+        var ownedFiles: [String: ModelFileIdentity] = [:]
+        var published = false
+        var completed = false
         do {
             for (index, file) in entry.files.enumerated() {
                 try Task.checkCancellation(); try checkpoint(index)
                 guard let identity = before.files[file.path], identity.size >= 0, UInt64(identity.size) == file.size else {
                     throw ModelLibraryError.integrity("原始文件大小与固定清单不符。", presentationCode: "model.failure.originalSizeMismatch")
                 }
-                try copy(file.path, from: source, to: "model/" + file.path, in: stage)
+                try copy(file.path, from: source, to: "model/" + file.path, in: stage) { path, identity in
+                    ownedFiles[path] = identity
+                }
             }
             let packaged = entry.files.map { ModelFile(path: "model/" + $0.path, size: $0.size,
                 sha256: $0.sha256, digestAlgorithm: $0.digestAlgorithm) }
@@ -68,17 +73,22 @@ enum ModelVideoPreparation {
             let descriptor = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
                 "profile": profile, "modelRevision": entry.revision], options: [.sortedKeys])
             try stage.atomicWrite(descriptor, to: "D-VIDEO-PACK.json", replace: false)
+            ownedFiles["D-VIDEO-PACK.json"] = try stage.fileIdentity("D-VIDEO-PACK.json")
             var publishedFiles = verified
             publishedFiles["D-VIDEO-PACK.json"] = try stage.fileIdentity("D-VIDEO-PACK.json")
             guard try stage.entries(expectedPaths: Set(publishedFiles.keys)) == publishedFiles else {
                 throw ModelLibraryError.integrity("发布前执行包已改变。", presentationCode: "model.failure.preparedFilesChangedBeforePublication")
             }
+            // A complete pack may already be referenced by the caller publication journal.
+            // Retain it across later cancellation, journal errors or exclusive rename failure.
+            completed = true
             try source.validateLocation(); try parent.validateLocation(); try stage.validateLocation()
             try Task.checkCancellation()
             try beforePublish(stage, publishedFiles)
             guard renameatx_np(parent.descriptor, stageName, parent.descriptor, name, UInt32(RENAME_EXCL)) == 0 else {
                 throw ModelDirectory.failure("发布执行包", presentationCode: "model.fileFailure.publishPreparedPackage")
             }
+            published = true
             guard fsync(parent.descriptor) == 0 else {
                 throw ModelLibraryError.storage("执行包已发布，但目录同步失败；文件保留在 \(parent.url.appendingPathComponent(name).path)。", presentationCode: "model.failure.preparedDirectorySyncFailed", arguments: ["path": String(describing: parent.url.appendingPathComponent(name).path)])
             }
@@ -89,25 +99,45 @@ enum ModelVideoPreparation {
             }
             return published.url
         } catch is CancellationError {
+            if !published && !completed { _ = discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) }
             throw CancellationError()
         } catch {
-            // Keep partial output as evidence/recovery material. Never remove a path
-            // whose contents may have changed; an unfinished pack is never returned.
+            if !published && !completed, discardUnpublished(stage: stage, parent: parent, name: stageName, files: ownedFiles) { throw error }
+            // Unknown/replaced leaves and already published output stay protected.
             throw ModelLibraryError.storage("执行包未确认完成：\(error.localizedDescription)。已保留本次文件：\(stage.url.path)；原模型未修改。", presentationCode: "model.failure.preparedCompletionUnconfirmed", arguments: WorkflowIssue.causeArguments(for: error).merging(["path": stage.url.path]) { _, value in value })
         }
     }
 
-    static func copy(_ path: String, from source: ModelDirectory, to destination: String, in target: ModelDirectory) throws {
+    /// Only this call's recorded inode/version set is removable. Unknown neighbors
+    /// reject cleanup before any file deletion; a renamed published pack is never passed here.
+    private static func discardUnpublished(stage: ModelDirectory, parent: ModelDirectory, name: String,
+                                           files: [String: ModelFileIdentity]) -> Bool {
+        do {
+            try parent.validateLocation(); try stage.validateLocation()
+            guard try parent.child(name).identity.sameNode(stage.identity) else { return false }
+            try stage.removeKnownFiles(files)
+            guard try parent.child(name).identity.sameNode(stage.identity),
+                  unlinkat(parent.descriptor, name, AT_REMOVEDIR) == 0,
+                  fsync(parent.descriptor) == 0 else { return false }
+            return true
+        } catch { return false }
+    }
+
+    static func copy(_ path: String, from source: ModelDirectory, to destination: String, in target: ModelDirectory,
+                     recordOwned: (String, ModelFileIdentity) -> Void = { _, _ in }) throws {
         let input = try source.openFile(path); defer { Darwin.close(input) }
         let original = try ModelDirectory.identity(input, regular: true)
         let (parent, name) = try target.parent(destination, create: true); defer { Darwin.close(parent) }
         // APFS clone uses independent inodes, never hard links. Other volumes use
         // a bounded cancellable copy; neither path replaces an existing leaf.
+        var createdIdentity: ModelFileIdentity?
         if fclonefileat(input, parent, name, 0) != 0 {
             guard [EXDEV, ENOTSUP, EINVAL].contains(errno) else { throw ModelDirectory.failure("克隆模型文件", presentationCode: "model.fileFailure.cloneModelFile") }
             let output = Darwin.openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard output >= 0 else { throw ModelDirectory.failure("创建执行包文件", presentationCode: "model.fileFailure.createPreparedFile") }
             defer { Darwin.close(output) }
+            createdIdentity = try ModelDirectory.identity(output, regular: true)
+            recordOwned(destination, createdIdentity!)
             var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
             while true {
                 try Task.checkCancellation()
@@ -116,12 +146,21 @@ enum ModelVideoPreparation {
                 guard count >= 0 else { throw ModelDirectory.failure("读取原始模型", presentationCode: "model.fileFailure.readOriginalModel") }
                 if count == 0 { break }
                 try ModelDirectory.write(Data(buffer.prefix(count)), to: output)
+                recordOwned(destination, try ModelDirectory.identity(output, regular: true))
             }
             guard fsync(output) == 0 else { throw ModelDirectory.failure("保存执行包文件", presentationCode: "model.fileFailure.savePreparedFile") }
+        } else {
+            let cloned = try target.openFile(destination); defer { Darwin.close(cloned) }
+            createdIdentity = try ModelDirectory.identity(cloned, regular: true)
+            recordOwned(destination, createdIdentity!)
         }
         guard try ModelDirectory.identity(input, regular: true) == original,
               try source.fileIdentity(path) == original else { throw ModelLibraryError.integrity("复制期间原始模型改变。", presentationCode: "model.failure.copyModelChanged") }
         let output = try target.openFile(destination); defer { Darwin.close(output) }
+        guard let createdIdentity, try ModelDirectory.identity(output, regular: true).sameNode(createdIdentity) else {
+            throw ModelLibraryError.integrity("Prepared output changed.", presentationCode: "model.failure.copyDestinationReplaced")
+        }
+        recordOwned(destination, try ModelDirectory.identity(output, regular: true))
         guard fsync(output) == 0, fsync(parent) == 0 else { throw ModelDirectory.failure("同步执行包文件", presentationCode: "model.fileFailure.syncPreparedFile") }
         let copied = try target.fileIdentity(destination)
         guard !copied.sameNode(original), copied.size == original.size else {

@@ -79,6 +79,7 @@ struct ModelVideoPreparationTests {
             }
         }
         #expect(!FileManager.default.fileExists(atPath: fixture.destination.appendingPathComponent("cancelled").path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.destination.path).isEmpty)
         #expect(try source.entries() == before)
         let completed = try ModelVideoPreparation.prepare(source: source, entry: entry(fixture), parent: parent, name: "complete")
         let completeBefore = try ModelDirectory(completed).entries()
@@ -94,6 +95,53 @@ struct ModelVideoPreparationTests {
             try ModelVideoPreparation.prepare(source: source, entry: entry(fixture), parent: try source.child("weights"), name: "inside")
         }
     }
+    @Test(arguments: ["intent-error", "rename-conflict", "late-cancel"])
+    func completedPackSurvivesPublicationInterruption(kind: String) throws {
+        let fixture = try LibraryFixture(); defer { fixture.clean() }
+        let source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
+        let expected = entry(fixture), name = "completed"
+        let journal = fixture.root.appendingPathComponent("test-publication-intent.json")
+        #expect(throws: (any Error).self) {
+            try ModelVideoPreparation.prepare(source: source, entry: expected, parent: parent, name: name,
+                beforePublish: { stage, files in
+                    let record: [String: Any] = ["path": stage.url.path, "inode": stage.identity.inode,
+                                                "count": files.count]
+                    try JSONSerialization.data(withJSONObject: record).write(to: journal, options: .withoutOverwriting)
+                    if kind == "rename-conflict" {
+                        try FileManager.default.createDirectory(at: fixture.destination.appendingPathComponent(name), withIntermediateDirectories: false)
+                    } else if kind == "late-cancel" { throw CancellationError() }
+                    else { throw ModelLibraryError.storage("Fixture publication intent written") }
+                })
+        }
+        let record = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        let url = URL(fileURLWithPath: try #require(record["path"] as? String))
+        let retained = try ModelDirectory(url)
+        #expect(retained.identity.inode == (record["inode"] as? NSNumber)?.uint64Value)
+        #expect(try retained.verify(ModelVideoPreparation.requiredFiles(in: retained, entry: expected)).count == expected.files.count + 1)
+        #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent("D-VIDEO-PACK.json").path))
+    }
+
+    @Test(arguments: ["unknown-neighbor", "changed-owned-file"])
+    func cancelledPreparationRetainsUnownedOrChangedStage(kind: String) throws {
+        let fixture = try LibraryFixture(); defer { fixture.clean() }
+        let source = try ModelDirectory(fixture.source), parent = try ModelDirectory(fixture.destination)
+        #expect(throws: CancellationError.self) {
+            try ModelVideoPreparation.prepare(source: source, entry: entry(fixture), parent: parent, name: "unused") { index in
+                guard index == 1 else { return }
+                let stage = try #require(FileManager.default.contentsOfDirectory(at: fixture.destination, includingPropertiesForKeys: nil).first)
+                let target = kind == "unknown-neighbor" ? stage.appendingPathComponent("personal.txt") :
+                    stage.appendingPathComponent("model/" + entry(fixture).files[0].path)
+                try Data("do not delete".utf8).write(to: target)
+                throw CancellationError()
+            }
+        }
+        let retained = try #require(FileManager.default.contentsOfDirectory(at: fixture.destination, includingPropertiesForKeys: nil).first)
+        #expect(retained.lastPathComponent.hasPrefix(".d-video-preparing-"))
+        let target = kind == "unknown-neighbor" ? retained.appendingPathComponent("personal.txt") :
+            retained.appendingPathComponent("model/" + entry(fixture).files[0].path)
+        #expect(try Data(contentsOf: target) == Data("do not delete".utf8))
+    }
+
     @Test(arguments: ["readme", "cache", "link"])
     func fixedVideoSourceIgnoresUnrelatedEntries(kind: String) throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
@@ -218,6 +266,9 @@ extension ModelVideoPreparationTests {
         let validate: @Sendable (URL) async throws -> ModelReference = { url in .init(directory: url, revision: "fixture-execution") }
         let selection = try await library!.inspectLocalFiles(at: fixture.source, catalogID: entry.id, validatePrepared: validate)
         #expect(!selection.supportsOriginal && !selection.prepared)
+        let beforeSpace = try #require(await library!.localFileSpace(selection))
+        #expect(beforeSpace.retainedBytes == beforeSpace.additionalBytes)
+        #expect(beforeSpace.additionalBytes > entry.totalBytes && beforeSpace.additionalBytes < entry.totalBytes + 65_536)
         await #expect(throws: (any Error).self) { _ = try await library!.registerLocalFiles(selection, storage: .external, validatePrepared: validate) }
         let copy = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: validate)
         let resources = await library!.snapshot().resources
@@ -783,7 +834,8 @@ extension ModelVideoPreparationTests {
             revision: profile.modelRevision, files: files, workflowProfileID: "d.video." + profile.rawValue,
             workflowIdentity: "video:" + profile.modelIdentity, preparation: .required, localPreparedOnly: true)
         let failSave = Mutex(false), failCopy = Mutex(false), failBoundary = Mutex(false), failJournal = Mutex(false)
-        var library: ModelLibrary! = try await ModelLibrary(stateDirectory: f.state, catalog: [entry], checkpoint: { point in
+        let exactThreshold = entry.totalBytes + UInt64(try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile)).count) + 64 * 1024 * 1024
+        var library: ModelLibrary! = try await ModelLibrary(stateDirectory: f.state, catalog: [entry], availableBytesOverride: exactThreshold, checkpoint: { point in
             if point == "localVideo.encoderCreated", failBoundary.withLock({ $0 }) { throw CancellationError() }
             if point == "localVideo.journalPublished", failJournal.withLock({ $0 }) { throw ModelLibraryError.storage("Controlled journal directory sync failure") }
             if point == "localVideo.copy", failCopy.withLock({ $0 }) { throw CancellationError() }
@@ -797,6 +849,12 @@ extension ModelVideoPreparationTests {
             await #expect(throws: (any Error).self) { try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: { .init(directory: $0, revision: profile.modelIdentity) }) }
             selection = try await library.selectLocalTextEncoder(selection, at: pack.appendingPathComponent("text_encoder"))
         }
+        let initialSpace = try #require(await library.localFileSpace(selection))
+        let expectedMarker = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
+        #expect(initialSpace.retainedBytes == entry.totalBytes + UInt64(expectedMarker.count))
+        #expect(initialSpace.additionalBytes == initialSpace.retainedBytes)
+        #expect(initialSpace.requiredFreeBytes == initialSpace.additionalBytes + 64 * 1024 * 1024)
+        #expect(initialSpace.availableBytes == initialSpace.requiredFreeBytes)
         var before = try ModelDirectory(pack).entries()
         let exactFiles = files
         let validate: @Sendable (URL) async throws -> ModelReference = { url in
@@ -867,6 +925,8 @@ extension ModelVideoPreparationTests {
         try await library.shutdown(); library = nil
         // Registration retry needs no new copy budget, including after cold read.
         var lowSpace: ModelLibrary! = try await ModelLibrary(stateDirectory: f.state, catalog: [entry], availableBytesOverride: 0)
+        #expect(try await lowSpace.localFileSpace(selection)?.additionalBytes == 0)
+        #expect(try await lowSpace.localFileSpace(selection)?.requiredFreeBytes == 0)
         #expect(try await lowSpace.registerLocalFiles(selection, storage: .managed, validatePrepared: validate) == id)
         try Data("Unrelated source notes".utf8).write(to: source.appendingPathComponent("README.local.txt"))
         var inspectedAgain = try #require(await lowSpace.inspectLocalCandidates(at: source, validatePrepared: nil).first)
@@ -885,5 +945,90 @@ extension ModelVideoPreparationTests {
         #expect(await cold.snapshot().records.first?.id == id)
         #expect(await cold.snapshot().records.first?.registrationState == .registered)
         try await cold.shutdown()
+    }
+}
+
+
+extension ModelVideoPreparationTests {
+    @Test func localCopySpaceUsesExactFilesAndPublishedCopy() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library(availableBytes: 128 * 1024 * 1024)
+        try await library.configureRoot(at: f.destination)
+        let selection = try #require(await library.inspectLocalCandidates(at: f.source, validatePrepared: nil).first)
+        let before = try #require(await library.localFileSpace(selection))
+        #expect(before.retainedBytes == f.entry.totalBytes && before.additionalBytes == f.entry.totalBytes)
+        #expect(before.requiredFreeBytes == f.entry.totalBytes + 64 * 1024 * 1024)
+        #expect(before.availableBytes == 128 * 1024 * 1024)
+        let copy = try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
+        let after = try #require(await library.localFileSpace(selection))
+        #expect(after.retainedBytes == before.retainedBytes && after.additionalBytes == 0 && after.requiredFreeBytes == 0)
+        let output = try await library.resolve(copy).directory
+        try Data("changed".utf8).write(to: output.appendingPathComponent("config.json"))
+        await #expect(throws: (any Error).self) { _ = try await library.localFileSpace(selection) }
+        try await library.shutdown()
+    }
+
+    @Test func localPreparationSpaceFailurePrecedesRegistrationAndWrites() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = entry(f)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw], availableBytesOverride: 0)
+        try await library.configureRoot(at: f.destination)
+        let before = try ModelDirectory(f.source).entries()
+        let selection = try await library.inspectLocalFiles(at: f.source, catalogID: raw.id, validatePrepared: nil)
+        do {
+            _ = try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: { .init(directory: $0, revision: "fixture-execution") })
+            Issue.record("A managed preparation must stop before writing when capacity is insufficient")
+        } catch let error as ModelLibraryError {
+            guard case .insufficientSpace = error else { Issue.record("Wrong failure: \(error)"); return }
+        }
+        #expect(await library.snapshot().records.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Installations").path).isEmpty)
+        #expect(try ModelDirectory(f.source).entries() == before)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func managedRawPreparationReusesRawOwnerAndCountsBothRetainedPackages(ltx: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = ltx ? ModelCatalogEntry(id: "ltx-2.5-bf16", title: "LTX controlled fixture", repository: "fixture/model",
+            revision: "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2", files: f.entry.files,
+            workflowProfileID: "d.video.ltx-2.5-dev-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required) :
+            ModelCatalogEntry(id: "minimax-h3-fl2va-bf16", title: "H3 controlled fixture", repository: "fixture/model",
+            revision: "42ed227ee7df40d41602854ae760620d6eb651fe", files: f.entry.files,
+            workflowProfileID: "d.video.minimax-h3-fl2va-bf16-full-v1", workflowIdentity: "video:fixture-execution", preparation: .required)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw])
+        try await library.configureRoot(at: f.destination)
+        let original = try await library.registerExisting(at: f.source, catalogID: raw.id, storage: .managed)
+        let rawRecord = try #require(await library.snapshot().records.first { $0.id == original })
+        let rawURL = try #require(rawRecord.directory)
+        let rawFiles = try ModelDirectory(rawURL).entries()
+        let selection = try await library.inspectLocalFiles(at: rawURL, catalogID: raw.id, validatePrepared: nil)
+        let space = try #require(await library.localFileSpace(selection))
+        #expect(space.retainedBytes == raw.totalBytes + space.additionalBytes)
+        #expect(space.additionalBytes > raw.totalBytes && space.additionalBytes < raw.totalBytes + 65_536)
+        await #expect(throws: (any Error).self) { _ = try await library.registerLocalFiles(selection, storage: .external, validatePrepared: nil) }
+        let validate: @Sendable (URL) async throws -> ModelReference = { .init(directory: $0, revision: "fixture-execution") }
+        let copy = try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: validate)
+        #expect(copy != original)
+        #expect(await library.snapshot().resources.filter { $0.record.storage == .managed }.count == 2)
+        #expect(try ModelDirectory(rawURL).entries() == rawFiles)
+        let reused = try #require(await library.localFileSpace(selection))
+        #expect(reused.additionalBytes == 0 && reused.requiredFreeBytes == 0 && reused.retainedBytes == space.retainedBytes)
+        #expect(try await library.registerLocalFiles(selection, storage: .managed, validatePrepared: validate) == copy)
+        let output = try await library.resolve(copy).directory
+        let preparedSelection = try await library.inspectLocalFiles(at: output, catalogID: raw.id, validatePrepared: validate)
+        let preparedSpace = try #require(await library.localFileSpace(preparedSelection))
+        #expect(preparedSpace.additionalBytes == 0 && preparedSpace.retainedBytes == space.additionalBytes)
+        try await library.shutdown()
+    }
+
+    @Test func fixedWanSpaceCountsConvertedPrecisionAndTokenizerNotRawCheckpoint() throws {
+        let entry = try #require(ModelCatalog.entries().first { $0.id == "wan21-t2v-1.3b-bf16" })
+        let budget = try #require(ModelLibrary.localWanPreparationBytes(for: entry))
+        #expect(budget == 14_742_534_348 + 1_261 * 4_096 + 21_454_081 + 2 * 1_024 * 1_024)
+        #expect(budget < entry.totalBytes)
+        let changed = ModelCatalogEntry(id: entry.id, title: entry.title, repository: entry.repository,
+            revision: entry.revision, files: Array(entry.files.dropLast()), preparation: .required)
+        #expect(try ModelLibrary.localWanPreparationBytes(for: changed) == nil)
     }
 }

@@ -1975,7 +1975,7 @@
         }
       ],
       "id": "ace-step-1.5-xl-sft-f32-no-lm",
-      "memoryGuidance": "模型文件校验后仍需独立配置 ACE 引擎与共享资源；运行内存取决于设备。",
+      "memoryGuidance": "运行内存取决于设备。",
       "modelSpec": "XL SFT 原始 F32 / no-LM；共享编码器和 VAE",
       "preparation": "none",
       "provenance": "D-RELEASE-FREEZE-01 r1 delivery/ace-xl-sft.json",

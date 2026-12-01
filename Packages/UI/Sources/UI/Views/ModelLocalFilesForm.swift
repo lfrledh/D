@@ -1,3 +1,4 @@
+import AppKit
 import DWorkbench
 import SwiftUI
 
@@ -6,17 +7,40 @@ import SwiftUI
 struct ModelLocalFilesForm: View {
     @Bindable var model: ModelLibraryModel
     var knownSource: ProjectRestoredModel? = nil
+    let copyingModelID: ModelID?
     var onComplete: (ModelResourceID) -> Void
     @Environment(\.dLanguageStore) private var language
     @State private var surfaceActive = false
     @State private var dropGeneration = UUID()
     @State private var space: ModelFileSpace?
-    @State private var storage: ModelStorageKind = .external
+    @State private var spaceContext: CopySpaceContext?
+    @State private var spaceIssue: WorkflowIssue?
+    @State private var storage: ModelStorageKind
+    private struct CopySpaceContext: Equatable {
+        let selection: ModelLocalFileSelection
+        let root: URL?
+    }
+    init(model: ModelLibraryModel, knownSource: ProjectRestoredModel? = nil,
+         copyingModelID: ModelID? = nil, initialStorage: ModelStorageKind = .external,
+         onComplete: @escaping (ModelResourceID) -> Void) {
+        self.model = model; self.knownSource = knownSource; self.copyingModelID = copyingModelID
+        self.onComplete = onComplete; _storage = State(initialValue: initialStorage)
+    }
+    private var currentCopySpace: ModelFileSpace? {
+        guard let selection = model.localFileSelection,
+              spaceContext == CopySpaceContext(selection: selection, root: model.rootURL) else { return nil }
+        return space
+    }
+    private var copySpaceUnavailable: Bool {
+        guard storage == .managed else { return false }
+        guard let current = currentCopySpace, let available = current.availableBytes else { return true }
+        return available < current.requiredFreeBytes
+    }
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     private var entry: ModelCatalogEntry? { model.catalog.first { $0.id == model.localFileSelection?.catalogID } }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 16) {
-            if knownSource == nil {
+            if knownSource == nil && copyingModelID == nil {
                 Button(t("chooseFolder")) { Task { await model.chooseLocalFiles(acceptsResult: { surfaceActive }) } }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }
@@ -44,22 +68,40 @@ struct ModelLocalFilesForm: View {
                     Button(t("local.changeLocation")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                     if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
                     if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).font(.caption) }
-                    if let space {
+                    if let space = currentCopySpace {
                         Text(space.destination?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
                         LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
                         LabeledContent(t("local.additionalBytes"), value: ModelLibraryModel.formatBytes(space.additionalBytes))
                         LabeledContent(t("local.requiredSpace"), value: ModelLibraryModel.formatBytes(space.requiredFreeBytes))
                         if let available = space.availableBytes { LabeledContent(t("local.availableSpace"), value: ModelLibraryModel.formatBytes(available)) }
                     } else { Text(t("local.spaceUnknown")).font(.caption) }
-                    Color.clear.frame(height: 0).task(id: selection.catalogID + selection.directory.path + (model.rootURL?.path ?? "")) {
-                        space = try? await model.localFileSpace(selection)
+                    if let spaceIssue {
+                        WorkbenchIssueText(raw: spaceIssue.reason, key: spaceIssue.code, arguments: spaceIssue.arguments ?? [:])
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                    Color.clear.frame(height: 0).task(id: CopySpaceContext(selection: selection, root: model.rootURL)) {
+                        let expected = CopySpaceContext(selection: selection, root: model.rootURL)
+                        space = nil; spaceContext = nil; spaceIssue = nil
+                        do {
+                            guard let checked = try await model.localFileSpace(selection) else {
+                                throw WorkflowIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
+                            }
+                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
+                                  model.rootURL == expected.root else { return }
+                            space = checked; spaceContext = expected
+                        } catch {
+                            guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
+                                  model.rootURL == expected.root else { return }
+                            spaceIssue = WorkflowIssue(presenting: error, fallbackCode: "modelManagement.local.spaceUnknown")
+                        }
                     }
                 }
                 if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
                     Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).font(.caption)
                 }
                 Button(t("local.add")) {
-                    guard let submission = model.captureLocalSubmission(matching: knownSource) else { return }
+                    guard !copySpaceUnavailable, storage != .external || selection.supportsOriginal,
+                          let submission = model.captureLocalSubmission(matching: knownSource) else { return }
                     let selectedStorage = storage
                     Task {
                         if let result = await model.submitLocalFiles(submission, storage: selectedStorage),
@@ -67,16 +109,16 @@ struct ModelLocalFilesForm: View {
                     }
                 }
                     .buttonStyle(WorkbenchPrimaryButtonStyle())
-                    .disabled(selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil))
+                    .disabled(selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
                     .accessibilityIdentifier("model-local-submit")
             }
             if model.globalOperation != nil { ProgressView(); Button(t("cancel")) { model.cancelImport() } }
             if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
         }
-        .background(WorkbenchChildFileDrop(enabled: knownSource == nil && surfaceActive &&
+        .background(WorkbenchChildFileDrop(enabled: knownSource == nil && copyingModelID == nil && surfaceActive &&
             !model.isChoosingLocation && model.globalOperation == nil) { urls in
-            guard knownSource == nil, surfaceActive, urls.count == 1,
+            guard knownSource == nil, copyingModelID == nil, surfaceActive, urls.count == 1,
                   !model.isChoosingLocation, model.globalOperation == nil,
                   let intent = model.beginLocalInspection() else { return false }
             let generation = UUID(); dropGeneration = generation
@@ -87,6 +129,11 @@ struct ModelLocalFilesForm: View {
             }
             return true
         })
+        .task(id: copyingModelID) {
+            if let copyingModelID {
+                await model.beginCopyExisting(copyingModelID, acceptsResult: { surfaceActive })
+            }
+        }
         .task(id: knownSource?.id) {
             if let knownSource, let directory = knownSource.directory {
                 await model.chooseLocalFiles(at: directory, catalogID: knownSource.catalogID, revision: knownSource.revision, acceptsResult: { surfaceActive })
@@ -111,13 +158,76 @@ struct ModelFileUseChoices: View {
     let supportsOriginal: Bool
     let reasonKey: String?
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.isEnabled) private var isEnabled
+    private var admittedStorage: Binding<ModelStorageKind> {
+        Binding(get: { storage }, set: { value in
+            guard isEnabled, value != .external || supportsOriginal else { return }
+            storage = value
+        })
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(workflowText(language, "modelManagement.local.usage"), selection: $storage) {
-                Text(workflowText(language, "modelManagement.local.original")).tag(ModelStorageKind.external).disabled(!supportsOriginal)
-                Text(workflowText(language, "modelManagement.local.copy")).tag(ModelStorageKind.managed)
-            }.pickerStyle(.radioGroup)
+            LabeledContent(workflowText(language, "modelManagement.local.usage")) {
+                ModelFileUseRadioGroup(selection: admittedStorage, supportsOriginal: supportsOriginal,
+                    originalTitle: workflowText(language, "modelManagement.local.original"),
+                    copyTitle: workflowText(language, "modelManagement.local.copy"),
+                    groupTitle: workflowText(language, "modelManagement.local.usage"))
+                    .fixedSize()
+            }
             if let reasonKey { Text(workflowText(language, reasonKey)).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// Only these two file-use choices need individually disabled native radio controls.
+@MainActor private struct ModelFileUseRadioGroup: NSViewRepresentable {
+    @Binding var selection: ModelStorageKind
+    let supportsOriginal: Bool
+    let originalTitle: String
+    let copyTitle: String
+    let groupTitle: String
+    @Environment(\.isEnabled) private var isEnabled
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSStackView {
+        let original = NSButton(radioButtonWithTitle: originalTitle, target: context.coordinator, action: #selector(Coordinator.select(_:)))
+        let copy = NSButton(radioButtonWithTitle: copyTitle, target: context.coordinator, action: #selector(Coordinator.select(_:)))
+        original.setAccessibilityIdentifier("model-file-use-original")
+        copy.setAccessibilityIdentifier("model-file-use-copy")
+        let group = NSStackView(views: [original, copy])
+        group.orientation = .vertical; group.alignment = .leading; group.spacing = 4
+        group.setAccessibilityRole(.radioGroup)
+        context.coordinator.original = original; context.coordinator.copy = copy
+        context.coordinator.refresh()
+        return group
+    }
+    func updateNSView(_ view: NSStackView, context: Context) {
+        context.coordinator.parent = self
+        view.setAccessibilityLabel(groupTitle)
+        context.coordinator.refresh()
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSStackView, context: Context) -> CGSize? {
+        nsView.fittingSize
+    }
+    @MainActor final class Coordinator: NSObject {
+        var parent: ModelFileUseRadioGroup
+        weak var original: NSButton?
+        weak var copy: NSButton?
+        init(_ parent: ModelFileUseRadioGroup) { self.parent = parent }
+        func refresh() {
+            original?.title = parent.originalTitle; copy?.title = parent.copyTitle
+            original?.isEnabled = parent.isEnabled && parent.supportsOriginal
+            copy?.isEnabled = parent.isEnabled
+            // Do not turn an unsupported original default into copy consent.
+            original?.state = parent.supportsOriginal && parent.selection == .external ? .on : .off
+            copy?.state = parent.selection == .managed ? .on : .off
+        }
+        @objc func select(_ sender: NSButton) {
+            defer { refresh() }
+            guard parent.isEnabled, sender.isEnabled else { return }
+            if sender === original {
+                guard parent.supportsOriginal else { return }
+                parent.selection = .external
+            } else if sender === copy { parent.selection = .managed }
         }
     }
 }

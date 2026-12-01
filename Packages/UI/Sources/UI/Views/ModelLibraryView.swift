@@ -14,6 +14,9 @@ public struct ModelLibraryView: View {
     @State private var accessChecking: UUID?
     @State private var accessMessage: [UUID: String] = [:]
     @State private var importVisible = false
+    @State private var importInitialStorage: ModelStorageKind = .external
+    @State private var copyingModelID: ModelID?
+    @State private var importPresentationID = UUID()
     @State private var deletingTask: ModelDownloadTask?
     @State private var cleanupPartial = false
     @State private var narrowDetail = false
@@ -117,7 +120,7 @@ public struct ModelLibraryView: View {
         .workbenchSheet(item: $featureHelp.presentation, title: workflowText(language, "childPanel.name.help")) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
         .environment(\.workbenchMenuContext, "models:\(ObjectIdentifier(model)):\(ObjectIdentifier(model.library)):\(model.rootURL?.standardizedFileURL.path ?? "none"):\(model.workspace)")
         .task { model.loadInventory(); await model.refresh(checkFiles: true) }
-        .onDisappear { model.clearSelectionContext(); rate = .init() }
+        .onDisappear { importVisible = false; importPresentationID = UUID(); model.clearSelectionContext(); rate = .init() }
         .onChange(of: model.snapshot?.revision, initial: true) { _, _ in sampleTransfer() }
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
@@ -125,7 +128,8 @@ public struct ModelLibraryView: View {
             ModelAcquisitionView(model: model, request: request)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
-            ModelLocalFilesForm(model: model) { _ in importVisible = false }
+            ModelLocalFilesForm(model: model, copyingModelID: copyingModelID, initialStorage: importInitialStorage) { _ in importVisible = false }
+                .id(importPresentationID)
         }
         .workbenchSheet(item: $deletingTask, title: workflowText(language, "childPanel.name.delete")) { task in deleteConfirmation(task) }
         .workbenchConfirmation(text("confirm", "确认操作"), isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { action in
@@ -179,6 +183,13 @@ public struct ModelLibraryView: View {
                 }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 8)
             }
         }
+    }
+    @discardableResult private func presentLocalFiles(copying id: ModelID? = nil) -> Bool {
+        guard model.globalOperation == nil, !model.isChoosingLocation else { return false }
+        model.clearLocalDraft()
+        copyingModelID = id; importInitialStorage = id == nil ? .external : .managed
+        importPresentationID = UUID(); importVisible = true
+        return true
     }
     private func filterTitle(_ key: String) -> String { text("filter." + key, key) }
     private var downloadRows: some View {
@@ -258,7 +269,7 @@ public struct ModelLibraryView: View {
         HStack(spacing: 8) {
             refreshButton
             if model.workspace == "resources" {
-                Button(text("import", "登记模型…")) { model.clearLocalDraft(); importVisible = true }.accessibilityIdentifier("model-manager-import").disabled(model.globalOperation != nil || model.isChoosingLocation)
+                Button(text("import", "登记模型…")) { presentLocalFiles() }.accessibilityIdentifier("model-manager-import").disabled(model.globalOperation != nil || model.isChoosingLocation)
             }
             Button(text("acquire", "新建下载…")) { model.requestAcquisition() }
                 .accessibilityIdentifier("model-manager-acquire")
@@ -312,9 +323,16 @@ public struct ModelLibraryView: View {
                                 Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).font(.caption).foregroundStyle(.secondary)
                                 if let location = item.location {
                                     Button(text("local.add")) {
-                                        model.clearLocalDraft(); importVisible = true
+                                        guard presentLocalFiles() else { return }
+                                        let presentation = importPresentationID
                                         let exact = model.catalog.filter { $0.workflowIdentity == item.identity }
-                                        Task { await model.chooseLocalFiles(at: location, catalogID: exact.count == 1 ? exact[0].id : nil) }
+                                        guard let inspection = model.beginLocalInspection() else { return }
+                                        Task {
+                                            guard importVisible, importPresentationID == presentation else { return }
+                                            await model.chooseLocalFiles(at: location, catalogID: exact.count == 1 ? exact[0].id : nil,
+                                                revision: exact.count == 1 ? exact[0].revision : nil, inspectionID: inspection,
+                                                acceptsResult: { importVisible && importPresentationID == presentation })
+                                        }
                                     }.disabled(model.globalOperation != nil)
                                 }
                                 if item.selectable, let action = model.configurationSelectionAction {
@@ -380,14 +398,22 @@ public struct ModelLibraryView: View {
                         .disabled(resource.control.fileState != .verified || record.state == .preparationRequired || model.globalOperation != nil)
                 }
                 if record.state == .preparationRequired, preparableResource == record.id {
-                    Button(text("prepare", "准备独立执行包…")) { Task { await model.prepareResource(record.id) } }.disabled(!model.canChooseRoot)
+                    Button(text("prepare", "准备独立执行包…")) {
+                        let presentation = importPresentationID
+                        Task {
+                            let handled = await model.retryPreparedResource(record.id)
+                            guard !handled, importPresentationID == presentation,
+                                  model.workspace == "resources", model.selectedResource == resource.id else { return }
+                            presentLocalFiles(copying: record.id)
+                        }
+                    }.disabled(!model.canChooseRoot)
                 }
                 if let task = model.snapshot?.downloads.last(where: { $0.resourceID == resource.id }) {
                     Button(text("viewDownload", "查看下载任务")) { model.selectedTask = task.id; model.workspace = "downloads"; expandedTask = task.id; narrowDetail = false }
                 }
                 if record.storage == .external {
                     if resource.control.role != .execution {
-                        Button(model.rootURL == nil ? text("chooseRootThenCopy", "选择模型库后复制…") : text("copy", "复制到 D 模型库…")) { Task { await model.copyExisting(record.id) } }.disabled(!model.canChooseRoot)
+                        Button(model.rootURL == nil ? text("chooseRootThenCopy", "选择模型库后复制…") : text("copy", "复制到 D 模型库…")) { presentLocalFiles(copying: record.id) }.disabled(!model.canChooseRoot)
                     }
                     Button(text("relink", "重新定位或授权…")) { Task { await model.relink(record.id) } }.disabled(!model.canChooseRoot)
                 } else if record.availability != .available {
@@ -624,7 +650,8 @@ public struct ModelLibraryView: View {
             (model.presentationEntry(for: $0.record)?.title ?? text("recordedResource", "已登记资源")) == base
         }.sorted { $0.id.description < $1.id.description }
         guard peers.count > 1, let index = peers.firstIndex(where: { $0.id == resource.id }) else { return base }
-        return base + " · " + text("copyAlias", "副本") + " \(index + 1)"
+        let useName = resource.fileUse == .copy ? text("copyAlias", "副本") : text("local.fileUse." + resource.fileUse.rawValue)
+        return base + " · " + useName + " \(index + 1)"
     }
     private func shortLocation(_ resource: ModelResource) -> String {
         resource.record.storage == .managed ? text("managedLocation", "D 模型库 · 受管理副本") : text("externalLocation")

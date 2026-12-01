@@ -69,6 +69,48 @@ class PreparationTests(unittest.TestCase):
     def assertOriginalsUnchanged(self):
         self.assertEqual({str(p.relative_to(self.source)): prepare.digest(p) for p in self.source.rglob("*") if p.is_file()}, self.originals)
 
+    def testOwnedPartialOutputsAreRemovedOnCancellation(self):
+        destination = self.root / "cancelled-owned"
+        with self.assertRaises(InterruptedError):
+            with prepare._owned_preparation(destination) as owned:
+                owned.mkdir("text")
+                with owned.file("text/0000.safetensors") as fd:
+                    os.write(fd, b"incomplete-owned-output")
+                raise InterruptedError("fixture cancellation")
+        self.assertFalse(destination.exists())
+        self.assertOriginalsUnchanged()
+
+    def testUnknownAndChangedOutputAreNeverDeleted(self):
+        for kind in ("neighbor", "replacement", "changed", "complete"):
+            destination = self.root / ("retain-" + kind)
+            with self.assertRaises(InterruptedError):
+                with prepare._owned_preparation(destination) as owned:
+                    owned.mkdir("text")
+                    target = destination / "text/0000.safetensors"
+                    with owned.file("text/0000.safetensors") as fd:
+                        os.write(fd, b"owned")
+                    if kind == "neighbor":
+                        (destination / "personal.txt").write_text("keep")
+                    elif kind == "replacement":
+                        target.unlink(); target.write_text("replacement")
+                    elif kind == "changed":
+                        target.write_text("changed")
+                    else:
+                        (destination / "D-VIDEO-PREPARED.json").write_text('{"complete":true}')
+                    raise InterruptedError("fixture cancellation")
+            self.assertTrue(destination.exists())
+            self.assertTrue(target.exists())
+        self.assertOriginalsUnchanged()
+
+    def testRealConversionFailureCleansOnlyItsIncompleteStage(self):
+        destination = self.root / "failed-real-conversion"
+        original = prepare.validate_output
+        with mock.patch.object(prepare, "validate_output", side_effect=ValueError("fixture failure before complete marker")):
+            with self.assertRaisesRegex(ValueError, "fixture failure"):
+                prepare.prepare(self.source, destination)
+        self.assertFalse(destination.exists())
+        self.assertOriginalsUnchanged()
+
     def testExactShardsAndMixedPrecisionWithoutOriginalModification(self):
         destination = self.root / "转换结果 🎬"
         record = prepare.prepare(self.source, destination)

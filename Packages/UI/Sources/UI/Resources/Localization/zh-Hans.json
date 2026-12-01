@@ -2004,7 +2004,7 @@
     "modelManagement.catalog.mrt2-small-export-v1.spec": "MRT2 small · export-v1",
     "modelManagement.catalog.mrt2-small-export-v1.memory": "文件版本固定；运行内存和设备支持需在目标配置验证。",
     "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.spec": "XL SFT 原始 F32 / no-LM；共享编码器和 VAE",
-    "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.memory": "模型文件校验后仍需独立配置 ACE 引擎与共享资源；运行内存取决于设备。",
+    "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.memory": "运行内存取决于设备。",
     "modelManagement.resourceID": "资源身份",
     "modelManagement.revision": "精确版本",
     "modelManagement.recipe": "准备配方",

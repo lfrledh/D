@@ -108,6 +108,129 @@ def exclusive_json(path: Path, value: dict) -> None:
             temporary.unlink()  # Only this invocation's private random temporary file.
 
 
+class _OwnedPreparationFiles:
+    """One invocation's descriptor-anchored outputs; no prefix-based deletion."""
+    def __init__(self, root: Path):
+        self.root = root
+        self.parent = os.open(root.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.directories, self.files, self.handles = {}, {}, {}
+        try:
+            self.parent_node = self.node(os.fstat(self.parent))
+            os.mkdir(root.name, 0o700, dir_fd=self.parent)
+            fd = os.open(root.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.parent)
+            self.handles[""] = fd
+            self.directories[""] = self.node(os.fstat(fd))
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def node(value):
+        return value.st_dev, value.st_ino
+
+    @staticmethod
+    def version(value):
+        return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+    def current(self):
+        checked_local(self.root)
+        return (directory_identity(self.root.parent)[:2] == self.parent_node and
+                self.node(os.stat(self.root.name, dir_fd=self.parent, follow_symlinks=False)) == self.directories[""])
+
+    def mkdir(self, relative: str) -> None:
+        if relative not in (*FILES, "tokenizer") or not self.current():
+            raise ValueError("Preparation destination changed")
+        os.mkdir(relative, 0o700, dir_fd=self.handles[""])
+        fd = os.open(relative, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=self.handles[""])
+        self.handles[relative] = fd
+        self.directories[relative] = self.node(os.fstat(fd))
+
+    @contextmanager
+    def file(self, relative: str):
+        parts = Path(relative).parts
+        if (len(parts) != 2 or parts[0] not in self.handles or
+                parts[1] in (".", "..") or not self.current()):
+            raise ValueError("Unexpected preparation output")
+        parent = self.handles[parts[0]]
+        fd = os.open(parts[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=parent)
+        first = self.node(os.fstat(fd))
+        try:
+            yield fd
+        finally:
+            current = os.fstat(fd)
+            expected = self.version(current)
+            try:
+                actual = os.stat(parts[1], dir_fd=parent, follow_symlinks=False)
+                if (first == expected[:2] and current.st_nlink == 1 and
+                        stat.S_ISREG(actual.st_mode) and self.version(actual) == expected):
+                    self.files[relative] = expected
+            except OSError:
+                pass
+            os.close(fd)
+
+    def discard_incomplete(self) -> bool:
+        try:
+            if not self.current():
+                return False
+            root = self.handles[""]
+            # Completion markers, unknown children and replaced directory nodes are
+            # protected. The inventory is exactly what this invocation created.
+            if set(os.listdir(root)) != set(self.directories) - {""}:
+                return False
+            for relative, fd in self.handles.items():
+                if not relative:
+                    continue
+                actual = os.stat(relative, dir_fd=root, follow_symlinks=False)
+                if not stat.S_ISDIR(actual.st_mode) or self.node(actual) != self.directories[relative]:
+                    return False
+                expected = {Path(p).name for p in self.files if Path(p).parent == Path(relative)}
+                if set(os.listdir(fd)) != expected:
+                    return False
+            for relative, before in self.files.items():
+                directory, name = Path(relative).parts
+                actual = os.stat(name, dir_fd=self.handles[directory], follow_symlinks=False)
+                if not stat.S_ISREG(actual.st_mode) or actual.st_nlink != 1 or self.version(actual) != before:
+                    return False
+            for relative, before in self.files.items():
+                directory, name = Path(relative).parts
+                actual = os.stat(name, dir_fd=self.handles[directory], follow_symlinks=False)
+                if actual.st_nlink != 1 or self.version(actual) != before:
+                    return False
+                os.unlink(name, dir_fd=self.handles[directory])
+            for relative, node in self.directories.items():
+                if not relative:
+                    continue
+                if self.node(os.stat(relative, dir_fd=root, follow_symlinks=False)) != node:
+                    return False
+                os.rmdir(relative, dir_fd=root)  # Never recursive; unknown new children stop cleanup.
+            if not self.current():
+                return False
+            os.rmdir(self.root.name, dir_fd=self.parent)
+            os.fsync(self.parent)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def close(self):
+        for fd in self.handles.values():
+            os.close(fd)
+        self.handles.clear()
+        os.close(self.parent)
+
+
+@contextmanager
+def _owned_preparation(root: Path):
+    owned = _OwnedPreparationFiles(root)
+    try:
+        yield owned
+    except BaseException:
+        owned.discard_incomplete()
+        raise
+    finally:
+        owned.close()
+
+
 def prepare(source: Path, destination: Path) -> dict:
     check_cancelled()
     source, destination = checked_local(source), checked_local(destination)
@@ -134,116 +257,116 @@ def prepare(source: Path, destination: Path) -> dict:
             raise ValueError("Original tokenizer changed or differs from the fixed model: " + name)
         tokenizer_identities[name] = before
 
-    # An incomplete directory is retained as evidence on failure. Only the final
-    # manifest marks a completed preparation, never directory presence alone.
-    destination.mkdir(mode=0o700)
-    import torch
-    from safetensors import safe_open
-    from safetensors.torch import save_file
+    # The final manifest is the boundary after which completed output is retained.
+    with _owned_preparation(destination) as owned:
+        import torch
+        from safetensors import safe_open
+        from safetensors.torch import save_file
 
-    torch.set_num_threads(2)
-    manifest = {"schemaVersion": 1, "repository": "Wan-AI/Wan2.1-T2V-1.3B",
-                "revision": REVISION, "preparation": "original-names-tensor-shards-v1",
-                "precision": {"text": "BF16", "diffusion": "BF16 with original FP32 time/head/modulation/norm tensors", "vae": "F32"},
-                "tensors": [], "originals": [], "complete": False}
-    started = time.monotonic()
-    for role, (name, expected, size, dtype) in FILES.items():
-        check_cancelled()
-        path = source / name
-        if identity(path) != identities[role]:
-            raise ValueError("Original changed during preparation: " + name)
-        out_dir = destination / role
-        out_dir.mkdir(mode=0o700)
-        state = None
-        handle = None
-        if path.suffix == ".pth":
-            # Do not fall back to a full T5 copy or unrestricted unpickling.
-            state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
-            if not isinstance(state, dict):
-                raise ValueError("Checkpoint must contain a plain tensor state mapping")
-            keys = sorted(state)
-            get = state.__getitem__
-        else:
-            handle = safe_open(path, framework="pt", device="cpu")
-            keys = sorted(handle.keys())
-            get = handle.get_tensor
-        for index, key in enumerate(keys):
+        torch.set_num_threads(2)
+        manifest = {"schemaVersion": 1, "repository": "Wan-AI/Wan2.1-T2V-1.3B",
+                    "revision": REVISION, "preparation": "original-names-tensor-shards-v1",
+                    "precision": {"text": "BF16", "diffusion": "BF16 with original FP32 time/head/modulation/norm tensors", "vae": "F32"},
+                    "tensors": [], "originals": [], "complete": False}
+        started = time.monotonic()
+        for role, (name, expected, size, dtype) in FILES.items():
             check_cancelled()
-            value = get(key)
-            if not isinstance(key, str) or not key or not isinstance(value, torch.Tensor) or not value.is_floating_point():
-                raise ValueError("Unexpected non-floating checkpoint tensor")
-            if not bool(torch.isfinite(value).all()):
-                raise ValueError("Nonfinite original tensor: " + key)
-            # Match the reference's full-precision time/head/modulation and
-            # normalization paths without first rounding their original weights.
-            tensor_dtype = prepared_dtype(role, key)
-            target_dtype = torch.float32 if tensor_dtype == "F32" else torch.bfloat16
-            converted = value.detach().to(dtype=target_dtype, device="cpu").contiguous()
-            if not bool(torch.isfinite(converted).all()):
-                raise ValueError("Nonfinite prepared tensor after precision conversion: " + key)
-            relative = f"{role}/{index:04d}.safetensors"
-            output = destination / relative
-            # Exclusive private destination and generated filenames; no caller path
-            # or original model tensor name is used as a filesystem component.
-            if output.exists() or output.is_symlink():
-                raise FileExistsError(str(output))
-            save_file({key: converted}, output)
-            with output.open("rb") as saved:
-                os.fsync(saved.fileno())
-            with safe_open(output, framework="pt", device="cpu") as saved:
-                restored = saved.get_tensor(key)
-                if restored.dtype != target_dtype or not torch.equal(restored, converted):
-                    raise ValueError("Prepared tensor did not round-trip exactly: " + key)
-            manifest["tensors"].append({"role": role, "name": key, "path": relative,
-                                         "shape": list(converted.shape), "dtype": tensor_dtype,
-                                         "size": output.stat().st_size, "sha256": digest(output)})
-            del restored, converted, value
+            path = source / name
+            if identity(path) != identities[role]:
+                raise ValueError("Original changed during preparation: " + name)
+            out_dir = destination / role
+            owned.mkdir(role)
+            state = None
+            handle = None
+            if path.suffix == ".pth":
+                # Do not fall back to a full T5 copy or unrestricted unpickling.
+                state = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+                if not isinstance(state, dict):
+                    raise ValueError("Checkpoint must contain a plain tensor state mapping")
+                keys = sorted(state)
+                get = state.__getitem__
+            else:
+                handle = safe_open(path, framework="pt", device="cpu")
+                keys = sorted(handle.keys())
+                get = handle.get_tensor
+            for index, key in enumerate(keys):
+                check_cancelled()
+                value = get(key)
+                if not isinstance(key, str) or not key or not isinstance(value, torch.Tensor) or not value.is_floating_point():
+                    raise ValueError("Unexpected non-floating checkpoint tensor")
+                if not bool(torch.isfinite(value).all()):
+                    raise ValueError("Nonfinite original tensor: " + key)
+                # Match the reference's full-precision time/head/modulation and
+                # normalization paths without first rounding their original weights.
+                tensor_dtype = prepared_dtype(role, key)
+                target_dtype = torch.float32 if tensor_dtype == "F32" else torch.bfloat16
+                converted = value.detach().to(dtype=target_dtype, device="cpu").contiguous()
+                if not bool(torch.isfinite(converted).all()):
+                    raise ValueError("Nonfinite prepared tensor after precision conversion: " + key)
+                relative = f"{role}/{index:04d}.safetensors"
+                output = destination / relative
+                # Exclusive private destination and generated filenames; no caller path
+                # or original model tensor name is used as a filesystem component.
+                if output.exists() or output.is_symlink():
+                    raise FileExistsError(str(output))
+                with owned.file(relative) as descriptor:
+                    save_file({key: converted}, "/dev/fd/" + str(descriptor))
+                    os.fsync(descriptor)
+                with safe_open(output, framework="pt", device="cpu") as saved:
+                    restored = saved.get_tensor(key)
+                    if restored.dtype != target_dtype or not torch.equal(restored, converted):
+                        raise ValueError("Prepared tensor did not round-trip exactly: " + key)
+                manifest["tensors"].append({"role": role, "name": key, "path": relative,
+                                             "shape": list(converted.shape), "dtype": tensor_dtype,
+                                             "size": output.stat().st_size, "sha256": digest(output)})
+                del restored, converted, value
+                gc.collect()
+                check_cancelled()
+            del get, state, handle
             gc.collect()
+            if identity(path) != identities[role]:
+                raise ValueError("Original changed while converting: " + name)
+            manifest["originals"].append({"path": name, "size": size, "sha256": expected})
+            print(json.dumps({"stage": "prepared", "component": role, "tensorCount": len(keys),
+                              "peakRSSBytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}), flush=True)
+
+        owned.mkdir("tokenizer")
+        for name, (expected, size) in TOKENIZER_FILES.items():
             check_cancelled()
-        del get, state, handle
-        gc.collect()
-        if identity(path) != identities[role]:
-            raise ValueError("Original changed while converting: " + name)
-        manifest["originals"].append({"path": name, "size": size, "sha256": expected})
-        print(json.dumps({"stage": "prepared", "component": role, "tensorCount": len(keys),
-                          "peakRSSBytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}), flush=True)
+            original = source / "google/umt5-xxl" / name
+            target = destination / "tokenizer" / name
+            if identity(original) != tokenizer_identities[name]: raise ValueError("Original tokenizer changed")
+            with owned.file("tokenizer/" + name) as descriptor:
+                with original.open("rb") as incoming, os.fdopen(os.dup(descriptor), "wb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
+                    outgoing.flush(); os.fsync(outgoing.fileno())
+            if digest(target) != expected or identity(original) != tokenizer_identities[name]:
+                raise ValueError("Tokenizer changed while preparing")
+            manifest["originals"].append({"path": "google/umt5-xxl/" + name, "size": size, "sha256": expected})
 
-    (destination / "tokenizer").mkdir(mode=0o700)
-    for name, (expected, size) in TOKENIZER_FILES.items():
+        # Validation binds verified bytes to file identities. Recheck those identities
+        # and the complete inventory after the last output has been validated.
+        output_identities, directory_identities = validate_output(
+            destination, manifest, production=FILES == PRODUCTION_FILES)
+        for role, (name, expected, size, _) in FILES.items():
+            path = source / name
+            if identity(path) != identities[role] or digest(path) != expected or identity(path) != identities[role]:
+                raise ValueError("Original changed before publication: " + name)
+        for relative, verified in output_identities.items():
+            if identity(destination / relative) != verified:
+                raise ValueError("Prepared tensor changed before publication: " + relative)
+        verify_inventory(destination, output_identities, directory_identities)
         check_cancelled()
-        original = source / "google/umt5-xxl" / name
-        target = destination / "tokenizer" / name
-        if identity(original) != tokenizer_identities[name]: raise ValueError("Original tokenizer changed")
-        with original.open("rb") as incoming, target.open("xb") as outgoing:
-            shutil.copyfileobj(incoming, outgoing, 1024 * 1024)
-            outgoing.flush(); os.fsync(outgoing.fileno())
-        if digest(target) != expected or identity(original) != tokenizer_identities[name]:
-            raise ValueError("Tokenizer changed while preparing")
-        manifest["originals"].append({"path": "google/umt5-xxl/" + name, "size": size, "sha256": expected})
-
-    # Validation binds verified bytes to file identities. Recheck those identities
-    # and the complete inventory after the last output has been validated.
-    output_identities, directory_identities = validate_output(
-        destination, manifest, production=FILES == PRODUCTION_FILES)
-    for role, (name, expected, size, _) in FILES.items():
-        path = source / name
-        if identity(path) != identities[role] or digest(path) != expected or identity(path) != identities[role]:
-            raise ValueError("Original changed before publication: " + name)
-    for relative, verified in output_identities.items():
-        if identity(destination / relative) != verified:
-            raise ValueError("Prepared tensor changed before publication: " + relative)
-    verify_inventory(destination, output_identities, directory_identities)
-    check_cancelled()
-    manifest["complete"] = True
-    manifest["seconds"] = time.monotonic() - started
-    manifest["peakRSSBytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    for role, (name, _, _, _) in FILES.items():
-        if identity(source / name) != identities[role]:
-            raise ValueError("Original changed before publication: " + name)
-    for name, before in tokenizer_identities.items():
-        if identity(source / "google/umt5-xxl" / name) != before: raise ValueError("Original tokenizer changed before publication")
-    exclusive_json(destination / "D-VIDEO-PREPARED.json", manifest)
-    return manifest
+        manifest["complete"] = True
+        manifest["seconds"] = time.monotonic() - started
+        manifest["peakRSSBytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        for role, (name, _, _, _) in FILES.items():
+            if identity(source / name) != identities[role]:
+                raise ValueError("Original changed before publication: " + name)
+        for name, before in tokenizer_identities.items():
+            if identity(source / "google/umt5-xxl" / name) != before: raise ValueError("Original tokenizer changed before publication")
+        exclusive_json(destination / "D-VIDEO-PREPARED.json", manifest)
+        return manifest
 
 
 def verify_inventory(destination: Path, outputs: dict, directories: dict) -> None:

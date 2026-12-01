@@ -2021,7 +2021,7 @@
     "modelManagement.catalog.mrt2-small-export-v1.spec": "MRT2 small · export-v1",
     "modelManagement.catalog.mrt2-small-export-v1.memory": "Pinned files; memory and device support require validation on the target configuration.",
     "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.spec": "XL SFT Original F32 / no-LM; shared encoder and VAE",
-    "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.memory": "After file verification, configure the ACE engine and shared resources separately; memory depends on the device.",
+    "modelManagement.catalog.ace-step-1.5-xl-sft-f32-no-lm.memory": "Memory use depends on the device.",
     "metadata.panel.draftFilters": "All conditions apply together. Cancel leaves the current query unchanged.",
     "metadata.panel.kind": "Kind",
     "metadata.panel.roles": "Role",
