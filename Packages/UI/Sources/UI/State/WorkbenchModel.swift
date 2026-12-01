@@ -25,6 +25,9 @@ public final class WorkbenchModel {
     }
     public let language: UILanguageStore?
     private func nativeText(_ key: String, arguments: [String: String] = [:]) -> String { workflowText(language, "workbench.native." + key, arguments: arguments) }
+    private func reportNativeIssue(_ key: String, arguments: [String: String] = [:]) {
+        projectSession.reportIssue(.init(nativeText(key, arguments: arguments), code: "workbench.native." + key, arguments: arguments))
+    }
     public let projectSession: ProjectSession
     public let audioRecordingEnabled: Bool
     private let audioPanels: any AudioWorkbenchPanelProviding
@@ -158,7 +161,7 @@ public final class WorkbenchModel {
         guard await panel.begin() == .OK, let url = panel.url else { return }
         guard manifest?.id == projectID, self.projectURL == projectURL, activeDocumentID == documentID,
               creatorMode == .image, projectSession.navigationEpoch == originEpoch else {
-            errorMessage = nativeText("referenceChanged")
+            reportNativeIssue("referenceChanged")
             return
         }
         await projectSession.importImageReference(at: url, name: url.deletingPathExtension().lastPathComponent,
@@ -316,7 +319,7 @@ public final class WorkbenchModel {
                   session.audioCreationDraft?.revision == draft.revision else { throw CancellationError() }
             var updated = draft; updated.music = imported.draft; updated.durationText = imported.durationText
             session.updateAudioCreationDraft(updated, contextID: contextID, documentID: documentID)
-        } catch { errorMessage = nativeText("melodyImport.failed", arguments: ["diagnostic": error.localizedDescription]) }
+        } catch { reportNativeIssue("melodyImport.failed", arguments: ["diagnostic": error.localizedDescription]) }
     }
 
     public func exportMusicCondition(contextID: UUID, documentID: UUID) async {
@@ -333,7 +336,7 @@ public final class WorkbenchModel {
             guard await panel.begin() == .OK, let url = panel.url,
                   session.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
             try ProjectStore.publishMusicCondition(data, to: url)
-        } catch { errorMessage = nativeText("melodyExport.failed", arguments: ["diagnostic": error.localizedDescription]) }
+        } catch { reportNativeIssue("melodyExport.failed", arguments: ["diagnostic": error.localizedDescription]) }
     }
 
     /// Every callback captures the rendered project/document identity before any file panel or await.
@@ -559,7 +562,7 @@ public final class WorkbenchModel {
     private func importAudio(contextID originContextID: UUID, documentID originDocumentID: UUID?) async {
         guard projectSession.audio?.contextID == originContextID,
               activeDocumentID == originDocumentID else {
-            errorMessage = nativeText("importChanged")
+            reportNativeIssue("importChanged")
             return
         }
         guard !projectSession.isChangingProject, !isChoosingLocation, let projectID = manifest?.id, let projectURL,
@@ -575,7 +578,7 @@ public final class WorkbenchModel {
         guard manifest?.id == projectID, self.projectURL == projectURL,
               self.activeDocumentID == activeDocumentID,
               projectSession.audio === controller, controller.contextID == contextID else {
-            errorMessage = nativeText("audioImportChanged")
+            reportNativeIssue("audioImportChanged")
             return
         }
         let name = source.deletingPathExtension().lastPathComponent
@@ -586,7 +589,7 @@ public final class WorkbenchModel {
 
     public func startAudioRecording() async {
         guard audioRecordingEnabled else {
-            errorMessage = nativeText("microphoneUnavailable")
+            reportNativeIssue("microphoneUnavailable")
             return
         }
         _ = await projectSession.startAudioRecording(name: nativeText("recordingDefault"))
@@ -606,7 +609,7 @@ public final class WorkbenchModel {
                                                    renderDocumentID: UUID?) {
         guard validateRenderContext(contextID: contextID, documentID: renderDocumentID) else { return }
         guard projectSession.keepPendingAudioCaptureForRecovery(id: id) else {
-            errorMessage = nativeText("recordingRecoveryBusy")
+            reportNativeIssue("recordingRecoveryBusy")
             return
         }
     }
@@ -642,7 +645,7 @@ public final class WorkbenchModel {
               projectSession.audio?.document?.clips.first(where: { $0.id == id })?.range == range,
               validateExtension(destination, kind: kind) else {
             if validate(identity), projectSession.audio?.document?.clips.first(where: { $0.id == id })?.range != range {
-                errorMessage = nativeText("clipChanged")
+                reportNativeIssue("clipChanged")
             }
             return
         }
@@ -657,7 +660,7 @@ public final class WorkbenchModel {
               let controller = projectSession.audio,
               controller.editorRevision == editorRevision,
               controller.clipRangeInput == range else {
-            errorMessage = nativeText("audioExport.rangeChanged")
+            reportNativeIssue("audioExport.rangeChanged")
             return
         }
         let kind = AudioExportPanelKind.float32WAVRange
@@ -667,7 +670,7 @@ public final class WorkbenchModel {
               validateExtension(destination, kind: kind) else {
             if validate(identity),
                controller.editorRevision != editorRevision || controller.clipRangeInput != range {
-                errorMessage = nativeText("audioExport.rangeChangedWhileChoosing")
+                reportNativeIssue("audioExport.rangeChangedWhileChoosing")
             }
             return
         }
@@ -699,7 +702,7 @@ public final class WorkbenchModel {
               projectSession.audio === identity.controller,
               projectSession.audio?.contextID == identity.contextID,
               projectSession.audio?.documentID == identity.documentID else {
-            errorMessage = nativeText("audioOperation.identityChanged")
+            reportNativeIssue("audioOperation.identityChanged")
             return false
         }
         return true
@@ -707,7 +710,7 @@ public final class WorkbenchModel {
 
     private func validateRenderContext(contextID: UUID, documentID: UUID?) -> Bool {
         guard projectSession.audio?.contextID == contextID, activeDocumentID == documentID else {
-            errorMessage = nativeText("audioOperation.documentChanged")
+            reportNativeIssue("audioOperation.documentChanged")
             return false
         }
         return true
@@ -725,7 +728,7 @@ public final class WorkbenchModel {
 
     private func validateExtension(_ url: URL, kind: AudioExportPanelKind) -> Bool {
         guard url.pathExtension.caseInsensitiveCompare(kind.filenameExtension) == .orderedSame else {
-            errorMessage = nativeText("audioExport.invalidExtension", arguments: ["extension": kind.filenameExtension])
+            reportNativeIssue("audioExport.invalidExtension", arguments: ["extension": kind.filenameExtension])
             return false
         }
         return true
@@ -747,7 +750,7 @@ public final class WorkbenchModel {
 
     private func rejectConcurrentAudioPanel() {
         if isChoosingLocation {
-            errorMessage = nativeText("audioPanel.alreadyOpen")
+            reportNativeIssue("audioPanel.alreadyOpen")
         }
     }
     public func canCancel(_ id: UUID) -> Bool { projectSession.canCancel(id) }

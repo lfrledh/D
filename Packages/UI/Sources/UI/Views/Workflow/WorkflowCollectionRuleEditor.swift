@@ -87,8 +87,7 @@ import SwiftUI
             // this await cannot turn a successful save into an unsaved dead end.
             saved = true
         } catch {
-            let issue = error as? WorkflowIssue
-            let value = WorkflowIssue(error.localizedDescription, code: issue?.code ?? "container.issue.ruleSave")
+            let value = WorkflowIssue(presenting: error, fallbackCode: "container.issue.ruleSave")
             failure = value; throw value
         }
     }
@@ -145,7 +144,7 @@ struct WorkflowCollectionRuleEditor: View {
                 }
             }.disabled(!draft.enabled || draft.applied || draft.saving || library == nil)
             if let failure = draft.failure {
-                WorkbenchIssueText(raw: failure.reason, key: failure.code).foregroundStyle(.red)
+                WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red)
             }
             HStack {
                 Button(workspaceText(language, "cancel")) { dismiss() }

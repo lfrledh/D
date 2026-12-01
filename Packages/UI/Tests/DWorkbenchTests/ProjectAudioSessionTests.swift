@@ -128,6 +128,22 @@ private final class SessionAudioFactory: AudioTransportDeviceFactory {
 @Suite("Project audio session", .serialized)
 @MainActor
 struct ProjectAudioSessionTests {
+    @Test func recordingFailureForwardingRetainsTypedParametersAndRawDiagnostic() async throws {
+        let f = try fixture("RecordingErrorParameters"); defer { cleanup(f) }
+        let factory = SessionAudioFactory(), subject = session(f, factory: factory, recording: true)
+        await subject.createProject(at: f.project)
+        factory.recordingError = .unavailable("Raw recording status -54", presentationCode: "media.audio.invalidMedia.audioFileTypeReadFailed", arguments: ["status": "-54"])
+        #expect(!(await subject.startAudioRecording(name: "Isolated recording")))
+        let audio = try #require(subject.audio)
+        #expect(subject.errorMessage == audio.errorMessage)
+        #expect(subject.errorCode == audio.errorCode && subject.errorCode != nil)
+        #expect(subject.errorArguments == audio.errorArguments)
+        #expect(subject.errorArguments.values.contains("-54"))
+        #expect(subject.errorMessage?.contains("Raw recording status -54") == true)
+        for pending in audio.pendingCaptures { _ = subject.keepPendingAudioCaptureForRecovery(id: pending.id) }
+        #expect(await subject.cancelAndCloseProject())
+    }
+
     @Test(arguments: [false, true]) func failedWorkflowCaptureCanBePreservedWithoutChangingCreatorMode(failsAtStop: Bool) async throws {
         let f = try fixture("WorkflowCaptureRecovery"); defer { cleanup(f) }
         let factory = SessionAudioFactory(), subject = session(f, factory: factory, recording: true)

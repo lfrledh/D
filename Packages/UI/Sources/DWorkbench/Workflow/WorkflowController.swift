@@ -490,7 +490,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 failureCode = "container.issue.collectionAckPending"
                 guard let current = collectionRequests.firstIndex(where: { $0.id == request.id }),
                       collectionRequests[current].sources == request.sources, collectionRequests[current].owner == request.owner else { throw WorkflowIssue("Collection request changed while saving.", code: "container.issue.targetChanged") }
-                collectionRequests[current].completed = true; collectionRequests[current].error = nil; collectionRequests[current].errorCode = nil
+                collectionRequests[current].completed = true; collectionRequests[current].error = nil; collectionRequests[current].errorCode = nil; collectionRequests[current].errorArguments = nil
                 let completedManual = collectionRequests.filter { $0.manualID != nil && $0.completed }.map(\.id)
                 if completedManual.count > 128 {
                     let remove = Set(completedManual.filter { $0 != request.id }.prefix(completedManual.count - 128))
@@ -499,7 +499,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 try await persist()
             } catch {
                 guard let current = collectionRequests.firstIndex(where: { $0.id == request.id }), collectionRequests[current].sources == request.sources else { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")); break }
-                collectionRequests[current].completed = false; collectionRequests[current].error = error.localizedDescription; collectionRequests[current].errorCode = failureCode; collectionRequests[current].errorArguments = ["causeCode": WorkflowIssue.presentation(for: error)?.code ?? (error as NSError).domain]
+                collectionRequests[current].completed = false; collectionRequests[current].error = error.localizedDescription; collectionRequests[current].errorCode = failureCode; collectionRequests[current].errorArguments = WorkflowIssue.causeArguments(for: error)
                 do { try await persist() } catch { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")); break }
             }
         }
@@ -558,7 +558,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             try TextDraftDocument.validate(text)
             if let si = runs[ri].steps.firstIndex(where: { $0.id == stepID }) { runs[ri].steps[si].reviewTextDraft = text }
             if let ci = runs[ri].planCheckpoint?.records.firstIndex(where: { $0.step.id == stepID }) { runs[ri].planCheckpoint?.records[ci].step.reviewTextDraft = text }
-        } catch { reportIssue(.init("确认草稿未改变：\(error.localizedDescription)", code: "workflow.controller.confirmDraftUnchanged", arguments: ["causeCode": WorkflowIssue.presentation(for: error)?.code ?? (error as NSError).domain])) }
+        } catch { reportIssue(.init("确认草稿未改变：\(error.localizedDescription)", code: "workflow.controller.confirmDraftUnchanged", arguments: WorkflowIssue.causeArguments(for: error))) }
     }
 
     @discardableResult
@@ -1208,7 +1208,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 ? "文稿素材已保存；流程插入或保存未完成：\(error.localizedDescription)"
                 : "文稿未发布：\(error.localizedDescription)"
             errorCode = published ? "workflow.controller.documentPublishedPendingWorkflow" : "workflow.controller.documentNotPublished"
-            errorArguments = ["causeCode": WorkflowIssue.presentation(for: error)?.code ?? (error as NSError).domain]
+            errorArguments = WorkflowIssue.causeArguments(for: error)
         }
         // The asset is independently durable, including when insertion is refused.
         // Closed owners must not be read again merely to refresh presentation.

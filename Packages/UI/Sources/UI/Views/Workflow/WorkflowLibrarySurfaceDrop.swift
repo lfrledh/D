@@ -192,6 +192,7 @@ struct WorkflowLibraryDropIssue: Equatable {
     let scope: WorkflowCanvasScope
     let message: String
     var code: String? = nil
+    var arguments: [String: String] = [:]
     func isVisible(in current: WorkflowCanvasScope) -> Bool { scope.identity == current.identity }
 }
 
@@ -204,9 +205,9 @@ struct WorkflowLibraryDropIssue: Equatable {
         let next = UUID(); token = next; self.scope = scope.identity; issue = nil; return next
     }
     func token(for scope: WorkflowCanvasScope) -> UUID? { self.scope == scope.identity ? token : nil }
-    func report(_ message: String, code: String? = nil, scope: WorkflowCanvasScope, token: UUID) {
+    func report(_ message: String, code: String? = nil, arguments: [String: String] = [:], scope: WorkflowCanvasScope, token: UUID) {
         guard self.token == token, self.scope == scope.identity else { return }
-        issue = .init(scope: scope, message: message, code: code)
+        issue = .init(scope: scope, message: message, code: code, arguments: arguments)
     }
     func clear() { token = nil; scope = nil; issue = nil }
 }
@@ -214,12 +215,13 @@ struct WorkflowLibraryDropIssue: Equatable {
 struct WorkflowLibraryDropIssueView: View {
     let message: String
     var code: String? = nil
+    var arguments: [String: String] = [:]
     let dismiss: () -> Void
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            WorkbenchIssueText(raw: message, key: code).foregroundStyle(.orange)
+            WorkbenchIssueText(raw: message, key: code, arguments: arguments).foregroundStyle(.orange)
             Button(workflowText(language, "workflow.action.close"), systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
         }.font(.caption).padding(10).frame(maxWidth: 420)

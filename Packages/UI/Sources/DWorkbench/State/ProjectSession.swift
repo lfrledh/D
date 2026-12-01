@@ -2386,7 +2386,7 @@ public final class ProjectSession {
         do { try await flushDraft(to: store) }
         catch { report(error, context: "当前文档尚未安全保存，不能开始录音", contextCode: "state.context.recordingBlockedBySave"); return false }
         let result = await audio.startRecording(name: name)
-        if !result, let message = audio.errorMessage { errorMessage = message }
+        if !result, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
         return result
     }
 
@@ -2433,7 +2433,7 @@ public final class ProjectSession {
     public func startWorkflowRecording(nodeID: UUID, controller: WorkflowController) async {
         guard workflow === controller else { return }
         guard navigationReady() else {
-            controller.errorMessage = errorMessage
+            if let errorMessage { controller.reportIssue(.init(errorMessage, code: errorCode, arguments: errorArguments)) }
             return
         }
         guard workflow === controller, workflowCapture == nil, chatCapture == nil, !controller.isRunning,
@@ -2523,7 +2523,7 @@ public final class ProjectSession {
     public func finishAudioRecording() async -> Bool {
         guard let audio, !isChangingProject, !closePending else { return false }
         let result = await audio.finishRecording()
-        if !result, let message = audio.errorMessage { errorMessage = message }
+        if !result, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
         return result
     }
 
@@ -2533,7 +2533,7 @@ public final class ProjectSession {
         isChangingProject = true
         defer { isChangingProject = false }
         guard await audio.prepareForRecovery(id: id) else {
-            if let message = audio.errorMessage { errorMessage = message }
+            if let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
         }
         do { try await flushDraft(to: store) }
@@ -2545,7 +2545,7 @@ public final class ProjectSession {
         let result = await audio.retryPendingCapture(id: id)
         if !result {
             audio.resumeAdmissions()
-            if let message = audio.errorMessage { errorMessage = message }
+            if let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
         }
         return result
     }
@@ -2974,7 +2974,7 @@ public final class ProjectSession {
         isChangingProject = true
         defer { closePending = false; isChangingProject = false }
         guard await prepareOwnedAudioNavigation() else {
-            if let message = audio?.errorMessage { errorMessage = message }
+            if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
         }
         guard await drainForClose(decision: decision) else { audio?.resumeAdmissions(); return false }
@@ -3004,7 +3004,7 @@ public final class ProjectSession {
         isChangingProject = true
         defer { closePending = false; isChangingProject = false }
         guard await prepareOwnedAudioNavigation() else {
-            if let message = audio?.errorMessage { errorMessage = message }
+            if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
         }
         await workflow?.cancel()

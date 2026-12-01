@@ -1653,8 +1653,9 @@ extension WorkflowWorkspacePresentationTests {
         let afterEdit = WorkflowCanvasScope(rootGraphID: capturedIssueScope.rootGraphID, rootRevision: UUID(),
             graphID: capturedIssueScope.graphID, bodyPath: capturedIssueScope.bodyPath,
             projectID: capturedIssueScope.projectID, instanceID: capturedIssueScope.instanceID)
-        presentation.report("save failed after insertion", scope: afterEdit, token: second)
+        presentation.report("save failed after insertion", code: "metadata.error.duplicateName", arguments: ["name": "Retained tag"], scope: afterEdit, token: second)
         #expect(presentation.issue?.message == "save failed after insertion")
+        #expect(presentation.issue?.code == "metadata.error.duplicateName" && presentation.issue?.arguments["name"] == "Retained tag")
         #expect(presentation.issue?.isVisible(in: afterEdit) == true)
         #expect(presentation.token(for: afterEdit) == second)
         #expect(presentation.issue?.isVisible(in: other) == false)
@@ -1975,6 +1976,59 @@ extension WorkflowWorkspacePresentationTests {
         stale.enabled = true; stale.tagIDs = [UUID()]
         await #expect(throws: WorkflowIssue.self) { try await stale.save() }
         #expect(stale.failure?.code == "container.issue.tagChanged" && !stale.applied)
+        try await f.close()
+    }
+}
+
+extension WorkflowWorkspacePresentationTests {
+    @Test func collectionRuleDuplicateNameKeepsCauseAndDraftInBothLanguages() async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(); c.addNode(operationID: WorkflowAssetContainer.previewID)
+        let store = try SharedLibraryStore(fileURL: f.root.appendingPathComponent("duplicate-tags.json"))
+        let name = "Same tag · 同一标签"
+        _ = try store.createTags([name])
+        let draft = WorkflowCollectionRuleDraft(controller: c, node: try #require(c.graph?.nodes.last),
+            target: try #require(c.canvasInsertionTarget()), tagStore: store)
+        draft.enabled = true; draft.newTagNames = [name]
+        let graph = c.graph
+        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        let failure = try #require(draft.failure)
+        #expect(failure.code == "metadata.error.duplicateName" && failure.arguments?["name"] == name)
+        #expect(!draft.applied && !draft.saved && draft.newTagNames == [name] && c.graph == graph)
+        #expect(store.metadata.tags.count == 1 && c.runs.isEmpty)
+        for locale in ["en", "zh-Hans"] {
+            let shown = workbenchIssueSummary(failure, language: UILanguageStore(preferredLanguages: [locale]))
+            #expect(shown.contains(name) && !shown.contains("{name}"))
+        }
+        draft.newTagNames = ["Different tag"]
+        try await draft.save()
+        #expect(draft.saved && draft.failure == nil && store.metadata.tags.count == 2)
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
+    @Test func collectionRuleSaveRetryPreservesKnownSystemCauseWithoutReapplying() async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(); c.addNode(operationID: WorkflowAssetContainer.previewID)
+        let cause = AudioMediaError.invalidMedia("Raw system diagnostic", presentationCode: "media.audio.invalidMedia.audioFileTypeReadFailed", arguments: ["status": "-54"])
+        var calls = 0
+        let draft = WorkflowCollectionRuleDraft(controller: c, node: try #require(c.graph?.nodes.last),
+            target: try #require(c.canvasInsertionTarget()), flush: {
+                calls += 1
+                if calls == 1 { throw cause }
+                try await c.saveExplicitEdits()
+            })
+        draft.enabled = true
+        await #expect(throws: WorkflowIssue.self) { try await draft.save() }
+        let failure = try #require(draft.failure), applied = c.graph
+        #expect(failure.arguments?["status"] == "-54" && draft.applied && !draft.allowsDiscard)
+        for locale in ["en", "zh-Hans"] {
+            let shown = workbenchIssueSummary(failure, language: UILanguageStore(preferredLanguages: [locale]))
+            #expect(shown.contains("-54") && !shown.contains("{status}"))
+        }
+        try await draft.save()
+        #expect(calls == 2 && c.graph == applied && draft.saved && draft.failure == nil)
+        #expect(await f.engine.submissions == 0)
         try await f.close()
     }
 }

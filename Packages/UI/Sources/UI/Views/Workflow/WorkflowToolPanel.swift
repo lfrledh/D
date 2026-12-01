@@ -14,8 +14,7 @@ struct WorkflowToolPanel: View {
     @State private var inputLabels: [String: String] = [:]
     @State private var outputLabels: [String: String] = [:]
     @State private var publishing = false
-    @State private var publicationError: String?
-    @State private var publicationErrorCode: String?
+    @State private var publicationError: WorkflowIssue?
     @State private var boundary: ToolBoundaryDraft?
     @WorkbenchDismiss private var dismiss
     @Environment(\.workbenchChildClose) private var closeGate
@@ -44,16 +43,16 @@ struct WorkflowToolPanel: View {
                 if let graph = controller.graph {
                     Button(t(graph.toolSource == nil ? "publishGraph" : "publishVersion")) {
                         guard graph.id == formGraphID, graph.revision == formRevision else {
-                            publicationErrorCode = nil; publicationError = t("stale", ""); return
+                            publicationError = .init("Workflow changed before publishing.", code: "workflow.language.tools.stale"); return
                         }
-                        publishing = true; publicationError = nil; publicationErrorCode = nil
+                        publishing = true; publicationError = nil
                         let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
                             inputLabels: inputLabels.filter { label in graph.interface?.inputs.contains(where: { $0.name == label.key }) == true },
                             outputLabels: outputLabels.filter { label in graph.interface?.outputs.contains(where: { $0.name == label.key }) == true })
                         Task {
                             defer { publishing = false }
                             do { try await controller.publishGraphTool(name: name, registration: registration, expectedGraphID: graph.id, expectedRevision: graph.revision); $dismiss() }
-                            catch { publicationError = error.localizedDescription; publicationErrorCode = (error as? WorkflowIssue)?.code }
+                            catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
                         }
                     }.help(graph.toolSource == nil ? t("publishGraph", "") : t("versionHelp", "")).disabled(!controller.canEditCanvas || purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     DisclosureGroup(t("dependencies", "内部流程与依赖")) { WorkflowDependencySummary(graph: graph, controller: controller) }
@@ -80,7 +79,7 @@ struct WorkflowToolPanel: View {
                     TextField(t("purpose", "一句话说明用途（必填）"), text: $purpose)
                     TextField(t("detail", "详细说明（可选）"), text: $detail, axis: .vertical).lineLimit(2...5)
                 }
-                if let publicationError { WorkbenchIssueText(raw: publicationError, key: publicationErrorCode).foregroundStyle(.red) }
+                if let publicationError { WorkbenchIssueText(raw: publicationError.reason, key: publicationError.code, arguments: publicationError.arguments ?? [:]).foregroundStyle(.red) }
                 if boundary != nil { boundaryEditor }
                 Button(selectionOnly ? t("cancel", "取消") : workflowText(language, "childPanel.close")) { dismiss() }.disabled(publishing)
             }.padding(20).disabled(publishing)
@@ -157,22 +156,21 @@ struct WorkflowToolPanel: View {
             }
             Button(t("extract", "按此接口封装选区")) {
                 guard let draft = boundary else {
-                    publicationError = "The selected nodes or workflow have changed."
-                    publicationErrorCode = "workflow.language.tools.selectionChanged"
+                    publicationError = .init("The selected nodes or workflow have changed.", code: "workflow.language.tools.selectionChanged")
                     return
                 }
                 let outputs = draft.outputs.filter(\.included).map(\.value)
                 let registration = WorkflowToolRegistration(purpose: purpose, detail: detail.isEmpty ? nil : detail,
                     inputLabels: inputLabels.filter { key, _ in draft.inputs.contains { $0.name == key } },
                     outputLabels: outputLabels.filter { key, _ in outputs.contains { $0.name == key } })
-                publishing = true; publicationError = nil; publicationErrorCode = nil
+                publishing = true; publicationError = nil
                 Task { @MainActor in
                     defer { publishing = false }
                     do {
                         try await controller.publishSelection(name: name, registration: registration,
                             inputs: draft.inputs, outputs: outputs, expectedSelection: draft.selected, expectedGraphID: draft.graphID, expectedRevision: draft.revision)
                         boundary = nil; $dismiss()
-                    } catch { publicationError = error.localizedDescription; publicationErrorCode = (error as? WorkflowIssue)?.code }
+                    } catch { publicationError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
                 }
             }.buttonStyle(WorkbenchPrimaryButtonStyle())
                 .disabled(!controller.canEditCanvas || purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !value.activeUnconfirmed.isEmpty)

@@ -303,7 +303,7 @@ struct ContainerProjectionIdentity: Equatable {
                     navigation?.reveal(location)
                 } }
             }
-            if let error { WorkbenchIssueText(raw: error.reason, key: error.code).foregroundStyle(.red) }
+            if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
             WorkbenchScrollView {
                 if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
@@ -658,7 +658,7 @@ private struct WorkflowContainerStructuredAssetInfo: View {
                 Text(match.displayTitle(language) + " · " + match.displayPort(language) + " · " + workflowText(language, "workflow.compatibility.status." + match.result.status.rawValue)).lineLimit(2)
             }
             if receivers.isEmpty { Text(workflowText(language, "workflow.compatibility.noReceivers")) }
-            if let failure { WorkbenchIssueText(raw: failure.reason, key: failure.code).foregroundStyle(.red) }
+            if let failure { WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:]).foregroundStyle(.red) }
         }.font(.caption).foregroundStyle(.secondary)
         .task(id: Identity(reference: reference, instanceID: controller.projectInstanceID, visible: visible)) {
             concept = nil; producerID = nil; receivers = []; failure = nil

@@ -292,7 +292,7 @@ struct WorkflowGraphSurface: View {
                                     let value = try WorkflowCanvasTransfer.decode(bytes)
                                     if value.libraryPayload != nil, case .port(let port) = destination {
                                         _ = WorkflowLibraryPortDrop.submit(value, port: port, scope: scope, controller: controller, language: languageStore) { message in
-                                            libraryDropIssues.report(message.reason, code: message.code, scope: scope, token: issueToken)
+                                            libraryDropIssues.report(message.reason, code: message.code, arguments: message.arguments ?? [:], scope: scope, token: issueToken)
                                         }
                                     } else {
                                         if value.libraryPayload != nil, destination == .blocked { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
@@ -306,7 +306,7 @@ struct WorkflowGraphSurface: View {
                             } catch {
                                 let issue = WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed")
                                 controller.reportIssue(issue)
-                                libraryDropIssues.report(issue.reason, code: issue.code, scope: scope, token: issueToken)
+                                libraryDropIssues.report(issue.reason, code: issue.code, arguments: issue.arguments ?? [:], scope: scope, token: issueToken)
                             }
                         }
                         return true
@@ -323,7 +323,7 @@ struct WorkflowGraphSurface: View {
                 }
                 .overlay(alignment: .bottom) {
                     if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
-                        WorkflowLibraryDropIssueView(message: issue.message, code: issue.code) { libraryDropIssues.clear() }
+                        WorkflowLibraryDropIssueView(message: issue.message, code: issue.code, arguments: issue.arguments) { libraryDropIssues.clear() }
                     }
                 }
                 .scrollIndicators(.never)
