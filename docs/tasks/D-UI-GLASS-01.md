@@ -368,3 +368,36 @@ r1.2 规格提交 `0d73689e4ef20d87d716a0c1885f9317924b1304`。施工树保留 W
 - 预检对照：同一完整高度重生成方法在 WP0 `2d80d532` 单跑与全量均失败。滚动距离读为 0，末条底边仍落在视口底边下方 515.96 pt；WP0 的紧凑宿主也有未上报末条边框的情况。当前完整高度宿主在同一方法更早读不到该 UUID 的几何回调。两版失败表现的差异仍待隔离；未改聊天气泡、操作行、输入上限及内部滚动、高度或焦点机制。聊天中心使用授权的端点宽度。证据根的 `r13-wp0-default-suite.log`、`r13-wp0-isolated-replay.log` 与 `r13-192616c8-default-suite.log` 记录了两版。
 - 顶部拖动宿主复跑记录为 `r13-192616c8-toprow.log`：Swift Testing 报告用例开始，进程退出码为 0，但未输出用例完成记录。本项未计通过。普通包直接切页的成功已单独记录。真实目标 `DUITests/WorkbenchGlassGeometryTests/testNativeSidebarAndNavigationGeometry` 尚待 Xcode 串行执行。
 - 停点 A 仍开放。固定差分复核还指出类型选中动画、模式切换时导航后段淡入淡出、收栏内容淡出、工作流浮层随栏宽运动和音频栏标题的状态接线需收口；紧凑标签的切换动效和图标全程位置需由画面核验。需完成宿主回归和现有 Xcode GUI 目标的串行复验，再以同一最终普通候选重新核对受影响的图和测量。
+
+<a id="glass-stop-a-r14"></a>
+### 2026-12-02 · r1.4 停点 A 核验与英文动效反例
+
+普通 Release 源码 `cdc10b173d4ae5806f17d8c9df674a30ca5b4b85`，规格修订 `15e123e5`。下文 E 为外盘 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261201-r1.1-stop-a`，C 为 `E/r14/cdc10b173d4ae5806f17d8c9df674a30ca5b4b85`。普通包与归档分别在 `C/D.app`、`C/D.xcarchive`。资源 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。证据入口为 `C/review.html`。
+
+- **普通窗口测量。** 同一普通包、1280 × 800、简体中文、深色、字号 13。09 表 A/B 共 99 个尺寸或位置读数均在容差内。98 个与规格值相同，关闭按钮左缘为 19（目标 20±2）；三个系统按钮的纵向中心都是 26。图像模型块为 272 × 52，宽、高、步数三条参数行各高 40，数值框各 64 × 28，步进器高 28，结果/历史的轨道和按钮高 28 / 24。全部期望值、实测值及偏差见 `C/measurements.tsv`；额外的窄窗和命名菜单检查见 `C/geometry-readback.json`。
+- **两侧展开的窄窗。** 1100 pt 时两栏各 256、中心 556。1080 pt 时两栏各 256、中心 536；在同一 1080 pt 窗口把两个开关分别拖到上限后，两栏各 344、中心 360。Xcode GUI 与普通包均做了真实拖动。
+- **英文紧凑页签。** 下表每格为轨道宽 / 开关至轨道净距，单位 pt。三项均高 24，未选中按钮宽 31，保留完整的英文 AX 名称和悬停说明。端点测量保留原始 AX 读回，并将窗口放宽 1 pt 再还原以刷新动画后的 AX 坐标；图标使用规格指定的 SF Symbols。原图及端点见 `C/english-tabs.tsv` 和 `C/captures/en-dark-workflow-{256,288}-*.png`。
+
+| 栏宽 | Model nodes | Program nodes | Properties |
+|---|---:|---:|---:|
+| 256 | 188 / 20 | 203.5 / 12.5 | 173 / 27.5 |
+| 288 | 188 / 36 | 203.5 / 28.5 | 173 / 43.5 |
+
+- **画面和动效。** 快速生成 · 图像与节点工作流各 12 张原图（两种语言、两种外观、双侧展开/只收左栏/双侧收起）。`C/pairs` 供与原稿并排阅读。QA 项目画布为空，图像记录的是选择工作流的真实状态。音频左栏标题为“设置”。`C/captures/sidebar-open-close.mp4` 为 ScreenCaptureKit 原始 2× 窗口采集，542 帧；同内容的 `sidebar-open-close-60fps.mp4` 按固定 60 帧/秒播放，9.4 秒。原始画面两侧开关中心最大可测位移均为 0 pt。玻璃展开时高度先变，宽度稍后；收起顺序相反。内容收起时淡出，展开就位后淡入。`motion-summary.json` 与 `motion-tracks.tsv` 留在同一 captures 目录。另见 `navigation-and-workflow.mp4`：类型选中块及工作方式选中块经过中间位置，导航后段淡入淡出，右下画布工具随右栏移动。
+- **菜单与宿主。** 修复画布换窗口后未向同一窗口的导航发布命令的问题；旧视图只能撤销自己发布的命令。普通包直接冷开命名 QA 后，实际点开中英工作流菜单，读出了可操作项与保存状态；用项目文件锁核对所属进程。`C/owner-cold.log`、`C/english-menu.log`。此前中间包 `f5a097ae` 的静态占位和失败画面保留作反例。
+- **聊天隔离对照。** 同一测试 `ChatDynamicBottomHostingTests.testReplayedSiblingFollowsCompletedStreamWithoutChangingHistory` 在中心宽度端点更新开启和临时关闭时，均在读取末条消息边框的同一断言失败。WP0 在同一方法取得边框后因位置不符失败。按用户裁定，保留聊天中心直接更新到目标宽度、侧栏玻璃正常变形。两次原始结果为 `E/r14/endpoint-{on,off}.log`，对照差分为 `E/r14/endpoint-off.diff`。此项与 I012 一同保持开放。
+
+- **具名项目的另一条既有反例。** 在 WP0 普通包 `66301163` 和本次普通包，直接用 ⌘O 打开同一专属项目，均能进入画布并取得工作流菜单。若先发送 Finder 打开文件事件、重开窗口，确认此时仅持有快速生成项目锁，再从 ⌘O 打开同一命名项目，两个版本均出现画布持续显示“正在读取项目工作流…”。WP0 在设置打开前便已显示等待；本版关闭设置后仍然等待。两版均核实进程持有正确命名项目锁。这里连画布控制器都还没有公开，区别于已修的“画布可操作但顶栏无菜单”。`C/standard-cdc/`、`C/baseline-cmd-o-settled.txt`、`C/transfer-cdc-ready.log`、`C/transfer-wp0-explicit-workflow-settled.txt` 可对照。最小定位点为 `WorkflowHostView.swift` 的按项目实例打开任务和 `ProjectSession.openWorkflow()` 的首次进入条件；直接从 Finder 冷开该 QA 已取得完整测量。此反例保留。
+- **Xcode GUI。** 用户完成系统认证后，`DUITests.WorkbenchGlassGeometryTests.testNativeSidebarAndNavigationGeometry` 在生产源码相同的 Debug 测试宿主上通过，1 项、0 失败、34.982 秒。命令如下，E 同上，P 为既有 12 月 1 日模型文件收口证据根，SP 为既有 `run-20261020-01` 依赖缓存根。结果为 `E/r14/gui/check6.xcresult`。另用普通 Release 作上述真实菜单、拖动与截图验收。原生宿主定向回归（含八种画布恢复组合、原生拖动和收栏期间的输入/焦点保护）为 `E/r14/host-4.log`，4 项全数完成。
+
+```sh
+xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath "$E/r14/gui/DerivedData" \
+  -clonedSourcePackagesDirPath "$SP/packages" -packageCachePath "$SP/package-cache" \
+  -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution -skipPackageUpdates \
+  -parallel-testing-enabled NO -only-testing:DUITests/WorkbenchGlassGeometryTests \
+  -xcconfig /Volumes/CodexProjects/Codex/D-Development/Configuration/DevelopmentSigning.xcconfig \
+  "D_DEVELOPMENT_RESOURCES=$P/resources-final" -resultBundlePath "$E/r14/gui/check6.xcresult" test
+```
+
+英文紧凑栏的专门录屏 `C/captures/english-compact-tabs.mp4` 捕获到 288 pt 三种选中态之间过渡时两份全称短暂叠印。六个端点尺寸准确。本候选作为动态反例；最终交审取后续同版复验。
