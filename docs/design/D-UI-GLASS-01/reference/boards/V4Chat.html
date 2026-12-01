@@ -1,0 +1,194 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">
+<style>
+body{margin:0;background:#0C2232}
+button{font:inherit;color:inherit;cursor:pointer;transition:transform .24s cubic-bezier(.34,1.56,.64,1),background-color .15s}
+button:active{transform:scale(.96)}
+textarea,input{font:inherit;color:inherit}
+textarea::placeholder,input::placeholder{color:rgba(236,243,241,.62)}
+a{color:#CFE0DC}a:hover{color:#FFFFFF}
+.wall-photo{background-image:url(assets/wallpaper-dusk.jpg);background-size:cover;background-position:center}
+.g{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 44%),rgba(16,28,32,.42);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 36px rgba(0,0,0,.30)}
+.f{background:rgba(255,255,255,.07)}
+button.f:hover{background:rgba(255,255,255,.12)}
+.ib{width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;display:inline-flex;align-items:center;justify-content:center;color:rgba(240,246,244,.88)}
+.ib:hover{background:rgba(255,255,255,.16)}
+.ib.s{width:24px;height:24px}
+.gb{width:36px;height:36px;box-sizing:border-box;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+.seg{display:flex;align-items:center;gap:2px;height:36px;box-sizing:border-box;padding:3px;border-radius:18px}
+.sg{height:28px;padding:0 12px;border:0;border-radius:14px;background:transparent;color:rgba(236,243,241,.8);display:inline-flex;align-items:center;gap:6px}
+.sg:hover{background:rgba(255,255,255,.10)}
+.sg.on{background:rgba(255,255,255,.20);color:#F2F6F5;font-weight:600}
+.tabs{display:flex;gap:2px;height:32px;box-sizing:border-box;padding:3px;border-radius:16px;background:rgba(255,255,255,.08)}
+.tabs .sg{height:26px;border-radius:13px;padding:0 14px}
+.acts{display:flex;align-items:center;gap:2px;height:30px;box-sizing:border-box;padding:2px;border-radius:15px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;border-bottom:1px solid rgba(255,255,255,.09)}
+.row:last-child{border-bottom:0}
+.lbl{color:rgba(236,243,241,.72)}
+.pop{height:28px;border:0;border-radius:14px;padding:0 8px 0 10px;background:transparent;display:flex;align-items:center;gap:6px;color:rgba(240,246,244,.9)}
+.pop:hover{background:rgba(255,255,255,.10)}
+.li{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:8px 6px 8px 12px;border:0;border-radius:10px;background:transparent;text-align:left}
+.li:hover{background:rgba(255,255,255,.09)}
+.tl{width:12px;height:12px;border-radius:50%}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ph{display:flex;align-items:center;gap:8px;height:28px;margin:0 -5px}
+.tg{flex:0 0 28px;background:rgba(255,255,255,.10)}
+.tb{display:flex;gap:2px;height:28px;box-sizing:border-box;padding:2px;border-radius:14px;background:rgba(255,255,255,.08)}
+.tb .sg{height:24px;border-radius:12px;padding:0 14px}
+.sq{corner-shape:superellipse(1.4)}
+</style>
+</head><body>
+
+<div class="wall-photo" style="min-height: 800px; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; gap: 8px; background-color: #1E3A40; color: #F2F6F5; font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 13px; line-height: 1.45">
+
+  <header style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; height: 36px">
+    <div aria-hidden="true" style="display: flex; gap: 8px; padding-left: 12px"><span class="tl" style="background: #FF5F57"></span><span class="tl" style="background: #FEBC2E"></span><span class="tl" style="background: #28C840"></span></div>
+    <nav class="g seg" aria-label="工作台" style="gap: 0"><div role="radiogroup" aria-label="工作方式" style="display: flex; gap: 2px"><button class="ib on" role="radio" aria-checked="true" aria-label="快速生成" title="快速生成" style="background: rgba(255,255,255,.20); color: #F2F6F5"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 1.8L3.8 9h4l-1 5.2L12.2 7h-4z"></path></svg></button><button class="ib" role="radio" aria-checked="false" aria-label="节点工作流" title="节点工作流" style=""><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2.5" width="5.5" height="4.5" rx="1.4"></rect><rect x="9" y="9" width="5.5" height="4.5" rx="1.4"></rect><path d="M7 4.7h1.8a2 2 0 012 2V9"></path></svg></button></div><span aria-hidden="true" style="flex: none; width: 1px; height: 18px; margin: 0 5px; background: rgba(255,255,255,.2)"></span><div role="radiogroup" aria-label="快速生成的类型" style="width: 232px; display: flex; gap: 2px"><button class="sg on" role="radio" aria-checked="true" title="快速生成 · 文字：对话或单次生成" style="flex: 1; justify-content: center; padding: 0">文字</button><button class="sg" role="radio" aria-checked="false" title="快速生成 · 图像" style="flex: 1; justify-content: center; padding: 0">图像</button><button class="sg" role="radio" aria-checked="false" title="快速生成 · 视频" style="flex: 1; justify-content: center; padding: 0">视频</button><button class="sg" role="radio" aria-checked="false" title="快速生成 · 音频" style="flex: 1; justify-content: center; padding: 0">音频</button></div></nav>
+    <div style="display: flex; justify-content: flex-end">
+      <div class="g seg" role="group" aria-label="全局">
+        <button class="ib" aria-label="资料库" title="资料库：所有项目的素材与结果"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="5" width="12" height="8.5" rx="2"></rect><path d="M4 3h8"></path></svg></button>
+        <button class="ib" aria-label="模型库" title="模型库与下载（⇧⌘M）"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l5.5 3v6.4L8 14.2l-5.5-3V4.8z"></path><path d="M2.5 4.8L8 8l5.5-3.2M8 8v6.2"></path></svg></button>
+        <button class="ib" aria-label="设置" title="设置（⌘,）"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.3"></circle><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"></path></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; gap: 8px; flex-wrap: wrap; min-height: 740px">
+
+    <aside class="g sq" aria-label="设置、素材与工具" style="flex: 0 0 288px; min-width: 0; box-sizing: border-box; position: relative; border-radius: 18px; padding: 3px 8px 8px; display: flex; flex-direction: column; gap: 8px">
+      <div class="ph"><button class="ib tg" aria-label="收起左栏" title="收起左栏"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6.2 3v10"></path></svg></button><div style="flex: 1; min-width: 0; display: flex; justify-content: center"><div role="tablist" aria-label="左栏" class="tb"><button role="tab" aria-selected="true" class="sg on">设置</button><button role="tab" aria-selected="false" class="sg" title="待发送附件与资料搜索">素材</button><button role="tab" aria-selected="false" class="sg" title="联网搜索、计算、Python、外部工具（MCP）等">工具</button></div></div><span aria-hidden="true" style="flex: 0 0 28px"></span></div>
+
+      <button class="f sq" title="这个对话用的模型：点按可更换或查看详细信息" style="border: 0; border-radius: 10px; padding: 8px 10px 8px 8px; display: flex; align-items: center; gap: 10px; text-align: left">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.10); display: flex; align-items: center; justify-content: center">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 3.5h10a1 1 0 011 1v6a1 1 0 01-1 1H7l-3 2.5v-2.5H3a1 1 0 01-1-1v-6a1 1 0 011-1z"></path></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="font-weight: 600">对话</span>
+          <span class="lbl" style="font-size: 12px">Qwen3.5-9B · 4-bit · 已就绪</span>
+        </span>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+      </button>
+
+      <div class="f sq" style="border-radius: 10px; padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 4px">
+        <label for="rules" class="lbl" style="font-size: 12px">本对话回答规则</label>
+        <textarea id="rules" rows="4" placeholder="例如：回答简短，先给结论" style="border: 0; background: transparent; resize: none; padding: 0; outline: none"></textarea>
+      </div>
+
+      <div class="f sq" style="border-radius: 10px; padding: 0 6px 0 12px">
+        <div class="row"><span>聊天预设</span><button class="pop" title="套用常用的规则与模型组合">默认<svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button></div>
+        <div class="row"><span>回答格式</span><button class="pop" title="要求模型按所选格式回答">不指定<svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button></div>
+        <button class="row" title="下次将发送的内容、摘要与记忆" style="width: 100%; border-left: 0; border-right: 0; border-top: 0; background: transparent; padding: 0 6px 0 0; text-align: left"><span>上下文与记忆</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+        <button class="row" title="自动标题、标签、摘要、追问建议、提取记忆" style="width: 100%; border-left: 0; border-right: 0; border-top: 0; background: transparent; padding: 0 6px 0 0; text-align: left"><span>对话整理</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+        <button class="row" title="模型参数、模型输入模板、自定义工具声明" style="width: 100%; border: 0; background: transparent; padding: 0 6px 0 0; text-align: left"><span>高级模型设置</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+      </div>
+      <p class="lbl" style="margin: 0 10px; font-size: 12px">这些更改只影响之后的回答。</p>
+      <div style="flex: 1"></div>
+    </aside>
+
+    <main aria-label="对话" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; justify-content: center">
+        <div class="g" style="display: flex; align-items: center; gap: 10px; height: 36px; box-sizing: border-box; padding: 0 3px 0 16px; border-radius: 18px; max-width: 100%">
+          <span style="font-weight: 600; white-space: nowrap">Blue Lantern 标语</span>
+          <span class="lbl" style="font-size: 12px; white-space: nowrap">Qwen3.5-9B · 已就绪</span>
+          <span style="display: flex; gap: 2px">
+            <button class="ib" aria-label="对话分支" title="对话分支：切换到这个对话的另一条路径"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="6" r="1.5"></circle><path d="M4.5 5v6M11.5 7.5c0 2.3-2.2 3-6.2 3.8"></path></svg></button>
+            <button class="ib" aria-label="新对话" title="新对话"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 9v3.5a1 1 0 01-1 1H3.5a1 1 0 01-1-1V4a1 1 0 011-1H7"></path><path d="M11.2 2.2l2.6 2.6-5.6 5.6H5.6V7.8z"></path></svg></button>
+            <button class="ib" aria-label="文字工作区菜单" title="新建临时对话、切换为单次生成"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg></button>
+          </span>
+        </div>
+      </div>
+
+      <section aria-label="消息" style="flex: 1; min-height: 480px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 8px 20px 4px">
+        <div style="align-self: flex-end; max-width: 72%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+          <p class="g sq" style="margin: 0; padding: 9px 14px; border-radius: 18px; background-color: rgba(124,203,168,0.26)">Our project is called Blue Lantern. Suggest one short tagline for a quiet evening reading space.</p>
+          <div role="group" aria-label="这条消息的操作" class="g acts">
+            <button class="ib s" aria-label="复制消息" title="复制消息"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="2"></rect><path d="M10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5"></path></svg></button>
+            <button class="ib s" aria-label="编辑消息" title="编辑消息（会新建一条分支，原对话保留）"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10.5 2.8l2.7 2.7-7.3 7.3-3.2.5.5-3.2z"></path></svg></button>
+            <button class="ib s" aria-label="更多操作" title="更多：收藏、引用、从这里新建对话、生成回复…"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+          </div>
+        </div>
+
+        <div style="align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+          <p class="g sq" style="margin: 0; padding: 9px 14px; border-radius: 18px">“Blue Lantern: Where Stories Glow in the Quiet.”</p>
+          <div role="group" aria-label="这条回答的操作" class="g acts">
+            <button class="ib s" aria-label="复制回答" title="复制回答"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="2"></rect><path d="M10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5"></path></svg></button>
+            <button class="ib s" aria-label="重新生成" title="重新生成：用当前模型和设置再生成一条，保留原回答"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 11-1.6-3.7"></path><path d="M13 2.5v3h-3"></path></svg></button>
+            <button class="ib s" aria-label="朗读回答" title="朗读回答"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 6h2.5l3-2.5v9l-3-2.5H2.5z"></path><path d="M10.5 5.5a3.5 3.5 0 010 5"></path></svg></button>
+            <span aria-hidden="true" style="width: 1px; height: 14px; margin: 0 2px; background: rgba(255,255,255,.22)"></span>
+            <button class="ib s" aria-label="上一条候选" title="上一条候选回答"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"></path></svg></button>
+            <span style="font-size: 12px; font-variant-numeric: tabular-nums">2 / 2</span>
+            <button class="ib s" aria-label="下一条候选" title="下一条候选回答" disabled style="opacity: .4"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+            <button class="ib s" aria-label="更多操作" title="更多：生成与版本、保存为资产、查看来源…"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+          </div>
+        </div>
+
+        <div style="align-self: flex-end; max-width: 72%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+          <p class="g sq" style="margin: 0; padding: 9px 14px; border-radius: 18px; background-color: rgba(124,203,168,0.26)">What is our project called? Reply with only its name.</p>
+          <div role="group" aria-label="这条消息的操作" class="g acts">
+            <button class="ib s" aria-label="复制消息" title="复制消息"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="2"></rect><path d="M10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5"></path></svg></button>
+            <button class="ib s" aria-label="编辑消息" title="编辑消息（会新建一条分支，原对话保留）"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10.5 2.8l2.7 2.7-7.3 7.3-3.2.5.5-3.2z"></path></svg></button>
+            <button class="ib s" aria-label="更多操作" title="更多：收藏、引用、从这里新建对话、生成回复…"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+          </div>
+        </div>
+
+        <div style="align-self: flex-start; max-width: 80%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
+          <p class="g" style="margin: 0; height: 36px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; border-radius: 18px">Blue Lantern</p>
+          <div style="position: relative">
+            <div role="group" aria-label="这条回答的操作" class="g acts">
+              <button class="ib s" aria-label="复制回答" title="复制回答"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="2"></rect><path d="M10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5"></path></svg></button>
+              <button class="ib s" aria-label="重新生成" title="重新生成：用当前模型和设置再生成一条，保留原回答" style="background: rgba(255,255,255,.16)"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 11-1.6-3.7"></path><path d="M13 2.5v3h-3"></path></svg></button>
+              <button class="ib s" aria-label="朗读回答" title="朗读回答"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 6h2.5l3-2.5v9l-3-2.5H2.5z"></path><path d="M10.5 5.5a3.5 3.5 0 010 5"></path></svg></button>
+              <button class="ib s" aria-label="更多操作" title="更多：生成与版本、保存为资产、查看来源…"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+            </div>
+            <div role="tooltip" class="g" style="position: absolute; left: 4px; top: 36px; box-sizing: border-box; padding: 6px 12px; border-radius: 13px; font-size: 12px; white-space: nowrap">重新生成：用当前模型和设置再生成一条，保留原回答</div>
+          </div>
+        </div>
+      </section>
+
+      <div style="padding: 28px 12px 0">
+        <div class="g" style="display: flex; align-items: flex-end; gap: 4px; padding: 7px; border-radius: 24px">
+          <button class="f" aria-label="添加材料" title="添加材料：选择文件、本项目成果与素材、粘贴附件" style="flex: 0 0 32px; width: 32px; height: 32px; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg></button>
+          <label for="msg" class="vh">消息草稿</label>
+          <textarea id="msg" rows="1" placeholder="输入消息，或拖入文件…" style="flex: 1; min-width: 0; min-height: 32px; box-sizing: border-box; padding: 6px 6px; border: 0; background: transparent; resize: none; outline: none"></textarea>
+          <button class="ib" aria-label="语音输入与朗读" title="语音输入与朗读" style="width: 32px; height: 32px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6" y="2" width="4" height="8" rx="2"></rect><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V14"></path></svg></button>
+          <button aria-label="发送" title="发送（回车）" style="flex: 0 0 32px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(124,203,168,0.88); color: #0B1412; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 1px 0 rgba(255,255,255,.5)"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg></button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="g sq" aria-label="对话、结果与来源" style="flex: 0 0 288px; min-width: 0; box-sizing: border-box; position: relative; border-radius: 18px; padding: 3px 8px 8px; display: flex; flex-direction: column; gap: 8px">
+      <div class="ph"><span aria-hidden="true" style="flex: 0 0 28px"></span><div style="flex: 1; min-width: 0; display: flex; justify-content: center"><div role="tablist" aria-label="右栏" class="tb"><button role="tab" aria-selected="true" class="sg on">对话</button><button role="tab" aria-selected="false" class="sg" title="回答成果与可编辑成果">结果</button><button role="tab" aria-selected="false" class="sg" title="这条回答用到的资料">来源</button></div></div><button class="ib tg" aria-label="收起右栏" title="收起右栏"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M9.8 3v10"></path></svg></button></div>
+      <div style="display: flex; align-items: center; gap: 6px">
+        <div class="f" style="flex: 1; height: 32px; box-sizing: border-box; border-radius: 16px; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 8px">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" style="opacity: .75"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
+          <label for="q" class="vh">搜索对话</label>
+          <input id="q" placeholder="搜索对话" style="flex: 1; min-width: 0; border: 0; background: transparent; outline: none; padding: 0">
+        </div>
+        <button class="f" aria-label="筛选与导入" title="只看收藏、按标签筛选、显示已归档或已删除、导入对话…" style="flex: 0 0 32px; width: 32px; height: 32px; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"></path></svg></button>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <button class="li sq" style="background: rgba(255,255,255,.14)" title="Blue Lantern 标语">
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+            <span style="display: flex; align-items: center; gap: 6px; font-weight: 600"><svg aria-label="已置顶" width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M10 1.5l4.5 4.5-2 .7-2.8 2.8.4 3.2-1.4 1.4-2.8-2.8L2.3 14.9 1 13.6l3.6-3.6L1.8 7.2l1.4-1.4 3.2.4 2.8-2.8z"></path></svg>Blue Lantern 标语</span>
+            <span class="lbl" style="font-size: 12px">4 条消息 · 标语 · 项目</span>
+          </span>
+          <span class="ib s" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></span>
+        </button>
+        <button class="li sq" title="读书角布置">
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+            <span>读书角布置</span>
+            <span class="lbl" style="font-size: 12px">12 条消息</span>
+          </span>
+        </button>
+        <button class="li sq" title="新对话">
+          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+            <span>新对话</span>
+            <span class="lbl" style="font-size: 12px">0 条消息</span>
+          </span>
+        </button>
+      </div>
+      <div style="flex: 1"></div>
+      <p class="lbl" style="margin: 0; padding: 0 6px 6px; font-size: 12px">每个对话右侧的 ⋯：重命名、置顶、标签、导出、备份、归档。</p>
+    </aside>
+  </div>
+</div>
+</body></html>

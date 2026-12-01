@@ -1,0 +1,166 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">
+<style>
+body{margin:0;background:#0C2232}
+button{font:inherit;color:inherit;cursor:pointer}
+.wall-photo{background-image:url(assets/wallpaper-dusk.jpg);background-size:cover;background-position:center}
+.g{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 44%),rgba(16,28,32,.46);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 18px 48px rgba(0,0,0,.40)}
+.menu{box-sizing:border-box;border-radius:18px;padding:8px;display:flex;flex-direction:column}
+.mi{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;min-height:30px;padding:0 10px;border:0;border-radius:10px;background:transparent;text-align:left}
+.mi:hover{background:rgba(255,255,255,.12)}
+.mi.on{background:rgba(255,255,255,.14)}
+.mi .k{margin-left:auto;font-size:12px;color:rgba(236,243,241,.7)}
+.sep{height:1px;margin:5px 10px;background:rgba(255,255,255,.12)}
+.cap{align-self:flex-start;height:24px;box-sizing:border-box;padding:0 10px;border-radius:12px;display:flex;align-items:center;font-size:12px;font-weight:600}
+.col{display:flex;flex-direction:column;gap:10px}
+.grp{display:flex;flex-direction:column;gap:8px}
+.lbl{color:rgba(236,243,241,.72)}
+.sq{corner-shape:superellipse(1.4)}
+</style>
+</head><body>
+
+<div class="wall-photo" style="width: 1280px; height: 1100px; box-sizing: border-box; padding: 32px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; align-items: start; background-color: #1E3A40; color: #F2F6F5; font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 13px; line-height: 1.4">
+
+  <div class="col">
+    <div class="grp">
+      <span class="g cap">助手回答下面的 ⋯</span>
+      <div role="menu" aria-label="回答的更多操作" class="g menu sq">
+        <button role="menuitem" class="mi">收藏</button>
+        <button role="menuitem" class="mi">引用消息片段…</button>
+        <button role="menuitem" class="mi" title="将截至这条消息的对话复制为新对话，原对话保留">从这里新建对话</button>
+        <button role="menuitem" class="mi">供模型参考<span class="k">›</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi on">生成与版本<span class="k">›</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">创建可编辑资产…</button>
+        <button role="menuitem" class="mi">保存为资产</button>
+        <button role="menuitem" class="mi">用于工作流</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">朗读回答</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">查看来源</button>
+        <button role="menuitem" class="mi">原始输出<span class="k">›</span></button>
+        <button role="menuitem" class="mi">消息详情…</button>
+      </div>
+      <p class="lbl" style="margin: 0 4px; font-size: 12px">消息下方常驻：复制、重新生成、朗读；有多条候选时出现 ‹ 1 / 2 ›。</p>
+    </div>
+    <div class="grp">
+      <span class="g cap">对话标题旁的 ⋯</span>
+      <div role="menu" aria-label="文字工作区" class="g menu sq">
+        <button role="menuitem" class="mi">新建临时对话…</button>
+        <button role="menuitem" class="mi">切换为单次生成</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="grp">
+      <span class="g cap">“生成与版本”子菜单</span>
+      <div role="menu" aria-label="生成与版本" class="g menu sq">
+        <button role="menuitem" class="mi" title="用当前模型和设置生成另一条回答，保留原回答">重新生成</button>
+        <button role="menuitem" class="mi">比较回答…</button>
+        <button role="menuitem" class="mi">编辑回答…</button>
+        <button role="menuitem" class="mi" title="使用当时保存的模型、输入、参数和种子重新生成，原回答保留">按原请求重新生成</button>
+        <button role="menuitem" class="mi">候选回答<span class="k">›</span></button>
+        <button role="menuitem" class="mi">文本版本<span class="k">›</span></button>
+      </div>
+    </div>
+    <div class="grp">
+      <span class="g cap">你发的消息下面的 ⋯</span>
+      <div role="menu" aria-label="消息的更多操作" class="g menu sq">
+        <button role="menuitem" class="mi">收藏</button>
+        <button role="menuitem" class="mi">引用消息片段…</button>
+        <button role="menuitem" class="mi">从这里新建对话</button>
+        <button role="menuitem" class="mi">供模型参考<span class="k">›</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">生成与版本<span class="k">›</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">消息详情…</button>
+      </div>
+      <p class="lbl" style="margin: 0 4px; font-size: 12px">消息下方常驻：复制、编辑。这里的“生成与版本”是：生成回复、编辑消息。</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="grp">
+      <span class="g cap">对话列表每行的 ⋯</span>
+      <div role="menu" aria-label="对话操作" class="g menu sq">
+        <button role="menuitem" class="mi">新建</button>
+        <button role="menuitem" class="mi">重命名</button>
+        <button role="menuitem" class="mi">置顶</button>
+        <button role="menuitem" class="mi">编辑标签…</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">会话整理…</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">复制当前分支</button>
+        <button role="menuitem" class="mi">导出 Markdown…</button>
+        <button role="menuitem" class="mi">导出纯文本…</button>
+        <button role="menuitem" class="mi">导出 HTML…</button>
+        <button role="menuitem" class="mi">备份此对话…</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">归档</button>
+        <button role="menuitem" class="mi">移到已删除</button>
+      </div>
+    </div>
+    <div class="grp">
+      <span class="g cap">左栏的“功能与模型”块</span>
+      <div role="menu" aria-label="功能与模型" class="g menu sq">
+        <button role="menuitem" class="mi">更换模型…</button>
+        <button role="menuitem" class="mi" title="参数量、精度、组件与来源">详细信息…</button>
+        <button role="menuitem" class="mi">带设置到工作流</button>
+      </div>
+      <p class="lbl" style="margin: 0 4px; font-size: 12px">音频多两项：在节点工作流中继续、以前的创作 ›。</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="grp">
+      <span class="g cap">输入框的 ＋（图像、视频）</span>
+      <div role="menu" aria-label="添加参考" class="g menu sq">
+        <button role="menuitem" class="mi">导入文件…</button>
+        <button role="menuitem" class="mi">粘贴</button>
+        <button role="menuitem" class="mi">打开资料库…</button>
+      </div>
+      <p class="lbl" style="margin: 0 4px; font-size: 12px">也可以直接把文件或资料库里的素材拖进输入框。</p>
+    </div>
+    <div class="grp">
+      <span class="g cap">输入框的 ＋（对话）</span>
+      <div role="menu" aria-label="添加材料" class="g menu sq">
+        <button role="menuitem" class="mi">选择文件…</button>
+        <button role="menuitem" class="mi">本项目成果与素材…</button>
+        <button role="menuitem" class="mi">粘贴附件</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitemcheckbox" aria-checked="false" class="mi">导入扫描 PDF 时使用本地 OCR</button>
+      </div>
+    </div>
+    <div class="grp">
+      <span class="g cap">所选节点下面的 ⋯</span>
+      <div role="menu" aria-label="节点的更多操作" class="g menu sq">
+        <button role="menuitem" class="mi">查看计划并运行…</button>
+        <button role="menuitem" class="mi">从这里重新运行（含此节点）</button>
+        <button role="menuitem" class="mi">从其输出继续（不重算此节点）</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">在快速生成中使用设置</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">全选</button>
+        <button role="menuitem" class="mi">清空选择</button>
+        <button role="menuitem" class="mi">保存到资产库</button>
+      </div>
+      <p class="lbl" style="margin: 0 4px; font-size: 12px">最后三项只在人工筛选节点出现。节点下方常驻：运行到此节点、只重跑此节点、创建副本、删除。</p>
+    </div>
+    <div class="grp">
+      <span class="g cap">工作流名称</span>
+      <div role="menu" aria-label="工作流" class="g menu sq">
+        <button role="menuitem" class="mi">切换工作流<span class="k">›</span></button>
+        <button role="menuitem" class="mi">新建工作流</button>
+        <button role="menuitem" class="mi">从模板新建<span class="k">›</span></button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">设置输入与输出…</button>
+        <button role="menuitem" class="mi">设置导出文件夹…</button>
+        <button role="menuitem" class="mi">管理自定义节点…</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button role="menuitem" class="mi">保存更改<span class="k">⌘S</span></button>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

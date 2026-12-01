@@ -1,0 +1,551 @@
+画板	类型	设计稿文字	现有中文语言包中完全相同的key（-为没有）	该key的英文
+V5Shell	text	顶栏：一个位置，两种内容	-	
+V5Shell	text	一枚胶囊：前面两个图标切换工作方式（闪电 = 快速生成，节点 = 节点工作流，悬停有名称），后面一段跟着工作方式换内容。胶囊大小始终不变。红绿灯和全局入口只在这一条里，侧栏收放都不影响它们。	-	
+V5Shell	text	快速生成时：后面是四种类型	-	
+V5Shell	aria-label	工作台	-	
+V5Shell	aria-label	工作方式	baseline02.ui.label.workspace	Workspace
+V5Shell	aria-label	快速生成	baseline02.ui.label.quickGeneration,consistency.APP-MODE-QUICK,refinement.shell.quickAction	Quick Generation
+V5Shell	aria-label	节点工作流	refinement.shell.workflow,layoutInteraction.workflow	Node workflow
+V5Shell	aria-label	快速生成的类型	-	
+V5Shell	title	快速生成 · 文字：对话或单次生成	-	
+V5Shell	text	文字	workflow.kind.text,workflow.example.text,workflow.operation.d.text.input.output.output	Text
+V5Shell	title	快速生成 · 图像	-	
+V5Shell	text	图像	workflow.kind.image,workflow.operation.d.asset.choose.output.output,workflow.operation.d.image.resize.input.input	Image
+V5Shell	title	快速生成 · 视频	-	
+V5Shell	text	视频	workflow.kind.video,workflow.language.form.assetKind.video,workflow.operation.d.video.generate.output.output	Video
+V5Shell	title	快速生成 · 音频	-	
+V5Shell	text	音频	workflow.kind.audio,workflow.language.form.assetKind.audio,workflow.operation.d.audio.convert.output.output	Audio
+V5Shell	aria-label	全局	-	
+V5Shell	aria-label	资料库	baseline02.ui.label.library,refinement.shell.library,childPanel.name.library	Library
+V5Shell	title	资料库：所有项目的素材与结果	-	
+V5Shell	aria-label	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V5Shell	title	模型库与下载（⇧⌘M）	-	
+V5Shell	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V5Shell	title	设置（⌘,）	-	
+V5Shell	text	节点工作流时：后面是当前工作流（点开可切换、新建、管理）	-	
+V5Shell	title	Image Workflow · 已保存　点开可切换、新建或管理工作流	-	
+V5Shell	text	Image Workflow	-	
+V5Shell	title	已保存	workflow.management.saved	Saved
+V5Shell	text	后面一段宽度固定 232：四种类型平分这段宽度，工作流按钮占满它，名称太长时截断；保存状态用名称后的小符号表示，文字在悬停里。所以整枚胶囊大小不变，切换时只有后面一段的内容在胶囊里变形，选中块在胶囊内滑动（SwiftUI：一个 glassEffect 胶囊 + matchedGeometryEffect）。	-	
+V5Shell	text	侧栏开关：收起后的侧栏，就是这一滴玻璃	-	
+V5Shell	text	开关不是放在别处的按钮，而是侧栏自己缩小后的样子。点它，它长成侧栏；再点，侧栏沿原路缩回成这一滴。右栏完全对称，在右上角。	-	
+V5Shell	text	① 收起	-	
+V5Shell	text	只剩一滴 36 的玻璃，放在侧栏左上角原来的位置。	-	
+V5Shell	text	② 先拉长	-	
+V5Shell	text	点按后先向下长高，像一滴水被拉开（约 0.1 秒）。	-	
+V5Shell	text	③ 再展开	-	
+V5Shell	text	接着横向展开，到位时轻轻回弹（约 0.5 秒）。	-	
+V5Shell	text	④ 展开后	-	
+V5Shell	text	开关变成侧栏角上 28 的圆，位置不变；内容淡入。	-	
+V5Shell	aria-label	侧栏圆角与开关同心示意	-	
+V5Shell	text	侧栏圆角 半径 18	-	
+V5Shell	text	开关 28（半径 14），离边 4	-	
+V5Shell	text	同一个圆心（放大 4 倍示意）	-	
+V5Shell	text	开关的圆心 = 侧栏左上圆角的圆心：18 = 14 + 4。所以展开、收起时图标一动不动，只有玻璃在它周围生长或收拢。	-	
+V5Shell	text	收起时这一滴是 36 的圆（半径 18），正好等于侧栏的圆角，所以“圆”和“侧栏”是同一个形状的两种尺寸，变形是连续的。	-	
+V5Shell	text	语义不用文字解释：东西从哪里出来，就收回到哪里。	-	
+V5Shell	text	实现：同一个视图在 36×36 和 288×740 之间改变尺寸，圆角始终 18；用弹簧动画，先改高度再改宽度。浏览器里的图像画板可以点开关试。	-	
+V5Shell	text	节点工作流时，胶囊后面一段的每种状态	-	
+V5Shell	text	原来画布顶部工具条上的内容一项不少，只是文字改成小符号、完整说明放在悬停里：名称、保存状态、重试保存、本次运行的流程（锁）、编辑副本。容器内的“返回上一级”和位置留在画布上，因为它说的是画布里的位置。	-	
+V5Shell	text	已保存：名称后一个淡淡的勾	-	
+V5Shell	text	有内容尚未保存：一个琥珀色圆点	-	
+V5Shell	title	Image Workflow · 有内容尚未保存　点开可切换、新建或管理工作流	-	
+V5Shell	title	有内容尚未保存	workflow.stepStatus.saving,workflow.status.pendingSave,workflow.progress.savePending	Some content has not been saved
+V5Shell	text	正在保存…：一个转圈	-	
+V5Shell	title	Image Workflow · 正在保存…　点开可切换、新建或管理工作流	-	
+V5Shell	title	正在保存…	consistency.remaining.savingAction,workflow.management.saving,chat.phase.saving	Saving…
+V5Shell	text	保存失败：红色感叹号，旁边多出“重试保存”按钮	-	
+V5Shell	title	Image Workflow · 保存失败，请重试保存。　点开可切换、新建或管理工作流	-	
+V5Shell	title	保存失败，请重试保存。	workflow.management.failed,workflow.save.failed,workflow.batch.state.savingBlocked	Saving failed. Please try saving again.
+V5Shell	aria-label	重试保存	workflow.recording.retry,chat.retrySave,metadata.panel.workspace.saveOnly	Retry saving
+V5Shell	text	本次运行的流程：名称前一把锁，悬停说明“首次实际修改会创建编辑副本”	-	
+V5Shell	title	本次运行的流程：首次实际修改会创建编辑副本，保留本次运行的流程。	-	
+V5Shell	text	正在编辑副本：名称前一个副本符号	-	
+V5Shell	title	编辑副本	workspace.editingCopy	Editing copy
+V5Shell	text	进入容器节点内部时：画布左上角出现一枚胶囊，带“返回上一级”和所在位置；离开容器就消失	-	
+V5Shell	aria-label	容器内位置	-	
+V5Shell	title	返回上一级	workflow.language.control.back	Back to parent
+V5Shell	text	批量处理 / 每一项	-	
+V5Shell	text	底部的运行胶囊照常显示，但“运行…”不可用，悬停说明：请回到外层流程后检查运行；此入口不能直接提交局部流程。	-	
+V4Image	aria-label	工作台	-	
+V4Image	aria-label	工作方式	baseline02.ui.label.workspace	Workspace
+V4Image	aria-label	快速生成	baseline02.ui.label.quickGeneration,consistency.APP-MODE-QUICK,refinement.shell.quickAction	Quick Generation
+V4Image	aria-label	节点工作流	refinement.shell.workflow,layoutInteraction.workflow	Node workflow
+V4Image	aria-label	快速生成的类型	-	
+V4Image	title	快速生成 · 文字：对话或单次生成	-	
+V4Image	text	文字	workflow.kind.text,workflow.example.text,workflow.operation.d.text.input.output.output	Text
+V4Image	title	快速生成 · 图像	-	
+V4Image	text	图像	workflow.kind.image,workflow.operation.d.asset.choose.output.output,workflow.operation.d.image.resize.input.input	Image
+V4Image	title	快速生成 · 视频	-	
+V4Image	text	视频	workflow.kind.video,workflow.language.form.assetKind.video,workflow.operation.d.video.generate.output.output	Video
+V4Image	title	快速生成 · 音频	-	
+V4Image	text	音频	workflow.kind.audio,workflow.language.form.assetKind.audio,workflow.operation.d.audio.convert.output.output	Audio
+V4Image	aria-label	全局	-	
+V4Image	aria-label	资料库	baseline02.ui.label.library,refinement.shell.library,childPanel.name.library	Library
+V4Image	title	资料库：所有项目的素材与结果	-	
+V4Image	aria-label	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V4Image	title	模型库与下载（⇧⌘M）	-	
+V4Image	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V4Image	title	设置（⌘,）	-	
+V4Image	title	这次用的功能和模型：点按可更换或查看详细信息	-	
+V4Image	text	文字生成图片	-	
+V4Image	text	FLUX.2 Klein 4B · Q8 · 已就绪	-	
+V4Image	text	生成数量	quick.field.count	Number of results
+V4Image	aria-label	减少	-	
+V4Image	text	1	-	
+V4Image	aria-label	增加	-	
+V4Image	title	增加（最多 8）	-	
+V4Image	text	每次单独排队、保存；有种子的模型每次自动加 1。	-	
+V4Image	title	收起高级设置	-	
+V4Image	text	高级设置	quick.audio.advanced,baseline02.ui.label.advancedSettings,consistency.MODEL-ADVANCED	Advanced settings
+V4Image	text	宽度	workflow.operation.d.image.generate.field.width,workflow.operation.d.image.resize.field.width,workflow.operation.d.image.flux2-dev.field.width	Width
+V4Image	text	高度	workflow.operation.d.image.generate.field.height,workflow.operation.d.image.resize.field.height,workflow.operation.d.image.flux2-dev.field.height	Height
+V4Image	text	步数	workflow.operation.d.image.generate.field.steps,workflow.operation.d.video.generate.field.steps,workflow.operation.d.image.flux2-dev.field.steps	Steps
+V4Image	text	引导	workflow.operation.d.image.generate.field.guidance,workflow.operation.d.video.generate.field.guidance,workflow.operation.d.image.flux2-dev.field.guidance	Guidance
+V4Image	text	种子	quick.audio.seed,workflow.operation.d.image.generate.field.seed,workflow.operation.d.music.generate.field.seed	Seed
+V4Image	text	加载方式	memory.loading	Loading mode
+V4Image	title	精度不变，只改变加载方式	-	
+V4Image	text	自动	consistency.remaining.automatic	Automatic
+V4Image	text	内存上限 GiB	-	
+V4Image	title	0 表示由运行时决定	-	
+V4Image	aria-label	作品	-	
+V4Image	aria-label	切换结果	-	
+V4Image	aria-label	上一项	quick.audio.previous,refinement.quick.previousResult	Previous
+V4Image	title	上一项（←）	-	
+V4Image	text	1 / 1	-	
+V4Image	aria-label	下一项	quick.audio.next,refinement.quick.nextResult	Next
+V4Image	title	下一项（→）	-	
+V4Image	aria-label	缩放	consistency.remaining.zoom,childPanel.name.zoom	Zoom
+V4Image	aria-label	缩小	refinement.quick.media.zoomOut,workflow.dock.zoomOut,systemMenu.zoomOut	Zoom Out
+V4Image	title	缩小（⌘−）	-	
+V4Image	text	100%	-	
+V4Image	aria-label	放大	refinement.quick.media.zoomIn,workflow.dock.zoomIn,systemMenu.zoomIn	Zoom In
+V4Image	title	放大（⌘+）	-	
+V4Image	aria-label	适合窗口	refinement.quick.media.fit,consistency.CANVAS-FIT,consistency.remaining.fitToWindow	Fit to Window
+V4Image	aria-label	这项结果	-	
+V4Image	aria-label	结果详情	refinement.quick.resultDetails	Result Details
+V4Image	title	结果详情：这次的输入与设置	-	
+V4Image	aria-label	导出	quick.audio.export,workflow.operation.d.asset.export.title,consistency.audio.copy37	Export
+V4Image	title	导出…（⇧⌘E）	-	
+V4Image	aria-label	带结果到工作流	baseline02.ui.label.useResultInWorkflow,baseline02.ui.result.toCanvas	Use Result in Workflow
+V4Image	aria-label	更多	canvas.more,baseline02.library.more,chat.messageActionsShort	More
+V4Image	title	更多：按本次输入重新生成	-	
+V4Image	title	有序参考图像 · 第 1 张	-	
+V4Image	text	参考 1	-	
+V4Image	aria-label	移除参考图 1	-	
+V4Image	title	移除	baseline02.ui.label.remove,chat.remove,refinement.quick.removeInput	Remove
+V4Image	text	描述	quick.field.prompt	Prompt
+V4Image	placeholder	描述你想要的画面…	-	
+V4Image	text	A blue paper lantern resting on a wooden table beside a small green plant, soft morning light, simple composition, no text.	-	
+V4Image	aria-label	添加参考图	-	
+V4Image	title	添加参考图：导入文件、粘贴或打开资料库；也可以直接拖进来	-	
+V4Image	text	输入与结果会保存到快速创作记录	-	
+V4Image	title	生成（⌘↩）	-	
+V4Image	text	生成	baseline02.ui.label.generate,consistency.legacy.TextSourcesView.142,consistency.audio.copy15	Generate
+V4Image	text	⌘↩	-	
+V4Image	aria-label	结果与历史	-	
+V4Image	aria-label	右栏	-	
+V4Image	text	结果	workflow.kind.result,workflow.language.form.type.result,workflow.language.control.type.result	Result
+V4Image	text	历史	consistency.TAB-QUICK-RIGHT-HISTORY,consistency.tabs.history,consistency.help.TAB-QUICK-RIGHT-HISTORY.name	History
+V4Image	text	结果与候选	refinement.quick.resultsAndCandidates	Results and Candidates
+V4Image	title	图像 · 第 1 项（正在查看）	-	
+V4Image	text	结果会自动保存。“历史”里能看到每次生成的时间、状态和设置。	-	
+V4Audio	aria-label	工作台	-	
+V4Audio	aria-label	工作方式	baseline02.ui.label.workspace	Workspace
+V4Audio	aria-label	快速生成	baseline02.ui.label.quickGeneration,consistency.APP-MODE-QUICK,refinement.shell.quickAction	Quick Generation
+V4Audio	aria-label	节点工作流	refinement.shell.workflow,layoutInteraction.workflow	Node workflow
+V4Audio	aria-label	快速生成的类型	-	
+V4Audio	title	快速生成 · 文字：对话或单次生成	-	
+V4Audio	text	文字	workflow.kind.text,workflow.example.text,workflow.operation.d.text.input.output.output	Text
+V4Audio	title	快速生成 · 图像	-	
+V4Audio	text	图像	workflow.kind.image,workflow.operation.d.asset.choose.output.output,workflow.operation.d.image.resize.input.input	Image
+V4Audio	title	快速生成 · 视频	-	
+V4Audio	text	视频	workflow.kind.video,workflow.language.form.assetKind.video,workflow.operation.d.video.generate.output.output	Video
+V4Audio	title	快速生成 · 音频	-	
+V4Audio	text	音频	workflow.kind.audio,workflow.language.form.assetKind.audio,workflow.operation.d.audio.convert.output.output	Audio
+V4Audio	aria-label	全局	-	
+V4Audio	aria-label	资料库	baseline02.ui.label.library,refinement.shell.library,childPanel.name.library	Library
+V4Audio	title	资料库：所有项目的素材与结果	-	
+V4Audio	aria-label	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V4Audio	title	模型库与下载（⇧⌘M）	-	
+V4Audio	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V4Audio	title	设置（⌘,）	-	
+V4Audio	aria-label	收起左栏	-	
+V4Audio	title	这次用的功能和模型：点按可更换、查看详细信息、在节点工作流中继续或打开以前的创作	-	
+V4Audio	text	文字生成歌曲	-	
+V4Audio	text	ACE-Step 1.5 XL SFT · FP32 · 已就绪	-	
+V4Audio	text	生成时长（秒）	quick.audio.duration	Generation duration (seconds)
+V4Audio	text	人声	quick.audio.vocal,workflow.operation.d.music.ace-step-1.5-xl-sft.field.vocal	Vocals
+V4Audio	text	纯音乐	quick.audio.instrumental	Instrumental
+V4Audio	text	含歌词	quick.audio.lyricsMode	With lyrics
+V4Audio	text	生成数量	quick.field.count	Number of results
+V4Audio	aria-label	减少	-	
+V4Audio	text	3	-	
+V4Audio	aria-label	增加	-	
+V4Audio	title	增加（最多 8）	-	
+V4Audio	title	其余参数	-	
+V4Audio	text	高级设置	quick.audio.advanced,baseline02.ui.label.advancedSettings,consistency.MODEL-ADVANCED	Advanced settings
+V4Audio	aria-label	作品	-	
+V4Audio	aria-label	播放器	-	
+V4Audio	aria-label	播放	quick.audio.play,workflow.preview.play,consistency.remaining.play	Play
+V4Audio	title	播放（空格）	-	
+V4Audio	text	0:01.6 / 0:05.2	-	
+V4Audio	aria-label	音量	quick.audio.volume	Volume
+V4Audio	aria-label	切换结果	-	
+V4Audio	aria-label	上一项	quick.audio.previous,refinement.quick.previousResult	Previous
+V4Audio	text	1 / 3	-	
+V4Audio	aria-label	下一项	quick.audio.next,refinement.quick.nextResult	Next
+V4Audio	aria-label	这项结果	-	
+V4Audio	aria-label	详情	quick.audio.details,baseline02.library.detail,consistency.LIB-ENTRY-INFO	Details
+V4Audio	title	详情：这次的输入与设置	-	
+V4Audio	aria-label	导出	quick.audio.export,workflow.operation.d.asset.export.title,consistency.audio.copy37	Export
+V4Audio	title	导出…（⇧⌘E）	-	
+V4Audio	aria-label	带结果到工作流	baseline02.ui.label.useResultInWorkflow,baseline02.ui.result.toCanvas	Use Result in Workflow
+V4Audio	aria-label	更多	canvas.more,baseline02.library.more,chat.messageActionsShort	More
+V4Audio	title	更多：按本次输入重新生成	-	
+V4Audio	text	描述	quick.field.prompt	Prompt
+V4Audio	placeholder	描述曲风、乐器和人声…	-	
+V4Audio	text	Gentle acoustic folk, warm piano and soft percussion, clear solo vocal.	-	
+V4Audio	text	歌词	quick.audio.lyrics,workflow.operation.d.music.ace-step-1.5-xl-sft.field.lyricsText,workflow.operation.d.music.ace-step-1.5-xl-sft.input.lyrics	Lyrics
+V4Audio	placeholder	歌词，每行一句	-	
+V4Audio	text	Morning light, a gentle tide Carry hope with every stride	-	
+V4Audio	title	歌词语言	quick.audio.language,workflow.operation.d.music.ace-step-1.5-xl-sft.field.language	Lyrics language
+V4Audio	text	英语	chat.speechPanel.englishEnUS	English
+V4Audio	text	输入与结果会保存到快速创作记录	-	
+V4Audio	title	生成（⌘↩）	-	
+V4Audio	text	生成	baseline02.ui.label.generate,consistency.legacy.TextSourcesView.142,consistency.audio.copy15	Generate
+V4Audio	text	⌘↩	-	
+V4Audio	aria-label	结果与历史	-	
+V4Audio	aria-label	右栏	-	
+V4Audio	text	结果	workflow.kind.result,workflow.language.form.type.result,workflow.language.control.type.result	Result
+V4Audio	text	历史	consistency.TAB-QUICK-RIGHT-HISTORY,consistency.tabs.history,consistency.help.TAB-QUICK-RIGHT-HISTORY.name	History
+V4Audio	aria-label	收起右栏	-	
+V4Audio	text	结果与候选	refinement.quick.resultsAndCandidates	Results and Candidates
+V4Audio	text	更复杂的音频设置，在左上角模型菜单里选“在节点工作流中继续”。	-	
+V4Chat	aria-label	工作台	-	
+V4Chat	aria-label	工作方式	baseline02.ui.label.workspace	Workspace
+V4Chat	aria-label	快速生成	baseline02.ui.label.quickGeneration,consistency.APP-MODE-QUICK,refinement.shell.quickAction	Quick Generation
+V4Chat	aria-label	节点工作流	refinement.shell.workflow,layoutInteraction.workflow	Node workflow
+V4Chat	aria-label	快速生成的类型	-	
+V4Chat	title	快速生成 · 文字：对话或单次生成	-	
+V4Chat	text	文字	workflow.kind.text,workflow.example.text,workflow.operation.d.text.input.output.output	Text
+V4Chat	title	快速生成 · 图像	-	
+V4Chat	text	图像	workflow.kind.image,workflow.operation.d.asset.choose.output.output,workflow.operation.d.image.resize.input.input	Image
+V4Chat	title	快速生成 · 视频	-	
+V4Chat	text	视频	workflow.kind.video,workflow.language.form.assetKind.video,workflow.operation.d.video.generate.output.output	Video
+V4Chat	title	快速生成 · 音频	-	
+V4Chat	text	音频	workflow.kind.audio,workflow.language.form.assetKind.audio,workflow.operation.d.audio.convert.output.output	Audio
+V4Chat	aria-label	全局	-	
+V4Chat	aria-label	资料库	baseline02.ui.label.library,refinement.shell.library,childPanel.name.library	Library
+V4Chat	title	资料库：所有项目的素材与结果	-	
+V4Chat	aria-label	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V4Chat	title	模型库与下载（⇧⌘M）	-	
+V4Chat	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V4Chat	title	设置（⌘,）	-	
+V4Chat	aria-label	设置、素材与工具	-	
+V4Chat	aria-label	收起左栏	-	
+V4Chat	aria-label	左栏	-	
+V4Chat	title	待发送附件与资料搜索	-	
+V4Chat	text	素材	workflow.operation.d.asset.reference.output.output,consistency.TAB-WORKFLOW-LEFT-ASSETS,consistency.TAB-QUICK-LEFT-ASSETS	Asset
+V4Chat	title	联网搜索、计算、Python、外部工具（MCP）等	-	
+V4Chat	text	工具	baseline02.library.kind.tool,consistency.TAB-CHAT-LEFT-TOOLS,consistency.tabs.tools	Tool
+V4Chat	title	这个对话用的模型：点按可更换或查看详细信息	-	
+V4Chat	text	对话	chat.history,consistency.TAB-CHAT-LEFT-CHATS,consistency.tabs.chats	Conversations
+V4Chat	text	Qwen3.5-9B · 4-bit · 已就绪	-	
+V4Chat	text	本对话回答规则	chat.systemPrompt	Rules for this conversation
+V4Chat	placeholder	例如：回答简短，先给结论	-	
+V4Chat	text	聊天预设	chat.config.presets,chat.commonPresets	Chat presets
+V4Chat	title	套用常用的规则与模型组合	-	
+V4Chat	text	默认	consistency.legacy.ModelNodeViews.175	Default
+V4Chat	text	回答格式	chat.outputFormatPanel.responseFormat,chat.outputFormatPanel.format	Response format
+V4Chat	title	要求模型按所选格式回答	-	
+V4Chat	text	不指定	-	
+V4Chat	title	下次将发送的内容、摘要与记忆	-	
+V4Chat	text	上下文与记忆	chat.contextMemory	Context and memory
+V4Chat	title	自动标题、标签、摘要、追问建议、提取记忆	-	
+V4Chat	text	对话整理	chat.assistancePanel.conversationOrganization	Conversation organization
+V4Chat	title	模型参数、模型输入模板、自定义工具声明	-	
+V4Chat	text	高级模型设置	chat.advancedModelSettings	Advanced model settings
+V4Chat	text	这些更改只影响之后的回答。	-	
+V4Chat	text	Blue Lantern 标语	-	
+V4Chat	text	Qwen3.5-9B · 已就绪	-	
+V4Chat	aria-label	对话分支	chat.branch,chat.paths	Conversation branches
+V4Chat	title	对话分支：切换到这个对话的另一条路径	-	
+V4Chat	aria-label	新对话	quick.textWorkspace.newConversation	New conversation
+V4Chat	aria-label	文字工作区菜单	quick.textWorkspace.more	Text workspace menu
+V4Chat	title	新建临时对话、切换为单次生成	-	
+V4Chat	aria-label	消息	-	
+V4Chat	text	Our project is called Blue Lantern. Suggest one short tagline for a quiet evening reading space.	-	
+V4Chat	aria-label	这条消息的操作	-	
+V4Chat	aria-label	复制消息	chat.clarity.copyMessage	Copy message
+V4Chat	aria-label	编辑消息	chat.editBranch,chat.clarity.editMessage	Edit message
+V4Chat	title	编辑消息（会新建一条分支，原对话保留）	-	
+V4Chat	aria-label	更多操作	chat.clarity.more	More actions
+V4Chat	title	更多：收藏、引用、从这里新建对话、生成回复…	-	
+V4Chat	text	“Blue Lantern: Where Stories Glow in the Quiet.”	-	
+V4Chat	aria-label	这条回答的操作	-	
+V4Chat	aria-label	复制回答	chat.clarity.copyAnswer	Copy answer
+V4Chat	aria-label	重新生成	chat.newCandidate,chat.regenerate,chat.clarity.regenerate	Generate another answer
+V4Chat	title	重新生成：用当前模型和设置再生成一条，保留原回答	-	
+V4Chat	aria-label	朗读回答	chat.clarity.read	Read answer aloud
+V4Chat	aria-label	上一条候选	-	
+V4Chat	title	上一条候选回答	-	
+V4Chat	text	2 / 2	-	
+V4Chat	aria-label	下一条候选	-	
+V4Chat	title	下一条候选回答	-	
+V4Chat	title	更多：生成与版本、保存为资产、查看来源…	-	
+V4Chat	text	What is our project called? Reply with only its name.	-	
+V4Chat	text	Blue Lantern	-	
+V4Chat	aria-label	添加材料	chat.addMaterials	Add materials
+V4Chat	title	添加材料：选择文件、本项目成果与素材、粘贴附件	-	
+V4Chat	text	消息草稿	-	
+V4Chat	placeholder	输入消息，或拖入文件…	refinement.chat.draftPlaceholder	Write a message, or drop files here…
+V4Chat	aria-label	语音输入与朗读	refinement.chat.speech	Voice input and read-aloud
+V4Chat	aria-label	发送	chat.send	Send
+V4Chat	title	发送（回车）	-	
+V4Chat	aria-label	对话、结果与来源	-	
+V4Chat	aria-label	右栏	-	
+V4Chat	title	回答成果与可编辑成果	-	
+V4Chat	text	结果	workflow.kind.result,workflow.language.form.type.result,workflow.language.control.type.result	Result
+V4Chat	title	这条回答用到的资料	-	
+V4Chat	text	来源	consistency.TAB-CHAT-RIGHT-SOURCES,consistency.copy.source,consistency.tabs.sources	Sources
+V4Chat	aria-label	收起右栏	-	
+V4Chat	text	搜索对话	chat.lexicalSearch	Search conversations
+V4Chat	aria-label	筛选与导入	-	
+V4Chat	title	只看收藏、按标签筛选、显示已归档或已删除、导入对话…	-	
+V4Chat	aria-label	已置顶	-	
+V4Chat	text	4 条消息 · 标语 · 项目	-	
+V4Chat	title	读书角布置	-	
+V4Chat	text	12 条消息	-	
+V4Chat	text	0 条消息	-	
+V4Chat	text	每个对话右侧的 ⋯：重命名、置顶、标签、导出、备份、归档。	-	
+V4Workflow	aria-label	工作台	-	
+V4Workflow	aria-label	工作方式	baseline02.ui.label.workspace	Workspace
+V4Workflow	aria-label	快速生成	baseline02.ui.label.quickGeneration,consistency.APP-MODE-QUICK,refinement.shell.quickAction	Quick Generation
+V4Workflow	aria-label	节点工作流	refinement.shell.workflow,layoutInteraction.workflow	Node workflow
+V4Workflow	title	Image Workflow · 已保存　点开可切换、新建或管理工作流	-	
+V4Workflow	text	Image Workflow	-	
+V4Workflow	title	已保存	workflow.management.saved	Saved
+V4Workflow	aria-label	全局	-	
+V4Workflow	aria-label	资料库	baseline02.ui.label.library,refinement.shell.library,childPanel.name.library	Library
+V4Workflow	title	资料库：所有项目的素材与结果	-	
+V4Workflow	aria-label	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V4Workflow	title	模型库与下载（⇧⌘M）	-	
+V4Workflow	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V4Workflow	title	设置（⌘,）	-	
+V4Workflow	aria-label	操作	workflow.library.title,workflow.metadata.operation,workflow.operation.d.music.ace-step-1.5-xl-sft.field.mode	Operations
+V4Workflow	aria-label	收起左栏	-	
+V4Workflow	aria-label	左栏	-	
+V4Workflow	title	由模型驱动的功能节点	-	
+V4Workflow	text	模型	workflow.toolbar.models,canvas.library.model,baseline02.library.kind.model	Models
+V4Workflow	title	输入、筛选、数据处理和自定义节点	-	
+V4Workflow	text	程序	canvas.library.program,baseline02.library.kind.program	Program
+V4Workflow	title	所选节点或连线的设置	-	
+V4Workflow	text	属性	consistency.TAB-WORKFLOW-LEFT-PROPERTIES,consistency.tabs.properties,consistency.help.TAB-WORKFLOW-LEFT-PROPERTIES.name	Properties
+V4Workflow	text	人工筛选	container.manual	Manual selection
+V4Workflow	text	资产容器 · 由你挑选	-	
+V4Workflow	text	常用设置 · 后续运行	workspace.commonSettings	Common settings · future runs
+V4Workflow	text	每份输入重复次数	-	
+V4Workflow	aria-label	减少	-	
+V4Workflow	text	1	-	
+V4Workflow	aria-label	增加	-	
+V4Workflow	text	每次尝试的种子	metadata.panel.workspace.seedStrategy	Seeds per attempt
+V4Workflow	title	固定种子或每次自动变化	-	
+V4Workflow	text	固定	consistency.legacy.ModelNodeViews.174	Fixed
+V4Workflow	text	3 份输入 × 每份 1 次 ＝ 后续运行 3 次	-	
+V4Workflow	text	输入与输出	workflow.section.ports	Inputs and Outputs
+V4Workflow	text	输入 · 资产	-	
+V4Workflow	text	来自 FLUX.2-dev · 候选图像	-	
+V4Workflow	title	断开这条连接	-	
+V4Workflow	text	断开	workflow.action.disconnect	Disconnect
+V4Workflow	text	输出 · 资产	-	
+V4Workflow	text	尚未连接	workflow.port.notConnected	Not Connected
+V4Workflow	title	这个节点的运行记录与已保存结果	-	
+V4Workflow	text	运行与结果	workflow.section.execution	Run and Results
+V4Workflow	title	节点名称、说明与技术信息	-	
+V4Workflow	text	名称与说明	childPanel.name.metadata	Name and Description
+V4Workflow	aria-label	画布	refinement.appearance.contrast.canvas,consistency.help.WORKSPACE-ZOOM-SPEED.object	canvas
+V4Workflow	text	文字输入	workflow.operation.d.text.input.title	Text Input
+V4Workflow	text	你写的文字	-	
+V4Workflow	text	A blue paper lantern resting on a wooden table…	-	
+V4Workflow	text	文字	workflow.kind.text,workflow.example.text,workflow.operation.d.text.input.output.output	Text
+V4Workflow	text	文字生成图片	-	
+V4Workflow	text	FLUX.2-dev · BF16 · 32B	-	
+V4Workflow	text	提示文字	workflow.operation.d.image.generate.input.prompt,workflow.operation.d.image.flux2-dev.input.prompt	Prompt Text
+V4Workflow	text	有序参考图像（可选）	-	
+V4Workflow	text	模型文件还没下载，暂时不能运行。	-	
+V4Workflow	title	下载这个模型（在模型库中查看进度）	-	
+V4Workflow	text	下载模型	workflow.node.prepare.download,modelAcquisition.title	Download Model
+V4Workflow	text	候选图像	workflow.operation.d.image.generate.output.output,workflow.operation.d.image.flux2-dev.output.output	Image Candidates
+V4Workflow	text	已收到 3 项	-	
+V4Workflow	text	资产	workflow.metadata.asset,workflow.language.control.type.asset,baseline02.library.kind.asset	Asset
+V4Workflow	text	已选 1 / 3	-	
+V4Workflow	title	把已选的结果交给后续节点	-	
+V4Workflow	text	使用已选并继续	-	
+V4Workflow	aria-label	所选节点的操作	-	
+V4Workflow	aria-label	运行到此节点	workflow.action.runToHere,consistency.menu.node.through,consistency.help.MENU-NODE-THROUGH.name	Run to This Node
+V4Workflow	aria-label	只重跑此节点	workflow.action.rerunOnly	Rerun This Node Only
+V4Workflow	aria-label	创建节点副本	workflow.action.copy	Duplicate Node
+V4Workflow	aria-label	删除	workflow.action.delete,baseline02.library.delete,chat.config.delete	Delete
+V4Workflow	title	删除节点	workflow.node.delete,consistency.menu.node.delete,consistency.help.MENU-NODE-DELETE.name	Delete node
+V4Workflow	aria-label	更多	canvas.more,baseline02.library.more,chat.messageActionsShort	More
+V4Workflow	title	更多：查看计划并运行、从这里重新运行、在快速生成中使用设置、全选、清空选择、保存到资产库	-	
+V4Workflow	aria-label	运行	metadata.panel.scopeRun	Run
+V4Workflow	text	运行目标：人工筛选	-	
+V4Workflow	title	先查看运行计划，确认后运行	-	
+V4Workflow	text	运行…	workflow.dock.run,systemMenu.run	Run…
+V4Workflow	aria-label	运行设置	workflow.dock.settings	Run settings
+V4Workflow	title	运行设置：运行目标、范围、批量与种子	-	
+V4Workflow	title	运行记录	consistency.RESULT-RUN,consistency.RUN-HISTORY,consistency.help.RESULT-RUN.name	Run records
+V4Workflow	text	记录	workflow.kind.record,workflow.language.form.type.record,workflow.language.control.type.record	Record
+V4Workflow	aria-label	手形工具	workspace.shortcut.hand	Hand tool
+V4Workflow	title	手形：拖动画布	-	
+V4Workflow	title	缩放：放大、缩小、实际大小、显示全部节点	-	
+V4Workflow	text	100%	-	
+V4Workflow	aria-label	资产库	canvas.assets.title,layoutInteraction.assetLibrary	Asset Library
+V4Workflow	aria-label	导入资产	files.importNew,files.import.title	Import Asset
+V4Workflow	title	导入资产…	consistency.help.LIB-ADD.name,consistency.help.MENU-FILE-IMPORT.name,layoutInteraction.importAsset	Import Asset…
+V4Workflow	aria-label	展开资产库	layoutInteraction.expandAssets	Expand Asset Library
+V4Workflow	aria-label	收起右栏	-	
+V4Workflow	text	灯笼项目	-	
+V4Workflow	aria-label	资产类型	-	
+V4Workflow	text	全部	baseline02.library.all,modelManagement.all,metadata.panel.workspace.all	All
+V4Workflow	text	图像	workflow.kind.image,workflow.operation.d.asset.choose.output.output,workflow.operation.d.image.resize.input.input	Image
+V4Workflow	text	视频	workflow.kind.video,workflow.language.form.assetKind.video,workflow.operation.d.video.generate.output.output	Video
+V4Workflow	text	音频	workflow.kind.audio,workflow.language.form.assetKind.audio,workflow.operation.d.audio.convert.output.output	Audio
+V4Workflow	text	其他	metadata.panel.workspace.otherResources	Other
+V4Workflow	title	拖到画布上添加，或拖到节点的输入上	-	
+V4Workflow	text	生成图像	modelNode.owned.c056	Generated Image
+V4Workflow	text	参考照片	-	
+V4Workflow	text	灯笼描述	-	
+V4Workflow	text	民谣小样	-	
+V4Workflow	text	拖到画布上会新建一个资产节点；拖到节点的输入上会直接接上。	-	
+V4Popovers	text	助手回答下面的 ⋯	-	
+V4Popovers	aria-label	回答的更多操作	-	
+V4Popovers	text	收藏	metadata.panel.favorite,chat.favoritesOnly,chat.favorite	Favorite
+V4Popovers	text	引用消息片段…	chat.clarity.quote	Quote a passage…
+V4Popovers	title	将截至这条消息的对话复制为新对话，原对话保留	-	
+V4Popovers	text	从这里新建对话	chat.forkHere,chat.clarity.fork	New conversation from here
+V4Popovers	text	供模型参考	chat.clarity.context,chat.contextRow.included	Include in model context
+V4Popovers	text	›	-	
+V4Popovers	text	生成与版本	chat.clarity.generation	Generation and versions
+V4Popovers	text	创建可编辑资产…	chat.clarity.artifact	Create an editable asset…
+V4Popovers	text	保存为资产	chat.clarity.saveAsset	Save as asset
+V4Popovers	text	用于工作流	chat.useWorkflow	Use in workflow
+V4Popovers	text	朗读回答	chat.clarity.read	Read answer aloud
+V4Popovers	text	查看来源	chat.viewSources	View sources
+V4Popovers	text	原始输出	chat.knowledgePanel.rawOutput,chat.clarity.raw,partial.raw	Raw output
+V4Popovers	text	消息详情…	chat.clarity.details	Message details…
+V4Popovers	text	消息下方常驻：复制、重新生成、朗读；有多条候选时出现 ‹ 1 / 2 ›。	-	
+V4Popovers	text	对话标题旁的 ⋯	-	
+V4Popovers	aria-label	文字工作区	-	
+V4Popovers	text	新建临时对话…	quick.textWorkspace.newTemporary	New temporary conversation…
+V4Popovers	text	切换为单次生成	quick.textWorkspace.toSingle	Switch to single generation
+V4Popovers	text	“生成与版本”子菜单	-	
+V4Popovers	title	用当前模型和设置生成另一条回答，保留原回答	-	
+V4Popovers	text	重新生成	chat.newCandidate,chat.regenerate,chat.clarity.regenerate	Generate another answer
+V4Popovers	text	比较回答…	chat.compareAnswers	Compare answers…
+V4Popovers	text	编辑回答…	chat.clarity.editAnswer	Edit answer…
+V4Popovers	title	使用当时保存的模型、输入、参数和种子重新生成，原回答保留	-	
+V4Popovers	text	按原请求重新生成	chat.config.reproduce,chat.clarity.reproduce	Regenerate from original request
+V4Popovers	text	候选回答	chat.config.candidate,chat.clarity.candidates	Candidate
+V4Popovers	text	文本版本	chat.answerVersions	Text versions
+V4Popovers	text	你发的消息下面的 ⋯	-	
+V4Popovers	aria-label	消息的更多操作	-	
+V4Popovers	text	消息下方常驻：复制、编辑。这里的“生成与版本”是：生成回复、编辑消息。	-	
+V4Popovers	text	对话列表每行的 ⋯	-	
+V4Popovers	aria-label	对话操作	-	
+V4Popovers	text	新建	chat.new,consistency.audio.copy14	New
+V4Popovers	text	重命名	baseline02.library.rename	Rename
+V4Popovers	text	置顶	chat.pin	Pin
+V4Popovers	text	编辑标签…	metadata.tags.edit,chat.editTags	Edit tags…
+V4Popovers	text	会话整理…	chat.conversationOrganization	Conversation organization…
+V4Popovers	text	复制当前分支	chat.copyPath	Copy current branch
+V4Popovers	text	导出 Markdown…	chat.exportMarkdown	Export Markdown…
+V4Popovers	text	导出纯文本…	chat.exportPlain	Export plain text…
+V4Popovers	text	导出 HTML…	chat.exportHTML	Export HTML…
+V4Popovers	text	备份此对话…	chat.exportSessionPackage	Back up this conversation…
+V4Popovers	text	归档	chat.archive	Archive
+V4Popovers	text	移到已删除	chat.softDelete	Move to Deleted
+V4Popovers	text	左栏的“功能与模型”块	-	
+V4Popovers	aria-label	功能与模型	-	
+V4Popovers	text	更换模型…	consistency.MODEL-CHANGE,consistency.help.MODEL-CHANGE.name	Change Model…
+V4Popovers	title	参数量、精度、组件与来源	-	
+V4Popovers	text	详细信息…	-	
+V4Popovers	text	带设置到工作流	baseline02.ui.label.useSettingsInWorkflow	Use Settings in Workflow
+V4Popovers	text	音频多两项：在节点工作流中继续、以前的创作 ›。	-	
+V4Popovers	text	输入框的 ＋（图像、视频）	-	
+V4Popovers	aria-label	添加参考	-	
+V4Popovers	text	导入文件…	-	
+V4Popovers	text	粘贴	quick.input.paste	Paste
+V4Popovers	text	打开资料库…	-	
+V4Popovers	text	也可以直接把文件或资料库里的素材拖进输入框。	-	
+V4Popovers	text	输入框的 ＋（对话）	-	
+V4Popovers	aria-label	添加材料	chat.addMaterials	Add materials
+V4Popovers	text	选择文件…	model.downloadCredential.choose,chat.files,files.chooseFile	Choose file…
+V4Popovers	text	本项目成果与素材…	chat.projectAttachments	Project assets…
+V4Popovers	text	粘贴附件	chat.pasteAttachments	Paste attachments
+V4Popovers	text	导入扫描 PDF 时使用本地 OCR	chat.importOCR	Use local OCR for scanned PDFs on import
+V4Popovers	text	所选节点下面的 ⋯	-	
+V4Popovers	aria-label	节点的更多操作	-	
+V4Popovers	text	查看计划并运行…	workflow.run.plan,semantics.nodePlan	Review Plan and Run…
+V4Popovers	text	从这里重新运行（含此节点）	workflow.scope.from	Rerun from here (include this node)
+V4Popovers	text	从其输出继续（不重算此节点）	workflow.scope.after	Continue after this node (keep its output)
+V4Popovers	text	在快速生成中使用设置	canvas.identity.quickUse	Use Settings in Quick Generation
+V4Popovers	text	全选	container.selectAll	Select all
+V4Popovers	text	清空选择	container.clear	Clear selection
+V4Popovers	text	保存到资产库	container.library.add	Save to Asset Library
+V4Popovers	text	最后三项只在人工筛选节点出现。节点下方常驻：运行到此节点、只重跑此节点、创建副本、删除。	-	
+V4Popovers	text	工作流名称	-	
+V4Popovers	aria-label	工作流	workflow.toolbar.graph,baseline02.ui.label.workflow,refinement.shell.workflowMode	Workflow
+V4Popovers	text	切换工作流	workflow.management.switch	Switch workflow
+V4Popovers	text	新建工作流	workspace.blankFlow,consistency.FLOW-NEW,consistency.help.FLOW-NEW.name	New workflow
+V4Popovers	text	从模板新建	consistency.menu.flow.templates,consistency.help.MENU-FLOW-TEMPLATES.name,systemMenu.templates	New from Template
+V4Popovers	text	设置输入与输出…	workflow.language.interface	Configure inputs and outputs…
+V4Popovers	text	设置导出文件夹…	layoutInteraction.exportLocation	Set export folder…
+V4Popovers	text	管理自定义节点…	workflow.language.tools,consistency.menu.flow.custom,consistency.help.MENU-FLOW-CUSTOM.name	Manage Custom Nodes…
+V4Popovers	text	保存更改	consistency.FLOW-SAVE,consistency.menu.file.save,consistency.help.FLOW-SAVE.name	Save changes
+V4Popovers	text	⌘S	-	
+V4Settings	aria-label	设置	refinement.shell.settings,refinement.settings.title,consistency.APP-SETTINGS	Settings
+V4Settings	aria-label	设置分类	-	
+V4Settings	text	外观	refinement.appearance.theme,refinement.settings.appearance,consistency.SETTINGS-THEME	Appearance
+V4Settings	text	语言	refinement.settings.language,childPanel.name.language	Language
+V4Settings	text	操作与辅助	refinement.settings.assistance	Controls and accessibility
+V4Settings	text	聊天	chat.conversation,refinement.settings.chatDefaults,refinement.shell.chat	Chat
+V4Settings	text	声音	refinement.settings.voice	Sound
+V4Settings	text	文件与路径	refinement.settings.files	Files and locations
+V4Settings	text	模型库	refinement.settings.modelLibrary,consistency.legacy.WorkbenchNavigationViews.229,modelManagement.modelTitle	Model library
+V4Settings	text	网络	refinement.settings.network	Network
+V4Settings	text	关于	-	
+V4Settings	title	关闭设置（Esc）	-	
+V4Settings	text	完成	common.done,workflow.language.tools.done,refinement.quick.done	Done
+V4Settings	text	应用偏好与当前工作区；各项均标明实际作用范围。	refinement.settings.scope	App preferences and the current workspace. Each section states where its settings apply.
+V4Settings	text	跟随系统	language.system,refinement.appearance.system	Follow System
+V4Settings	text	浅色	refinement.appearance.light	Light
+V4Settings	text	深色	refinement.appearance.dark	Dark
+V4Settings	text	画布与面板	chat.displayPreferencesPanel.canvasAndPanels	Canvas and panels
+V4Settings	text	画布背景	refinement.appearance.palette.canvas	Canvas background
+V4Settings	text	纯色	chat.displayPreferencesPanel.solidColor	Solid color
+V4Settings	text	本地图像	chat.displayPreferencesPanel.localImage	Local image
+V4Settings	aria-label	当前背景图片	-	
+V4Settings	text	画布默认使用纯色，也可以选择自己的 PNG 或 JPEG 背景图片。	chat.displayPreferencesPanel.theCanvasDefaultsToASolidColorYouCanChoose	The canvas defaults to a solid color. You can choose your own PNG or JPEG image.
+V4Settings	text	选择背景图片…	consistency.SETTINGS-WALLPAPER,consistency.help.SETTINGS-WALLPAPER.name,chat.displayPreferencesPanel.chooseBackgroundImage	Choose Background Image…
+V4Settings	text	恢复纯色	consistency.SETTINGS-SOLID,consistency.help.SETTINGS-SOLID.name,chat.displayPreferencesPanel.restoreSolidColor	Use Solid Background
+V4Settings	text	面板材质	consistency.SETTINGS-MATERIAL,consistency.help.SETTINGS-MATERIAL.name,chat.displayPreferencesPanel.panelMaterial	Panel Material
+V4Settings	text	玻璃	chat.displayPreferencesPanel.appLocalGlass	Glass
+V4Settings	text	实色	chat.displayPreferencesPanel.solid	Solid
+V4Settings	text	玻璃通透度	consistency.SETTINGS-TRANSPARENCY,consistency.help.SETTINGS-TRANSPARENCY.name,chat.displayPreferencesPanel.glassTint	Glass clarity
+V4Settings	text	恢复默认通透度	chat.displayPreferencesPanel.resetGlassTint	Reset glass clarity
+V4Settings	text	工作台配色	refinement.appearance.colors	Workbench colors
+V4Settings	text	面板背景	refinement.appearance.palette.panel	Panel background
+V4Settings	text	主要文字	workflow.operation.d.text.template.input.input,refinement.appearance.palette.foreground,refinement.appearance.contrast.foreground	Primary Text
+V4Settings	text	次要文字	refinement.appearance.palette.secondary,refinement.appearance.contrast.secondary	Secondary text
+V4Settings	text	强调色与链接	refinement.appearance.palette.accent	Accent and links
+V4Settings	text	重置当前配色	refinement.appearance.resetPalette	Reset selected palette
+V4Settings	text	文字与输入	-	
+V4Settings	text	文字大小	refinement.appearance.textSize	Text size
+V4Settings	text	13	-	
+V4Settings	text	发送快捷键	refinement.appearance.sendShortcut,refinement.settings.sendShortcut	Send shortcut
+V4Settings	text	回车	refinement.appearance.return,refinement.settings.return	Return
+V4Settings	text	Command–回车	refinement.appearance.commandReturn	Command–Return
+V4Settings	text	代码自动换行	refinement.appearance.wrapCode	Wrap code lines

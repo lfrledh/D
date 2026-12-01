@@ -1,0 +1,322 @@
+# D-UI-GLASS-01：按设计稿实装玻璃界面（阶段 3）
+
+规格草案 r1.1（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+
+**设计稿**：`docs/design/D-UI-GLASS-01/`（规格文字 01–10、参考图 `reference/`、设计变量 `tokens/`）。本任务的验收标准是“与设计稿一致”，不是“看起来差不多”：做法见下文“验收”。
+
+## 规格
+
+### 身份与基线
+
+- task_id：D-UI-GLASS-01；spec_revision：r1。
+- 编写依据：`main` `5303749`（D-UI-I18N-PRINCIPLES-01 阶段 1 验收之后）。设计稿中提到的文件、类型、方法、语言包 key、`accessibilityIdentifier` 都以这个版本为准。
+- source_base：**开工时的最新 `main`**（交付本任务包时其他修补仍在进行，实际基线会比 `5303749` 新）。开工前先做下面的“基线核对”。
+- 依赖：阶段 1 的语言包机制与 `scripts/check-ui-consistency.py` 护栏。
+
+### 基线核对（开工前，只读）
+
+设计稿里的代码位置只用来导航；**设计以功能为准，不以文件名为准**。开工前用 `git diff 5303749..HEAD --stat -- Packages/UI` 看界面代码在此期间的变化，然后逐项核对：
+
+1. 下列文件与符号是否仍存在、职责是否不变：`DualWorkbenchView.swift`（顶部导航、`modeSwitcher`）、`WorkbenchCategoryPicker.swift`（含拖放切换）、`WorkbenchWindowTitlebar.swift`、`WorkbenchSidebar.swift`（`WorkbenchSidebar` / `WorkbenchSidebarMaterial` / `WorkbenchSidebarPlate` / `WorkbenchSidebarLayout`）、`WorkbenchFloatingLayout.swift`（`WorkbenchShellLayout`、`canvasTools`、`runPanelHeight`）、`WorkbenchAppearance.swift`（`workbenchPanel`、`WorkbenchSurfaceMetrics`、`WorkbenchPalette`）、`WorkbenchLocalBackground.swift`（`WorkbenchCanvasModifier`）、`WorkbenchMenu.swift` / `WorkbenchPopup.swift`、`QuickGenerationView.swift`（`parameterPanel`、生成栏）、`QuickAudioViews.swift`（`QuickAudioPlayer`）、`ChatWorkbenchView.swift`（`attachmentButtons`、左栏与右栏各页）、`ChatMessageTools.swift`（`primaryIDs`）、`WorkflowCanvasView.swift`（`toolbar(width:)`、`preparationActions`、`resourceActions`、`captureControls`）、`WorkflowGraphSurface.swift`、`WorkflowAssetContainerView.swift`。
+2. `08-功能对照表.md` 的功能是否有新增、删除或改名（此期间修补可能加了按钮、菜单项或状态）。
+3. `10-文案.md` 第 2 节列出的语言包 key、`09-测量表.md` 提到的现有 `accessibilityIdentifier` 是否仍存在。
+4. `CURRENT_ACTIONS.zh-CN.md` 中 I012 的最新状态。
+
+核对结果写进本文件末尾的记录：逐项写“不变 / 已移动到… / 已改名为… / 已删除 / 新增功能…”。处理规则：
+
+- 只是移动或改名：按新位置实现，设计不变，无需等待。
+- 功能有新增：新功能也必须在界面上有位置——按设计稿同类控件的规则给出建议位置，**报告用户确认后**再做；不确认前不阻塞其他工作包。
+- 功能被删除或行为改变，导致设计稿某处失去对应：报告，等确认。
+
+### 目标（用户可观察）
+
+1. 所有界面元素浮在用户设定的画布背景上：窗口条上的三组元素（红绿灯、工作台导航胶囊、全局胶囊）、左右栏、作品工具条、输入框、运行条、画布工具都是独立的玻璃。
+2. 红绿灯不再压在左栏上；侧栏收起后缩成栏角上的一滴 36 的玻璃，点开时这滴玻璃弹性地长成整片侧栏，收起时原路收回。
+3. 工作台导航是一枚胶囊：前面两个图标切换快速生成 / 节点工作流；后面一段在快速生成时是四种类型，在节点工作流时是当前工作流（含保存状态）。
+4. 形状统一：连续曲率圆角、长条控件用胶囊、嵌套圆角同心；小按钮是图标 + 悬停说明。
+5. 功能与界面一一对应：代码里用户能用到的每个功能在界面上都有位置（`08-功能对照表.md`），界面上的每个控件都对应现有代码。
+
+### 非目标
+
+- **不新增、不删除任何功能**，不改后端、模型、节点、operationID、保存格式、状态结构。设计稿里任何代码没有的东西（例如音频波形）不做，按规格写明的替代方案实现。
+- 不改文案（阶段 2）：沿用现有语言包文字；只新增 `10-文案.md` 第 3 节列出的 8 个 key。
+- 不改节点卡片宽度、端口顺序、画布交互；不改对话区滚动、焦点、高度计算机制（I012 相关）。
+- 不重做“创作与资料”等弹窗的内部布局，只换外框与部件样式。
+- 不自绘系统已有的东西：悬停提示用 `.help()`，红绿灯用系统按钮，开关 / 滑块 / 颜色井用系统控件，系统警告框不改。
+
+### 用户确认的设计要求
+
+- 左 = 接下来要用的（设置、材料、节点库）；右 = 已经有的（结果、历史、对话、资产）；中 = 作品。两套工作台都保留这个布局。
+- 每个功能都是一块浮在背景上的玻璃；层级清楚，干净但功能完整。
+- 用户必须能一步确定所用模型的用途、参数量、精度、是否蒸馏（功能与模型块 + 详细信息）。
+- 英文随 1.0 发布；所有界面文字走语言包。
+
+## 工作包划分与顺序
+
+| WP | 内容 | 规格 | 主要文件 |
+|---|---|---|---|
+| WP0 | 基线截图：现状 1280 × 800，中英 × 深浅，四种快速生成 + 节点工作流 + 设置 | — | — |
+| WP1 | 设计变量与公共部件：间距 / 圆角 / 高度 / 叠加层常量；图标按钮 28/24/32、胶囊组、标签页轨道、内容块与行、数值框、步进器、弹出按钮、分段、菜单样式 | 01、02 §5、07 §1 | `WorkbenchAppearance.swift`、`WorkbenchMenu.swift`、`WorkbenchPopup.swift`、新建 tokens 文件 |
+| WP2 | 窗口条：红绿灯位置、导航胶囊（含工作流位全部状态）、全局胶囊、检查中转圈；去掉旧的模式切换、类型选择、画布顶部工具条 | 02 §1–2、06 §1、§6 | `DualWorkbenchView.swift`、`WorkbenchWindowTitlebar.swift`、`WorkbenchCategoryPicker.swift`、`WorkflowCanvasView.swift` |
+| WP3 | 左右栏与侧栏一滴：尺寸、标题行、开关、两段错开的变形、适配规则 | 02 §3–4 | `WorkbenchSidebar.swift`、`WorkbenchFloatingLayout.swift` |
+| **停点 A** | **交用户确认**：WP2–WP3 完成后，提交截图（中英、深浅、展开 / 收起）与一段侧栏开合录屏，用户确认后再继续 | | |
+| WP4 | 快速生成 · 图像与视频 | 03 | `QuickGenerationView.swift`、`QuickMediaViewport.swift`、`QuickInputImport.swift`、`WorkbenchModelCard.swift` |
+| WP5 | 快速生成 · 音频 | 04 | `QuickAudioViews.swift`、`QuickGenerationView.swift` |
+| WP6 | 快速生成 · 文字（对话与单次生成） | 05 | `Views/Chat/*` |
+| WP7 | 节点工作流 | 06 | `Views/Workflow/*`、`WorkbenchFloatingLayout.swift` |
+| WP8 | 菜单、弹窗、设置 | 07 | `WorkbenchSettingsView.swift`、`ModelLibraryView.swift`、`SharedLibraryBrowser.swift`、`ProjectDocumentsView.swift` 等弹窗 |
+| WP9 | 验收：测量测试、截图矩阵、一对一清单、护栏 | 09、08、10 | `DUITests/`、`docs/` |
+
+共享文件（`DualWorkbenchView.swift`、`WorkbenchAppearance.swift`、`WorkbenchFloatingLayout.swift`、语言包）同一时间只由一个 Worker 修改；建议 WP1–WP3 串行，WP4–WP8 在 WP1 合入后可按文件并行。
+
+### 允许路径
+
+- `Packages/UI/Sources/UI/**`（视图与 UI 内部状态）、`Packages/UI/Sources/UI/Resources/Localization/{zh-Hans,en}.json`（只新增 10 §3 的 key）、`DUITests/**`、`Tests` 下的 UI 测试、`docs/tasks/D-UI-GLASS-01.md`、`docs/CURRENT_ACTIONS.zh-CN.md`。
+- 禁区：`Packages/UI/Sources/DWorkbench/**` 的业务逻辑（只读；如必须加只读属性供界面读取，先报告 Lead）、推理 / 模型 / 后端包、保存格式、`docs/design/D-UI-GLASS-01/**`（设计稿由 Lead 从交接包原样放入仓库，之后只读；发现问题记录到本文件，不改设计稿）。
+- 参考图（`reference/`，约 13 MB）：按仓库对二进制文件的规程决定是否提交；不宜提交时放在本地被忽略的同名目录，保证文档里的相对路径在本机可读。
+
+## 阅读
+
+- 必读：`docs/design/D-UI-GLASS-01/README.md` 及其列出的 01–10；`PRODUCT_PRINCIPLES.zh-CN.md`；`CURRENT_ACTIONS.zh-CN.md` 中 I012 一节。
+- 实现前读现有实现：`WorkbenchAppearance.swift`（`workbenchPanel`、`WorkbenchSurfaceMetrics`、按钮样式）、`WorkbenchSidebar.swift`、`WorkbenchFloatingLayout.swift`、`DualWorkbenchView.swift` 顶部导航部分。
+- 需要 Lead 消歧的决定：规格与代码冲突（例如某菜单项代码里没有）、规格要求必须改动禁区或 I012 相关机制、测量值在系统限制下无法达到（例如系统控件最小尺寸）。这些情况 **停下报告**，不要自行取舍。
+- 局部实现自由：视图拆分方式、常量命名、用 `GlassEffectContainer` 还是现有分组机制、动画的具体写法——只要可观察结果符合规格。
+
+## 验收
+
+1. **测量**：`09-测量表.md` 的 A–G 全部项在容差内（建议写成 XCUITest，随 `scripts/test-workbench.sh` 的 GUI 层运行）；H 项附录屏或截图证据。逐项列出实测值。
+2. **截图矩阵**（普通 App，Release，1280 × 800）：{中文, 英文} × {深色, 浅色} × {图像, 视频, 音频, 对话, 单次生成, 节点工作流, 节点工作流-容器内, 设置 › 外观}；另加：两侧收起、只收左栏、窗口 1100 × 700、用户本地背景图、“实色”面板、降低透明度。每张与 `reference/` 中对应参考图并排存放。
+3. **侧栏开合录屏**（60fps）：展开与收起各一次；逐帧确认开关图标中心不移动、两段错开时序符合 02 §4.2。
+4. **一对一清单**：`08-功能对照表.md` 每一行在新界面上找到并实际点过一次（或说明为何无法在本机触发），逐行打勾；列出与规格不一致之处。
+5. **护栏**：`python3 scripts/check-ui-consistency.py` 通过，计数不升；语言包结构测试通过（中英 key 集合一致）；现有 UI 测试与 `scripts/test-workbench.sh` 全部通过。
+6. **回归**：已保存项目与流程冷开后内容不变；快速生成四种各真实生成一次；节点工作流真实运行一次样例；对话发送一次。I012 相关的对话长会话滚动按 `CURRENT_ACTIONS` 中现有复现步骤检查一次，结果与基线对比记录（不要求修复，要求不恶化）。
+7. 未亲测的路径分开写，不称“全部亲测”。非实现者审阅一遍截图矩阵与测量记录。
+
+## 预算
+
+- 初交 + 最多 2 轮修复；停点 A 之后若用户提出视觉修改，记为规格修订 r2，不计入修复轮次。
+- GUI 资源：截图、录屏与 XCUITest 需要独占桌面会话，按现有 GUI 排队规则执行。
+
+
+---
+
+## 开工基线核对与待确认计划（2026-12-01，尚未开始 WP0）
+
+本节是导入之后追加的开工记录，不修订上方原任务正文或设计稿。用户要求先交本记录确认，再实施；本次只导入、只读核对与编写本节。没有修改产品源码、语言包、现有任务/当前行动、App、偏好或桌面入口，没有构建、GPU、GUI操作，也没有提交或推进分支。下列方案尚未获本次确认，不能作为已验结果。
+
+### 实际对象与导入
+
+- 源：`/Volumes/CodexProjects/Codex/D-Worktrees/D-UI-CONSOLIDATED-20261020`，分支 `codex/ui-consolidated-20261020`。
+- HEAD、main、远端同名两分支均为 `babf027c8d21e63148c51be2b30815300c530721`；设计锚点 `5303749e126e51a788562976ed3ea011d6eb3664` 是其祖先，直系11提交。`Packages/UI`差分30文件（包含业务及测试，不全是版式），2827增/182删；没有擅自接纳其他分支。
+- 进入时本施工树索引/已跟踪文件干净。默认旧根 `/Volumes/CodexProjects/Codex/D` 为旧施工线，不用它实现；其个人scheme未暂存内容保护，SHA256仍为 `ca3635d88aa5a15397b90e528667c66c0e6db7e596176e885c79d194b544206c`。
+- 普通候选与桌面别名实际解析目标：`/Volumes/CodexProjects/Codex/D-Development/CurrentD/Dec1-Final-66301163/D.app`；包内生产源码 `66301163da6d2995f6c9ed6a70d21591d4aeef3f`，资源 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`，Release/local-preview。签名深检通过；未启动App，未发现准确D可执行进程。回退仍为 `CurrentD/Nov30-I18n-c07d00a7/D.app`。
+- 外盘实际挂载；本次读数约414 GiB可用，内盘约5 GiB。后续构建和60fps录制前重新预检，沿用外盘缓存和证据位置；当前读数不是未来容量保证。
+- 交接包仅导入docs/下35文件，共13,185,177字节。导入前逐项检查目标不存在；导入后35项逐字节摘要相符。顶层给用户的两份说明未导入。本节追加前任务文件原始SHA256为 `1c67d7a23bcc671163a2df1ddc337cd1e827db519b9a63d95780121ccd8d38a4`；设计目录保持原字节只读。
+- 参考PNG/HTML/assets合计13,016,848字节；9张PNG尺寸有效，HTML本地引用没有缺件。按现有规程，大运行日志/样本留外盘，必要设计资料可以入库；已有docs/images普通PNG入库惯例，未发现禁止此规模设计输入的规则。计划把完整必要参考资料与设计文档一并提交，不另复制大型证据入Git。
+- 有界原始记录：`/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-GLASS-01/run-20261201-baseline/`，含 `import.json`、`baseline-facts.json`、`consistency-report.txt`、三个只读复核报告。以下是Lead核实后的汇总；源文件行号均对应babf。
+
+### 文件、符号与标识符逐项状态
+
+下面源码位置除注明外以 `Packages/UI/Sources/UI/` 为根。“不变”指530→babf，不把未来设计迁移误记成已经移动。
+
+| 设计定位 | 当前准确位置/符号 | 基线状态 |
+|---|---|---|
+| DualWorkbenchView / modeSwitcher | Views/Quick/DualWorkbenchView.swift:503；顶部叠层611–635 | 不变 |
+| CategoryPicker / 拖动 | Views/Quick/WorkbenchCategoryPicker.swift:6；WorkbenchCategoryDragReceiver.swift:35 | 不变；拖动选段，不是文件拖入，见Q3 |
+| WindowTitlebar / 系统按钮 | Views/Quick/WorkbenchWindowTitlebar.swift:15、236、271 | 不变 |
+| Sidebar / Material / Plate / Layout | Views/Quick/WorkbenchSidebar.swift:148、266、286、22 | 不变；visible存在但无生产调用，见Q4 |
+| ShellLayout / canvasTools / runPanelHeight | Views/Quick/WorkbenchFloatingLayout.swift:3、40、39 | 不变 |
+| workbenchPanel / SurfaceMetrics / Palette | Views/Quick/WorkbenchAppearance.swift:385、141、5 | 不变 |
+| WorkbenchCanvasModifier | Views/Quick/WorkbenchLocalBackground.swift:662 | 不变 |
+| WorkbenchMenu / WorkbenchPopup | Views/Quick/WorkbenchMenu.swift；WorkbenchPopup.swift | 不变；原生菜单层也须接样式 |
+| Quick parameterPanel / 生成栏 | Views/Quick/QuickGenerationView.swift:304、423 | 不变 |
+| QuickAudioPlayer | Views/Quick/QuickAudioViews.swift:135 | 不变 |
+| Chat attachmentButtons / 左右页 | Views/Chat/ChatWorkbenchView.swift:2431、932、1658 | 不变；素材动作已经是菜单，不是三个旧按钮 |
+| ChatMessageTools.primaryIDs | Views/Chat/ChatMessageTools.swift:80，实际类型ChatMessageMenuOrganization.primaryIDs | 不变；设计使用文件简称，不是本轮改名 |
+| Canvas toolbar / preparationActions / resourceActions / captureControls | Views/Workflow/WorkflowCanvasView.swift:997、711、727、576 | 不变 |
+| WorkflowGraphSurface | Views/Workflow/WorkflowGraphSurface.swift | 不变；仅错误arguments传递修补，无功能增删 |
+| WorkflowAssetContainerView | Views/Workflow/WorkflowAssetContainerView.swift | 不变；仅错误arguments传递修补，无功能增删 |
+| Settings / 通用子面板 | Views/Quick/WorkbenchSettingsView.swift；Views/WorkbenchChildPanel.swift | 不变；设计省略子目录，不是移动 |
+| 节点库/资料库的实际消费者 | DualWorkbenchView.libraryBrowser:936→Workflow/SharedLibraryBrowser.swift；WorkflowLibraries为fallback | 不变；必须覆盖正常注入路径，不能只改fallback |
+| 模型相关表单 | Views/ModelLocalFilesForm.swift、ModelAcquisitionView.swift、ModelLibraryView.swift、LowMemoryDecisionPanel.swift | 新增/扩展状态见N1–N6；文件未移动/改名 |
+
+没有发现设计所列文件或符号在这11提交中被删除、改名、移动。原文中简称/目录省略与真实新增分开记录。
+
+- 10§2的44个现有key逐项核对，中英全部存在，未删除/改名。完整键值表在 `consumers-review.md`；类型选择器实际消费 `quick.category.*`（设计明确允许以消费者为准），不能改用别的概念。
+- 附录550条文字，261条有匹配key，共510次引用，全部存在且中文逐字吻合；其余289条按示例/非新增说明规则处理，不能硬编码。
+- 10§3八个建议key均尚不存在。其中四个侧栏提示复用 `systemMenu.hideLeft/showLeft/hideRight/showRight`；保留其现有中文“隐藏/显示左/右边栏”与相应英文。只新增 `shell.global.libraryHelp`、`shell.global.modelsHelp`、`shell.global.settingsHelp`、`quick.input.openLibrary`，正文严格照10§3。
+- 09现有四个 `quick-category-text/image/video/audio` 存在；其他章节提及 `workbench-entry`、`quick-category`、`quick-generate`、`quick-audio-play`、`workflow-management-menu`、`workflow-save-status` 及六组侧栏toggle/host都保留。09列的新导航/全局8个ID目前不存在；B–G未给全套ID，拟名见WP计划。
+- 护栏当前六项语言指标全0；数字圆角112、plain按钮38、具体节点/模型分支13，均等于现有基线。实现后不得增加任何计数，不调高基线。
+- I012仍开放：保留4898合格Find失败反例；最新Dec1没有取得即时可靠Find输入，因此没有提交不合格查询。历史clip循环创建者未定位；本次没有重做实验，不将正常布局日志当修复证据。
+
+### 08功能逐行核对
+
+81行均找到当前消费者，没有530之后的删除、移动或改名；模型行有新增子功能。状态仅为源码核对，未执行点击验收。消费者缩写解释与精确路径在 `features-review.md`。DA=D/DApp，DU=DualWorkbenchView，Q=QuickGenerationView，QA=QuickAudioViews，QM=QuickMediaViewport，CH=ChatWorkbenchView，MT=ChatMessageTools，WC=WorkflowCanvasView，WG=WorkflowGraphSurface，AC=WorkflowAssetContainerView，ML=ModelLibraryView，MC=WorkbenchModelCard，MR=WorkflowModelPreparationState，SL=SharedLibraryBrowser，WL=WorkflowLibraries，ST=WorkbenchSettingsView，AP=ChatDisplayPreferencesPanel，LF=ModelLocalFilesForm，MA=ModelAcquisitionView，MM=ModelLibraryModel，WN=WindowTitlebar，SB=Sidebar，CP=CategoryPicker，QD=CategoryDragReceiver。
+
+| 08原行 | 功能 | 530→babf状态 | 当前消费者 |
+|---|---|---|---|
+| 25 | 红绿灯（关闭、最小化、全屏） | 不变 | WN:124 系统按钮几何 |
+| 26 | 显示或隐藏左栏、右栏 | 不变 | SB；DA:226 sidebar commands |
+| 27 | 快速生成 / 节点工作流 | 不变 | DU:503 modeSwitcher |
+| 28 | 文字 / 图像 / 视频 / 音频 | 不变；设计既有误述 | DU:615；CP；QD |
+| 29 | 切换工作流（名称、保存状态、重试保存、本次运行的流程（锁）、编辑副本、切换、新建、模板、输入与输出、导出文件夹、保存）；容器内的“返回上一级”和所在位置 | 不变 | WC:997 toolbar；WC:1057 runHelpReason |
+| 30 | 资料库 | 不变 | DU:526 onOpenLibrary；WC:727 resourceActions |
+| 31 | 模型库与下载 | 不变；新增子功能 | DA:269；ML:118 |
+| 32 | 设置 | 不变；既有假定冲突 | DA:174；DU:236；ST:178 |
+| 33 | 新建、打开、最近项目；保存；项目文件；快速生成去向；导入；导出；创作与资料；关闭窗口 | 不变 | DA:178–217 |
+| 34 | 节点编辑（撤销、重做、全选等） | 不变 | DA:219；WC的canvasCommands |
+| 35 | 生成 ⌘↩、运行设置、暂停、继续、停止、重试保存、工作流子菜单、管理自定义节点 | 不变 | DA:238–267；WC:1241 dockMainAction |
+| 36 | 使用帮助、第三方声明、端口说明、支持 D 的开发 | 不变 | DA:276 |
+| 44 | 当前功能与模型（名称、参数量、精度、状态） | 不变 | Q:277；MC:6 |
+| 45 | 更换模型、详细信息、带设置到工作流 | 不变 | MC:66；Q:300 |
+| 46 | 恢复缺失的模型 | 不变 | Q:283；MR:141 |
+| 47 | 生成数量（1–8）及说明 | 不变 | Q:402 |
+| 48 | 高级设置（宽度、高度、步数、引导、种子、加载方式、内存上限等，随模型变化） | 不变 | Q:386 parameterPanel |
+| 49 | 描述 | 不变 | Q的中间输入区；Q:749 QuickParameterField |
+| 50 | 有序参考图：导入、粘贴、拖入文件、拖入项目素材、上移、下移、移除 | 不变；既有表格遗漏 | Q:310–380；Q:657 importInput/pasteInput |
+| 51 | 导入资产、展开资产库 | 不变 | Q:176；DU:526；DA:208 |
+| 52 | 生成、停止、重试保存、运行状态、保存提示 | 不变；既有冲突 | Q:423 generationBar |
+| 53 | 上一项、下一项 | 不变 | Q:462 stepCandidate；Q:467 mediaStage |
+| 54 | 缩小、放大、适合窗口 | 不变 | QM:65–69 |
+| 55 | 结果详情、导出、带结果到工作流 | 不变 | Q:114；Q:480–482；Q:581–586 |
+| 56 | 按本次输入重新生成 | 不变 | Q:609 retryAttempt |
+| 57 | 结果与候选 | 不变 | Q的rightTab/results；Q:542 currentRuns |
+| 58 | 历史（时间、状态、详情） | 不变 | Q:546 pastRuns；Q:557 runCard |
+| 68 | 功能与模型、更换模型、详细信息 | 不变 | Q:277；MC:6 |
+| 69 | 在节点工作流中继续、以前的创作 | 不变 | Q:287–299 |
+| 70 | 生成时长（秒）、人声（纯音乐 / 含歌词）、生成数量、高级设置 | 不变；既有顺序差异 | QA:8 QuickAudioSettings |
+| 71 | 描述、歌词、歌词语言 | 不变；既有遗漏 | QA:54 QuickAudioInput |
+| 72 | “设置较复杂，请在节点工作流中继续”的提示 | 不变 | QA:61 |
+| 73 | 播放、暂停、进度、音量 | 不变 | QA:140 QuickAudioPlayer |
+| 74 | 详情、上一项、下一项 | 不变 | Q:495 audioStage |
+| 75 | 导出、带结果到工作流、按本次输入重新生成 | 不变 | Q:581–612 runCard |
+| 76 | 结果与候选（时长、独立尝试 n）、历史 | 不变 | QA:111 QuickAudioCandidate；Q:542–557 |
+| 88 | 模型、更换模型、详细信息 | 不变 | CH:944 configurationContent；MC:6 |
+| 89 | 聊天预设、管理聊天预设 | 不变 | CH:960–972 |
+| 90 | 本对话回答规则、清空、新对话默认规则设置 | 不变 | CH:2118 settings |
+| 91 | 回答格式 | 不变 | CH:2139 ChatOutputFormatPanel |
+| 92 | 上下文与记忆（下次将发送的内容、摘要、记忆） | 不变 | CH:2142–2148；CH:1696 |
+| 93 | 对话整理（标题、标签、摘要、追问、记忆） | 不变 | CH:2149 ChatAssistancePanel |
+| 94 | 高级模型设置（参数、模型输入模板、自定义工具声明） | 不变 | CH:2154–2161；CH:2172 |
+| 95 | 待发送附件、OCR 导入、资料搜索（添加资料、选择文件夹、个人资料库、搜索、用模型排序、添加为参考） | 不变 | CH:978 materialsContent；CH:2480 attachmentRow |
+| 96 | 工具（联网搜索、计算器、单位换算、时区换算、CSV 统计、Python、外部工具 MCP、工具记录） | 不变 | CH:1008 ChatToolsPanel |
+| 97 | 添加材料（选择文件、本项目成果与素材、粘贴附件、扫描 PDF 用本地 OCR） | 不变；既有来源描述过时 | CH:2431 attachmentButtons |
+| 98 | 语音输入与朗读 | 不变 | CH的ChatVoicePanel消费者 |
+| 99 | 发送、停止 | 不变；既有恢复状态遗漏 | CH:2399 composerSubmitButton |
+| 105 | 对话标题、模型状态、临时会话提示 | 不变 | CH:1132 conversation header |
+| 106 | 对话分支、新对话 | 不变 | CH:1132 conversation header |
+| 107 | 新建或结束临时对话、切换为单次生成、切回对话 | 不变 | DU:346 textWorkspaceMenu；DU:1600 quickTextWorkspaceRows |
+| 108 | 打开对话列表（时钟按钮） | 不变 | CH:1132 conversation header；CH:1019 sidebar |
+| 109 | 你发的消息：复制、编辑消息 | 不变 | MT:80 primaryIDs；CH:1841 messageMenuItems |
+| 110 | 助手回答：复制、重新生成、朗读、候选 ‹ n / m › | 不变 | MT:80/155；CH:1841 |
+| 111 | 收藏、引用、从这里新建对话、供模型参考、生成与版本、保存为资产、用于工作流、创建可编辑资产、保存结构化字段、朗读控制、查看来源、原始输出、消息详情 | 不变；既有菜单枚举不全 | CH:1841–1990；MT:60 organize |
+| 112 | 对话列表：搜索、只看收藏、按标签筛选、显示已归档和已删除、导入对话 | 不变 | CH:1031 sidebarContent |
+| 113 | 每个对话的操作（新建、重命名、置顶、标签、会话整理、复制当前分支、导出、备份、归档、移到已删除） | 不变 | CH:1796 sessionMenuItems |
+| 114 | 回答成果、新建可编辑成果 | 不变 | CH:1664 artifactsContent |
+| 115 | 这条回答的来源 | 不变 | CH:1613 sourcesContent |
+| 125 | 节点库：模型、程序（含管理自定义节点、展开节点库、按标签筛选） | 不变 | WC:675–725；WL；SL |
+| 126 | 属性：所选节点或连线的设置、端口、运行与结果、名称与说明；多选时组合为自定义节点；未选时流程概况与设置输入输出 | 不变 | WC:616–647；WC:1630及后续inspector |
+| 127 | 工作流名称、已保存状态、切换、新建、模板、输入与输出、导出文件夹、保存 | 不变 | WC:997 toolbar |
+| 128 | 节点卡片：端口、内容、下载模型 | 不变；状态补充 | WG:1143–1238 |
+| 129 | 节点操作：运行到此节点、只重跑此节点、创建节点副本、删除、查看计划并运行、从这里重新运行、从其输出继续、在快速生成中使用设置 | 不变；既有菜单遗漏 | WG:1297 nodeActions；WC:1840–1915 |
+| 130 | 人工筛选：候选网格、已选数量、使用已选并继续 | 不变；既有状态遗漏 | AC:272–346 |
+| 131 | 人工筛选：全选、清空选择、保存到资产库 | 不变；既有菜单遗漏 | AC:316–334；AC:187 menuActions |
+| 132 | 人工筛选：每份输入重复次数、每次尝试的种子、运行次数算式 | 不变 | AC:319–332 |
+| 133 | 运行条：运行目标、运行…、运行设置（目标、范围、批量、种子、查看计划）、暂停、停止、重试保存、处理待确认、记录 | 不变 | WC:1225 runDock；WC:1241–1325 |
+| 134 | 记录面板：运行列表、定位结果、批次、恢复；节点结果、运行总览 | 不变 | WC:779–946；WC:1404 recoveryActions |
+| 135 | 手形工具、缩放与显示全部节点 | 不变 | WC:1383 cornerTools |
+| 136 | 资产库：全部 / 图像 / 视频 / 文字 / 音频 / 其他、导入资产、展开资产库、按位置筛选 | 不变 | WC:727–738；SL |
+| 137 | 录音 | 不变 | WC:153/259/576 captureControls |
+| 145 | 设置：外观、语言、操作与辅助、聊天、声音、文件与路径、模型库、网络、关于 | 不变；既有假定冲突 | ST:8/58；DU:236 |
+| 146 | 外观：跟随系统 / 浅色 / 深色 | 不变 | ST:66；AP:304及后续body |
+| 147 | 画布背景（纯色 / 本地图像、选择背景图片、恢复纯色）、面板材质（玻璃 / 实色）、玻璃通透度、画布底色占比 | 不变 | AP:237 canvasSettings；AP:312–326 |
+| 148 | 工作台配色（画布、面板、主要文字、次要文字、强调色与链接）、重置配色 | 不变 | AP:30 PaletteField；AP的palette section |
+| 149 | 文字大小、记录宽度、发送快捷键、代码自动换行、轻量外观、界面动画、提示音 | 不变 | AP的文字/输入section；ST:112 voice |
+| 150 | 资料库（所有项目的素材与结果、标签、筛选、预览、导出、在访达中显示、用于对话或工作流） | 不变 | SL；DU:526 openLibrary |
+| 151 | 模型库与下载（下载、导入、校验、删除、存储位置） | 不变；新增子功能 | ML；LF；MA；MM |
+| 152 | 选择模型（按功能列出各模型和精度） | 不变 | DU:917及model picker分支；SL模型投影 |
+| 153 | 项目、项目文件、创作与资料、使用帮助、第三方声明 | 不变 | DA:203/213/276；DU的相应sheet |
+
+
+### 基线新增功能与建议承载位置（待用户确认）
+
+原文件/副本二选一本身在530已存在；以下确认只决定新增状态在设计中的位置，不重新讨论已批准的文件规则。
+
+| 项 | 新增或变化 | 按现有设计规则建议的位置 |
+|---|---|---|
+| N1 | 运行时需要持久权重副本时的独立二选一确认；普通低内存许可不等于复制许可 | 保留 LowMemoryDecisionPanel.swift:138 的独立文件确认sheet，按07§6换外框；取消/复制/原件禁用原因保留，不合并成一次低内存同意 |
+| N2 | 本地添加、已有资源复制、准备恢复共用表单与原生二选一 | 仍在现有ModelLocalFilesForm中，只套弹窗/部件样式，不改为无确认复制 |
+| N3 | 目标位置、完成后保留量、预计新增、处理所需空闲、卷可用空间与不足/未知状态 | 留在本地添加、运行时确认、下载确认的当前空间区，口径不合并、不隐藏 |
+| N4 | 清理可重建ACE低内存文件（与移出列表/删除副本不同） | 保留ModelLibrary资源详情“更多”里的独立操作及系统确认；不移成全库清理 |
+| N5 | 已同意下载后的准备、结果复用、后续失败、取消和只重试失败步骤 | 留在下载队列/任务详情和节点已有准备提示；不添加顶栏后台任务 |
+| N6 | 文件用途按origin/role判定；用途、位置与删除权限分开；成功提示随当前语言显示 | 留资源详情原字段与通知位置，只换样式 |
+| N7（已有修补） | 错误参数/cause/系统码完整传递 | 保留现有错误位置和恢复入口；没有新增操作，不需另设计按钮 |
+
+530时已有但08简表未完全枚举的功能也不能丢：节点的属性/结果/添加预览/设运行目标/加入移出选择；人工筛选的反选/收集全部/收集规则/库中显示/来源定位/拒绝全部/恢复；聊天到底部、保存重试、归档/删除恢复、部分结果采用；模型队列暂停/继续/重试/取消/部分文件清理/凭据。按07§1“菜单内容以代码为准”，建议原条件和分组完整保留，节点/筛选额外项进入相应“更多”，原卡片展开/大小调整与聊天恢复控件保留。非文字单项、无效输入清空、参考文字按03已有条款补验；音频歌词冲突的“切至含歌词”纠正按钮保留在冲突提示旁。需用户确认这些遗漏项的承载位置，不能把设计简表当删除白名单。
+
+### 需要消歧的规格与实现边界（均未擅自取舍）
+
+| 编号 | 事实 | 可选做法与建议 | 影响 |
+|---|---|---|---|
+| Q1 | 01§5菜单hover=0.10；07§1及tokens菜单专用=0.12 | 建议菜单0.12、其他行0.10；或用户统一指定0.10 | WP1/8 |
+| Q2 | 05/09要求气泡72%/80%、操作槽30、输入最多10行；ChatBubbleLayout:34/40为75%/85%，76/86/93槽28且footer位置硬编码；composer:2238–2244按可用高度限制52..180 | 方案A：明确允许仅调整这些展示常量/外部上限，算法、Lazy、marker、identity、焦点/选择/原生编辑器归属不动，按I012原反例回归；方案B：维持现有计算，相关测量列为未实现。不能只换外框冒称30高通过 | WP6；A需要用户明确放行禁区边界 |
+| Q3 | 02§2.2把CategoryDragReceiver描述为文件/素材拖到类型上切换；实际只有拖动选中胶囊、释放切换（530也如此） | 建议保留现有拖动选段，并纠正任务解释；若确要文件拖入切换则是新增功能，须另定，不默认实施 | WP2 |
+| Q4 | 02§3.1说保留自动收栏，但visible helper没有生产调用；现在显式显隐+宽度上限，最小窗口1080 | 建议保持现有显隐行为，仅落实默认288/窄窗256与360中心预算；或明确授权接入自动收栏并确定恢复规则 | WP3 |
+| Q5 | 02§2.5要求设置重开回上次分区；现presentSettings默认appearance，设置内部选择没有回传（530即如此） | 建议本批保持默认外观；或明确增加仅UI分区记忆，并说明仅窗口生命周期还是重开App也记忆 | WP2/8 |
+| Q6 | 03§5.3保存失败要求重试旁保留生成；08行52与现generationBar为重试替代生成 | 建议按03显示两者，但生成继续受现canStart门禁禁用；或保持现互斥布局。绝不启用尚不能安全发起的新请求 | WP4 |
+| Q7 | 04/08说音频字段顺序不变，同时04列时长→人声→数量；实际为时长→数量→人声 | 建议保持当前顺序；或用户确认按列出的新顺序重排 | WP5 |
+| Q8 | 停点A要求09 B全部实测，M18–20的真实模型块/参数行/数值框原在WP4–6才接线 | 建议将最小公共消费者接线前置WP1/3（WorkbenchModelCard及Quick真实参数控件），不做WP4其余结构重排，保持完整B门槛；另一选择是用户明确调整停点A范围。不能用夹具外框代替实际消费者 | WP1–3排期 |
+| Q9（实现风险，非已证不可行） | 02要求中心宽度同步动画；Chat中心frame位于animation=nil事务，Sidebar内容在动画材质之外 | 先尝试只在外层占位/材质处理，保持内容身份和现I012机制；若实际达标必须逐帧重排Chat或改高度/焦点，停该项报告。可预先选择聊天内容端点更新例外，但当前未获批准 | WP3 |
+| Q10（系统尺寸待实测） | 04规定Slider轨道4/滑块14和12；任务/07又要求系统Slider不自绘 | WP5先测现系统控件各适用尺寸；若系统不能达到再提交实测值与“保留系统几何/允许局部定制”的选择，不预先声称做不到，不自绘 | WP5 |
+
+任务目标概述称红绿灯也是玻璃，但02明确系统红绿灯不放玻璃，按已经给定的规格优先级计划执行02；不新增假系统按钮。09 A/B的静态坐标与01/02/tokens算术一致，这不是普通App实测通过。01行高倍数不能直接把tokens里的lineSpacing当实际行高，必须测真实字体。
+
+### 实施分工、文件与标识符计划（确认后才开始）
+
+共享Appearance、Dual、FloatingLayout、Sidebar、WorkbenchModelCard、QuickGenerationView、SharedLibraryBrowser及两语言包由Lead协调单一写入；WP1–3串行。停点A确认后，独立文件可分派隔离写Worker，读写/索引范围与工作树按协作规程核验；构建、GPU、GUI与同一QA始终串行。没有复制权重或大型环境的计划。
+
+以下路径以UI/Sources/UI为根；原有ID全部保留。新ID以真实可见元素为测量目标，不用合并AX子树掩盖控件；保留宿主/读写身份。
+
+| WP | 拟修改文件与范围 | 新ID/复用与测量 |
+|---|---|---|
+| WP0 | 不改产品；同一663普通包建立24格基线（中英×深浅×四Quick/节点/设置），记录实际窗口/文字/材质与独立QA；必要补单次与容器基线 | 不新增ID；保存原生图及对应参考图路径，原件不覆盖 |
+| WP1 | Views/Quick/WorkbenchAppearance.swift、WorkbenchMenu.swift、WorkbenchPopup.swift，新UI WorkbenchDesignTokens.swift；两语言包只新增前述4键。若Q8确认，前置WorkbenchModelCard与QuickGenerationView的共享模型块/行/数值/步进器样式接线 | `<scope>-model-block`、`<scope>-row-<fieldID>`、`<scope>-field-<fieldID>`、`<scope>-stepper-<fieldID>`；M18–21/M70；scope区分Quick/Chat/节点，不能重复ID |
+| WP2 | DualWorkbenchView、WindowTitlebar、CategoryPicker、CategoryDragReceiver/分段几何、WorkflowCanvasView工具条拆分；现业务动作通过UI投影/闭包迁移，先保留全部状态 | 新workbench-nav、workbench-nav-context、workbench-entry-quick/workflow、workbench-global及-library/-models/-settings；新workflow-save-retry；保留workbench-entry、quick-category及四子项、workflow-management-menu/save-status；M01–08，附M60/61状态 |
+| WP3 | Sidebar、FloatingLayout、WorkflowPanelResizeHandle及Quick/Chat/Workflow三处外壳调用；双轴时序、开关、标题、默认宽度，内容留在材质之外 | `<现toggleID>-plate`、`-icon`、各pane的first-content/tab-track/tab-<rawValue>；六组既有toggle/host不改。M10–21及M80–85；Q8同意后B全测 |
+| 停点A | 只做到WP0–3；交用户确认，未确认不做下列WP | 中英×深浅×两栏展开/只收左栏/两侧收起12组合，Quick图像与节点分别覆盖；60fps开合；A/B逐项expected/observed/delta；原图与参考并排 |
+| WP4 | QuickGenerationView、QuickMediaViewport、QuickInputImport、WorkbenchModelCard/ModelSpecificationSummary；材料入口/工具条/结果栏，保留原导入ticket和媒体身份 | quick-composer/material-strip/material-item-<id>/add-material、quick-artwork-navigation/zoom/actions；复用quick-generate/media-viewport/media-fit；M30–35 |
+| WP5 | QuickAudioViews、QuickGenerationView音频分支；复用现播放器/transport，不造波形、不动AudioPresentation业务 | quick-audio-player/position/volume/language；复用quick-audio-play及输入ID；M50–52、歌词冲突/转流程状态 |
+| WP6 | ChatWorkbenchView、ChatMessageTools、ChatBubbleLayout、ChatMessageView、ChatMarkdownView及Dual文字菜单；单次仍在QuickGenerationView；Q2先确认 | chat-title-capsule/composer-capsule/message-bubble-<id>/message-actions-<id>/history-filter；复用send/stop/history-search/附件/语音与旧动态ID；M40–44，I012机制相关另行界定 |
+| WP7 | WorkflowCanvasView、WorkflowGraphSurface、WorkflowAssetContainerView、SharedLibraryBrowser、WorkflowLibraries和FloatingLayout；同一UI筛选态移位，业务包只读，不改节点宽/端口序/operationID | workflow-node-actions-<id>/plate-<id>/port-<id>、workflow-zoom-capsule/body-location；复用run-dock/canvas-hand/node-<id>及保存ID；M60–66，缩放0.5/1/2下对齐/避让 |
+| WP8 | WorkbenchSettingsView、ChatDisplayPreferencesPanel、WorkbenchChildPanel、ModelLibraryView/LocalFilesForm/AcquisitionView/LowMemoryDecisionPanel、SharedLibraryBrowser、ProjectDocumentsView及公共菜单 | workbench-menu-surface/row-<id>、settings-shell/navigation/navigation-row-<section>；原model-file-use-original/copy等ID保留；M70–71及N1–N7；只换07允许外框/部件 |
+| WP9 | DUITests/WorkbenchGlassGeometryTests.swift及现有Packages/UI/Tests/UITests受影响断言；只更新现有任务/当前行动证据索引 | 完成A–G数值、H原生录屏/图片、全部08行与补充动作、32格基本矩阵+附加场景；截图和fixture测量分级 |
+
+### 测量与验证怎么做
+
+1. 纯几何反例复用现有WorkbenchAppearanceTests、WorkbenchChildPanelTests、WorkbenchLocalGlassTests、ChatPresentationTests及相关Canvas测试，核端点、clamp、窄窗、保存状态宽度；组件数值不代替App画面。
+2. 新DUITests以window.frame.origin为原点读真实唯一元素frame，先确认1280×800全尺寸内容区，逐项落expected/observed/delta，位置尺寸±1pt、圆心±0.5pt、红绿灯按M08±2。不用contentLayoutRect偷换原点，Retina像素换pt。圆角、实际玻璃、颜色角色、Slider轨道/滑块不能仅靠AX frame证明，结合正常包截图/实现核对。
+3. 现scripts/test-workbench.sh只有语言护栏与swift test，没有任务描述的GUI层；计划保持该脚本不变，完整运行现入口，DUITests通过既有Xcode测试目标另行串行运行并留回执。若要把GUI接入该脚本，需要明确扩入scripts允许路径；目前不擅改。
+4. 原生截图必须同一正常Release，测试签名/诊断包单列。最终32格为中英×深浅×图像/视频/音频/对话/单次/节点/容器内/外观设置；附两栏收起、只收左、1100×700、本地背景、实色、降低透明度、增强对比度。与对应参考并排保存，不改写截图文字；对无专门视频/单次参考的场景记录所用同构参考与规格章节。
+5. 60fps采集先核实际帧时间戳/丢帧与目标窗口。逐帧观察两轴启动、开关中心和淡入；开宽延迟0.08、收高延迟0.12，单轴0.55，整段含延迟分别约0.63/0.67秒。报告采样分辨率与量化区间，不自行增加动画验收容差，也不称录制帧率为App FPS。
+6. 所有图标help/AX标签、现有ID、键鼠/菜单/拖动释放、语言/长名称/窄栏、取消和保存门禁按实际改动检查；音频系统控件、I012原失败动作不得拿短聊天或AX存在替代。已保存项目冷开、四Quick真实生成、工作流样例、一次对话按任务七条验收执行，沿用未变后端证据但本任务要求的原生代表操作仍须亲测。
+7. 功能逐行点击或说明本机无法触发的准确条件；新增N项、原先未枚举菜单/恢复动作也列检查。非实施者复核固定源码、截图矩阵和测量。未验/受阻与通过分开；用户接纳、I012/I017修复及正式发行均不由本轮外观验收推导。
+
+**当前停点**：已完成导入与开工核对；等待用户确认上述计划、N项承载及Q项取舍后才开始WP0–3。没有修改设计原件，没有启动玻璃UI实施；此停点来自本次用户明确要求，不是重新索要已批准普通工程权限。
+
+## r1.1 开工确认与 08 增补行
+
+2026-12-01，用户确认开工基线和实施计划。本次授权至 WP3 与停点 A。01–05、10 和任务首段采用原 r1.1 补丁。Q1–Q8 依用户本次决议，Q6 为保存失败原位替换，Q10 使用系统 small Slider。聊天中心宽度遇到内部事务时获准在端点更新，侧栏玻璃仍变形；聊天气泡、操作槽与输入上限属于停点 A 后 WP6。WP1–3 前移 M17–21 的最小真实接线。以下行与 08 原表一起列入 WP9 逐行操作验收。
+
+| 增补行 | 保留的用户操作与位置 | WP9 实测 |
+|---|---|---|
+| 补01 | 运行时文件复制单独弹窗，提供取消和明确复制 | 待验 |
+| 补02 | 添加、复制、下载确认区的原件/副本、禁用原因及目标卷空间明细 | 待验 |
+| 补03 | 模型详情“更多”清理可重建低内存文件，沿用系统确认 | 待验 |
+| 补04 | 下载队列、任务详情及节点准备提示呈现准备、失败及重试 | 待验 |
+| 补05 | 模型文件用途、位置、删除权限分别展示 | 待验 |
+| 补06 | 节点更多中的属性、结果、添加预览、设运行目标、加入/移出选择 | 待验 |
+| 补07 | 人工筛选更多中的反选、收集全部、规则、库定位、来源、拒绝、恢复，沿用原操作条件 | 待验 |
+| 补08 | 聊天滚动到底部、保存重试、部分采用、归档/删除恢复，额外菜单操作进入对应更多 | 待验 |
+| 补09 | 模型队列暂停、继续、取消、重试、部分文件清理及凭据，保留原入口及条件 | 待验 |
+
+新增窄窗核对：02 §3.1 同时写小于 1180 默认各 256 与宽 1080 时中心 464。按两侧边距及两道间距各 8 计算，中心为 536。原补丁保留；已提出两种验收口径，等待用户裁定该项。

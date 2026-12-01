@@ -1,0 +1,303 @@
+<!doctype html><html lang="zh-Hans"><head><meta charset="utf-8">
+<style>
+body{margin:0;background:#0C2232}
+button{font:inherit;color:inherit;cursor:pointer;transition:transform .24s cubic-bezier(.34,1.56,.64,1),background-color .15s}
+button:active{transform:scale(.96)}
+textarea,input{font:inherit;color:inherit}
+textarea::placeholder,input::placeholder{color:rgba(236,243,241,.6)}
+a{color:#CFE0DC}a:hover{color:#FFFFFF}
+.wall-photo{background-image:url(assets/wallpaper-dusk.jpg);background-size:cover;background-position:center}
+.g{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 44%),rgba(16,28,32,.42);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 36px rgba(0,0,0,.30)}
+.f{background:rgba(255,255,255,.07)}
+button.f:hover{background:rgba(255,255,255,.12)}
+.ib{width:28px;height:28px;padding:0;border:0;border-radius:50%;background:transparent;display:inline-flex;align-items:center;justify-content:center;color:rgba(240,246,244,.88)}
+.ib:hover{background:rgba(255,255,255,.16)}
+.gb{width:36px;height:36px;box-sizing:border-box;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
+.seg{display:flex;align-items:center;gap:2px;height:36px;box-sizing:border-box;padding:3px;border-radius:18px}
+.sg{height:28px;padding:0 12px;border:0;border-radius:14px;background:transparent;color:rgba(236,243,241,.8);display:inline-flex;align-items:center;gap:6px}
+.sg:hover{background:rgba(255,255,255,.10)}
+.sg.on{background:rgba(255,255,255,.20);color:#F2F6F5;font-weight:600}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;border-bottom:1px solid rgba(255,255,255,.09)}
+.row:last-child{border-bottom:0}
+.lbl{color:rgba(236,243,241,.72)}
+.val{width:64px;height:28px;box-sizing:border-box;border:0;border-radius:14px;padding:0 10px;background:rgba(255,255,255,.09);text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.pop{height:28px;border:0;border-radius:14px;padding:0 8px 0 10px;background:transparent;display:flex;align-items:center;gap:6px;color:rgba(240,246,244,.9)}
+.pop:hover{background:rgba(255,255,255,.10)}
+.tl{width:12px;height:12px;border-radius:50%}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.ph{display:flex;align-items:center;gap:8px;height:28px;margin:0 -5px}
+.tg{flex:0 0 28px;background:rgba(255,255,255,.10)}
+.tb{display:flex;gap:2px;height:28px;box-sizing:border-box;padding:2px;border-radius:14px;background:rgba(255,255,255,.08)}
+.tb .sg{height:24px;border-radius:12px;padding:0 14px}
+.sq{corner-shape:superellipse(1.4)}
+</style>
+</head><body>
+
+<div class="wall-photo" style="min-height: 800px; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; gap: 8px; background-color: #1E3A40; color: #F2F6F5; font-family: -apple-system, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif; font-size: 13px; line-height: 1.4">
+
+  <header style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; height: 36px">
+    <div aria-hidden="true" style="display: flex; gap: 8px; padding-left: 12px"><span class="tl" style="background: #FF5F57"></span><span class="tl" style="background: #FEBC2E"></span><span class="tl" style="background: #28C840"></span></div>
+    <nav class="g seg" aria-label="工作台" style="gap: 0"><div role="radiogroup" aria-label="工作方式" style="display: flex; gap: 2px"><button class="ib on" role="radio" aria-checked="true" aria-label="快速生成" title="快速生成" style="background: rgba(255,255,255,.20); color: #F2F6F5"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 1.8L3.8 9h4l-1 5.2L12.2 7h-4z"></path></svg></button><button class="ib" role="radio" aria-checked="false" aria-label="节点工作流" title="节点工作流" style=""><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2.5" width="5.5" height="4.5" rx="1.4"></rect><rect x="9" y="9" width="5.5" height="4.5" rx="1.4"></rect><path d="M7 4.7h1.8a2 2 0 012 2V9"></path></svg></button></div><span aria-hidden="true" style="flex: none; width: 1px; height: 18px; margin: 0 5px; background: rgba(255,255,255,.2)"></span><div role="radiogroup" aria-label="快速生成的类型" style="width: 232px; display: flex; gap: 2px"><button class="sg" role="radio" aria-checked="false" title="快速生成 · 文字：对话或单次生成" style="flex: 1; justify-content: center; padding: 0">文字</button><button class="sg" role="radio" aria-checked="false" title="快速生成 · 图像" style="flex: 1; justify-content: center; padding: 0">图像</button><button class="sg" role="radio" aria-checked="false" title="快速生成 · 视频" style="flex: 1; justify-content: center; padding: 0">视频</button><button class="sg on" role="radio" aria-checked="true" title="快速生成 · 音频" style="flex: 1; justify-content: center; padding: 0">音频</button></div></nav>
+    <div style="display: flex; justify-content: flex-end">
+      <div class="g seg" role="group" aria-label="全局">
+        <button class="ib" aria-label="资料库" title="资料库：所有项目的素材与结果"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="5" width="12" height="8.5" rx="2"></rect><path d="M4 3h8"></path></svg></button>
+        <button class="ib" aria-label="模型库" title="模型库与下载（⇧⌘M）"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 1.8l5.5 3v6.4L8 14.2l-5.5-3V4.8z"></path><path d="M2.5 4.8L8 8l5.5-3.2M8 8v6.2"></path></svg></button>
+        <button class="ib" aria-label="设置" title="设置（⌘,）"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.3"></circle><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"></path></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <div style="flex: 1; display: flex; gap: 8px; flex-wrap: wrap; min-height: 740px">
+
+    <aside class="g sq" aria-label="设置" style="flex: 0 0 288px; min-width: 0; box-sizing: border-box; position: relative; border-radius: 18px; padding: 3px 8px 8px; display: flex; flex-direction: column; gap: 8px">
+      <div class="ph"><button class="ib tg" aria-label="收起左栏" title="收起左栏"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6.2 3v10"></path></svg></button><h2 style="margin: 0; font-size: 13px; font-weight: 600">设置</h2></div>
+      <button class="f sq" title="这次用的功能和模型：点按可更换、查看详细信息、在节点工作流中继续或打开以前的创作" style="border: 0; border-radius: 10px; padding: 8px 10px 8px 8px; display: flex; align-items: center; gap: 10px; text-align: left">
+        <span aria-hidden="true" style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.10); display: flex; align-items: center; justify-content: center">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.5V3.5l7-1.5v9"></path><circle cx="4.5" cy="12.5" r="1.8"></circle><circle cx="11.5" cy="11" r="1.8"></circle></svg>
+        </span>
+        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="font-weight: 600">文字生成歌曲</span>
+          <span class="lbl" style="font-size: 12px">ACE-Step 1.5 XL SFT · FP32 · 已就绪</span>
+        </span>
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg>
+      </button>
+      <div class="f sq" style="border-radius: 10px; padding: 0 6px 0 12px">
+        <div class="row"><label for="dur">生成时长（秒）</label><input id="dur" class="val" value="5.2"></div>
+        <div class="row">
+          <span>人声</span>
+          <div role="radiogroup" aria-label="人声" style="display: flex; gap: 2px; height: 28px; box-sizing: border-box; padding: 2px; border-radius: 14px; background: rgba(255,255,255,.09)">
+            <button role="radio" aria-checked="false" class="sg" style="height: 24px; border-radius: 12px; padding: 0 10px">纯音乐</button>
+            <button role="radio" aria-checked="true" class="sg on" style="height: 24px; border-radius: 12px; padding: 0 10px">含歌词</button>
+          </div>
+        </div>
+        <div class="row">
+          <span>生成数量</span>
+          <div role="group" aria-label="生成数量" style="display: flex; align-items: center; height: 28px; border-radius: 14px; background: rgba(255,255,255,.09)">
+            <button class="ib" aria-label="减少" title="减少"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h8"></path></svg></button>
+            <span style="min-width: 18px; text-align: center; font-variant-numeric: tabular-nums">3</span>
+            <button class="ib" aria-label="增加" title="增加（最多 8）"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 4v8M4 8h8"></path></svg></button>
+          </div>
+        </div>
+        <button class="row" title="其余参数" style="width: 100%; border: 0; background: transparent; padding: 0 6px 0 0; text-align: left"><span>高级设置</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+      </div>
+      <div style="flex: 1"></div>
+    </aside>
+
+    <main aria-label="作品" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+      <div style="flex: 1; position: relative; min-height: 440px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px">
+        <div class="g sq" role="group" aria-label="播放器" style="width: 100%; max-width: 560px; box-sizing: border-box; border-radius: 26px; padding: 22px 22px 14px; display: flex; flex-direction: column; gap: 16px">
+          <div aria-hidden="true" style="height: 120px; display: flex; align-items: center; gap: 3px">
+            
+              <span style="flex: 1; border-radius: 2px; height: 25%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 53%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 76%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 79%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 88%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 74%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 69%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 60%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 35%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 40%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 39%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 48%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 51%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 36%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 36%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 28%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 35%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 37%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 37%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 54%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 57%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 71%; background: #7CCBA8"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 80%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 67%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 61%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 35%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 42%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 69%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 76%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 92%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 84%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 82%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 74%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 46%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 35%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 42%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 59%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 69%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 58%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 58%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 40%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 37%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 38%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 28%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 38%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 36%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 51%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 63%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 57%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 59%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 40%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 32%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 56%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 65%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 85%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 83%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 88%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 84%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 58%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 43%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 37%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 61%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 79%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 74%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 77%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 59%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 53%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 46%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 29%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 40%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 31%; background: rgba(255,255,255,.28)"></span>
+            
+              <span style="flex: 1; border-radius: 2px; height: 33%; background: rgba(255,255,255,.28)"></span>
+            
+          </div>
+          <div style="display: flex; align-items: center; gap: 12px">
+            <button aria-label="播放" title="播放（空格）" style="flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #F2F6F5; color: #0B1412; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8v10.4l8.5-5.2z"></path></svg></button>
+            <span style="font-variant-numeric: tabular-nums; color: rgba(240,246,244,.9)">0:01.6 / 0:05.2</span>
+            <div style="flex: 1"></div>
+            <svg aria-label="音量" role="img" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" style="opacity: .8"><path d="M2.5 6h2.5l3-2.5v9l-3-2.5H2.5z"></path><path d="M10.5 5.5a3.5 3.5 0 010 5"></path></svg>
+            <span aria-hidden="true" style="width: 96px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); display: flex"><span style="width: 70%; border-radius: 2px; background: rgba(240,246,244,.9)"></span></span>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap">
+          <div class="g seg" role="group" aria-label="切换结果">
+            <button class="ib" aria-label="上一项" title="上一项"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"></path></svg></button>
+            <span style="padding: 0 4px; font-variant-numeric: tabular-nums">1 / 3</span>
+            <button class="ib" aria-label="下一项" title="下一项"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"></path></svg></button>
+          </div>
+          <div class="g seg" role="group" aria-label="这项结果">
+            <button class="ib" aria-label="详情" title="详情：这次的输入与设置"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6"></circle><path d="M8 7.2V11M8 5v.01"></path></svg></button>
+            <button class="ib" aria-label="导出" title="导出…（⇧⌘E）"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M5 5.5l3-3 3 3"></path><path d="M4 8.5v4a1 1 0 001 1h6a1 1 0 001-1v-4"></path></svg></button>
+            <button class="ib" aria-label="带结果到工作流" title="带结果到工作流"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2.5" width="5.5" height="4.5" rx="1.4"></rect><rect x="9" y="9" width="5.5" height="4.5" rx="1.4"></rect><path d="M7 4.7h1.8a2 2 0 012 2V9"></path></svg></button>
+            <button class="ib" aria-label="更多" title="更多：按本次输入重新生成"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="12.5" cy="8" r="1.3"></circle></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="g" style="margin: 0 12px; border-radius: 24px; padding: 7px; display: flex; flex-direction: column; gap: 2px">
+        <label for="desc" class="vh">描述</label>
+        <textarea id="desc" rows="2" placeholder="描述曲风、乐器和人声…" style="border: 0; background: transparent; resize: none; padding: 6px 10px; outline: none; line-height: 1.45">Gentle acoustic folk, warm piano and soft percussion, clear solo vocal.</textarea>
+        <div aria-hidden="true" style="height: 1px; margin: 0 10px; background: rgba(255,255,255,.12)"></div>
+        <label for="lyrics" class="vh">歌词</label>
+        <textarea id="lyrics" rows="2" placeholder="歌词，每行一句" style="border: 0; background: transparent; resize: none; padding: 6px 10px; outline: none; line-height: 1.45">Morning light, a gentle tide
+Carry hope with every stride</textarea>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <button class="f" title="歌词语言" style="height: 32px; border: 0; border-radius: 16px; padding: 0 10px 0 12px; display: flex; align-items: center; gap: 6px"><span class="lbl">歌词语言</span>英语<svg aria-hidden="true" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="opacity: .7"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
+          <span class="lbl" style="flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">输入与结果会保存到快速创作记录</span>
+          <button title="生成（⌘↩）" style="height: 32px; border: 1px solid rgba(255,255,255,.30); border-radius: 16px; padding: 0 14px 0 12px; background: rgba(124,203,168,0.88); color: #0B1412; font-weight: 600; display: flex; align-items: center; gap: 6px; box-shadow: inset 0 1px 0 rgba(255,255,255,.5)">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M7 2l1.4 3.6L12 7l-3.6 1.4L7 12 5.6 8.4 2 7l3.6-1.4z"></path><path d="M12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"></path></svg>
+            生成<span style="font-weight: 500; opacity: .65">⌘↩</span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <aside class="g sq" aria-label="结果与历史" style="flex: 0 0 288px; min-width: 0; box-sizing: border-box; position: relative; border-radius: 18px; padding: 3px 8px 8px; display: flex; flex-direction: column; gap: 10px">
+      <div class="ph"><span aria-hidden="true" style="flex: 0 0 28px"></span><div style="flex: 1; min-width: 0; display: flex; justify-content: center"><div role="tablist" aria-label="右栏" class="tb"><button role="tab" aria-selected="true" class="sg on">结果</button><button role="tab" aria-selected="false" class="sg">历史</button></div></div><button class="ib tg" aria-label="收起右栏" title="收起右栏"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M9.8 3v10"></path></svg></button></div>
+      <span class="lbl" style="padding: 0 6px; font-size: 12px; font-weight: 600">结果与候选</span>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        
+          <button class="f sq" title="歌曲 · 第 1 项" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border: 0; border-radius: 10px; text-align: left; outline: 2px solid #7CCBA8; outline-offset: 2px">
+            <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8v10.4l8.5-5.2z"></path></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>歌曲 · 第 1 项</span><span class="lbl" style="font-size: 12px">5.20 s · 独立尝试 1</span></span>
+          </button>
+        
+          <button class="f sq" title="歌曲 · 第 2 项" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border: 0; border-radius: 10px; text-align: left; outline: 0 solid transparent; outline-offset: 2px">
+            <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8v10.4l8.5-5.2z"></path></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>歌曲 · 第 2 项</span><span class="lbl" style="font-size: 12px">5.20 s · 独立尝试 2</span></span>
+          </button>
+        
+          <button class="f sq" title="歌曲 · 第 3 项" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border: 0; border-radius: 10px; text-align: left; outline: 0 solid transparent; outline-offset: 2px">
+            <span aria-hidden="true" style="flex: 0 0 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8v10.4l8.5-5.2z"></path></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span>歌曲 · 第 3 项</span><span class="lbl" style="font-size: 12px">5.20 s · 独立尝试 3</span></span>
+          </button>
+        
+      </div>
+      <div style="flex: 1"></div>
+      <p class="lbl" style="margin: 0; padding: 0 6px 6px; font-size: 12px">更复杂的音频设置，在左上角模型菜单里选“在节点工作流中继续”。</p>
+    </aside>
+  </div>
+</div>
+</body></html>
