@@ -66,21 +66,35 @@ import DWorkbench
                     let h = 48 + (expanded ? panel + 8 : 0), dockWidth = WorkflowDockLayout.width(available: shell.center.width)
                     let dock = CGRect(x: shell.center.midX - dockWidth/2, y: shell.center.maxY-h, width: dockWidth, height: h)
                     #expect(!tools.intersects(dock))
-                    #expect(shell.panel(leading: true).minY == 100 && shell.panel(leading: false).maxY == 784)
+                    #expect(shell.panel(leading: true).minY == 52 && shell.panel(leading: false).maxY == 792)
                 }
             }
         }
     }
+    @Test func responsiveDefaultsAndDragLimitPreserveTheCenter() {
+        let state = WorkbenchSidebarState()
+        for (width, side, center): (CGFloat, CGFloat, CGFloat) in [(1080, 256, 536), (1100, 256, 556), (1280, 288, 672)] {
+            let viewport = CGSize(width: width, height: 800)
+            let layout = WorkbenchShellLayout(viewport: viewport, navigationTop: 8,
+                requested: state.requestedWidths(at: width), leading: true, trailing: true)
+            #expect(layout.widths.leading == side && layout.widths.trailing == side)
+            #expect(layout.center.width == center)
+            let dragged = WorkbenchShellLayout(viewport: viewport, navigationTop: 8,
+                requested: .init(leading: width, trailing: width), leading: true, trailing: true)
+            #expect(dragged.widths.leading == (width - 392) / 2 && dragged.widths.trailing == (width - 392) / 2)
+            #expect(dragged.center.width == 360)
+        }
+    }
     @Test func requestedWidthsSurviveNarrowWindowAndShellHasOneGeometry() {
-        let state = WorkbenchSidebarState(); state.requestedWidths = .init(leading: 370, trailing: 350)
+        let state = WorkbenchSidebarState(); state.leadingOverride = 370; state.trailingOverride = 350
         for width: CGFloat in [1440, 1080, 1440] {
             let shell = WorkbenchShellLayout(viewport: .init(width:width,height:740),navigationTop:48,
-                requested:state.requestedWidths,leading:true,trailing:true)
+                requested:state.requestedWidths(at: width),leading:true,trailing:true)
             #expect(shell.panel(leading:true).minY == shell.panel(leading:false).minY)
             #expect(shell.panel(leading:true).maxY == shell.panel(leading:false).maxY)
             #expect(shell.center.width >= 360)
         }
-        #expect(state.requestedWidths.leading == 370 && state.requestedWidths.trailing == 350)
+        #expect(state.leadingOverride == 370 && state.trailingOverride == 350)
     }
 
 }

@@ -140,9 +140,9 @@ struct WorkbenchResolvedAppearance {
 
 enum WorkbenchSurfaceMetrics {
     static let childRadius: CGFloat = 20
-    static let menuRadius: CGFloat = 12
-    static let menuPadding: CGFloat = 6
-    static let menuRowHeight: CGFloat = 32
+    static let menuRadius = WorkbenchDesign.Radius.panel
+    static let menuPadding = WorkbenchDesign.Space.inset
+    static let menuRowHeight = WorkbenchDesign.Height.menuRow
     static let actionRadius: CGFloat = 8
 }
 
@@ -463,6 +463,7 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     var owner: AnyHashable? = nil
     var standard = false
     var trackThickness: CGFloat? = nil
+    var compactNavigation = false
     var direction: WorkbenchSegmentGeometry.Direction = .horizontal
     var unavailable: Set<Value> = []
     var minimumItemLength: CGFloat = 0
@@ -479,6 +480,7 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     private var index: Int { choices.firstIndex(where: { $0.0 == selection }) ?? -1 }
     private var thickness: CGFloat { trackThickness ?? (standard ? 44 : 32) }
     private var itemMinimum: CGFloat {
+        if compactNavigation { return 56.5 }
         if standard && minimumItemLength == 0 { return 66 }
         return max(minimumItemLength, (choices.map { ($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max() ?? 0) + 24)
     }
@@ -494,11 +496,11 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     var body: some View {
         GeometryReader { proxy in
             let length = direction == .horizontal ? proxy.size.width : proxy.size.height
-            let geometry = WorkbenchSegmentGeometry(direction: direction, count: choices.count, length: length, thickness: thickness)
+            let geometry = WorkbenchSegmentGeometry(direction: direction, count: choices.count, length: length, thickness: thickness, compactNavigation: compactNavigation)
             ZStack(alignment: .topLeading) {
-                Capsule().fill(.clear).frame(width: geometry.track.width, height: geometry.track.height)
+                if !compactNavigation { Capsule().fill(.clear).frame(width: geometry.track.width, height: geometry.track.height)
                     .workbenchPanel(in: Capsule()).offset(x: geometry.track.minX, y: geometry.track.minY)
-                    .allowsHitTesting(false)
+                    .allowsHitTesting(false) }
                 ForEach(Array(choices.enumerated()), id: \.element.0) { i, choice in
                     let rect = geometry.lens(CGFloat(i), engagement: 0)
                     Button { select(i); focus = selection } label: { Text(choice.1).foregroundStyle(.clear) }
@@ -533,9 +535,9 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
         .frame(minWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
                idealWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
                maxWidth: direction == .horizontal ? .infinity : thickness + 8,
-               minHeight: direction == .horizontal ? thickness + 8 : itemMinimum * CGFloat(choices.count),
-               idealHeight: direction == .horizontal ? thickness + 8 : itemMinimum * CGFloat(choices.count),
-               maxHeight: direction == .horizontal ? thickness + 8 : .infinity)
+               minHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : itemMinimum * CGFloat(choices.count),
+               idealHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : itemMinimum * CGFloat(choices.count),
+               maxHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : .infinity)
         .opacity(enabled ? 1 : 0.45)
         .onChange(of: visible) { _, value in if !value { clear() } }
         .onChange(of: enabled) { _, value in if !value { clear() } }
@@ -653,7 +655,7 @@ struct WorkbenchIconButtonStyle: ButtonStyle {
                     .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed))
             } else {
                 configuration.label.font(.system(size: 16)).frame(width: diameter, height: diameter)
-                    .modifier(WorkbenchButtonFeedback(shape: RoundedRectangle(cornerRadius: 8), isPressed: configuration.isPressed))
+                    .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed, hoverOpacity: WorkbenchDesign.Ink.iconHover))
             }
         }.opacity(isEnabled ? 1 : 0.45)
     }
@@ -687,24 +689,30 @@ struct WorkbenchRowButtonStyle: ButtonStyle {
     }
 }
 
-private struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
+struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     let shape: S
     let isPressed: Bool
-    var ink: Color = .accentColor
+    var ink: Color = .primary
+    var hoverOpacity = WorkbenchDesign.Ink.hover
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var focused
     @State private var hovered = false
 
     func body(content: Content) -> some View {
+        let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
-                shape.fill(ink.opacity(isEnabled ? (isPressed ? 0.22 : (hovered || focused) ? 0.10 : 0) : 0))
+                shape.fill(ink.opacity(isEnabled ? (isPressed ? 0.22 : (hovered || focused) ? hoverOpacity : 0) : 0))
                     .allowsHitTesting(false)
             }
+            .scaleEffect(isPressed && motion ? 0.96 : 1)
+            .animation(motion ? .spring(response: 0.24, dampingFraction: 0.6) : nil, value: isPressed)
             .contentShape(.interaction, shape)
             .onHover { hovered = $0 }
             .workbenchMotion(value: hovered)
-            .workbenchMotion(value: isPressed)
+
     }
 }
 

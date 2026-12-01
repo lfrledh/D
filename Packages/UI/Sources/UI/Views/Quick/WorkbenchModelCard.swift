@@ -26,6 +26,8 @@ struct WorkbenchModelCard: View {
     var changeUnavailableReason: String? = nil
     var usingDefault = false
     var compact = false
+    var blockSymbol: String? = nil
+    var extraRows = WorkbenchMenuRows(items: [])
     @Environment(\.dLanguageStore) private var language
     @State private var details = false
     @Environment(\.workbenchMenuContext) private var helpOwner
@@ -38,6 +40,58 @@ struct WorkbenchModelCard: View {
         return descriptor?.title ?? choice?.displayName ?? consistencyText(language, modelID?.isEmpty == false ? "copy.boundModelUnavailable" : "copy.noModel")
     }
     var body: some View {
+        Group {
+            if let blockSymbol {
+                let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)
+                let prefix = [name, descriptor?.precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") + " · "
+                WorkbenchMenu(function) {
+                    if let change {
+                        WorkbenchMenuAction(consistencyText(language, "MODEL-CHANGE"), action: change).disabled(!canChange)
+                    }
+                    WorkbenchMenuAction(consistencyText(language, "MODEL-DETAILS")) { details = true }
+                    extraRows
+                } label: {
+                    WorkbenchModelBlockLabel(symbol: blockSymbol, title: function) {
+                        if let statusProject, let modelID {
+                            WorkbenchModelStatusText(identity: modelID, project: statusProject, fallback: status, prefix: prefix)
+                        } else { Text(prefix + status) }
+                    }
+                }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                    .help(function + " · " + prefix + status)
+                    .accessibilityIdentifier("quick-model-block")
+            } else { originalCard }
+        }.environment(\.workbenchMenuContext, "\(helpOwner):model:\(definition.id):\(modelID ?? "none")")
+        .workbenchSheet(isPresented: $details, title: workflowText(language, "childPanel.name.model")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack { Text(consistencyText(language, "MODEL-DETAILS")).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
+                    Text(name).font(.title3).textSelection(.enabled)
+                    Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).textSelection(.enabled)
+                    if blockSymbol != nil {
+                        ModelSpecificationSummary(descriptor: descriptor)
+                        ForEach(definition.inputs) { port in
+                            Text(consistencyText(language, "copy.input") + " · " + WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: true, language: language) + (port.required ? baselineText(language, "required") : baselineText(language, "optional")))
+                        }
+                        ForEach(definition.outputs) { port in
+                            Text(consistencyText(language, "copy.output") + " · " + WorkflowCanvasPresentation.portTitle(operationID: definition.id, port: port, input: false, language: language))
+                        }
+                    }
+                    if let descriptor {
+                        Text(descriptor.engine).textSelection(.enabled)
+                        Text(descriptor.precision).textSelection(.enabled)
+                    }
+                    DisclosureGroup(consistencyText(language, "copy.technical")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let modelID { Text(modelID).textSelection(.enabled) }
+                            if let descriptor { Text(descriptor.modelIdentity).textSelection(.enabled); Text(descriptor.revision).textSelection(.enabled) }
+                            Text(definition.id).textSelection(.enabled)
+                        }.font(.caption.monospaced())
+                    }
+                }.padding(20)
+            }.frame(minWidth: 480, idealWidth: 580, minHeight: 360).workbenchPresentation()
+        }
+    }
+    private var originalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(name).workbenchHelp("MODEL-CARD").font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if definition.modelKind != nil { ModelSpecificationSummary(descriptor: descriptor) }
@@ -66,26 +120,6 @@ struct WorkbenchModelCard: View {
                 if let change { Button(consistencyText(language, "MODEL-CHANGE"), action: change).workbenchHelp("MODEL-CHANGE", unavailableReason: canChange ? nil : changeUnavailableReason).disabled(!canChange) }
                 Button(consistencyText(language, "MODEL-DETAILS")) { details = true }.workbenchHelp("MODEL-DETAILS")
             }
-        }.environment(\.workbenchMenuContext, "\(helpOwner):model:\(definition.id):\(modelID ?? "none")")
-        .workbenchSheet(isPresented: $details, title: workflowText(language, "childPanel.name.model")) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack { Text(consistencyText(language, "MODEL-DETAILS")).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
-                    Text(name).font(.title3).textSelection(.enabled)
-                    Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).textSelection(.enabled)
-                    if let descriptor {
-                        Text(descriptor.engine).textSelection(.enabled)
-                        Text(descriptor.precision).textSelection(.enabled)
-                    }
-                    DisclosureGroup(consistencyText(language, "copy.technical")) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let modelID { Text(modelID).textSelection(.enabled) }
-                            if let descriptor { Text(descriptor.modelIdentity).textSelection(.enabled); Text(descriptor.revision).textSelection(.enabled) }
-                            Text(definition.id).textSelection(.enabled)
-                        }.font(.caption.monospaced())
-                    }
-                }.padding(20)
-            }.frame(minWidth: 480, idealWidth: 580, minHeight: 360).workbenchPresentation()
         }
     }
 }
@@ -106,5 +140,26 @@ extension EnvironmentValues {
     case .unavailable: baselineText(language, "readiness.unavailable")
     case .unsupported: baselineText(language, "readiness.unsupported")
     case .unknown: baselineText(language, "readiness.unknown")
+    }
+}
+
+struct WorkbenchModelBlockLabel<Subtitle: View>: View {
+    let symbol: String
+    let title: String
+    @ViewBuilder let subtitle: () -> Subtitle
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 16)).frame(width: 32, height: 32)
+                .background(palette.ink(WorkbenchDesign.Ink.toggle), in: Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.semibold))
+                subtitle().font(.caption).foregroundStyle(palette.secondaryColor)
+            }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+        }.padding(.leading, 8).padding(.trailing, 10).frame(maxWidth: .infinity).frame(height: 52)
+            .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
     }
 }

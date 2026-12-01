@@ -11,25 +11,27 @@ struct WorkbenchShellLayout: Equatable {
          requested: WorkbenchPanelWidths, leading: Bool, trailing: Bool) {
         self.viewport = viewport; self.navigationTop = navigationTop; self.modeWidth = modeWidth
         self.leading = leading; self.trailing = trailing
-        let maximum = max(260, (viewport.width - 32 - 24 - 360) / 2)
+        let maximum = Self.maximumWidth(at: viewport.width)
         widths = .init(leading: min(requested.leading, maximum), trailing: min(requested.trailing, maximum))
     }
-    var panelTop: CGFloat { navigationTop + 40 + 12 }
-    var panelHeight: CGFloat { max(1, viewport.height - panelTop - 16) }
+    static func maximumWidth(at width: CGFloat) -> CGFloat { max(0, (width - 392) / 2) }
+    var panelTop: CGFloat { WorkbenchDesign.Shell.panelTop }
+    var panelHeight: CGFloat { max(1, viewport.height - panelTop - 8) }
     func panel(leading: Bool) -> CGRect {
         let width = leading ? widths.leading : widths.trailing
-        return .init(x: leading ? 16 : viewport.width - 16 - width, y: panelTop, width: width, height: panelHeight)
+        return .init(x: leading ? 8 : viewport.width - 8 - width, y: panelTop, width: width, height: panelHeight)
     }
     var center: CGRect {
-        let left = 16 + (leading ? widths.leading : 48) + 12
-        let right = viewport.width - 16 - (trailing ? widths.trailing : 48) - 12
+        let left = 8 + (leading ? widths.leading : 36) + 8
+        let right = viewport.width - 8 - (trailing ? widths.trailing : 36) - 8
         return .init(x: left, y: panelTop, width: max(1, right - left), height: panelHeight)
     }
     var navigationWidth: CGFloat { max(264, min(600, viewport.width - 2 * (16 + modeWidth + 12))) }
 }
-private struct WorkbenchNavigationTopKey: EnvironmentKey { static let defaultValue: CGFloat = 48 }
+private struct WorkbenchNavigationTopKey: EnvironmentKey { static let defaultValue: CGFloat = 8 }
 private struct WorkbenchNavigationModeWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 232 }
 extension EnvironmentValues {
+    @Entry var workbenchMaximumSidebarWidth: CGFloat = 444
     var workbenchNavigationTop: CGFloat { get { self[WorkbenchNavigationTopKey.self] } set { self[WorkbenchNavigationTopKey.self] = newValue } }
     var workbenchNavigationModeWidth: CGFloat { get { self[WorkbenchNavigationModeWidthKey.self] } set { self[WorkbenchNavigationModeWidthKey.self] = newValue } }
 }

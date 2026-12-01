@@ -687,7 +687,7 @@ struct ChatWorkbenchView: View {
             let sidebarShown = showSidebar
             let inspectorShown = showInspector
             let shell = WorkbenchShellLayout(viewport: geometry.size, navigationTop: navigationTop,
-                requested: sidebars.requestedWidths, leading: sidebarShown, trailing: inspectorShown)
+                requested: sidebars.requestedWidths(at: geometry.size.width), leading: sidebarShown, trailing: inspectorShown)
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                 Group {
@@ -717,12 +717,12 @@ struct ChatWorkbenchView: View {
                 .transaction { $0.animation = nil }
                 .chatMeasured("conversation", probe: layoutProbe)
                 .position(x: shell.center.midX, y: shell.center.midY)
-                .workbenchMorph(value: sidebarShown).workbenchMorph(value: inspectorShown)
+                .transaction { $0.animation = nil }
 
                 WorkbenchSidebar(leading: true, expanded: sidebarShown,
                     title: consistencyText(language, "tabs." + preparationTab.rawValue),
                     identifier: "chat-sessions-toggle", hostIdentifier: "chat-sessions-host",
-                    toggle: { showSidebar.toggle(); sidebarWasPresented = showSidebar }) {
+                    toggle: { showSidebar.toggle(); sidebarWasPresented = showSidebar }, header: { AnyView(preparationTabs) }) {
                         configurationPane
                     }.frame(width: shell.widths.leading, height: shell.panelHeight)
                     .chatMeasured("sessions-pane", probe: layoutProbe)
@@ -730,7 +730,7 @@ struct ChatWorkbenchView: View {
                 WorkbenchSidebar(leading: false, expanded: inspectorShown,
                     title: consistencyText(language, inspectorTab == .artifacts ? "tabs.results" : "tabs.sources"),
                     identifier: "chat-inspector-toggle", hostIdentifier: "chat-inspector-host",
-                    toggle: { showInspector.toggle() }) {
+                    toggle: { showInspector.toggle() }, header: { AnyView(inspectorTabs) }) {
                         if let session { inspector(session) }
                         else { Text(label("noConversation", "尚未选择对话")).foregroundStyle(.secondary).padding() }
                     }.frame(width: shell.widths.trailing, height: shell.panelHeight)
@@ -739,6 +739,7 @@ struct ChatWorkbenchView: View {
             }
             // Pane content owns its clipping. The layout container must leave
             // room for each floating plate's outer shadow.
+            .environment(\.workbenchMaximumSidebarWidth, WorkbenchShellLayout.maximumWidth(at: geometry.size.width))
             .environment(\.workbenchPanelWidths, shell.widths)
             .onAppear { sidebarWasPresented = sidebarShown; lastBodyWidth = geometry.size.width }
             .onChange(of: geometry.size.width) { _, width in lastBodyWidth = width }
@@ -922,13 +923,16 @@ struct ChatWorkbenchView: View {
 
     /// One left pane: model/next-request controls by default, with the original
     /// conversation browser a directly reachable alternate (never a fifth pane).
-    private var configurationPane: some View {
-        VStack(spacing: 0) {
-            WorkbenchSidebarTabs(title: consistencyText(language, "BAR-LEFT"), selection: $preparationTab, choices: [
+    private var preparationTabs: some View {
+        WorkbenchSidebarTabs(title: consistencyText(language, "BAR-LEFT"), selection: $preparationTab, choices: [
                 (.settings, consistencyText(language, "TAB-CHAT-LEFT-SETTINGS")),
                 (.assets, consistencyText(language, "TAB-CHAT-LEFT-ASSETS")),
                 (.conversations, consistencyText(language, "TAB-CHAT-LEFT-CHATS")),
-                (.tools, consistencyText(language, "TAB-CHAT-LEFT-TOOLS"))], helpPrefix: "TAB-CHAT-LEFT-")
+                (.tools, consistencyText(language, "TAB-CHAT-LEFT-TOOLS"))], helpPrefix: "TAB-CHAT-LEFT-", measurementScope: "chat-left")
+    }
+    private var configurationPane: some View {
+        VStack(spacing: 0) {
+
             WorkbenchSidebarPages(selection: preparationTab, choices: ChatPreparationTab.allCases, identifier: "chat-left") { tab in
                 switch tab {
                 case .settings: configurationContent
@@ -1650,11 +1654,14 @@ ScrollViewReader { proxy in
         }
     }
 
+    private var inspectorTabs: some View {
+        WorkbenchSidebarTabs(title: consistencyText(language, "BAR-RIGHT"), selection: $inspectorTab, choices: [
+                (.artifacts, consistencyText(language, "TAB-CHAT-RIGHT-RESULTS")),
+                (.sources, consistencyText(language, "TAB-CHAT-RIGHT-SOURCES"))], helpPrefix: "TAB-CHAT-RIGHT-", measurementScope: "chat-right")
+    }
     private func inspector(_ session: ChatSession) -> some View {
         VStack(spacing: 0) {
-            WorkbenchSidebarTabs(title: consistencyText(language, "BAR-RIGHT"), selection: $inspectorTab, choices: [
-                (.artifacts, consistencyText(language, "TAB-CHAT-RIGHT-RESULTS")),
-                (.sources, consistencyText(language, "TAB-CHAT-RIGHT-SOURCES"))], helpPrefix: "TAB-CHAT-RIGHT-")
+
             WorkbenchSidebarPages(selection: inspectorTab, choices: ChatInspectorTab.allCases, identifier: "chat-right") { tab in
                 if tab == .artifacts { artifactsContent(session) }
                 else { sourcesContent(session) }

@@ -27,6 +27,7 @@ import SwiftUI
     let legacyFill: NSColor?
     let readability: WorkbenchReadabilitySettings
     var nativeGlass = false
+    var pointSize: CGFloat = 13
     var colorScheme: ColorScheme = .light
     var increasedContrast = false
     var appearanceName: NSAppearance.Name {
@@ -46,7 +47,7 @@ import SwiftUI
         return .init(owner: owner, palette: value.palette, strength: value.strength,
             drawsGlass: value.nativeGlass, legacyFill: value.legacyBlend.map { NSColor(value.palette.panelFill(canvasBlend: $0)) },
             readability: value.readability, nativeGlass: value.nativeGlass,
-            colorScheme: value.scheme, increasedContrast: value.increasedContrast)
+            pointSize: CGFloat(preferences.textPointSize), colorScheme: value.scheme, increasedContrast: value.increasedContrast)
     }
 }
 @MainActor private final class WorkbenchPopupEntry {
@@ -70,7 +71,8 @@ import SwiftUI
     let index: Int
     var menuHighlighted = false { didSet { needsDisplay = true } }
     var foreground = NSColor.labelColor
-    var accent = NSColor.controlAccentColor
+    var secondary = NSColor.secondaryLabelColor
+    var pointSize: CGFloat = 13
     private var tracking: NSTrackingArea?
     init(entry: WorkbenchPopupEntry, depth: Int, index: Int) {
         self.entry = entry; self.depth = depth; self.index = index
@@ -95,23 +97,55 @@ import SwiftUI
     }
     override func mouseEntered(with event: NSEvent) { popup?.hover(depth: depth, index: index) }
     @objc private func pressed() { popup?.activate(depth: depth, index: index) }
+    private var labelStart: CGFloat { entry.display.symbol == nil ? 10 : 33 }
+    private var trailingSymbol: String? {
+        if !entry.children.isEmpty { return "chevron.right" }
+        return entry.display.checked ? "checkmark" : nil
+    }
+    private var accessoryWidth: CGFloat {
+        let shortcut = entry.display.shortcut ?? ""
+        let width = (shortcut as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize * 12 / 13)]).width
+        return (trailingSymbol == nil ? 0 : 20) + (shortcut.isEmpty ? 0 : ceil(width) + 8)
+    }
+    var preferredWidth: CGFloat {
+        labelStart + (entry.display.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize)]).width + accessoryWidth + 10
+    }
+    private func titleSize(width: CGFloat) -> CGSize {
+        let available = max(1, width - labelStart - accessoryWidth - 10)
+        let height = (entry.display.title as NSString).boundingRect(with: CGSize(width: available, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: pointSize)]).height
+        return CGSize(width: available, height: ceil(height))
+    }
+    func height(for width: CGFloat) -> CGFloat { max(WorkbenchSurfaceMetrics.menuRowHeight, titleSize(width: width).height + 8) }
+    private func drawSymbol(_ name: String, size: CGFloat, x: CGFloat, color: NSColor) {
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return }
+        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .regular).applying(.init(paletteColors: [color]))
+        let icon = image.withSymbolConfiguration(configuration) ?? image
+        icon.draw(in: .init(x: x, y: bounds.midY - size / 2, width: size, height: size))
+    }
     override func draw(_ dirtyRect: NSRect) {
-        if menuHighlighted && entry.eligible {
-            accent.withAlphaComponent(0.16).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 6, yRadius: 6).fill()
+        if (menuHighlighted && entry.eligible) || entry.display.checked {
+            foreground.withAlphaComponent(menuHighlighted ? WorkbenchDesign.Ink.menuHover : WorkbenchDesign.Ink.listSelected).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: WorkbenchDesign.Radius.block, yRadius: WorkbenchDesign.Radius.block).fill()
         }
-        let ink = (entry.display.role == .destructive ? NSColor.systemRed : foreground).withAlphaComponent(entry.eligible ? 1 : 0.42)
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: ink, .paragraphStyle: paragraph]
-        if entry.display.checked { ("✓" as NSString).draw(in: .init(x: 7, y: 8, width: 17, height: 18), withAttributes: attributes) }
-        var titleX: CGFloat = 27
-        if let symbol = entry.display.symbol, let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
-            (icon.withSymbolConfiguration(.init(paletteColors: [ink])) ?? icon).draw(in: .init(x: 27, y: 9, width: 14, height: 14)); titleX = 47
+        let alpha: CGFloat = entry.eligible ? 1 : WorkbenchDesign.Ink.disabled
+        let ink = (entry.display.role == .destructive ? NSColor.systemRed : foreground).withAlphaComponent(alpha)
+        let quiet = secondary.withAlphaComponent(alpha)
+        if let symbol = entry.display.symbol { drawSymbol(symbol, size: 15, x: 10, color: ink) }
+        let size = titleSize(width: bounds.width)
+        (entry.display.title as NSString).draw(with: NSRect(x: labelStart, y: (bounds.height - size.height)/2,
+            width: size.width, height: size.height), options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: ink])
+        var end = bounds.maxX - 10
+        if let symbol = trailingSymbol {
+            let side: CGFloat = symbol == "checkmark" ? 12 : 11
+            drawSymbol(symbol, size: side, x: end - side, color: quiet); end -= 20
         }
-        let trailing = !entry.children.isEmpty ? "›" : (entry.display.shortcut ?? "")
-        let trailingWidth = trailing.isEmpty ? 0 : max(18, (trailing as NSString).size(withAttributes: attributes).width)
-        (entry.display.title as NSString).draw(in: .init(x: titleX, y: 8, width: max(0, bounds.width-titleX-trailingWidth-20), height: 18), withAttributes: attributes)
-        (trailing as NSString).draw(in: .init(x: bounds.width-trailingWidth-9, y: 8, width: trailingWidth, height: 18), withAttributes: attributes)
+        if let shortcut = entry.display.shortcut {
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: pointSize * 12 / 13), .foregroundColor: quiet]
+            let extent = (shortcut as NSString).size(withAttributes: attributes)
+            (shortcut as NSString).draw(at: NSPoint(x: end - extent.width, y: (bounds.height - extent.height)/2), withAttributes: attributes)
+        }
     }
 }
 private final class WorkbenchPopupDocument: NSView { override var isFlipped: Bool { true } }
@@ -129,7 +163,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     weak var parentRow: WorkbenchPopupRow?
     init(entries: [WorkbenchPopupEntry], depth: Int, style: WorkbenchPopupStyle, popup: WorkbenchPopupOverlay) {
         self.entries = entries; super.init(frame: .zero)
-        wantsLayer = true; layer?.cornerRadius = WorkbenchSurfaceMetrics.menuRadius; layer?.masksToBounds = false; layer?.borderWidth = 0.6
+        wantsLayer = true; layer?.cornerRadius = WorkbenchSurfaceMetrics.menuRadius; layer?.masksToBounds = false
         setAccessibilityElement(false); glass.setAccessibilityElement(false)
         nativeGlass.cornerRadius = WorkbenchSurfaceMetrics.menuRadius; nativeGlass.style = .regular
         nativeGlass.setAccessibilityElement(false); foreground.setAccessibilityElement(false)
@@ -139,16 +173,18 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         document.setAccessibilityElement(false); foreground.addSubview(scroll)
         foreground.addSubview(glass, positioned: .below, relativeTo: scroll)
         for (i,entry) in entries.enumerated() {
-            if entry.captured.separator { let line = NSBox(); line.boxType = .separator; document.addSubview(line); separators[i] = line; rows.append(nil) }
+            if entry.captured.separator { let line = NSBox(); line.boxType = .custom; line.borderType = .noBorder; document.addSubview(line); separators[i] = line; rows.append(nil) }
             else { let row = WorkbenchPopupRow(entry: entry, depth: depth, index: i); row.popup = popup; document.addSubview(row); rows.append(row) }
         }
         apply(style)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override var isFlipped: Bool { true }
-    var documentHeight: CGFloat { entries.reduce(0) { $0 + ($1.captured.separator ? 9 : 32) } }
+    func documentHeight(width: CGFloat) -> CGFloat {
+        rows.reduce(0) { $0 + ($1?.height(for: width) ?? 11) }
+    }
     var proposedWidth: CGFloat {
-        min(420, max(220, entries.map { ( ($0.display.title + ($0.display.shortcut ?? "")) as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width + ($0.display.symbol == nil ? 64 : 84) }.max() ?? 220))
+        min(320, max(200, (rows.compactMap { $0?.preferredWidth }.max() ?? 0) + 2 * WorkbenchSurfaceMetrics.menuPadding))
     }
     func apply(_ style: WorkbenchPopupStyle) {
         if glass.owner !== style.owner || usesNativeGlass != style.nativeGlass { detach() }
@@ -167,20 +203,21 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         } else {
             if foreground.superview !== self { nativeGlass.contentView = nil; addSubview(foreground) }
             glass.isHidden = style.legacyFill != nil; layer?.backgroundColor = style.legacyFill?.cgColor
-            layer?.borderWidth = 0.6; layer?.borderColor = style.foreground.withAlphaComponent(0.22).cgColor
+            layer?.borderWidth = 0
         }
         style.owner?.surfaces.add(glass); glass.needsDisplay = true
-        for row in rows.compactMap({ $0 }) { row.foreground = style.foreground; row.accent = style.accent; row.refresh() }
+        for line in separators.values { line.fillColor = style.foreground.withAlphaComponent(WorkbenchDesign.Ink.menuSeparator) }
+        for row in rows.compactMap({ $0 }) { row.foreground = style.foreground; row.secondary = NSColor(style.palette.secondaryColor); row.pointSize = style.pointSize; row.refresh() }
         needsLayout = true
     }
     func detach() { glass.owner?.readability.remove(glass); glass.owner?.surfaces.remove(glass); glass.owner = nil }
     override func layout() {
-        super.layout(); glass.frame = bounds; nativeGlass.frame = bounds; foreground.frame = bounds; scroll.frame = bounds.insetBy(dx: 6, dy: 6)
-        let width = scroll.contentSize.width; document.frame = .init(x: 0, y: 0, width: width, height: documentHeight)
+        super.layout(); glass.frame = bounds; nativeGlass.frame = bounds; foreground.frame = bounds; scroll.frame = bounds.insetBy(dx: WorkbenchSurfaceMetrics.menuPadding, dy: WorkbenchSurfaceMetrics.menuPadding)
+        let width = scroll.contentSize.width; document.frame = .init(x: 0, y: 0, width: width, height: documentHeight(width: width))
         var y: CGFloat = 0
         for i in entries.indices {
-            if entries[i].captured.separator { separators[i]?.frame = .init(x: 6, y: y+4, width: max(0,width-12), height: 1); y += 9 }
-            else { rows[i]?.frame = .init(x: 0, y: y, width: width, height: 32); y += 32 }
+            if entries[i].captured.separator { separators[i]?.frame = .init(x: 10, y: y+5, width: max(0,width-20), height: 1); y += 11 }
+            else if let row = rows[i] { let height = row.height(for: width); row.frame = .init(x: 0, y: y, width: width, height: height); y += height }
         }
         glass.owner?.readability.update(glass)
     }
@@ -265,11 +302,11 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         let area = presentationWindow.map { convert($0.contentLayoutRect, from: nil).intersection(bounds).insetBy(dx: 8,dy: 8) } ?? bounds
         guard area.width > 0, area.height > 0 else { return }
         for (depth,pane) in panes.enumerated() {
-            let w = min(pane.proposedWidth,area.width), h = min(pane.documentHeight+12,area.height*0.7)
+            let w = min(pane.proposedWidth,area.width), h = min(pane.documentHeight(width: max(1,w - 2 * WorkbenchSurfaceMetrics.menuPadding)) + 2 * WorkbenchSurfaceMetrics.menuPadding,area.height*0.7)
             let anchor = depth == 0 ? convert(trigger.bounds,from:trigger) : pane.parentRow.map { convert($0.bounds,from:$0) } ?? .zero
-            var x = anchor.minX, y = anchor.maxY+4
-            if depth == 0 { if y+h > area.maxY { y = anchor.minY-h-4 } }
-            else { x = panes[depth-1].frame.maxX+4; if x+w > area.maxX { x = panes[depth-1].frame.minX-w-4 }; y = anchor.minY-6 }
+            var x = anchor.minX, y = anchor.maxY+6
+            if depth == 0 { if y+h > area.maxY { y = anchor.minY-h-6 } }
+            else { x = panes[depth-1].frame.maxX+4; if x+w > area.maxX { x = panes[depth-1].frame.minX-w-4 }; y = anchor.minY - WorkbenchSurfaceMetrics.menuPadding }
             pane.frame = .init(x:max(area.minX,min(x,area.maxX-w)), y:max(area.minY,min(y,area.maxY-h)), width:w,height:h)
             pane.needsLayout = true; pane.layoutSubtreeIfNeeded()
         }

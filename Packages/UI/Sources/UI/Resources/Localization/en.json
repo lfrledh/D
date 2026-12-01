@@ -3,6 +3,10 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "shell.global.libraryHelp": "Library: assets and results from all projects",
+    "shell.global.modelsHelp": "Models and Downloads (⇧⌘M)",
+    "shell.global.settingsHelp": "Settings (⌘,)",
+    "quick.input.openLibrary": "Open Library…",
     "workflow.operation.d.model.qwen35-9b.field.topK": "Top K",
     "workflow.operation.d.model.qwen35-9b.field.minP": "Min P",
     "workflow.operation.d.model.qwen35-9b.field.presencePenalty": "Presence penalty",

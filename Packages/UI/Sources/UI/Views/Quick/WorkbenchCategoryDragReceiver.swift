@@ -8,15 +8,19 @@ struct WorkbenchSegmentGeometry: Equatable {
     var count = 4
     var length: CGFloat = 264
     var thickness: CGFloat = 44
-    var itemLength: CGFloat { count > 0 ? length / CGFloat(count) : 0 }
-    var slotSize: CGSize { direction == .horizontal ? .init(width: length, height: thickness + 8) : .init(width: thickness + 8, height: length) }
-    var track: CGRect { direction == .horizontal ? .init(x: 0, y: 4, width: length, height: thickness) : .init(x: 4, y: 0, width: thickness, height: length) }
+    var compactNavigation = false
+    var gap: CGFloat { compactNavigation ? 2 : 0 }
+    var itemLength: CGFloat { count > 0 ? (length - gap * CGFloat(count - 1)) / CGFloat(count) : 0 }
+    var stride: CGFloat { itemLength + gap }
+    var crossInset: CGFloat { compactNavigation ? 0 : 4 }
+    var slotSize: CGSize { direction == .horizontal ? .init(width: length, height: thickness + 2 * crossInset) : .init(width: thickness + 2 * crossInset, height: length) }
+    var track: CGRect { direction == .horizontal ? .init(x: 0, y: crossInset, width: length, height: thickness) : .init(x: crossInset, y: 0, width: thickness, height: length) }
     func coordinate(_ point: CGPoint) -> CGFloat { direction == .horizontal ? point.x : point.y }
     func lens(_ position: CGFloat, engagement: CGFloat) -> CGRect {
-        let cross = thickness + 4 * min(1, max(0, engagement))
-        let along = position * itemLength
-        return direction == .horizontal ? .init(x: along, y: (thickness + 8 - cross) / 2, width: itemLength, height: cross)
-            : .init(x: (thickness + 8 - cross) / 2, y: along, width: cross, height: itemLength)
+        let cross = thickness + crossInset * min(1, max(0, engagement))
+        let along = position * stride
+        return direction == .horizontal ? .init(x: along, y: (thickness + 2 * crossInset - cross) / 2, width: itemLength, height: cross)
+            : .init(x: (thickness + 2 * crossInset - cross) / 2, y: along, width: cross, height: itemLength)
     }
     func target(_ position: CGFloat, available: Set<Int>, original: Int) -> Int? {
         let candidates = available.filter { $0 >= 0 && $0 < count }
@@ -126,7 +130,7 @@ final class WorkbenchCategoryDragView: NSView {
     }
     private func preview(at point: CGPoint) -> CGFloat {
         guard let start else { return CGFloat(selection) }
-        return min(CGFloat(max(0, geometry.count - 1)), max(0, startPresentation + (geometry.coordinate(point) - geometry.coordinate(start)) / geometry.itemLength))
+        return min(CGFloat(max(0, geometry.count - 1)), max(0, startPresentation + (geometry.coordinate(point) - geometry.coordinate(start)) / geometry.stride))
     }
     override func mouseDragged(with event: NSEvent) {
         guard start != nil, enabled, !isHiddenOrHasHiddenAncestor, owner == startOwner, selection == startSelection else { cancel(); return }

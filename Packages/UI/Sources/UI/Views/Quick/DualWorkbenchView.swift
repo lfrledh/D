@@ -131,7 +131,7 @@ public struct DualWorkbenchView: View {
     @State private var navigationIntent = UUID()
     @State private var previewNavigationRequest = UUID()
     @State private var libraryVisible = false
-    @State private var expandedLibraryMode: WorkflowCanvasLibraryMode = .nodes
+    @State private var expandedLibraryMode: WorkflowCanvasLibraryMode? = .nodes
     @State private var expandedLibraryForCanvas = false
     @State private var documentsInstance: UUID?
     @State private var documentsName = ""
@@ -156,7 +156,7 @@ public struct DualWorkbenchView: View {
             libraryVisible = false; navigation.source(call)
         })
     }
-    private func openLibrary(_ mode: WorkflowCanvasLibraryMode, forCanvas: Bool, context: WorkflowLibraryContext? = nil, clearContext: @escaping () -> Void = {}) {
+    private func openLibrary(_ mode: WorkflowCanvasLibraryMode?, forCanvas: Bool, context: WorkflowLibraryContext? = nil, clearContext: @escaping () -> Void = {}) {
         expandedLibraryContext = context; clearExpandedContext = clearContext
         expandedLibraryMode = mode; expandedLibraryForCanvas = forCanvas
         modelPickerCategory = nil; libraryVisible = true
@@ -497,17 +497,41 @@ public struct DualWorkbenchView: View {
             else if let failure { issueValue = failure }
         }
     }
-    @State private var navigationModeWidth: CGFloat = 232
-    @State private var navigationTop: CGFloat = 48
+    private let navigationModeWidth: CGFloat = 58
+    private let navigationTop = WorkbenchDesign.Shell.stripTop
     @State private var windowControlSize = CGSize(width: 80, height: 32)
+    @Namespace private var modeIndicator
+    @Environment(\.accessibilityReduceMotion) private var reduceShellMotion
+    @Environment(\.colorScheme) private var shellScheme
+    private var shellPalette: WorkbenchPalette {
+        automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.palette(for: shellScheme)
+    }
     private var modeSwitcher: some View {
-        WorkbenchGlassSegments(title: t("workspaceMode"), selection: Binding(get: { entry }, set: { navigate(to: $0) }),
-            choices: [(Entry.quick, layoutText(language, "quick")), (.workflow, layoutText(language, "workflow"))],
-            owner: AnyHashable("\(displayedOwner.manifest?.effectiveInstanceID.uuidString ?? "none"):\(displayedOwner.projectSession.navigationEpoch)"),
-            standard: true, trackThickness: 32, minimumItemLength: 108)
-            .fixedSize(horizontal: true, vertical: false).frame(height: 40)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { navigationModeWidth = $0 }
-            .accessibilityIdentifier("workbench-entry").workbenchHelp("APP-MODE")
+        HStack(spacing: 2) {
+            ForEach(Entry.allCases, id: \.self) { mode in
+                let title = layoutText(language, mode == .quick ? "quick" : "workflow")
+                Button { navigate(to: mode) } label: {
+                    Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: 15))
+                        .foregroundStyle(shellPalette.ink(entry == mode ? 1 : 0.8)).frame(width: 28, height: 28)
+                        .background { if entry == mode { Circle().fill(shellPalette.ink(WorkbenchDesign.Ink.selected))
+                            .matchedGeometryEffect(id: "mode", in: modeIndicator) } }
+                }
+                .buttonStyle(WorkbenchChromeButtonStyle()).help(title).accessibilityLabel(title)
+                .accessibilityAddTraits(entry == mode ? .isSelected : [])
+                .accessibilityIdentifier("workbench-entry-" + mode.rawValue)
+            }
+        }
+        .animation(reduceShellMotion || automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: entry)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("workbench-entry").workbenchHelp("APP-MODE")
+    }
+    private func globalButton(_ id: String, symbol: String, action: @escaping () -> Void) -> some View {
+        let title = workflowText(language, "shell.global." + id + "Help")
+        return Button {
+            guard commandScope.permitsCommands, controlsEnabled, canPresentSettings else { return }
+            action()
+        } label: { Image(systemName: symbol).frame(width: 28, height: 28) }
+        .buttonStyle(WorkbenchIconButtonStyle()).help(title).accessibilityLabel(title)
+        .accessibilityIdentifier("workbench-global-" + id)
     }
 
     @ViewBuilder private var workspaceContent: some View {
@@ -605,34 +629,54 @@ public struct DualWorkbenchView: View {
 
         }
         .frame(minWidth: WorkbenchSidebarLayout.minimumWindowWidth, minHeight: 580)
-        .background(WorkbenchTopNavigationMeasure { navigationTop = $0 })
+
         .environment(\.workbenchNavigationTop, navigationTop)
         .environment(\.workbenchNavigationModeWidth, navigationModeWidth)
+        .overlay(alignment: .top) {
+            GeometryReader { proxy in
+                let span = max(0, (proxy.size.width - WorkbenchDesign.Shell.navWidth) / 2)
+                HStack(spacing: 0) {
+                    WorkbenchWindowDragRegion().frame(width: span)
+                    Spacer(minLength: WorkbenchDesign.Shell.navWidth)
+                    WorkbenchWindowDragRegion().frame(width: span)
+                }
+            }.frame(height: 36).padding(.top, navigationTop)
+        }
         .overlay(alignment: .top) {
             if entry == .quick {
                 let dragOwner = quick
                 let dragStore = quickModel.projectSession.currentStore
-                WorkbenchCategoryPicker(selection: quick.category, owner: ObjectIdentifier(quick), enabled: !quickOwnerIsChanging) { category in
-                    guard entry == .quick, quick === dragOwner, quickModel.projectSession.currentStore === dragStore else { return }
-                    selectCategory(category)
-                }.workbenchHelp("QUICK-MODALITY")
-                    .frame(width: 264, height: 40).padding(.top, navigationTop)
+                WorkbenchNavigationShell {
+                    WorkbenchCategoryPicker(selection: quick.category, owner: ObjectIdentifier(quick), enabled: !quickOwnerIsChanging) { category in
+                        guard entry == .quick, quick === dragOwner, quickModel.projectSession.currentStore === dragStore else { return }
+                        selectCategory(category)
+                    }.workbenchHelp("QUICK-MODALITY")
+                }.padding(.top, navigationTop)
             }
         }
+        .overlay(alignment: .top) { modeSwitcher.offset(x: -121.5).padding(.top, navigationTop + 4) }
         .environment(\.workbenchWindowControlSize, windowFullScreen ? CGSize(width: 80, height: 32) : windowControlSize)
         .overlay(alignment: .topLeading) {
-            WorkbenchNativeWindowControls(fullScreen: $windowFullScreen, size: $windowControlSize).padding(.leading, 16).padding(.top, 8)
+            WorkbenchNativeWindowControls(fullScreen: $windowFullScreen, size: $windowControlSize)
+                .padding(.leading, 12).padding(.top, max(0, 26 - windowControlSize.height / 2))
         }
         .overlay(alignment: .topTrailing) {
-            WorkbenchWindowDragRegion().frame(width: 120, height: 28).padding(.trailing, 16).padding(.top, 8)
-        }
-        .overlay(alignment: .topLeading) { modeSwitcher.padding(.leading, 16).padding(.top, navigationTop) }
-        .overlay(alignment: .topTrailing) {
-            if entry == .quick, let identity = quickModelIdentity, quickModel.projectSession.explicitModelChecking.contains(identity) {
-                ProgressView().controlSize(.small).help(t("checkingModel")).padding(.top, navigationTop + 10).padding(.trailing, 24)
-            } else if entry == .workflow, !canvasModel.projectSession.explicitModelChecking.isDisjoint(with: graphModelIdentities) {
-                ProgressView().controlSize(.small).help(t("checkingWorkflow")).padding(.top, navigationTop + 10).padding(.trailing, 24)
-            }
+            HStack(spacing: 8) {
+                if entry == .quick, let identity = quickModelIdentity, quickModel.projectSession.explicitModelChecking.contains(identity) {
+                    ProgressView().controlSize(.small).help(t("checkingModel"))
+                } else if entry == .workflow, !canvasModel.projectSession.explicitModelChecking.isDisjoint(with: graphModelIdentities) {
+                    ProgressView().controlSize(.small).help(t("checkingWorkflow"))
+                }
+                HStack(spacing: 2) {
+                    globalButton("library", symbol: "books.vertical") {
+                        expandedContainerNavigation = nil
+                        openLibrary(nil, forCanvas: entry == .workflow)
+                    }
+                    globalButton("models", symbol: "cube") { library.presentManagement() }
+                    globalButton("settings", symbol: "gearshape") { presentSettings() }
+                }.padding(4).workbenchPanel(in: Capsule()).disabled(!canPresentSettings)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("workbench-global")
+            }.padding(.top, navigationTop).padding(.trailing, 8)
         }
     }
     private var menuContext: String {

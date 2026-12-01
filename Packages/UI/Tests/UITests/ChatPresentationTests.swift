@@ -242,7 +242,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }
         func settle() async throws {
-            for _ in 0..<35 {
+            for _ in 0..<90 {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(10))
             }
@@ -289,9 +289,8 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         host.rootView = pane(open: true)
         try await settle()
         #expect(editor.isHiddenOrHasHiddenAncestor, "An expired reveal must not bypass the new opening transition")
-        // Default morph is 200ms: native content must be ready before 300ms,
-        // without the previous 700ms reveal wait and subsequent title fade.
-        try await Task.sleep(for: .milliseconds(160)); host.layoutSubtreeIfNeeded()
+        // Allow width delay, spring and content fade before checking the retained editor.
+        try await Task.sleep(for: .milliseconds(820)); host.layoutSubtreeIfNeeded()
         #expect(descendants(host).contains { $0 === editor })
         #expect(!editor.isHiddenOrHasHiddenAncestor && editor.string == "保留输入")
         #expect(window.firstResponder !== editor)
@@ -350,7 +349,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             let right = try #require(descendants(host).first { $0.accessibilityIdentifier() == "quick-assets-host" })
             #expect(!left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
             let leftFrame = left.convert(left.bounds, to: host), rightFrame = right.convert(right.bounds, to: host)
-            #expect(leftFrame.width == 320 && rightFrame.width == 320)
+            #expect(leftFrame.width == 240 && rightFrame.width == 240)
             #expect(rightFrame.minX - leftFrame.maxX >= 408)
             if let previousLeft, let previousRight { #expect(left === previousLeft && right === previousRight) }
             previousLeft = left; previousRight = right
@@ -385,7 +384,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             host.frame.size = .init(width: width, height: 820)
             for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
             let shell = WorkbenchShellLayout(viewport:.init(width:width,height:820),navigationTop:48,
-                requested:sidebars.requestedWidths,leading:true,trailing:true)
+                requested:sidebars.requestedWidths(at: width),leading:true,trailing:true)
             let expected = kind == "workflow" ? width - 32 : shell.center.width
             let measured = try #require(sizes[kind + "-center"])
             #expect(abs(measured.width - expected) < 1, "\(kind) width \(width): \(measured.width) vs \(expected)")

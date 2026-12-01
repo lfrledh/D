@@ -242,7 +242,7 @@ struct WorkbenchNativeWindowControls: View {
             if size != measured { size = measured }
             if fullScreen != full { fullScreen = full }
         }.frame(width: fullScreen ? 0 : size.width, height: size.height)
-            .workbenchPanel(in: Capsule())
+
             .opacity(fullScreen ? 0 : 1).allowsHitTesting(!fullScreen)
             .accessibilityIdentifier("workbench-window-controls")
     }

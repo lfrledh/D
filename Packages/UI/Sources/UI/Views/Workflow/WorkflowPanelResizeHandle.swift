@@ -5,6 +5,7 @@ import SwiftUI
 struct WorkflowPanelResizeHandle: View {
     @Binding var width: CGFloat
     let leading: Bool
+    var maximum: CGFloat = 560
     @State private var initialWidth: CGFloat?
     @Environment(\.dLanguageStore) private var language
 
@@ -12,10 +13,10 @@ struct WorkflowPanelResizeHandle: View {
         Capsule().fill(.secondary.opacity(0.25)).frame(width: 3, height: 38)
             .frame(width: 10).frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 2)
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .onChanged { value in
                     if initialWidth == nil { initialWidth = width }
-                    width = min(560, max(260, (initialWidth ?? width)
+                    width = min(maximum, max(260, (initialWidth ?? width)
                         + value.translation.width * (leading ? 1 : -1)))
                 }
                 .onEnded { _ in initialWidth = nil })
@@ -24,7 +25,7 @@ struct WorkflowPanelResizeHandle: View {
             .accessibilityValue("\(Int(width))")
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: width = min(560, width + 20)
+                case .increment: width = min(maximum, width + 20)
                 case .decrement: width = max(260, width - 20)
                 @unknown default: break
                 }

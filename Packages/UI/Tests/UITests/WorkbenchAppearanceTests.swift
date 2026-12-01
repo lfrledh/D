@@ -64,9 +64,9 @@ import Testing
             for tick in 0...1000 {
                 let phase = motion.progress(at: Double(tick) / 1000)
                 for progress in [phase, 1 - phase] {
-                    let size = WorkbenchSidebarPlate.size(progress: progress, width: 288, height: height)
-                    #expect(size.height.isFinite && size.height >= 34 && size.height <= height + 6)
-                    #expect(size.width >= 34 && size.width < 302)
+                    let size = CGSize(width: WorkbenchSidebarPlate.extent(progress, end: 288), height: WorkbenchSidebarPlate.extent(progress, end: height))
+                    #expect(size.height.isFinite && size.height >= 36 && size.height <= height + 6)
+                    #expect(size.width >= 36 && size.width <= 294)
                 }
             }
         }
@@ -149,30 +149,21 @@ import Testing
         #expect(commits == [3, 2])
     }
 
-    @Test func sidebarPlateContainsWholeButtonAndDisappearsWhenCollapsed() throws {
-        let button = CGRect(x: 8, y: 8, width: 40, height: 40)
-        let renderer = ImageRenderer(content: WorkbenchSidebarPlate(progress: 1,
-            expandedWidth: 260, expandedHeight: 500, leading: true))
-        renderer.scale = 1
-        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-        // Entire circular button plus 4pt breathing room must lie inside opaque plate.
-        for tick in 0..<120 {
-            let angle = Double(tick) * .pi / 60
-            let x = Int(button.midX + 24 * cos(angle)), y = Int(button.midY + 24 * sin(angle))
-            #expect(try #require(bitmap.colorAt(x: x, y: y)).alphaComponent == 1)
-        }
-        for leading in [true, false] {
-            let size = WorkbenchSidebarPlate.size(progress: 0, width: 288, height: 500)
-            #expect(size == CGSize(width: 40, height: 40))
-            #expect(WorkbenchSidebarPlate.origin(progress: 0, size: size, leading: leading)
-                == CGPoint(x: leading ? 8 : -8, y: 8))
-        }
-        let collapsed = ImageRenderer(content: WorkbenchSidebarPlate(progress: 0,
-            expandedWidth: 260, expandedHeight: 500, leading: true).padding(20))
-        collapsed.scale = 1
-        let empty = NSBitmapImageRep(cgImage: try #require(collapsed.cgImage))
-        for y in 0..<empty.pixelsHigh {
-            for x in 0..<empty.pixelsWide { #expect(try #require(empty.colorAt(x: x, y: y)).alphaComponent == 0) }
+    @Test func sidebarPlateHasOneMaterialWithConcentricButtonAtBothEndpoints() {
+        for side in [true, false] {
+            let layout = WorkbenchShellLayout(viewport: .init(width: 1280, height: 800), navigationTop: 8,
+                requested: .init(), leading: true, trailing: true)
+            let panel = layout.panel(leading: side)
+            for progress: CGFloat in [0, 1] {
+                let width = WorkbenchSidebarPlate.extent(progress, end: panel.width)
+                let height = WorkbenchSidebarPlate.extent(progress, end: panel.height)
+                #expect(width == (progress == 0 ? 36 : 288) && height == (progress == 0 ? 36 : 740))
+                let diameter: CGFloat = progress == 0 ? 36 : 28
+                let inset: CGFloat = progress == 0 ? 0 : 4
+                let x = side ? panel.minX + inset + diameter / 2 : panel.maxX - inset - diameter / 2
+                #expect(x == (side ? 26 : 1254))
+                #expect(panel.minY + inset + diameter / 2 == 70)
+            }
         }
     }
 

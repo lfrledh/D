@@ -103,7 +103,7 @@ struct QuickGenerationView: View {
             let leftShown = sidebars.leading
             let rightShown = sidebars.trailing
             let shell = WorkbenchShellLayout(viewport: geometry.size, navigationTop: navigationTop,
-                requested: sidebars.requestedWidths, leading: leftShown, trailing: rightShown)
+                requested: sidebars.requestedWidths(at: geometry.size.width), leading: leftShown, trailing: rightShown)
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 10) {
                     HStack {
@@ -156,19 +156,19 @@ struct QuickGenerationView: View {
                         .workbenchMeasureLayout("quick-input")
                 }.frame(width: shell.center.width, height: shell.center.height)
                     .workbenchMeasureLayout("quick-center")
-                    .transaction { $0.animation = nil }
                     .position(x: shell.center.midX, y: shell.center.midY)
-                    .workbenchMorph(value: leftShown).workbenchMorph(value: rightShown)
+                    .modifier(WorkbenchSidebarMotion(expanded: leftShown))
+                    .modifier(WorkbenchSidebarMotion(expanded: rightShown))
                 WorkbenchSidebar(leading: true, expanded: leftShown,
                     title: consistencyText(language, "tabs." + leftTab.rawValue),
                     identifier: "quick-settings-toggle", hostIdentifier: "quick-settings-host",
-                    toggle: { sidebars.leading.toggle() }) {
+                    toggle: { sidebars.leading.toggle() }, header: quick.category == .audio ? nil : { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.tools"), selection: $leftTab, choices: [
+                                (.settings, consistencyText(language, "tabs.settings")), (.assets, consistencyText(language, "tabs.assets"))], helpPrefix: "TAB-QUICK-LEFT-", measurementScope: "quick-left")) }) {
                         if quick.category == .audio {
                             WorkbenchScrollView { VStack(alignment: .leading, spacing: 16) { modelHeader; QuickAudioSettings(quick: quick) }.padding(.bottom, 16) }
                         } else {
                         VStack(spacing: 0) {
-                            WorkbenchSidebarTabs(title: consistencyText(language, "tabs.tools"), selection: $leftTab, choices: [
-                                (.settings, consistencyText(language, "tabs.settings")), (.assets, consistencyText(language, "tabs.assets"))], helpPrefix: "TAB-QUICK-LEFT-")
+
                             WorkbenchSidebarPages(selection: leftTab, choices: LeftTab.allCases, identifier: "quick-left") { tab in
                                 if tab == .settings { VStack(spacing: 0) { modelHeader; parameterPanel(assets: false) } }
                                 else { VStack(spacing: 0) {
@@ -193,10 +193,10 @@ struct QuickGenerationView: View {
                 WorkbenchSidebar(leading: false, expanded: rightShown,
                     title: consistencyText(language, "tabs." + rightTab.rawValue),
                     identifier: "quick-assets-toggle", hostIdentifier: "quick-assets-host",
-                    toggle: { sidebars.trailing.toggle() }) {
+                    toggle: { sidebars.trailing.toggle() }, header: { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.output"), selection: $rightTab, choices: [
+                                (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-", measurementScope: "quick-right")) }) {
                         VStack(spacing: 0) {
-                            WorkbenchSidebarTabs(title: consistencyText(language, "tabs.output"), selection: $rightTab, choices: [
-                                (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-")
+
                             WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
                                 if tab == .results {
                         let references = mediaReferences
@@ -236,7 +236,8 @@ struct QuickGenerationView: View {
                     }.frame(width: shell.widths.trailing, height: shell.panelHeight)
                     .position(x: shell.panel(leading: false).midX, y: shell.panel(leading: false).midY)
             }.frame(width: geometry.size.width, height: geometry.size.height)
-                .environment(\.workbenchPanelWidths, shell.widths)
+                .environment(\.workbenchMaximumSidebarWidth, WorkbenchShellLayout.maximumWidth(at: geometry.size.width))
+            .environment(\.workbenchPanelWidths, shell.widths)
         }
         .background(WorkbenchCommandWindow(scope: commandScope))
         .focusedSceneValue(\.workbenchAssetExport, exportMenuCommand)
@@ -279,27 +280,45 @@ struct QuickGenerationView: View {
                 if let definition {
                     WorkbenchModelCard(definition: definition, modelID: quick.draft?.node.parameters["modelID"]?.string,
                         choices: model.projectSession.explicitModelChoices,
-                        status: readinessTitle(quick.draft?.node.parameters["modelID"]?.string ?? ""), statusProject: model.projectSession, change: onChooseModel, compact: quick.category == .audio)
+                        status: readinessTitle(quick.draft?.node.parameters["modelID"]?.string ?? ""), statusProject: model.projectSession, change: onChooseModel, compact: quick.category == .audio, blockSymbol: modelBlockSymbol, extraRows: modelActions)
                     WorkbenchModelRecoveryView(identity: quick.draft?.node.parameters["modelID"]?.string ?? "",
                         project: model.projectSession, onRecover: onRecoverModel ?? onChooseModel)
-                } else { Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel) }
-                if let draft = quick.draft {
-                    if quick.category == .audio {
-                        WorkbenchMenu {
-                            WorkbenchMenuAction(audioText("continue")) { onSettingsToCanvas(draft) }
-                            let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == .audio }
-                            if !previous.isEmpty {
-                                WorkbenchSubmenu(refinementText("pastCreations")) {
-                                    WorkbenchMenuForEach(previous) { saved in
-                                        WorkbenchMenuAction(saved.node.title) { editInput { try quick.resumeAudioDraft(saved) } }
-                                    }
-                                }
-                            }
-                        } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }.help(audioText("details"))
-                            .environment(\.workbenchMenuContext, "quick-audio-history:\(ObjectIdentifier(quick)):\(ObjectIdentifier(quick.store)):\(draft.id)")
-                    } else { Button(baselineText(language, "label.useSettingsInWorkflow")) { onSettingsToCanvas(draft) } }
+                } else {
+                    Button(action: onChooseModel) {
+                        WorkbenchModelBlockLabel(symbol: modelBlockSymbol, title: title) {
+                            Text(workflowText(language, "quick.action.chooseModel"))
+                        }
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).accessibilityIdentifier("quick-model-block")
                 }
-            }.padding(20)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.workbenchMenuContext, "quick-model:\(ObjectIdentifier(quick)):\(ObjectIdentifier(quick.store)):\(quick.draft?.id ?? "")")
+            .accessibilityElement(children: .contain).accessibilityIdentifier("quick-first-content")
+    }
+    @WorkbenchMenuBuilder private var modelActions: WorkbenchMenuRows {
+        if let draft = quick.draft {
+            if quick.category == .audio {
+                WorkbenchMenuAction(audioText("continue")) { onSettingsToCanvas(draft) }
+                let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == .audio }
+                if !previous.isEmpty {
+                    WorkbenchSubmenu(refinementText("pastCreations")) {
+                        WorkbenchMenuForEach(previous) { saved in
+                            WorkbenchMenuAction(saved.node.title) { editInput { try quick.resumeAudioDraft(saved) } }
+                        }
+                    }
+                }
+            } else {
+                WorkbenchMenuAction(baselineText(language, "label.useSettingsInWorkflow")) { onSettingsToCanvas(draft) }
+            }
+        }
+    }
+    private var modelBlockSymbol: String {
+        switch quick.category {
+        case .text: "text.alignleft"
+        case .image: "photo"
+        case .video: "film"
+        case .audio: "waveform"
+        }
     }
     private func parameterPanel(assets: Bool) -> some View {
                 WorkbenchScrollView {
@@ -391,7 +410,7 @@ struct QuickGenerationView: View {
                                 VStack(alignment: .leading, spacing: 14) {
                                     ForEach(definition.fields.filter { WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id) }) { field in
                                         QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID, modelIdentity: draft.node.parameters["modelID"]?.string, field: field, value: WorkflowParameterPresentation.value(field, node: draft.node),
-                                            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) }, raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) })
+                                            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) }, raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) }, sidebarField: true)
                                     }
                                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
                                        definition.fields.contains(where: { $0.id == "outputMode" }),
@@ -402,8 +421,9 @@ struct QuickGenerationView: View {
                                     }
                                 }.padding(.top, 12)
                             }
-                            Stepper(workflowText(language, "quick.field.count") + " · \(draft.attempts)", value: Binding(get: { draft.attempts },
-                                set: { quick.setAttempts($0, draftID: draft.id) }), in: 1...8)
+                            QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts) {
+                                quick.setAttempts($0, draftID: draft.id)
+                            }
                             Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
                                 .font(.caption).foregroundStyle(.secondary)
                             }
@@ -746,9 +766,33 @@ struct QuickParameterField: View {
     let onRaw: (String) -> Void
     var titleOverride: String? = nil
     var hidesTitle = false
+    var sidebarField = false
+    @FocusState private var numberFocused: Bool
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dLanguageStore) private var language
     private var title: String { titleOverride ?? (["task", "promptText"].contains(field.id) ? workflowText(language, "quick.field.prompt") : WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: language)) }
     var body: some View {
+        if sidebarField && numeric {
+            let palette = preferences.resolvedAppearance.palette(for: scheme)
+            HStack {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) }))
+                    .textFieldStyle(.plain).focused($numberFocused)
+                    .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, 10)
+                    .frame(width: 64, height: 28)
+                    .background(palette.ink(numberFocused ? 0.14 : WorkbenchDesign.Ink.field), in: Capsule())
+                    .accessibilityIdentifier("quick-field-" + field.id)
+            }.padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 40)
+                .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+                .accessibilityElement(children: .contain).accessibilityIdentifier("quick-row-" + field.id)
+        } else { regularField }
+    }
+    private var numeric: Bool {
+        switch field.kind { case .integer, .decimal: true; default: false }
+    }
+    private var regularField: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !hidesTitle { Text(title).font(.subheadline) }
             switch field.kind {
@@ -859,5 +903,44 @@ private struct QuickInputImportIssueText: View {
                 }
             }
         }
+    }
+}
+
+private struct QuickCountRow: View {
+    let title: String
+    let count: Int
+    let setCount: (Int) -> Void
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        HStack {
+            Text(title)
+            Spacer(minLength: 4)
+            HStack(spacing: 0) {
+                countButton("minus", offset: -1)
+                Text(String(count)).monospacedDigit().frame(minWidth: 18)
+                countButton("plus", offset: 1)
+            }.frame(height: 28).background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
+                .accessibilityElement(children: .contain).accessibilityLabel(title)
+                .accessibilityValue(String(count)).accessibilityIdentifier("quick-stepper-count")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: if count < 8 { setCount(count + 1) }
+                    case .decrement: if count > 1 { setCount(count - 1) }
+                    @unknown default: break
+                    }
+                }
+        }.padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 40)
+            .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+    }
+    private func countButton(_ symbol: String, offset: Int) -> some View {
+        let next = count + offset
+        let enabled = (1...8).contains(next)
+        return Button { if enabled { setCount(next) } } label: {
+            Image(systemName: symbol).frame(width: 28, height: 28)
+        }.buttonStyle(WorkbenchChromeButtonStyle()).disabled(!enabled)
+            .opacity(enabled ? 1 : WorkbenchDesign.Ink.disabled)
+            .help(title + " " + (offset > 0 ? "+" : "−") + "1 (1–8)")
     }
 }

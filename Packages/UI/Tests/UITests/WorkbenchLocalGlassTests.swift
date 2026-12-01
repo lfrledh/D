@@ -297,8 +297,8 @@ private actor LocalGlassNoInference: InferenceEngine {
                     let surface=try #require(surfaces.max { $0.bounds.width*$0.bounds.height < $1.bounds.width*$1.bounds.height })
                     let rect=host.convert(surface.bounds,from:surface)
                     let top=host.isFlipped ? rect.minY : host.bounds.height-rect.maxY
-                    #expect(top-(8+height) >= 11.9)
-                    #expect(abs(top-(52+max(0,height-32)+(open ? 0 : WorkbenchSidebarLayout.buttonInset))) < 1)
+                    #expect(abs(top - WorkbenchDesign.Shell.panelTop) < 1)
+                    #expect(top >= WorkbenchDesign.Shell.stripTop + WorkbenchDesign.Height.bar + 8 - 1)
                 }
             }
         }
@@ -336,9 +336,10 @@ private actor LocalGlassNoInference: InferenceEngine {
                 let category = try #require(children(host).compactMap { $0 as? WorkbenchCategoryDragView }.first { $0.geometry.count == 4 })
                 let slot = category.convert(category.bounds, to: nil)
                 let controlHost = try #require(window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost)
-                let controlBottom = controlHost.convert(controlHost.bounds, to: nil).minY
-                #expect(category.bounds.size == CGSize(width: 264, height: 40))
-                #expect(slot.maxY <= min(window.contentLayoutRect.maxY, controlBottom) - 7.9)
+                let controls = controlHost.convert(controlHost.bounds, to: nil)
+                #expect(category.bounds.size == CGSize(width: 232, height: 28))
+                #expect(!slot.intersects(controls))
+                #expect(abs(slot.midY - controls.midY) <= 1)
                 let frameView = try #require(host.superview)
                 for x in [category.presentation.minX + 1, category.presentation.midX, category.presentation.maxX - 1] {
                     let point = category.convert(CGPoint(x: x, y: category.presentation.midY), to: nil)
@@ -353,19 +354,25 @@ private actor LocalGlassNoInference: InferenceEngine {
                     #expect(window.dragEvents.isEmpty)
                 }
             }
-            let modes = try #require(children(host).compactMap { $0 as? WorkbenchCategoryDragView }.first { $0.options == [AnyHashable(DualWorkbenchView.Entry.quick), AnyHashable(DualWorkbenchView.Entry.workflow)] })
-            modes.onCommit(1) // Select the real workflow page; this is component setup, not a native gesture.
+            let typeStrip = try #require(children(host).compactMap { $0 as? WorkbenchCategoryDragView }
+                .first { $0.geometry.count == 4 && !$0.isHiddenOrHasHiddenAncestor })
+            // The workflow button is separated from the type strip by a divider and spacing.
+            // Deliver the real pointer pair, then verify the visible canvas owns input.
+            let stripRect = typeStrip.convert(typeStrip.bounds, to: nil)
+            let modeTarget = NSAccessibilityElement()
+            modeTarget.setAccessibilityFrame(window.convertToScreen(CGRect(
+                x: stripRect.minX - 39, y: stripRect.midY - 14, width: 28, height: 28)))
+            try #require(HostingControlClick.send(to: modeTarget, in: host))
             for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
             let region = try #require(children(host).compactMap { $0 as? WorkbenchWindowDragRegion.View }.first)
-            #expect(region.bounds.width >= 72 && region.bounds.height == 28)
+            #expect(region.bounds.width >= 72 && region.bounds.height == 36)
             #expect(region.owner?.root?.titlebar?.window === window)
             let probe = try #require(children(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
-            try #require(modes.selection == 1)
             let scroll = try #require(probe.enclosingScrollView)
             try #require(!probe.isHiddenOrHasHiddenAncestor && !scroll.isHiddenOrHasHiddenAncestor && !scroll.visibleRect.isEmpty)
             try #require(probe.navigationAllowed())
             let frameView = try #require(host.superview)
-            for local in [CGPoint(x: 1, y: 1), CGPoint(x: region.bounds.midX, y: region.bounds.midY), CGPoint(x: region.bounds.maxX - 1, y: 27)] {
+            for local in [CGPoint(x: region.bounds.midX - 10, y: 2), CGPoint(x: region.bounds.midX, y: region.bounds.midY), CGPoint(x: region.bounds.midX + 10, y: 32)] {
                 let point = region.convert(local, to: nil)
                 let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
                 #expect(hit === region)
