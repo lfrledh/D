@@ -3301,7 +3301,7 @@ private extension ModelLibrary {
         }
         try clearPublicationJournal(name)
     }
-    private struct ACEPreparationIntent: Codable {
+    private struct ACEPreparationIntent: Codable, Equatable {
         let id: ModelID
         let sourceRoot: ModelFileIdentity
         let sourceFiles: [String: ModelFileIdentity]
@@ -3316,8 +3316,12 @@ private extension ModelLibrary {
         }
         return value
     }
-    private func completedACEStage(for id: ModelID) throws -> Bool {
-        guard let intent = try acePreparationIntent(), intent.id == id, let root = libraryRoot else { return false }
+    private func completedACEStage(for id: ModelID, matching expected: ACEPreparationIntent? = nil) throws -> Bool {
+        let current = try acePreparationIntent()
+        if let expected, current != expected {
+            throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
+        }
+        guard let intent = current, intent.id == id, let root = libraryRoot else { return false }
         let source = try resolved(stored(id))
         // Cleanup may have finished immediately before its small journal removal
         // failed. No weights exist at this exact address, so retry only that save.
@@ -3419,11 +3423,18 @@ private extension ModelLibrary {
             try recoverACEAttachment()
         } catch {
             if case InferenceFailure.resourceCleanupUnconfirmed = error { drained = false }
-            if drained, !complete, !(try Self.exists("ace-attachment.json", in: stateDirectory)) {
-                // Only incomplete output from this exact stopped conversion is retired.
-                // A fully checked result survives cancellation and later save failures.
-                try cleanACEStage(container: container, intent: intent)
-                try clearPublicationJournal("ace-preparation.json")
+            if drained, !complete, !(try Self.exists("ace-attachment.json", in: stateDirectory)),
+               (try? completedACEStage(for: id, matching: intent)) == false {
+                // A converter can publish complete Content and then fail while
+                // syncing its parent. Retain that exact recoverable output (and
+                // any uncertain identity); retry still verifies every hash before
+                // publication. Only a proven incomplete stopped stage is retired.
+                if try Self.exists("Staging/" + intent.leaf, in: root) {
+                    try cleanACEStage(container: container, intent: intent)
+                }
+                if try Self.exists("ace-preparation.json", in: stateDirectory) {
+                    try clearPublicationJournal("ace-preparation.json")
+                }
             }
             throw error
         }

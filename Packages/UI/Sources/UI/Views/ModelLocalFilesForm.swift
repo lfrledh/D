@@ -11,6 +11,7 @@ struct ModelLocalFilesForm: View {
     var onComplete: (ModelResourceID) -> Void
     @Environment(\.dLanguageStore) private var language
     @State private var surfaceActive = false
+    @State private var initialInspectionID: UUID?
     @State private var dropGeneration = UUID()
     @State private var space: ModelFileSpace?
     @State private var spaceContext: CopySpaceContext?
@@ -25,6 +26,19 @@ struct ModelLocalFilesForm: View {
          onComplete: @escaping (ModelResourceID) -> Void) {
         self.model = model; self.knownSource = knownSource; self.copyingModelID = copyingModelID
         self.onComplete = onComplete; _storage = State(initialValue: initialStorage)
+    }
+    private struct InitialInspectionContext: Equatable {
+        let active: Bool
+        let copyingModelID: ModelID?
+        let sourceID: String?
+        let catalogID: String?
+        let revision: String?
+        let directory: URL?
+    }
+    private var initialInspectionContext: InitialInspectionContext {
+        .init(active: surfaceActive, copyingModelID: copyingModelID,
+              sourceID: knownSource?.id, catalogID: knownSource?.catalogID,
+              revision: knownSource?.revision, directory: knownSource?.directory)
     }
     private var currentCopySpace: ModelFileSpace? {
         guard let selection = model.localFileSelection,
@@ -112,6 +126,7 @@ struct ModelLocalFilesForm: View {
                     .disabled(selection.needsTextEncoder || model.isChoosingLocation || model.globalOperation != nil || model.hasActiveWork || (storage == .external && !selection.supportsOriginal) || (storage == .managed && model.rootURL == nil) || copySpaceUnavailable)
                     .accessibilityIdentifier("model-local-submit")
             }
+            if initialInspectionID != nil { ProgressView() }
             if model.globalOperation != nil { ProgressView(); Button(t("cancel")) { model.cancelImport() } }
             if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
@@ -129,19 +144,26 @@ struct ModelLocalFilesForm: View {
             }
             return true
         })
-        .task(id: copyingModelID) {
+        .task(id: initialInspectionContext) {
+            // A child host can start its task before onAppear. The active value
+            // is part of the task identity so that the visible form always starts
+            // its inspection, without accepting results after it closes.
+            guard surfaceActive, !Task.isCancelled,
+                  copyingModelID != nil || knownSource?.directory != nil else { return }
+            let owner = UUID(); initialInspectionID = owner
+            defer { if initialInspectionID == owner { initialInspectionID = nil } }
             if let copyingModelID {
-                await model.beginCopyExisting(copyingModelID, acceptsResult: { surfaceActive })
-            }
-        }
-        .task(id: knownSource?.id) {
-            if let knownSource, let directory = knownSource.directory {
-                await model.chooseLocalFiles(at: directory, catalogID: knownSource.catalogID, revision: knownSource.revision, acceptsResult: { surfaceActive })
+                await model.beginCopyExisting(copyingModelID,
+                    acceptsResult: { surfaceActive && initialInspectionID == owner })
+            } else if let knownSource, let directory = knownSource.directory {
+                await model.chooseLocalFiles(at: directory, catalogID: knownSource.catalogID,
+                    revision: knownSource.revision,
+                    acceptsResult: { surfaceActive && initialInspectionID == owner })
             }
         }
         .onAppear { surfaceActive = true }
         .onChange(of: model.isChoosingLocation) { _, choosing in if choosing { dropGeneration = UUID() } }
-        .onDisappear { surfaceActive = false; dropGeneration = UUID() }
+        .onDisappear { surfaceActive = false; initialInspectionID = nil; dropGeneration = UUID() }
         .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
     }
     static func droppedFileURL(_ bytes: Data) throws -> URL {

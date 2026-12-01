@@ -334,6 +334,59 @@ private struct ACEFileFixture: Sendable {
         await library!.release(lease); try await library!.shutdown()
     }
 
+    @Test func converterFailureAfterCompleteContentRetainsColdRetryWithoutConversion() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let conversions = Mutex(0)
+        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
+            acePreparation: { source, target in
+                conversions.withLock { $0 += 1 }
+                try f.prepare(source, target)
+                // The provider may finish its atomic rename before parent fsync
+                // reports a failure. Its return status is not output completeness.
+                throw CocoaError(.fileWriteOutOfSpace)
+            })
+        try await library!.configureRoot(at: f.destination)
+        let first = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        do {
+            _ = try await library!.prepareModelFiles(first)
+            Issue.record("Expected the converter failure to remain visible")
+        } catch {
+            #expect((error as? CocoaError)?.code == .fileWriteOutOfSpace)
+        }
+        let pendingURL = f.state.appendingPathComponent("ace-preparation.json")
+        let pendingData = try Data(contentsOf: pendingURL)
+        let pendingObject = try JSONSerialization.jsonObject(with: pendingData)
+        let pending = try #require(pendingObject as? [String: Any])
+        let leaf = try #require(pending["leaf"] as? String)
+        let stage = try ModelDirectory(f.destination.appendingPathComponent(".d-model-library/Staging/" + leaf + "/Content"))
+        let managed = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
+        let sourceURL = try #require(managed.record.directory)
+        let source = try ModelDirectory(sourceURL)
+        let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: f.entry)
+        let identities = try stage.verify(files)
+        #expect(identities.count == 34)
+        #expect(!FileManager.default.fileExists(atPath: sourceURL.appendingPathComponent(ModelACEPreparation.directory).path))
+        #expect(!FileManager.default.fileExists(atPath: f.state.appendingPathComponent("ace-attachment.json").path))
+        #expect(await library!.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await library!.shutdown(); library = nil
+
+        library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 0,
+            acePreparation: { _, _ in
+                conversions.withLock { $0 += 1 }
+                throw CocoaError(.fileWriteOutOfSpace)
+            })
+        let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
+        let lease = try await library!.prepareModelFiles(retry)
+        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory))
+        #expect(published.identity.sameNode(stage.identity))
+        #expect(try published.entries(expectedPaths: Set(identities.keys)) == identities)
+        #expect(conversions.withLock { $0 } == 1)
+        #expect(!FileManager.default.fileExists(atPath: pendingURL.path))
+        #expect(!FileManager.default.fileExists(atPath: stage.url.path))
+        await library!.release(lease); try await library!.shutdown()
+    }
+
     @Test func incompleteFailedPreparationCleansOnlyItsOwnedStage() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in

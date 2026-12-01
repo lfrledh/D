@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import Foundation
 import DInference
 import CryptoKit
@@ -1249,5 +1251,58 @@ extension ModelLibraryPresentationTests {
         #expect(model.errorMessage == nil)
         #expect(await reopened.snapshot().records.filter { $0.storage == .managed }.map(\.id) == [copy])
         try await reopened.shutdown()
+    }
+}
+
+extension ModelLibraryPresentationTests {
+    @Test(arguments: [false, true])
+    func localFormInspectsInitialSourceAfterMountWithoutCopying(restored: Bool) async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("LocalFormMount-" + UUID().uuidString)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bytes = Data("unchanged local form source".utf8)
+        try bytes.write(to: source.appendingPathComponent("weights.bin"))
+        let entry = ModelCatalogEntry(id: "local-form-mount", title: "Local form fixture",
+            repository: "fixture/local", revision: String(repeating: "a", count: 40),
+            files: [.init(path: "weights.bin", size: UInt64(bytes.count),
+                sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"), catalog: [entry])
+        let selection = try await library.inspectLocalFiles(at: source, catalogID: entry.id, validatePrepared: nil)
+        let id = try await library.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        let model = ModelLibraryModel(library: library)
+        await model.refresh()
+        let before = await library.snapshot()
+        #expect(model.canChooseRoot && !model.hasActiveWork)
+        let restoredSource = ProjectRestoredModel(id: "restored-source", catalogID: entry.id,
+            revision: entry.revision, directory: source, diagnostic: nil)
+        var completions = 0
+        for _ in 0..<2 {
+            model.clearLocalDraft()
+            let view = ModelLocalFilesForm(model: model, knownSource: restored ? restoredSource : nil,
+                copyingModelID: restored ? nil : id, initialStorage: .managed) { _ in completions += 1 }
+            let host = NSHostingView(rootView: AnyView(view))
+            host.frame = NSRect(x: 0, y: 0, width: 680, height: 520)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            for _ in 0..<200 {
+                host.layoutSubtreeIfNeeded()
+                if model.localFileSelection != nil || model.errorMessage != nil { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(model.localFileSelection?.catalogID == entry.id)
+            #expect(model.localFileSelection?.directory.standardizedFileURL.path == source.standardizedFileURL.path)
+            #expect(model.errorMessage == nil && !model.isChoosingLocation)
+            // Opening or reopening this known-source form is not copy consent.
+            #expect(completions == 0)
+            #expect((await library.snapshot()).records == before.records)
+            host.rootView = AnyView(EmptyView())
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+            window.contentView = nil
+        }
+        #expect(try Data(contentsOf: source.appendingPathComponent("weights.bin")) == bytes)
+        try await library.shutdown()
     }
 }
