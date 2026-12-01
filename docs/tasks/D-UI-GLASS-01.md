@@ -1,6 +1,6 @@
 # D-UI-GLASS-01：按设计稿实装玻璃界面（阶段 3）
 
-规格草案 r1.2（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+规格草案 r1.3（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
 
 **设计稿**：`docs/design/D-UI-GLASS-01/`（规格文字 01–10、参考图 `reference/`、设计变量 `tokens/`）。本任务的验收标准是“与设计稿一致”，不是“看起来差不多”：做法见下文“验收”。
 
@@ -8,7 +8,7 @@
 
 ### 身份与基线
 
-- task_id：D-UI-GLASS-01；spec_revision：r1.2。
+- task_id：D-UI-GLASS-01；spec_revision：r1.3。
 - 编写依据：`main` `5303749`（D-UI-I18N-PRINCIPLES-01 阶段 1 验收之后）。设计稿中提到的文件、类型、方法、语言包 key、`accessibilityIdentifier` 都以这个版本为准。
 - source_base：**开工时的最新 `main`**（交付本任务包时其他修补仍在进行，实际基线会比 `5303749` 新）。开工前先做下面的“基线核对”。
 - 依赖：阶段 1 的语言包机制与 `scripts/check-ui-consistency.py` 护栏。
@@ -352,3 +352,7 @@ r1.2 规格提交 `0d73689e4ef20d87d716a0c1885f9317924b1304`。施工树保留 W
 - 备选：空间不足时保留选中页完整名称、另两项使用当前符号，三项均保留原全称帮助与辅助功能名称。13 pt 组件依次测得 169、185、154 pt。另一方案为保留当前页全称，用菜单切换三页。均待裁定。单纯缩短成 “Models / Programs / Properties” 在 12 pt 下仍需 213–215 pt。
 - 全量预检 `scripts/test-workbench.sh` 有失败。单独复跑原聊天重生成宿主测试仍到达底部（距离 0），但最终消息 frame 未读到；保留待查。尚未用同版本的完整普通包验证，也未证明由本轮改动引起。没有将此次测量计为 I012 修复。
 - 证据沿 WP0 同一外盘根，`measurements/narrow-workflow-tabs.swift` 和同名 `.txt`、`wp3-targeted.log`、`wp123-suite.log`、`wp3-existing-chat-replay-isolated.log`。本次只推送规格及记录。停点 A 的普通包、两页各 12 格图、60 fps 录屏、完整 A/B 和 GUI 测试回执仍待交付。桌面入口沿用原普通包。
+
+### r1.3 标题行裁定
+
+采用 02 §3.2 的通用紧凑标签页与图标。停点 A 加验英文节点工作流左栏的 256 和 288 pt，预检失败与 WP0 同条件对照。
