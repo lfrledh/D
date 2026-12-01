@@ -342,3 +342,13 @@
 ### r1.2 开工裁定
 
 用户裁定小于 1180 pt 的默认两栏各宽 256 pt。WP3 验收包含 1080 时默认中心 536、1100 时默认中心 556（M83），以及 1080 时双栏均拖到上限 344 后中心 360。拖宽上限为（窗口宽 − 392）/ 2。沿用 WP0 原图与已批准的停点 A。
+
+### WP3 节点工作流英文标签的尺寸冲突
+
+r1.2 规格提交 `0d73689e4ef20d87d716a0c1885f9317924b1304`。施工树保留 WP1–3 的在制改动。Quick、聊天、节点共用窄窗宽度计算；聊天中心选用已批准的端点更新。未改变聊天气泡高度、滚动、阅读和焦点算法。
+
+- 组件：在外盘运行 `scripts/test-workbench.sh --no-parallel --filter 'responsiveDefaultsAndDragLimit|quickSidebarsStayOpenAcrossCategories|floatingChromeClearance|requestedWidthsSurvive|sidebarRebound|sidebarPlateHasOne'`，6 项通过。1080 默认双栏各 256，中心 536；1100 为 556；模拟请求超过上限，1080 双栏各夹至 344，中心 360。真实宿主日志另读到 Quick 与聊天在 1080 的中心 536。真实鼠标双侧拖宽尚待 Xcode GUI 与普通包验收。
+- 规格冲突：WP0 英文普通包的 `baseline-expanded/en-dark-workflow.ax.txt` 读到 “Model nodes / Program nodes / Properties”。按 10 §1 保持这些标签，按 02 §3.2 移除对侧空位、项内边距各 8、字降至 12，以 SwiftUI 的 `NSHostingView.fittingSize` 测三种选中状态，全需 278 pt。256 pt 栏的标题行上限 = 256 − 4×2 − 28 − 8 = 212 pt；288 pt 栏上限 244 pt。余量分别为 −66、−34 pt。设计裁定前保留三页的现有可达入口。
+- 备选：空间不足时保留选中页完整名称、另两项使用当前符号，三项均保留原全称帮助与辅助功能名称。13 pt 组件依次测得 169、185、154 pt。另一方案为保留当前页全称，用菜单切换三页。均待裁定。单纯缩短成 “Models / Programs / Properties” 在 12 pt 下仍需 213–215 pt。
+- 全量预检 `scripts/test-workbench.sh` 有失败。单独复跑原聊天重生成宿主测试仍到达底部（距离 0），但最终消息 frame 未读到；保留待查。尚未用同版本的完整普通包验证，也未证明由本轮改动引起。没有将此次测量计为 I012 修复。
+- 证据沿 WP0 同一外盘根，`measurements/narrow-workflow-tabs.swift` 和同名 `.txt`、`wp3-targeted.log`、`wp123-suite.log`、`wp3-existing-chat-replay-isolated.log`。本次只推送规格及记录。停点 A 的普通包、两页各 12 格图、60 fps 录屏、完整 A/B 和 GUI 测试回执仍待交付。桌面入口沿用原普通包。
