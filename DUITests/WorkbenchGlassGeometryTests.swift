@@ -5,11 +5,13 @@ import XCTest
 final class WorkbenchGlassGeometryTests: XCTestCase {
     @MainActor private func awaitValue(_ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(5)
+        var consecutive = 0
         repeat {
-            if condition() { return true }
+            consecutive = condition() ? consecutive + 1 : 0
+            if consecutive >= 3 { return true }
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         } while Date() < deadline
-        return condition()
+        return false
     }
 
     @MainActor func testNativeSidebarAndNavigationGeometry() throws {
@@ -89,7 +91,7 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
             for expanded in [true, false] {
                 if !expanded {
                     try control(side).click()
-                    XCTAssertTrue(awaitValue { (try? frame(side + "-plate").width) == 36 })
+                    XCTAssertTrue(awaitValue { (try? frame(side + "-plate").size) == CGSize(width: 36, height: 36) })
                     try rect(side + "-plate", x, 52, 36, 36)
                 }
                 value(side + ".cx", try frame(side).midX, cx, accuracy: 0.5)
