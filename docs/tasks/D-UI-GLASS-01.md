@@ -356,3 +356,15 @@ r1.2 规格提交 `0d73689e4ef20d87d716a0c1885f9317924b1304`。施工树保留 W
 ### r1.3 标题行裁定
 
 采用 02 §3.2 的通用紧凑标签页与图标。停点 A 加验英文节点工作流左栏的 256 和 288 pt，预检失败与 WP0 同条件对照。
+
+### r1.3 普通包窄栏复核（停点 A 前）
+
+设计修订 `9000cb047cea0dc5dc2ade307b46823edb9354c7`。本次 WP1–3 实现和测量目标固定于 `192616c83218813cdfc47f349b2826f2aaf9f16a`。普通 Release、Archive 和符号位于 WP0 证据根的 `stop-a/192616c83218813cdfc47f349b2826f2aaf9f16a/`，随包引擎清单 SHA-256 为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。这次独立构建未推进桌面入口。普通包打开专属 Visual Studio 项目副本，采集 Quick 图像与节点工作流各 12 个组合以及窄窗、参数页；`captures/` 保留整窗 PNG 和对应 AX，`pairs/` 包含逐张参考图。机器读回简中、深色、14 pt，恢复到 Quick 音频并正常退出 QA。
+
+- 在 1280 × 800、简中深色、13 pt 下，`measurements.tsv` 的 A/B 共有 99 个坐标或尺寸分量落在容差内，含图像模型块 272 × 52、真实参数行 40、数值框 64 × 28、标签轨道与项 28 / 24。M16 此处测的是实际开关的中心。动效原件 `captures/sidebar-open-close.mp4` 只录该窗口，ScreenCaptureKit 请求 60 Hz；`sidebar-open-close-samples.csv` 共 530 个完整回调，首末相隔 9.179 s，中位间隔 17.135 ms。该录制未作为图标逐帧位置或稳定 60 次呈现每秒的通过依据。
+- 普通包真实拖动：1080 pt 默认两栏各 256、中心 536，双栏拖到上限后各 344、中心 360；1100 pt 默认中心 556。见 `compact.log` 和 `captures/en-dark-1080-*.json`。两档英文宽度都读到三项完整名称和悬停说明；三枚原生符号均正常显示。
+- 规格待裁定：256 pt 栏从 4 pt 起始内边距、28 pt 开关、8 pt 间隔与 4 pt 末端内边距算出轨道可用 212 pt。分别选中 Model nodes、Program nodes 和 Properties 时真实轨道宽 205、220.5、190 pt。中项被选中时开关至轨道仅 4 pt，轨道右端越出玻璃边缘 0.5 pt。288 pt 栏的可用宽为 244 pt。证据是 `actual-compact-program.log`、`compact-sizes-native.png` 及其两张整窗原图。上一次组件提案没有给选中项加图标；r1.3 要求选中项同时保留图标与全称。
+- 核查了 AppKit 的原生 15 pt 字号，自然布局宽为 cube 19、function 24、slider.horizontal.3 19 pt。组件对照中，保留 8 pt 内边距、按 15 × 15 方框等比显示符号时最宽项为 204 pt；保留原字号、仅把内边距退至 6.5 pt 时为 212 pt。详见 `sf-metrics.log`、`fit-component.log`。两项为供裁定的对照，普通包保留 r1.3。
+- 预检对照：同一完整高度重生成方法在 WP0 `2d80d532` 单跑与全量均失败。滚动距离读为 0，末条底边仍落在视口底边下方 515.96 pt；WP0 的紧凑宿主也有未上报末条边框的情况。当前完整高度宿主在同一方法更早读不到该 UUID 的几何回调。两版失败表现的差异仍待隔离；未改聊天气泡、操作行、输入上限及内部滚动、高度或焦点机制。聊天中心使用授权的端点宽度。证据根的 `r13-wp0-default-suite.log`、`r13-wp0-isolated-replay.log` 与 `r13-192616c8-default-suite.log` 记录了两版。
+- 顶部拖动宿主复跑记录为 `r13-192616c8-toprow.log`：Swift Testing 报告用例开始，进程退出码为 0，但未输出用例完成记录。本项未计通过。普通包直接切页的成功已单独记录。真实目标 `DUITests/WorkbenchGlassGeometryTests/testNativeSidebarAndNavigationGeometry` 尚待 Xcode 串行执行。
+- 停点 A 仍开放。固定差分复核还指出类型选中动画、模式切换时导航后段淡入淡出、收栏内容淡出、工作流浮层随栏宽运动和音频栏标题的状态接线需收口；紧凑标签的切换动效和图标全程位置需由画面核验。需完成宿主回归和现有 Xcode GUI 目标的串行复验，再以同一最终普通候选重新核对受影响的图和测量。
