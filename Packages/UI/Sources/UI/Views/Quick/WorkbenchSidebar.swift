@@ -66,6 +66,13 @@ extension EnvironmentValues {
     }
 }
 
+private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
+    static var defaultValue: [Tab: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [Tab: Anchor<CGRect>], nextValue: () -> [Tab: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, latest in latest }
+    }
+}
+
 /// A fixed tool strip, not a second row of glass plates. Selection never owns
 /// drafts, results, controller commands or the canvas run target.
 struct WorkbenchSidebarTabs<Tab: Hashable>: View {
@@ -123,22 +130,18 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 let selected = selection == item.0
                 Button { selection = item.0 } label: {
                     HStack(spacing: 6) {
-                        if compact {
-                            Image(systemName: symbol(item.0))
-                                .resizable().scaledToFit().frame(width: 15, height: 15)
-                                .accessibilityHidden(true)
-                        }
-                        if compact && selected {
-                            Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
-                                .matchedGeometryEffect(id: variant + "-title", in: highlight, properties: .position)
-                        } else if !compact {
+                        if compact { compactIcon(item.0) }
+                        if !compact || selected {
                             Text(item.1).font(.system(size: 13, weight: selected ? .semibold : .regular))
                                 .fixedSize()
                         }
                     }
+                    .opacity(compact ? 0 : 1)
                     .padding(.horizontal, inset).frame(height: 24)
+                    .contentShape(Capsule())
+                    .anchorPreference(key: CompactTabBounds<Tab>.self, value: .bounds) { compact ? [item.0: $0] : [:] }
                     .background {
-                        if selected {
+                        if selected && !compact {
                             Capsule().fill(palette.ink(WorkbenchDesign.Ink.selected))
                                 .matchedGeometryEffect(id: variant, in: highlight)
                         }
@@ -152,7 +155,16 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 .onKeyPress(.leftArrow) { move(-1); return .handled }
                 .onKeyPress(.rightArrow) { move(1); return .handled }
             }
-        }.padding(2).frame(height: 28)
+        }
+        .backgroundPreferenceValue(CompactTabBounds<Tab>.self) { anchors in
+            if compact, let item = choices.first(where: { $0.0 == selection }), let anchor = anchors[item.0] {
+                GeometryReader { proxy in
+                    compactArtwork(item, rect: proxy[anchor], anchors: anchors, proxy: proxy)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .padding(2).frame(height: 28)
         .background(palette.ink(WorkbenchDesign.Ink.track), in: Capsule()).fixedSize()
         .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: selection)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
@@ -160,6 +172,41 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         .workbenchHelp(helpPrefix?.contains("RESOURCE") == true ? "WORKSPACE-RESOURCES" : helpPrefix?.contains("RIGHT") == true ? "WORKSPACE-ACTIVITY" : "BAR-LEFT")
         .padding(counterweight == .leading ? .leading : .trailing, balanced && counterweight != nil ? 36 : 0)
     }
+    private func compactIcon(_ tab: Tab) -> some View {
+        Image(systemName: symbol(tab)).resizable().scaledToFit().frame(width: 15, height: 15)
+    }
+
+    // Paint one moving label below the real buttons, whose layout, focus and hit regions stay native.
+    // Only decorative glyphs underneath the moving capsule are cut out of its footprint.
+    private func compactArtwork(_ item: (Tab, String), rect: CGRect, anchors: [Tab: Anchor<CGRect>],
+                                proxy: GeometryProxy) -> some View {
+        let footprint = Capsule().frame(width: rect.width, height: rect.height)
+            .position(x: rect.midX, y: rect.midY)
+        return ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(choices, id: \.0) { choice in
+                    if let anchor = anchors[choice.0] {
+                        let bounds = proxy[anchor]
+                        compactIcon(choice.0)
+                            .opacity(choice.0 == selection ? 0 : 1)
+                            .position(x: bounds.midX, y: bounds.midY)
+                    }
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .mask {
+                Rectangle().overlay { footprint.blendMode(.destinationOut) }.compositingGroup()
+            }
+            footprint.foregroundStyle(palette.ink(WorkbenchDesign.Ink.selected))
+            HStack(spacing: 6) {
+                compactIcon(item.0)
+                Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
+            }
+            .fixedSize().contentTransition(.identity)
+            .position(x: rect.midX, y: rect.midY)
+        }
+    }
+
     private func featureID(_ value: Tab) -> String {
         let name = String(describing: value)
         let suffix = ["configuration": "PROPERTIES", "node": "NODE", "conversations": "CHATS", "artifacts": "RESULTS" ][name] ?? name.uppercased()
