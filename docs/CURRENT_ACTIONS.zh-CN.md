@@ -1,5 +1,9 @@
 # 当前行动与接手点
 
+## 玻璃界面阶段 3 · WP0
+
+r1.1 设计与“08 增补行”已入施工分支。普通候选 `Dec1-Final-66301163/D.app` 的中英、深浅、六页面基线已采集，两栏展开的 24 张原图与参考对照见[任务记录](tasks/D-UI-GLASS-01.md#wp0-普通-app-实拍与尺寸核对)。1080 pt 窄窗按边距和两栏宽度算出 536 pt，修订示例标为 464 pt，等待用户裁定。停点 A 的新界面尚未交审。
+
 ## 当前交付：模型文件二选一与既有工程收口（2026-12-01）
 
 施工树 `/Volumes/CodexProjects/Codex/D-Worktrees/D-UI-CONSOLIDATED-20261020`，分支 `codex/ui-consolidated-20261020`；起点 **5303749e126e51a788562976ed3ea011d6eb3664**。生产 **66301163da6d2995f6c9ed6a70d21591d4aeef3f**，资源 **24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564**。正常候选 `/Volumes/CodexProjects/Codex/D-Development/CurrentD/Dec1-Final-66301163/D.app`；桌面“D 最新版”已读回并实际冷开。完整Archive为M01/Archive-66301163/D.xcarchive，Release/开发签名/沙盒/七引擎/零权重/无测试诊断残留及双架构符号已核。最终文档SHA、远端main/施工分支精确读回见CurrentD/receipt.json与M01/final-delivery.json，不回填包内生产标记。
