@@ -184,4 +184,262 @@ private struct ACEFileFixture: Sendable {
         await library.release(lease); try await library.shutdown()
     }
 
+    @Test func firstDestinationAllowsOnlyTheConfirmedSourceLease() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, other.entry],
+            acePreparation: { try f.prepare($0, $1) })
+        let sourceID = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let sourceLease = try await library.acquire(sourceID)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        #expect(proposal.destination == nil)
+        let otherID = try await library.registerExisting(at: other.source, catalogID: other.entry.id)
+        let otherLease = try await library.acquire(otherID)
+        await #expect(throws: ModelLibraryError.self) { _ = try await library.configureFilePreparationLocation(f.destination, proposal: proposal) }
+        #expect(await library.snapshot().rootURL == nil)
+        await library.release(otherLease)
+        let configured = try await library.configureFilePreparationLocation(f.destination, proposal: proposal)
+        #expect(configured.id == proposal.id && configured.entryToken == proposal.entryToken)
+        // Ordinary migration is still disallowed while any model is pinned.
+        await #expect(throws: ModelLibraryError.self) { try await library.configureRoot(at: other.destination) }
+        let copy = try await library.prepareModelFiles(configured)
+        #expect(copy.modelID != sourceID)
+        await library.release(copy); await library.release(sourceLease)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [ModelStorageKind.external, .managed])
+    func deletedExecutionCopyCanBeExplicitlyReplaced(storage: ModelStorageKind) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let library = try await f.library(); try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let first = try await library.prepareModelFiles(proposal)
+        await library.release(first)
+        try await library.deleteOwnedCopy(.init(rawValue: first.modelID.rawValue))
+        await #expect(throws: ModelLibraryError.self) { _ = try await library.acquireKnownResource(f.request.model) }
+        let selection = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+        let nextID = try await library.registerLocalFiles(selection, storage: storage, validatePrepared: nil)
+        let next = try await library.acquire(nextID)
+        #expect(next.modelID != first.modelID)
+        #expect((next.reference.directory.path == f.source.path) == (storage == .external))
+        if storage == .managed {
+            #expect(try await library.preparationIdentity(for: next) == ModelACEPreparation.recipe)
+        }
+        await library.release(next); try await library.shutdown()
+    }
+
+    @Test func ordinaryAdditionRetriesPublishedFilesWithOnlySaveSpace() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let fail = Mutex(true)
+        var library: ModelLibrary? = try await f.library { point in
+            if point == "prepared.beforeWrite", fail.withLock({ value in let old = value; value = false; return old }) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        try await library!.configureRoot(at: f.destination)
+        let selection = try await library!.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+        await #expect(throws: (any Error).self) { _ = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil) }
+        let before = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
+        let root = try ModelDirectory(try #require(before.record.directory))
+        let files = try ModelACEPreparation.requiredFiles(in: root, entry: f.entry)
+        let tree = try root.requiredTree(paths: Set(files.map(\.path)))
+        try await library!.shutdown(); library = nil
+        library = try await f.library(available: 64 * 1024 * 1024 + 1)
+        #expect(try await library!.localFileSpace(selection)?.additionalBytes == 0)
+        let next = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
+        #expect(next == before.record.id)
+        #expect(try root.requiredTree(paths: Set(tree.files.keys)) == tree)
+        try await library!.shutdown()
+    }
+
+    @Test func queuedDownloadWaitsForCompletePreparationTransaction() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let download = try LibraryFixture(); defer { download.clean() }
+        let server = try await LoopbackServer(download)
+        let gate = ACEPreparationGate()
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
+            transport: URLSessionModelRangeTransport(allowsLocalHTTP: true), sourceBaseURL: server.url,
+            acePreparation: { source, destination in await gate.pause(); try f.prepare(source, destination) })
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let preparing = Task { try await library.prepareModelFiles(proposal) }
+        for _ in 0..<500 {
+            if await gate.entered { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await gate.entered)
+        let task = try await library.enqueueDownloads([download.entry.id])[0]
+        #expect(await library.snapshot().downloads.first { $0.id == task.id }?.state == .queued)
+        #expect(try server.eventRows().isEmpty)
+        await gate.open()
+        let lease = try await preparing.value
+        _ = try await waitRecord(library, id: task.resourceID.modelID) { $0.state == .installed }
+        #expect(!(try server.eventRows()).isEmpty)
+        await library.release(lease); try await library.shutdown()
+    }
+
+    @Test func coldExecutionAliasPreservesFrozenModelAndActualCopyInRecord() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        var library: ModelLibrary? = try await f.library(); try await library!.configureRoot(at: f.destination)
+        let proposal = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let prepared = try await library!.prepareModelFiles(proposal)
+        let actual = prepared.reference
+        await library!.release(prepared); try await library!.shutdown(); library = nil
+        try FileManager.default.moveItem(at: f.source, to: f.root.appendingPathComponent("source-isolated"))
+        library = try await f.library()
+        let base = ACERecordFixtureEngine(), engine = ModelLibraryInferenceEngine(base: base, library: library!)
+        let run = try await engine.submit(f.request, backendID: "fixture")
+        #expect(await base.model == actual)
+        let record = try #require(await run.executionRecord())
+        #expect(record.model == f.request.model && record.executionModel == actual)
+        #expect(record.preparationIdentity == ModelACEPreparation.recipe)
+        #expect(record.modelIdentityToken == nil && record.executionModelIdentityToken == "checked-copy")
+        #expect(try JSONDecoder().decode(InferenceExecutionRecord.self, from: JSONEncoder().encode(record)) == record)
+        _ = await run.outcome()
+        try await library!.shutdown()
+    }
+
+    @Test func completeStageSurvivesJournalWriteFailureColdOpenAndLowSpaceRetry() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let conversions = Mutex(0), fail = Mutex(true)
+        var library: ModelLibrary? = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
+            acePreparation: { source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) },
+            checkpoint: { point in
+                if point == "aceAttachment.beforeWrite", fail.withLock({ value in let old = value; value = false; return old }) {
+                    throw CocoaError(.fileWriteOutOfSpace)
+                }
+            })
+        try await library!.configureRoot(at: f.destination)
+        let first = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        await #expect(throws: (any Error).self) { _ = try await library!.prepareModelFiles(first) }
+        let pending = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: f.state.appendingPathComponent("ace-preparation.json"))) as? [String: Any])
+        let leaf = try #require(pending["leaf"] as? String)
+        let stage = try ModelDirectory(f.destination.appendingPathComponent(".d-model-library/Staging/" + leaf + "/Content"))
+        let managed = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
+        let source = try ModelDirectory(try #require(managed.record.directory))
+        let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: f.entry)
+        let identities = try stage.verify(files)
+        await #expect(throws: ModelLibraryError.self) { try await library!.deleteOwnedCopy(managed.id) }
+        try await library!.shutdown(); library = nil
+        library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 64 * 1024 * 1024 + 1,
+            acePreparation: { source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) })
+        let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        #expect(retry.additionalBytes == 0)
+        let lease = try await library!.prepareModelFiles(retry)
+        let published = try ModelDirectory(lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory))
+        #expect(try published.entries(expectedPaths: Set(identities.keys)) == identities)
+        #expect(conversions.withLock { $0 } == 1)
+        #expect(!FileManager.default.fileExists(atPath: f.state.appendingPathComponent("ace-preparation.json").path))
+        #expect(!FileManager.default.fileExists(atPath: stage.url.path))
+        await library!.release(lease); try await library!.shutdown()
+    }
+
+    @Test func incompleteFailedPreparationCleansOnlyItsOwnedStage() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        await #expect(throws: (any Error).self) { _ = try await library.prepareModelFiles(proposal) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Staging").path).isEmpty)
+        let copy = try #require(await library.snapshot().resources.first { $0.record.storage == .managed })
+        _ = try ModelDirectory(try #require(copy.record.directory)).verifyRequired(f.entry.files)
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library.shutdown()
+    }
+
+    @Test func failedExplicitOriginalRebindDoesNotLeakAliasChangeIntoMemory() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let fail = Mutex(false)
+        let library = try await f.library { point in
+            if point == "executionCopy.beforeWrite", fail.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let lease = try await library.prepareModelFiles(proposal)
+        await library.release(lease)
+        try await library.deleteOwnedCopy(.init(rawValue: lease.modelID.rawValue))
+        let selection = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+        fail.withLock { $0 = true }
+        await #expect(throws: (any Error).self) { _ = try await library.registerLocalFiles(selection, storage: .external, validatePrepared: nil) }
+        let original = try #require(await library.snapshot().resources.first { $0.record.storage == .external })
+        #expect(original.control.executionCopyID == lease.modelID)
+        fail.withLock { $0 = false }
+        let id = try await library.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        #expect(try await library.resolve(id).directory.path == f.source.path)
+        try await library.shutdown()
+    }
+
+    @Test func cancellationDrainsConverterBeforeCleaningStageAndReleasingUses() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let progress = Mutex((started: false, drained: false))
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
+            progress.withLock { $0.started = true }
+            defer { progress.withLock { $0.drained = true } }
+            try await Task.sleep(for: .seconds(60))
+        })
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let task = Task { try await library.prepareModelFiles(proposal) }
+        for _ in 0..<500 {
+            if progress.withLock({ $0.started }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(progress.withLock { $0.started })
+        task.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
+        #expect(progress.withLock { $0.drained })
+        #expect(await library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Staging").path).isEmpty)
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library.shutdown()
+    }
+
+    @Test func coldRecoveryFinishesExactEmptyStageAfterOwnerRemoval() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let fail = Mutex(true)
+        var library: ModelLibrary? = try await f.library { point in
+            if point == "aceStage.afterOwnerRemoval", fail.withLock({ value in let old = value; value = false; return old }) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        try await library!.configureRoot(at: f.destination)
+        let proposal = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+        await #expect(throws: (any Error).self) { _ = try await library!.prepareModelFiles(proposal) }
+        let record = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
+        let copy = try ModelDirectory(try #require(record.record.directory))
+        let before = try copy.verifyRequired(ModelACEPreparation.requiredFiles(in: copy, entry: f.entry))
+        try await library!.shutdown(); library = nil
+        library = try await f.library()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.destination.appendingPathComponent(".d-model-library/Staging").path).isEmpty)
+        #expect(try copy.requiredTree(paths: Set(before.files.keys)) == before)
+        #expect(!FileManager.default.fileExists(atPath: f.state.appendingPathComponent("ace-attachment.json").path))
+        try await library!.shutdown()
+    }
+
+}
+
+
+private actor ACEPreparationGate {
+    var entered = false
+    private var continuation: CheckedContinuation<Void, Never>?
+    func pause() async { entered = true; await withCheckedContinuation { continuation = $0 } }
+    func open() { continuation?.resume(); continuation = nil }
+}
+private actor ACERecordFixtureEngine: InferenceEngine {
+    var model: ModelReference?
+    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
+        model = request.model
+        var record = InferenceExecutionRecord(request: request,
+            backend: .init(id: backendID, version: "fixture", capabilities: [.audioGeneration]), budget: 1)
+        record.modelIdentityToken = "checked-copy"
+        let completed = record
+        return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {},
+            outcome: { .cancelled }, executionRecord: { completed })
+    }
 }

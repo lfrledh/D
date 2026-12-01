@@ -1183,3 +1183,38 @@ extension ModelLibraryPresentationTests {
         #expect(arguments == ["causeCode": "model.fileFailure.saveState", "cause.systemCode": "28"])
     }
 }
+
+extension ModelLibraryPresentationTests {
+    @Test func fileUseFollowsProvenanceRatherThanExecutionRole() throws {
+        let cases: [(ModelStorageKind, ModelResourceOrigin, ModelFileUse)] = [
+            (.external, .local, .original),
+            (.external, .prepared, .copy),
+            (.external, .download, .copy),
+            (.external, .legacy, .unrecorded),
+            (.managed, .local, .copy),
+            (.managed, .prepared, .copy),
+            (.managed, .download, .copy),
+            (.managed, .legacy, .copy),
+        ]
+        for (storage, origin, expected) in cases {
+            for role in [ModelResourceRole.original, .execution] {
+                let record = ModelRecord(id: ModelID(), catalogID: "prepared-file-use", revision: "exact-model",
+                    storage: storage, state: .installed, availability: .available,
+                    downloadedBytes: 1, totalBytes: 1, error: nil, directory: nil,
+                    activeLeaseCount: 0, registrationState: .registered)
+                var control = ModelResourceControl(fileState: .verified, origin: origin)
+                control.role = role
+                // An execution package selected in place is still the user's original;
+                // a generated package remains a copy even when its location is external.
+                #expect(ModelResource(record: record, control: control).fileUse == expected)
+                let savedRecord = try JSONEncoder().encode(record)
+                let savedControl = try JSONEncoder().encode(control)
+                let reopened = ModelResource(
+                    record: try JSONDecoder().decode(ModelRecord.self, from: savedRecord),
+                    control: try JSONDecoder().decode(ModelResourceControl.self, from: savedControl))
+                #expect(reopened.fileUse == expected)
+                #expect(reopened.record == record && reopened.control == control)
+            }
+        }
+    }
+}

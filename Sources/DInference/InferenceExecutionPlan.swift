@@ -129,7 +129,7 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
     public let requested: InferenceLoadingSelection?
     public let preferredMode: String
     public let backend: BackendDescriptor
-    public let model: ModelReference
+    public private(set) var model: ModelReference
     /// Original frozen model stays above; an explicitly prepared execution copy is separate.
     public var executionModel: ModelReference?
     public var preparationIdentity: String?
@@ -159,6 +159,23 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
         default: preferredMode = "resident"
         }
         method = request.explicitLowMemoryMethod; explicitlySelected = method != nil
+    }
+
+    /// The application may resolve a previously consented copy before backend
+    /// admission. Keep the frozen source while attributing the checked seal to
+    /// the actual files; an inaccessible original is not retrospectively sealed.
+    public func retainingSource(_ source: ModelReference, execution: ModelReference,
+                                preparation: String?) -> Self {
+        guard model == execution, source != execution else { return self }
+        var value = self
+        value.model = source
+        if value.executionModel == nil {
+            value.executionModel = execution
+            value.executionModelIdentityToken = value.modelIdentityToken
+        }
+        value.modelIdentityToken = nil
+        value.preparationIdentity = value.preparationIdentity ?? preparation
+        return value
     }
 }
 

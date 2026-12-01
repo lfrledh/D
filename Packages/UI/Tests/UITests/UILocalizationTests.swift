@@ -8,6 +8,29 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func modelFileConsentAndCleanupCopyLoadsThroughTheActualLanguageStore() throws {
+        let store = UILanguageStore(preferredLanguages: ["en"])
+        let copy: [(key: String, english: String, chinese: String)] = [
+            ("modelManagement.local.lowMemoryCopyRequired", "This low-memory method needs prepared model files. Choose “Copy to Model Library”.", "此低内存运行方式需要处理模型文件，请选择“复制到模型库”。"),
+            ("modelManagement.local.aceDerived", "The copy includes all files required by this model and its F32 layer files. Both the original-format files and prepared layers are kept for reuse.", "副本包含此模型所需的全部文件及 F32 分层权重。原格式文件和分层文件均会保留，以供复用。"),
+            ("modelManagement.local.destination", "Destination", "目标位置"),
+            ("modelManagement.local.retainedBytes", "Size kept after preparation", "完成后保留大小"),
+            ("modelManagement.local.additionalBytes", "Estimated additional space", "预计新增占用"),
+            ("modelManagement.local.requiredSpace", "Free space needed during preparation", "处理所需空闲空间"),
+            ("modelManagement.local.availableSpace", "Available space on destination volume", "目标卷可用空间"),
+            ("modelManagement.local.aceOriginal", "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, D will first ask you to confirm “Copy to Model Library”.", "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，D 会先请你确认“复制到模型库”。"),
+            ("modelManagement.clearPrepared", "Clean Rebuildable Low-Memory Files…", "清理可重建的低内存文件…"),
+            ("modelManagement.clearPreparedHelp", "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your work. D will prepare them again when needed.", "仅删除此模型可重新准备的低内存文件，保留完整模型文件及作品。下次需要时会重新准备。"),
+        ]
+        for locale in ["en", "zh-Hans"] {
+            try store.select(locale)
+            for value in copy {
+                #expect(workflowText(store, value.key) == (locale == "en" ? value.english : value.chinese))
+            }
+        }
+        #expect(store.diagnostics.isEmpty)
+    }
+
     @Test func appFailureSummaryIncludesTypedCauseInBothLanguages() throws {
         let store = UILanguageStore(preferredLanguages: ["en"])
         let cause = ProjectStoreError.unsafePath("demo.dproject")

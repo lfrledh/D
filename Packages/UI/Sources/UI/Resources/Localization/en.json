@@ -5059,7 +5059,7 @@
     "modelManagement.local.chooseModel": "Choose the matching model",
     "modelManagement.local.library": "Model library location",
     "modelManagement.local.packagingHelp": "Model files are organized when creating the copy. Model weights and precision stay unchanged.",
-    "modelManagement.local.aceDerived": "SSD-layered execution creates a full F32 decoder weight copy in D’s runtime-data directory; other components still read this model. Additional storage cannot yet be reliably estimated.",
+    "modelManagement.local.aceDerived": "The copy includes all files required by this model and its F32 layer files. Both the original-format files and prepared layers are kept for reuse.",
     "workflow.model.fixedIdentity": "This node uses a fixed model. Add the corresponding node to use another model.",
     "container.legacyFolder": "The legacy rule still saves to category: {name}. Changing tags applies them to future assets; history stays unchanged.",
     "container.newTag": "New tag",
@@ -8072,16 +8072,16 @@
     "chat.interchange.reason.selectionIndexUnsupported": "The D import wrapper does not accept a conversation selection index.",
     "modelManagement.local.fileUse.original": "Original files",
     "modelManagement.local.fileUse.copy": "Model copy",
-    "modelManagement.local.fileUse.unrecorded": "Not recorded"
-  },
-  "modelManagement.local.lowMemoryCopyRequired": "This low-memory method needs prepared model files. Choose “Copy to Model Library”.",
-  "modelManagement.local.aceDerived": "The copy includes all files required by this model and its F32 layer files. Both the original-format files and prepared layers are kept for reuse.",
-  "modelManagement.local.destination": "Destination",
-  "modelManagement.local.retainedBytes": "Size kept after preparation",
-  "modelManagement.local.additionalBytes": "Estimated additional space",
-  "modelManagement.local.requiredSpace": "Free space needed during preparation",
-  "modelManagement.local.availableSpace": "Available space on destination volume",
-  "modelManagement.local.aceOriginal": "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, D will first ask you to confirm “Copy to Model Library”.",
-  "modelManagement.clearPrepared": "Clean Rebuildable Low-Memory Files…",
-  "modelManagement.clearPreparedHelp": "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your work. D will prepare them again when needed."
+    "modelManagement.local.fileUse.unrecorded": "Not recorded",
+    "modelManagement.local.lowMemoryCopyRequired": "This low-memory method needs prepared model files. Choose “Copy to Model Library”.",
+    "modelManagement.local.destination": "Destination",
+    "modelManagement.local.retainedBytes": "Size kept after preparation",
+    "modelManagement.local.additionalBytes": "Estimated additional space",
+    "modelManagement.local.requiredSpace": "Free space needed during preparation",
+    "modelManagement.local.availableSpace": "Available space on destination volume",
+    "modelManagement.local.aceOriginal": "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, D will first ask you to confirm “Copy to Model Library”.",
+    "modelManagement.clearPrepared": "Clean Rebuildable Low-Memory Files…",
+    "modelManagement.clearPreparedHelp": "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your work. D will prepare them again when needed.",
+    "model.failure.preparationRecoveryPending": "This model’s preparation results have not been saved. Retry preparation first. Existing files are kept."
+  }
 }

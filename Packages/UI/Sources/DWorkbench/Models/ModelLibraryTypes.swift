@@ -395,7 +395,7 @@ public struct ModelResource: Identifiable, Sendable, Equatable {
     public let control: ModelResourceControl
     /// Provenance is independent of location and deletion authority.
     public var fileUse: ModelFileUse {
-        if record.storage == .managed || control.origin == .prepared || control.origin == .download || control.role == .execution { return .copy }
+        if record.storage == .managed || control.origin == .prepared || control.origin == .download { return .copy }
         return control.origin == .local ? .original : .unrecorded
     }
 }

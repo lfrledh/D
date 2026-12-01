@@ -16,6 +16,7 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
                 ? request.model : ModelReference(directory: lease.reference.directory, revision: request.model.revision)
             let executionRequest = InferenceRequest(id: request.id, model: actualModel, input: request.input,
                 memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
+            let preparation = try await library.preparationIdentity(for: lease)
             let run = try await base.submit(executionRequest, backendID: backendID)
             let cursor = ModelLibraryEventCursor(run.events)
             let completion = Task {
@@ -26,7 +27,9 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
             }
             return .init(id: run.id, nextEvent: { try await cursor.next() },
                 cancel: { await run.cancel() }, outcome: { await completion.value },
-                executionRecord: { await run.executionRecord() })
+                executionRecord: {
+                    await run.executionRecord()?.retainingSource(request.model, execution: actualModel, preparation: preparation)
+                })
         } catch { await library.release(lease); throw error }
     }
 }

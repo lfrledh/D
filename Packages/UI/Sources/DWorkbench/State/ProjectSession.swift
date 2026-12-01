@@ -2401,7 +2401,7 @@ public final class ProjectSession {
             guard chat === controller, self.store === store, chatCapture?.id == id else { return }
             let identity = await audio.startRecordingWithIdentity(name: recordingName)
             guard chatCapture?.id == id else { return }
-            guard let identity else { throw WorkflowIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments ?? [:]) }
+            guard let identity else { throw WorkflowIssue(audio.errorMessage ?? "录音未开始。", code: audio.errorCode ?? "project.failure.recordingNotStarted", arguments: audio.errorArguments) }
             chatCapture?.identity = identity
         } catch {
             if chatCapture?.id == id { chatCapture = nil; chatRecordingSessionID = nil }

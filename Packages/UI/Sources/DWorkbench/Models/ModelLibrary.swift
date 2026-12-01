@@ -565,8 +565,19 @@ public actor ModelLibrary {
     }
 
     public func configureRoot(at selected: URL) throws {
+        try configureRoot(at: selected, initialPreparationSource: nil)
+    }
+    private func configureRoot(at selected: URL, initialPreparationSource: ModelID?) throws {
         try requireAdmission()
-        guard localAddition == nil, workers.isEmpty, preparationJobs.isEmpty, copyJob == nil, leases.isEmpty else { throw ModelLibraryError.busy("模型正在下载、校验或用于任务；请等待结束后更换模型库位置。", presentationCode: "model.failure.libraryLocationBusy") }
+        // A first destination does not move any managed bytes. Only the source
+        // held by this explicit preparation proposal may remain in use.
+        let firstPreparation = initialPreparationSource.map { source in
+            libraryRoot == nil && disk.rootURL == nil && disk.rootBookmark == nil &&
+            !disk.records.contains(where: { $0.record.storage == .managed }) &&
+            leases.values.allSatisfy { $0.modelID == source }
+        } ?? false
+        guard localAddition == nil, workers.isEmpty, preparationJobs.isEmpty, copyJob == nil, acePreparationJob == nil,
+              cleanupReservations.isEmpty, leases.isEmpty || firstPreparation else { throw ModelLibraryError.busy("模型正在下载、校验或用于任务；请等待结束后更换模型库位置。", presentationCode: "model.failure.libraryLocationBusy") }
         let scope = try ModelScopedLocation(selected)
         let hasManaged = disk.records.contains { $0.record.storage == .managed }
         let candidate = try ModelDirectory(scope.url)
@@ -799,6 +810,7 @@ public actor ModelLibrary {
             try root.validateLocation(); try content.validateLocation()
             var copiedControl = original.control ?? .init(fileState: .verified, origin: .local)
             copiedControl.origin = .local; copiedControl.downloadOwner = nil
+            copiedControl.executionCopyID = nil // A new independent installation never inherits an alias.
             copiedControl.parentResourceID = .init(rawValue: sourceID.rawValue)
             let publishedRecord = StoredRecord(record: .init(id: id, catalogID: entry.id, revision: entry.revision,
                 storage: .managed, state: original.record.state,
@@ -1121,9 +1133,19 @@ public actor ModelLibrary {
         leases.removeValue(forKey: lease.id); disk.revision &+= 1
     }
 
+    public func preparationIdentity(for lease: ModelUsageLease) throws -> String? {
+        guard leases[lease.id]?.modelID == lease.modelID else {
+            throw ModelLibraryError.unavailable("Model usage has ended.", presentationCode: "modelManagement.targetChanged")
+        }
+        return try stored(lease.modelID).control?.preparationRecipe
+    }
+
     public func remove(_ id: ModelID) async throws {
         try requireAdmission(); try requireIdleWorker()
-        try recoverLocalPublication(); try settlePreparedPublication(for: id)
+        try recoverLocalPublication(); try settlePreparedPublication(for: id); try recoverACEAttachment()
+        guard try acePreparationIntent()?.id != id else {
+            throw ModelLibraryError.busy("Model preparation is awaiting recovery.", presentationCode: "model.failure.preparationRecoveryPending")
+        }
         guard !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于运行或排队任务，不能移除。", presentationCode: "model.failure.modelRemovalBusy") }
         let value = try stored(id)
         if value.record.storage == .external {
@@ -1615,6 +1637,16 @@ public actor ModelLibrary {
         if sourceBaseURL == nil { url.append(queryItems: [.init(name: "download", value: "true"), .init(name: "d_range", value: String(start))]) }
         return url
     }
+    private func setExecutionCopy(_ copy: ModelID?, for id: ModelID) throws {
+        let previous = try stored(id)
+        mutate(id) { $0.control?.executionCopyID = copy }
+        do { try persist(purpose: "executionCopy") }
+        catch {
+            if case ModelAtomicWriteError.publishedButUnsynced = error { throw error }
+            mutate(id) { $0 = previous }; throw error
+        }
+    }
+
     private func requireSpace(_ remaining: UInt64) throws {
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库未配置。", presentationCode: "model.failure.libraryNotConfigured") }
         var status = statvfs()
@@ -2142,7 +2174,7 @@ extension ModelLibrary {
     private func scheduleDownloads() {
         retryWake?.cancel(); retryWake = nil
         guard accepting, localAddition == nil, queueError == nil, disk.queueState == .running, workers.isEmpty,
-              preparationJobs.isEmpty, copyJob == nil, cleanupReservations.isEmpty else { return }
+              preparationJobs.isEmpty, copyJob == nil, acePreparationJob == nil, cleanupReservations.isEmpty else { return }
         let currentTime = now()
         if let index = disk.downloads?.firstIndex(where: { $0.state == .queued || ($0.state == .waitingRetry && ($0.earliestRetry ?? .distantFuture) <= currentTime) }) {
             let task = disk.downloads![index], id = task.resourceID.modelID
@@ -2269,8 +2301,11 @@ extension ModelLibrary {
     }
     public func deleteOwnedCopy(_ resource: ModelResourceID) async throws {
         try requireAdmission(); try requireIdleWorker(allowingCleanup: resource.modelID)
-        try recoverLocalPublication()
+        try recoverLocalPublication(); try recoverACEAttachment()
         let id = resource.modelID, value = try stored(id)
+        guard try acePreparationIntent()?.id != id else {
+            throw ModelLibraryError.busy("Model preparation is awaiting recovery.", presentationCode: "model.failure.preparationRecoveryPending")
+        }
         guard value.record.storage == .managed, !leases.values.contains(where: { $0.modelID == id }),
               !(disk.downloads ?? []).contains(where: { $0.resourceID == resource && !$0.state.isTerminal && $0.state != .paused }),
               !disk.records.contains(where: { $0.control?.parentResourceID == resource && $0.control?.role != .execution && $0.control?.fileState != .deleted }) else {
@@ -2621,7 +2656,7 @@ extension ModelLibrary {
     private func performLocalAddition(_ selection: ModelLocalFileSelection, storage: ModelStorageKind,
         validatePrepared: (@Sendable (URL) async throws -> ModelReference)?, owner: UUID) async throws -> ModelID {
         try requireAdmission(); try Task.checkCancellation()
-        try recoverLocalPublication()
+        try recoverLocalPublication(); try recoverACEAttachment()
         let scope = try ModelScopedLocation(selection.directory), directory = try ModelDirectory(scope.url)
         defer { withExtendedLifetime(scope) {} }
         guard directory.identity == selection.rootIdentity else { throw ModelLibraryError.integrity("Selected model folder changed. Choose it again.", presentationCode: "model.failure.selectedFolderChanged") }
@@ -2638,13 +2673,20 @@ extension ModelLibrary {
         }
         let prior = Dictionary(uniqueKeysWithValues: disk.records.map { ($0.record.id, $0.record.registrationState) })
         let source = try await registerExternal(at: directory.url, catalogID: entry.id, additionOwner: owner)
-        if storage == .external { return source }
+        if storage == .external {
+            // Only an explicit new original-file selection removes a previous
+            // execution-copy binding. A missing copy never silently rebinds.
+            if try stored(source).control?.executionCopyID != nil {
+                try setExecutionCopy(nil, for: source)
+            }
+            return source
+        }
         // Source inventory is provenance. A new copy request does not also
         // authorize the source as a second execution installation.
         if prior[source] != .registered, try stored(source).record.registrationState == .registered { try unregister(source) }
         if entry.preparation == .none {
             if ModelACEPreparation.supports(entry), try stored(source).control?.preparationRecipe != ModelACEPreparation.recipe {
-                try requireSpace(entry.totalBytes + ModelACEPreparation.estimatedDerivedBytes(in: directory))
+                if let space = try localFileSpace(selection) { try requireSpace(space.additionalBytes) }
             }
             let result = try await copyExistingToLibrary(source, checkpoint: { _ in }, additionOwner: owner)
             if ModelACEPreparation.supports(entry) {
@@ -3069,7 +3111,61 @@ private extension ModelLibrary {
             current.record.downloadedBytes = journal.record.record.downloadedBytes
         }
         try persist(purpose: "prepared")
+        if let intent = try acePreparationIntent() {
+            guard intent.id == value.record.id, journal.stage == "Staging/" + intent.leaf + "/Content" else {
+                throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
+            }
+            if try Self.exists("Staging/" + intent.leaf, in: root) {
+                try cleanACEStage(container: root.child("Staging/" + intent.leaf), intent: intent)
+            }
+            try clearPublicationJournal("ace-preparation.json")
+        }
         try clearPublicationJournal(name)
+    }
+    private struct ACEPreparationIntent: Codable {
+        let id: ModelID
+        let sourceRoot: ModelFileIdentity
+        let sourceFiles: [String: ModelFileIdentity]
+        let leaf: String
+        let containerRoot: ModelFileIdentity
+    }
+    private func acePreparationIntent() throws -> ACEPreparationIntent? {
+        guard try Self.exists("ace-preparation.json", in: stateDirectory) else { return nil }
+        let value = try JSONDecoder().decode(ACEPreparationIntent.self, from: stateDirectory.read("ace-preparation.json", maximum: 4 * 1024 * 1024))
+        guard value.leaf.hasPrefix("ace-"), UUID(uuidString: String(value.leaf.dropFirst(4))) != nil else {
+            throw ModelLibraryError.integrity("Invalid preparation owner.", presentationCode: "model.failure.publicationOwnerChanged")
+        }
+        return value
+    }
+    private func completedACEStage(for id: ModelID) throws -> Bool {
+        guard let intent = try acePreparationIntent(), intent.id == id, let root = libraryRoot else { return false }
+        let source = try resolved(stored(id))
+        // Cleanup may have finished immediately before its small journal removal
+        // failed. No weights exist at this exact address, so retry only that save.
+        if !(try Self.exists("Staging/" + intent.leaf, in: root)) {
+            guard source.identity.sameNode(intent.sourceRoot),
+                  try source.requiredTree(paths: Set(intent.sourceFiles.keys)).files == intent.sourceFiles else {
+                throw ModelLibraryError.integrity("Preparation source changed.", presentationCode: "model.failure.sourceReverificationRequired")
+            }
+            try clearPublicationJournal("ace-preparation.json"); return false
+        }
+        let container = try root.child("Staging/" + intent.leaf)
+        guard source.identity.sameNode(intent.sourceRoot), container.identity.sameNode(intent.containerRoot),
+              try source.requiredTree(paths: Set(intent.sourceFiles.keys)).files == intent.sourceFiles else {
+            throw ModelLibraryError.integrity("Preparation source changed; files retained.", presentationCode: "model.failure.sourceReverificationRequired")
+        }
+        if !(try Self.exists("owner", in: container)) {
+            _ = try container.entries(expectedPaths: [])
+            try cleanACEStage(container: container, intent: intent)
+            try clearPublicationJournal("ace-preparation.json"); return false
+        }
+        guard try Self.exists("Content/manifest.json", in: container) else { return false }
+        let stage = try container.child("Content"), files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: entry(for: id))
+        let identities = try stage.entries(expectedPaths: Set(files.map(\.path)))
+        guard files.allSatisfy({ identities[$0.path]?.size == Int64($0.size) }) else {
+            throw ModelLibraryError.integrity("Preparation files changed; files retained.", presentationCode: "model.failure.preparedRecoveryFilesChanged")
+        }
+        return true // Header/closure admission only; full hashes are checked before publication.
     }
     func attachACEFiles(_ id: ModelID, additionOwner: UUID? = nil) async throws {
         try requireIdleWorker(additionOwner: additionOwner); try recoverACEAttachment(); try Task.checkCancellation()
@@ -3081,26 +3177,50 @@ private extension ModelLibrary {
         if original.control?.preparationRecipe == ModelACEPreparation.recipe {
             _ = try ModelACEPreparation.requiredFiles(in: source, entry: entry); return
         }
-        let bytes = try ModelACEPreparation.estimatedDerivedBytes(in: source)
-        try requireSpace(bytes)
-        let staging = try root.child("Staging"), leaf = "ace-" + UUID().uuidString.lowercased()
-        let container = try staging.child(leaf, create: true)
-        let owner = Data((disk.libraryID.uuidString + "\n" + leaf).utf8)
-        try container.atomicWrite(owner, to: "owner", replace: false)
+        let resumeComplete = try completedACEStage(for: id)
+        try requireSpace(resumeComplete ? 0 : ModelACEPreparation.estimatedDerivedBytes(in: source))
+        let staging = try root.child("Staging")
+        let intent: ACEPreparationIntent
+        let container: ModelDirectory
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        if let previous = try acePreparationIntent() {
+            guard previous.id == id else { throw ModelLibraryError.busy("Another preparation is awaiting recovery.", presentationCode: "model.failure.preparationRecoveryPending") }
+            intent = previous; container = try staging.child(previous.leaf)
+            guard container.identity.sameNode(previous.containerRoot), source.identity.sameNode(previous.sourceRoot),
+                  try source.requiredTree(paths: Set(previous.sourceFiles.keys)).files == previous.sourceFiles else {
+                throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
+            }
+        } else {
+            let leaf = "ace-" + UUID().uuidString.lowercased()
+            container = try staging.child(leaf, create: true)
+            try container.atomicWrite(Data((disk.libraryID.uuidString + "\n" + leaf).utf8), to: "owner", replace: false)
+            intent = .init(id: id, sourceRoot: source.identity, sourceFiles: original.verifiedFiles, leaf: leaf, containerRoot: container.identity)
+            // Persist the bounded recovery address before any large conversion.
+            // A later save failure can therefore retain and find complete output.
+            do { try stateDirectory.atomicWrite(encoder.encode(intent), to: "ace-preparation.json", replace: false) }
+            catch {
+                if !(try Self.exists("ace-preparation.json", in: stateDirectory)) { try cleanACEStage(container: container, intent: intent) }
+                throw error
+            }
+        }
+        let owner = Data((disk.libraryID.uuidString + "\n" + intent.leaf).utf8)
+        guard try container.read("owner") == owner else { throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged") }
         let stageURL = container.url.appendingPathComponent("Content")
         let lease = ModelUsageLease(id: UUID(), modelID: id, reference: .init(directory: source.url, revision: entry.revision))
         leases[lease.id] = lease
-        var drained = true
+        var drained = true, complete = resumeComplete
         defer { if drained { release(lease); acePreparationJob = nil; scheduleDownloads() } }
-        let job = Task { try await converter(source.url, stageURL) }
+        let job = Task {
+            if !resumeComplete { try await converter(source.url, stageURL) }
+        }
         acePreparationJob = job
         do {
             try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
-            try Task.checkCancellation()
             let stage = try ModelDirectory(stageURL)
             let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: entry)
             let verify = Task.detached { try stage.verify(files) }
             let verified = try await withTaskCancellationHandler { try await verify.value } onCancel: { verify.cancel() }
+            complete = true
             try Task.checkCancellation()
             guard try source.requiredTree(paths: Set(original.verifiedFiles.keys)).files == original.verifiedFiles else {
                 throw ModelLibraryError.integrity("Model files changed during preparation.", presentationCode: "model.failure.sourceReverificationRequired")
@@ -3112,30 +3232,50 @@ private extension ModelLibrary {
             published.record = published.record.replacingTotalBytes(entry.totalBytes + files.reduce(0) { $0 + $1.size })
             published.record.downloadedBytes = published.record.totalBytes
             let journal = ACEAttachment(record: published, sourceFiles: original.verifiedFiles,
-                stage: "Staging/" + leaf + "/Content", stageRoot: stage.identity, derived: verified)
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+                stage: "Staging/" + intent.leaf + "/Content", stageRoot: stage.identity, derived: verified)
+            try checkpoint("aceAttachment.beforeWrite")
             try stateDirectory.atomicWrite(encoder.encode(journal), to: "ace-attachment.json", replace: false)
-            // Past this durable boundary complete files are preserved for retry/cold recovery.
             try recoverACEAttachment()
         } catch {
             if case InferenceFailure.resourceCleanupUnconfirmed = error { drained = false }
-            if drained, !(try Self.exists("ace-attachment.json", in: stateDirectory)), error is CancellationError {
-                // No publication intent exists. Remove only this call's verified
-                // derived names after the converter has fully drained.
-                guard try container.read("owner") == owner else { throw error }
-                if try Self.exists("Content", in: container) {
-                    let unused = try container.child("Content")
-                    let names = Set(["manifest.json", "resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
-                    let actual = try unused.entries(expectedPaths: names)
-                    try unused.removeKnownFiles(actual)
-                    guard unlinkat(container.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw error }
-                }
-                try container.removeKnownFiles(["owner": container.fileIdentity("owner")])
-                guard unlinkat(staging.descriptor, leaf, AT_REMOVEDIR) == 0 else { throw error }
+            if drained, !complete, !(try Self.exists("ace-attachment.json", in: stateDirectory)) {
+                // Only incomplete output from this exact stopped conversion is retired.
+                // A fully checked result survives cancellation and later save failures.
+                try cleanACEStage(container: container, intent: intent)
+                try clearPublicationJournal("ace-preparation.json")
             }
             throw error
         }
     }
+    private func cleanACEStage(container: ModelDirectory, intent: ACEPreparationIntent) throws {
+        guard let root = libraryRoot, container.identity.sameNode(intent.containerRoot) else {
+            throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
+        }
+        let hasOwner = try Self.exists("owner", in: container)
+        if hasOwner {
+            guard try container.read("owner") == Data((disk.libraryID.uuidString + "\n" + intent.leaf).utf8) else {
+                throw ModelLibraryError.integrity("Preparation owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
+            }
+        } else {
+            // An exact empty container can remain after owner removal. This is
+            // the only owner-less retry; unknown content or a new inode is kept.
+            _ = try container.entries(expectedPaths: [])
+        }
+        if try Self.exists("Content", in: container) {
+            let unused = try container.child("Content")
+            let names = Set(["manifest.json", "resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
+            let actual = try unused.entries(expectedPaths: names)
+            try unused.removeKnownFiles(actual)
+            guard unlinkat(container.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("Remove preparation staging", presentationCode: "model.fileFailure.removeEmptyModelSubdirectory") }
+        }
+        if hasOwner { try container.removeKnownFiles(["owner": container.fileIdentity("owner")]) }
+        try checkpoint("aceStage.afterOwnerRemoval")
+        let staging = try root.child("Staging")
+        guard unlinkat(staging.descriptor, intent.leaf, AT_REMOVEDIR) == 0, fsync(staging.descriptor) == 0 else {
+            throw ModelDirectory.failure("Remove preparation staging", presentationCode: "model.fileFailure.removeEmptyModelSubdirectory")
+        }
+    }
+
 }
 
 public extension ModelLibrary {
@@ -3165,8 +3305,9 @@ public extension ModelLibrary {
         } }
         if let reusable { _ = try resolved(reusable) }
         let managed = known?.record.storage == .managed
-        let preparedCopy = reusable?.control?.preparationRecipe == ModelACEPreparation.recipe
-        let addition = (preparedCopy ? 0 : derived) + (managed || reusable != nil ? 0 : entry.totalBytes)
+        let preparedCopy = try reusable.map { try $0.control?.preparationRecipe == ModelACEPreparation.recipe || completedACEStage(for: $0.record.id) } ?? false
+        let managedStage = try managed && known.map { try completedACEStage(for: $0.record.id) } == true
+        let addition = (preparedCopy || managedStage ? 0 : derived) + (managed || reusable != nil ? 0 : entry.totalBytes)
         var available: UInt64?
         if let root = libraryRoot {
             try root.validateLocation(); var status = statvfs()
@@ -3192,7 +3333,8 @@ public extension ModelLibrary {
             $0.control?.fileState == .verified && $0.deletion == nil
         } }
         if let copy { _ = try resolved(copy) }
-        let bytes = (copy == nil ? entry.totalBytes : 0) + (copy?.control?.preparationRecipe == ModelACEPreparation.recipe ? 0 : derived)
+        let prepared = try copy.map { try $0.control?.preparationRecipe == ModelACEPreparation.recipe || completedACEStage(for: $0.record.id) } ?? false
+        let bytes = (copy == nil ? entry.totalBytes : 0) + (prepared ? 0 : derived)
         var available: UInt64?
         if let root = libraryRoot {
             try root.validateLocation(); var status = statvfs()
@@ -3203,7 +3345,21 @@ public extension ModelLibrary {
             additionalBytes: bytes, requiredFreeBytes: bytes + 64 * 1024 * 1024, availableBytes: available)
     }
     func configureFilePreparationLocation(_ url: URL, proposal: ModelFilePreparationProposal) throws -> ModelFilePreparationProposal {
-        try configureRoot(at: url)
+        let entry = try catalogEntry(proposal.catalogID), source = try ModelDirectory(proposal.source.directory)
+        guard proposal.destination == nil, ModelACEPreparation.supports(entry), proposal.source.revision == entry.revision,
+              source.identity.sameNode(proposal.sourceRoot),
+              try source.requiredTree(paths: Set(entry.files.map(\.path))) == proposal.sourceTree else {
+            throw ModelLibraryError.integrity("The confirmed source changed.", presentationCode: "model.failure.selectedFolderChanged")
+        }
+        if let sourceID = proposal.sourceID {
+            let current = try stored(sourceID)
+            guard current.record.storage == .external, current.record.revision == entry.revision,
+                  current.verifiedRoot?.sameNode(source.identity) == true,
+                  current.control?.automaticRegistrationRevoked != true, current.deletion == nil else {
+                throw ModelLibraryError.unavailable("The model selection changed.", presentationCode: "modelManagement.targetChanged")
+            }
+        }
+        try configureRoot(at: url, initialPreparationSource: proposal.sourceID)
         guard let root = libraryRoot else { throw ModelLibraryError.libraryLocationRequired }
         var status = statvfs()
         guard fstatvfs(root.descriptor, &status) == 0 else { throw ModelDirectory.failure("Check model destination space", presentationCode: "model.fileFailure.checkDiskSpace") }
@@ -3218,6 +3374,15 @@ public extension ModelLibrary {
     /// for this exact managed preparation. A global low-memory preference is not consent.
     func prepareModelFiles(_ proposal: ModelFilePreparationProposal) async throws -> ModelUsageLease {
         try requireAdmission(); try requireIdleWorker(); try Task.checkCancellation()
+        let owner = UUID()
+        let job = Task { try await performModelFilePreparation(proposal, owner: owner) }
+        localAddition = (owner, job)
+        let result = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
+        finishLocalAddition(owner)
+        return try acquire(result.get())
+    }
+    private func performModelFilePreparation(_ proposal: ModelFilePreparationProposal, owner: UUID) async throws -> ModelID {
+        try requireAdmission(); try Task.checkCancellation()
         let entry = try catalogEntry(proposal.catalogID), source = try ModelDirectory(proposal.source.directory)
         guard ModelACEPreparation.supports(entry), proposal.source.revision == entry.revision,
               source.identity.sameNode(proposal.sourceRoot), try source.requiredTree(paths: Set(entry.files.map(\.path))) == proposal.sourceTree,
@@ -3232,14 +3397,14 @@ public extension ModelLibrary {
         try requireSpace(proposal.additionalBytes)
         let sourceID: ModelID
         if let known = proposal.sourceID { sourceID = known }
-        else { sourceID = try await registerExternal(at: source.url, catalogID: entry.id) }
+        else { sourceID = try await registerExternal(at: source.url, catalogID: entry.id, additionOwner: owner) }
         let copyID: ModelID
         if try stored(sourceID).record.storage == .managed { copyID = sourceID }
-        else { copyID = try await copyExistingToLibrary(sourceID) }
+        else { copyID = try await copyExistingToLibrary(sourceID, checkpoint: { _ in }, additionOwner: owner) }
         try Task.checkCancellation()
         mutate(copyID) { $0.control?.weightPreparationConsent = ModelACEPreparation.recipe }
         try persist()
-        try await attachACEFiles(copyID)
+        try await attachACEFiles(copyID, additionOwner: owner)
         try Task.checkCancellation()
         guard try stored(sourceID).control?.automaticRegistrationRevoked != true,
               try stored(copyID).control?.automaticRegistrationRevoked != true else {
@@ -3247,10 +3412,9 @@ public extension ModelLibrary {
         }
         try registerResource(.init(rawValue: copyID.rawValue))
         if sourceID != copyID {
-            mutate(sourceID) { $0.control?.executionCopyID = copyID }
-            try persist()
+            try setExecutionCopy(copyID, for: sourceID)
         }
-        return try acquire(copyID)
+        return copyID
     }
 }
 

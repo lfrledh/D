@@ -5059,7 +5059,7 @@
     "modelManagement.local.chooseModel": "选择准确模型",
     "modelManagement.local.library": "模型库位置",
     "modelManagement.local.packagingHelp": "创建副本时会整理模型文件，模型权重和精度保持不变。",
-    "modelManagement.local.aceDerived": "SSD 分层运行会另建完整的 F32 解码器权重副本，保存在 D 的运行数据目录；其余组件仍读取此模型。额外空间暂无法可靠估算。",
+    "modelManagement.local.aceDerived": "副本包含此模型所需的全部文件及 F32 分层权重。原格式文件和分层文件均会保留，以供复用。",
     "workflow.model.fixedIdentity": "此节点固定使用当前模型。要使用其他模型，请添加对应节点。",
     "container.legacyFolder": "旧规则仍保存到分类：{name}。更改标签后，新资产改用所选标签；历史不变。",
     "container.newTag": "新标签",
@@ -8072,16 +8072,16 @@
     "chat.interchange.reason.selectionIndexUnsupported": "D 导入封装不支持对话选择索引。",
     "modelManagement.local.fileUse.original": "原文件",
     "modelManagement.local.fileUse.copy": "模型副本",
-    "modelManagement.local.fileUse.unrecorded": "未记录"
-  },
-  "modelManagement.local.lowMemoryCopyRequired": "此低内存运行方式需要处理模型文件，请选择“复制到模型库”。",
-  "modelManagement.local.aceDerived": "副本包含此模型所需的全部文件及 F32 分层权重。原格式文件和分层文件均会保留，以供复用。",
-  "modelManagement.local.destination": "目标位置",
-  "modelManagement.local.retainedBytes": "完成后保留大小",
-  "modelManagement.local.additionalBytes": "预计新增占用",
-  "modelManagement.local.requiredSpace": "处理所需空闲空间",
-  "modelManagement.local.availableSpace": "目标卷可用空间",
-  "modelManagement.local.aceOriginal": "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，D 会先请你确认“复制到模型库”。",
-  "modelManagement.clearPrepared": "清理可重建的低内存文件…",
-  "modelManagement.clearPreparedHelp": "仅删除此模型可重新准备的低内存文件，保留完整模型文件及作品。下次需要时会重新准备。"
+    "modelManagement.local.fileUse.unrecorded": "未记录",
+    "modelManagement.local.lowMemoryCopyRequired": "此低内存运行方式需要处理模型文件，请选择“复制到模型库”。",
+    "modelManagement.local.destination": "目标位置",
+    "modelManagement.local.retainedBytes": "完成后保留大小",
+    "modelManagement.local.additionalBytes": "预计新增占用",
+    "modelManagement.local.requiredSpace": "处理所需空闲空间",
+    "modelManagement.local.availableSpace": "目标卷可用空间",
+    "modelManagement.local.aceOriginal": "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，D 会先请你确认“复制到模型库”。",
+    "modelManagement.clearPrepared": "清理可重建的低内存文件…",
+    "modelManagement.clearPreparedHelp": "仅删除此模型可重新准备的低内存文件，保留完整模型文件及作品。下次需要时会重新准备。",
+    "model.failure.preparationRecoveryPending": "这份模型的准备结果尚未保存，请先重试准备。已有文件会保留。"
+  }
 }
