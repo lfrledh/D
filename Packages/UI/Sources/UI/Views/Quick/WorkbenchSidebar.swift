@@ -78,10 +78,10 @@ private enum CompactTabSymbol<Tab: Hashable>: Hashable {
 }
 
 private struct CompactTabMotion<Artwork: View>: View, Animatable {
-    var fraction: CGFloat
+    nonisolated var fraction: CGFloat
     @ViewBuilder var artwork: (CGFloat) -> Artwork
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { fraction }
         set { fraction = newValue }
     }
