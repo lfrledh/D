@@ -427,18 +427,74 @@ public struct WorkflowCanvasView: View {
         .background {
             if let navigationSource {
                 let commands = canvasCommands
-                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
-                    .onChange(of: navigationStamp(commands), initial: true) { _, _ in
-                        navigationSource.commands = commands
-                    }
-                    .onDisappear {
-                        if navigationSource.commands?.scope === commandScope { navigationSource.commands = nil }
-                    }
+                NavigationPublication(source: navigationSource, stamp: navigationStamp(commands), commands: commands)
+                    .frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }
         .workbenchPopover(isPresented: $portLegendPresented, title: workflowText(languageStore, "childPanel.name.legend")) { portLegend }
 
     }
+    /// A retained page can outlive its parent SwiftUI scene and change window.
+    /// Publish once after attachment or a semantic change, and retire only the
+    /// registration installed by this exact mounted view.
+    private struct NavigationPublication: NSViewRepresentable {
+        let source: WorkflowNavigationSource
+        let stamp: NavigationStamp
+        let commands: WorkbenchCanvasCommands
+
+        final class Registration: NSView {
+            weak var source: WorkflowNavigationSource?
+            var stamp: NavigationStamp?
+            var commands: WorkbenchCanvasCommands?
+            private var queued = false
+            private weak var publishedWindow: NSWindow?
+            private var publishedStamp: NavigationStamp?
+
+            func synchronize() {
+                guard !queued else { return }
+                queued = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    queued = false
+                    guard let source else { return }
+                    if let window, let stamp, stamp.visible, let commands {
+                        guard source.owner != ObjectIdentifier(self) || window !== publishedWindow || stamp != publishedStamp else { return }
+                        publishedWindow = window
+                        publishedStamp = stamp
+                        source.owner = ObjectIdentifier(self)
+                        source.commands = commands
+                    } else if window == nil {
+                        retire()
+                    }
+                }
+            }
+            func retire() {
+                publishedWindow = nil
+                publishedStamp = nil
+                if source?.owner == ObjectIdentifier(self) {
+                    source?.owner = nil
+                    source?.commands = nil
+                }
+            }
+            override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); synchronize() }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+        func makeNSView(context: Context) -> Registration { Registration() }
+        func updateNSView(_ view: Registration, context: Context) {
+            let changed = view.source !== source || view.stamp != stamp
+            if view.source !== source { view.retire() }
+            view.source = source
+            view.commands = commands
+            view.stamp = stamp
+            if changed { view.synchronize() }
+        }
+        static func dismantleNSView(_ view: Registration, coordinator: ()) {
+            view.retire()
+            view.source = nil
+            view.commands = nil
+        }
+    }
+
     private struct NavigationStamp: Equatable {
         struct Item: Equatable { let title: String; let enabled: Bool }
         let context: String
@@ -3370,6 +3426,7 @@ extension EnvironmentValues {
 /// The retained canvas owns the commands. Its window header reads that same
 /// provider even when keyboard focus belongs to a sidebar editor.
 @MainActor @Observable final class WorkflowNavigationSource {
+    @ObservationIgnored var owner: ObjectIdentifier?
     var commands: WorkbenchCanvasCommands?
 }
 
