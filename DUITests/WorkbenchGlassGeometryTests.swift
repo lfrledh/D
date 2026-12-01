@@ -146,6 +146,10 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
             XCTAssertEqual(button.label, name)
             button.click()
             XCTAssertTrue(awaitValue { button.exists && button.frame.width > 31 })
+            for other in ["models", "programs", "configuration"] where other != tab {
+                let iconButton = controls["workflow-left-tab-" + other].firstMatch
+                XCTAssertTrue(awaitValue { iconButton.exists && abs(iconButton.frame.width - 31) <= 1 })
+            }
             XCTAssertTrue(controls["workflow-left-tab-track"].firstMatch.exists)
         }
     }

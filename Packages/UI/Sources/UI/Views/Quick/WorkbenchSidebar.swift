@@ -215,7 +215,11 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 icons.clip(to: outside, style: FillStyle(eoFill: true))
                 for (tab, _) in choices where tab != selection {
                     if let rect = rects[tab] {
-                        drawCompactIcon(tab, center: CGPoint(x: rect.midX, y: rect.midY),
+                        // A resizing track can briefly receive a button anchor from its previous width.
+                        // Preserve the icon's 8 pt inset at either end of the current track.
+                        let edge: CGFloat = 2 + 8 + 15 / 2
+                        let x = min(max(rect.midX, edge), size.width - edge)
+                        drawCompactIcon(tab, center: CGPoint(x: x, y: size.height / 2),
                                         side: 15 * rect.height / 24, in: icons)
                     }
                 }
