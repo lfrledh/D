@@ -73,10 +73,6 @@ private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
     }
 }
 
-private enum CompactTabSymbol<Tab: Hashable>: Hashable {
-    case icon(Tab), badge(Tab)
-}
-
 private struct CompactTabMotion<Artwork: View>: View, Animatable {
     nonisolated var fraction: CGFloat
     @ViewBuilder var artwork: (CGFloat) -> Artwork
@@ -202,43 +198,45 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
             Canvas { context, size in
                 let track = CGRect(origin: .zero, size: size)
                 context.fill(Capsule().path(in: track), with: .color(palette.ink(WorkbenchDesign.Ink.track)))
-                guard let bounds = rects[selection],
-                      let badge = context.resolveSymbol(id: CompactTabSymbol.badge(selection)) else { return }
-
+                guard let bounds = rects[selection], let selected = choices.first(where: { $0.0 == selection }) else { return }
+                let title = context.resolve(Text(selected.1).font(.system(size: 13, weight: .semibold)))
+                let titleSize = title.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 24))
+                let naturalWidth = 8 + 15 + 6 + titleSize.width + 8
                 let scale = bounds.height / 24
-                let width = badge.size.width * scale
-                let travel = max(0, size.width - 4 - badge.size.width)
-                let origin = 2 + travel * fraction + (badge.size.width - width) / 2
-                let badgeRect = CGRect(x: origin, y: (size.height - bounds.height) / 2,
-                                       width: width, height: bounds.height)
-                let capsule = Capsule().path(in: badgeRect)
+                let width = naturalWidth * scale
+                let travel = max(0, size.width - 4 - naturalWidth)
+                let origin = 2 + travel * fraction + (naturalWidth - width) / 2
+                let badge = CGRect(x: origin, y: (size.height - bounds.height) / 2,
+                                   width: width, height: bounds.height)
+                let capsule = Capsule().path(in: badge)
                 var icons = context
                 var outside = Path(track)
                 outside.addPath(capsule)
                 icons.clip(to: outside, style: FillStyle(eoFill: true))
                 for (tab, _) in choices where tab != selection {
-                    if let rect = rects[tab], let icon = icons.resolveSymbol(id: CompactTabSymbol.icon(tab)) {
-                        let side = 15 * rect.height / 24
-                        icons.draw(icon, in: CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2,
-                                                    width: side, height: side))
+                    if let rect = rects[tab] {
+                        drawCompactIcon(tab, center: CGPoint(x: rect.midX, y: rect.midY),
+                                        side: 15 * rect.height / 24, in: icons)
                     }
                 }
                 context.fill(capsule, with: .color(palette.ink(WorkbenchDesign.Ink.selected)))
-                context.draw(badge, in: badgeRect)
-            } symbols: {
-                ForEach(choices, id: \.0) { item in
-                    compactIcon(item.0).tag(CompactTabSymbol.icon(item.0))
-                }
-                ForEach(choices, id: \.0) { item in
-                    HStack(spacing: 6) {
-                        compactIcon(item.0)
-                        Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
-                    }
-                    .padding(.horizontal, 8).frame(height: 24).fixedSize()
-                    .tag(CompactTabSymbol.badge(item.0))
-                }
+                var contents = context
+                contents.translateBy(x: badge.minX, y: badge.minY)
+                contents.scaleBy(x: scale, y: scale)
+                drawCompactIcon(selection, center: CGPoint(x: 8 + 7.5, y: 12), side: 15, in: contents)
+                contents.draw(title, at: CGPoint(x: 8 + 15 + 6, y: 12), anchor: .leading)
             }
         }
+    }
+
+    private func drawCompactIcon(_ tab: Tab, center: CGPoint, side: CGFloat, in context: GraphicsContext) {
+        let image = context.resolve(Image(systemName: symbol(tab)))
+        let extent = max(image.size.width, image.size.height)
+        guard extent > 0 else { return }
+        let width = side * image.size.width / extent
+        let height = side * image.size.height / extent
+        context.draw(image, in: CGRect(x: center.x - width / 2, y: center.y - height / 2,
+                                       width: width, height: height))
     }
 
     private func featureID(_ value: Tab) -> String {

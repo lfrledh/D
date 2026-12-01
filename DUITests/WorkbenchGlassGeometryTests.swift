@@ -124,4 +124,30 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         try control("workbench-entry-quick").click()
         XCTAssertTrue(try control("quick-category-image").exists)
     }
+    @MainActor func testEnglishCompactWorkflowTabsKeepAllThreeActionsAvailable() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["D_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-workbench.projectBookmark.v1", "UI-test-no-project",
+                               "-ApplePersistenceIgnoreState", "YES", "-D.UILanguage.Selection", "en"]
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows.matching(identifier: "workbench").firstMatch
+        let controls = window.descendants(matching: .any)
+        let workflow = controls["workbench-entry-workflow"].firstMatch
+        XCTAssertTrue(workflow.waitForExistence(timeout: 15))
+        workflow.click()
+        let toggle = controls["canvas-inspector-toggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        if toggle.value as? String == "Collapsed" { toggle.click() }
+        for (tab, name) in [("programs", "Program nodes"), ("configuration", "Properties"), ("models", "Model nodes")] {
+            let button = controls["workflow-left-tab-" + tab].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertEqual(button.label, name)
+            button.click()
+            XCTAssertTrue(awaitValue { button.exists && button.frame.width > 31 })
+            XCTAssertTrue(controls["workflow-left-tab-track"].firstMatch.exists)
+        }
+    }
+
 }
