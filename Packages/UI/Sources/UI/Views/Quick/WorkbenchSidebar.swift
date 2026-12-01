@@ -73,25 +73,20 @@ private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
     }
 }
 
-// Keep the complete newly selected label inside the track even on the first frame
-// of a short-to-long transition. The remaining tabs have equal icon-only widths.
-private struct CompactTabTravel: GeometryEffect {
+private enum CompactTabSymbol<Tab: Hashable>: Hashable {
+    case icon(Tab), badge(Tab)
+}
+
+private struct CompactTabMotion<Artwork: View>: View, Animatable {
     var fraction: CGFloat
-    var trackWidth: CGFloat
+    @ViewBuilder var artwork: (CGFloat) -> Artwork
 
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(fraction, trackWidth) }
-        set {
-            fraction = newValue.first
-            trackWidth = newValue.second
-        }
+    var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue }
     }
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let distance = max(0, trackWidth - size.width)
-        let x = min(1, max(0, fraction)) * distance
-        return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
-    }
+    var body: some View { artwork(min(1, max(0, fraction))) }
 }
 
 /// A fixed tool strip, not a second row of glass plates. Selection never owns
@@ -177,16 +172,18 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 .onKeyPress(.rightArrow) { move(1); return .handled }
             }
         }
+        .padding(2).frame(height: 28)
         .backgroundPreferenceValue(CompactTabBounds<Tab>.self) { anchors in
-            if compact, let item = choices.first(where: { $0.0 == selection }), let anchor = anchors[item.0] {
+            if compact {
                 GeometryReader { proxy in
-                    compactArtwork(item, rect: proxy[anchor], anchors: anchors, proxy: proxy)
+                    compactArtwork(rects: anchors.mapValues { proxy[$0] })
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                Capsule().fill(palette.ink(WorkbenchDesign.Ink.track))
             }
         }
-        .padding(2).frame(height: 28)
-        .background(palette.ink(WorkbenchDesign.Ink.track), in: Capsule()).fixedSize()
+        .fixedSize()
         .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: selection)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
         .modifier(WorkbenchMeasuredID(id: measurementScope.map { $0 + "-tab-track" }))
@@ -197,38 +194,50 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         Image(systemName: symbol(tab)).resizable().scaledToFit().frame(width: 15, height: 15)
     }
 
-    // Paint one moving label below the real buttons, whose layout, focus and hit regions stay native.
-    // Only decorative glyphs underneath the moving capsule are cut out of its footprint.
-    private func compactArtwork(_ item: (Tab, String), rect: CGRect, anchors: [Tab: Anchor<CGRect>],
-                                proxy: GeometryProxy) -> some View {
-        let index = choices.firstIndex(where: { $0.0 == item.0 }) ?? 0
-        let travel = CompactTabTravel(fraction: CGFloat(index) / CGFloat(max(1, choices.count - 1)),
-                                      trackWidth: proxy.size.width)
-        let label = HStack(spacing: 6) {
-            compactIcon(item.0)
-            Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
-        }
-        .padding(.horizontal, 8).frame(height: 24).fixedSize().contentTransition(.identity)
-        let footprint = label.hidden().background(.white, in: Capsule())
-            .scaleEffect(rect.height / 24).modifier(travel)
-        return ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                ForEach(choices, id: \.0) { choice in
-                    if let anchor = anchors[choice.0] {
-                        let bounds = proxy[anchor]
-                        compactIcon(choice.0)
-                            .scaleEffect(bounds.height / 24)
-                            .opacity(choice.0 == selection ? 0 : 1)
-                            .position(x: bounds.midX, y: bounds.midY)
+    // The native buttons own layout, input and accessibility. Draw the decoration in
+    // one coordinate space so a newly longer label and its capsule always travel together.
+    private func compactArtwork(rects: [Tab: CGRect]) -> some View {
+        let index = choices.firstIndex(where: { $0.0 == selection }) ?? 0
+        return CompactTabMotion(fraction: CGFloat(index) / CGFloat(max(1, choices.count - 1))) { fraction in
+            Canvas { context, size in
+                let track = CGRect(origin: .zero, size: size)
+                context.fill(Capsule().path(in: track), with: .color(palette.ink(WorkbenchDesign.Ink.track)))
+                guard let bounds = rects[selection],
+                      let badge = context.resolveSymbol(id: CompactTabSymbol.badge(selection)) else { return }
+
+                let scale = bounds.height / 24
+                let width = badge.size.width * scale
+                let travel = max(0, size.width - 4 - badge.size.width)
+                let origin = 2 + travel * fraction + (badge.size.width - width) / 2
+                let badgeRect = CGRect(x: origin, y: (size.height - bounds.height) / 2,
+                                       width: width, height: bounds.height)
+                let capsule = Capsule().path(in: badgeRect)
+                var icons = context
+                var outside = Path(track)
+                outside.addPath(capsule)
+                icons.clip(to: outside, style: FillStyle(eoFill: true))
+                for (tab, _) in choices where tab != selection {
+                    if let rect = rects[tab], let icon = icons.resolveSymbol(id: CompactTabSymbol.icon(tab)) {
+                        let side = 15 * rect.height / 24
+                        icons.draw(icon, in: CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2,
+                                                    width: side, height: side))
                     }
                 }
+                context.fill(capsule, with: .color(palette.ink(WorkbenchDesign.Ink.selected)))
+                context.draw(badge, in: badgeRect)
+            } symbols: {
+                ForEach(choices, id: \.0) { item in
+                    compactIcon(item.0).tag(CompactTabSymbol.icon(item.0))
+                }
+                ForEach(choices, id: \.0) { item in
+                    HStack(spacing: 6) {
+                        compactIcon(item.0)
+                        Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
+                    }
+                    .padding(.horizontal, 8).frame(height: 24).fixedSize()
+                    .tag(CompactTabSymbol.badge(item.0))
+                }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .mask {
-                Rectangle().overlay(alignment: .topLeading) { footprint.blendMode(.destinationOut) }.compositingGroup()
-            }
-            label.background(palette.ink(WorkbenchDesign.Ink.selected), in: Capsule())
-                .scaleEffect(rect.height / 24).modifier(travel)
         }
     }
 
