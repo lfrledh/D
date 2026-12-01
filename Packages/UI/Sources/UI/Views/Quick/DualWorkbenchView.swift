@@ -129,9 +129,11 @@ public struct DualWorkbenchView: View {
     }
     @State private var entry: Entry = .quick
     #if DEBUG
-    func testingInitialEntry(_ mode: Entry) -> Self {
+    private var testNavigationObserver: ((@escaping (Entry) -> Void) -> Void)?
+    func testingInitialEntry(_ mode: Entry, observeNavigation: ((@escaping (Entry) -> Void) -> Void)? = nil) -> Self {
         var view = self
         view._entry = State(initialValue: mode)
+        view.testNavigationObserver = observeNavigation
         return view
     }
     #endif
@@ -639,6 +641,9 @@ public struct DualWorkbenchView: View {
         }
         .frame(minWidth: WorkbenchSidebarLayout.minimumWindowWidth, minHeight: 580)
 
+        #if DEBUG
+        .onAppear { testNavigationObserver?(navigate(to:)) }
+        #endif
         .environment(\.workbenchNavigationTop, navigationTop)
         .environment(\.workbenchNavigationModeWidth, navigationModeWidth)
         .overlay(alignment: .top) {

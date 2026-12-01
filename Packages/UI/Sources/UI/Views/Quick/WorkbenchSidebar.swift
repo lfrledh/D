@@ -188,6 +188,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                     if let anchor = anchors[choice.0] {
                         let bounds = proxy[anchor]
                         compactIcon(choice.0)
+                            .scaleEffect(bounds.height / 24)
                             .opacity(choice.0 == selection ? 0 : 1)
                             .position(x: bounds.midX, y: bounds.midY)
                     }
@@ -203,6 +204,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
             }
             .fixedSize().contentTransition(.identity)
+            .scaleEffect(rect.height / 24)
             .position(x: rect.midX, y: rect.midY)
         }
     }

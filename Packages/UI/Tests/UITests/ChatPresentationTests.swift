@@ -429,14 +429,26 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         editor.setMarkedText("pinyin", selectedRange: .init(location: 6, length: 0),
                              replacementRange: .init(location: NSNotFound, length: 0))
         // The other pane can close and reopen without touching this editor or IME.
+        func awaitHidden(_ pane: NSView) async throws {
+            let deadline = ProcessInfo.processInfo.systemUptime + 0.5
+            while !pane.isHiddenOrHasHiddenAncestor && ProcessInfo.processInfo.systemUptime < deadline {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
         sidebars.trailing = false; try await settle()
+        #expect(right.hitTest(.init(x: right.bounds.midX, y: right.bounds.midY)) == nil)
+        #expect(editor.hasMarkedText() && window.firstResponder === editor)
+        try await awaitHidden(right)
         #expect(right.isHiddenOrHasHiddenAncestor && !left.isHiddenOrHasHiddenAncestor)
         sidebars.trailing = true
         try await Task.sleep(for: .milliseconds(800)); try await settle()
         #expect(editor.hasMarkedText() && window.firstResponder === editor)
         sidebars.leading = false; try await settle()
-        #expect(left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
+        #expect(left.hitTest(.init(x: left.bounds.midX, y: left.bounds.midY)) == nil)
         #expect(window.firstResponder !== editor)
+        try await awaitHidden(left)
+        #expect(left.isHiddenOrHasHiddenAncestor && !right.isHiddenOrHasHiddenAncestor)
         sidebars.leading = true
         try await Task.sleep(for: .milliseconds(800)); try await settle()
         #expect(descendants(host).contains { $0 === editor })
@@ -827,7 +839,10 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-        let receiver = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first { $0.geometry.count == 4 && $0.geometry.length == 264 && $0.geometry.thickness == 32 })
+        let receiver = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first {
+            $0.options == QuickCategory.allCases.map { AnyHashable($0) }
+        })
+        #expect(receiver.geometry.length == 232 && receiver.geometry.thickness == 28)
         var rootUpdates = 0, retainedUpdates = 0
         WorkbenchCategoryUpdateProbe.workbenchBody = { rootUpdates += 1 }
         WorkbenchCategoryUpdateProbe.retainedUpdate = { retainedUpdates += 1 }
@@ -1157,7 +1172,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         #expect(chat.selectedSession?.attachments.count == 1)
         let layout = renderFixture(chat, model: model, width: 1_300, inspector: true, preparation: "assets")
         #expect(horizontallyInside(layout["inspector-pane"], width: 1_300))
-        #expect(layout["inspector-pane"]?.width == 320)
+        #expect(layout["inspector-pane"]?.width == 288)
         #expect(horizontallyInside(layout["composer"], width: 1_300))
         if let attachmentID = chat.selectedSession?.attachments.first?.id {
             #expect(layout["attachment-\(attachmentID.uuidString)"] != nil)
@@ -1998,8 +2013,10 @@ extension ChatPresentationTests {
             let model = WorkbenchModel(projectSession: project)
             model.chatDisplaySettings = .init(appearanceDirectory: root.appendingPathComponent("Appearance"))
             let library = ModelLibraryModel(library: try await ModelLibrary(stateDirectory: root.appendingPathComponent("models")))
+            var navigate: ((DualWorkbenchView.Entry) -> Void)?
             let host = NSHostingView(rootView: DualWorkbenchView(model: model, quickModel: model,
-                quick: quick, library: library, nodeTags: ModelNodeTagStore(), metadata: nil))
+                quick: quick, library: library, nodeTags: ModelNodeTagStore(), metadata: nil)
+                .testingInitialEntry(.quick) { navigate = $0 })
             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 800),
                 styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.contentView = host
@@ -2013,9 +2030,12 @@ extension ChatPresentationTests {
             }
             try await settle()
             let original = try editor(), undo = try #require(original.undoManager)
-            let modes = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first {
-                $0.options == [AnyHashable(DualWorkbenchView.Entry.quick), AnyHashable(DualWorkbenchView.Entry.workflow)]
+            let categories = try #require(descendants(host).compactMap { $0 as? WorkbenchCategoryDragView }.first {
+                $0.options == QuickCategory.allCases.map { AnyHashable($0) }
             })
+            // The geometry test drives the visible buttons. Here the same mounted navigation
+            // action is used so AppKit's process-wide mouse queue cannot end the package runner.
+            let selectMode = try #require(navigate)
             #expect(window.makeFirstResponder(original))
             undo.beginUndoGrouping(); original.insertText("Draft A", replacementRange: .init(location: 0, length: 0)); undo.endUndoGrouping()
             try await settle()
@@ -2032,20 +2052,20 @@ extension ChatPresentationTests {
                 return view.convert(view.bounds, to: host)
             }
             let quickPane = try pane("chat-sessions-host")
-            let modeFrame = modes.convert(modes.bounds, to: host)
+            let modeFrame = categories.convert(categories.bounds, to: host)
             let paneTop = host.isFlipped ? quickPane.minY : host.bounds.maxY - quickPane.maxY
             let modeTop = host.isFlipped ? modeFrame.minY : host.bounds.maxY - modeFrame.maxY
-            // The retained body starts below the 52pt shell gap and its 52pt header.
-            #expect(abs(paneTop - modeTop - 104) <= 1)
+            // Navigation button top is 12pt. The sidebar's first content starts at 92pt.
+            #expect(abs(paneTop - modeTop - 80) <= 1)
             for _ in 0..<3 {
-                modes.onCommit(1); try await settle()
+                selectMode(.workflow); try await settle()
                 #expect(original.window === window && original.isHiddenOrHasHiddenAncestor)
                 let workflowPane = try pane("canvas-inspector-host")
                 #expect(abs(workflowPane.minX - quickPane.minX) <= 1 && abs(workflowPane.minY - quickPane.minY) <= 1)
                 #expect(abs(workflowPane.width - quickPane.width) <= 1 && abs(workflowPane.height - quickPane.height) <= 1)
-                #expect(modes.convert(modes.bounds, to:host) == modeFrame)
+                #expect(categories.convert(categories.bounds, to: host) == modeFrame)
                 #expect(window.firstResponder !== original)
-                modes.onCommit(0); try await settle()
+                selectMode(.quick); try await settle()
                 #expect(try editor() === original && original.undoManager === undo)
                 #expect(original.selectedRange() == .init(location: 2, length: 3))
             }
