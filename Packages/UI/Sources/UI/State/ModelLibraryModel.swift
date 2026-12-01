@@ -162,7 +162,12 @@ public final class ModelLibraryModel {
     public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:] } }
     public private(set) var errorCode: String?
     public private(set) var errorArguments: [String: String] = [:]
-    public private(set) var preparationNotice: String?
+    // Store this transient operation notice by key so an already visible result
+    // follows language changes without repeating its model operation.
+    private var preparationNoticeKey: String?
+    public var preparationNotice: String? {
+        preparationNoticeKey.map { workflowText(language, $0) }
+    }
     public private(set) var snapshot: ModelLibrarySnapshot?
     public private(set) var isChoosingLocation = false
     private var fileCheckRequests = 0
@@ -538,16 +543,16 @@ public final class ModelLibraryModel {
               globalOperation == nil, !isChoosingLocation else { return nil }
         let selection = submission.selection
         var committed: ModelResourceID?
-        globalOperation = storage == .managed ? .copying : .registering; errorMessage = nil; preparationNotice = nil
+        globalOperation = storage == .managed ? .copying : .registering; errorMessage = nil; preparationNoticeKey = nil
         // Retained by the application model, not a sheet task or selected node.
         let task = Task { @MainActor in
             do {
                 let id = try await library.registerLocalFiles(selection, storage: storage, validatePrepared: preparedValidator)
                 let resource = ModelResourceID(rawValue: id.rawValue)
                 selectedResource = resource
-                preparationNotice = managementText(storage == .managed ? "local.copied" : "local.registered")
+                preparationNoticeKey = storage == .managed ? "modelManagement.local.copied" : "modelManagement.local.registered"
                 workspace = "resources"; localFileSelection = nil; localFileChoices = []; committed = resource
-            } catch is CancellationError { preparationNotice = managementText("local.cancelled") }
+            } catch is CancellationError { preparationNoticeKey = "modelManagement.local.cancelled" }
             catch { report(error, context: managementText("importFailed")) }
         }
         importTask = task
@@ -652,14 +657,14 @@ public final class ModelLibraryModel {
         panel.canCreateDirectories = true; panel.allowsMultipleSelection = false
         let response = await panel.begin(); isChoosingLocation = false
         guard response == .OK, let parent = panel.url else { return }
-        globalOperation = .preparing; preparationNotice = nil
+        globalOperation = .preparing; preparationNoticeKey = nil
         let task = Task { @MainActor in
             let scoped = parent.startAccessingSecurityScopedResource()
             defer { if scoped { parent.stopAccessingSecurityScopedResource() } }
             do {
                 try await action(id, parent)
                 try Task.checkCancellation()
-                preparationNotice = managementText(successNotice)
+                preparationNoticeKey = "modelManagement." + successNotice
             }
             catch is CancellationError { }
             catch { self.report(error, context: managementText("prepareFailed", "执行包准备未完成")) }
@@ -993,10 +998,10 @@ extension ModelLibraryModel {
                             throw WorkflowIssue(error, code: download.postActionErrorCode ?? "modelManagement.operationFailed", arguments: download.postActionErrorArguments ?? [:])
                         }
                         guard preparedDownloadResource(for: download) != nil else { continue }
-                        preparationNotice = managementText("local.registeredPendingAdmission", "模型文件已登记；执行适配仍需检查，尚未开始生成。")
+                        preparationNoticeKey = "modelManagement.local.registeredPendingAdmission"
                         finished = true; continue
                     }
-                    preparationNotice = nodeText("needsPreparation", "文件已取得，仍须在模型与下载中准备执行包；节点尚未就绪。")
+                    preparationNoticeKey = "workflow.node.prepare.needsPreparation"
                     finished = true; continue
                 }
                 guard resource.record.state == .installed else { continue }
@@ -1010,7 +1015,7 @@ extension ModelLibraryModel {
                 // Registration is application-owned. Exact model resolution reads
                 // this inventory; completion never edits whichever graph is visible.
                 guard nodePreparations[identity]?.token == request.token else { continue }
-                preparationNotice = managementText("local.registeredPendingAdmission", "模型文件已登记；执行适配仍需检查，尚未开始生成。")
+                preparationNoticeKey = "modelManagement.local.registeredPendingAdmission"
                 finished = true
             } catch {
                 report(error, context: managementText("operationFailed")); finished = true
@@ -1026,7 +1031,7 @@ extension ModelLibraryModel {
             } else { try await self.library.registerResource(resource.id) }
             // The successful inverse action supersedes an earlier unregister receipt.
             // A failed registration keeps its prior state and the real error.
-            self.preparationNotice = nil
+            self.preparationNoticeKey = nil
         }
     }
     private func revokeNodePreparation(_ resource: ModelResourceID) {
@@ -1038,7 +1043,7 @@ extension ModelLibraryModel {
     }
     public func unregisterResource(_ resource: ModelResource) async {
         revokeNodePreparation(resource.id)
-        await command { try await self.library.unregister(resource.record.id); self.preparationNotice = self.managementText("unregisteredReceipt", "已解除登记。文件仍在原位置；作品和生成记录保留。") }
+        await command { try await self.library.unregister(resource.record.id); self.preparationNoticeKey = "modelManagement.unregisteredReceipt" }
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) async throws -> ModelFileSpace? { try await library.localFileSpace(selection) }
     public func clearRebuildableModelFiles(_ resource: ModelResource) async {
@@ -1046,7 +1051,7 @@ extension ModelLibraryModel {
     }
     public func deleteResource(_ resource: ModelResource) async {
         revokeNodePreparation(resource.id)
-        await command { try await self.library.deleteOwnedCopy(resource.id); self.preparationNotice = self.managementText("deletedReceipt", "已删除此副本。登记保留但不可用；其他副本及作品保留。") }
+        await command { try await self.library.deleteOwnedCopy(resource.id); self.preparationNoticeKey = "modelManagement.deletedReceipt" }
     }
     public func continueResource(_ resource: ModelResource) async {
         if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution {
@@ -1093,7 +1098,7 @@ extension ModelLibraryModel {
         await perform(.stopping, id: task.resourceID.modelID) { try await self.library.cancelDownload(id, keepPartial: keepPartial) }
     }
     public func clearTask(_ id: UUID) async {
-        await command { try await self.library.clearDownloadHistory([id]); self.preparationNotice = self.managementText("clearedReceipt", "已清除一条下载历史。文件、登记和资源来源信息保留。") } }
+        await command { try await self.library.clearDownloadHistory([id]); self.preparationNoticeKey = "modelManagement.clearedReceipt" } }
     public func pauseQueue() async {
         guard !queueCommandPending else { return }; queueCommandPending = true
         defer { queueCommandPending = false }
@@ -1123,14 +1128,14 @@ extension ModelLibraryModel {
         guard let validate = preparedValidator else {
             errorMessage = managementText("prepareUnavailable"); errorCode = "modelManagement.prepareUnavailable"; return true
         }
-        globalOperation = .preparing; errorMessage = nil; preparationNotice = nil
+        globalOperation = .preparing; errorMessage = nil; preparationNoticeKey = nil
         do {
             if let child = try await library.preparedAdditionResource(for: id) {
                 let task = Task { @MainActor in
                     do {
                         try await self.library.registerPreparedResource(child, validate: validate)
                         self.selectedResource = child
-                        self.preparationNotice = self.managementText("prepared")
+                        self.preparationNoticeKey = "modelManagement.prepared"
                     } catch is CancellationError { }
                     catch { self.report(error, context: self.managementText("prepareFailed")) }
                 }

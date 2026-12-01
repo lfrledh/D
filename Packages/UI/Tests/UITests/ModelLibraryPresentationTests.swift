@@ -1306,3 +1306,66 @@ extension ModelLibraryPresentationTests {
         try await library.shutdown()
     }
 }
+
+extension ModelLibraryPresentationTests {
+    @Test(arguments: [ModelStorageKind.external, .managed])
+    func completedLocalNoticeFollowsLanguageWithoutRepeatingOperation(storage: ModelStorageKind) async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("LocalNotice-" + UUID().uuidString)
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let managed = root.appendingPathComponent("library", isDirectory: true)
+        for folder in [source, managed] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bytes = Data("exact source for a language-switch receipt".utf8)
+        let file = source.appendingPathComponent("weights.bin")
+        try bytes.write(to: file)
+        let entry = ModelCatalogEntry(id: "local-notice", title: "Local notice fixture",
+            repository: "fixture/local", revision: String(repeating: "a", count: 40),
+            files: [.init(path: "weights.bin", size: UInt64(bytes.count),
+                sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"), catalog: [entry])
+        try await library.configureRoot(at: managed)
+        let language = UILanguageStore(preferredLanguages: ["zh-Hans"])
+        try language.select("zh-Hans")
+        let model = ModelLibraryModel(library: library, language: language)
+        await model.refresh()
+        await model.chooseLocalFiles(at: source, catalogID: entry.id)
+        #expect(await model.submitLocalFiles(storage: storage))
+        let key = storage == .managed ? "modelManagement.local.copied" : "modelManagement.local.registered"
+        let chinese = try #require(model.preparationNotice)
+        #expect(chinese == language.text(key, fallback: ""))
+        let completed = await library.snapshot()
+        #expect(completed.records.count == (storage == .managed ? 2 : 1))
+        #expect(completed.records.filter { $0.storage == .external }.count == 1)
+        #expect(completed.records.filter { $0.storage == .managed }.count == (storage == .managed ? 1 : 0))
+        #expect(model.globalOperation == nil)
+
+        // This is the same property read by ModelLibraryView. A language change
+        // must invalidate that existing observation, not just a later fresh view.
+        let invalidated = Mutex(false)
+        withObservationTracking {
+            _ = model.preparationNotice
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        try language.select("en")
+        #expect(invalidated.withLock { $0 })
+        #expect(model.preparationNotice == language.text(key, fallback: ""))
+        #expect(model.preparationNotice != chinese)
+        #expect((await library.snapshot()).records == completed.records)
+        #expect(model.localFileSelection == nil && model.globalOperation == nil)
+
+        // Starting another accepted operation still clears the old success,
+        // including when that later operation fails its unchanged file check.
+        await model.chooseLocalFiles(at: source, catalogID: entry.id)
+        try Data(repeating: 0x58, count: bytes.count).write(to: file)
+        #expect(!(await model.submitLocalFiles(storage: storage)))
+        #expect(model.preparationNotice == nil && model.errorMessage != nil)
+        try language.select("zh-Hans")
+        #expect(model.preparationNotice == nil)
+        try bytes.write(to: file)
+        try await library.shutdown()
+    }
+}
