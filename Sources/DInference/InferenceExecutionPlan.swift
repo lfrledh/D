@@ -130,6 +130,10 @@ public struct InferenceExecutionRecord: Sendable, Codable, Equatable {
     public let preferredMode: String
     public let backend: BackendDescriptor
     public let model: ModelReference
+    /// Original frozen model stays above; an explicitly prepared execution copy is separate.
+    public var executionModel: ModelReference?
+    public var preparationIdentity: String?
+    public var executionModelIdentityToken: String?
     public let budget: UInt64
     public var preferredEstimate: ResourceEstimate?
     public var lowMemoryEstimate: ResourceEstimate?

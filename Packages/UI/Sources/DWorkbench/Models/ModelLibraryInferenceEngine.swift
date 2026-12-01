@@ -12,7 +12,11 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
             return try await base.submit(request, backendID: backendID)
         }
         do {
-            let run = try await base.submit(request, backendID: backendID)
+            let actualModel = lease.reference.directory.standardizedFileURL.path == request.model.directory.standardizedFileURL.path
+                ? request.model : ModelReference(directory: lease.reference.directory, revision: request.model.revision)
+            let executionRequest = InferenceRequest(id: request.id, model: actualModel, input: request.input,
+                memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
+            let run = try await base.submit(executionRequest, backendID: backendID)
             let cursor = ModelLibraryEventCursor(run.events)
             let completion = Task {
                 let result = await run.outcome()

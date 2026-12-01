@@ -82,6 +82,11 @@ struct ModelAcquisitionView: View {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(selected) { entry in
                             ModelAcquisitionInformation(entry: entry)
+                            if let extra = entry.additionalPreparationBytes {
+                                Text(workflowText(language, "modelManagement.local.aceDerived")).font(.caption)
+                                LabeledContent(workflowText(language, "modelManagement.local.retainedBytes"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra))
+                                LabeledContent(workflowText(language, "modelManagement.local.requiredSpace"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra + 64 * 1024 * 1024))
+                            }
                             existingActions(entry)
                             accessActions(entry)
                             Divider()

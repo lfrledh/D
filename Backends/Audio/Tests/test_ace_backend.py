@@ -295,6 +295,41 @@ class ACEBackendTests(unittest.TestCase):
         self.assertEqual(calls[1][1]["truncation"], False)
         self.assertIn("all lyrics", calls[1][0])
 
+    def test_layered_execution_reads_only_the_model_owned_preparation(self):
+        self.request["parameters"]["ace"]["loadingStrategy"] = "ssdLayered"
+        self.save_request()
+        events = []
+        writer = types.SimpleNamespace(progress=lambda *args: None,
+            emit=lambda value, **kwargs: events.append(value))
+        initialized = mock.Mock(side_effect=contract.ACEContractError("reached initialization", "engine"))
+        handler = types.SimpleNamespace(initialize_service=initialized)
+        factory = lambda *args: handler
+        prepared = self.model / "D-ACE-F32-v1"
+        with mock.patch("d_ace_ssd.prepare_decoder", side_effect=AssertionError("inference must not create weights")), \
+             mock.patch("d_ace_ssd.PreparedDecoder") as reader:
+            result = backend.run_provider(self.request_path, self.job, self.model, self.manifest_path,
+                self.vendor, writer, lambda: False, factory, prepared_directory=prepared)
+        self.assertEqual(result, 2)
+        reader.assert_called_once()
+        self.assertEqual(reader.call_args.args[0], prepared)
+        initialized.assert_called_once()
+        self.assertFalse(prepared.exists())
+
+    def test_layered_execution_rejects_a_separate_partial_cache(self):
+        self.request["parameters"]["ace"]["loadingStrategy"] = "ssdLayered"
+        self.save_request()
+        events = []
+        writer = types.SimpleNamespace(progress=lambda *args: None,
+            emit=lambda value, **kwargs: events.append(value))
+        initialized = mock.Mock()
+        with mock.patch("d_ace_ssd.prepare_decoder", side_effect=AssertionError("inference must not prepare")):
+            result = backend.run_provider(self.request_path, self.job, self.model, self.manifest_path,
+                self.vendor, writer, lambda: False, lambda *args: types.SimpleNamespace(initialize_service=initialized),
+                prepared_directory=self.root / "old-partial-decoder")
+        self.assertEqual(result, 2)
+        initialized.assert_not_called()
+        self.assertFalse((self.root / "old-partial-decoder").exists())
+
     def test_layer_progress_volume_is_bounded_without_reducing_steps(self):
         from d_ace_ssd import report_layer_progress
         for total in (32, 1600, 320000):

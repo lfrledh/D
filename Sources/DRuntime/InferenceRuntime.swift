@@ -1,6 +1,18 @@
 import DInference
 import Foundation
 
+/// Application-owned exact file preparation. The host verifies the complete
+/// same-model closure and holds its installation lease until runtime drain.
+public struct PreparedInferenceModel: Sendable {
+    public let reference: ModelReference
+    public let preparationIdentity: String
+    public let release: @Sendable () async -> Void
+    public init(reference: ModelReference, preparationIdentity: String,
+                release: @escaping @Sendable () async -> Void) {
+        self.reference = reference; self.preparationIdentity = preparationIdentity; self.release = release
+    }
+}
+
 /// A bounded scheduler: interactive before background, FIFO within each class. Actor reentrancy alone does not serialize whole async jobs;
 /// activeRunID is an explicit lease retained through estimate, execute, drain, and release.
 public actor InferenceRuntime: InferenceEngine {
@@ -17,6 +29,7 @@ public actor InferenceRuntime: InferenceEngine {
     private let configuration: RuntimeConfiguration
     private let backends: [String: any InferenceBackend]
     private let decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)?
+    private let prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)?
     private var entries: [UUID: Entry] = [:]
     private var queue: [UUID] = []
     private var activeRunID: UUID?
@@ -27,7 +40,8 @@ public actor InferenceRuntime: InferenceEngine {
     private var lowMemoryMethod: LowMemoryMethod?
 
     public init(backends: [any InferenceBackend], configuration: RuntimeConfiguration,
-                decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)? = nil) throws {
+                decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)? = nil,
+                prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)? = nil) throws {
         var registry: [String: any InferenceBackend] = [:]
         for backend in backends {
             let id = backend.descriptor.id
@@ -39,6 +53,7 @@ public actor InferenceRuntime: InferenceEngine {
         self.backends = registry
         self.configuration = configuration
         self.decideLowMemory = decideLowMemory
+        self.prepareModelFiles = prepareModelFiles
     }
 
     public func submit(_ request: InferenceRequest, backendID: String) throws -> InferenceRun {
@@ -146,6 +161,7 @@ public actor InferenceRuntime: InferenceEngine {
         guard let entry = entries[id] else { return }
         var outcome: RunOutcome
         var record: InferenceExecutionRecord?
+        var preparedModel: PreparedInferenceModel?
         do {
             try checkCancellation(id)
             let budget = try configuration.budget(for: entry.request)
@@ -220,6 +236,45 @@ public actor InferenceRuntime: InferenceEngine {
                     throw InferenceFailure.invalidRequest("The approved execution plan changed before loading.")
                 }
             }
+            var executionRequest = entry.request
+            if let prepareModelFiles {
+                // This hook sees the actual selected organization, including
+                // explicit low-memory requests. Low-memory consent is not file consent.
+                preparedModel = try await prepareModelFiles(chosenPlan?.request ?? entry.request, entry.token)
+                // Own the returned lease before observing a cancellation race.
+                if let preparedModel {
+                    assessment.executionModel = preparedModel.reference
+                    assessment.preparationIdentity = preparedModel.preparationIdentity
+                    record = assessment
+                    try checkCancellation(id)
+                    guard preparedModel.reference.revision == entry.request.model.revision,
+                          !preparedModel.preparationIdentity.isEmpty else {
+                        throw InferenceFailure.invalidRequest("Model preparation changed the exact revision or omitted its identity.")
+                    }
+                    executionRequest = InferenceRequest(id: entry.request.id, model: preparedModel.reference,
+                        input: entry.request.input, memoryBudgetBytes: entry.request.memoryBudgetBytes,
+                        priority: entry.request.priority, loadingSelection: entry.request.loadingSelection)
+                    if let originalPlan = chosenPlan, let planner = entry.backend as? any InferenceExecutionPlanning {
+                        // Never replace the approved source seal with a new baseline.
+                        try await planner.validate(originalPlan, for: entry.request)
+                        let replacements = try await planner.lowMemoryPlans(for: executionRequest)
+                        guard replacements.count <= 4,
+                              let replacement = replacements.first(where: {
+                                  $0.method == originalPlan.method && $0.strategyVersion == originalPlan.strategyVersion
+                              }) else { throw InferenceFailure.invalidRequest("Prepared files changed the selected execution strategy.") }
+                        try replacement.validateSemantics(original: executionRequest)
+                        try await planner.validate(replacement, for: executionRequest)
+                        chosenPlan = replacement
+                        assessment.executionModelIdentityToken = replacement.modelIdentityToken
+                    }
+                    let preparedEstimate = try await entry.backend.estimate(chosenPlan?.request ?? executionRequest)
+                    guard preparedEstimate == selectedEstimate,
+                          try configuration.budget(for: executionRequest) == budget else {
+                        throw InferenceFailure.invalidRequest("Prepared files changed the admitted execution estimate.")
+                    }
+                    try checkCancellation(id)
+                }
+            }
             assessment.state = .selected; record = assessment
             await entry.completion.record(assessment)
             try checkCancellation(id)
@@ -233,8 +288,8 @@ public actor InferenceRuntime: InferenceEngine {
             let admittedUptime = ProcessInfo.processInfo.systemUptime
             record?.executionStarted = true
             if let chosenPlan, let planner = entry.backend as? any InferenceExecutionPlanning {
-                result = try await planner.execute(chosenPlan, for: entry.request, emit: emit)
-            } else { result = try await entry.backend.execute(entry.request, emit: emit) }
+                result = try await planner.execute(chosenPlan, for: executionRequest, emit: emit)
+            } else { result = try await entry.backend.execute(executionRequest, emit: emit) }
             try checkCancellation(id)
             let measured = result.metadata.filter { ["mlxPeakBytes", "promptTokens", "generationTokens"].contains($0.key) }
             if !measured.isEmpty { record?.measurements = measured }
@@ -261,6 +316,10 @@ public actor InferenceRuntime: InferenceEngine {
         // No next run may start while cleanup is suspended, even if cancellation arrives again.
         phase = .releasing
         await entry.backend.release()
+        // Unknown provider lifetime keeps both source and prepared installation leases.
+        if case .failed(.resourceCleanupUnconfirmed) = outcome {} else {
+            await preparedModel?.release()
+        }
         if entries[id]?.cancellationRequested == true {
             // Cancellation may supersede ordinary errors, but never conceal a
             // independently verified mutation of protected input.

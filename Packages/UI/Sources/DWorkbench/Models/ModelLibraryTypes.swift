@@ -376,6 +376,10 @@ public struct ModelResourceControl: Codable, Sendable, Equatable {
     /// Explicit removal revokes a queued completion even after cold reopen.
     public var automaticRegistrationRevoked: Bool?
     public var preparationRecipe: String?
+    /// Consent is for this exact preparation recipe, not a global memory preference.
+    public var weightPreparationConsent: String?
+    /// An explicitly accepted independent copy; old frozen requests retain their identity.
+    public var executionCopyID: ModelID?
     public var requiredPaths: [String]?
     public var requiresTokenizerUpgrade: Bool?
     public var lastVerified: Date?
@@ -389,7 +393,13 @@ public struct ModelResource: Identifiable, Sendable, Equatable {
     public var id: ModelResourceID { .init(rawValue: record.id.rawValue) }
     public let record: ModelRecord
     public let control: ModelResourceControl
+    /// Provenance is independent of location and deletion authority.
+    public var fileUse: ModelFileUse {
+        if record.storage == .managed || control.origin == .prepared || control.origin == .download || control.role == .execution { return .copy }
+        return control.origin == .local ? .original : .unrecorded
+    }
 }
+public enum ModelFileUse: String, Sendable { case original, copy, unrecorded }
 public struct ModelDownloadTask: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let resourceID: ModelResourceID
@@ -459,6 +469,7 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
     public let supportsOriginal: Bool
     public let estimatedBytes: UInt64?
     let rootIdentity: ModelFileIdentity
+    public var preparationBytes: UInt64? = nil
     /// Raw LTX model/encoder folders have no application-owned pack marker.
     public var splitVideoSource = false
     public var textEncoderDirectory: URL? = nil
@@ -496,4 +507,40 @@ extension ModelRecord {
         errorArguments = issue?.arguments
         spaceFailure = ModelSpaceFailure(error: failure)
     }
+}
+
+/// One file-use decision for an exact model and execution method. Space figures are
+/// logical retained bytes and conservative write headroom, not APFS exclusive size.
+public struct ModelFilePreparationProposal: Identifiable, Sendable {
+    public let id: UUID
+    public let entryToken: UUID
+    public let source: ModelReference
+    public let catalogID: String
+    public let sourceID: ModelID?
+    public let reusableCopyID: ModelID?
+    public let destination: URL?
+    public let retainedBytes: UInt64
+    public let additionalBytes: UInt64
+    public let requiredFreeBytes: UInt64
+    public let availableBytes: UInt64?
+    public let alreadyAuthorized: Bool
+    let sourceRoot: ModelFileIdentity
+    let sourceTree: ModelRequiredTree
+}
+
+extension ModelCatalogEntry {
+    /// Fixed F32 decoder data (16,675,588,352 bytes) read from all four exact
+    /// source shard headers, plus bounded safetensors/manifest overhead. Local
+    /// preparation re-reads the actual headers before writing.
+    public var additionalPreparationBytes: UInt64? {
+        ModelACEPreparation.supports(self) ? 16_679_782_656 : nil
+    }
+}
+
+public struct ModelFileSpace: Sendable, Equatable {
+    public let destination: URL?
+    public let retainedBytes: UInt64
+    public let additionalBytes: UInt64
+    public let requiredFreeBytes: UInt64
+    public let availableBytes: UInt64?
 }

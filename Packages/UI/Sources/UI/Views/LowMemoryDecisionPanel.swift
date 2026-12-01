@@ -1,3 +1,4 @@
+import AppKit
 import DInference
 import DWorkbench
 import SwiftUI
@@ -24,6 +25,13 @@ public struct LowMemoryDecisionPresenter: ViewModifier {
                 }
             }), title: workflowText(language, "memory.confirmTitle"), size: .init(width: 600, height: 580)) { proposal in
                 if let owner { LowMemoryDecisionPanel(owner: owner, proposal: proposal) }
+            }
+            .workbenchSheet(item: Binding(get: { owner?.pendingFiles }, set: { value in
+                if value == nil, let pending = owner?.pendingFiles {
+                    owner?.resolveFiles(proposalID: pending.id, entryToken: pending.entryToken, copy: false)
+                }
+            }), title: workflowText(language, "modelManagement.local.usage"), size: .init(width: 640, height: 620)) { proposal in
+                if let owner { ModelFileCopyDecisionPanel(owner: owner, proposal: proposal) }
             }
     }
 }
@@ -124,6 +132,53 @@ struct LowMemoryExecutionDetails: View {
                         WorkflowTechnicalDetails(value: String(data: (try? JSONEncoder().encode(record)) ?? Data(), encoding: .utf8) ?? "")
                     }.font(.caption).textSelection(.enabled)
                 }
+            }
+        }
+    }
+}
+
+struct ModelFileCopyDecisionPanel: View {
+    let owner: LowMemoryDecisionStore
+    let proposal: ModelFilePreparationProposal
+    @State private var storage: ModelStorageKind = .managed
+    @State private var choosing = false
+    @State private var issue: WorkflowIssue?
+    @Environment(\.dLanguageStore) private var language
+    private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
+    private func bytes(_ value: UInt64) -> String { ByteCountFormatter.string(fromByteCount: Int64(clamping: value), countStyle: .file) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ModelFileUseChoices(storage: $storage, supportsOriginal: false, reasonKey: "modelManagement.local.lowMemoryCopyRequired")
+            Text(text("local.copyHelp"))
+            Text(text("local.aceDerived")).font(.caption).fixedSize(horizontal: false, vertical: true)
+            LabeledContent(text("local.destination"), value: proposal.destination?.path ?? text("noRoot")).textSelection(.enabled)
+            if proposal.destination == nil {
+                Button(text("local.changeLocation")) { chooseLocation() }.disabled(choosing)
+            }
+            LabeledContent(text("local.retainedBytes"), value: bytes(proposal.retainedBytes))
+            LabeledContent(text("local.additionalBytes"), value: bytes(proposal.additionalBytes))
+            LabeledContent(text("local.requiredSpace"), value: bytes(proposal.requiredFreeBytes))
+            if let available = proposal.availableBytes { LabeledContent(text("local.availableSpace"), value: bytes(available)) }
+            if let issue { WorkbenchIssueText(raw: issue.errorDescription ?? String(describing: issue), key: issue.code, arguments: issue.arguments ?? [:]) }
+            Spacer(minLength: 4)
+            HStack {
+                Button(workflowText(language, "common.cancel")) { resolve(false) }.buttonStyle(WorkbenchGlassButtonStyle())
+                Spacer()
+                Button(text("local.copy")) { resolve(true) }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                    .disabled(choosing || proposal.destination == nil || (proposal.availableBytes ?? 0) < proposal.requiredFreeBytes)
+            }
+        }.padding(20).id(proposal.id)
+    }
+    private func resolve(_ copy: Bool) { owner.resolveFiles(proposalID: proposal.id, entryToken: proposal.entryToken, copy: copy) }
+    private func chooseLocation() {
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        choosing = true
+        panel.begin { response in
+            Task { @MainActor in
+                defer { choosing = false }
+                guard response == .OK, let url = panel.url else { return }
+                do { try await owner.chooseFileLocation(url, proposalID: proposal.id) }
+                catch { issue = WorkflowIssue(presenting: error, fallbackCode: "modelManagement.operationFailed") }
             }
         }
     }

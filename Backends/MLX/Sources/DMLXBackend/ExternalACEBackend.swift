@@ -159,7 +159,8 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
                              "--vendor-directory", configuration.vendorDirectory.path]
             var accessDirectories = [inventory.root, configuration.vendorDirectory, run]
             if ace.loadingStrategy == .ssdLayered {
-                let prepared = try Self.makePreparedDirectory(root: configuration.artifactDirectory)
+                let prepared = inventory.root.appendingPathComponent("D-ACE-F32-v1", isDirectory: true)
+                try AudioFileSystem.validateDirectory(prepared, label: "Prepared ACE model files")
                 arguments += ["--prepared-directory", prepared.path]
                 accessDirectories.append(prepared)
             }
@@ -297,17 +298,6 @@ public actor ExternalACEBackend: InferenceExecutionPlanning {
         return frozen
     }
 
-    private static func makePreparedDirectory(root: URL) throws -> URL {
-        let fd = try AudioFileSystem.openDirectory(root, label: "ACE artifact directory")
-        defer { Darwin.close(fd) }
-        let name = "PreparedACE-F32-v1"
-        guard Darwin.mkdirat(fd, name, 0o700) == 0 || errno == EEXIST else {
-            throw InferenceFailure.backendFailed("Cannot create ACE prepared-resource directory.")
-        }
-        let url = root.appendingPathComponent(name, isDirectory: true)
-        try AudioFileSystem.validateDirectory(url, label: "ACE prepared-resource directory")
-        return url
-    }
 
     private static func makeRunDirectory(root: URL, requestID: UUID) throws -> URL {
         let rootFD = try AudioFileSystem.openDirectory(root, label: "ACE artifact directory")

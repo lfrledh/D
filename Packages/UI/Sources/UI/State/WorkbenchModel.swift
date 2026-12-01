@@ -319,7 +319,7 @@ public final class WorkbenchModel {
                   session.audioCreationDraft?.revision == draft.revision else { throw CancellationError() }
             var updated = draft; updated.music = imported.draft; updated.durationText = imported.durationText
             session.updateAudioCreationDraft(updated, contextID: contextID, documentID: documentID)
-        } catch { reportNativeIssue("melodyImport.failed", arguments: ["diagnostic": error.localizedDescription]) }
+        } catch { projectSession.reportIssue(.init(error.localizedDescription, code: "workbench.native.melodyImport.failed", arguments: WorkflowIssue.causeArguments(for: error))) }
     }
 
     public func exportMusicCondition(contextID: UUID, documentID: UUID) async {
@@ -336,7 +336,7 @@ public final class WorkbenchModel {
             guard await panel.begin() == .OK, let url = panel.url,
                   session.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
             try ProjectStore.publishMusicCondition(data, to: url)
-        } catch { reportNativeIssue("melodyExport.failed", arguments: ["diagnostic": error.localizedDescription]) }
+        } catch { projectSession.reportIssue(.init(error.localizedDescription, code: "workbench.native.melodyExport.failed", arguments: WorkflowIssue.causeArguments(for: error))) }
     }
 
     /// Every callback captures the rendered project/document identity before any file panel or await.

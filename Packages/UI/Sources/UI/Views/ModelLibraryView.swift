@@ -23,11 +23,12 @@ public struct ModelLibraryView: View {
     @State private var preparableResource: ModelID?
     @State private var confirmation: Confirmation?
     private enum Confirmation: Identifiable {
-        case unregister(ModelResource), delete(ModelResource), clear(ModelDownloadTask), discard(ModelDownloadTask)
+        case unregister(ModelResource), delete(ModelResource), clearPrepared(ModelResource), clear(ModelDownloadTask), discard(ModelDownloadTask)
         var id: String {
             switch self {
             case .unregister(let value): "unregister-" + value.id.description
             case .delete(let value): "delete-" + value.id.description
+            case .clearPrepared(let value): "prepared-" + value.id.description
             case .clear(let value): "clear-" + value.id.uuidString
             case .discard(let value): "discard-" + value.id.uuidString
             }
@@ -349,7 +350,7 @@ public struct ModelLibraryView: View {
             ModelSpecificationSummary(descriptor: descriptor(entry))
             if entry?.id == "stable-audio-small-music" { Text(text("stableAudioUse")).font(.caption).foregroundStyle(.secondary) }
             Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.secondary)
-            field("local.usage", "", record.storage == .managed ? text("local.managedValue") : text("local.originalValue"))
+            field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
             field("local.inUseLocation", "", resourceLocation(resource))
             field("ownership", "文件控制", record.storage == .managed ? text("managed", "D 管理的确切副本") : text("external", "外部原件：不提供直接删除"))
             field("origin", "取得方式", text("origin." + resource.control.origin.rawValue, resource.control.origin.rawValue))
@@ -405,6 +406,10 @@ public struct ModelLibraryView: View {
                         WorkbenchMenuAction(consistencyText(language, "menu.model.unregister")) { confirmation = .unregister(resource) }.featureHelp("MODELS-UNREGISTER", language: language, unavailableReason: record.activeLeaseCount > 0 ? consistencyText(language, "help.reason.leased") : nil).disabled(record.activeLeaseCount > 0)
                     }
                     WorkbenchMenuDivider()
+                    if record.storage == .managed, resource.control.preparationRecipe == "ace-xl-f32-ssd-v1" {
+                        WorkbenchMenuAction(text("clearPrepared")) { confirmation = .clearPrepared(resource) }
+                            .disabled(record.activeLeaseCount > 0 || model.hasActiveWork)
+                    }
                     if record.storage == .managed, resource.control.fileState != .deleted {
                         WorkbenchMenuAction(consistencyText(language, "menu.model.delete"), role: .destructive) { confirmation = .delete(resource) }.featureHelp("MODELS-DELETE", language: language, unavailableReason: record.activeLeaseCount > 0 ? consistencyText(language, "help.reason.leased") : model.hasActiveWork ? consistencyText(language, "help.reason.modelOperation") : nil).disabled(record.activeLeaseCount > 0 || model.hasActiveWork)
                     }
@@ -622,7 +627,7 @@ public struct ModelLibraryView: View {
         return base + " · " + text("copyAlias", "副本") + " \(index + 1)"
     }
     private func shortLocation(_ resource: ModelResource) -> String {
-        resource.record.storage == .managed ? text("managedLocation", "D 模型库 · 受管理副本") : text("externalLocation", "外部目录 · 原件")
+        resource.record.storage == .managed ? text("managedLocation", "D 模型库 · 受管理副本") : text("externalLocation")
     }
     private func preparation(_ resource: ModelResource) -> String {
         if resource.control.role == .execution {
@@ -638,6 +643,7 @@ public struct ModelLibraryView: View {
         switch action {
         case .unregister: text("unregister", "解除登记，保留文件")
         case .delete: text("delete", "删除这份本地副本…")
+        case .clearPrepared: text("clearPrepared")
         case .clear: text("clearHistory", "清除下载历史，保留文件")
         case .discard: text("cancelDiscard", "取消任务并清理未完成文件…")
         }
@@ -647,6 +653,7 @@ public struct ModelLibraryView: View {
         switch action {
         case .unregister(let value): resource = value; consequence = text("confirmUnregister", "解除后新的提交不能取得此资源。保留文件、身份、作品及下载历史。")
         case .delete(let value): resource = value; consequence = text("confirmDelete", "永久删除这份确切文件，不是移到废纸篓；可能需要重新下载。保留登记、其他副本、作品与历史；登记将不可用。")
+        case .clearPrepared(let value): resource = value; consequence = text("clearPreparedHelp")
         case .clear(let task): resource = model.snapshot?.resources.first { $0.id == task.resourceID }; consequence = text("confirmClear", "仅清除此终态下载任务。保留文件、登记、来源及继续断点所需的控制记录。")
         case .discard(let task): resource = model.snapshot?.resources.first { $0.id == task.resourceID }; consequence = text("confirmDiscard", "取消后等待写入停止，再永久删除本项确切暂存文件，不进废纸篓。保留登记与历史；已保存进度将丢失，可能需要重新下载。")
         }
@@ -660,6 +667,7 @@ public struct ModelLibraryView: View {
         switch action {
         case .unregister(let resource): await model.unregisterResource(resource)
         case .delete(let resource): await model.deleteResource(resource)
+        case .clearPrepared(let resource): await model.clearRebuildableModelFiles(resource)
         case .clear(let task): await model.clearTask(task.id)
         case .discard(let task): await model.cancelTask(task.id, keepPartial: false)
         }

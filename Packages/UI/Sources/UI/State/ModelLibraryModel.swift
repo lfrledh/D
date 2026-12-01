@@ -1005,6 +1005,10 @@ extension ModelLibraryModel {
         revokeNodePreparation(resource.id)
         await command { try await self.library.unregister(resource.record.id); self.preparationNotice = self.managementText("unregisteredReceipt", "已解除登记。文件仍在原位置；作品和生成记录保留。") }
     }
+    func localFileSpace(_ selection: ModelLocalFileSelection) async throws -> ModelFileSpace? { try await library.localFileSpace(selection) }
+    public func clearRebuildableModelFiles(_ resource: ModelResource) async {
+        await command { try await self.library.clearRebuildableModelFiles(resource.id) }
+    }
     public func deleteResource(_ resource: ModelResource) async {
         revokeNodePreparation(resource.id)
         await command { try await self.library.deleteOwnedCopy(resource.id); self.preparationNotice = self.managementText("deletedReceipt", "已删除此副本。登记保留但不可用；其他副本及作品保留。") }

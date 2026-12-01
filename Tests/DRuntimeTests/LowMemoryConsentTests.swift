@@ -9,6 +9,8 @@ private actor PlanningBackend: InferenceExecutionPlanning {
     var executed: [InferenceRequest] = []
     var released = 0
     var plans = 0
+    var executionFailure: InferenceFailure?
+    func failExecution(_ failure: InferenceFailure) { executionFailure = failure }
     var preferred: UInt64 = 100
     var lower: UInt64 = 30
     func changeSeal() { seal = "weight-version-2" }
@@ -32,6 +34,7 @@ private actor PlanningBackend: InferenceExecutionPlanning {
     func execute(_ request: InferenceRequest,
                  emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
         executed.append(request)
+        if let executionFailure { throw executionFailure }
         return .init(metadata: ["sameWeights": seal])
     }
     func release() { released += 1 }
@@ -169,5 +172,73 @@ struct LowMemoryConsentTests {
             try InferenceExecutionPlan(request: changedModel, method: .layered, strategyVersion: 1,
                 modelIdentityToken: "same").validateSemantics(original: original)
         }
+    }
+}
+
+private actor PreparedLeaseProbe {
+    var returned = 0
+    var released = 0
+    var tokens: [UUID] = []
+    func capture(_ token: UUID) { returned += 1; tokens.append(token) }
+    func release() { released += 1 }
+}
+
+extension LowMemoryConsentTests {
+    @Test func preparedCopyKeepsFrozenRequestAndRecordsExactExecutionModel() async throws {
+        let backend = PlanningBackend(), probe = PreparedLeaseProbe(), original = request()
+        let copy = ModelReference(directory: URL(fileURLWithPath: "/managed/exact-q4"), revision: original.model.revision)
+        let expectedEffective = try original.lowMemoryRequest(method: .layered)
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 50),
+            decideLowMemory: { _ in .allowedByPreference }, prepareModelFiles: { effective, token in
+                #expect(effective == expectedEffective)
+                await probe.capture(token)
+                return .init(reference: copy, preparationIdentity: "verified-exact-copy-v1", release: {
+                    #expect(await backend.released == 1)
+                    await probe.release()
+                })
+            })
+        let run = try await runtime.submit(original, backendID: "planning")
+        await expectCompleted(run)
+        let record = try #require(await run.executionRecord())
+        #expect(record.model == original.model && record.executionModel == copy && record.executionStarted == true)
+        #expect(record.preparationIdentity == "verified-exact-copy-v1")
+        #expect(await probe.tokens == [record.submissionID])
+        #expect(await probe.released == 1)
+        let executed = try #require(await backend.executed.first)
+        #expect(executed.model == copy && executed.id == original.id)
+        #expect(executed.input == (try original.lowMemoryRequest(method: .layered).input))
+        #expect(try JSONDecoder().decode(InferenceExecutionRecord.self, from: JSONEncoder().encode(record)) == record)
+        await runtime.shutdown()
+    }
+    @Test func cancellationAtPreparedLeaseReturnDrainsWithoutExecuting() async throws {
+        let backend = PlanningBackend(), probe = PreparedLeaseProbe(), gate = TestGate()
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 50),
+            prepareModelFiles: { request, token in
+                await probe.capture(token); await gate.wait()
+                return .init(reference: request.model, preparationIdentity: "prepared", release: { await probe.release() })
+            })
+        let run = try await runtime.submit(request(automatic: false, layered: true), backendID: "planning")
+        await gate.waitForArrival(); await run.cancel(); await gate.open()
+        #expect(await run.outcome() == .cancelled)
+        #expect(await backend.executed.isEmpty)
+        #expect(await probe.released == 1)
+        #expect(await run.executionRecord()?.executionStarted == false)
+        await runtime.shutdown()
+    }
+    @Test(arguments: [false, true]) func preparedLeaseHonorsChangedSourceAndUnconfirmedCleanup(uncertain: Bool) async throws {
+        let backend = PlanningBackend(), probe = PreparedLeaseProbe()
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 50),
+            decideLowMemory: { _ in .allowOnce }, prepareModelFiles: { request, token in
+                await probe.capture(token)
+                if uncertain { await backend.failExecution(.resourceCleanupUnconfirmed("owned child still active")) }
+                else { await backend.changeSeal() }
+                return .init(reference: request.model, preparationIdentity: "prepared", release: { await probe.release() })
+            })
+        let run = try await runtime.submit(request(), backendID: "planning")
+        let expected: RunOutcome = uncertain ? .failed(.resourceCleanupUnconfirmed("owned child still active")) : .failed(.inputIntegrityChanged("Changed checkpoint"))
+        #expect(await run.outcome() == expected)
+        #expect(await probe.released == (uncertain ? 0 : 1))
+        #expect(await backend.executed.count == (uncertain ? 1 : 0))
+        await runtime.shutdown()
     }
 }

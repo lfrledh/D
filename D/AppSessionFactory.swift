@@ -126,11 +126,28 @@ enum AppSessionFactory {
         } else {
             decideLowMemory = nil
         }
+        let prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)?
+        if let library = modelLibrary, let owner = lowMemoryDecisions {
+            await MainActor.run {
+                owner.configureFileLocation = { url, proposal in try await library.configureFilePreparationLocation(url, proposal: proposal) }
+            }
+            prepareModelFiles = { request, token in
+                guard var proposal = try await library.modelFilePreparation(for: request, entryToken: token) else { return nil }
+                if !proposal.alreadyAuthorized {
+                    guard let accepted = try await owner.decideFileCopy(proposal) else { throw CancellationError() }
+                    proposal = accepted
+                }
+                try Task.checkCancellation()
+                let lease = try await library.prepareModelFiles(proposal)
+                return PreparedInferenceModel(reference: lease.reference, preparationIdentity: "ace-xl-f32-ssd-v1",
+                    release: { await library.release(lease) })
+            }
+        } else { prepareModelFiles = nil }
         let runtime = try InferenceRuntime(
             backends: backends,
             configuration: try RuntimeConfiguration(memoryBudgetBytes: memoryBudgetBytes,
                                                     maximumQueuedRuns: 8, allowsRequestBudgetIncrease: true),
-            decideLowMemory: decideLowMemory)
+            decideLowMemory: decideLowMemory, prepareModelFiles: prepareModelFiles)
         let validateAudioModel: (@Sendable (URL) async throws -> ModelReference)?
         if let audioBackend {
             validateAudioModel = { directory in

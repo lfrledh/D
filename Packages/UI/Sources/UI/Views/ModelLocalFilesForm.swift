@@ -10,6 +10,7 @@ struct ModelLocalFilesForm: View {
     @Environment(\.dLanguageStore) private var language
     @State private var surfaceActive = false
     @State private var dropGeneration = UUID()
+    @State private var space: ModelFileSpace?
     @State private var storage: ModelStorageKind = .external
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     private var entry: ModelCatalogEntry? { model.catalog.first { $0.id == model.localFileSelection?.catalogID } }
@@ -34,20 +35,29 @@ struct ModelLocalFilesForm: View {
                     Button(t("local.chooseTextEncoder")) { Task { await model.chooseLocalTextEncoder(acceptsResult: { surfaceActive }) } }
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
-                Picker(t("local.usage"), selection: $storage) {
-                    Text(t("local.original")).tag(ModelStorageKind.external).disabled(!selection.supportsOriginal)
-                    Text(t("local.copy")).tag(ModelStorageKind.managed)
-                }.pickerStyle(.radioGroup).disabled(model.globalOperation != nil)
-                if !selection.supportsOriginal { Text(t("local.originalUnsupported")) }
+                ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
+                    reasonKey: selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported")
+                    .disabled(model.globalOperation != nil)
                 Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
                 if storage == .managed {
                     Text(model.rootURL?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
                     Button(t("local.changeLocation")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                     if !selection.prepared && entry.preparation != .none { Text(t(entry.id == "wan21-t2v-1.3b-bf16" ? "local.conversionHelp" : "local.packagingHelp")) }
                     if let bytes = selection.estimatedBytes { Text(workflowText(language, "modelManagement.local.size", arguments: ["size": ModelLibraryModel.formatBytes(bytes)])).font(.caption) }
-                    Text(t("local.spaceUnknown")).font(.caption)
+                    if let space {
+                        Text(space.destination?.path ?? t("noRoot")).font(.caption).textSelection(.enabled)
+                        LabeledContent(t("local.retainedBytes"), value: ModelLibraryModel.formatBytes(space.retainedBytes))
+                        LabeledContent(t("local.additionalBytes"), value: ModelLibraryModel.formatBytes(space.additionalBytes))
+                        LabeledContent(t("local.requiredSpace"), value: ModelLibraryModel.formatBytes(space.requiredFreeBytes))
+                        if let available = space.availableBytes { LabeledContent(t("local.availableSpace"), value: ModelLibraryModel.formatBytes(available)) }
+                    } else { Text(t("local.spaceUnknown")).font(.caption) }
+                    Color.clear.frame(height: 0).task(id: selection.catalogID + selection.directory.path + (model.rootURL?.path ?? "")) {
+                        space = try? await model.localFileSpace(selection)
+                    }
                 }
-                if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" { Text(t("local.aceDerived")).font(.caption) }
+                if entry.workflowProfileID == "d.music.ace-step-1.5-xl-sft" {
+                    Text(t(storage == .managed ? "local.aceDerived" : "local.aceOriginal")).font(.caption)
+                }
                 Button(t("local.add")) {
                     guard let submission = model.captureLocalSubmission(matching: knownSource) else { return }
                     let selectedStorage = storage
@@ -93,4 +103,21 @@ struct ModelLocalFilesForm: View {
         return path
     }
 
+}
+
+/// Shared two-choice file-use presentation. Selecting copy is not confirmation.
+struct ModelFileUseChoices: View {
+    @Binding var storage: ModelStorageKind
+    let supportsOriginal: Bool
+    let reasonKey: String?
+    @Environment(\.dLanguageStore) private var language
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(workflowText(language, "modelManagement.local.usage"), selection: $storage) {
+                Text(workflowText(language, "modelManagement.local.original")).tag(ModelStorageKind.external).disabled(!supportsOriginal)
+                Text(workflowText(language, "modelManagement.local.copy")).tag(ModelStorageKind.managed)
+            }.pickerStyle(.radioGroup)
+            if let reasonKey { Text(workflowText(language, reasonKey)).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
 }

@@ -203,20 +203,15 @@ def run_provider(request_path: Path, job: Path, model: Path, manifest_path: Path
             handler._ace_cancelled = cancelled
             handler._ace_steps = request["parameters"]["ace"]["steps"]
             if strategy == "ssdLayered":
-                from d_ace_ssd import prepare_decoder, CONVERTER
-                if prepared_directory is None:
-                    raise ACEContractError("ACE SSD execution requires backend-owned preparation directory", "configuration")
-                # A separately authorized derived cache may never be inside original inputs.
-                for original in (model, vendor, job, manifest_path.parent):
-                    if prepared_directory == original or original in prepared_directory.parents:
-                        raise ACEContractError("ACE derived cache overlaps protected inputs/output", "configuration")
+                from d_ace_ssd import PreparedDecoder, CONVERTER
+                if prepared_directory != model / "D-ACE-F32-v1":
+                    raise ACEContractError("ACE layered execution requires complete prepared model files", "configuration")
                 source_files = [entry for entry in manifest["files"]
                                 if entry["path"].startswith("checkpoints/acestep-v15-xl-sft/")]
                 handler._ace_prepared_source = {"converter": CONVERTER, "files": source_files}
-                handler._ace_prepared_decoder = prepare_decoder(
-                    view / "checkpoints/acestep-v15-xl-sft", prepared_directory, source_files,
-                    cancelled, lambda done, total: writer.progress(run_id, "validating", done, total),
-                    verify_sources=lambda: record.check(manifest, manifest_path=manifest_path, model=model, vendor=vendor, view=view))
+                PreparedDecoder(prepared_directory, handler._ace_prepared_source, cancelled)
+                handler._ace_prepared_decoder = prepared_directory
+                record.check(manifest, manifest_path=manifest_path, model=model, vendor=vendor, view=view)
                 handler._ace_layer_progress = lambda done, total: writer.progress(run_id, "denoising", done, total)
             status, ready = handler.initialize_service(
                 project_root=str(view), config_path="acestep-v15-xl-sft", device="mps",

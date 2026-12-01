@@ -10,6 +10,11 @@ import Synchronization
     public static let preferenceKey = "D.lowMemoryExecutionPreference.v1"
     public private(set) var preference: Preference
     public private(set) var pending: LowMemoryProposal?
+    public private(set) var pendingFiles: ModelFilePreparationProposal?
+    @ObservationIgnored private var fileTicket: Ticket?
+    @ObservationIgnored private var fileContinuation: CheckedContinuation<ModelFilePreparationProposal?, Error>?
+    public var configureFileLocation: (@MainActor (URL, ModelFilePreparationProposal) async throws -> ModelFilePreparationProposal)?
+
     @ObservationIgnored private let settings: UserDefaults
     private final class Ticket: Sendable {
         enum State { case pending, decided, cancelled }
@@ -51,6 +56,43 @@ import Synchronization
             ticket.cancel()
             Task { @MainActor in self?.cancel(proposalID: proposal.id, entryToken: proposal.entryToken) }
         }
+    }
+    public func decideFileCopy(_ proposal: ModelFilePreparationProposal) async throws -> ModelFilePreparationProposal? {
+        try Task.checkCancellation()
+        guard pendingFiles == nil, fileContinuation == nil else {
+            throw InferenceFailure.invalidRequest("A model file-use decision is already pending.")
+        }
+        let ticket = Ticket()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { reply in
+                guard !Task.isCancelled else { reply.resume(throwing: CancellationError()); return }
+                pendingFiles = proposal; fileTicket = ticket; fileContinuation = reply
+            }
+        } onCancel: { [weak self] in
+            ticket.cancel()
+            Task { @MainActor in self?.cancelFiles(entryToken: proposal.entryToken) }
+        }
+    }
+    public func chooseFileLocation(_ url: URL, proposalID: UUID) async throws {
+        guard let proposal = pendingFiles, proposal.id == proposalID, let configureFileLocation else { return }
+        let updated = try await configureFileLocation(url, proposal)
+        guard pendingFiles?.id == proposalID, updated.entryToken == proposal.entryToken else { return }
+        pendingFiles = updated
+    }
+    @discardableResult public func resolveFiles(proposalID: UUID, entryToken: UUID, copy: Bool) -> Bool {
+        guard let proposal = pendingFiles, proposal.id == proposalID, proposal.entryToken == entryToken,
+              let reply = fileContinuation else { return false }
+        guard !copy || (proposal.destination != nil && (proposal.availableBytes ?? 0) >= proposal.requiredFreeBytes) else { return false }
+        guard fileTicket?.claim() == true else { cancelFiles(entryToken: entryToken); return false }
+        pendingFiles = nil; fileContinuation = nil; fileTicket = nil
+        reply.resume(returning: copy ? proposal : nil)
+        return true
+    }
+    private func cancelFiles(entryToken: UUID) {
+        guard pendingFiles?.entryToken == entryToken, let reply = fileContinuation else { return }
+        fileTicket?.cancel(); pendingFiles = nil; fileContinuation = nil; fileTicket = nil
+        reply.resume(throwing: CancellationError())
     }
     /// Only a deliberate affirmative action can persist allow. Stale UI is inert.
     @discardableResult public func resolve(proposalID: UUID, entryToken: UUID,

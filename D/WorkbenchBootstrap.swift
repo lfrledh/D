@@ -222,15 +222,27 @@ final class WorkbenchBootstrap {
                     try await preparer.prepare(source: source, destination: destination)
                 }
             } else { wanPreparation = nil }
+            let acePreparation: (@Sendable (URL, URL) async throws -> Void)?
+            if let engine = aceAvailability.engine {
+                let preparer = try ACEModelPreparation(configuration: .init(pythonExecutable: engine.pythonExecutable,
+                    providerScript: engine.providerScript.deletingLastPathComponent().appendingPathComponent("d_ace_prepare.py"),
+                    modelManifest: engine.modelManifest, vendorDirectory: engine.vendorDirectory,
+                    reusablePreparationRoot: libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject/Tasks/PreparedACE-F32-v1"),
+                    accessBootstrapRoot: accessRoot))
+                acePreparation = { source, destination in
+                    try engine.confirmUnchanged()
+                    try await preparer.prepare(source: source, destination: destination)
+                }
+            } else { acePreparation = nil }
             let library: ModelLibrary
             #if DEBUG
             if let review = admittedReview {
                 let destination = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Files", isDirectory: true)
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
                 library = try await ModelDownloadReviewFixture.makeLibrary(stateDirectory: libraryDirectory, destination: destination, source: review.source)
-            } else { library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation) }
+            } else { library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation) }
             #else
-            library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation)
+            library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
             #endif
             let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore
