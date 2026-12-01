@@ -422,6 +422,27 @@ private struct ACEFileFixture: Sendable {
         try await library!.shutdown()
     }
 
+    @Test func failedPreparationPreservesUnknownFilesAndAllKnownNeighbors() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], acePreparation: { _, target in
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            try Data([1]).write(to: target.appendingPathComponent("layer-000.safetensors"))
+            try Data([9]).write(to: target.appendingPathComponent("unknown.txt"))
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        await #expect(throws: ModelLibraryError.self) { _ = try await library.prepareModelFiles(proposal) }
+        let pending = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: f.state.appendingPathComponent("ace-preparation.json"))) as? [String: Any])
+        let leaf = try #require(pending["leaf"] as? String)
+        let stage = f.destination.appendingPathComponent(".d-model-library/Staging/" + leaf)
+        #expect(try Data(contentsOf: stage.appendingPathComponent("Content/unknown.txt")) == Data([9]))
+        #expect(try Data(contentsOf: stage.appendingPathComponent("Content/layer-000.safetensors")) == Data([1]))
+        #expect(FileManager.default.fileExists(atPath: stage.appendingPathComponent("owner").path))
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library.shutdown()
+    }
+
 }
 
 

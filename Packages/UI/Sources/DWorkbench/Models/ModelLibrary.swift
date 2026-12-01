@@ -3155,14 +3155,16 @@ private extension ModelLibrary {
             throw ModelLibraryError.integrity("Preparation source changed; files retained.", presentationCode: "model.failure.sourceReverificationRequired")
         }
         if !(try Self.exists("owner", in: container)) {
-            _ = try container.entries(expectedPaths: [])
+            guard try container.entries(expectedPaths: []).isEmpty else {
+                throw ModelLibraryError.unsafePath("Unknown preparation files retained.", presentationCode: "model.failure.copyUnknownStagingRetained")
+            }
             try cleanACEStage(container: container, intent: intent)
             try clearPublicationJournal("ace-preparation.json"); return false
         }
         guard try Self.exists("Content/manifest.json", in: container) else { return false }
         let stage = try container.child("Content"), files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: entry(for: id))
         let identities = try stage.entries(expectedPaths: Set(files.map(\.path)))
-        guard files.allSatisfy({ identities[$0.path]?.size == Int64($0.size) }) else {
+        guard Set(identities.keys) == Set(files.map(\.path)), files.allSatisfy({ identities[$0.path]?.size == Int64($0.size) }) else {
             throw ModelLibraryError.integrity("Preparation files changed; files retained.", presentationCode: "model.failure.preparedRecoveryFilesChanged")
         }
         return true // Header/closure admission only; full hashes are checked before publication.
@@ -3259,12 +3261,17 @@ private extension ModelLibrary {
         } else {
             // An exact empty container can remain after owner removal. This is
             // the only owner-less retry; unknown content or a new inode is kept.
-            _ = try container.entries(expectedPaths: [])
+            guard try container.entries(expectedPaths: []).isEmpty else {
+                throw ModelLibraryError.unsafePath("Unknown preparation files retained.", presentationCode: "model.failure.copyUnknownStagingRetained")
+            }
         }
         if try Self.exists("Content", in: container) {
             let unused = try container.child("Content")
             let names = Set(["manifest.json", "resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
             let actual = try unused.entries(expectedPaths: names)
+            guard Set(actual.keys).isSubset(of: names) else {
+                throw ModelLibraryError.unsafePath("Unknown preparation files retained.", presentationCode: "model.failure.copyUnknownStagingRetained")
+            }
             try unused.removeKnownFiles(actual)
             guard unlinkat(container.descriptor, "Content", AT_REMOVEDIR) == 0 else { throw ModelDirectory.failure("Remove preparation staging", presentationCode: "model.fileFailure.removeEmptyModelSubdirectory") }
         }
