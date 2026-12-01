@@ -73,6 +73,27 @@ private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
     }
 }
 
+// Keep the complete newly selected label inside the track even on the first frame
+// of a short-to-long transition. The remaining tabs have equal icon-only widths.
+private struct CompactTabTravel: GeometryEffect {
+    var fraction: CGFloat
+    var trackWidth: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(fraction, trackWidth) }
+        set {
+            fraction = newValue.first
+            trackWidth = newValue.second
+        }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let distance = max(0, trackWidth - size.width)
+        let x = min(1, max(0, fraction)) * distance
+        return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
+    }
+}
+
 /// A fixed tool strip, not a second row of glass plates. Selection never owns
 /// drafts, results, controller commands or the canvas run target.
 struct WorkbenchSidebarTabs<Tab: Hashable>: View {
@@ -180,8 +201,16 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     // Only decorative glyphs underneath the moving capsule are cut out of its footprint.
     private func compactArtwork(_ item: (Tab, String), rect: CGRect, anchors: [Tab: Anchor<CGRect>],
                                 proxy: GeometryProxy) -> some View {
-        let footprint = Capsule().frame(width: rect.width, height: rect.height)
-            .position(x: rect.midX, y: rect.midY)
+        let index = choices.firstIndex(where: { $0.0 == item.0 }) ?? 0
+        let travel = CompactTabTravel(fraction: CGFloat(index) / CGFloat(max(1, choices.count - 1)),
+                                      trackWidth: proxy.size.width)
+        let label = HStack(spacing: 6) {
+            compactIcon(item.0)
+            Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
+        }
+        .padding(.horizontal, 8).frame(height: 24).fixedSize().contentTransition(.identity)
+        let footprint = label.hidden().background(.white, in: Capsule())
+            .scaleEffect(rect.height / 24).modifier(travel)
         return ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 ForEach(choices, id: \.0) { choice in
@@ -196,16 +225,10 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .mask {
-                Rectangle().overlay { footprint.blendMode(.destinationOut) }.compositingGroup()
+                Rectangle().overlay(alignment: .topLeading) { footprint.blendMode(.destinationOut) }.compositingGroup()
             }
-            footprint.foregroundStyle(palette.ink(WorkbenchDesign.Ink.selected))
-            HStack(spacing: 6) {
-                compactIcon(item.0)
-                Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
-            }
-            .fixedSize().contentTransition(.identity)
-            .scaleEffect(rect.height / 24)
-            .position(x: rect.midX, y: rect.midY)
+            label.background(palette.ink(WorkbenchDesign.Ink.selected), in: Capsule())
+                .scaleEffect(rect.height / 24).modifier(travel)
         }
     }
 
