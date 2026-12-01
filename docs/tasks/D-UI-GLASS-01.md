@@ -63,6 +63,7 @@
 | WP4 | 快速生成 · 图像与视频 | 03 | `QuickGenerationView.swift`、`QuickMediaViewport.swift`、`QuickInputImport.swift`、`WorkbenchModelCard.swift` |
 | WP5 | 快速生成 · 音频 | 04 | `QuickAudioViews.swift`、`QuickGenerationView.swift` |
 | WP6 | 快速生成 · 文字（对话与单次生成） | 05 | `Views/Chat/*` |
+| **停点 B** | 快速生成图像、视频、音频、对话与单次生成，中英 × 深浅并排实图、C/D/E 期望和实测、输入框长高与材料拖动排序录像；通过后继续 WP7–WP9 | 03–05、09 | `review.html` |
 | WP7 | 节点工作流 | 06 | `Views/Workflow/*`、`WorkbenchFloatingLayout.swift` |
 | WP8 | 菜单、弹窗、设置 | 07 | `WorkbenchSettingsView.swift`、`ModelLibraryView.swift`、`SharedLibraryBrowser.swift`、`ProjectDocumentsView.swift` 等弹窗 |
 | WP9 | 验收：测量测试、截图矩阵、一对一清单、护栏 | 09、08、10 | `DUITests/`、`docs/` |
@@ -425,3 +426,8 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 **动效。** 开合原片以 60 Hz 请求采集，系统实际交付 547 帧及原时间戳；固定 60 fps 审阅版为 570 帧、9.50 秒。两侧开关图标中心的最大可测位移皆为 0 pt。收栏时“图像生成”笔画对比度从 198.6 经 122.6 降至 0；展开时 2.935 秒的玻璃已就位，文字对比度仍为 0，到 3.125 秒恢复至 197.4（灰度范围 0–255）。原片可区分展开时先变高度、收起时先变宽度；`C/captures/motion-summary.json` 记录了逐段识别范围和未能可靠识别边缘的帧。另段原片中，图像切到视频时选中块左缘经过 x621、638、660、679；导航后段在工作方式切换时两组字形亮度反向变化。右栏运动中，右下手形图标左缘与玻璃左缘的间距保持在 85–86 pt，运行条约移动一半距离。见 `C/navigation-frame-review.json`。两段录屏分别用于核查设计动效，应用呈现性能仍归 I017。
 
 **与 WP0 的预检差异。** 全量运行取 `c51d5d00`，随后只改英文紧凑轨道装饰和对应 GUI 测试。全量模型库 168 项通过；UI 的 Swift Testing 部分 803 项、48 条断言问题。38 条直接匹配旧全量；另五个方法在相同夹具下分别用 WP0 和最终源码重跑，10 条失败逐条相同。额外的跨模式编辑器 Undo 宿主在最终版通过。UI XCTest 的一个聊天边框失败见隔离对照，另一个需要键窗口的测试跳过。旧菜单组件单跑在基线与此轮都只有开始记录，未取得终态；普通 App 中英菜单另有直接操作证据。业务 1,285 项中五条断言涉及原请求 seed、失联知识文件、非整数音频采样率和旧迁移测试。五条均有 WP0 同断言记录；迁移测试补齐夹具目录后在 WP0 实跑到第 345 行，同样期待旧值 19，而已有格式版本为 20。详见 `C/preflight-comparison.json`、`C/schema-wp0.log` 和关联日志。六项本地化静态计数均为零。完整历史预检仍有上述失败。审阅入口为 `C/review.html`，可携带包为 `C/D-Glass-Stop-A-r1.4.zip`。
+
+<a id="glass-stop-b"></a>
+### 2026-12-02 · 停点 A 通过，WP4–WP6 与停点 B
+
+用户接纳停点 A。停点 B 沿用 A 的本地审阅页格式，五种界面每种四个语言／外观组合，逐张附对应参考；C、D、E 表逐项列期望、实测与偏差，另附输入框向上长高与材料条真实拖动重排的录像。WP7 增加 1100 × 700 英文空画布截图，提示按中间可见操作区居中。WP8 菜单调整限样式与定位，菜单项、顺序、分组和层级沿用届时代码，层级调整另行立项。具名项目打开后画布持续读取已单独登记到 CURRENT_ACTIONS；聊天重生成宿主断言与 I012 并列，均不阻塞停点 B。
