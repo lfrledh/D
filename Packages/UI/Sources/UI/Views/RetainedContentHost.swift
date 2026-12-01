@@ -8,6 +8,7 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
     let content: Content
     let visible: Bool
     let identifier: String
+    var acceptsInput = true
     var fallbackSize = CGSize(width: 240, height: 640)
     // Full-window pages share the parent's measured safe navigation inset.
     // Native child hosts otherwise apply the title area's inset a second time.
@@ -16,11 +17,12 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
     var preservesHiddenSize = false
 
     func makeNSView(context: Context) -> NSView {
-        let host = RetainedNativeHostingView(rootView: RetainedContentRoot(content: content, lifecycle: context.environment.metadataEditorLifecycle, background: context.environment.workbenchBackground, appearance: context.environment.workbenchAppearanceState, language: context.environment.dLanguageStore, widths: context.environment.workbenchPanelWidths, surfaceGroup: context.environment.workbenchSurfaceGroup, menuContext: context.environment.workbenchMenuContext, modelReadiness: context.environment.workbenchModelReadiness, preparation: context.environment.workflowModelPreparation, installations: context.environment.workflowModelInstallations, featureHelp: context.environment.workbenchHelpStore, contentVisible: visible && context.environment.workbenchContentVisible, childClose: context.environment.workbenchChildClose, tips: context.environment.workbenchTips, sidebars: context.environment.workbenchSidebars, navigationTop: context.environment.workbenchNavigationTop, navigationModeWidth: context.environment.workbenchNavigationModeWidth, windowControlSize: context.environment.workbenchWindowControlSize, visualContext: WorkbenchVisualContext(context.environment)))
+        let host = RetainedNativeHostingView(rootView: RetainedContentRoot(content: content, lifecycle: context.environment.metadataEditorLifecycle, background: context.environment.workbenchBackground, appearance: context.environment.workbenchAppearanceState, language: context.environment.dLanguageStore, widths: context.environment.workbenchPanelWidths, surfaceGroup: context.environment.workbenchSurfaceGroup, menuContext: context.environment.workbenchMenuContext, modelReadiness: context.environment.workbenchModelReadiness, preparation: context.environment.workflowModelPreparation, installations: context.environment.workflowModelInstallations, featureHelp: context.environment.workbenchHelpStore, contentVisible: visible && acceptsInput && context.environment.workbenchContentVisible, childClose: context.environment.workbenchChildClose, tips: context.environment.workbenchTips, sidebars: context.environment.workbenchSidebars, navigationTop: context.environment.workbenchNavigationTop, navigationModeWidth: context.environment.workbenchNavigationModeWidth, windowControlSize: context.environment.workbenchWindowControlSize, visualContext: WorkbenchVisualContext(context.environment)))
         host.sizingOptions = []
         if !inheritsWindowSafeArea { host.safeAreaRegions = [] }
         host.setAccessibilityIdentifier(identifier)
         host.setInitialVisibility(visible)
+        host.setInputEnabled(acceptsInput)
         if preservesHiddenSize { return RetainedGeometryView(host: host, visible: visible) }
         return host
     }
@@ -30,7 +32,8 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
         #if DEBUG
         WorkbenchCategoryUpdateProbe.retainedUpdate?()
         #endif
-        host.rootView = RetainedContentRoot(content: content, lifecycle: context.environment.metadataEditorLifecycle, background: context.environment.workbenchBackground, appearance: context.environment.workbenchAppearanceState, language: context.environment.dLanguageStore, widths: context.environment.workbenchPanelWidths, surfaceGroup: context.environment.workbenchSurfaceGroup, menuContext: context.environment.workbenchMenuContext, modelReadiness: context.environment.workbenchModelReadiness, preparation: context.environment.workflowModelPreparation, installations: context.environment.workflowModelInstallations, featureHelp: context.environment.workbenchHelpStore, contentVisible: visible && context.environment.workbenchContentVisible, childClose: context.environment.workbenchChildClose, tips: context.environment.workbenchTips, sidebars: context.environment.workbenchSidebars, navigationTop: context.environment.workbenchNavigationTop, navigationModeWidth: context.environment.workbenchNavigationModeWidth, windowControlSize: context.environment.workbenchWindowControlSize, visualContext: WorkbenchVisualContext(context.environment))
+        host.rootView = RetainedContentRoot(content: content, lifecycle: context.environment.metadataEditorLifecycle, background: context.environment.workbenchBackground, appearance: context.environment.workbenchAppearanceState, language: context.environment.dLanguageStore, widths: context.environment.workbenchPanelWidths, surfaceGroup: context.environment.workbenchSurfaceGroup, menuContext: context.environment.workbenchMenuContext, modelReadiness: context.environment.workbenchModelReadiness, preparation: context.environment.workflowModelPreparation, installations: context.environment.workflowModelInstallations, featureHelp: context.environment.workbenchHelpStore, contentVisible: visible && acceptsInput && context.environment.workbenchContentVisible, childClose: context.environment.workbenchChildClose, tips: context.environment.workbenchTips, sidebars: context.environment.workbenchSidebars, navigationTop: context.environment.workbenchNavigationTop, navigationModeWidth: context.environment.workbenchNavigationModeWidth, windowControlSize: context.environment.workbenchWindowControlSize, visualContext: WorkbenchVisualContext(context.environment))
+        host.setInputEnabled(acceptsInput)
         if let wrapper { wrapper.updateVisibility(visible) }
         else { host.requestVisibility(visible) }
     }
@@ -87,6 +90,20 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
 /// it is updating preferences. Keep one latest visibility request per host and
 /// apply native hiding after that update stack has unwound.
 @MainActor final class RetainedNativeHostingView<Content: View>: NSHostingView<Content> {
+    private var acceptsInput = true
+
+    func setInputEnabled(_ enabled: Bool) {
+        guard acceptsInput != enabled else { return }
+        acceptsInput = enabled
+        guard !enabled, let window, let responder = window.firstResponder as? NSView,
+              responder.isDescendant(of: self) else { return }
+        DispatchQueue.main.async { [weak self, weak responder, weak window] in
+            guard let self, !self.acceptsInput, let responder, let window,
+                  window.firstResponder === responder, responder.isDescendant(of: self) else { return }
+            _ = window.makeFirstResponder(nil)
+        }
+    }
+
     private var desiredVisible = true
     private var visibilityQueued = false
     private var visibilityInvalidated = false
@@ -117,7 +134,7 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard desiredVisible, !visibilityInvalidated else { return nil }
+        guard desiredVisible, acceptsInput, !visibilityInvalidated else { return nil }
         return super.hitTest(point)
     }
 }

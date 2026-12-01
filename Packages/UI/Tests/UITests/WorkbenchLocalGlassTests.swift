@@ -320,11 +320,13 @@ private actor LocalGlassNoInference: InferenceEngine {
             let model = WorkbenchModel(projectSession: project)
             model.chatDisplaySettings = ChatDisplayPreferencesState(appearanceDirectory: directory.appendingPathComponent("Appearance"))
             let library = ModelLibraryModel(library: try await ModelLibrary(stateDirectory: directory.appendingPathComponent("models")))
-            let host = NSHostingView(rootView: DualWorkbenchView(model: model, quickModel: model, quick: quick,
-                library: library, nodeTags: ModelNodeTagStore(), metadata: nil))
+            let workspace = DualWorkbenchView(model: model, quickModel: model, quick: quick,
+                library: library, nodeTags: ModelNodeTagStore(), metadata: nil)
+            var host = NSHostingView(rootView: workspace)
             let window = DragRecordingWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 680),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.contentView = host
+            window.makeKeyAndOrderFront(nil)
             defer { window.contentView = nil; window.close() }
             func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
             for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
@@ -344,7 +346,7 @@ private actor LocalGlassNoInference: InferenceEngine {
                 for x in [category.presentation.minX + 1, category.presentation.midX, category.presentation.maxX - 1] {
                     let point = category.convert(CGPoint(x: x, y: category.presentation.midY), to: nil)
                     let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
-                    #expect(hit === category)
+                    try #require(hit === category)
                     let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
                     hit.mouseDown(with: down)
@@ -354,15 +356,10 @@ private actor LocalGlassNoInference: InferenceEngine {
                     #expect(window.dragEvents.isEmpty)
                 }
             }
-            let typeStrip = try #require(children(host).compactMap { $0 as? WorkbenchCategoryDragView }
-                .first { $0.geometry.count == 4 && !$0.isHiddenOrHasHiddenAncestor })
-            // The workflow button is separated from the type strip by a divider and spacing.
-            // Deliver the real pointer pair, then verify the visible canvas owns input.
-            let stripRect = typeStrip.convert(typeStrip.bounds, to: nil)
-            let modeTarget = NSAccessibilityElement()
-            modeTarget.setAccessibilityFrame(window.convertToScreen(CGRect(
-                x: stripRect.minX - 39, y: stripRect.midY - 14, width: 28, height: 28)))
-            try #require(HostingControlClick.send(to: modeTarget, in: host))
+            // Test the real canvas hit hierarchy in the same native window.
+            // The Xcode UI test exercises the actual mode-button transition.
+            host = NSHostingView(rootView: workspace.testingInitialEntry(.workflow))
+            window.contentView = host
             for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
             let region = try #require(children(host).compactMap { $0 as? WorkbenchWindowDragRegion.View }.first)
             #expect(region.bounds.width >= 72 && region.bounds.height == 36)
@@ -375,7 +372,7 @@ private actor LocalGlassNoInference: InferenceEngine {
             for local in [CGPoint(x: region.bounds.midX - 10, y: 2), CGPoint(x: region.bounds.midX, y: region.bounds.midY), CGPoint(x: region.bounds.midX + 10, y: 32)] {
                 let point = region.convert(local, to: nil)
                 let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
-                #expect(hit === region)
+                try #require(hit === region)
                 let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
                 #expect(!probe.routePointer(event))

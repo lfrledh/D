@@ -291,7 +291,8 @@ struct WorkbenchSidebar<Content: View>: View {
                         .environment(\.chatDisplayPreferences, preferences)
                         .preferredColorScheme(preferences.preferredColorScheme)
                         .environment(\.dLanguageStore, language)
-                        .disabled(!visible || !isEnabled), visible: revealPhase != .hidden && isEnabled, identifier: hostIdentifier)
+                        .disabled(!visible || !isEnabled), visible: revealPhase != .hidden && isEnabled, identifier: hostIdentifier,
+                        acceptsInput: visible && isEnabled)
                         .transaction { $0.animation = nil }
                         .padding(.horizontal, 8).padding(.bottom, 8)
                 }

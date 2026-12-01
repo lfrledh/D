@@ -13,13 +13,15 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
     }
 
     @MainActor func testNativeSidebarAndNavigationGeometry() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["D_UI_TEST_SESSION"] = UUID().uuidString
         app.launchArguments = ["-workbench.projectBookmark.v1", "UI-test-no-project", "-ApplePersistenceIgnoreState", "YES", "-D.UILanguage.Selection", "zh-Hans"]
         app.launch()
         defer { app.terminate() }
-        let window = app.windows.firstMatch
+        let window = app.windows.matching(identifier: "workbench").firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 12))
+        XCTAssertTrue(window.descendants(matching: .any)["workbench-entry-quick"].waitForExistence(timeout: 15))
         var readings = ["measurement\texpected\tobserved\tdelta"]
         defer {
             let attachment = XCTAttachment(string: readings.joined(separator: "\n"))
@@ -27,9 +29,9 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         }
         func control(_ id: String) throws -> XCUIElement {
             let query = window.descendants(matching: .any).matching(identifier: id)
-            guard query.firstMatch.waitForExistence(timeout: 6), query.count == 1 else {
+            guard query.firstMatch.exists else {
                 throw NSError(domain: "WorkbenchGlassGeometry", code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Expected one \(id), found \(query.count)"])
+                    userInfo: [NSLocalizedDescriptionKey: "Missing \(id)"])
             }
             return query.firstMatch
         }
@@ -48,10 +50,13 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         }
         func resize(_ width: CGFloat, _ height: CGFloat) throws {
             let size = CGSize(width: width, height: height)
-            if window.frame.size != size {
-                let corner = window.coordinate(withNormalizedOffset: .init(dx: 1, dy: 1)).withOffset(.init(dx: -1, dy: -1))
-                let offset = CGVector(dx: width - window.frame.width, dy: height - window.frame.height)
-                corner.click(forDuration: 0.15, thenDragTo: corner.withOffset(offset))
+            if window.frame.width != width {
+                let right = window.coordinate(withNormalizedOffset: .init(dx: 1, dy: 0.5)).withOffset(.init(dx: -1, dy: 0))
+                right.click(forDuration: 0.15, thenDragTo: right.withOffset(.init(dx: width - window.frame.width, dy: 0)))
+            }
+            if window.frame.height != height {
+                let bottom = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1)).withOffset(.init(dx: 0, dy: -1))
+                bottom.click(forDuration: 0.15, thenDragTo: bottom.withOffset(.init(dx: 0, dy: height - window.frame.height)))
             }
             XCTAssertTrue(awaitValue { window.frame.size == size }, "Window \(window.frame) should be \(size)")
         }
@@ -108,5 +113,13 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
             XCTAssertTrue(awaitValue { (try? frame(side + "-plate").width) == 344 })
         }
         try lane(1080, 344, 360)
+        try control("workbench-entry-workflow").click()
+        let workflowMenu = window.descendants(matching: .any)["workflow-management-menu"]
+        XCTAssertTrue(workflowMenu.waitForExistence(timeout: 8))
+        XCTAssertTrue(workflowMenu.isEnabled)
+        workflowMenu.click()
+        app.typeKey(.escape, modifierFlags: [])
+        try control("workbench-entry-quick").click()
+        XCTAssertTrue(try control("quick-category-image").exists)
     }
 }

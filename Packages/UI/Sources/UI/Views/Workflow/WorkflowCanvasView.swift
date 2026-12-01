@@ -426,13 +426,37 @@ public struct WorkflowCanvasView: View {
         .focusedSceneValue(\.workbenchCanvas, contentVisible ? canvasCommands : nil)
         .background {
             if let navigationSource {
-                WorkflowNavigationPublisher(source: navigationSource, commands: { canvasCommands })
-                    .frame(width: 0, height: 0).accessibilityHidden(true)
+                let commands = canvasCommands
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+                    .onChange(of: navigationStamp(commands), initial: true) { _, _ in
+                        navigationSource.commands = commands
+                    }
+                    .onDisappear {
+                        if navigationSource.commands?.scope === commandScope { navigationSource.commands = nil }
+                    }
             }
         }
         .workbenchPopover(isPresented: $portLegendPresented, title: workflowText(languageStore, "childPanel.name.legend")) { portLegend }
 
     }
+    private struct NavigationStamp: Equatable {
+        struct Item: Equatable { let title: String; let enabled: Bool }
+        let context: String
+        let visible: Bool
+        let document: String?
+        let availableGraphs: [UUID]
+        let pending: Set<SavingTarget>
+        let items: [Item]
+    }
+
+    private func navigationStamp(_ commands: WorkbenchCanvasCommands) -> NavigationStamp {
+        let actions = commands.workflow + commands.templates + commands.workflowChoices.map(\.command)
+            + [commands.save, commands.retrySave].compactMap { $0 }
+        return NavigationStamp(context: commands.navigationContextID, visible: contentVisible,
+            document: commands.documentDescription, availableGraphs: controller.graphs.map(\.id),
+            pending: pendingSavingTargets, items: actions.map { .init(title: $0.title, enabled: $0.isEnabled) })
+    }
+
     private var canvasMenuContext: String {
         ["canvas", String(describing: ObjectIdentifier(controller)), String(describing: controller.projectID),
          String(describing: controller.projectInstanceID), String(describing: controller.bodyPath),
@@ -1092,6 +1116,7 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
         commands.scope = commandScope
         commands.controllerID = ObjectIdentifier(controller)
         commands.documentDescription = publishDocumentDescription
+        commands.navigationContextID = canvasMenuContext
         commands.sidebars = [action("systemMenu." + (showInspector ? "hideLeft" : "showLeft")) { showInspector.toggle() },
                              action("systemMenu." + (showLibrary ? "hideRight" : "showRight")) { showLibrary.toggle() }]
         // Do not read the observable zoom here: this provider is on the retained
@@ -3345,48 +3370,22 @@ extension EnvironmentValues {
 /// The retained canvas owns the commands. Its window header reads that same
 /// provider even when keyboard focus belongs to a sidebar editor.
 @MainActor @Observable final class WorkflowNavigationSource {
-    weak var provider: WorkflowNavigationPublisher.Provider?
-}
-
-struct WorkflowNavigationPublisher: NSViewRepresentable {
-    let source: WorkflowNavigationSource
-    let commands: () -> WorkbenchCanvasCommands
-
-    final class Provider: NSView {
-        weak var source: WorkflowNavigationSource?
-        var commands: (() -> WorkbenchCanvasCommands)?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if window != nil { source?.provider = self }
-            else if source?.provider === self { source?.provider = nil }
-        }
-    }
-
-    func makeNSView(context: Context) -> Provider {
-        let view = Provider()
-        view.source = source
-        view.commands = commands
-        return view
-    }
-    func updateNSView(_ view: Provider, context: Context) {
-        view.commands = commands
-    }
-    static func dismantleNSView(_ view: Provider, coordinator: ()) {
-        if view.source?.provider === view { view.source?.provider = nil }
-        view.commands = nil
-    }
+    var commands: WorkbenchCanvasCommands?
 }
 
 struct WorkbenchWindowWorkflowNavigation: View {
     let controller: WorkflowController?
     let source: WorkflowNavigationSource
     let scope: WorkbenchCommandScope
+    let active: Bool
+    @Environment(\.workbenchMenuContext) private var menuContext
     @Environment(\.dLanguageStore) private var language
 
     var body: some View {
-        if let controller, let provider = source.provider, provider.window === scope.window,
-           let commands = provider.commands?(), commands.controllerID == ObjectIdentifier(controller) {
+        if let controller, let commands = source.commands, commands.scope?.window === scope.window,
+           commands.controllerID == ObjectIdentifier(controller) {
             WorkbenchWorkflowNavigation(controller: controller, commands: commands)
+                .environment(\.workbenchMenuContext, [menuContext, commands.navigationContextID, active ? "visible" : "hidden"].joined(separator: ":"))
         } else {
             Text(controller?.rootGraph?.name ?? workflowText(language, "workflow.toolbar.noGraph"))
                 .lineLimit(1).frame(maxWidth: .infinity).frame(height: 28)

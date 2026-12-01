@@ -81,6 +81,7 @@ public extension FocusedValues {
     public var templates: [WorkbenchGenerationCommand] = []
     var controllerID: ObjectIdentifier?
     var documentDescription: String?
+    var navigationContextID = ""
     public var workflowChoices: [WorkbenchChoiceCommand] = []
     public var save: WorkbenchGenerationCommand? = nil
     public var manageNodes: WorkbenchGenerationCommand? = nil

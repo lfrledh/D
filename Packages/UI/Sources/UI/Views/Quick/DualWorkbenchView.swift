@@ -128,6 +128,13 @@ public struct DualWorkbenchView: View {
         #endif
     }
     @State private var entry: Entry = .quick
+    #if DEBUG
+    func testingInitialEntry(_ mode: Entry) -> Self {
+        var view = self
+        view._entry = State(initialValue: mode)
+        return view
+    }
+    #endif
     @State private var navigationIntent = UUID()
     @State private var previewNavigationRequest = UUID()
     @State private var libraryVisible = false
@@ -656,7 +663,7 @@ public struct DualWorkbenchView: View {
                         .environment(\.workbenchContentVisible, entry == .quick)
                         .opacity(entry == .quick ? 1 : 0).allowsHitTesting(entry == .quick).accessibilityHidden(entry != .quick)
                     WorkbenchWindowWorkflowNavigation(controller: canvasModel.projectSession.workflow,
-                        source: navigationSource, scope: commandScope)
+                        source: navigationSource, scope: commandScope, active: entry == .workflow)
                         .opacity(entry == .workflow ? 1 : 0).allowsHitTesting(entry == .workflow).accessibilityHidden(entry != .workflow)
                 }.animation(reduceShellMotion || automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.fade, value: entry)
             }.padding(.top, navigationTop)
