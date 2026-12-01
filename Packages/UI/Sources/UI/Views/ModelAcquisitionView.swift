@@ -47,7 +47,7 @@ struct ModelAcquisitionView: View {
     }
     private func task(_ entry: ModelCatalogEntry) -> ModelDownloadTask? {
         guard let resource = resource(entry) else { return nil }
-        return model.snapshot?.downloads.first { $0.resourceID == resource.id && !$0.state.isTerminal }
+        return model.snapshot?.downloads.first { $0.resourceID == resource.id && (!$0.state.isTerminal || $0.preparationRunning == true) }
     }
     private func accessRequired(_ entry: ModelCatalogEntry) -> Bool {
         let access = entry.acquisitionDisclosure?.access ?? .unverified
@@ -83,9 +83,13 @@ struct ModelAcquisitionView: View {
                         ForEach(selected) { entry in
                             ModelAcquisitionInformation(entry: entry)
                             if let extra = entry.additionalPreparationBytes {
-                                Text(workflowText(language, "modelManagement.local.aceDerived")).font(.caption)
+                                let kind = entry.preparation == .none ? "aceDerived"
+                                    : entry.id == "wan21-t2v-1.3b-bf16" ? "conversionHelp" : "packagingHelp"
+                                Text(workflowText(language, "modelManagement.local." + kind)).font(.caption)
+                                Text(workflowText(language, "modelManagement.local.copyHelp")).font(.caption)
                                 LabeledContent(workflowText(language, "modelManagement.local.retainedBytes"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra))
-                                LabeledContent(workflowText(language, "modelManagement.local.requiredSpace"), value: ModelLibraryModel.formatBytes(entry.totalBytes + extra + 64 * 1024 * 1024))
+                                let download = ModelLibraryModel.additionalDownloadBytes(entry, resource: resource(entry))
+                                LabeledContent(workflowText(language, "modelManagement.local.requiredSpace"), value: download.map { ModelLibraryModel.formatBytes($0 + extra + 64 * 1024 * 1024) } ?? t("unknownBytes"))
                             }
                             existingActions(entry)
                             accessActions(entry)

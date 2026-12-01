@@ -1024,7 +1024,8 @@ extension ModelVideoPreparationTests {
 
     @Test func fixedWanSpaceCountsConvertedPrecisionAndTokenizerNotRawCheckpoint() throws {
         let entry = try #require(ModelCatalog.entries().first { $0.id == "wan21-t2v-1.3b-bf16" })
-        let budget = try #require(ModelLibrary.localWanPreparationBytes(for: entry))
+        let measured = try ModelLibrary.localWanPreparationBytes(for: entry)
+        let budget = try #require(measured)
         #expect(budget == 14_742_534_348 + 1_261 * 4_096 + 21_454_081 + 2 * 1_024 * 1_024)
         #expect(budget < entry.totalBytes)
         let changed = ModelCatalogEntry(id: entry.id, title: entry.title, repository: entry.repository,

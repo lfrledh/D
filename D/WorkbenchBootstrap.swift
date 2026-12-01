@@ -10,14 +10,18 @@ import UI
 @MainActor @Observable
 final class WorkbenchBootstrap {
     nonisolated private static func downloadPreparedValidator(_ shared: WorkbenchSession) -> @Sendable (URL) async throws -> ModelReference {
-        { url in
+        // The library retains this validator. Capture only the validators, not
+        // the session whose inference engine retains the same library.
+        let adapters = shared.videoAdapters
+        let validateVideo = shared.validateVideoModel
+        return { url in
                 var matches: [ModelReference] = []
-                for adapter in shared.videoAdapters {
+                for adapter in adapters {
                     do { matches.append(try await adapter.validateModel(url)) }
                     catch is CancellationError { throw CancellationError() }
                     catch { }
                 }
-                if let validate = shared.validateVideoModel {
+                if let validate = validateVideo {
                     do { matches.append(try await validate(url)) }
                     catch is CancellationError { throw CancellationError() }
                     catch { }
@@ -260,7 +264,9 @@ final class WorkbenchBootstrap {
                         bundledAudioEngine: engine, bundledMusicEngine: musicEngine,
                         audioAccessRoot: accessRoot, bundledVideoEngine: videoEngine,
                         videoAccessRoot: videoAccessRoot, bundledPitchEngine: pitchAvailability.engine, bundledExternalVideoEngine: externalVideoAvailability.engine, bundledACEEngine: aceAvailability.engine, modelLibrary: library, lowMemoryDecisions: decisions)
-                    await MainActor.run { observer.preparedValidator = Self.downloadPreparedValidator(created) }
+                    let validator = Self.downloadPreparedValidator(created)
+                    await library.configureDownloadPreparation(validate: validator)
+                    await MainActor.run { observer.preparedValidator = validator }
                     return created
                 }, settings: settings, modelLibrary: library, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
                 observer.inventoryProvider = { [weak self] in try self?.model?.projectSession.modelInventoryConfigurations() ?? [] }
@@ -309,7 +315,9 @@ final class WorkbenchBootstrap {
                 guard let owner = quickModel?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }
                 _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
             }
-            observer.preparedValidator = Self.downloadPreparedValidator(shared)
+            let validator = Self.downloadPreparedValidator(shared)
+            await library.configureDownloadPreparation(validate: validator)
+            observer.preparedValidator = validator
             self.library = library
             self.model = model
             self.libraryModel = observer

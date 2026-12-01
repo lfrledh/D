@@ -321,10 +321,10 @@ private struct ACEFileFixture: Sendable {
         let identities = try stage.verify(files)
         await #expect(throws: ModelLibraryError.self) { try await library!.deleteOwnedCopy(managed.id) }
         try await library!.shutdown(); library = nil
-        library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 64 * 1024 * 1024 + 1,
+        library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry], availableBytesOverride: 0,
             acePreparation: { source, target in conversions.withLock { $0 += 1 }; try f.prepare(source, target) })
         let retry = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
-        #expect(retry.additionalBytes == 0)
+        #expect(retry.additionalBytes == 0 && retry.requiredFreeBytes == 0 && retry.availableBytes == 0)
         let lease = try await library!.prepareModelFiles(retry)
         let published = try ModelDirectory(lease.reference.directory.appendingPathComponent(ModelACEPreparation.directory))
         #expect(try published.entries(expectedPaths: Set(identities.keys)) == identities)

@@ -518,11 +518,11 @@ public struct ModelLibraryView: View {
             }
 
             HStack { taskPrimary(task); taskMenu(task) }
-            if let resource = model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
+            if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
                 Button(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
-                if task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, resource.record.registrationState != .registered {
+                if task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, (task.hasPreparationConsent || resource.record.registrationState != .registered) {
                     Button(text("retryRegistration", "重试登记")) { Task { await model.retryRegistration(task) } }
-                        .disabled(resource.record.state == .preparationRequired || model.globalOperation != nil)
+                        .disabled((resource.record.state == .preparationRequired && !task.hasPreparationConsent) || task.preparationRunning == true || model.globalOperation != nil)
                 }
             }
             WorkflowTechnicalDetails(value: ["Task: " + task.id.uuidString, "Resource: " + task.resourceID.description, "Attempt: " + task.attemptID.uuidString, "Attempts: " + String(task.attempts), "Generation: " + task.generation.uuidString].joined(separator: "\n"))
@@ -557,13 +557,18 @@ public struct ModelLibraryView: View {
     }
     private func taskStatus(_ task: ModelDownloadTask) -> String {
         if let pending = model.pendingDownloadAction(for: task) { return text("pending." + String(describing: pending)) }
+        if task.preparationRunning == true { return text("operation.preparing") }
+        if task.hasPreparationConsent, task.postActionError != nil { return text("registrationIncomplete") }
+        if model.preparedDownloadResource(for: task) != nil { return text("registration.registered") }
         if task.state == .queued, !model.queueIsRunning { return text("waitingQueue") }
         if task.state == .completed, task.postActionError != nil, model.currentDownloadResource(for: task)?.record.registrationState != .registered { return text("registrationIncomplete", "下载完成 · 登记未完成") }
         return downloadState(task.state)
     }
     @ViewBuilder private func taskPrimary(_ task: ModelDownloadTask) -> some View {
         if model.pendingDownloadAction(for: task) != nil { ProgressView().controlSize(.small) }
-        else if model.currentDownloadResource(for: task) == nil {
+        else if task.preparationRunning == true {
+            Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
+        } else if model.currentDownloadResource(for: task) == nil {
             Text(text("historicalDownload", "历史记录")).font(.caption).foregroundStyle(.secondary)
                 .help(text("historicalDownloadHelp", "此记录不代表当前下载；请在模型管理中查看当前文件。"))
         } else {
@@ -596,14 +601,14 @@ public struct ModelLibraryView: View {
             if (task.state == .failed || task.state == .cancelled), model.canContinueDownload(task) {
                 WorkbenchMenuAction(text("restart", "重新下载…")) { Task { await model.restartTask(task) } }
             }
-            if task.state == .completed, let resource = model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
+            if task.state == .completed, let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
                 WorkbenchMenuAction(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
             }
             WorkbenchMenuDivider()
             WorkbenchMenuAction(text(task.state == .completed ? "deleteRecord" : "deleteTask"), role: .destructive) {
                 cleanupPartial = false; deletingTask = task
             }
-        }.disabled(model.pendingActions[task.resourceID.modelID] != nil)
+        }.disabled(model.pendingActions[task.resourceID.modelID] != nil || task.preparationRunning == true)
             .environment(\.workbenchMenuContext, "download:\(task.id):\(task.generation):\(task.state)")
             .buttonStyle(.plain)
     }

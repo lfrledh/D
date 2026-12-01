@@ -1457,3 +1457,249 @@ extension DownloadManagementTests {
     }
 
 }
+
+extension DownloadManagementTests {
+    private func preparedDownloadEntry(_ f: LibraryFixture, ltx: Bool = false) -> ModelCatalogEntry {
+        .init(id: ltx ? "ltx-2.5-bf16" : "minimax-h3-fl2va-bf16", title: "Prepared fixture",
+            repository: "fixture/prepared", revision: ltx ? "e378b7e1b50fcb1795fce74219b40bb0b1ede1e2" : "42ed227ee7df40d41602854ae760620d6eb651fe",
+            files: f.entry.files, workflowProfileID: ltx ? "d.video.ltx-2.5-dev-bf16-full-v1" : "d.video.minimax-h3-fl2va-bf16-full-v1",
+            preparation: .required)
+    }
+    private func preparedRevision(_ entry: ModelCatalogEntry) throws -> String {
+        try #require(ModelVideoPreparation.profile(for: entry)) + "@" + entry.revision
+    }
+    private func waitForValidator(_ gate: DownloadPreparationGate) async throws {
+        for _ in 0..<500 {
+            if await gate.entered { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("Preparation validator did not enter")
+        throw ModelLibraryError.storage("Fixture validator timed out")
+    }
+
+    @Test(arguments: [false, true])
+    func confirmedDownloadPreparesExactChildBeforeNextDownload(ltx: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f, ltx: ltx), ready = entry(f, id: "next"), gate = DownloadPreparationGate()
+        let revision = try preparedRevision(raw), transfer = FixtureTransfer(f.contents)
+        let library = try await self.library(f, transport: transfer, catalog: [raw, ready])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in await gate.enter(); return .init(directory: url, revision: revision) }
+        let tasks = try await library.enqueueDownloads([raw.id, ready.id], postAction: .register, prepareAfterDownload: true)
+        let held = try await wait(library) { $0.resources.contains { $0.control.role == .execution } && $0.downloads[0].preparationRunning == true }
+        #expect(held.downloads[0].state == .completed)
+        #expect(held.downloads[0].hasPreparationConsent)
+        #expect(held.downloads[1].attempts == 0)
+        #expect(await transfer.requests == raw.files.count)
+        #expect(held.records.first { $0.id == tasks[0].resourceID.modelID }?.activeLeaseCount ?? 0 > 0)
+        await #expect(throws: ModelLibraryError.self) { try await library.clearDownloadHistory([tasks[0].id]) }
+        await #expect(throws: ModelLibraryError.self) { try await library.unregister(tasks[0].resourceID.modelID) }
+        await gate.open()
+        let done = try await wait(library) { $0.downloads[0].preparedResourceID != nil && $0.downloads[1].state == .completed }
+        let child = try #require(done.resources.first { $0.id == done.downloads[0].preparedResourceID })
+        #expect(child.control.parentResourceID == tasks[0].resourceID)
+        #expect(child.record.registrationState == .registered)
+        #expect(child.record.storage == .managed)
+        #expect(done.resources.filter { $0.record.catalogID == raw.id }.count == 2)
+        #expect(try await library.resolve(child.record.id).revision == revision)
+        let original = try #require(done.records.first { $0.id == tasks[0].resourceID.modelID }?.directory)
+        #expect(try ModelDirectory(original).verify(raw.files).count == raw.files.count)
+        let profile = try #require(ModelVideoPreparation.profile(for: raw))
+        let marker = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1, "profile": profile, "modelRevision": raw.revision], options: [.sortedKeys])
+        #expect(raw.additionalPreparationBytes == raw.totalBytes + UInt64(marker.count))
+        #expect(await transfer.requests == raw.files.count + ready.files.count)
+        try await library.shutdown()
+    }
+
+    @Test func preparationRegistrationFailureColdRetryReusesChildWithNoDownloadOrSpace() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw), transfer = FixtureTransfer(f.contents)
+        var owner: ModelLibrary? = try await self.library(f, transport: transfer, catalog: [raw])
+        try await owner!.configureRoot(at: f.destination)
+        await owner!.configureDownloadPreparation { _ in throw WorkflowIssue("Fixture validation failure", code: "model.failure.preparedValidationUnavailable") }
+        _ = try await owner!.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
+        let failed = try await wait(owner!) { $0.downloads.first?.postActionError != nil }
+        let task = try #require(failed.downloads.first), child = try #require(failed.resources.first { $0.control.role == .execution })
+        #expect(task.state == .completed && task.hasPreparationConsent)
+        #expect(task.postActionErrorCode == "model.failure.preparedValidationUnavailable")
+        let childURL = try #require(child.record.directory)
+        let directory = try ModelDirectory(childURL), identity = directory.identity
+        let requiredPaths = try #require(child.control.requiredPaths)
+        let bytes = try directory.entries(expectedPaths: Set(requiredPaths))
+        let count = await transfer.requests
+        try await owner!.shutdown(); owner = nil
+        let cold = try await ModelLibrary(stateDirectory: f.state, catalog: [raw], transport: transfer, availableBytesOverride: 0)
+        await cold.configureDownloadPreparation { url in .init(directory: url, revision: revision) }
+        #expect(await cold.snapshot().downloads[0].postActionError != nil)
+        try await cold.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
+        let recovered = try await wait(cold) { $0.downloads[0].preparedResourceID == child.id && $0.downloads[0].preparationRunning != true }
+        #expect(recovered.downloads[0].postActionError == nil)
+        #expect(recovered.resources.count == 2)
+        let recoveredURL = try #require(recovered.records.first { $0.id == child.record.id }?.directory)
+        #expect(try ModelDirectory(recoveredURL).identity.sameNode(identity))
+        #expect(try directory.entries(expectedPaths: Set(bytes.keys)) == bytes)
+        #expect(await transfer.requests == count)
+        try await cold.shutdown()
+    }
+
+    @Test(arguments: [ModelDownloadPostAction.filesOnly, .register])
+    func oldDownloadIntentIsNotUpgradedByNewAcquisition(intent: ModelDownloadPostAction) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), transfer = FixtureTransfer(f.contents, gated: true), called = Mutex(0)
+        let library = try await self.library(f, transport: transfer, catalog: [raw])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in called.withLock { $0 += 1 }; return .init(directory: url, revision: "unused") }
+        let old = try await library.enqueueDownloads([raw.id], postAction: intent)[0]
+        _ = try await wait(library) { $0.downloads[0].attempts == 1 }
+        let current = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)[0]
+        #expect(current.id == old.id && current.postAction == intent && current.preparationConsent == nil)
+        await transfer.openGate()
+        let done = try await wait(library) { $0.downloads[0].state == .completed }
+        #expect(done.resources.count == 1)
+        #expect(done.records[0].state == .preparationRequired)
+        #expect(called.withLock { $0 } == 0)
+        let encoded = try JSONEncoder().encode(done.downloads[0])
+        var legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for key in ["preparationConsent", "preparationRunning", "preparedResourceID"] { legacy.removeValue(forKey: key) }
+        let decoded = try JSONDecoder().decode(ModelDownloadTask.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(decoded.postAction == intent && !decoded.hasPreparationConsent)
+        try await library.shutdown()
+    }
+
+    @Test func cancelledPreparationDrainsAndRetainsCompletedFilesAndIntent() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), ready = entry(f, id: "next"), revision = try preparedRevision(raw)
+        let transfer = FixtureTransfer(f.contents), gate = DownloadPreparationGate(), returned = Mutex(false)
+        let library = try await self.library(f, transport: transfer, catalog: [raw, ready])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in await gate.enter(); return .init(directory: url, revision: revision) }
+        let tasks = try await library.enqueueDownloads([raw.id, ready.id], postAction: .register, prepareAfterDownload: true)
+        _ = try await wait(library) { $0.downloads[0].preparationRunning == true && $0.resources.contains { $0.control.role == .execution } }
+        try await waitForValidator(gate)
+        let cancel = Task { try await library.cancelDownload(tasks[0].id); returned.withLock { $0 = true } }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!returned.withLock { $0 })
+        #expect(await library.snapshot().downloads[1].attempts == 0)
+        await gate.open(); try await cancel.value
+        let stopped = try await wait(library) { $0.downloads[1].state == .completed }
+        #expect(stopped.downloads[0].state == .completed && stopped.downloads[0].hasPreparationConsent)
+        #expect(stopped.downloads[0].preparedResourceID == nil && stopped.downloads[0].postActionError != nil)
+        #expect(stopped.records.first { $0.id == tasks[0].resourceID.modelID }?.downloadedBytes == raw.totalBytes)
+        #expect(stopped.records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func revokedPreparedChildCannotBeRestoredByDownloadRetry(delete: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw), transfer = FixtureTransfer(f.contents)
+        let library = try await self.library(f, transport: transfer, catalog: [raw])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { _ in throw WorkflowIssue("Fixture failure", code: "model.failure.preparedValidationUnavailable") }
+        _ = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
+        let failed = try await wait(library) { $0.downloads[0].postActionError != nil }
+        let child = try #require(failed.resources.first { $0.control.role == .execution }), task = failed.downloads[0]
+        if delete { try await library.deleteOwnedCopy(child.id) }
+        else { try await library.unregister(child.record.id) }
+        let calls = Mutex(0)
+        await library.configureDownloadPreparation { url in calls.withLock { $0 += 1 }; return .init(directory: url, revision: revision) }
+        try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
+        let rejected = try await wait(library) { $0.downloads[0].postActionErrorCode == "model.failure.preparedAdditionRevoked" }
+        #expect(calls.withLock { $0 } == 0)
+        if delete { #expect(rejected.resources.first { $0.id == child.id }?.control.fileState == .deleted) }
+        else { #expect(rejected.resources.first { $0.id == child.id }?.record.registrationState == .unregistered) }
+        #expect(rejected.downloads[0].state == .completed)
+        #expect(rejected.resources.count == 2)
+        try await library.shutdown()
+    }
+
+    @Test func revokingQueuedSourceDoesNotRestartPreparationAfterDownload() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), transfer = FixtureTransfer(f.contents), calls = Mutex(0)
+        let library = try await self.library(f, transport: transfer, catalog: [raw])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in calls.withLock { $0 += 1 }; return .init(directory: url, revision: "unused") }
+        let task = try await library.enqueueDownloads([raw.id], postAction: .register, startIfIdle: false, prepareAfterDownload: true)[0]
+        try await library.unregister(task.resourceID.modelID)
+        try await library.resumeQueue()
+        let done = try await wait(library) { $0.downloads[0].postActionError != nil }
+        #expect(done.downloads[0].state == .completed)
+        #expect(done.resources.count == 1 && done.resources[0].control.fileState == .verified)
+        #expect(done.resources[0].control.automaticRegistrationRevoked == true)
+        #expect(calls.withLock { $0 } == 0)
+        try await library.shutdown()
+    }
+
+    @Test func explicitPreparationBudgetIsCheckedBeforeDownloading() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), transfer = FixtureTransfer(f.contents)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw], transport: transfer,
+            availableBytesOverride: raw.totalBytes + 64 * 1024 * 1024)
+        try await library.configureRoot(at: f.destination)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
+        }
+        #expect(await library.snapshot().downloads.isEmpty)
+        #expect(await library.snapshot().resources.isEmpty)
+        #expect(await transfer.requests == 0)
+        try await library.shutdown()
+    }
+
+    @Test func preparationReceiptSaveRetryDoesNotPrepareOrDownloadAgain() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw)
+        let transfer = FixtureTransfer(f.contents), fault = FixtureFault(), calls = Mutex(0)
+        let library = try await self.library(f, transport: transfer, catalog: [raw], fault: fault)
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in calls.withLock { $0 += 1 }; return .init(directory: url, revision: revision) }
+        fault.arm("preparationReceipt.beforeWrite")
+        _ = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
+        let failed = try await wait(library) { $0.downloads[0].postActionError != nil && $0.downloads[0].preparedResourceID != nil }
+        let task = failed.downloads[0], child = try #require(failed.resources.first { $0.id == task.preparedResourceID })
+        #expect(child.record.registrationState == .registered)
+        let childURL = try #require(child.record.directory)
+        let identity = try ModelDirectory(childURL).identity, count = await transfer.requests
+        fault.clear()
+        try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
+        let done = try await wait(library) { $0.downloads[0].postActionError == nil && $0.downloads[0].preparationRunning != true }
+        #expect(done.downloads[0].preparedResourceID == child.id)
+        let doneURL = try #require(done.records.first { $0.id == child.record.id }?.directory)
+        #expect(try ModelDirectory(doneURL).identity.sameNode(identity))
+        #expect(await transfer.requests == count)
+        #expect(done.resources.count == 2)
+        #expect(calls.withLock { $0 } == 1)
+        try await library.shutdown()
+    }
+
+    @Test func shutdownDrainsPreparationBeforeClosingAndDoesNotDispatchNextDownload() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), ready = entry(f, id: "next"), revision = try preparedRevision(raw)
+        let transfer = FixtureTransfer(f.contents), gate = DownloadPreparationGate(), returned = Mutex(false)
+        let library = try await self.library(f, transport: transfer, catalog: [raw, ready])
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in await gate.enter(); return .init(directory: url, revision: revision) }
+        _ = try await library.enqueueDownloads([raw.id, ready.id], postAction: .register, prepareAfterDownload: true)
+        try await waitForValidator(gate)
+        let closing = Task { try await library.shutdown(); returned.withLock { $0 = true } }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(!returned.withLock { $0 })
+        #expect(await library.snapshot().downloads[1].attempts == 0)
+        await gate.open(); try await closing.value
+        let stopped = await library.snapshot()
+        #expect(stopped.downloads[0].state == .completed && stopped.downloads[0].hasPreparationConsent)
+        #expect(stopped.downloads[0].preparationRunning == false)
+        #expect(stopped.downloads[1].attempts == 0)
+        #expect(stopped.records.allSatisfy { $0.activeLeaseCount == 0 })
+        #expect(await transfer.requests == raw.files.count)
+    }
+}
+
+/// Intentionally ignores cancellation until released, proving the owner drains
+/// a late validator instead of dispatching another heavy operation early.
+private actor DownloadPreparationGate {
+    private var opened = false
+    private(set) var entered = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func enter() async { entered = true; if !opened { await withCheckedContinuation { waiters.append($0) } } }
+    func open() { opened = true; let pending = waiters; waiters = []; for waiter in pending { waiter.resume() } }
+}

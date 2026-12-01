@@ -426,6 +426,14 @@ public struct ModelDownloadTask: Identifiable, Codable, Sendable, Equatable {
     public let createdAt: Date?
     public let acquisitionSnapshot: ModelAcquisitionSnapshot?
     public var completedAt: Date?
+    /// Explicit download confirmation authorizes this exact recipe's additional
+    /// managed preparation. Missing historical fields never imply consent.
+    public var preparationConsent: String?
+    public var preparationRunning: Bool?
+    public var preparedResourceID: ModelResourceID?
+    public var hasPreparationConsent: Bool {
+        postAction == .register && preparationConsent == recipeIdentity
+    }
     func upgradingRecipe(_ value: String) -> Self {
         var copy = self; copy.recipeIdentity = value
         // Reject UI commands captured against the former recipe; attempt identity
@@ -529,11 +537,19 @@ public struct ModelFilePreparationProposal: Identifiable, Sendable {
 }
 
 extension ModelCatalogEntry {
-    /// Fixed F32 decoder data (16,675,588,352 bytes) read from all four exact
-    /// source shard headers, plus bounded safetensors/manifest overhead. Local
-    /// preparation re-reads the actual headers before writing.
+    /// Additional managed output retained beside downloaded source files.
+    /// ACE: fixed F32 data plus bounded headers. H3/LTX: unchanged source files
+    /// plus the exact marker. Wan: fixed converted tensor/tokenizer closure.
+    /// Actual local preparation rechecks its source and write budget.
     public var additionalPreparationBytes: UInt64? {
-        ModelACEPreparation.supports(self) ? 16_679_782_656 : nil
+        if ModelACEPreparation.supports(self) { return 16_679_782_656 }
+        if let profile = ModelVideoPreparation.profile(for: self),
+           let marker = try? JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
+               "profile": profile, "modelRevision": revision], options: [.sortedKeys]) {
+            let (bytes, overflow) = totalBytes.addingReportingOverflow(UInt64(marker.count))
+            return overflow ? nil : bytes
+        }
+        return try? ModelLibrary.localWanPreparationBytes(for: self)
     }
 }
 
