@@ -1,5 +1,25 @@
 # 2026-10-22 严重 UI 回归修补
 
+## 2026-12-01：I012 入口资格与 I017 采集覆盖缺口（仍开放）
+
+M01=`AgentTrials/D-UI-CONSOLIDATED-01/run-20261201-model-files-closeout`，下述原始材料在 `M01/chat-resize`。本轮诊断包固定源码 `8dde49ad27781863524630f7683b7eeb32b888cd`、资源 `0f2f6f2ed9ca04ed4beb4c348914d3653b4bb93cd9497246b76b785cc3fad272`，仅记录既有消息测量结果及同一回调中的内层 clip/document/SwiftUI 范围，没有增加测量调用或接纳产品修补。取证整理时已读的工程后继 `70ab8b22e0b0c07d849120b2c3f11b1368a98035` 及之后交付均不冒称诊断包身份；构建、恢复原字节和诊断标记见 `diagnostic-build/experiment.json`。
+
+**I012 的同条件要求已纠正。** N27 合格失败来自原 `Nov6 VO Anchor.dproject` 的尾部，`sample30` 在正文视口上方：历史目标 y176/h17、viewport top229、内层 clipY976/距底3；不是本轮前两次 CUA 先滚到顶部、目标在下方的状态。原会话 F48BC109-B220-4E22-A0D1-60346415B16D、7条消息及 quick-chat 摘要 `44ba915b…175d8eab` 未变。本轮 PID11705/14454 未能打开真实 Find，未键入查询或 Return，只是入口与日志资格，不能据此说旧失败不复现。现有证据 helper 已增加“目标在视口上方”前置；纯几何反例通过不是原生 Find 通过。
+
+Lead 后续 PID17129 经普通打开同 QA、英文1280×800、Quick文字冷读尾部，滚动条0.9969→1、截图顶部为 sample33；本次没有原生 range 细读，不能补称已满足即时范围资格。通过系统设置实际旁白开关及欢迎页“使用旁白”启用真实 VO18891；CUA 的 D 可见空白点击或 Raise 后 `ctrl+alt+f` 均未得到可确认的 Find 控件，AccessibilityVisualsAgent 绑定返回 timeout10005。没有输入查询、没有 Return，因此既不是合格复发，也不是修后通过。当前支持的控制通道仅为 CUA，不用历史原生投递 helper 绕工具要求，不再重复同键别名或生成等价诊断包。
+
+期间读取 UserNotificationCenter 被工具明确以安全原因拒绝，未读取/批准其内容；随后 CUA 精确 D 路径截图显示完整设置、无 modal，点击可见语言分类恢复了实际操作。故“该进程在前台”不构成持续权限阻塞，没有已确认待用户处理的系统提示。拒绝原文、恢复经过及工具接受按键不等于旁白收到按键的边界见 `final-open-conditions.json` 与 `i012-lead-tail-result.json`。Lead 最后保存、正常退出 D17129/系统设置，VO18891退出，简中/ABC恢复；子角色只读确认两个 PID 消失及 quick-chat 摘要相同。
+
+**新增尺寸证据只解释正常阶段。** PID17129 最终785条连续记录、未达4096上限（SHA256 `9ef7b3305a45e4f4923c5d26e3c12fe8f94117d4d8c4f36d04853bf363e6b264`），有15个同回调原生几何记录。初挂载同 proposal 的17pt变化先出现在 `ChatMessageStack` body 测量1178→1161，tools28/footer0不变；之后尾部正常过程 document高1502，clip位置随可见高度变化。较早PID14454也观察到挂载行实高不变而总范围变化。它们区分了可见行实高与懒列表估算范围，但没有实际失败区间，不能指定持续循环创建者。`ChatBubbleLayout.swift:30/80` 与 `ChatWorkbenchView.swift:1256/1279` 的故障段仍待定位。下一最小工程动作是先核当前工具的旁白全局组合键、系统浮层焦点及字段发现能力，以真实 Find 可见/可读为准；建立后仅做一次尾部、目标上方、即时 query/focus→Return并对齐现有日志。仍无法取得该入口时，保留具体工具能力缺口，只继续可保留故障的离线源码缩减；不要求用户排错，也不据正常尺寸变化删阅读、选择或 Lazy 保护。
+
+**I017 本轮录制不具备对照资格。** 同诊断包、四节点 QA、英文1080×612、Quick已访问、左模型栏可见/右栏隐藏，显示器1920×1080@60Hz。精确命令为 Animation Hitches、attach PID12321、30s；保存返回0且TOC/表可重开。录制前路径、launch及窗口13451一致，trace快照只有一个D，CUA从准确路径绑定到两次drag没有显式换绑或重启；但拖动时没有同步PID/launch读回，process/thread-info主要为启动快照，不能彻底排除输入期间的目标变化。完整schema导出及引用解析排除了时间行过滤：time-profile仅0.3121–5.8261s（133行）、runloop仅0.3122–6.56085s（849行），没有真实CUA拖动16.056–16.734s及17.817–18.909s的对应活动。补读thread-state后，主线程Blocked及另一线程Idle的末状态延续到30.766069173s；这不是期间连续观察的证明，因此不能再把整条trace截断写成确定原因。CPU只采Running、末runloop是等待事件，未找到显式dropped-buffer/data-loss标记。displayed-surfaces为空，`library.visibleResult` 的liveResize探针无阳性，不能据此认定投影成本为零、报告FPS或稳定收益。
+
+录制时内盘余量3810144KiB降到约103416KiB，同时本次自有ktrace达4,026,082,208字节；这是伴随事实，未证明采集缺口原因。准确临时原件在进程退出、无占用后跨盘复制并核摘要，再移除内盘副本；trace及原ktrace均保全，未扩大清理。缺少的是输入前后同一PID/launch/窗口的即时对应、输入期间CPU/布局归属、内容提交/呈现及可比较收益，不能由窗口边框或布局耗时代替。下一最小工程条件是在支持通道及足够暂存空间下，取得同目标输入或提交的阳性事件和完整覆盖后才做比较；当前没有已查明的配置修正理由，不重复录制，也不只把输入提前到前六秒。不重复无收益冻结/缓存/尺寸setter实验；隐藏Quick有效修补保留，用户手感接纳单列。新增只读小表与精确同会话调用依据见 `i017-cua/target-and-schema-audit.json`，原资格回执修订前字节另存。
+
+**本轮最终停点是调查证据不足以支持安全修补，两项仍开放。** I012 没有合格提交 Find，正常阶段的高度变化不能证明持续循环来源；所缺的是实施者在受支持通道取得一次即时可读查询、准确焦点与目标上方位置的真实提交，并捕获同段失效属性创建者。I017 没有对应拖动的布局/提交/内容呈现证据，不能从延续到30.766s的Blocked末状态推断卡顿原因；所缺的是同进程、同窗口的阳性输入及完整采集链。以上是工程和工具资格步骤，不是要求用户定位故障，也没有仍待用户处理的系统权限提示。本轮不再追加等价探针、录制或无因果依据的产品修改；旧失败、既有有效修补和用户接纳边界均保留。
+
+证据入口：`i012-lead-tail-result.json`、`native/i012-lead-tail-entry-events.jsonl`、`i012-lead-tail-entry-analysis.json`；`i017-cua/{target-and-schema-audit.json,qualification-result.json,profile-summary.json,input.json,raw-relocation.json,capture.trace,raw-recording.ktrace}`。I012/I017均未关闭，本轮没有可保留的新产品性能修补。
+
 
 ## 2026-11-27：测量资格与有限反证（固定交付记录）
 

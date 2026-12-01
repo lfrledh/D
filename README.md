@@ -91,6 +91,8 @@ When adding local files, choose from the options offered for that model:
 - **Use the original files directly:** keep the model in its existing location, where D reads it.
 - **Copy to model library:** use an independent copy while retaining the original files.
 
+If the files or selected low-memory method require preparation that creates model files, D disables the original-file option and shows the location and space needed for the copy. You confirm the copy before it starts; allowing automatic low-memory execution does not authorize a copy.
+
 D checks the files and shows download or preparation progress. Once a model is ready, you can select it for chat, Quick Generation or a workflow.
 
 For models that support a low-memory mode, D can offer that approach before starting. It takes longer and requires your agreement unless you have chosen to remember the preference. D keeps the exact model and precision you selected.
@@ -228,6 +230,8 @@ D **不附带模型权重**。可以从“窗口”菜单打开“模型管理�
 
 - **直接使用原文件：** 模型留在原位置，D 从那里读取。
 - **复制到模型库：** D 保存一份独立副本，原文件保留。
+
+如果原文件或所选低内存方式需要处理并创建模型文件，D 会禁用原文件选项，显示副本位置和所需空间，由你明确确认后再复制。允许自动使用低内存方式，不等于同意复制文件。
 
 添加过程中，D 会检查模型文件，并显示下载或准备进度。模型可用后，就可以在对话、快速生成或工作流中选择使用。
 

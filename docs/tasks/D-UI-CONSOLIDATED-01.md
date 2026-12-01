@@ -1,16 +1,33 @@
 # D-UI-CONSOLIDATED-01
 
 <a id="model-file-use-20261201"></a>
-## 2026-12-01 模型文件二选一与既有工程收口（施工中）
+## 2026-12-01 模型文件二选一与既有工程收口（固定产品与分级验收）
 
-从5303749e接续；c07普通App与a1226881资源仍为已交付身份，不以未验实现替换桌面。用户批准持久权重文件的明确副本许可、完整依赖、容量/复用/清理、已知错误参数传递，以及I012/I017/Qwen的有判别依据调查；暂停文案批次不恢复。M01=`AgentTrials/D-UI-CONSOLIDATED-01/run-20261201-model-files-closeout`为本轮有界证据。
+从 `5303749e126e51a788562976ed3ea011d6eb3664` 接续。最终生产为 **66301163da6d2995f6c9ed6a70d21591d4aeef3f**，相对e1e仅修现有模型操作提示的随语言显示；资源仍为 **24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564**。普通Release `D-Development/CurrentD/Dec1-Final-66301163/D.app` 与完整 `M01/Archive-66301163/D.xcarchive` 已构建并核对。M01=`D-Development/AgentTrials/D-UI-CONSOLIDATED-01/run-20261201-model-files-closeout`。`final-package-66301163.json` 及 `final-readonly-package-66301163.json` 分别记录开发签名/沙盒、七引擎、零权重、无XCTest/诊断残留，以及源码/资源、包与Archive可执行/Info、双架构dSYM对应；不是Store验收。首次构建入口因输出父目录未建立而安全停止，修正后完成，不列产品失败或当前阻塞。文档提交与真实生产身份分开。
 
-2026-12-01补充协作决定：撤销唯一实施者/最多一位只读角色限制，可按明确文件范围并行调查、修改和测试，Lead协调共享状态并完成整合/最终验证。当前原文件规则与装配由Lead负责；错误/来源显示复核、聊天与resize、Qwen与音频归因分别派工。Mac、GPU、共享缓存和测试数据按冲突串行；未复制模型或环境；实际分工与工具边界见M01/collaboration.json。历史回执不倒写。
+2026-12-01补充协作决定：撤销唯一实施者/最多一位只读角色限制，可按明确文件范围并行调查、修改和测试，Lead协调共享状态并完成整合/最终验证。分工见 `M01/collaboration.json`；Mac、GPU、构建缓存与共享数据按冲突串行，不因分工重复复制模型/环境。历史回执不倒写，暂停的其他文案批次不恢复。
 
-- e5b453cf修已知错误code/arguments与cause传递，e6cf3cd为文件规则实现检查点，均尚未交付。复核发现并修正首个模型库位置被自身lease阻挡、保存重试空间重复计算、来源角色误标、队列提前恢复、删除副本后alias恢复、执行记录原始/实际来源，以及正式strings层级遗漏；组件与普通App分级记录，最终版本待后续填写。
-- 二选一含义与持久副本边界进入现有产品原则。ACE源22文件约21.498GB，F32派生约16.676GB，完整依赖须同归模型；保留原格式和层文件的实际占用明确显示。旧PreparedACE只作准确指纹验证复用来源，不删除或称为完整独立副本。
-- 当前受保护候选/回退/具名反例、用户数据、模型原件保持。新准备资源已形成，普通候选/真实ACE断源运行、中英实图与最终Archive尚待本轮执行；不把组件成功升级为普通App或GPU通过。
+**已落实的修补。** 准确可读模型仍可原位使用；需要持久准备文件时，原文件选项禁用并进入同一个明确复制入口。复制许可与自动低内存许可分开，取消不提交生成。ACE全部源依赖与F32派生文件归同一受管理模型；复用、空间、来源/位置和删除权限分别按记录判断。下载后准备只接续明确同意的新任务，旧filesOnly/无同意任务不升级，迟到完成不能恢复主动移除的子项。音频播放、规则/标签、保存及原生转交保留错误code、arguments和cause参数，原始诊断与主失败/保存失败分离。
 
+复核发现的模型库位置lease、重试空间、来源角色、队列提前恢复、删除后alias、原始/实际执行身份及资源漏接均已修正。e1e另修：转换器在完整Content发布后同步失败，保留准确stage/intent，冷开只重试后续步骤；复制/恢复表单task纳入可见状态及操作owner，避免首开空白和迟到回写。正式推理不再隐式创建ACE权重缓存，临时探针撤净。
+
+**组件与准备器。** F2 UI32方法、模型库125方法通过，4个真实环境方法显式跳过；最终ACE18方法含完整Content后置失败/零新增冷开重试通过，模型展示33方法含复制/恢复表单两次开关、零文件副作用通过。首轮缺Wan tokenizer的两个夹具补齐准确测试输入后重跑通过，失败日志保留。Wan准备器18项实际CPU文件测试覆盖混合dtype、取消/失败仅清本次未完成文件，以及未知/替换/完整文件保留；包内继承签名Python直接终端启动曾在初始化前SIGTRAP，改用既有同依赖开发环境验证，未改签名/权限。见 `f2-components.log`、`ace-post-publish-recovery/tests.log`、`local-form-lifecycle/tests.log`、`error-regression-fixture-recheck.log`、`qwen-attribution/preparation-cleanup/python-development-result.json`。运行复制契约、错误映射和冷读回归按影响继承，不将组件计数称为全部普通入口或GPU已验。
+
+**普通App与独立性。** 8dde经正常界面确认复制建立ACE安装D185BC02…，56个普通文件共38,174,169,002 B，含22个源依赖及34个F32分层/清单，无软/硬链接。只隔离本轮QA原目录后，准确F32、6秒/50步/CFG7/seed42生成、播放、保存、正常Quit及冷开同成果播放通过；原用户模型未动。最终复验前已按原目录inode及22文件记录恢复QA原目录，不能继续称它目前不可访问。证据 `native/{ace-copy-closure,ace-source-isolated,ace-provider-result,ace-cold-final,ace-cold-quit,ace-qa-source-restored}.json`，不冒充最终版本亲验。
+
+e1e普通App的Wan原始包复制入口已显示禁用原位选项及原因，关闭重开正确；取消前后Installations/Staging集合不变。明确确认复用B427207D… child，显示14.764GB及零新增，没有新增安装。ACE从正常界面重新选用QA原件后，已获复制同意的D185BC02…正确复用，无新复制弹窗；新准确F32/6秒/50步/CFG7/seed42请求 `bb172313-6091-4601-baee-fd1536240538` 已完成，生成2,304,044 B、288,000帧WAV，SHA256 `c2814a0c…24697` 与既有同参数结果一致，普通预览播放到6秒末帧；库中没有新增安装。这证明既有明确复制许可及完整文件复用。另选无对应已同意child的准确原件后，即使全局allow仍先显示二选一：原位禁用，保留/新增约38.18GB、处理需求约38.25GB；取消后的320EBD70…为cancelled/executionStarted=false，无provider、无新增安装，输入与两份结果保留。BB172313执行记录分别保留原QA选择与D185实际副本及准确F32身份。e1e已保存四条运行（两完成/两取消）、正常退出PID26082且确认消失，恢复全局ask/简中；随后663已冷读同四条运行及同WAV摘要，详见最终普通复验。见 `native/{final-wan-cancel,final-ace-run-result,final-ace-provider-result,final-frozen-runs,final-e1e-native-result}.json`。
+
+**仍未验组合。** 首次运行中出现复制门禁后，用户确认并在同次请求内新建独立副本、准备后继续生成的普通App正向全链仍未亲跑。8dde的正常管理器创建/断源运行、e1e的运行时取消及已有明确许可副本复用、组件中的正向确认分别有效，不能合并冒称首次runtime正向创建已验；下一步由实施者在准确且无已同意child的专属原件、足够目标空间下补这条普通入口。F2新下载→校验→已同意准备→可选子项的普通App全链未验。当前库只有旧filesOnly/Qwen下载及已有Wan原件/child，复用不能冒充新下载；已配置库不能无损切成空库。最小条件是正常独立账户/空模型库，以及准确Wan下载17.567GB、准备14.771GB预算；当前库另下H3/LTX2.5则增加144.024/70.937GB下载，后者还有准确来源访问条件。本轮不抹旧记录或重复取得大权重制造该组合。九项新反例、真实准备器与已有文件普通入口分别有效；条件具备后由实施者补正常组合。
+
+**Qwen与音频。** N27三档官方参数自然结束/有正文及32个生产窗口沿用。本轮64-token准确Q4诊断保持32768上限、随后取消并等待释放；约64.9%阶段墙钟为权重物化/建图/安装、25.5%层前向、5.7%处理器和采样，温热区间只读盘1,392,640 B。主机复制/GPU/同步尚未完全分离，不能全归物理SSD；额外完成屏障下2.427 token/s不是生产收益。选定张量候选原字节/dtype相同，单层暖缓存A/B/A中位8.362/17.484/8.313ms，慢约2.1倍，已逐字撤回。下一缺口是保留全部dtype/身份/释放且无额外复制的可验证读取方式；现有API和本次候选不足以安全交付优化，不换名重试。详见 `qwen-attribution/qwen-final-attribution-and-candidate.json`。Stable Audio原Float32 WAV与同格式单位增益离线播放器529,200样本逐位相同，写入/混音段未新增截幅；峰8.392/7.936及约5%超±1样本来自原文件，未归一化或覆盖作品。硬件输出/听感未验，见 `qwen-attribution/sa3-{file-facts,offline-render}.json`。
+
+**I012/I017仍未修复。** I012正常挂载的body/tools/clip范围已取证，但受支持控制通道未得到可确认的VoiceOver Find框、即时查询/焦点及原目标上方提交；没有向不明控件输入或Return。正常高度变化不能指定持续循环创建者。下一步由Lead补真实Find入口资格并对齐既有日志，或取得保留故障的源码缩减，不删阅读/选择/Lazy保护。I017的30秒录制可重开，但profile/runloop活动未覆盖真实拖动，末Blocked状态延续不等于连续采集，内容呈现表空；缺同PID/launch/窗口即时对应和输入/提交阳性事件，无依据交付优化。没有已查明配置修正理由，不重复冻结/缓存/等价录制。详细位置、失败、排除项和下一条件见[现有性能调查](../investigations/D-PERFORMANCE-ATTRIBUTION-01/regression-20261022/README.zh-CN.md)及 `M01/chat-resize/{final-open-conditions,i012-lead-tail-result}.json`；UserNotificationCenter拒读已遵守，之后D操作恢复，没有已确认仍待本人处理的权限提示。
+
+663仅把10处现有提示赋值改为保存资源key、显示时按当前语言解析，保留4处清空，不新增中文、资源或模型动作。34项模型展示方法通过，其中新原位/副本两case验证原观察随语言失效、同记录不变及后续错误清旧提示；首轮把副本正常保留的来源记录误计为只有一条，已按既有来源＋副本契约修正夹具并保留失败日志，不是产品缺陷。证据 `preparation-notice-localization/tests-r2.log` 与 `qwen-attribution/preparation-notice-localization-readonly-review.json`。663普通App已验证原中文成功提示在切英文后立即显示英文；没有重复模型操作，见 `native/663-notice-en.txt`。
+
+**最终663普通复验。** 冷开四条运行与旧快照相同，BB172313的WAV摘要仍为 `c2814a0c28e66426f78fa52c114d344f1079a403ae69f0f6f05369f8c7324697`，真实播放从13312推进到288000末帧。Wan复制表单中英均显示原位禁用、原因及零新增空间；复用同B427、英文取消后Installations/Staging及四条运行不变。全局ask经实际选中菜单确认，恢复简中，QA保存并关闭后正常退出PID31520且核消失，本次未改输入源/旁白。09–14图均来自663；见 `native/{663-cold-read,663-after-reuse-cancel,final-663-native-result}.json`。语言变化导致视图重建时一次AXError及关闭QA后一次截图-3811，经新界面树核实状态后完成，不作为产品失败或权限请求。663没有重新跑GPU，e1e生成/取消与8dde断源保持各自真实来源；首次runtime正向复制与新下载普通组合等未验仍按上段保留。
+
+固定累计差分的非实施者复核见 `M01/qwen-attribution/final-e1e89ec4-cumulative-readonly-audit.json`：原ACE恢复发现已修，当前模型二选一/副本/取消删除/错误参数范围无剩余确定阻断；另读最终Info、可执行摘要及七个相关provider/manifest对应，没有代跑普通App或GPU。当前、有效回退、具名失败构造、原件及证据保护；旧PreparedACE只作历史回退/重建材料，不称完整独立副本。用户听感/手感接纳、正式发行及未批准文案单列，不启动B10。
 
 <a id="ui-i18n-stage1-20261130"></a>
 ## 2026-11-30 统一语言包阶段1
