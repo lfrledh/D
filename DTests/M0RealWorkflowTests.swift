@@ -157,7 +157,9 @@ struct M0RealWorkflowTests {
             let restored = try #require(try await subject.workflow?.services.store.workflowState().archive)
             #expect(restored.graphs.isEmpty && restored.runs.isEmpty)
             let record = try #require(restored.assets.first { $0.reference.assetID == candidate.runID })
-            #expect(record.request == candidate.request && record.metadata == candidate.executionDetails())
+            let expectedMetadata = try candidate.executionDetails()
+            #expect(record.request == candidate.request)
+            #expect(record.metadata == expectedMetadata)
             let sessionReport: [String: Any] = ["project": documentURL.path, "runID": candidate.runID.uuidString,
                 "backend": candidate.backendID, "requestEqualToGraph": candidate.request.input == graphTextRecord.request?.input,
                 "hiddenGraphCount": restored.graphs.count, "sourceProtectedBeforeAccept": true, "recordSurvivedReopen": true,
