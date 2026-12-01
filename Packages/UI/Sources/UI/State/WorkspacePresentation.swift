@@ -79,6 +79,8 @@ public extension FocusedValues {
     public var retrySave: WorkbenchGenerationCommand? = nil
     public var workflow: [WorkbenchGenerationCommand] = []
     public var templates: [WorkbenchGenerationCommand] = []
+    var controllerID: ObjectIdentifier?
+    var documentDescription: String?
     public var workflowChoices: [WorkbenchChoiceCommand] = []
     public var save: WorkbenchGenerationCommand? = nil
     public var manageNodes: WorkbenchGenerationCommand? = nil

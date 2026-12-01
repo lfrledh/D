@@ -160,7 +160,7 @@ struct QuickGenerationView: View {
                     .modifier(WorkbenchSidebarMotion(expanded: leftShown))
                     .modifier(WorkbenchSidebarMotion(expanded: rightShown))
                 WorkbenchSidebar(leading: true, expanded: leftShown,
-                    title: consistencyText(language, "tabs." + leftTab.rawValue),
+                    title: consistencyText(language, quick.category == .audio ? "tabs.settings" : "tabs." + leftTab.rawValue),
                     identifier: "quick-settings-toggle", hostIdentifier: "quick-settings-host",
                     toggle: { sidebars.leading.toggle() }, header: quick.category == .audio ? nil : { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.tools"), selection: $leftTab, choices: [
                                 (.settings, consistencyText(language, "tabs.settings")), (.assets, consistencyText(language, "tabs.assets"))], helpPrefix: "TAB-QUICK-LEFT-", measurementScope: "quick-left")) }) {

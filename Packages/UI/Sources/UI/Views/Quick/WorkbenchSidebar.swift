@@ -125,9 +125,13 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                     HStack(spacing: 6) {
                         if compact {
                             Image(systemName: symbol(item.0))
-                                .font(.system(size: 15)).accessibilityHidden(true)
+                                .resizable().scaledToFit().frame(width: 15, height: 15)
+                                .accessibilityHidden(true)
                         }
-                        if selected || !compact {
+                        if compact && selected {
+                            Text(item.1).font(.system(size: 13, weight: .semibold)).fixedSize()
+                                .matchedGeometryEffect(id: variant + "-title", in: highlight, properties: .position)
+                        } else if !compact {
                             Text(item.1).font(.system(size: 13, weight: selected ? .semibold : .regular))
                                 .fixedSize()
                         }
@@ -227,8 +231,8 @@ struct WorkbenchSidebar<Content: View>: View {
     let header: (() -> AnyView)?
     @ViewBuilder let content: () -> Content
     @State private var surfaceGroup = UUID().uuidString
-    @State private var fadingOut = false
-    @State private var revealed: Bool
+    private enum RevealPhase { case hidden, shown, fadingOut }
+    @State private var revealPhase: RevealPhase
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.dLanguageStore) private var language
     @Environment(\.colorScheme) private var scheme
@@ -248,14 +252,14 @@ struct WorkbenchSidebar<Content: View>: View {
         self.leading = leading; self.expanded = expanded; self.title = title
         self.identifier = identifier; self.hostIdentifier = hostIdentifier
         self.toggle = toggle; self.actions = actions; self.header = header; self.content = content
-        _revealed = State(initialValue: expanded)
+        _revealPhase = State(initialValue: expanded ? .shown : .hidden)
     }
 
     var body: some View {
         GeometryReader { geometry in
             let width = leading ? widths.leading : widths.trailing
             let alignment: Alignment = leading ? .topLeading : .topTrailing
-            let visible = expanded && revealed
+            let visible = expanded && revealPhase == .shown
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             ZStack(alignment: alignment) {
                 WorkbenchSidebarMaterial(expanded: expanded, expandedWidth: width,
@@ -287,7 +291,7 @@ struct WorkbenchSidebar<Content: View>: View {
                         .environment(\.chatDisplayPreferences, preferences)
                         .preferredColorScheme(preferences.preferredColorScheme)
                         .environment(\.dLanguageStore, language)
-                        .disabled(!visible || !isEnabled), visible: (visible || fadingOut) && isEnabled, identifier: hostIdentifier)
+                        .disabled(!visible || !isEnabled), visible: revealPhase != .hidden && isEnabled, identifier: hostIdentifier)
                         .transaction { $0.animation = nil }
                         .padding(.horizontal, 8).padding(.bottom, 8)
                 }
@@ -322,20 +326,19 @@ struct WorkbenchSidebar<Content: View>: View {
                     .accessibilityIdentifier(identifier + "-resize")
             }
         }
-        .onChange(of: expanded) { _, open in if !open { revealed = false } }
         .environment(\.workbenchSurfaceGroup, "sidebar:" + surfaceGroup)
         .task(id: "\(identifier):\(expanded):\(isEnabled):\(revealDuration ?? 0)") {
             guard expanded && isEnabled else {
-                fadingOut = revealed && isEnabled && revealDuration != nil
-                revealed = false
-                if fadingOut {
+                if revealPhase != .hidden && isEnabled && revealDuration != nil {
+                    revealPhase = .fadingOut
                     do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.contentFadeOut)) } catch { return }
-                    fadingOut = false
                 }
+                guard !Task.isCancelled else { return }
+                revealPhase = .hidden
                 return
             }
-            fadingOut = false
-            guard !revealed else { return }
+            guard revealPhase != .shown else { return }
+            revealPhase = .hidden
             if revealDuration != nil {
                 // Same clock as the finite plate transition; no second fade or
                 // settling delay. Task identity cancels stale reveal completions.
@@ -343,7 +346,7 @@ struct WorkbenchSidebar<Content: View>: View {
                 catch { return }
             }
             guard !Task.isCancelled else { return }
-            revealed = true
+            revealPhase = .shown
         }
     }
 }

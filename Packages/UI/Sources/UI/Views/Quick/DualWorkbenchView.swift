@@ -497,6 +497,7 @@ public struct DualWorkbenchView: View {
             else if let failure { issueValue = failure }
         }
     }
+    @State private var navigationSource = WorkflowNavigationSource()
     private let navigationModeWidth: CGFloat = 58
     private let navigationTop = WorkbenchDesign.Shell.stripTop
     @State private var windowControlSize = CGSize(width: 80, height: 32)
@@ -618,7 +619,8 @@ public struct DualWorkbenchView: View {
                             instanceID: nil, projects: projects) else { return false }
                         return canvasModel.projectSession.workflow?.projectInstanceID == instance &&
                             projects.contains(where: { $0.effectiveInstanceID == instance && $0.assets.contains(where: { $0.id == assetID }) })
-                    }).workbenchTheme(paintsCanvas: false).environment(\.dLanguageStore, language)
+                    }).environment(\.workbenchNavigationSource, navigationSource)
+                    .workbenchTheme(paintsCanvas: false).environment(\.dLanguageStore, language)
                     .preferredColorScheme(automaticQuickModel.chatDisplaySettings.preferences.preferredColorScheme)
                     .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences),
                     visible: entry == .workflow, identifier: "workflow-retained-surface",
@@ -643,18 +645,22 @@ public struct DualWorkbenchView: View {
             }.frame(height: 36).padding(.top, navigationTop)
         }
         .overlay(alignment: .top) {
-            if entry == .quick {
-                let dragOwner = quick
-                let dragStore = quickModel.projectSession.currentStore
-                WorkbenchNavigationShell {
-                    WorkbenchCategoryPicker(selection: quick.category, owner: ObjectIdentifier(quick), enabled: !quickOwnerIsChanging) { category in
+            let dragOwner = quick
+            let dragStore = quickModel.projectSession.currentStore
+            WorkbenchNavigationShell { modeSwitcher } context: {
+                ZStack {
+                    WorkbenchCategoryPicker(selection: quick.category, owner: ObjectIdentifier(quick), enabled: entry == .quick && !quickOwnerIsChanging) { category in
                         guard entry == .quick, quick === dragOwner, quickModel.projectSession.currentStore === dragStore else { return }
                         selectCategory(category)
                     }.workbenchHelp("QUICK-MODALITY")
-                }.padding(.top, navigationTop)
-            }
+                        .environment(\.workbenchContentVisible, entry == .quick)
+                        .opacity(entry == .quick ? 1 : 0).allowsHitTesting(entry == .quick).accessibilityHidden(entry != .quick)
+                    WorkbenchWindowWorkflowNavigation(controller: canvasModel.projectSession.workflow,
+                        source: navigationSource, scope: commandScope)
+                        .opacity(entry == .workflow ? 1 : 0).allowsHitTesting(entry == .workflow).accessibilityHidden(entry != .workflow)
+                }.animation(reduceShellMotion || automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.fade, value: entry)
+            }.padding(.top, navigationTop)
         }
-        .overlay(alignment: .top) { modeSwitcher.offset(x: -121.5).padding(.top, navigationTop + 4) }
         .environment(\.workbenchWindowControlSize, windowFullScreen ? CGSize(width: 80, height: 32) : windowControlSize)
         .overlay(alignment: .topLeading) {
             WorkbenchNativeWindowControls(fullScreen: $windowFullScreen, size: $windowControlSize)

@@ -102,14 +102,15 @@ extension WorkbenchPalette {
 
 /// The owning workspace supplies the context menu or category control. The two
 /// mode buttons stay in the window host as its retained pages switch.
-struct WorkbenchNavigationShell<Context: View>: View {
+struct WorkbenchNavigationShell<Modes: View, Context: View>: View {
+    @ViewBuilder let modes: () -> Modes
     @ViewBuilder let context: () -> Context
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: 58, height: 28).accessibilityHidden(true)
+            modes().frame(width: 58, height: 28)
             Rectangle().fill(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.divider))
                 .frame(width: 1, height: 18).padding(.horizontal, 5).accessibilityHidden(true)
             ZStack { context() }.frame(width: 232, height: 28)

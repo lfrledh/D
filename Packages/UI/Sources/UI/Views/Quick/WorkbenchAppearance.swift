@@ -485,8 +485,10 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
         return max(minimumItemLength, (choices.map { ($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max() ?? 0) + 24)
     }
     private var motion: Animation? {
-        WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
-            reduceTransparency: false, increasedContrast: false).morphAnimation
+        let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
+            reduceTransparency: false, increasedContrast: false)
+        guard policy.morphDuration != nil else { return nil }
+        return compactNavigation ? WorkbenchDesign.Motion.select : policy.morphAnimation
     }
     private func select(_ i: Int) {
         guard enabled && visible, indices.contains(i), choices[i].0 != selection else { return }
