@@ -155,3 +155,99 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
     }
 
 }
+
+/// Measures an already open Stop B demo in its ordinary signed candidate. The runner
+/// never launches or terminates the app. The project and appearance are staged first.
+final class WorkbenchGlassStopBTests: XCTestCase {
+    @MainActor func testOrdinaryCandidateScene() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let appPath = env["D_STOP_B_APP"], let pidText = env["D_STOP_B_PID"],
+              let pid = pid_t(pidText), let scene = env["D_STOP_B_SCENE"] else {
+            throw XCTSkip("Select an open ordinary Stop B demo for geometry measurement.")
+        }
+        let url = URL(fileURLWithPath: appPath).standardizedFileURL
+        let running = try XCTUnwrap(NSRunningApplication(processIdentifier: pid))
+        XCTAssertEqual(running.bundleURL?.standardizedFileURL, url)
+        guard running.bundleURL?.standardizedFileURL == url else { return }
+        let app = XCUIApplication(url: url)
+        guard app.state == .runningForeground || app.state == .runningBackground else {
+            XCTFail("Expected the prelaunched ordinary QA candidate"); return
+        }
+        app.activate()
+        let window = app.windows.matching(identifier: "workbench").firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+        var rows = ["measurement\texpected\tobserved\tdelta"]
+        defer {
+            let readings = XCTAttachment(string: rows.joined(separator: "\n"))
+            readings.name = scene + "-geometry"; readings.lifetime = .keepAlways; add(readings)
+            let picture = XCTAttachment(screenshot: window.screenshot())
+            picture.name = scene; picture.lifetime = .keepAlways; add(picture)
+        }
+        let controls = window.descendants(matching: .any)
+        func rect(_ id: String) throws -> CGRect {
+            let items = controls.matching(identifier: id)
+            let item = items.firstMatch
+            guard item.waitForExistence(timeout: 4), !item.frame.isEmpty else {
+                throw NSError(domain: "StopB.Geometry", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "No visible frame for " + id])
+            }
+            return item.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+        }
+        func check(_ name: String, _ actual: CGFloat, _ expected: CGFloat, _ tolerance: CGFloat = 1) {
+            rows.append("\(name)\t\(expected)\t\(actual)\t\(actual - expected)")
+            XCTAssertEqual(actual, expected, accuracy: tolerance, name)
+        }
+        switch scene {
+        case "image", "material", "left-closed", "both-closed", "414-fit", "360-fit", "360-1200":
+            let input = try rect("glass-quick-composer")
+            if scene == "left-closed" || scene == "both-closed" {
+                check("M34/35 input.x", input.minX, 64)
+                check("M34/35 input.width", input.width, scene == "left-closed" ? 900 : 1152)
+                return
+            }
+            let groups = try ["quick-artwork-navigation", "quick-artwork-zoom", "quick-artwork-actions"].map(rect)
+            let all = groups[0].union(groups[1]).union(groups[2])
+            let narrow = scene.contains("-")
+            if !narrow {
+                check("M30 x", input.minX, 316); check("M30 width", input.width, 648); check("M30 bottom", input.maxY, 792)
+                check("M31 height", input.height, scene == "material" ? 118 : 82)
+                check("M32 add", try rect("add-material").height, 32); check("M32 generate", try rect("quick-generate").height, 32)
+                if scene == "material" {
+                    let chip = controls.matching(NSPredicate(format: "identifier BEGINSWITH %@", "material-item-")).firstMatch
+                    XCTAssertTrue(chip.exists); check("M32 material", chip.frame.height, 32)
+                }
+            } else {
+                check("M36 center width", input.width + 24, scene == "414-fit" ? 414 : 360)
+            }
+            for (i, group) in groups.enumerated() { check("M33/36 capsule \(i)", group.height, 36) }
+            check("M33/36 first gap", groups[1].minX - groups[0].maxX, 8)
+            check("M33/36 center", all.midX, window.frame.width / 2, 0.5)
+            check("M33/36 clearance", input.minY - all.maxY, 12)
+            if scene.hasPrefix("360-") {
+                let row = groups[0].union(groups[1])
+                check("M36 row gap", groups[2].minY - row.maxY, 8)
+                check("M36 lower center", groups[2].midX, row.midX, 0.5)
+                rows.append("M36 total width\t\t\(all.width)\t")
+            } else {
+                check("M33/36 next gap", groups[2].minX - groups[1].maxX, 8)
+                check("M33/36 single row", groups[0].midY, groups[2].midY, 0.5)
+            }
+        case "chat":
+            let title = try rect("glass-chat-title"), input = try rect("glass-chat-composer")
+            check("M40 top", title.minY, 52); check("M40 height", title.height, 36); check("M40 center", title.midX, 640, 0.5)
+            check("M41 x", input.minX, 316); check("M41 width", input.width, 648); check("M41 height", input.height, 48); check("M41 bottom", input.maxY, 792)
+            let id = try XCTUnwrap(env["D_STOP_B_MESSAGE"])
+            check("M42 bubble", try rect("glass-chat-message-" + id).height, 36)
+            check("M43 tools", try rect("glass-chat-tools-" + id).height, 30)
+            check("M43 button", try rect("chat-message-actions-" + id).height, 24)
+            check("M44 search", try rect("glass-chat-search").height, 32)
+            check("M44 filter", try rect("chat-history-filter").height, 32)
+        case "audio":
+            let player = try rect("glass-audio-player"), play = try rect("quick-audio-play")
+            check("M50 width", player.width, 560); check("M50 center", player.midX, 640, 0.5)
+            check("M51 diameter x", play.width, 44); check("M51 diameter y", play.height, 44)
+            check("M52 language", try rect("glass-audio-language").height, 32)
+        default: XCTFail("Unknown Stop B measurement scene " + scene)
+        }
+    }
+}

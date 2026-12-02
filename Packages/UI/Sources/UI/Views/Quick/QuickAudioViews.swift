@@ -512,8 +512,12 @@ struct QuickAudioPlayer: View {
         }
         .padding(.top, 18).padding(.horizontal, 22).padding(.bottom, 16)
         .frame(minWidth: 0, maxWidth: 560)
-        .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.player, style: .continuous))
-        .accessibilityElement(children: .contain).accessibilityIdentifier("glass-audio-player")
+        .background {
+            Color.clear.workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.player, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("glass-audio-player")
+                .allowsHitTesting(false)
+        }
         .workbenchMeasureLayout("glass-audio-player")
         .onChange(of: playback.reference) { _, _ in issue = nil }
     }

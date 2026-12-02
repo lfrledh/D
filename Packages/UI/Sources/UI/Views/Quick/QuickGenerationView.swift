@@ -126,7 +126,7 @@ struct QuickGenerationView: View {
                             if let result = inputImportResult, result.display(language) != nil {
                                 QuickInputImportIssueText(result: result).font(.caption).foregroundStyle(.red)
                             }
-                        }.padding(.horizontal, 8).padding(.bottom, 8)
+                        }
                     }
                 }.frame(width: shell.widths.leading, height: shell.panelHeight)
                     .position(x: shell.panel(leading: true).midX, y: shell.panel(leading: true).midY)
@@ -140,7 +140,7 @@ struct QuickGenerationView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 if tab == .results { results }
                                 else { ForEach(quick.visibleRuns) { run in historyRow(run) } }
-                            }.padding(.horizontal, 8).padding(.bottom, 8)
+                            }
                         }
                     }
                 }.frame(width: shell.widths.trailing, height: shell.panelHeight)

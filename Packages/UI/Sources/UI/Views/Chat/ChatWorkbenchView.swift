@@ -2494,15 +2494,18 @@ struct ChatWorkbenchView: View {
                 Color.clear.contentShape(shape).onTapGesture { composerFocusRequest = UUID() }
                     .accessibilityHidden(true)
             }
-            .workbenchPanel(in: shape)
+            .background {
+                Color.clear.workbenchPanel(in: shape)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityIdentifier("glass-chat-composer")
+                    .allowsHitTesting(false)
+            }
             .overlay {
                 if composerFileTargeted || composerAssetTargeted {
                     shape.strokeBorder(palette.accentColor, lineWidth: 1.5)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("glass-chat-composer")
             .workbenchMeasureLayout("glass-chat-composer")
             .chatMeasured("composer-capsule", probe: layoutProbe)
             .workbenchMotion(value: chat.canStopGeneration)

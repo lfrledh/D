@@ -273,6 +273,10 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
                         drop.itemFrames[key] = $0
                     }
+                    .onDrop(of: [.quickMaterialOrder], delegate: MaterialDropDelegate(
+                        drop: drop, quick: quick,
+                        scope: .init(controller: ObjectIdentifier(quick), category: category, draft: draft),
+                        ports: [port], enabled: editable, applyItems: applyItems, edit: edit, targetItem: key))
             } else {
                 assetChip(id, reference: reference, index: nil, port: port, title: title,
                           items: items, draft: draft)
@@ -615,6 +619,16 @@ private extension UTType {
     let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
     let edit: (() throws -> Void) -> Void
 
+    var targetItem: QuickMaterialDropState.ItemKey? = nil
+
+    private func insertion(at location: CGPoint, order: QuickMaterialDropState.Order) -> QuickMaterialDropState.Insertion? {
+        if let targetItem {
+            guard targetItem.port == order.source.port, let width = drop.itemFrames[targetItem]?.width, width > 0 else { return nil }
+            return .init(target: targetItem, after: location.x >= width / 2)
+        }
+        return drop.insertion(at: location, order: order)
+    }
+
     private var current: Bool {
         enabled && quick.isLoaded && ObjectIdentifier(quick) == scope.controller &&
             quick.category == scope.category && quick.draft == scope.draft
@@ -672,7 +686,7 @@ private extension UTType {
 
     private func updateHover(_ info: DropInfo) {
         if info.hasItemsConforming(to: [.quickMaterialOrder]), let order = drop.order, order.scope == scope {
-            drop.insertion = drop.insertion(at: info.location, order: order)
+            drop.insertion = insertion(at: info.location, order: order)
         } else {
             drop.hoveredPort = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
         }
@@ -686,7 +700,7 @@ private extension UTType {
         if info.hasItemsConforming(to: [.quickMaterialOrder]) {
             defer { drop.order = nil }
             guard let order = drop.order, order.scope == scope,
-                  let insertion = drop.insertion(at: info.location, order: order),
+                  let insertion = self.insertion(at: info.location, order: order),
                   let provider = info.itemProviders(for: [.quickMaterialOrder]).first else { return false }
             // Start loading the provider while still inside performDrop.
             return beginRelease([provider], type: .quickMaterialOrder) { bytes in
