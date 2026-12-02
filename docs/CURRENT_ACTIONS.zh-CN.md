@@ -12,6 +12,8 @@
 
 英文工作流左侧的 Video 露出半个，位于“已登记条目”的**模型类型筛选**，实现是 `SharedLibraryBrowser.modelGroups` 中的横向滚动按钮。它与顶端页签分属两个控件；用户决定留到下一批与独立审计一起裁定。Klein Q8 的两张可读 JPEG 参考图触发“参考 PNG 已损坏或数据不完整”，原始专属输入与失败请求保存在上一轮证据，另作产品问题处理。工作流菜单混合键盘与 AX 输入后父行高亮不随已打开子菜单更新，在 [D-UI-MENU-01](tasks/D-UI-MENU-01.md) 处理。
 
+**菜单停点 A 待审。** 已对照两版设计基准和现行代码，整理 1,702 行双语提案，覆盖 1,632 个旧键，逐项区分动作、对象、删除后果及语言包库存。跨项目窗口中文名及菜单差异待裁定。当前可试用版本仍为上述玻璃候选。[停点 A 记录](tasks/D-UI-MENU-01.md#menu-wp0-stop-a) · [双语 TSV](tasks/D-UI-MENU-01-copy-changes.tsv)
+
 ## 玻璃界面阶段 3 · r1.8
 
 WP8 与 WP9 的普通 Release 源码为 `36f470a17498e11e97ddff7a44b8ab892ab5a40a`。本轮审阅目录为 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r18-wp89`，其中的 `review-36f470a17498e11e97ddff7a44b8ab892ab5a40a/review.html` 汇集中英深浅的菜单、弹窗、设置与测量。候选已完成四种快速生成、聊天、四步工作流，以及视频、音频、单次文字收藏的写入与冷开查找。[r1.8 交付与差异](tasks/D-UI-GLASS-01.md#glass-r18-wp89)
