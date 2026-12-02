@@ -6,7 +6,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// An optional application preference. Absence means the historical opaque blend.
+/// An optional stored preference. A missing choice resolves to this type’s defaults.
 /// Neither this reference nor its pixels enter a project or inference request.
 struct WorkbenchLocalAppearance: Codable, Equatable, Sendable {
     enum Material: String, Codable, Sendable { case glass, solid }

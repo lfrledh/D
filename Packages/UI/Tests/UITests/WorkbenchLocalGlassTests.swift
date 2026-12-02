@@ -87,7 +87,7 @@ private actor LocalGlassNoInference: InferenceEngine {
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
-    func floatingChromeKeepsRootOpaqueAndPreservesLegacyPreferences(scheme: ColorScheme) async throws {
+    func floatingChromeKeepsRootOpaqueWithResolvedMaterial(scheme: ColorScheme) async throws {
         let root = try temporary(); defer { try? FileManager.default.removeItem(at: root) }
         let state = ChatDisplayPreferencesState(appearanceDirectory: root)
         var value = state.preferences; value.appearance?.local = nil
@@ -106,8 +106,8 @@ private actor LocalGlassNoInference: InferenceEngine {
             value.appearance?.backgroundTransparency = blend; try #require(state.update(value)); host.rootView = content()
             for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
             let canvas = try #require(children(host).compactMap { $0 as? WorkbenchBackgroundNSView }.first { $0.isCanvas })
-            #expect(canvas.legacyTitlebarBlend == blend && !canvas.drawsGlass && window.isOpaque)
-            #expect(state.preferences == value && state.preferences.appearance?.local == nil)
+            #expect(canvas.legacyTitlebarBlend == nil && canvas.drawsGlass && window.isOpaque)
+            #expect(state.preferences.appearance == value.resolvedAppearance)
             let red = try rootPixel(canvas, external: CGColor(red: 1, green: 0, blue: 0, alpha: 1))
             let green = try rootPixel(canvas, external: CGColor(red: 0, green: 1, blue: 0, alpha: 1))
             #expect(red == green && red.enumerated().filter { $0.offset % 4 == 3 }.allSatisfy { $0.element == 255 })
@@ -811,9 +811,22 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(ChatDisplayPreferencesState(settings: settings, appearanceDirectory: root).preferences.appearance?.local?.material == .glass)
         var old = ChatDisplayPreferences(); var oldAppearance = WorkbenchAppearance(); oldAppearance.backgroundTransparency = 0.83
         old.appearance = oldAppearance
-        settings.set(try JSONEncoder().encode(old), forKey: ChatDisplayPreferences.storageKey)
+        let oldBytes = try JSONEncoder().encode(old)
+        settings.set(oldBytes, forKey: ChatDisplayPreferences.storageKey)
         let legacy = ChatDisplayPreferencesState(settings: settings, appearanceDirectory: root)
-        #expect(legacy.preferences.resolvedAppearance.local == nil)
+        #expect(legacy.preferences.appearance?.local == WorkbenchLocalAppearance())
+        #expect(settings.data(forKey: ChatDisplayPreferences.storageKey) == oldBytes)
+        let secondOpen = ChatDisplayPreferencesState(settings: settings, appearanceDirectory: root)
+        #expect(secondOpen.preferences.appearance?.local == WorkbenchLocalAppearance())
+        #expect(settings.data(forKey: ChatDisplayPreferences.storageKey) == oldBytes)
+        var explicit = old
+        var explicitMaterial = WorkbenchLocalAppearance()
+        explicitMaterial.material = .solid; explicitMaterial.strength = 0.37
+        explicit.appearance?.local = explicitMaterial
+        let explicitBytes = try JSONEncoder().encode(explicit)
+        settings.set(explicitBytes, forKey: ChatDisplayPreferences.storageKey)
+        #expect(ChatDisplayPreferencesState(settings: settings, appearanceDirectory: root).preferences.appearance?.local == explicitMaterial)
+        #expect(settings.data(forKey: ChatDisplayPreferences.storageKey) == explicitBytes)
         #expect(legacy.preferences.resolvedAppearance.backgroundTransparency == 0.83)
         var future = old; var local = WorkbenchLocalAppearance(); local.version = 99; future.appearance?.local = local
         let bytes = try JSONEncoder().encode(future); settings.set(bytes, forKey: ChatDisplayPreferences.storageKey)

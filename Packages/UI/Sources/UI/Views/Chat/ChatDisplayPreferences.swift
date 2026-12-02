@@ -26,7 +26,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
     var canvasNavigation: WorkflowCanvasNavigationPreferences? = nil
     var workflowKeyboard: WorkflowKeyboardPreferences? = nil
 
-    init() {}
+    init() { appearance = resolvedAppearance }
 
     private enum CodingKeys: String, CodingKey {
         case endSound, theme, textPointSize, transcriptWidth, wrapsCode, sendShortcut, appearance, canvasNavigation, workflowKeyboard
@@ -45,7 +45,19 @@ struct ChatDisplayPreferences: Codable, Equatable {
         appearance = try values.decodeIfPresent(WorkbenchAppearance.self, forKey: .appearance)
     }
 
-    var resolvedAppearance: WorkbenchAppearance { appearance ?? WorkbenchAppearance() }
+    var resolvedAppearance: WorkbenchAppearance {
+        var value = appearance ?? WorkbenchAppearance()
+        if value.local == nil { value.local = WorkbenchLocalAppearance() }
+        return value
+    }
+
+    /// Publish the same effective choice to native surfaces and the settings picker.
+    /// Decoding and opening a stored record do not rewrite its bytes.
+    fileprivate var resolvedForDisplay: Self {
+        var value = self
+        value.appearance = resolvedAppearance
+        return value
+    }
 
     var preferredColorScheme: ColorScheme? {
         switch theme {
@@ -93,16 +105,11 @@ final class ChatDisplayPreferencesState {
                           let decoded = try? JSONDecoder().decode(ChatDisplayPreferences.self, from: data), decoded.isValid else {
                         hasInvalidStoredRecord = true; return
                     }
-                    preferences = decoded
+                    preferences = decoded.resolvedForDisplay
                     settings?.set(data, forKey: ChatDisplayPreferences.storageKey)
                     settings?.set(true, forKey: Self.seedConsumedKey)
                     return
                 }
-            }
-            // New installations only. Decoded old records retain nil/legacy semantics.
-            if appearanceDirectory != nil {
-                var appearance = WorkbenchAppearance(); appearance.local = WorkbenchLocalAppearance()
-                preferences.appearance = appearance
             }
             return
         }
@@ -112,7 +119,7 @@ final class ChatDisplayPreferencesState {
             hasInvalidStoredRecord = true
             return
         }
-        preferences = decoded
+        preferences = decoded.resolvedForDisplay
     }
 
     /// Returns false for an invalid candidate or while a damaged record is protected.
@@ -132,7 +139,7 @@ final class ChatDisplayPreferencesState {
         if preferences.appearance?.local?.wallpaper != candidate.appearance?.local?.wallpaper {
             backgroundTextures.clear()
         }
-        preferences = candidate
+        preferences = candidate.resolvedForDisplay
         return true
     }
 

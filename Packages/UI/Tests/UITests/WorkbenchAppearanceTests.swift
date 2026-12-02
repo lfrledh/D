@@ -447,7 +447,7 @@ import Testing
         let old = Data(#"{"theme":"dark","textPointSize":18,"transcriptWidth":760,"wrapsCode":true,"sendShortcut":"return"}"#.utf8)
         let preferences = try JSONDecoder().decode(ChatDisplayPreferences.self, from: old)
         #expect(preferences.appearance == nil)
-        #expect(preferences.resolvedAppearance == WorkbenchAppearance())
+        #expect(preferences.resolvedAppearance.local == WorkbenchLocalAppearance())
         #expect(preferences.theme == .dark && preferences.wrapsCode)
         #expect(preferences.isValid)
     }
