@@ -38,9 +38,9 @@ import SwiftUI
     static func buildArray(_ values: [WorkbenchMenuRows]) -> WorkbenchMenuRows { .init(items: values.flatMap(\.items)) }
     static func buildLimitedAvailability(_ value: WorkbenchMenuRows) -> WorkbenchMenuRows { value }
 }
-@MainActor func WorkbenchMenuAction(_ title: String, systemImage: String? = nil, role: ButtonRole? = nil,
+@MainActor func WorkbenchMenuAction(_ title: String, systemImage: String? = nil, role: ButtonRole? = nil, checked: Bool = false,
     id: String? = nil, file: StaticString = #fileID, line: UInt = #line, action: @escaping () -> Void) -> WorkbenchMenuRows {
-    .init(items: [.init(id: id ?? "\(file):\(line)", title: title, symbol: systemImage, role: role == .destructive ? .destructive : .normal, action: action)])
+    .init(items: [.init(id: id ?? "\(file):\(line)", title: title, symbol: systemImage, role: role == .destructive ? .destructive : .normal, checked: checked, action: action)])
 }
 @MainActor func WorkbenchMenuDivider(file: StaticString = #fileID, line: UInt = #line) -> WorkbenchMenuRows {
     .init(items: [.init(id: "\(file):\(line)", title: "", enabled: false, separator: true)])

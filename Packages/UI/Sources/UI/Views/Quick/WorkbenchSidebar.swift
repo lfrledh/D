@@ -73,6 +73,27 @@ private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
     }
 }
 
+/// ViewThatFits must compare six equal slots, not the sum of six differently sized titles.
+private struct EqualWidthSidebarTabs: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let slot = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let ideal = slot * CGFloat(subviews.count) + spacing * CGFloat(max(0, subviews.count - 1))
+        return CGSize(width: max(ideal, proposal.width ?? ideal), height: 24)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let totalSpacing = spacing * CGFloat(subviews.count - 1)
+        let slot = (bounds.width - totalSpacing) / CGFloat(subviews.count)
+        for (index, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(index) * (slot + spacing), y: bounds.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(width: slot, height: 24))
+        }
+    }
+}
+
 private struct CompactTabMotion<Artwork: View>: View, Animatable {
     nonisolated var fraction: CGFloat
     @ViewBuilder var artwork: (CGFloat) -> Artwork
@@ -93,6 +114,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     let choices: [(Tab, String)]
     var helpPrefix: String? = nil
     var paintsPlate = true
+    var fillsResourceRow = false
     @FocusState private var focused: Tab?
     var measurementScope: String?
     @Namespace private var highlight
@@ -103,7 +125,21 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
 
     var body: some View {
-        if counterweight == nil { inlineTrack } else { headerTrack }
+        if fillsResourceRow {
+            ViewThatFits(in: .horizontal) {
+                track(inset: 8, balanced: false, equalWidth: true)
+                track(inset: 8, balanced: false, compact: true)
+                inlineTrack
+            }
+            .frame(maxWidth: .infinity)
+            .background(Capsule().fill(palette.ink(WorkbenchDesign.Ink.track)))
+            .accessibilityElement(children: .contain)
+            .modifier(WorkbenchMeasuredID(id: measurementScope.map { $0 + "-tab-track" }))
+        } else if counterweight == nil {
+            inlineTrack
+        } else {
+            headerTrack
+        }
     }
     private var inlineTrack: some View {
         HStack(spacing: 0) {
@@ -135,9 +171,10 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
             track(inset: 8, balanced: false, compact: true)
         }.frame(maxWidth: .infinity)
     }
-    private func track(inset: CGFloat, balanced: Bool, compact: Bool = false) -> some View {
+    private func track(inset: CGFloat, balanced: Bool, compact: Bool = false, equalWidth: Bool = false) -> some View {
         let variant = "\(inset)-\(balanced)-\(compact)"
-        return HStack(spacing: 2) {
+        let layout = equalWidth ? AnyLayout(EqualWidthSidebarTabs(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+        return layout {
             ForEach(choices, id: \.0) { item in
                 let selected = selection == item.0
                 Button { selection = item.0 } label: {
@@ -149,7 +186,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                         }
                     }
                     .opacity(compact ? 0 : 1)
-                    .padding(.horizontal, inset).frame(height: 24)
+                    .padding(.horizontal, inset).frame(maxWidth: equalWidth ? .infinity : nil).frame(height: 24)
                     .contentShape(Capsule())
                     .anchorPreference(key: CompactTabBounds<Tab>.self, value: .bounds) { compact ? [item.0: $0] : [:] }
                     .background {
@@ -175,14 +212,14 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                     compactArtwork(rects: anchors.mapValues { proxy[$0] })
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
-            } else {
+            } else if !fillsResourceRow {
                 Capsule().fill(palette.ink(WorkbenchDesign.Ink.track))
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: !equalWidth, vertical: true)
         .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: selection)
         .accessibilityElement(children: .contain).accessibilityLabel(title)
-        .modifier(WorkbenchMeasuredID(id: measurementScope.map { $0 + "-tab-track" }))
+        .modifier(WorkbenchMeasuredID(id: fillsResourceRow ? nil : measurementScope.map { $0 + "-tab-track" }))
         .workbenchHelp(helpPrefix?.contains("RESOURCE") == true ? "WORKSPACE-RESOURCES" : helpPrefix?.contains("RIGHT") == true ? "WORKSPACE-ACTIVITY" : "BAR-LEFT")
         .padding(counterweight == .leading ? .leading : .trailing, balanced && counterweight != nil ? 36 : 0)
     }
@@ -197,7 +234,9 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         return CompactTabMotion(fraction: CGFloat(index) / CGFloat(max(1, choices.count - 1))) { fraction in
             Canvas { context, size in
                 let track = CGRect(origin: .zero, size: size)
-                context.fill(Capsule().path(in: track), with: .color(palette.ink(WorkbenchDesign.Ink.track)))
+                if !fillsResourceRow {
+                    context.fill(Capsule().path(in: track), with: .color(palette.ink(WorkbenchDesign.Ink.track)))
+                }
                 guard let bounds = rects[selection], let selected = choices.first(where: { $0.0 == selection }) else { return }
                 let title = context.resolve(Text(selected.1).font(.system(size: 13, weight: .semibold)))
                 let titleSize = title.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 24))
@@ -256,14 +295,14 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         case "assets": "paperclip"
         case "results": "photo.on.rectangle"
         case "artifacts": "square.on.square"
-        case "all": "photo.on.rectangle"
+        case "all": fillsResourceRow ? "square.grid.2x2" : "photo.on.rectangle"
         case "models": "cube"
         case "programs": "function"
         case "text": "text.alignleft"
         case "image": "photo"
         case "video": "film"
         case "audio": "waveform"
-        case "data": "tablecells"
+        case "data": fillsResourceRow ? "doc" : "tablecells"
         case "conversations": "bubble.left.and.bubble.right"
         case "tools": "wrench.and.screwdriver"
         case "nodes": "square.3.layers.3d"
@@ -491,6 +530,7 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
     var geometry = WorkbenchSegmentGeometry()
     var available: Set<Int> = [0, 1, 2, 3]
     var showsSelection = true
+    var selectionOpacity = WorkbenchDesign.Ink.selected
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -521,8 +561,10 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
                     Capsule().fill(ink.opacity(WorkbenchDesign.Ink.hover)).frame(width: item.width, height: item.height)
                         .offset(x: item.minX, y: item.minY)
                 }
-                Capsule().fill(ink.opacity(WorkbenchDesign.Ink.selected)).frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
+                if showsSelection {
+                    Capsule().fill(ink.opacity(selectionOpacity)).frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                }
                 ForEach(titles.indices, id: \.self) { index in
                     let item = geometry.lens(CGFloat(index), engagement: 0)
                     Text(titles[index]).font(.system(size: CGFloat(preferences.textPointSize),

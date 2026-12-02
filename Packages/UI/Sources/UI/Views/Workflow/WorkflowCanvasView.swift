@@ -918,19 +918,30 @@ public struct WorkflowCanvasView: View {
     }
     private var resourcePanel:some View {
         VStack(spacing:6) {
-            HStack(spacing: 6) {
-                if !libraryProjectName.isEmpty {
-                    Text(libraryProjectName).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 2) {
+                Text(resourceContext?.displayName(in: controller, language: languageStore) ?? libraryProjectName)
+                    .font(.system(size: WorkbenchDesign.Font.body)).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
+                if resourceContext != nil {
+                    Button(action: clearLibraryLocation) {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 13))
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(WorkbenchChromeButtonStyle())
+                    .help(workspaceText(languageStore, "removeRelated"))
+                    .accessibilityLabel(workspaceText(languageStore, "removeRelated"))
+                    .accessibilityIdentifier("workflow-library-clear-location")
                 }
+                Spacer(minLength: 0)
                 if let libraryHeaderContent {
                     libraryHeaderContent(resourceCategory.mode).environment(\.workflowLibraryContext, resourceContext)
+                        .fixedSize(horizontal: true, vertical: true)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            WorkbenchSidebarTabs(title:workspaceText(languageStore, "resources"),selection:$resourceCategory,
-                choices:WorkflowResourceCategory.allCases.map { ($0,$0.title(languageStore)) },helpPrefix:"WORKSPACE-RESOURCE-")
-            if let context=resourceContext {
-                Button { clearLibraryLocation() } label: { Label(context.displayName(in: controller, language: languageStore),systemImage:"xmark.circle") }
-                    .help(workspaceText(languageStore, "removeRelated"))
+            }.frame(height: 28)
+            WorkbenchSidebarTabs(title: workspaceText(languageStore, "resources"), selection: $resourceCategory,
+                choices: WorkflowResourceCategory.allCases.map { ($0, $0.title(languageStore)) },
+                helpPrefix: "WORKSPACE-RESOURCE-", fillsResourceRow: true, measurementScope: "workflow-resource")
+            if let context = resourceContext {
                 Text(workspaceText(languageStore, context.isCurrent(in: controller) ? "locationQuery" : "locationUnavailable", "", "")).font(.caption).foregroundStyle(.secondary)
             }
             ZStack {
@@ -1454,7 +1465,7 @@ public struct WorkflowCanvasView: View {
                 Button(dockText("viewPlan")) { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } }
                     .disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
             }
-        }.buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 16)
+        }.buttonStyle(WorkbenchGlassButtonStyle()).padding(12)
     }
     private var seedSupported: Bool {
         guard let target = validRunTarget, let draft = try? WorkflowWorkspaceRunDraft(controller: controller, target: target.id, mode: runRange) else { return false }
@@ -1511,7 +1522,7 @@ public struct WorkflowCanvasView: View {
                 }
             }
             }
-        }.padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 16).buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle())
+        }.padding(12).buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle())
             .onChange(of: recordsDetail, initial: true) { _, visible in if visible { visitedRecordsDetail = true } }
     }
 
@@ -3623,7 +3634,7 @@ struct WorkbenchWorkflowNavigation: View {
                 WorkbenchSubmenu(workflowText(languageStore, "workflow.management.switch")) {
                     WorkbenchMenuForEach(Array(commands.workflowChoices.indices), id: \.self) { i in
                         let item = commands.workflowChoices[i]
-                        WorkbenchMenuAction(item.command.title, systemImage: item.selected ? "checkmark" : nil, action: item.command.action).disabled(!item.command.isEnabled)
+                        WorkbenchMenuAction(item.command.title, checked: item.selected, action: item.command.action).disabled(!item.command.isEnabled)
                     }
                 }
                 WorkbenchMenuDivider()

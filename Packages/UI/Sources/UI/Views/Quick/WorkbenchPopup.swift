@@ -121,14 +121,18 @@ import SwiftUI
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return }
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .regular).applying(.init(paletteColors: [color]))
         let icon = image.withSymbolConfiguration(configuration) ?? image
-        icon.draw(in: .init(x: x, y: bounds.midY - size / 2, width: size, height: size))
+        guard icon.size.width > 0, icon.size.height > 0 else { return }
+        let scale = size / max(icon.size.width, icon.size.height)
+        let width = icon.size.width * scale, height = icon.size.height * scale
+        icon.draw(in: NSRect(x: x + (size - width) / 2, y: bounds.midY - height / 2, width: width, height: height))
     }
     override func draw(_ dirtyRect: NSRect) {
+        let alpha: CGFloat = entry.eligible ? 1 : WorkbenchDesign.Ink.disabled
         if (menuHighlighted && entry.eligible) || entry.display.checked {
-            foreground.withAlphaComponent(menuHighlighted ? WorkbenchDesign.Ink.menuHover : WorkbenchDesign.Ink.listSelected).setFill()
+            let fill = entry.display.checked ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.menuHover
+            foreground.withAlphaComponent(fill * alpha).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: WorkbenchDesign.Radius.block, yRadius: WorkbenchDesign.Radius.block).fill()
         }
-        let alpha: CGFloat = entry.eligible ? 1 : WorkbenchDesign.Ink.disabled
         let ink = (entry.display.role == .destructive ? NSColor.systemRed : foreground).withAlphaComponent(alpha)
         let quiet = secondary.withAlphaComponent(alpha)
         if let symbol = entry.display.symbol { drawSymbol(symbol, size: 15, x: 10, color: ink) }
@@ -164,7 +168,11 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     init(entries: [WorkbenchPopupEntry], depth: Int, style: WorkbenchPopupStyle, popup: WorkbenchPopupOverlay) {
         self.entries = entries; super.init(frame: .zero)
         wantsLayer = true; layer?.cornerRadius = WorkbenchSurfaceMetrics.menuRadius; layer?.masksToBounds = false
-        setAccessibilityElement(false); glass.setAccessibilityElement(false)
+        layer?.cornerCurve = .continuous
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityIdentifier(depth == 0 ? "workbench-menu-surface" : "workbench-menu-surface-\(depth)")
+        glass.setAccessibilityElement(false)
         nativeGlass.cornerRadius = WorkbenchSurfaceMetrics.menuRadius; nativeGlass.style = .regular
         nativeGlass.setAccessibilityElement(false); foreground.setAccessibilityElement(false)
         addSubview(nativeGlass); nativeGlass.contentView = foreground
@@ -195,7 +203,10 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         glass.owner = style.owner; glass.palette = style.palette; glass.strength = style.strength
         glass.readabilityOnly = usesNativeGlass; glass.drawsGlass = style.drawsGlass
         glass.isCanvas = false; glass.surfaceRole = .popup; glass.surfaceGroup = "popup-\(ObjectIdentifier(self))"; glass.readability = style.readability
-        glass.contour = { rect, inset in CGPath(roundedRect: rect.insetBy(dx: inset, dy: inset), cornerWidth: max(0,WorkbenchSurfaceMetrics.menuRadius-inset), cornerHeight: max(0,WorkbenchSurfaceMetrics.menuRadius-inset), transform: nil) }
+        glass.contour = { rect, inset in
+            RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.menuRadius, style: .continuous)
+                .inset(by: inset).path(in: rect).cgPath
+        }
         if usesNativeGlass {
             if nativeGlass.contentView !== foreground { nativeGlass.contentView = foreground }
             glass.isHidden = !style.readability.enabled || style.readability.amount == 0
@@ -302,14 +313,43 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         let area = presentationWindow.map { convert($0.contentLayoutRect, from: nil).intersection(bounds).insetBy(dx: 8,dy: 8) } ?? bounds
         guard area.width > 0, area.height > 0 else { return }
         for (depth,pane) in panes.enumerated() {
-            let w = min(pane.proposedWidth,area.width), h = min(pane.documentHeight(width: max(1,w - 2 * WorkbenchSurfaceMetrics.menuPadding)) + 2 * WorkbenchSurfaceMetrics.menuPadding,area.height*0.7)
-            let anchor = depth == 0 ? convert(trigger.bounds,from:trigger) : pane.parentRow.map { convert($0.bounds,from:$0) } ?? .zero
-            var x = anchor.minX, y = anchor.maxY+6
-            if depth == 0 { if y+h > area.maxY { y = anchor.minY-h-6 } }
-            else { x = panes[depth-1].frame.maxX+4; if x+w > area.maxX { x = panes[depth-1].frame.minX-w-4 }; y = anchor.minY - WorkbenchSurfaceMetrics.menuPadding }
-            pane.frame = .init(x:max(area.minX,min(x,area.maxX-w)), y:max(area.minY,min(y,area.maxY-h)), width:w,height:h)
+            let width = min(pane.proposedWidth, area.width)
+            let padding = 2 * WorkbenchSurfaceMetrics.menuPadding
+            let documentHeight = pane.documentHeight(width: max(1, width - padding)) + padding
+            let height = min(documentHeight, area.height * 0.7)
+            let source = pane.parentRow ?? trigger
+            let anchor = convert(source.bounds, from: source)
+            let parent = depth > 0 ? panes[depth - 1].frame : nil
+            pane.frame = Self.menuFrame(size: CGSize(width: width, height: height), anchor: anchor,
+                                        parent: parent, area: area)
             pane.needsLayout = true; pane.layoutSubtreeIfNeeded()
         }
+    }
+    /// The overlay uses flipped window coordinates. A submenu aligns its surface to the parent row.
+    static func menuFrame(size: CGSize, anchor: CGRect, parent: CGRect?, area: CGRect) -> CGRect {
+        let width = size.width
+        var height = size.height
+        var x: CGFloat, y: CGFloat
+        if let parent {
+            x = parent.maxX + 4
+            if x + width > area.maxX { x = parent.minX - width - 4 }
+            y = anchor.minY
+        } else {
+            x = anchor.minX
+            if x + width > area.maxX { x = anchor.maxX - width }
+            let below = area.maxY - anchor.maxY - 6
+            let above = anchor.minY - area.minY - 6
+            let opensAbove = below < height && above > below
+            let room = opensAbove ? above : below
+            // A context target can span the window. Keep its menu usable even when neither
+            // side has room for a complete row and its insets.
+            if room >= WorkbenchSurfaceMetrics.menuRowHeight + 2 * WorkbenchSurfaceMetrics.menuPadding {
+                height = min(height, room)
+            }
+            y = opensAbove ? anchor.minY - 6 - height : anchor.maxY + 6
+        }
+        return CGRect(x: max(area.minX, min(x, area.maxX - width)),
+                      y: max(area.minY, min(y, area.maxY - height)), width: width, height: height)
     }
     private func addPane(_ entries: [WorkbenchPopupEntry], parent: WorkbenchPopupRow?) {
         let pane = WorkbenchPopupPane(entries: entries, depth: panes.count, style: style, popup: self)

@@ -643,7 +643,7 @@ public struct SharedLibraryBrowser: View {
 
     public var body: some View {
         Group {
-        if headerOnly { searchMore }
+        if headerOnly { searchMore.buttonStyle(WorkbenchChromeButtonStyle()) }
         else {
         VStack(spacing: 0) {
             if !compact { header }
@@ -836,8 +836,7 @@ public struct SharedLibraryBrowser: View {
                     else if canvasMode == .programs, query.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         operationNavigation
 
-                    } else if canvasMode == .image || canvasMode == .video { resourceGrid }
-                    else if canvasMode?.resourceCategory != nil { sidebarAssets }
+                    } else if canvasMode?.resourceCategory != nil { sidebarAssets }
                     else if canvasMode == .programs { ForEach(visible) { entry in programNode(entry) } }
                     else { ForEach(visible) { entry in entryRow(entry, compact: true) } }
                 }.padding(.bottom, 16)
@@ -1210,7 +1209,10 @@ public struct SharedLibraryBrowser: View {
                                 updateCollectionHistory(controller, owner: owner, redo: true)
                             }.disabled(!controller.canRedoCollection)
                         }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(width: headerOnly ? 28 : nil, height: headerOnly ? 28 : nil)
+                    }
                         .accessibilityLabel(word("more", "更多"))
                         .accessibilityIdentifier("shared-library-more")
     }
