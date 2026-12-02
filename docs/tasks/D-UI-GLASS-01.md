@@ -510,3 +510,19 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 - **全量测试。** 六项语言护栏均为零。最终组件日志明确报告 10 条失败断言，均查到相同 WP0 对照；另一个 `contextMenuRoutesControlClickAndPreservesOrdinaryClick` 只留下开始记录。全量脚本未通过，不能由普通包的菜单实操推定该测试已结束。按目标列出的通过、失败、跳过及对应日志行号见 `R/preflight/final-suite-review.md`。
 - **08 逐行结果。** 原表 85 行加 11 行增补，共 96 行。17 行的细项均有直接操作证据，51 行有部分动作得到直接验证，28 行仍缺同一入口的直接证据。细分 410 个操作，有 143 个直接验证、52 个仅看到界面、22 个仅核源码、41 个依赖专属条件、152 个未验。表内逐项标出候选版本；停点 A／B／WP7 沿用记录与 P 的实测分别登记。原生窗口这次实际关闭，系统“创作”菜单进入运行设置，单次生成标题新建对话后恢复原选择，聊天预设和回答规则菜单均从可见左栏进入。回答格式展开和最小化往返未取得完整读回。各行见 `R/coverage/08-rows.md`、`08-actions.tsv`；28 行的触发条件、已查证据和缺口见 `R/preflight/08-row-gaps.md`。
 - **审阅包。** `R/review-P/review.html` 可打开实图和对应设计图、07 逐笔读数、开合原片及逐帧时序。离线包位于 `R/review-P.zip`，SHA-256 `25b64f3c59ac1a52b5b41a9cbc941a41ff28e0bf2489712c3a7daacff1371828`。已验证 124 张原图、516 个本地引用、ZIP 完整性，并在浏览器实际渲染。原停点 B 和 WP7 审阅包原样保留。本轮专属测试实例已正常退出，桌面日用入口仍指向 `CurrentD/Dec1-Final-66301163/D.app`。
+
+<a id="glass-r19-start"></a>
+### 下一批第 0 段 · 原生权限预检（2026-12-02）
+
+下表证据均在 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r19-closeout`（R19）。macOS 26.6.2（25G83），Apple Silicon，Xcode 27.2（27B52）。施工线 `850189ea`，普通候选生产 `36f470a17498e11e97ddff7a44b8ab892ab5a40a`，专属项目均为新副本。
+
+| 能力 | 进程与验证动作 | 本版结果／证据 |
+|---|---|---|
+| XCUITest | 用户在本机选择 A；读取 automationmodetool 的策略，再由 xcodebuild 和 DUITests-Runner 对普通 D 执行停点 B 的 material 场景 | 系统读回启用自动化无须本人认证；用例运行 8.192 秒，1 项、0 失败。测试候选正常退出。见 `preflight/automation-mode-after-A.txt`、`tests/permission-material.{json,log,xcresult}` |
+| 截屏与录屏 | screencapture 仅截目标窗口；用现有 record-r13 通过 ScreenCaptureKit 对同一窗口录两秒 | PNG、MP4 和逐帧时间戳齐全；本次未见 −3811。见 `preflight/window-check.json`、`permission-window.csv` |
+| 辅助功能 | AX 读取具名窗口的 workbench-entry-quick；向经前台进程、窗口身份核对的窗口发 Esc | 已读到控件，按键成功发出；未涉及用户窗口。见同一 window-check 回执 |
+| 系统外观 | osascript 使用 System Events 切换外观并读回 | 深→浅→深，自动切换设置前后均为 1。见 `preflight/system-events.json` |
+| 签名与钥匙串 | codesign 用现有 Apple Development 密钥签本轮小型独立 App 并严格复验 | 本次成功；最终产品 Archive 的门禁另验。见 `preflight/keychain.log` |
+| 外接盘 | Python 在本轮目录新建、fsync、同卷改名、读回匹配，再移除临时文件 | 成功，见 `preflight/volume.json`。开工可用外盘 331 GiB、内盘 22 GiB |
+
+旧事件区分：12 月 2 日停点 A、B 曾遇 Enable UI Automation，停点 B 原 material 日志为启用超时、执行 0 项。历史 AX 的 −25211 与截屏流 −3811 属于不同链；窗口已关闭时的 −3811 也不等于拒绝录屏。本次只使用正常测试所需的权限，沿用语音、麦克风及发行账号的原边界。用户本人已设定 A；如需恢复逐次认证，可本人执行 `sudo automationmodetool disable-automationmode-without-authentication`。
