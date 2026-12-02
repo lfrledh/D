@@ -281,10 +281,11 @@ final class WorkbenchGlassWP7Tests: XCTestCase {
         let controls = window.descendants(matching: .any)
         let origin = window.frame.origin
         var rows = ["measurement\texpected\tobserved\tdelta\ttolerance"]
+        var measuredScreenshot: XCUIScreenshot?
         defer {
             let data = XCTAttachment(string: rows.joined(separator: "\n"))
             data.name = "WP7-" + scene + "-geometry-pt"; data.lifetime = .keepAlways; add(data)
-            let shot = XCTAttachment(screenshot: window.screenshot())
+            let shot = XCTAttachment(screenshot: measuredScreenshot ?? window.screenshot())
             shot.name = "WP7-" + scene; shot.lifetime = .keepAlways; add(shot)
         }
         func box(_ id: String) throws -> CGRect {
@@ -359,9 +360,67 @@ final class WorkbenchGlassWP7Tests: XCTestCase {
             let available = CGRect(x: left.maxX + 8, y: left.minY,
                                    width: right.minX - left.maxX - 16, height: left.height)
             check("empty visible width", available.width, 556)
-            check("empty hint.centerX", hint.midX, available.midX, tolerance: 0.5)
-            check("empty hint.centerY", hint.midY, available.midY, tolerance: 0.5)
             XCTAssertTrue(available.contains(hint), "The full empty-state group should be visible between the sidebars.")
+
+            // ContentUnavailableView includes system spacing in its AX frame. Measure the
+            // actual visible symbol, heading and explanation in the staged dark QA window.
+            let group = controls["workflow-canvas-empty"].firstMatch
+            func textBox(_ value: String) throws -> CGRect {
+                let matches = group.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", value, value))
+                XCTAssertEqual(matches.count, 1)
+                let element = matches.firstMatch
+                return element.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+            }
+            let title = try textBox("Select or Add a Workflow")
+            let detail = try textBox("A workflow is committed only when you explicitly save or run it.")
+            XCTAssertTrue(hint.contains(title) && hint.contains(detail))
+            let screenshot = window.screenshot()
+            measuredScreenshot = screenshot
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(data: screenshot.pngRepresentation))
+            let sx = CGFloat(bitmap.pixelsWide) / window.frame.width
+            let sy = CGFloat(bitmap.pixelsHigh) / window.frame.height
+            XCTAssertGreaterThanOrEqual(sx, 1)
+            XCTAssertEqual(sx, sy, accuracy: 0.01)
+            rows.append("Window origin \(origin); screenshot \(bitmap.pixelsWide)×\(bitmap.pixelsHigh); px/pt \(sx), \(sy)")
+            func luminance(_ x: Int, _ y: Int) throws -> CGFloat {
+                guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                    throw NSError(domain: "WP7.EmptyPromptPixel", code: 1)
+                }
+                return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+            }
+            let scale = CGAffineTransform(scaleX: sx, y: sy)
+            let roi = title.union(detail).applying(scale).integral
+            let backgroundX = Int(roi.minX - 8 * sx)
+            XCTAssertGreaterThanOrEqual(backgroundX, 0)
+            var background: CGFloat = 0
+            for y in Int(roi.minY)..<Int(roi.maxY) {
+                background = max(background, try luminance(backgroundX, y))
+            }
+            // The dark QA canvas/grid is below 0.14 in the reference. Reject other
+            // backgrounds and require agreement at both edges of the antialiasing band.
+            XCTAssertLessThan(background, 0.25, "Expected the plain dark QA canvas.")
+            rows.append("Adjacent canvas/grid maximum sRGB luma \(background)")
+            let labelParts = title.divided(atDistance: title.height / 2, from: .minYEdge)
+            for cutoff: CGFloat in [0.35, 0.55] {
+                var ink = CGRect.null
+                for (name, region) in [("symbol", labelParts.slice), ("heading", labelParts.remainder), ("detail", detail)] {
+                    let pixels = region.applying(scale).integral
+                    var count = 0
+                    for y in Int(pixels.minY)..<Int(pixels.maxY) {
+                        for x in Int(pixels.minX)..<Int(pixels.maxX) where try luminance(x, y) > cutoff {
+                            ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1))
+                            count += 1
+                        }
+                    }
+                    XCTAssertGreaterThan(CGFloat(count) / (sx * sy), 40, "Missing \(name) at cutoff \(cutoff).")
+                    rows.append("\(name) \(count) pixels at cutoff \(cutoff)")
+                }
+                XCTAssertFalse(ink.isNull)
+                let visible = ink.applying(scale.inverted())
+                rows.append("Visible prompt bounds (pt) \(visible) at cutoff \(cutoff)")
+                check("empty visible.centerX", visible.midX, available.midX, tolerance: 0.5)
+                check("empty visible.centerY", visible.midY, available.midY, tolerance: 0.5)
+            }
         default:
             XCTFail("Unknown WP7 geometry scene: " + scene)
         }
