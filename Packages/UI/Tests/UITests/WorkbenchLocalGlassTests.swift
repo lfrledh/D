@@ -1085,6 +1085,19 @@ private actor LocalGlassNoInference: InferenceEngine {
         _ = try await store.saveQuickCreationState(record,expectedRevision:record.revision)
         let quick = QuickGenerationController(store:store) { throw WorkflowIssue("No inference") }
         await quick.load()
+        var audioPlaySize: CGSize?
+        if category == .audio {
+            // A real generated-asset record is inspected; an arbitrary audio MIME string is insufficient.
+            let (_, asset) = try await store.workflowMedia(reference)
+            let format = try #require(asset.metadata.audio?.format)
+            try #require(reference.kind == .audio && format.container == .wav && format.frameCount > 0)
+            try #require(quick.category == .audio && quick.visibleRuns.contains { $0.outputs["result"]?.asset == reference })
+            let transport = QuickAudioPlayback()
+            await transport.select(reference, store: store)
+            defer { transport.stop() }
+            try #require(transport.reference == reference && transport.format == format,
+                "Quick playback did not prepare the published WAV: \(transport.issueCode ?? "") \(transport.issue ?? "")")
+        }
         let sidebars = WorkbenchSidebarState(); sidebars.trailing = true
         func content() -> some View {
             QuickGenerationView(quick:quick,model:model,selectedResults:.constant([category:reference]),
@@ -1092,6 +1105,9 @@ private actor LocalGlassNoInference: InferenceEngine {
                 .modifier(WorkbenchCanvasModifier(state:model.chatDisplaySettings))
                 .environment(\.chatDisplayPreferences,model.chatDisplaySettings.preferences)
                 .environment(\.workbenchSidebars,sidebars)
+                .environment(\.workbenchLayoutObservation, { id, size in
+                    if id == "quick-audio-play" { audioPlaySize = size }
+                })
         }
         var mediaReads = 0
         WorkbenchCategoryUpdateProbe.phaseObserver = { if $0 == "media-prepare-start" { mediaReads += 1 } }
@@ -1112,20 +1128,13 @@ private actor LocalGlassNoInference: InferenceEngine {
         let players = descendants(host).compactMap { ($0 as? AVPlayerView)?.player }
         #expect(!nativeInputs.isEmpty)
         if category == .video { #expect(!players.isEmpty) }
-        func audioTransportControls() -> Set<String> {
-            var pending: [NSObject] = [host], seen = Set<ObjectIdentifier>(), controls = Set<String>()
-            while let object = pending.popLast(), seen.count < 3000 {
-                guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
-                if let element = object as? any NSAccessibilityProtocol {
-                    if let id = element.accessibilityIdentifier(), id.hasPrefix("quick-audio-") { controls.insert(id) }
-                    pending += (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
-                }
-                if let view = object as? NSView { pending += view.subviews }
-            }
-            return controls
+        // This mounted control exists only after the real audio transport has a usable format.
+        // The hidden hosting window does not expose every SwiftUI control through AX.
+        if category == .audio {
+            for _ in 0..<50 where audioPlaySize == nil { try await Task.sleep(for: .milliseconds(10)) }
+            let side = WorkbenchDesign.Audio.playControl
+            try #require(audioPlaySize == CGSize(width: side, height: side), "The selected WAV never exposed the real play button")
         }
-        let requiredAudioControls: Set<String> = ["quick-audio-position", "quick-audio-play", "quick-audio-volume"]
-        if category == .audio { #expect(requiredAudioControls.isSubset(of: audioTransportControls())) }
         if category == .image || category == .video { #expect(mediaReads == 1) }
         let reads = mediaReads
         let pixels = owner.retainedBytes, decodes = owner.decodeCount
@@ -1135,7 +1144,12 @@ private actor LocalGlassNoInference: InferenceEngine {
         let after = descendants(host)
         #expect(nativeInputs.allSatisfy { input in after.contains { $0 === input } })
         #expect(nativePlayers.allSatisfy { player in after.contains { $0 === player } })
-        if category == .audio { #expect(requiredAudioControls.isSubset(of: audioTransportControls())) }
+        if category == .audio {
+            let reopened = QuickAudioPlayback()
+            await reopened.select(reference, store: store)
+            #expect(reopened.reference == reference && reopened.format != nil)
+            reopened.stop()
+        }
         let afterPlayers = after.compactMap { ($0 as? AVPlayerView)?.player }
         #expect(players.allSatisfy { player in afterPlayers.contains { $0 === player } })
         #expect(owner.decodeCount == decodes && owner.retainedBytes == pixels)

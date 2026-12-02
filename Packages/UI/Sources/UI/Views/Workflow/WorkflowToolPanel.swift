@@ -29,7 +29,7 @@ struct WorkflowToolPanel: View {
                     HStack {
                         Text(tool.name + " · v\(tool.version)")
                         Spacer()
-                        Button(t("insert", "插入实例")) { afterClosing { controller.addTool(tool) } }.help(t("insertHelp", "")).disabled(!controller.canEditCanvas)
+                        Button(consistencyText(language, "LIB-ENTRY-ADD")) { afterClosing { controller.addTool(tool) } }.help(t("insertHelp", "")).disabled(!controller.canEditCanvas)
                         Button(t("copy", "展开为编辑副本")) {
                             guard let digest = try? WorkflowPlanCompiler.digest(tool) else { return }
                             afterClosing { controller.openToolCopy(.init(id: tool.id, version: tool.version, digest: digest), suffix: t("copySuffix", "· 编辑副本")) }

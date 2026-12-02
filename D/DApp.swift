@@ -259,13 +259,21 @@ private struct WorkbenchCommands: Commands {
                    title: CommonText.retrySaving.text(bootstrap.languageStore))
         }
         CommandMenu(CommonText.workflow.text(bootstrap.languageStore)) {
-            Menu(label("workflow.management.switch")) { choices(canvas?.workflowChoices ?? []) }
-                .disabled(canvas == nil || canvas?.workflowChoices.isEmpty == true)
+            if let canvas {
+                Menu(label("workflow.management.switch")) { choices(canvas.workflowChoices) }
+                    .disabled(canvas.workflowChoices.isEmpty)
+            } else {
+                button(nil, title: label("workflow.management.switch"))
+            }
             Divider()
             button(canvas?.workflow.first, title: text("blankFlow"))
-            Menu(text("templates")) {
-                ForEach(Array((canvas?.templates ?? []).enumerated()), id: \.offset) { _, command in button(command, title: "") }
-            }.disabled(canvas == nil || canvas?.templates.isEmpty == true)
+            if let canvas {
+                Menu(text("templates")) {
+                    ForEach(Array(canvas.templates.enumerated()), id: \.offset) { _, command in button(command, title: "") }
+                }.disabled(canvas.templates.isEmpty)
+            } else {
+                button(nil, title: text("templates"))
+            }
             Divider()
             if let canvas {
                 ForEach(Array(canvas.workflow.dropFirst().enumerated()), id: \.offset) { _, command in

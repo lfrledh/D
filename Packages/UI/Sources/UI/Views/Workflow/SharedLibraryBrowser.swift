@@ -1044,7 +1044,7 @@ public struct SharedLibraryBrowser: View {
     @ViewBuilder private func programNode(_ entry: SharedLibraryBrowserEntry) -> some View {
         let canInsert = SharedLibraryBrowserLogic.allows(.add, entry: entry)
         let issue = insertionIssue(entry)
-        let title = word("addCanvas") + " · " + entry.item.title
+        let title = consistencyText(language, "LIB-ENTRY-ADD") + " · " + entry.item.title
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                 Button {
@@ -1448,8 +1448,8 @@ public struct SharedLibraryBrowser: View {
                 if !selectingQuickModel, SharedLibraryBrowserLogic.allows(.add, entry: entry) {
                     Button { dispatch(.add,key:entry.id) } label: { Image(systemName:"plus.circle") }
                         .buttonStyle(WorkbenchGlassButtonStyle(compact:true))
-                        .accessibilityLabel(word("addCanvas","添加画布"))
-                        .disabled(addIssue != nil).help(addIssue ?? word("addCanvas", "添加画布"))
+                        .accessibilityLabel(consistencyText(language, "LIB-ENTRY-ADD"))
+                        .disabled(addIssue != nil).help(addIssue ?? consistencyText(language, "LIB-ENTRY-ADD"))
                 }
                 Button { compactDetailKey=entry.id } label: { Image(systemName:"info.circle") }
                     .buttonStyle(WorkbenchGlassButtonStyle(compact:true))
@@ -1514,7 +1514,7 @@ public struct SharedLibraryBrowser: View {
         }
         WorkbenchMenuDivider()
         if !selectingQuickModel, SharedModelLibraryCard.functions(entry).count <= 1, SharedLibraryBrowserLogic.allows(.add, entry: entry) {
-            WorkbenchMenuAction(word("addCanvas")) { dispatch(.add, key: entry.id) }.disabled(!canAdd(entry))
+            WorkbenchMenuAction(consistencyText(language, "LIB-ENTRY-ADD")) { dispatch(.add, key: entry.id) }.disabled(!canAdd(entry))
         }
         if entry.item.kind == .asset, entry.runtimeValue == nil || entry.runtimeValue?.reference != nil, let onExternalCopy {
             WorkbenchMenuAction(word("openExternalCopy")) {
@@ -1558,7 +1558,7 @@ public struct SharedLibraryBrowser: View {
                         Button(word("quickUse", "快速用")) { dispatchFunction(.use, entry: entry, function: function.id) }
                             .disabled(!canUse(entry))
                         if !selectingQuickModel {
-                            Button(word("addCanvas", "添加画布")) { dispatchFunction(.add, entry: entry, function: function.id) }
+                            Button(consistencyText(language, "LIB-ENTRY-ADD")) { dispatchFunction(.add, entry: entry, function: function.id) }
                                 .disabled(SharedModelLibraryCard.resolve(entry, function: function.id, current: entries).map { !canAdd($0) } ?? true)
                         }
                     }
@@ -1622,7 +1622,7 @@ public struct SharedLibraryBrowser: View {
     @ViewBuilder private func primaryDetailActions(_ entry: SharedLibraryBrowserEntry, functions: Int) -> some View {
         if !selectingQuickModel, functions <= 1, SharedLibraryBrowserLogic.allows(.add, entry: entry) {
             Button { dispatch(.add, key: entry.id) } label: {
-                Text(word("addCanvas", "添加画布")).fixedSize(horizontal: false, vertical: true)
+                Text(consistencyText(language, "LIB-ENTRY-ADD")).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 32, maxHeight: .infinity)
             }.buttonStyle(WorkbenchPrimaryButtonStyle())
                 .accessibilityIdentifier("shared-library-add")

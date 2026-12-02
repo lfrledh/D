@@ -1,6 +1,5 @@
 {
   "existingLegacyPrefixKeys": [
-    "baseline02.library.addCanvas",
     "baseline02.library.addSelected",
     "baseline02.library.addTag",
     "baseline02.library.addToFolder",
