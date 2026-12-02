@@ -38,6 +38,7 @@ struct QuickGenerationView: View {
     private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
     private var captionSize: CGFloat { CGFloat(preferences.textPointSize) * WorkbenchDesign.Font.caption / WorkbenchDesign.Font.body }
     @State private var rightTab: RightTab = .results
+    @State private var selectedHistoryRunID: QuickRunRecord.ID?
     @State private var detailRun: QuickRunRecord?
     @State private var pendingPreview: WorkflowAssetReference?
     @State private var advanced = false
@@ -210,18 +211,17 @@ struct QuickGenerationView: View {
     }
     @WorkbenchMenuBuilder private var modelActions: WorkbenchMenuRows {
         if let draft = quick.draft {
+            WorkbenchMenuAction(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(draft) }
             if quick.category == .audio {
-                WorkbenchMenuAction(audioText("continue")) { onSettingsToCanvas(draft) }
                 let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == .audio }
                 if !previous.isEmpty {
+                    WorkbenchMenuDivider()
                     WorkbenchSubmenu(refinementText("pastCreations")) {
                         WorkbenchMenuForEach(previous) { saved in
                             WorkbenchMenuAction(saved.node.title) { editInput { try quick.resumeAudioDraft(saved) } }
                         }
                     }
                 }
-            } else {
-                WorkbenchMenuAction(baselineText(language, "label.useSettingsInWorkflow")) { onSettingsToCanvas(draft) }
             }
         }
     }
@@ -296,12 +296,10 @@ struct QuickGenerationView: View {
                         .accessibilityElement(children: .contain).accessibilityIdentifier("quick-fixed-preview")
                     if let reference = selectedMedia, let run = run(containing: reference),
                        let index = mediaReferences.firstIndex(of: reference) {
-                        let canRetry = [.failed, .cancelled, .interrupted, .partial].contains(run.status) && quick.canRetry(run)
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
-                            isAudio: quick.category == .audio, canSaveResult: !savingResult, canRetry: canRetry,
+                            isAudio: quick.category == .audio, menu: resultMenu(reference, run: run),
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference) } },
-                            continueInWorkflow: { onResultToCanvas(reference) }, saveResult: { Task { await saveResult(reference, from: .toolbar) } },
-                            retry: { if canRetry && quick.canRetry(run) { quick.retryAttempt(run.id) } })
+                            continueInWorkflow: { onResultToCanvas(reference) })
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
                     }
                 }
@@ -472,6 +470,11 @@ struct QuickGenerationView: View {
                         QuickResultThumbnail(store: quick.store, reference: reference)
                             .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)).overlay { selectionRing(reference) }
                     }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        .accessibilityIdentifier("quick-result-\(reference.assetID.uuidString)-\(reference.version.uuidString)")
+                        .workbenchContextMenu(beforeOpen: { selectedResults[quick.category] = reference }) {
+                            if let run = run(containing: reference) { resultMenu(reference, run: run) }
+                        }
+                        .environment(\.workbenchMenuContext, "quick-result:\(ObjectIdentifier(quick.store)):\(quick.category):\(reference.assetID):\(reference.version)")
                 }
             }
         } else {
@@ -483,11 +486,57 @@ struct QuickGenerationView: View {
                                 .overlay { selectionRing(reference) }
                         } else { QuickInputAssetName(store: quick.store, reference: reference) }
                     }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        .accessibilityIdentifier("quick-result-\(reference.assetID.uuidString)-\(reference.version.uuidString)")
+                        .workbenchContextMenu(beforeOpen: { selectedResults[quick.category] = reference }) {
+                            if let run = run(containing: reference) { resultMenu(reference, run: run) }
+                        }
+                        .environment(\.workbenchMenuContext, "quick-result:\(ObjectIdentifier(quick.store)):\(quick.category):\(reference.assetID):\(reference.version)")
                         .modifier(QuickAudioCandidateAccessibility(enabled: quick.category == .audio, index: index,
                             count: refs.count, selected: reference == selectedMedia))
                 }
             }
         }
+    }
+
+    @WorkbenchMenuBuilder private func resultMenu(_ reference: WorkflowAssetReference, run: QuickRunRecord) -> WorkbenchMenuRows {
+        let owner = quick.store
+        let current = {
+            quick.store === owner && isShowingResult(reference, from: .toolbar)
+                && self.run(containing: reference)?.id == run.id
+        }
+        WorkbenchMenuAction(CommonText.generationDetails.text(language), systemImage: "info.circle") { detailRun = run }
+            .validation(current)
+        WorkbenchMenuDivider()
+        retryMenuAction(run).validation(current)
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(CommonText.saveToProjectAssetLibrary.text(language), systemImage: "square.and.arrow.down") {
+            Task { guard current() else { return }; await saveResult(reference, from: .toolbar) }
+        }.disabled(savingResult).validation(current)
+        WorkbenchMenuAction(CommonText.useResultInWorkflow.text(language), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
+            .validation(current)
+        WorkbenchMenuAction(CommonText.export.text(language), systemImage: "square.and.arrow.up") {
+            Task { guard current() else { return }; await export(reference, selectionIsCurrent: current) }
+        }.validation(current)
+    }
+
+    private func retryMenuAction(_ run: QuickRunRecord) -> WorkbenchMenuRows {
+        let command = WorkbenchMenuAction(CommonText.regenerateWithOriginalSettings.text(language), systemImage: "arrow.clockwise") {
+            guard let actual = quick.visibleRuns.first(where: { $0.id == run.id }), quick.canRetry(actual) else { return }
+            quick.retryAttempt(actual.id)
+        }.disabled(!quick.canRetry(run))
+        if quick.canRetry(run) { return command }
+        if run.status != .completed {
+            if let issue = quick.saveIssue {
+                return command.help(workbenchIssueSummary(.init(issue, code: quick.saveIssueCode, arguments: quick.saveIssueArguments), language: language))
+            }
+            if quick.pendingSaveRunID != nil { return command.help(CommonText.retrySaving.text(language)) }
+            if quick.isRunning { return command.help(runningStatus) }
+            if let issue = QuickGenerationController.validationIssue(run.draft) {
+                return command.help(workbenchIssueSummary(issue, language: language))
+            }
+            return command.help(workflowText(language, "quick.result.retryUnavailableWorkspace"))
+        }
+        return command.help(workflowText(language, "quick.result.retryUnavailableCompleted"))
     }
 
     @ViewBuilder private func selectionRing(_ reference: WorkflowAssetReference) -> some View {
@@ -497,7 +546,9 @@ struct QuickGenerationView: View {
     }
 
     private func historyRow(_ run: QuickRunRecord) -> some View {
-        Button { detailRun = run } label: {
+        let owner = quick.store
+        let current = { contentVisible && quick.store === owner && quick.visibleRuns.contains { $0.id == run.id } }
+        return Button { selectedHistoryRunID = run.id; detailRun = run } label: {
             HStack(spacing: WorkbenchDesign.Space.block) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     Text(run.createdAt, style: .time)
@@ -507,6 +558,14 @@ struct QuickGenerationView: View {
                 Image(systemName: "info.circle").font(.system(size: WorkbenchDesign.Icon.compactAction)).frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
             }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).padding(.vertical, WorkbenchDesign.Space.block).contentShape(Rectangle())
         }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: WorkbenchDesign.Radius.block))
+        .accessibilityIdentifier("quick-history-row-\(run.id.uuidString)")
+        .accessibilityAddTraits(selectedHistoryRunID == run.id ? .isSelected : [])
+        .workbenchContextMenu(beforeOpen: { if current() { selectedHistoryRunID = run.id } }) {
+            WorkbenchMenuAction(CommonText.details.text(language)) { detailRun = run }.validation(current)
+            WorkbenchMenuDivider()
+            retryMenuAction(run).validation(current)
+        }
+        .environment(\.workbenchMenuContext, "quick-history:\(ObjectIdentifier(owner)):\(run.id)")
     }
 
     private var mediaReferences: [WorkflowAssetReference] {
@@ -560,7 +619,7 @@ struct QuickGenerationView: View {
             WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                 .foregroundStyle(.red)
         } else {
-            Text(audioText("saved")).foregroundStyle(.secondary)
+            Text(CommonText.savedToProjectAssetLibrary.text(language)).foregroundStyle(.secondary)
         }
     }
 
@@ -713,7 +772,7 @@ struct QuickGenerationView: View {
                 Button(baselineText(language, "retry.generate", fallback: "按本次输入重新生成")) { quick.retryAttempt(run.id) }
                     .disabled(!quick.canRetry(run))
             }
-            if QuickAudioPresentation.requiresWorkflow(run.draft) { Button(audioText("continue")) { onSettingsToCanvas(run.draft) } }
+            if QuickAudioPresentation.requiresWorkflow(run.draft) { Button(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(run.draft) } }
             if run.retryOf != nil { Text(baselineText(language, "retry.record", fallback: "这是一次重新生成，原记录仍保留。")).font(.caption).foregroundStyle(.secondary) }
             DisclosureGroup(baselineText(language, "label.inputsAndSettingsForThisGeneration")) {
                 Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")

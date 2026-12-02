@@ -45,10 +45,12 @@ struct WorkbenchModelCard: View {
                 let function = WorkflowCanvasPresentation.operationTitle(definition, language: language)
                 let prefix = [name, descriptor?.precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") + " · "
                 WorkbenchMenu(function) {
+                    WorkbenchMenuAction(CommonText.details.text(language)) { details = true }
                     if let change {
+                        WorkbenchMenuDivider()
                         WorkbenchMenuAction(consistencyText(language, "MODEL-CHANGE"), action: change).disabled(!canChange)
                     }
-                    WorkbenchMenuAction(consistencyText(language, "MODEL-DETAILS")) { details = true }
+                    WorkbenchMenuDivider()
                     extraRows
                 } label: {
                     WorkbenchModelBlockLabel(symbol: blockSymbol, title: function) {

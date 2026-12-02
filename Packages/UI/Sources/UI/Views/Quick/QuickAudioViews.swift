@@ -310,7 +310,7 @@ struct QuickAudioWorkflowRecovery: View {
     var body: some View {
         if let draft = quick.draft, quick.audioRequiresWorkflow {
             let message = audioText(language, "complex")
-            let action = audioText(language, "continue")
+            let action = CommonText.useSettingsInWorkflow.text(language)
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             HStack(spacing: WorkbenchDesign.Space.block) {
                 Text(message)

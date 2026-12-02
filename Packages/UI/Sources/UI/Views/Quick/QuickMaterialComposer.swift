@@ -143,6 +143,11 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                         WorkbenchSubmenu(portTitle(port, draft), id: port.id) { materialActions(port, draft: draft) }
                     }
                 }
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(CommonText.openLibrary.text(language), systemImage: "books.vertical") {
+                    guard isCurrent(draft) else { return }
+                    openLibrary()
+                }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: WorkbenchDesign.Icon.action))
@@ -160,7 +165,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
 
     @WorkbenchMenuBuilder
     private func materialActions(_ port: WorkflowPortDefinition, draft: QuickDraft) -> WorkbenchMenuRows {
-        WorkbenchMenuAction(baselineText(language, "label.importAction"), systemImage: "folder") {
+        WorkbenchMenuAction(workflowText(language, "quick.input.importFiles"), systemImage: "folder") {
             guard isCurrent(draft) else { return }
             importFiles(port, draft)
         }
@@ -168,10 +173,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             guard isCurrent(draft) else { return }
             pasteFiles(port, draft)
         }
-        WorkbenchMenuAction(workflowText(language, "quick.input.openLibrary"), systemImage: "books.vertical") {
-            guard isCurrent(draft) else { return }
-            openLibrary()
-        }
+
     }
 
     private enum Chip: Identifiable {

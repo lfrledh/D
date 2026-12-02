@@ -6,14 +6,11 @@ struct QuickResultToolbar: View {
     let count: Int
     let zoom: Binding<CGFloat>?
     let isAudio: Bool
-    let canSaveResult: Bool
-    let canRetry: Bool
+    let menu: WorkbenchMenuRows
     let step: (Int) -> Void
     let details: () -> Void
     let export: () -> Void
     let continueInWorkflow: () -> Void
-    let saveResult: () -> Void
-    let retry: () -> Void
 
     @State private var commandScope = WorkbenchCommandScope()
     @Environment(\.dLanguageStore) private var language
@@ -82,26 +79,17 @@ struct QuickResultToolbar: View {
     }
 
     private var actions: some View {
-        let detailsTitle = workflowText(language, "refinement.quick.resultDetails")
+        let detailsTitle = CommonText.generationDetails.text(language)
         let moreTitle = consistencyText(language, "copy.more")
         return group("quick-artwork-actions", label: workflowText(language, "workflow.kind.result")) {
             iconButton(detailsTitle, symbol: "info.circle", id: "quick-artwork-details", action: details)
             // The parent Export command owns Shift-Command-E.
-            iconButton(baselineText(language, "label.exportAction"), symbol: "square.and.arrow.up",
+            iconButton(CommonText.export.text(language), symbol: "square.and.arrow.up",
                        id: "quick-artwork-export", shortcut: "⇧⌘E", action: export)
-            iconButton(baselineText(language, "label.useResultInWorkflow"), symbol: "square.stack.3d.up",
+            iconButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up",
                        id: "quick-artwork-continue", action: continueInWorkflow)
             WorkbenchMenu(moreTitle, keyboardFocusable: true) {
-                WorkbenchMenuAction(detailsTitle, systemImage: "info.circle", action: details)
-                WorkbenchMenuDivider()
-                WorkbenchMenuAction(baselineText(language, "retry.generate"), systemImage: "arrow.clockwise", action: retry)
-                    .disabled(!canRetry)
-                WorkbenchMenuDivider()
-                WorkbenchMenuAction(audioText("save"), systemImage: "square.and.arrow.down", action: saveResult)
-                    .disabled(!canSaveResult)
-                WorkbenchMenuAction(baselineText(language, "label.useResultInWorkflow"), systemImage: "square.stack.3d.up", action: continueInWorkflow)
-                WorkbenchMenuAction(baselineText(language, "label.exportAction"), systemImage: "square.and.arrow.up", action: export)
-                    .keyboardShortcut("e", modifiers: [.shift, .command])
+                menu
             } label: {
                 icon("ellipsis")
             }
