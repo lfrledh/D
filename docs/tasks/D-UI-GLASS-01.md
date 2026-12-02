@@ -1,6 +1,6 @@
 # D-UI-GLASS-01：按设计稿实装玻璃界面（阶段 3）
 
-规格草案 r1.7（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+规格草案 r1.8（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
 
 **设计稿**：`docs/design/D-UI-GLASS-01/`（规格文字 01–10、参考图 `reference/`、设计变量 `tokens/`）。本任务的验收标准是“与设计稿一致”，不是“看起来差不多”：做法见下文“验收”。
 
@@ -8,7 +8,7 @@
 
 ### 身份与基线
 
-- task_id：D-UI-GLASS-01；spec_revision：r1.7。
+- task_id：D-UI-GLASS-01；spec_revision：r1.8。
 - 编写依据：`main` `5303749`（D-UI-I18N-PRINCIPLES-01 阶段 1 验收之后）。设计稿中提到的文件、类型、方法、语言包 key、`accessibilityIdentifier` 都以这个版本为准。
 - source_base：**开工时的最新 `main`**（交付本任务包时其他修补仍在进行，实际基线会比 `5303749` 新）。开工前先做下面的“基线核对”。
 - 依赖：阶段 1 的语言包机制与 `scripts/check-ui-consistency.py` 护栏。
@@ -490,3 +490,8 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 - **右栏三项待裁定（06 §8）。** ① 图像、视频当前可用 S/M/L 选择缩略图大小，与固定两列冲突。建议栏内两列，展开后保留三档。② 256/288 pt 栏若六项等宽、左右内距 8，英文每项文字可用宽仅约 23.3/28.7；“Images”实宽约 43.7。建议窄栏选中项显示全称和图标，其余显示图标；确认后一起落实该排的 28/24 pt 轨道和页项，现行排法仍为 36/34。③ 现行第二排是项目名称与筛选整理菜单；规格写作位置选择器。建议保留现有两项及清除定位的能力。在用户裁定前保留这三处现行入口。
 - **验证分层。** 组件筛选为 `WorkbenchChildPanelTests|WorkflowApprovedLayoutTests|WorkflowCanvasViewportHostingTests`。27 项中的 3 个测试报 7 条断言，已在 WP0 查到对应失败：两条既有文案各两种语言、两次滚轮事件所属窗口、一项宿主无法成为 key window。逐条对照在 `R/preflight/components-wp0-comparison.json`。六项语言护栏均为零。普通 Release 实拍、组件与 XCUITest 分开登记。现有 Xcode 目标已按 `R/native/wp7-build-gui.py H` 内的命令串行 `build-for-testing`，结果为 TEST BUILD SUCCEEDED（完整命令见 `R/preflight/gui-build-for-testing.log` 首行）。用户在 Mac 后串行运行停点 B 九场及 WP7 的 idle/selected/inside-container/save-failed/empty-en；本轮未触发系统认证。I012 继续开放。WP9 尚需视频、音频、单次生成的真实收藏写入并在项目资产库读回。
 - **审阅入口。** `R/offline-review-H/review.html` 与 `review.zip` 含同版实图、设计参考、F 表和注明来源的历史 C/D/E 表。停点 B r1.6 原 ZIP 再次核得 `5ccd0915d6529aa4af047ceb700202fab56426674cf24266a399f2f00ab68251`。用户视觉接纳另外登记。
+
+
+### r1.8 · WP7 右栏裁定与 WP8、WP9
+
+已应用设计方对 06 §8 的修订。栏内固定两列，完整资产视图保留三档；六类使用等分全称或紧凑标签；项目名、当前定位、清除与筛选整理保留原命令。WP8 按 07 调整外观和定位，菜单内容、顺序和分组沿用现行代码。停点 B 与 WP7 实图待用户补看；需认证的九场及五场待用户在场时串行运行。
