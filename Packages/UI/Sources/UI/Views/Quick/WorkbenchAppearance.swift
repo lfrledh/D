@@ -485,8 +485,17 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     private var thickness: CGFloat { inSheet ? 24 : trackThickness ?? (standard ? 44 : 32) }
     private var itemMinimum: CGFloat {
         if compactNavigation { return 56.5 }
+        if inSheet {
+            let font = NSFont.systemFont(ofSize: CGFloat(preferences.textPointSize), weight: .semibold)
+            let widest = choices.map { ($0.1 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+            return max(minimumItemLength, ceil(widest) + 24)
+        }
         if standard && minimumItemLength == 0 { return 66 }
         return max(minimumItemLength, (choices.map { ($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max() ?? 0) + 24)
+    }
+    private var minimumTrackLength: CGFloat {
+        // The sheet track reserves its 2 pt inter-item gaps in addition to each label's two 12 pt insets.
+        itemMinimum * CGFloat(choices.count) + (inSheet ? CGFloat(max(0, choices.count - 1)) * 2 : 0)
     }
     private var motion: Animation? {
         let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
@@ -539,8 +548,8 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
             }.frame(width: geometry.slotSize.width, height: geometry.slotSize.height)
                 .onChange(of: geometry) { _, _ in clear() }
         }
-        .frame(minWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
-               idealWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
+        .frame(minWidth: direction == .horizontal ? minimumTrackLength : thickness + 8,
+               idealWidth: direction == .horizontal ? minimumTrackLength : thickness + 8,
                maxWidth: direction == .horizontal ? .infinity : thickness + 8,
                minHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
                idealHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
