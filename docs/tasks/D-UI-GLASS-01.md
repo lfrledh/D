@@ -1,6 +1,6 @@
 # D-UI-GLASS-01：按设计稿实装玻璃界面（阶段 3）
 
-规格草案 r1.8（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+规格草案 r1.9（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
 
 **设计稿**：`docs/design/D-UI-GLASS-01/`（规格文字 01–10、参考图 `reference/`、设计变量 `tokens/`）。本任务的验收标准是“与设计稿一致”，不是“看起来差不多”：做法见下文“验收”。
 
@@ -8,7 +8,7 @@
 
 ### 身份与基线
 
-- task_id：D-UI-GLASS-01；spec_revision：r1.8。
+- task_id：D-UI-GLASS-01；spec_revision：r1.9。
 - 编写依据：`main` `5303749`（D-UI-I18N-PRINCIPLES-01 阶段 1 验收之后）。设计稿中提到的文件、类型、方法、语言包 key、`accessibilityIdentifier` 都以这个版本为准。
 - source_base：**开工时的最新 `main`**（交付本任务包时其他修补仍在进行，实际基线会比 `5303749` 新）。开工前先做下面的“基线核对”。
 - 依赖：阶段 1 的语言包机制与 `scripts/check-ui-consistency.py` 护栏。
@@ -526,3 +526,7 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 | 外接盘 | Python 在本轮目录新建、fsync、同卷改名、读回匹配，再移除临时文件 | 成功，见 `preflight/volume.json`。开工可用外盘 331 GiB、内盘 22 GiB |
 
 旧事件区分：12 月 2 日停点 A、B 曾遇 Enable UI Automation，停点 B 原 material 日志为启用超时、执行 0 项。历史 AX 的 −25211 与截屏流 −3811 属于不同链；窗口已关闭时的 −3811 也不等于拒绝录屏。本次只使用正常测试所需的权限，沿用语音、麦克风及发行账号的原边界。用户本人已设定 A；如需恢复逐次认证，可本人执行 `sudo automationmodetool disable-automationmode-without-authentication`。
+
+### r1.9 设计方裁定
+
+02 §3.2 与 06 §8 在紧凑布局之后增加窄栏形态，未选中按钮为 24 × 24 pt；八个无既有锚点的 workbenchPopover 按 07 §6 居中。左侧模型模态筛选是独立的横向按钮行，实际入口为 SharedLibraryBrowser.modelGroups；用户指定本次仅登记，保留至下一批裁定。
