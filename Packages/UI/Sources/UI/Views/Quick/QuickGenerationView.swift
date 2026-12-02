@@ -43,6 +43,7 @@ struct QuickGenerationView: View {
     @State private var advanced = false
     @State private var audioPlayback = QuickAudioPlayback()
     @State private var savingResult = false
+    @State private var collectionFeedback: CollectionFeedback?
     @State private var history = false
     @State private var commandScope = WorkbenchCommandScope()
     @Environment(\.workbenchContentVisible) private var contentVisible
@@ -72,10 +73,6 @@ struct QuickGenerationView: View {
         return quick.error.map { WorkflowIssue($0, code: quick.errorCode, arguments: quick.errorArguments) }
     }
     @State private var inputNotice: String?
-    @State private var inputNoticeKey: String?
-    private var displayedInputNotice: String? {
-        inputNoticeKey.map { workflowText(language, $0) } ?? inputNotice
-    }
     @State private var inputAction: InputAction?
     @State private var preview: WorkflowAssetReference?
     @Environment(\.dLanguageStore) private var language
@@ -166,11 +163,13 @@ struct QuickGenerationView: View {
         }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
             inputAction?.feedbackValid = false
-            inputIssue = nil; inputIssueCode = nil; inputNotice = nil; inputNoticeKey = nil; history = false
+            collectionFeedback = nil
+            inputIssue = nil; inputIssueCode = nil; inputNotice = nil; history = false
         }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in
             inputAction?.feedbackValid = false
-            inputIssue = nil; inputIssueCode = nil; inputNotice = nil; inputNoticeKey = nil
+            collectionFeedback = nil
+            inputIssue = nil; inputIssueCode = nil; inputNotice = nil
         }
         .task(id: audioIdentity) {
             audioPlayback.stop()
@@ -180,10 +179,12 @@ struct QuickGenerationView: View {
             await audioPlayback.select(reference, store: quick.store)
         }
         .onChange(of: selectedMedia) { _, _ in
-            if quick.category == .audio || inputNoticeKey == "quick.audio.saved" {
-                inputIssue = nil; inputNotice = nil; inputNoticeKey = nil
+            collectionFeedback = nil
+            if quick.category == .audio {
+                inputIssue = nil; inputNotice = nil
             }
         }
+        .onChange(of: detailRun?.id) { _, _ in collectionFeedback = nil }
         .onChange(of: contentVisible) { _, visible in if !visible { audioPlayback.stop() } }
         .onDisappear { inputAction?.feedbackValid = false; audioPlayback.stop() }
     }
@@ -418,8 +419,11 @@ struct QuickGenerationView: View {
                 } else if let issue = visibleIssue(suppressComplexAudio: true) {
                     WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                         .foregroundStyle(.red).help(workbenchIssueSummary(issue, language: language))
+                } else if !quick.isRunning, let feedback = collectionFeedback, feedback.origin == .toolbar,
+                          isShowingResult(feedback.reference, from: .toolbar) {
+                    collectionStatus(feedback)
                 } else {
-                    Text(quick.isRunning ? runningStatus : displayedInputNotice ?? refinementText("saveNote"))
+                    Text(quick.isRunning ? runningStatus : inputNotice ?? refinementText("saveNote"))
                         .foregroundStyle(.secondary)
                         .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
                 }
@@ -530,9 +534,34 @@ struct QuickGenerationView: View {
         guard quick.category == .audio, contentVisible else { return "inactive" }
         return "\(ObjectIdentifier(quick.store)):\(quick.category.rawValue):\(selectedMedia?.assetID.uuidString ?? "none"):\(selectedMedia?.version.uuidString ?? "none"):\(contentVisible):\(detailRun?.id.uuidString ?? "none"):\(preview?.assetID.uuidString ?? "none")"
     }
-    private enum ResultActionOrigin {
+    private enum ResultActionOrigin: Equatable {
         case toolbar
         case card(QuickRunRecord.ID, detail: Bool)
+    }
+
+    private struct CollectionFeedback {
+        let reference: WorkflowAssetReference
+        let origin: ResultActionOrigin
+        let issue: WorkflowIssue?
+    }
+
+    private func isShowingResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) -> Bool {
+        guard contentVisible, preview == nil else { return false }
+        switch origin {
+        case .toolbar: return detailRun == nil && selectedMedia == reference
+        case .card(let id, let detail):
+            if detail { return detailRun?.id == id }
+            return detailRun == nil && (currentRuns.contains { $0.id == id } || (history && pastRuns.contains { $0.id == id }))
+        }
+    }
+
+    @ViewBuilder private func collectionStatus(_ feedback: CollectionFeedback) -> some View {
+        if let issue = feedback.issue {
+            WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
+                .foregroundStyle(.red)
+        } else {
+            Text(audioText("saved")).foregroundStyle(.secondary)
+        }
     }
 
     private func saveResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) async {
@@ -540,23 +569,19 @@ struct QuickGenerationView: View {
         let owner = model.projectSession
         let category = quick.category
         let draftID = quick.draft?.id
+        let beganInProject = owner.currentStore === source
         func stillVisible() -> Bool {
-            guard contentVisible, quick.store === source, quick.category == category, quick.draft?.id == draftID else { return false }
-            switch origin {
-            case .toolbar: return detailRun == nil && selectedMedia == reference
-            case .card(let id, let detail):
-                if detail { return detailRun?.id == id }
-                return detailRun == nil && quick.visibleRuns.contains { $0.id == id && references($0).contains(reference) }
-            }
+            quick.store === source && quick.category == category && quick.draft?.id == draftID &&
+                (owner.currentStore === source) == beganInProject && isShowingResult(reference, from: origin)
         }
         guard !savingResult, stillVisible() else { return }
         savingResult = true
+        collectionFeedback = nil
         inputIssue = nil
         inputNotice = nil
-        inputNoticeKey = nil
         defer { savingResult = false }
         do {
-            guard owner.currentStore === source else { throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged") }
+            guard beganInProject else { throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged") }
             if owner.workflow == nil { await owner.openWorkflow() }
             guard owner.currentStore === source, let controller = owner.workflow,
                   controller.services.store === source, let identity = controller.assetLibraryOwner else {
@@ -565,13 +590,11 @@ struct QuickGenerationView: View {
             try await controller.setCollected([.asset(reference)], collected: true, owner: identity)
             guard owner.currentStore === source else { return }
             onAssetsChanged()
-            if stillVisible() { inputNoticeKey = "quick.audio.saved" }
+            if stillVisible() { collectionFeedback = .init(reference: reference, origin: origin, issue: nil) }
         } catch {
             guard stillVisible() else { return }
-            let issue = WorkflowIssue.presentation(for: error)
-            inputIssue = error.localizedDescription
-            inputIssueCode = issue?.code
-            inputIssueArguments = issue?.arguments ?? [:]
+            collectionFeedback = .init(reference: reference, origin: origin,
+                issue: WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription))
         }
     }
     private var currentRuns: [QuickRunRecord] {
@@ -587,6 +610,7 @@ struct QuickGenerationView: View {
             if single {
                 ForEach(references(run), id: \.self) { reference in
                     actionCapsule { referenceButtons(reference, from: .card(run.id, detail: false), iconsOnly: true) }
+                    cardCollectionStatus(reference, runID: run.id, detail: false)
                 }
                 ForEach(run.outputs.keys.sorted(), id: \.self) { key in
                     if let value = run.outputs[key]?.datum, run.outputs[key]?.asset == nil, value.text == nil {
@@ -615,6 +639,12 @@ struct QuickGenerationView: View {
                 .buttonStyle(ChatChromeIconStyle(diameter: 24)).accessibilityLabel(name).help(name)
         } else {
             Button(name, action: action)
+        }
+    }
+
+    @ViewBuilder private func cardCollectionStatus(_ reference: WorkflowAssetReference, runID: QuickRunRecord.ID, detail: Bool) -> some View {
+        if let feedback = collectionFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
+            collectionStatus(feedback).font(.caption)
         }
     }
 
@@ -657,6 +687,7 @@ struct QuickGenerationView: View {
                     else if !WorkflowModelRoutes.isLanguage(run.draft.node.operationID) { QuickAssetPreview(store: quick.store, reference: reference, compact: true) }
                     if !single {
                         HStack { referenceButtons(reference, from: .card(run.id, detail: true), iconsOnly: false) }
+                        cardCollectionStatus(reference, runID: run.id, detail: true)
                     }
                 }
             }
@@ -714,6 +745,7 @@ struct QuickGenerationView: View {
     }
     private func startInputAction(_ action: @escaping (UUID) async -> Void) -> Bool {
         guard inputAction == nil else { return false }
+        collectionFeedback = nil
         let ticket = UUID()
         inputAction = InputAction(ticket: ticket)
         Task {
@@ -757,7 +789,6 @@ struct QuickGenerationView: View {
             ? inputLabel("cancelled")
             : result.message
         inputImportResult = result
-        inputNoticeKey = nil
         inputNotice = result.copied > 0
             ? inputLabel("copied")
             : nil

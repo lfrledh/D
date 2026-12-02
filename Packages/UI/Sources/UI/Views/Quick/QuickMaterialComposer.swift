@@ -306,8 +306,8 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
                 guard isCurrent(draft), drop.releaseID == nil, index != nil, items.count > 1 else { return }
                 let source = QuickMaterialDropState.ItemKey(port: port.id, item: id)
-                let order = QuickMaterialDropState.Order(scope: scope, source: source, items: items)
-                drop.order = order
+                if drop.order == nil { drop.order = .init(scope: scope, source: source, items: items) }
+                guard let order = drop.order, order.scope == scope, order.source == source else { return }
                 drop.insertion = drop.insertion(at: point, order: order)
             },
             dragEnded: { point in
@@ -327,6 +327,12 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     for _ in 0..<abs(destination - source) {
                         try quick.moveInputAsset(id, by: direction, port: port, draftID: draft.id)
                     }
+                }
+            },
+            dragCancelled: {
+                if drop.order?.source == .init(port: port.id, item: id) {
+                    drop.order = nil
+                    drop.insertion = nil
                 }
             },
             move: { offset in
@@ -417,6 +423,8 @@ private struct QuickMaterialAssetChip: View {
     let orderSpace: UUID
     let dragChanged: (CGPoint) -> Void
     let dragEnded: (CGPoint) -> Void
+    let dragCancelled: () -> Void
+    @GestureState private var ordering = false
     let move: (Int) -> Void
     let remove: () -> Void
     let clear: () -> Void
@@ -446,9 +454,11 @@ private struct QuickMaterialAssetChip: View {
             if editable, index != nil, count > 1 {
                 previewButton.highPriorityGesture(
                     DragGesture(minimumDistance: 4, coordinateSpace: .named(orderSpace))
+                        .updating($ordering) { _, active, _ in active = true }
                         .onChanged { dragChanged($0.location) }
                         .onEnded { dragEnded($0.location) }
                 )
+                .onChange(of: ordering) { _, active in if !active { dragCancelled() } }
             } else {
                 previewButton
             }
