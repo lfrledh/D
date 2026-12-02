@@ -21,6 +21,7 @@ public struct WorkbenchSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.lowMemoryDecisions) private var lowMemoryDecisions
     @Environment(\.workbenchTips) private var tips
+    @Environment(\.workbenchContentClosesSheet) private var contentClosesSheet
     @WorkbenchDismiss private var dismiss
 
     public init(model: WorkbenchModel, library: ModelLibraryModel, language: UILanguageStore,
@@ -58,11 +59,11 @@ public struct WorkbenchSettingsView: View {
     @ViewBuilder private func settingsPage(_ section: Section) -> some View {
         switch section {
                     case .about:
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("D").font(.title)
+                        WorkbenchSheetForm {
+                            Text("D").workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                             Button(workflowText(language, "tips.settings")) { tips?.presented = true }
                                 .disabled(tips == nil).accessibilityIdentifier("settings-tips")
-                        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
                     case .appearance:
                         ChatDisplayPreferencesPanel(state: model.chatDisplaySettings)
                             .accessibilityIdentifier("settings-appearance-scroll")
@@ -86,56 +87,43 @@ public struct WorkbenchSettingsView: View {
                             if let error = library.errorMessage { WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red) }
                         }
                     case .models:
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 20) {
-                                if let lowMemoryDecisions { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
-                                ModelStorageDownloadSettings(model: library)
-                            }.padding(20)
+                        WorkbenchSheetForm {
+                            if let lowMemoryDecisions { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
+                            ModelStorageDownloadSettings(model: library)
                         }
                     case .network:
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text(text("proxyNote")).font(.caption).foregroundStyle(.secondary)
-                                Divider()
-                                if let chat { ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid()) } else { unavailableChat }
-                            }.padding(20)
+                        WorkbenchSheetForm {
+                            Text(text("proxyNote")).font(.caption).foregroundStyle(.secondary)
+                            if let chat { ChatSearchCredentialsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid()) } else { unavailableChat }
                         }
                     case .defaults:
-                        ScrollView {
+                        WorkbenchSheetForm {
                             if let chat {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary) }
-                                    ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid())
-                                }.padding(20)
-                            } else { unavailableChat.padding(20) }
+                                if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary) }
+                                ChatDefaultsSettingsPanel(chat: chat, isAvailable: isChatContextValid).disabled(!isChatContextValid())
+                            } else { unavailableChat }
                         }
                     case .voice:
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Toggle(text("endSound"), isOn: Binding(
-                                    get: { model.chatDisplaySettings.preferences.endSound == true },
-                                    set: { value in var next = model.chatDisplaySettings.preferences; next.endSound = value; model.chatDisplaySettings.update(next) }))
-                                    .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                    .accessibilityIdentifier("chat-display-end-sound")
-                                if let chat { ChatSpeechSettingsPanel(chat: chat).disabled(!isChatContextValid()) } else { unavailableChat }
-                            }.padding(20)
+                        WorkbenchSheetForm {
+                            Toggle(text("endSound"), isOn: Binding(
+                                get: { model.chatDisplaySettings.preferences.endSound == true },
+                                set: { value in var next = model.chatDisplaySettings.preferences; next.endSound = value; model.chatDisplaySettings.update(next) }))
+                                .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
+                                .accessibilityIdentifier("chat-display-end-sound")
+                            if let chat { ChatSpeechSettingsPanel(chat: chat).disabled(!isChatContextValid()) } else { unavailableChat }
                         }
                     case .assistance:
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text(title(.assistance)).font(.headline)
-                                WorkflowKeyboardSettings(state: model.chatDisplaySettings)
-                                Divider()
-                                WorkbenchPicker(text("sendShortcut"), selection: Binding(
-                                    get: { model.chatDisplaySettings.preferences.sendShortcut },
-                                    set: { value in var next = model.chatDisplaySettings.preferences; next.sendShortcut = value; model.chatDisplaySettings.update(next) })) {
-                                        WorkbenchChoice("Command–Return", value:ChatDisplayPreferences.SendShortcut.commandReturn)
-                                        WorkbenchChoice(text("return"), value:ChatDisplayPreferences.SendShortcut.return)
-                                    }.accessibilityIdentifier("chat-display-send-shortcut")
-                                    .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
-                                Text(text("inputHelp2"))
-                                Divider()
-                                Text(text("canvas")).font(.headline)
+                        WorkbenchSheetForm {
+                            WorkflowKeyboardSettings(state: model.chatDisplaySettings)
+                            WorkbenchPicker(text("sendShortcut"), selection: Binding(
+                                get: { model.chatDisplaySettings.preferences.sendShortcut },
+                                set: { value in var next = model.chatDisplaySettings.preferences; next.sendShortcut = value; model.chatDisplaySettings.update(next) })) {
+                                    WorkbenchChoice("Command–Return", value:ChatDisplayPreferences.SendShortcut.commandReturn)
+                                    WorkbenchChoice(text("return"), value:ChatDisplayPreferences.SendShortcut.return)
+                                }.accessibilityIdentifier("chat-display-send-shortcut")
+                                .disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
+                            Text(text("inputHelp2"))
+                            SwiftUI.Section(text("canvas")) {
                                 HStack {
                                     Text(text("wheelSpeed")).workbenchHelp("WORKSPACE-ZOOM-SPEED")
                                     Spacer()
@@ -159,7 +147,7 @@ public struct WorkbenchSettingsView: View {
                                     }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                                 }.disabled(model.chatDisplaySettings.hasInvalidStoredRecord)
                                 Text(text("canvasHelp"))
-                            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
         }
     }
@@ -182,9 +170,11 @@ public struct WorkbenchSettingsView: View {
             if let searchTargetLabel {
                 Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
             }
-            Button(text("done"), action: dismiss)
-                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: 0.10))
-                .accessibilityIdentifier("child-panel-close")
+            if contentClosesSheet {
+                Button(text("done"), action: dismiss)
+                    .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: 0.10))
+                    .accessibilityIdentifier("child-panel-close")
+            }
         }
         .padding(6).frame(width: 196)
         .background(ink.opacity(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock))
@@ -214,15 +204,16 @@ public struct WorkbenchSettingsView: View {
                             .preferredColorScheme(colorScheme)
                             .foregroundStyle(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor,
                                 model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).secondaryColor)
-                            .tint(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).accentColor)
-                            .disabled(selected != section),
-                            visible: selected == section, identifier: "settings-page-" + section.rawValue)
+                            .tint(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).accentColor),
+                            visible: selected == section, identifier: "settings-page-" + section.rawValue,
+                            acceptsInput: selected == section)
                             .allowsHitTesting(selected == section).accessibilityHidden(selected != section)
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }.padding(.top, 8).padding(.trailing, 4)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .preference(key: WorkbenchSettingsSheetPreference.self, value: true)
             .environment(\.workbenchHelpStore, featureHelp)
             .workbenchSheet(item: $featureHelp.presentation, title: workflowText(nil, "childPanel.name.help")) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
             .workbenchTheme(paintsCanvas: false)

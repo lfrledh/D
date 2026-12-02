@@ -103,6 +103,19 @@ extension EnvironmentValues {
     var projectedValue: @MainActor () -> Void { { if let panel { panel.commit() } else { native() } } }
 }
 
+/// The actual settings view declares its layout even when the startup-recovery
+/// entry wraps it in a stack with an error notice. Nested sheets have their own host.
+struct WorkbenchSettingsSheetPreference: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var workbenchContentClosesSheet = true
+}
+
 public struct WorkbenchChildPanelSize: Equatable {
     public init(width: CGFloat = 840, height: CGFloat = 560, download: Bool = false) { self.width = width; self.height = height; self.download = download }
     var width: CGFloat = 840
@@ -313,6 +326,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     let gate: WorkbenchChildCloseGate
     let host: WorkbenchChildHostingView
     var size: WorkbenchChildPanelSize
+    var contentIsSettings = false { didSet { if oldValue != contentIsSettings { needsLayout = true } } }
     weak var previousResponder: NSResponder?
     weak var previousEditorDelegate: AnyObject?
     func captureFocus(_ window: NSWindow) {
@@ -334,7 +348,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override func layout() {
         super.layout()
-        let resolved = size.resolve(in: bounds.size)
+        let resolved = (contentIsSettings ? WorkbenchChildPanelSize.settings : size).resolve(in: bounds.size)
         host.frame = .init(x: (bounds.width - resolved.width) / 2, y: (bounds.height - resolved.height) / 2,
                            width: resolved.width, height: resolved.height)
     }
@@ -423,11 +437,14 @@ private struct WorkbenchChildSurface: View {
     let title: String
     @Environment(\.dLanguageStore) private var language
     let includesNavigationHeader: Bool
+    var onSettingsLayout: ((Bool) -> Void)?
+    @State private var hasSettingsContent = false
+    private var contentClosesSheet: Bool { includesNavigationHeader || hasSettingsContent }
     private let shape = RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.childRadius, style: .continuous)
     private func t(_ key: String) -> String { workflowText(language, "childPanel." + key) }
     var body: some View {
         VStack(spacing: 0) {
-            if !includesNavigationHeader {
+            if !contentClosesSheet {
                 HStack {
                     Text(title).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).lineLimit(2)
                     Spacer(minLength: 12)
@@ -443,6 +460,12 @@ private struct WorkbenchChildSurface: View {
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().disabled(gate.saving)
         }
+        .onPreferenceChange(WorkbenchSettingsSheetPreference.self) { preference in
+            guard preference != hasSettingsContent else { return }
+            hasSettingsContent = preference
+            onSettingsLayout?(preference)
+        }
+        .environment(\.workbenchContentClosesSheet, contentClosesSheet)
         .padding(12)
         .workbenchSheetFont(WorkbenchDesign.Font.body)
         .environment(\.workbenchChildClose, gate)
@@ -605,7 +628,8 @@ private struct ChildPresentation: NSViewRepresentable {
             }
             var childEnvironment = environment
             childEnvironment.workbenchBackground = presentedBackground
-            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader)
+            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader,
+                onSettingsLayout: { [weak self] value in self?.overlay?.contentIsSettings = value })
                 .environment(\.self, childEnvironment))
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
