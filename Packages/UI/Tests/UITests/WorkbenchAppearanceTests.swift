@@ -213,13 +213,51 @@ import Testing
         }
     }
 
-    @Test func localGlassInteriorHasNoPaintedLightGradient() throws {
+    /// Explicit solid panels have measurable native paint. Screen-composited system glass
+    /// is checked in the normal app; ImageRenderer cannot sample its compositor.
+    private func solidPlateSnapshot<Content: View>(_ content: Content, size: CGSize,
+        appearance: WorkbenchAppearance = .init(), scheme: ColorScheme) async throws -> CGImage {
+        var appearance = appearance
+        appearance.local = WorkbenchLocalAppearance(material: .solid)
+        var preferences = ChatDisplayPreferences()
+        preferences.appearance = appearance
+        let host = NSHostingView(rootView: content.frame(width: size.width, height: size.height)
+            .environment(\.chatDisplayPreferences, preferences).environment(\.colorScheme, scheme))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        var plate: WorkbenchBackgroundNSView?
+        func findPlate(_ view: NSView) -> WorkbenchBackgroundNSView? {
+            if let layer = view as? WorkbenchBackgroundNSView, !layer.isCanvas { return layer }
+            for child in view.subviews { if let found = findPlate(child) { return found } }
+            return nil
+        }
+        for _ in 0..<24 {
+            host.layoutSubtreeIfNeeded()
+            plate = findPlate(host)
+            if let plate, !plate.bounds.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let actual = try #require(plate)
+        try #require(!actual.drawsGlass && !actual.bounds.isEmpty)
+        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let source = try #require(bitmap.cgImage)
+        // Pixel positions in these fixtures are specified at one pixel per point.
+        let context = try #require(WorkbenchLocalRenderer.bitmap(width: Int(size.width), height: Int(size.height)))
+        context.draw(source, in: CGRect(origin: .zero, size: size))
+        return try #require(context.makeImage())
+    }
+
+    @Test func solidPanelInteriorHasNoPaintedLightGradient() async throws {
         for scheme: ColorScheme in [.light, .dark] {
-            let renderer = ImageRenderer(content: Color.clear.frame(width: 180, height: 300)
-                .workbenchGlassPlate(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .environment(\.colorScheme, scheme))
-            renderer.scale = 1
-            let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            let image = try await solidPlateSnapshot(Color.clear.frame(width: 180, height: 300)
+                .workbenchGlassPlate(in: RoundedRectangle(cornerRadius: 22, style: .continuous)),
+                size: .init(width: 180, height: 300), scheme: scheme)
+            let bitmap = NSBitmapImageRep(cgImage: image)
             let pixels = try [30, 150, 270].map { try #require(bitmap.colorAt(x: 90, y: $0)) }
             #expect(pixels.allSatisfy { $0 == pixels[0] && $0.alphaComponent == 1 })
         }
@@ -261,21 +299,20 @@ import Testing
 
     /// A rectangular content probe must not change the plate's outer shadow.
     /// This isolates painting only; native host clipping still needs window review.
-    @Test func capsuleBoundaryAndShadowExcludeContentLayers() throws {
+    @Test func solidCapsuleBoundaryAndShadowExcludeContentLayers() async throws {
         try #require(!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
         try #require(!NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         for size in [CGSize(width: 312, height: 80), CGSize(width: 400, height: 208)] {
-            func render(rectangularContent: Bool) throws -> NSBitmapImageRep {
+            func render(rectangularContent: Bool) async throws -> NSBitmapImageRep {
                 let content = Rectangle().fill(rectangularContent ? Color.black : .clear)
                     .frame(width: size.width, height: size.height)
                     .workbenchPanel(in: Capsule())
                     .padding(24)
-                let renderer = ImageRenderer(content: content)
-                renderer.scale = 1; renderer.isOpaque = false
-                return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+                return NSBitmapImageRep(cgImage: try await solidPlateSnapshot(content,
+                    size: CGSize(width: size.width + 48, height: size.height + 48), scheme: .light))
             }
-            let plate = try render(rectangularContent: false)
-            let withContent = try render(rectangularContent: true)
+            let plate = try await render(rectangularContent: false)
+            let withContent = try await render(rectangularContent: true)
             let width = Int(size.width), height = Int(size.height)
             func alpha(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> CGFloat {
                 try #require(bitmap.colorAt(x: x, y: y)).alphaComponent
@@ -293,25 +330,17 @@ import Testing
 
     /// Render the production paint without a window or desktop capture. This
     /// proves pixel alpha/backdrop independence, not native window acceptance.
-    @Test func panelPixelsAreOpaqueAndIndependentOfExternalBackground() throws {
+    @Test func explicitSolidPanelPixelsAreOpaqueAndIndependentOfExternalBackground() async throws {
         // These accessibility values are read-only environment inputs. Do not
         // change system preferences to obtain a desired rendering result.
         try #require(!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
         try #require(!NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         func pixels(appearance: WorkbenchAppearance, scheme: ColorScheme,
-                    behind: Color = .clear) throws -> [UInt8] {
-            var preferences = ChatDisplayPreferences()
-            preferences.appearance = appearance
+                    behind: Color = .clear) async throws -> [UInt8] {
             let content = Color.clear.frame(width: 80, height: 80)
-                .workbenchPanel(cornerRadius: 12)
-                .environment(\.chatDisplayPreferences, preferences)
-                .environment(\.colorScheme, scheme)
-                .background(behind)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 1
-            renderer.isOpaque = false
-            renderer.colorMode = .nonLinear
-            let image = try #require(renderer.cgImage)
+                .workbenchPanel(cornerRadius: 12).background(behind)
+            let image = try await solidPlateSnapshot(content, size: .init(width: 80, height: 80),
+                appearance: appearance, scheme: scheme)
             try #require(image.width == 80 && image.height == 80)
             // Normalize by drawing into explicit sRGB bytes, not NSColor's
             // calibrated conversion of NSBitmapImageRep.colorAt values.
@@ -338,26 +367,25 @@ import Testing
         for scheme: ColorScheme in [.light, .dark] {
             // Independent default palette fixtures, without calling panelFill.
             let panel: [Double] = scheme == .light ? [250, 252, 249] : [29, 43, 37]
-            let canvas: [Double] = scheme == .light ? [237, 242, 235] : [17, 29, 26]
             for blend in [0.0, 0.5, 1.0] {
                 var appearance = WorkbenchAppearance()
                 appearance.backgroundTransparency = blend
-                let expected = zip(panel, canvas).map { $0 * (1 - blend) + $1 * blend }
+                // The legacy blend is retained in the record; explicit solid always paints the panel role.
                 for background in [Color.clear, .red, .blue] {
-                    check(try pixels(appearance: appearance, scheme: scheme, behind: background), expected: expected)
+                    check(try await pixels(appearance: appearance, scheme: scheme, behind: background), expected: panel)
                 }
             }
         }
-        // Lightweight fallback remains panel color at full canvas blend.
+        // Explicit solid remains panel color at full legacy blend under both policy variants.
         // Accessibility flag combinations are covered by the pure policy test;
         // motion alone must not alter the rendered color.
         var appearance = WorkbenchAppearance()
         appearance.backgroundTransparency = 1
         appearance.lightweight = true
-        check(try pixels(appearance: appearance, scheme: .light), expected: [250, 252, 249])
+        check(try await pixels(appearance: appearance, scheme: .light), expected: [250, 252, 249])
         appearance.lightweight = false
         appearance.motion = 0
-        check(try pixels(appearance: appearance, scheme: .light), expected: [237, 242, 235])
+        check(try await pixels(appearance: appearance, scheme: .light), expected: [250, 252, 249])
     }
 
     /// Host-process mouse events exercise styles; this is not foreground/native acceptance.

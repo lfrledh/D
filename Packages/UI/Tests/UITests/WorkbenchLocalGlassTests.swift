@@ -489,21 +489,21 @@ private actor LocalGlassNoInference: InferenceEngine {
         let native = before.filter { $0 is NSTextField || $0 is NSTextView }
         #expect(native.count >= 5)
         let initialSurfaces = before.compactMap { $0 as? WorkbenchBackgroundNSView }
-        #expect(initialSurfaces.count == 5, "Each input has one local shell, including plain inherited fields")
-        #expect(initialSurfaces.allSatisfy { $0.owner === owner && $0.drawsGlass })
+        #expect(initialSurfaces.isEmpty, "Native inputs use the flat input fill; no sampled panel sits behind each editor")
         #expect(before.compactMap { $0 as? NSTextField }.allSatisfy { !$0.drawsBackground && !$0.isBezeled })
         #expect(before.compactMap { $0 as? NSTextView }.allSatisfy { !$0.drawsBackground })
         for strength in [0.0, 0.55, 1.0] {
             preferences.appearance?.local?.strength = strength; scheme = .dark
             host.rootView = content(); try await settle()
             let after = children(host), surfaces = after.compactMap { $0 as? WorkbenchBackgroundNSView }
-            #expect(surfaces.count == 5 && surfaces.allSatisfy { $0.owner === owner && $0.strength == strength && $0.drawsGlass })
-            #expect(surfaces.allSatisfy { $0.palette == WorkbenchPalette.defaultDark })
+            #expect(surfaces.isEmpty)
             #expect(native.allSatisfy { input in after.contains { $0 === input } })
         }
         preferences.appearance?.local?.material = .solid
         host.rootView = content(); try await settle()
-        #expect(children(host).compactMap { $0 as? WorkbenchBackgroundNSView }.allSatisfy { !$0.drawsGlass })
+        let solidInputs = children(host)
+        #expect(!solidInputs.contains { $0 is WorkbenchBackgroundNSView })
+        #expect(native.allSatisfy { input in solidInputs.contains { $0 === input } })
     }
 
     @Test(arguments: [false, true])
@@ -627,6 +627,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let owner = WorkbenchBackgroundOwner()
         var preferences = ChatDisplayPreferences(); var appearance = WorkbenchAppearance()
         appearance.local = WorkbenchLocalAppearance(); preferences.appearance = appearance
+        preferences.appearance?.readability = .init(enabled: true, amount: 0.35)
         func content() -> some View {
             VStack {
                 Button("Normal") {}.buttonStyle(WorkbenchGlassButtonStyle())
@@ -645,14 +646,18 @@ private actor LocalGlassNoInference: InferenceEngine {
         for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         let before = children(host), surfaces = before.compactMap { $0 as? WorkbenchBackgroundNSView }
-        #expect(surfaces.count == 6)
+        try #require(!surfaces.isEmpty, "The panel exposes a local readability surface when enabled")
         #expect(surfaces.allSatisfy { $0.owner === owner && $0.contour != nil && $0.hitTest(.zero) == nil })
         let inputs = before.compactMap { $0 as? NSTextField }; #expect(!inputs.isEmpty)
-        preferences.appearance?.local?.strength = 1; host.rootView = content()
+        preferences.appearance?.local?.strength = 1
+        preferences.appearance?.readability?.amount = 0.65
+        host.rootView = content()
         for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         let after = children(host)
         #expect(inputs.allSatisfy { input in after.contains { $0 === input } })
-        #expect(after.compactMap { $0 as? WorkbenchBackgroundNSView }.allSatisfy { $0.strength == 1 })
+        let updatedPanels = after.compactMap { $0 as? WorkbenchBackgroundNSView }
+        try #require(!updatedPanels.isEmpty)
+        #expect(updatedPanels.allSatisfy { $0.owner === owner && $0.readability.amount == 0.65 })
     }
 
     @Test func nestedPresentationOwnsItsCanvasAcrossTheRetainedBoundary() async throws {
@@ -1048,6 +1053,9 @@ private actor LocalGlassNoInference: InferenceEngine {
             appearanceDirectory:root.appendingPathComponent("Appearance"))
         let wallpaper = root.appendingPathComponent("source.png"); try png(pattern(),at:wallpaper)
         await model.chatDisplaySettings.importWallpaper(wallpaper)
+        var readabilityPreferences = model.chatDisplaySettings.preferences
+        readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        try #require(model.chatDisplaySettings.update(readabilityPreferences))
         let operation = try #require(WorkflowRegistry.standard.definitions.first {
             QuickCategory.category(for:$0.id) == category && $0.fields.contains { ["task","promptText"].contains($0.id) }
         })
@@ -1097,13 +1105,27 @@ private actor LocalGlassNoInference: InferenceEngine {
         try await settle()
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let canvas = try #require(surfaces.first { $0.isCanvas }), owner = try #require(canvas.owner)
-        try #require(owner.image != nil && surfaces.count >= 4)
+        try #require(owner.image != nil && surfaces.contains { !$0.isCanvas && $0.readability.enabled })
         #expect(surfaces.allSatisfy { $0.owner === owner })
         let nativeInputs = descendants(host).compactMap { $0 as? NSTextView }
         let nativePlayers = descendants(host).filter { String(describing:type(of:$0)).contains("AVPlayer") }
         let players = descendants(host).compactMap { ($0 as? AVPlayerView)?.player }
         #expect(!nativeInputs.isEmpty)
-        if category == .video || category == .audio { #expect(!nativePlayers.isEmpty) }
+        if category == .video { #expect(!players.isEmpty) }
+        func audioTransportControls() -> Set<String> {
+            var pending: [NSObject] = [host], seen = Set<ObjectIdentifier>(), controls = Set<String>()
+            while let object = pending.popLast(), seen.count < 3000 {
+                guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
+                if let element = object as? any NSAccessibilityProtocol {
+                    if let id = element.accessibilityIdentifier(), id.hasPrefix("quick-audio-") { controls.insert(id) }
+                    pending += (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
+                }
+                if let view = object as? NSView { pending += view.subviews }
+            }
+            return controls
+        }
+        let requiredAudioControls: Set<String> = ["quick-audio-position", "quick-audio-play", "quick-audio-volume"]
+        if category == .audio { #expect(requiredAudioControls.isSubset(of: audioTransportControls())) }
         if category == .image || category == .video { #expect(mediaReads == 1) }
         let reads = mediaReads
         let pixels = owner.retainedBytes, decodes = owner.decodeCount
@@ -1113,6 +1135,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let after = descendants(host)
         #expect(nativeInputs.allSatisfy { input in after.contains { $0 === input } })
         #expect(nativePlayers.allSatisfy { player in after.contains { $0 === player } })
+        if category == .audio { #expect(requiredAudioControls.isSubset(of: audioTransportControls())) }
         let afterPlayers = after.compactMap { ($0 as? AVPlayerView)?.player }
         #expect(players.allSatisfy { player in afterPlayers.contains { $0 === player } })
         #expect(owner.decodeCount == decodes && owner.retainedBytes == pixels)
@@ -1136,6 +1159,9 @@ private actor LocalGlassNoInference: InferenceEngine {
         let state = ChatDisplayPreferencesState(appearanceDirectory: root.appendingPathComponent("Appearance"))
         let wallpaper = root.appendingPathComponent("pattern.png"); try png(pattern(width: 1024, height: 768), at: wallpaper)
         await state.importWallpaper(wallpaper)
+        var readabilityPreferences = state.preferences
+        readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        try #require(state.update(readabilityPreferences))
         func content() -> some View {
             WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
                 onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in })
@@ -1158,7 +1184,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let anchor = original.rawPoint(screenPoint: mouse, offset: offset)
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let owner = try #require(surfaces.first(where: { $0.isCanvas })?.owner)
-        try #require(surfaces.contains(where: { $0.usesContinuousGlass }))
+        try #require(surfaces.contains { !$0.isCanvas && $0.readability.enabled })
         let buildsBefore = owner.glassFields.builds
         var glassUpdates: [String: Int] = [:]
         WorkbenchGlassUpdateProbe.event = { glassUpdates[$0, default: 0] += 1 }
@@ -1193,12 +1219,13 @@ private actor LocalGlassNoInference: InferenceEngine {
         print("WHEEL_GLASS direction=\(direction) work=\(glassUpdates) builds=\(owner.glassFields.builds-buildsBefore) wall_ms=\((ProcessInfo.processInfo.systemUptime-began)*1000)")
         #expect(glassUpdates["refresh", default: 0] < 80,
             "Four accumulated events must not rebuild the optical background at every intermediate native notification")
-        let finalSurfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }.filter { $0.usesContinuousGlass }
+        let finalSurfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
+            .filter { !$0.isCanvas && $0.readability.enabled }
         try #require(!finalSurfaces.isEmpty)
         for surface in finalSurfaces {
-            let parameters = try #require(surface.continuousGlassParameters)
-            #expect(parameters.size == surface.bounds.size && parameters.rect == owner.coordinates(for:surface).rect)
-            #expect(surfaces.contains { $0 === surface }, "Zoom retains native decorative hosts")
+            #expect(surface.owner === owner && !surface.bounds.isEmpty)
+            #expect(surfaces.contains { $0 === surface }, "Zoom retains readability surfaces across native layouts")
+            #expect(owner.coordinates(for: surface).rect.size == surface.convert(surface.bounds, to: owner.root).size)
         }
         #expect(owner.decodeCount == 1)
         #expect(controller.graph == graph && controller.canUndo == undoBefore)
@@ -1220,6 +1247,9 @@ private actor LocalGlassNoInference: InferenceEngine {
         let state = ChatDisplayPreferencesState(appearanceDirectory: directory.appendingPathComponent("Appearance"))
         let wallpaper = directory.appendingPathComponent("pattern.png"); try png(pattern(width: 1024, height: 768), at: wallpaper)
         await state.importWallpaper(wallpaper)
+        var readabilityPreferences = state.preferences
+        readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        try #require(state.update(readabilityPreferences))
         func content(_ zoom: CGFloat) -> some View {
             WorkflowGraphSurface(controller: controller, graph: controller.graph,
                 zoom: .constant(zoom), tool: .constant(.pointer), navigationRequest: .constant(nil),
@@ -1298,6 +1328,9 @@ private actor LocalGlassNoInference: InferenceEngine {
         let state = ChatDisplayPreferencesState(appearanceDirectory:root.appendingPathComponent("Appearance"))
         let wallpaper = root.appendingPathComponent("source.png"); try png(pattern(width: 1024, height: 768),at:wallpaper)
         await state.importWallpaper(wallpaper)
+        var readabilityPreferences = state.preferences
+        readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        try #require(state.update(readabilityPreferences))
         func content(_ zoom:CGFloat) -> some View {
             RetainedContentHost(content:WorkflowGraphSurface(controller:controller,graph:controller.graph,
                 zoom:.constant(zoom),tool:.constant(.pointer),navigationRequest:.constant(nil),

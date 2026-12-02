@@ -270,7 +270,8 @@ private actor LayoutNoInference: InferenceEngine {
             for zoom: CGFloat in [1, 1.5] {
                 var anchors: [WorkflowPortIdentity: CGPoint] = [:]
                 host.rootView = AnyView(WorkflowGraphSurface(controller: controller, graph: graph, zoom: .constant(zoom), tool: .constant(.pointer), navigationRequest: .constant(nil), viewportInteractionLocked: .constant(false), viewContext: .init(projectID: controller.projectID, rootGraphID: controller.rootGraph?.id, bodyPath: []), pendingConnection: .constant(nil), selectedConnectionID: .constant(nil), readOnly: false, onPlan: { _,_ in }, portCenterObserver: { anchors = $0 })
-                    .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale])))
+                    .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale]))
+                    .id("\(locale)-\(zoom)"))
                 for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
                 let ports = descendants(host).compactMap { $0 as? WorkflowPortDragView }
                 let plates = descendants(host).compactMap { $0 as? WorkflowNodePlateView }.sorted { $0.convert(.zero, to: host).x < $1.convert(.zero, to: host).x }
@@ -431,8 +432,8 @@ private actor LayoutNoInference: InferenceEngine {
     @Test func approvedLayoutCopyUsesActualLanguageResources() throws {
         for locale in ["zh-Hans", "en"] {
             let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
-            #expect(language.text("workflow.dock.stopRemaining", fallback: "MISSING") == (locale == "en" ? "Stop remaining generations" : "停止剩余生成"))
-            #expect(language.text("metadata.panel.workspace.singleNote", fallback: "MISSING") == (locale == "en" ? "Rerun only the target node, using the upstream assets explicitly selected from previous runs." : "只重新运行目标节点，使用明确选择的上游历史资产。"))
+            #expect(language.text("workflow.dock.stopRemaining", fallback: "MISSING") == (locale == "en" ? "Cancel Remaining Tasks" : "取消剩余任务"))
+            #expect(language.text("metadata.panel.workspace.singleNote", fallback: "MISSING") == (locale == "en" ? "Run only this node again, using the existing outputs you select as inputs." : "只重新运行这个节点，输入使用你选择的已有输出。"))
         }
     }
 

@@ -218,16 +218,22 @@ struct ContainerProjectionIdentity: Equatable {
     }
 
     @WorkbenchMenuBuilder private var candidateActions: WorkbenchMenuRows {
-        if !expandedPresentation && forcedStepID == nil {
+        if supportsCandidateCollection && !expandedPresentation && forcedStepID == nil {
             WorkbenchMenuAction(workflowText(language, "workflow.node.candidateDetails")) { presentation.expanded = true }
             WorkbenchMenuDivider()
         }
-        WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(review && !mutable)
+        if supportsCandidateCollection {
+            WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(review && !mutable)
+        }
         WorkbenchMenuAction(t("invert")) { selectAll(invert: true) }.disabled(review && !mutable)
-        WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
+        if supportsCandidateCollection {
+            WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
+        }
         WorkbenchMenuDivider()
-        WorkbenchMenuAction(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }
-            .disabled(chosen.isEmpty).help(t("library.add.help"))
+        if supportsCandidateCollection {
+            WorkbenchMenuAction(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }
+                .disabled(chosen.isEmpty).help(t("library.add.help"))
+        }
         WorkbenchMenuAction(CommonText.saveAllToProjectAssetLibrary.text(language)) { collect(rows) }.disabled(rows.isEmpty)
         WorkbenchMenuAction(CommonText.showInProjectAssetLibrary.text(language)) { showInLibrary(chosen.isEmpty ? rows : chosen) }.disabled(rows.isEmpty || navigation == nil)
         if let item = rows.first(where: { $0.id == currentItem }), let call = sourceCall(item) {

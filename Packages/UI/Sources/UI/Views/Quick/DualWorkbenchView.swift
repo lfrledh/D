@@ -960,7 +960,7 @@ public struct DualWorkbenchView: View {
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .environment(\.metadataEditorLifecycle, MetadataEditorLifecycle(begin: model.beginEditing, end: model.endEditing))
-        .focusedSceneValue(\.workbenchGeneration, WorkbenchGenerationCommand(title: CommonText.quickGeneration.text(language), isEnabled: quickCommandEnabled,
+        .focusedSceneValue(\.workbenchGeneration, WorkbenchGenerationCommand(title: systemMenuText(language, "generate"), isEnabled: quickCommandEnabled,
             action: { if commandScope.permitsCommands && quickCommandEnabled { quick.start() } }))
     }
     private func presentLibraryDestination(_ value: LibraryDestination) {
