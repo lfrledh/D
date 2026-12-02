@@ -61,14 +61,23 @@ import DWorkbench
                     let shell = WorkbenchShellLayout(viewport: .init(width: width, height: 800), navigationTop: 48,
                         requested: .init(leading: 320, trailing: 360), leading: true, trailing: right)
                     let panel = expanded ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0
-                    let tools = WorkbenchFloatingLayout.canvasTools(center: shell.center, runPanelHeight: panel)
-                    #expect(tools.width == 88 && tools.height == 40 && shell.center.contains(tools))
-                    let h = 48 + (expanded ? panel + 8 : 0), dockWidth = WorkflowDockLayout.width(available: shell.center.width)
-                    let dock = CGRect(x: shell.center.midX - dockWidth/2, y: shell.center.maxY-h, width: dockWidth, height: h)
+                    let tools = WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: 288, toolsWidth: 104, runPanelHeight: panel)
+                    #expect(tools.width == 104 && tools.height == 36 && shell.center.contains(tools))
+                    #expect(tools.maxX == shell.center.maxX - 8)
+                    let dock = CGRect(x: shell.center.midX - 144, y: shell.center.maxY - 52, width: 288, height: 44)
                     #expect(!tools.intersects(dock))
                     #expect(shell.panel(leading: true).minY == 52 && shell.panel(leading: false).maxY == 792)
                 }
             }
+        }
+    }
+    @Test func toolsKeepTheirSpecifiedInsetOrClearTheActualDock() {
+        let cases: [(CGFloat, CGFloat)] = [(672, 12), (360, 60)]
+        for (width, bottomOffset) in cases {
+            let center = CGRect(x: 304, y: 52, width: width, height: 740)
+            let tools = WorkbenchFloatingLayout.canvasTools(center: center, dockWidth: 284, toolsWidth: 108)
+            #expect(tools.maxX == center.maxX - 8)
+            #expect(tools.maxY == center.maxY - bottomOffset)
         }
     }
     @Test func responsiveDefaultsAndDragLimitPreserveTheCenter() {
@@ -141,8 +150,8 @@ extension WorkbenchChildPanelTests {
         let shell = WorkbenchShellLayout(viewport:.init(width:1080,height:500),navigationTop:48,
             requested:.init(leading:320,trailing:320),leading:true,trailing:true)
         let h = WorkbenchFloatingLayout.runPanelHeight(available:shell.center.height)
-        let tools = WorkbenchFloatingLayout.canvasTools(center:shell.center,runPanelHeight:h)
-        let dock = CGRect(x:shell.center.minX,y:shell.center.maxY-48-h-8,width:shell.center.width,height:48+h+8)
+        let tools = WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: 346, toolsWidth: 109, runPanelHeight: h)
+        let dock = CGRect(x: shell.center.minX, y: shell.center.maxY - 8 - 44 - 8 - h, width: shell.center.width, height: 44 + 8 + h)
         #expect(!tools.intersects(dock))
     }
     @Test func rateHasOneIdentityAndDoesNotInventProgress() {

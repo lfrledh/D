@@ -39,13 +39,20 @@ extension EnvironmentValues {
 /// Controls belong to the central operation area, never the full window corner.
 enum WorkbenchFloatingLayout {
     static func runPanelHeight(available: CGFloat) -> CGFloat { min(420, max(120, available - 152)) }
-    static func canvasTools(center: CGRect, runPanelHeight: CGFloat = 0) -> CGRect {
-        let dockWidth = WorkflowDockLayout.width(available: center.width)
-        let dock = CGRect(x: center.midX - dockWidth / 2,
-            y: center.maxY - 48 - (runPanelHeight > 0 ? runPanelHeight + 8 : 0),
-            width: dockWidth, height: 48 + (runPanelHeight > 0 ? runPanelHeight + 8 : 0))
-        var result = CGRect(x: center.maxX - 88, y: center.maxY - 40, width: 88, height: 40)
-        if result.intersects(dock.insetBy(dx: -12, dy: -12)) { result.origin.y = max(center.minY, dock.minY - 52) }
-        return result
+    static func canvasTools(center: CGRect, dockWidth: CGFloat, toolsWidth: CGFloat, runPanelHeight: CGFloat = 0, panelWidth: CGFloat? = nil) -> CGRect {
+        let dock = CGRect(x: center.midX - dockWidth / 2, y: center.maxY - 8 - 44, width: dockWidth, height: 44)
+        var tools = CGRect(x: center.maxX - 8 - toolsWidth, y: center.maxY - 12 - 36, width: toolsWidth, height: 36)
+        if tools.intersects(dock.insetBy(dx: -8, dy: -8)) {
+            tools.origin.y = max(center.minY, dock.minY - 8 - tools.height)
+        }
+        if runPanelHeight > 0 {
+            let width = panelWidth ?? WorkflowDockLayout.panelWidth(available: center.width)
+            let panel = CGRect(x: center.midX - width / 2, y: dock.minY - 8 - runPanelHeight,
+                               width: width, height: runPanelHeight)
+            if tools.intersects(panel.insetBy(dx: -8, dy: -8)) {
+                tools.origin.y = max(center.minY, panel.minY - 8 - tools.height)
+            }
+        }
+        return tools
     }
 }

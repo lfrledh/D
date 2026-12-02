@@ -192,6 +192,12 @@ public struct WorkflowCanvasView: View {
     @Environment(\.dLanguageStore) private var languageStore
 
     @Environment(\.chatDisplayPreferences) private var displayPreferences
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
+    @State private var runDockWidth: CGFloat = 0
+    @State private var cornerToolsWidth: CGFloat = 0
+    @State private var captureWidth: CGFloat = 0
+    @State private var filterInspector: WorkflowFilterInspectorProjection?
     @State private var commandScope = WorkbenchCommandScope()
     @State private var narrowLibrary = false
     @Environment(\.workbenchSidebars) private var sharedSidebars
@@ -394,20 +400,7 @@ public struct WorkflowCanvasView: View {
                         }.padding(.top, navigationTop)
                     }
                 }
-                .overlay(alignment: .topLeading) {
-                    if !controller.bodyPath.isEmpty {
-                        let shell = WorkbenchShellLayout(viewport: viewport.size, navigationTop: navigationTop,
-                            requested: sidebars.requestedWidths(at: viewport.size.width), leading: showInspector, trailing: showLibrary)
-                        HStack(spacing: 6) {
-                            Button(text("workflow.language.control.back", "返回上一级"), systemImage: "arrow.up.backward") {
-                                rememberViewContext(); controller.closeBody()
-                            }
-                            Text(bodyBreadcrumb).lineLimit(1).help(bodyBreadcrumb)
-                        }.padding(.horizontal, 8).frame(height: 36).workbenchPanel(in: Capsule())
-                            .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-body-location")
-                            .padding(.leading, shell.center.minX + 8).padding(.top, shell.panelTop + 8)
-                    }
-                }
+
         }
         .frame(minWidth: WorkflowCanvasLayoutPolicy.minimumVisibleWidth,
                minHeight: WorkflowCanvasLayoutPolicy.minimumVisibleHeight)
@@ -568,7 +561,9 @@ public struct WorkflowCanvasView: View {
                 WorkflowCanvasCameraScope(camera: camera, controller: controller,
                     context: viewContext, changed: userChangedZoom) { zoom in
                 let measuredContext = viewContext
-                WorkflowGraphSurface(controller: controller, graph: controller.graph, zoom: zoom,
+                WorkflowGraphSurface(controller: controller, graph: controller.graph,
+                    visibleOperationRect: shell.center.offsetBy(dx: -(width - targetCanvasWidth) / 2, dy: 0),
+                    zoom: zoom,
                     tool: $canvasTool,
                     navigationRequest: $navigationRequest,
                     viewportInteractionLocked: $viewportInteractionLocked,
@@ -641,7 +636,8 @@ public struct WorkflowCanvasView: View {
                     }, onClearSelection: { panelsState.clearSelection() },
                     onRequestKeyboardFocus: {
                         if contentVisible { workspaceKeyboardFocused = true }
-                    })
+                    }, onQuickUse: onQuickUse)
+                    .onPreferenceChange(WorkflowFilterInspectorProjectionKey.self) { filterInspector = $0 }
 
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -672,25 +668,76 @@ public struct WorkflowCanvasView: View {
             VStack(spacing: 0) {
                 secondaryRunSurface(width: shell.center.width, height: shell.center.height)
                     .padding(.bottom, workspaceDraft != nil || runSettingsVisible || activityVisible ? 8 : 0)
-                runDock(width: shell.center.width)
+                runDock
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { runDockWidth = $0 }
+                    .frame(maxWidth: max(1, shell.center.width - 16))
             }.padding(.bottom, 16).offset(x: shell.center.midX - width / 2)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
-            let toolFrame = WorkbenchFloatingLayout.canvasTools(center: shell.center,
-                runPanelHeight: workspaceDraft != nil || runSettingsVisible || activityVisible ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0)
+            let toolFrame = WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: runDockWidth,
+                toolsWidth: cornerToolsWidth,
+                runPanelHeight: workspaceDraft != nil || runSettingsVisible || activityVisible ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0,
+                panelWidth: WorkflowDockLayout.panelWidth(available: shell.center.width, settings: workspaceDraft == nil && runSettingsVisible))
             cornerTools(targetWidth: targetCanvasWidth)
-                .frame(width: 88, height: 40).position(x: toolFrame.midX, y: toolFrame.midY)
+                .fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerToolsWidth = $0 }
+                .position(x: toolFrame.midX, y: toolFrame.midY)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
         }.overlay(alignment: .top) {
-            captureControls.frame(maxWidth: shell.center.width).padding(.top, shell.panelTop + 8)
+            captureControls
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { captureWidth = $0 }
+                .frame(maxWidth: shell.center.width).padding(.top, shell.panelTop + 8)
                 .offset(x: shell.center.midX - width / 2)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
         }
+        .overlay(alignment: .topLeading) {
+            if !controller.bodyPath.isEmpty {
+                let left = shell.center.minX + 8
+                let right = captureWidth > 0 ? shell.center.midX - captureWidth / 2 - 8 : shell.center.maxX - 8
+                bodyLocation
+                    .frame(maxWidth: max(0, right - left), alignment: .leading)
+                    .padding(.leading, left).padding(.top, shell.center.minY + 8)
+                    .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
+                    .modifier(WorkbenchSidebarMotion(expanded: shown.library))
+            }
+        }
         .environment(\.workbenchMaximumSidebarWidth, WorkbenchShellLayout.maximumWidth(at: width))
             .environment(\.workbenchPanelWidths, panelWidths)
         .environment(\.workbenchSidebars, sidebars)
+    }
+
+    /// Clamp the breadcrumb to its intrinsic text width, the adjacent recorder, and the 360 pt design limit.
+    private struct BreadcrumbLimit: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let label = subviews.first else { return .zero }
+            let ideal = label.sizeThatFits(.unspecified)
+            return CGSize(width: min(ideal.width, 360, proposal.width ?? 360), height: ideal.height)
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+        }
+    }
+
+    private var bodyLocation: some View {
+        HStack(spacing: 8) {
+            Button {
+                rememberViewContext()
+                controller.closeBody()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.backward").font(.system(size: 13))
+                    Text(text("workflow.language.control.back", "返回上一级"))
+                }.padding(.horizontal, 12).frame(height: 28)
+                    .background(palette.ink(WorkbenchDesign.Ink.selected), in: Capsule())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
+            BreadcrumbLimit {
+                Text(bodyBreadcrumb).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                    .lineLimit(1).help(bodyBreadcrumb)
+            }
+        }.fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 4).padding(.trailing, 14).frame(height: 36).workbenchPanel(in: Capsule())
+            .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-body-location")
     }
 
     private func secondaryRunSurface(width: CGFloat, height: CGFloat) -> some View {
@@ -699,7 +746,7 @@ public struct WorkflowCanvasView: View {
         return ZStack(alignment: .bottom) {
             if visitedRecords || activityVisible {
                 retained(recordsPanel, visible: activityVisible && workspaceDraft == nil && !runSettingsVisible, id: "workflow-records-retained")
-                    .frame(width: min(440, width - 32), height: panelHeight)
+                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
                     .background {
                         if activityVisible && workspaceDraft == nil && !runSettingsVisible { Color.clear.workbenchPanel(cornerRadius: 18) }
                     }
@@ -708,9 +755,9 @@ public struct WorkflowCanvasView: View {
                 WorkflowWorkspaceRunPlan(controller: controller, draft: draft, close: { workspaceDraft = nil },
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true })
-                    .frame(width: min(440, width - 32), height: panelHeight).workbenchPanel(cornerRadius: 18)
+                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight).workbenchPanel(cornerRadius: 18)
             } else if runSettingsVisible {
-                runSettings.frame(width: min(360, width - 32), height: panelHeight).workbenchPanel(cornerRadius: 18)
+                runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: 18)
             }
         }.frame(height: opened ? panelHeight : 0, alignment: .bottom)
             .onChange(of: activityVisible, initial: true) { _, visible in if visible { visitedRecords = true } }
@@ -740,7 +787,7 @@ public struct WorkflowCanvasView: View {
                 Spacer()
             }.padding(14)
         } else if let node = selectedNodes.first {
-WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
+            WorkflowNodeInspector(controller: controller, metadata: metadata, filterInspector: filterInspector, node: node,
                     readOnly: isReadOnly, onTextModel: { guard selectForAction(node) else { return }; guarded(onTextModel)() }, onImageModel: { guard selectForAction(node) else { return }; guarded(onImageModel)() },
                     onAdditionalModel: { kind in guard selectForAction(node) else { return }; guarded { onAdditionalModel(kind) }() },
                     onImport: { id in guard !isReadOnly else { return }; onImport(id) },
@@ -796,7 +843,9 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
 
     private var preparationPanel: some View {
         VStack(spacing: 0) {
-            HStack { Spacer(); preparationActions }.buttonStyle(WorkbenchIconButtonStyle())
+            if libraryContent == nil, panelsState.preparation != .configuration {
+                HStack(spacing: 0) { Spacer(); preparationActions }.frame(height: 28)
+            }
 
             ZStack {
                 ForEach(WorkflowWorkspacePanels.Preparation.allCases, id: \.self) { tab in
@@ -814,6 +863,7 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
             VStack(spacing: 8) {
                 if let libraryContent {
                     libraryContent(tab == .programs ? .programs : .nodes, libraryInsertionPoint, { showInspector = false })
+                        .environment(\.workflowNodeLibraryActions, AnyView(preparationActions))
                 } else if tab == .models {
                     WorkflowNodeLibrary(controller: controller, tagStore: nodeTags, metadata: metadata) { entry in
                         controller.addNode(operationID: entry.operation.id, modelID: entry.model?.id,
@@ -829,34 +879,33 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
     }
     private func manageCustomNodes() { extractSelection = false; toolsPresented = true }
     @ViewBuilder private var preparationActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
         if panelsState.preparation != .configuration {
             if panelsState.preparation == .programs {
                 WorkbenchMenu {
                     WorkbenchMenuAction(layoutText(languageStore, "manageNodes"), action: manageCustomNodes).featureHelp("MENU-FLOW-CUSTOM", language: languageStore)
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
                     .help(layoutText(languageStore, "manageNodes")).accessibilityLabel(layoutText(languageStore, "manageNodes"))
                     .accessibilityIdentifier("workflow-program-actions")
             }
-            Button { onExpandLibrary?(panelsState.preparation == .programs ? .programs : .nodes, nil, {}, containerNavigation) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+            Button { onExpandLibrary?(panelsState.preparation == .programs ? .programs : .nodes, nil, {}, containerNavigation) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28) }
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandNodes")).accessibilityLabel(layoutText(languageStore, "expandNodes"))
                 .accessibilityIdentifier("workflow-expand-nodes")
         }
-        }
+        }.buttonStyle(WorkbenchChromeButtonStyle())
     }
     private var resourceActions: some View {
-        HStack(spacing: 8) {
-            Button(action: onImportAsset) { Image(systemName: "square.and.arrow.down") }
+        HStack(spacing: 2) {
+            Button(action: onImportAsset) { Image(systemName: "square.and.arrow.down").frame(width: 28, height: 28) }
                 .disabled(!controller.canEditCanvas).help(layoutText(languageStore, "importAsset")).accessibilityLabel(layoutText(languageStore, "importAsset"))
                 .accessibilityIdentifier("workflow-import-asset")
             Button {
                 let captured = resourceContext
                 onExpandLibrary?(resourceCategory.mode, captured, { if resourceContext == captured { clearLibraryLocation() } }, containerNavigation)
-            } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+            } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28) }
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandAssets")).accessibilityLabel(layoutText(languageStore, "expandAssets"))
                 .accessibilityIdentifier("workflow-expand-assets")
-            if let libraryHeaderContent { libraryHeaderContent(resourceCategory.mode).environment(\.workflowLibraryContext, resourceContext) }
-        }
+        }.buttonStyle(WorkbenchChromeButtonStyle())
     }
     private func revealLibrary(_ context: WorkflowLibraryContext) {
         if resourceContext == nil { returnResourceCategory = resourceCategory }
@@ -869,7 +918,14 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
     }
     private var resourcePanel:some View {
         VStack(spacing:6) {
-            if !libraryProjectName.isEmpty { Text(libraryProjectName).font(.caption2).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12) }
+            HStack(spacing: 6) {
+                if !libraryProjectName.isEmpty {
+                    Text(libraryProjectName).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if let libraryHeaderContent {
+                    libraryHeaderContent(resourceCategory.mode).environment(\.workflowLibraryContext, resourceContext)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
             WorkbenchSidebarTabs(title:workspaceText(languageStore, "resources"),selection:$resourceCategory,
                 choices:WorkflowResourceCategory.allCases.map { ($0,$0.title(languageStore)) },helpPrefix:"WORKSPACE-RESOURCE-")
             if let context=resourceContext {
@@ -1295,36 +1351,37 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
         panelsState.selectRun(run.id); panelsState.output = .overview
         recordsDetail = true; activityVisible = true; workspaceDraft = nil; runSettingsVisible = false
     }
-    private func runDock(width: CGFloat) -> some View {
-        HStack(spacing: 8) {
-            Text(dockSummary).font(.caption).lineLimit(1)
+    private var runDock: some View {
+        HStack(spacing: 4) {
+            Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
                 .help(controller.progressPresentation?.code == "phase.lowMemoryExecution" ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 6).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
-            dockMainAction.frame(width: 112, height: 32)
+            dockMainAction.fixedSize(horizontal: true, vertical: false)
             Button { openRecords() } label: {
                 Text(dockText("records") + (pendingCalls.isEmpty ? "" : " · \(pendingCalls.count)"))
-                    .lineLimit(1).frame(width: 72, height: 32)
-            }.accessibilityIdentifier("workflow-records")
-        }.buttonStyle(WorkflowDockButtonStyle()).padding(.horizontal, 9)
-            .frame(width: WorkflowDockLayout.width(available: width), height: 48)
-            .workbenchPanel(in: Capsule()).accessibilityIdentifier("workflow-run-dock")
+                    .lineLimit(1).padding(.horizontal, 14).frame(height: 32)
+            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
+                .accessibilityIdentifier("workflow-records")
+        }.font(.system(size: WorkbenchDesign.Font.body))
+            .padding(.leading, 16).padding(.trailing, 6).frame(height: 44)
+            .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
     }
     @ViewBuilder private var dockMainAction: some View {
         if controller.isRunning {
             let stopping = controller.activePresentationRun?.status == .cancelling
-            HStack(spacing: 0) {
+            HStack(spacing: 4) {
                 Button(controller.activeBatchID != nil ? workspaceText(languageStore, "batchPauseReview") : dockText("pause")) { controller.pause() }
                     .help(controller.activeBatchID != nil ? workspaceText(languageStore, "batchPauseReview.help") : workflowText(languageStore, "workflow.run.pauseHelp"))
                     .disabled(stopping || !controller.canPausePresentation)
                 Button(controller.activeBatchID != nil ? workspaceText(languageStore, "batchCancel") : dockText("stop")) { Task { await controller.cancel() } }
                     .help(controller.activeBatchID != nil ? workspaceText(languageStore, "batchCancel.help") : dockText("stop"))
                     .disabled(stopping || controller.isSaving)
-                    .accessibilityIdentifier("workflow-cancel")
-            }.frame(maxWidth: .infinity).buttonStyle(WorkflowDockButtonStyle(expand: true))
+                    .foregroundStyle(.red).accessibilityIdentifier("workflow-cancel")
+            }.buttonStyle(WorkflowDockButtonStyle())
         } else if controller.hasPendingSaves {
             let pending = pendingSavingTargets, context = runContext
-            Button(dockText("retrySave")) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle(expand: true))
+            Button(dockText("retrySave")) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle())
                 .help(workspaceText(languageStore, "saveOnly.help"))
         } else if !WorkflowDockRecovery.capture(controller).targets.isEmpty {
             WorkflowPausedBatchControls(controller: controller) {
@@ -1334,18 +1391,23 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
             let assetsOnly = pendingCalls.allSatisfy { WorkflowBatchPanel.reviewActionKey(for: $0.step, registry: controller.registry) == "reviewGate" }
             Button(dockText(assetsOnly ? "reviewAssets" : "reviewHuman")) {
                 activityVisible = true; recordsDetail = false; workspaceDraft = nil; runSettingsVisible = false
-            }.buttonStyle(WorkflowDockButtonStyle(expand: true))
+            }.buttonStyle(WorkflowDockButtonStyle())
         } else {
             HStack(spacing: 0) {
                 Button { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } } label: {
-                    Text(dockText("run")).frame(width: 84, height: 32)
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill").font(.system(size: 12))
+                        Text(dockText("run"))
+                    }.padding(.leading, 14).padding(.trailing, 10).frame(height: 32)
                 }.disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
-                    .accessibilityIdentifier("workflow-run")
+                    .help(runHelpReason ?? dockText("run")).accessibilityIdentifier("workflow-run")
+                Rectangle().fill(palette.ink(0.14)).frame(width: 1, height: 18).accessibilityHidden(true)
                 Button {
                     toggleRunSettings()
-                } label: { Image(systemName: "chevron.down").frame(width: 28, height: 32) }
+                } label: { Image(systemName: "chevron.down").font(.system(size: 11)).frame(width: 30, height: 32) }
                     .accessibilityLabel(dockText("settings")).accessibilityIdentifier("workflow-run-settings")
-            }
+            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                .background(palette.ink(0.14), in: Capsule())
         }
     }
     private var runSettings: some View {
@@ -1458,9 +1520,11 @@ WorkflowNodeInspector(controller: controller, metadata: metadata, node: node,
             Button {
                 canvasTool = canvasTool == .hand ? .pointer : .hand
             } label: {
-                Image(systemName: "hand.draw").foregroundStyle(canvasTool == .hand ? Color.accentColor : .primary)
-                    .background { Circle().fill(Color.primary.opacity(canvasTool == .hand ? 0.10 : 0)).frame(width: 36, height: 36) }
-            }.buttonStyle(WorkbenchIconButtonStyle(diameter: 40, panel: true))
+                Image(systemName: "hand.draw").font(.system(size: 16))
+                    .foregroundStyle(canvasTool == .hand ? palette.accentColor : palette.foregroundColor)
+                    .frame(width: 36, height: 36)
+            }.buttonStyle(WorkbenchChromeButtonStyle()).workbenchPanel(in: Circle())
+                .help(text("refinement.workflow.hand", "手形"))
                 .disabled(viewportInteractionLocked).accessibilityLabel(text("refinement.workflow.hand", "手形"))
                 .accessibilityAddTraits(canvasTool == .hand ? .isSelected : [])
                 .accessibilityIdentifier("workflow-canvas-hand")
@@ -1696,6 +1760,7 @@ private struct WorkflowFixedToolPresentation: Identifiable {
 private struct WorkflowNodeInspector: View {
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
+    var filterInspector: WorkflowFilterInspectorProjection? = nil
     let node: WorkflowNode?
     let readOnly: Bool
     let onTextModel: () -> Void
@@ -1725,8 +1790,12 @@ private struct WorkflowNodeInspector: View {
     var body: some View {
         WorkbenchScrollView {
             if let node {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
                     if !resultsOnly {
+                    nodeHeading(node)
+                    if node.operationID == WorkflowAssetContainer.filterID {
+                        filterProperties(node)
+                    } else {
                     identity(node)
                     WorkflowRegistrationView(node: node, controller: controller)
                     if node.operationID == "d.video.generate", let graph = controller.graph,
@@ -1751,6 +1820,7 @@ private struct WorkflowNodeInspector: View {
                         }).id(node.id).disabled(readOnly || !controller.canEditCanvas)
                     }
                     ports(node)
+                    }
                     } else {
                     execution(node)
                     if let record = resultRecord, controller.canRerunCall(record) {
@@ -1765,7 +1835,7 @@ private struct WorkflowNodeInspector: View {
                     }
                     }
                 }
-                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 16)
+                .padding(.bottom, 8)
             } else {
                 ContentUnavailableView(
                     workflowText(languageStore, "workflow.inspector.empty"),
@@ -1779,7 +1849,6 @@ private struct WorkflowNodeInspector: View {
                     .padding(.top, 36)
             }
         }
-        .workbenchPanel(cornerRadius: 12)
         .environment(\.workbenchMenuContext, "inspector:\(ObjectIdentifier(controller)):\(controller.projectID):\(controller.projectInstanceID):\(controller.bodyPath):\(controller.rootGraph?.revision.uuidString ?? "none"):\(controller.graph?.id.uuidString ?? "none"):\(controller.graph?.revision.uuidString ?? "none"):\(node?.id.uuidString ?? "none"):\(resultRunID):\(resultRecord?.id):\(resultRecord?.address)")
         .accessibilityIdentifier("workflow-inspector")
         .workbenchSheet(item: $scopePresentation, title: workflowText(languageStore, "childPanel.name.scope")) { request in
@@ -1908,16 +1977,98 @@ private struct WorkflowNodeInspector: View {
     private func resolvedModelID(_ node: WorkflowNode, definition: WorkflowOperationDefinition) -> String? {
         WorkflowNodeIdentity.modelIdentity(node: node, definition: definition, defaults: controller.services.capturedModelDefaults())
     }
+    private func nodeHeading(_ node: WorkflowNode) -> some View {
+        let resolved = WorkflowNodeIdentity.resolve(node: node,
+            definition: controller.registry.definition(for: node, tools: controller.tools),
+            modelChoices: controller.modelChoices, assets: controller.availableAssets,
+            tools: controller.tools, language: languageStore)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
+                .font(.system(size: WorkbenchDesign.Font.title, weight: .semibold))
+            if let detail = resolved.detail {
+                Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
+    }
+
+    @ViewBuilder private func filterProperties(_ node: WorkflowNode) -> some View {
+        if let projection = filterInspector, projection.nodeID == node.id,
+           projection.graphID == controller.graph?.id, projection.projectID == controller.projectID,
+           projection.instanceID == controller.projectInstanceID {
+            WorkflowInspectorSection(workspaceText(languageStore, "commonSettings")) {
+                WorkflowAssetContainerView(controller: controller, node: node, presentation: projection.presentation)
+                    .filterSettings.id(ObjectIdentifier(projection.presentation))
+            }
+        }
+        if controller.registry.definition(for: node, tools: controller.tools)?.fields.isEmpty == false {
+            parameters(node)
+        }
+        if let definition = controller.registry.definition(for: node, tools: controller.tools) {
+            WorkflowInspectorSection(workflowText(languageStore, "workflow.section.ports")) {
+                ForEach(definition.inputs) { port in filterPort(port, node: node, input: true) }
+                ForEach(definition.outputs) { port in filterPort(port, node: node, input: false) }
+            }
+        }
+        VStack(alignment: .leading, spacing: 2) {
+            DisclosureGroup(workflowText(languageStore, "workflow.section.execution")) {
+                execution(node)
+                history(node)
+            }
+            DisclosureGroup(workflowText(languageStore, "childPanel.name.metadata")) {
+                identity(node)
+                WorkflowRegistrationView(node: node, controller: controller)
+            }
+        }.padding(.horizontal, 10)
+    }
+
+    @ViewBuilder private func filterPort(_ port: WorkflowPortDefinition, node: WorkflowNode, input: Bool) -> some View {
+        let portName = WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: input, language: languageStore)
+        let description = WorkflowCanvasPresentation.portDetail(port, language: languageStore)
+        let connections = controller.graph?.connections.filter {
+            input ? ($0.targetNode == node.id && $0.targetPort == port.id) : ($0.sourceNode == node.id && $0.sourcePort == port.id)
+        } ?? []
+        if connections.isEmpty {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(portName)
+                Text(workflowText(languageStore, "workflow.port.notConnected"))
+                    .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+            }.font(.system(size: WorkbenchDesign.Font.body)).help(description)
+        } else {
+            ForEach(connections) { connection in
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(portName).font(.system(size: WorkbenchDesign.Font.body)).help(description)
+                        let source = WorkflowConnectionPresentation.title(connection, graph: controller.graph, registry: controller.registry,
+                                                                          tools: controller.tools, language: languageStore)
+                        if input {
+                            DisclosureGroup {
+                                WorkflowConnectionInspection(controller: controller, connection: connection)
+                            } label: { Text(source) }
+                            .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                        } else {
+                            Text(source).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    let disconnectLabel = workflowText(languageStore, "workflow.action.disconnect")
+                    WorkbenchMenu(disconnectLabel) {
+                        WorkbenchMenuAction(disconnectLabel) {
+                            guard controller.canEditCanvas, !readOnly, controller.graph?.connections.contains(connection) == true else { return }
+                            controller.disconnect(connection.id)
+                        }
+                    }.disabled(readOnly || !controller.canEditCanvas)
+                }
+            }
+        }
+    }
+
     private func identity(_ node: WorkflowNode) -> some View {
         WorkflowInspectorSection(workflowText(languageStore, "workflow.section.node")) {
             let resolved = WorkflowNodeIdentity.resolve(node: node,
                 definition: controller.registry.definition(for: node, tools: controller.tools),
                 modelChoices: controller.modelChoices, assets: controller.availableAssets,
                 tools: controller.tools, language: languageStore)
-            Text(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore)).font(.title3.weight(.semibold))
-            if let detail = resolved.detail, controller.registry.definition(for: node, tools: controller.tools)?.modelKind == nil {
-                Text(detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-            }
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 WorkbenchModelCard(definition: definition, modelID: resolvedModelID(node, definition: definition),
                     choices: controller.modelChoices, status: workbenchModelReadinessText(modelReadiness[resolvedModelID(node, definition: definition) ?? ""] ?? .unknown, language: languageStore),
@@ -2050,7 +2201,7 @@ private struct WorkflowNodeInspector: View {
         WorkflowInspectorSection(workflowText(languageStore, "workflow.section.ports")) {
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 Text(workflowText(languageStore, "workflow.port.inputs"))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold))
                 if definition.inputs.isEmpty {
                     Text(workflowText(languageStore, "workflow.port.noInputs"))
                         .foregroundStyle(.secondary)
@@ -2059,10 +2210,10 @@ private struct WorkflowNodeInspector: View {
                     let incoming = controller.graph?.connections.filter {
                         $0.targetNode == node.id && $0.targetPort == port.id
                     } ?? []
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(WorkflowCanvasPresentation.portTitle(
                             operationID: node.operationID, port: port, input: true, language: languageStore
-                        )).font(.callout.weight(.medium))
+                        )).font(.system(size: WorkbenchDesign.Font.body))
                         Text(WorkflowCanvasPresentation.portSummary(port, language: languageStore))
                             .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
                             .font(.caption).foregroundStyle(.secondary)
@@ -2082,17 +2233,16 @@ private struct WorkflowNodeInspector: View {
                                        systemImage: "link.badge.minus") {
                                     controller.disconnect(connection.id)
                                 }
-                                .labelStyle(.iconOnly)
+                                .font(.system(size: WorkbenchDesign.Font.caption))
                                 .disabled(readOnly)
                             }
                             WorkflowConnectionInspection(controller: controller, connection: connection)
                         }
                     }
-                    .padding(8)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.vertical, 4)
                 }
                 Text(workflowText(languageStore, "workflow.port.outputs"))
-                    .font(.subheadline.weight(.semibold)).padding(.top, 4)
+                    .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold)).padding(.top, 4)
                 if definition.outputs.isEmpty {
                     Text(workflowText(languageStore, "workflow.port.noOutputs"))
                         .foregroundStyle(.secondary)
@@ -3101,14 +3251,18 @@ private struct WorkflowInspectorSection<Content: View>: View {
         self.content = content()
     }
 
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.headline)
-            content
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold))
+                .padding(.leading, 10).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 4) { content }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+                .background(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.block),
+                            in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
-        .workbenchPanel(cornerRadius: 11)
     }
 }
 

@@ -180,6 +180,8 @@ private struct WorkflowModelPreparationCellView: View {
     let permitsPreparation: Bool
     let nodeID: UUID?
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.chatDisplayPreferences) private var preferences
     var body: some View {
         if let value = cell.value {
             VStack(alignment: .leading, spacing: 3 * scale) {
@@ -193,9 +195,20 @@ private struct WorkflowModelPreparationCellView: View {
         }
         if let onPrepare, cell.value?.phase != "registered", !fallbackReady {
             let busy = ["queued", "downloading", "verifying", "publishing", "verifyingModel", "publishingModel", "registering"].contains(cell.value?.phase ?? "")
-            Button(action: onPrepare) {
-                Text(workflowText(language, busy ? "workflow.node.prepare.pending" : "workflow.node.prepare.download"))
-            }.buttonStyle(WorkbenchGlassButtonStyle())
+            let title = workflowText(language, busy ? "workflow.node.prepare.pending" : "workflow.node.prepare.download")
+            Group {
+                if nodeID != nil {
+                    let palette = preferences.resolvedAppearance.palette(for: scheme)
+                    Button(action: onPrepare) {
+                        Text(title)
+                            .font(.system(size: WorkbenchDesign.Font.caption * scale * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body))
+                            .padding(.horizontal, 12 * scale).frame(height: WorkbenchDesign.Height.control * scale)
+                            .background(palette.ink(WorkbenchDesign.Ink.iconHover), in: Capsule())
+                    }.buttonStyle(WorkbenchChromeButtonStyle())
+                } else {
+                    Button(title, action: onPrepare).buttonStyle(WorkbenchGlassButtonStyle())
+                }
+            }
                 .disabled(!permitsPreparation || busy)
                 .accessibilityIdentifier("workflow-node-prepare-" + (nodeID?.uuidString ?? "quick"))
                 .modifier(ModelPreparationNodeControl(nodeID: nodeID))

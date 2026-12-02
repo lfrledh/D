@@ -120,6 +120,6 @@ final class WorkflowNodePlateView: NSView {
     override var isOpaque: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHiddenOrHasHiddenAncestor else { return nil }
-        return RoundedRectangle(cornerRadius: 13 * scale, style: .continuous).path(in: bounds).cgPath.contains(convert(point, from: superview)) ? self : nil
+        return RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous).path(in: bounds).cgPath.contains(convert(point, from: superview)) ? self : nil
     }
 }

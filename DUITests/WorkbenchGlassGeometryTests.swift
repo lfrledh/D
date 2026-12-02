@@ -255,3 +255,112 @@ final class WorkbenchGlassStopBTests: XCTestCase {
         }
     }
 }
+
+/// Attach to an ordinary candidate and a dedicated, manually staged project. No launch,
+/// file mutation, inference, or permission prompts are part of the measurement.
+final class WorkbenchGlassWP7Tests: XCTestCase {
+    @MainActor func testPreparedWorkflowScene() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["D_WP7_APP"], let pidString = env["D_WP7_PID"],
+              let pid = pid_t(pidString), let scene = env["D_WP7_SCENE"] else {
+            throw XCTSkip("Stage the ordinary candidate and select a WP7 geometry scene first.")
+        }
+        continueAfterFailure = false
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let running = try XCTUnwrap(NSRunningApplication(processIdentifier: pid))
+        XCTAssertEqual(running.bundleURL?.standardizedFileURL, url)
+        let app = XCUIApplication(url: url)
+        XCTAssertTrue(app.state == .runningForeground || app.state == .runningBackground)
+        app.activate()
+        XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, pid)
+
+        let windows = app.windows.matching(identifier: "workbench")
+        XCTAssertTrue(windows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(windows.count, 1, "Stage exactly one workbench window in this QA instance.")
+        let window = windows.firstMatch
+        let controls = window.descendants(matching: .any)
+        let origin = window.frame.origin
+        var rows = ["measurement\texpected\tobserved\tdelta\ttolerance"]
+        defer {
+            let data = XCTAttachment(string: rows.joined(separator: "\n"))
+            data.name = "WP7-" + scene + "-geometry-pt"; data.lifetime = .keepAlways; add(data)
+            let shot = XCTAttachment(screenshot: window.screenshot())
+            shot.name = "WP7-" + scene; shot.lifetime = .keepAlways; add(shot)
+        }
+        func box(_ id: String) throws -> CGRect {
+            let matches = controls.matching(identifier: id)
+            let element = matches.firstMatch
+            guard element.waitForExistence(timeout: 4), matches.count == 1, !element.frame.isEmpty else {
+                throw NSError(domain: "WP7.Geometry", code: 1, userInfo: [NSLocalizedDescriptionKey: "Expected one visible frame for " + id])
+            }
+            return element.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+        }
+        func check(_ name: String, _ actual: CGFloat, _ expected: CGFloat, tolerance: CGFloat = 1) {
+            rows.append("\(name)\t\(expected)\t\(actual)\t\(actual - expected)\t\(tolerance)")
+            XCTAssertEqual(actual, expected, accuracy: tolerance, name)
+        }
+        let empty = scene == "empty-en"
+        check("window width", window.frame.width, empty ? 1100 : 1280)
+        check("window height", window.frame.height, empty ? 700 : 800)
+        let left = try box("canvas-inspector-toggle-plate")
+        let right = try box("canvas-library-toggle-plate")
+        check("left expanded", left.width, empty ? 256 : 288)
+        check("right expanded", right.width, empty ? 256 : 288)
+
+        switch scene {
+        case "idle", "save-failed":
+            let menu = try box("workflow-management-menu")
+            let segment = try box("workbench-nav-context")
+            check("M60 context.x", segment.minX, 558.5); check("M60 context.y", segment.minY, 12)
+            check("M60 context.width", segment.width, 232); check("M60 context.height", segment.height, 28)
+            check("M60 menu.x", menu.minX, segment.minX); check("M60 menu.height", menu.height, 28)
+            if scene == "save-failed" {
+                let retry = try box("workflow-save-retry")
+                check("M61 retry.width", retry.width, 28); check("M61 retry.height", retry.height, 28)
+                check("M61 gap", retry.minX - menu.maxX, 2)
+                check("M61 total", menu.union(retry).width, 232)
+            } else {
+                check("M60 idle menu.width", menu.width, 232)
+                let dock = try box("workflow-run-dock")
+                check("M62 run.height", dock.height, 44); check("M62 run.bottom", dock.maxY, 784)
+                check("M62 run.centerX", dock.midX, 640, tolerance: 0.5)
+                let hand = try box("workflow-canvas-hand"), zoom = try box("workflow-canvas-reset-zoom")
+                check("M63 hand.width", hand.width, 36); check("M63 hand.height", hand.height, 36)
+                check("M63 zoom.height", zoom.height, 36); check("M63 tools.gap", zoom.minX - hand.maxX, 8)
+                check("M63 tools.right", zoom.maxX, 968); check("M63 tools.bottom", zoom.maxY, 780)
+                check("M63 hand.centerY", hand.midY, zoom.midY, tolerance: 0.5)
+            }
+        case "selected":
+            let node = try XCTUnwrap(env["D_WP7_NODE"])
+            let plate = try box("workflow-node-plate-" + node)
+            let actions = try box("workflow-node-actions-" + node)
+            check("M64 actions.height", actions.height, 36)
+            check("M64 actions.left", actions.minX, plate.minX)
+            check("M64 actions.top", actions.minY, plate.maxY + 8)
+            for edge in ["input", "output"] {
+                let port = try XCTUnwrap(env["D_WP7_" + edge.uppercased()])
+                let hit = try box("workflow-node-port-" + node + "-" + edge + "-" + port)
+                check("M66 " + edge + ".centerX", hit.midX,
+                      edge == "input" ? plate.minX : plate.maxX, tolerance: 0.5)
+            }
+            // The AX port includes its hit target. Inspect the ink diameter and continuous
+            // corner radius in the native screenshot at the selected plate, at 100% zoom.
+            rows.append("M66 visible card and ports\t18 pt radius / 10 pt dot\tscreenshot for separate pixel check")
+        case "inside-container":
+            let location = try box("workflow-body-location")
+            check("M65 location.x", location.minX, 312); check("M65 location.y", location.minY, 60)
+            check("M65 location.height", location.height, 36)
+        case "empty-en":
+            XCTAssertEqual(controls["workflow-left-tab-models"].firstMatch.label, "Model nodes")
+            let hint = try box("workflow-canvas-empty")
+            let available = CGRect(x: left.maxX + 8, y: left.minY,
+                                   width: right.minX - left.maxX - 16, height: left.height)
+            check("empty visible width", available.width, 556)
+            check("empty hint.centerX", hint.midX, available.midX, tolerance: 0.5)
+            check("empty hint.centerY", hint.midY, available.midY, tolerance: 0.5)
+            XCTAssertTrue(available.contains(hint), "The full empty-state group should be visible between the sidebars.")
+        default:
+            XCTFail("Unknown WP7 geometry scene: " + scene)
+        }
+    }
+}

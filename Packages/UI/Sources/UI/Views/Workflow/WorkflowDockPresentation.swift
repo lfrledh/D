@@ -1,9 +1,11 @@
 import SwiftUI
 import DWorkbench
 
-/// Fixed geometry of the approved dock; no camera or execution ownership.
+/// Secondary panels reserve their width independently of the content-sized run bar.
 enum WorkflowDockLayout {
-    static func width(available: CGFloat) -> CGFloat { min(440, max(1, available)) }
+    static func panelWidth(available: CGFloat, settings: Bool = false) -> CGFloat {
+        min(settings ? 360 : 440, max(1, available - 32))
+    }
 }
 
 /// A batch can pause between attempts without leaving any paused run. Keep the
@@ -49,42 +51,34 @@ enum WorkflowDockLayout {
         let snapshot = WorkflowDockRecovery.capture(controller)
         Group {
             if snapshot.soleTarget != nil {
-                HStack(spacing: 0) {
+                HStack(spacing: 4) {
                     Button(workflowText(language, snapshot.soleTarget.map { if case .stage = $0 { return "metadata.panel.workspace.resumeQueue" }; return "workflow.dock.resume" } ?? "workflow.dock.resume")) {
                         WorkflowDockRecovery.perform(snapshot, stopping: false, controller: controller, showRecords: showRecords)
                     }.accessibilityIdentifier("workflow-batch-resume")
                     .help(snapshot.soleTarget.map { if case .stage = $0 { return workflowText(language, "metadata.panel.workspace.resumeQueue.help") }; return workflowText(language, "workflow.action.resume") } ?? "")
                     Button(workflowText(language, snapshot.soleTarget.map { if case .stage = $0 { return "workflow.dock.stopRemaining" }; return "workflow.dock.stop" } ?? "workflow.dock.stop")) {
                         WorkflowDockRecovery.perform(snapshot, stopping: true, controller: controller, showRecords: showRecords)
-                    }.accessibilityIdentifier("workflow-batch-stop")
+                    }.foregroundStyle(.red).accessibilityIdentifier("workflow-batch-stop")
                 }
             } else {
                 Button(workflowText(language, "workflow.dock.records"), action: showRecords)
                     .accessibilityIdentifier("workflow-batch-choose")
             }
-        }.buttonStyle(WorkflowDockButtonStyle(expand: true))
+        }.buttonStyle(WorkflowDockButtonStyle())
             .disabled(controller.isRunning || controller.hasPendingSaves || controller.readOnlyReason != nil)
     }
 }
 
 struct WorkflowDockButtonStyle: ButtonStyle {
-    var expand = false
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
-        FeedbackBody(configuration: configuration, expand: expand)
-    }
-    private struct FeedbackBody: View {
-        let configuration: Configuration
-        let expand: Bool
-        @Environment(\.isEnabled) private var enabled
-        @Environment(\.isFocused) private var focused
-        @State private var hovered = false
-        var body: some View {
-            configuration.label.font(.caption)
-                .frame(maxWidth: expand ? .infinity : nil).frame(height: 32)
-                .background(.primary.opacity(configuration.isPressed ? 0.15 : enabled && (focused || hovered) ? 0.11 : 0.065), in: Capsule())
-                .contentShape(Capsule()).opacity(enabled ? 1 : 0.4)
-                .onHover { hovered = $0 }
-        }
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        configuration.label.font(.system(size: WorkbenchDesign.Font.body))
+            .padding(.horizontal, 12).frame(height: 32)
+            .background(palette.ink(0.14), in: Capsule())
+            .modifier(WorkbenchButtonFeedback(shape: Capsule(), isPressed: configuration.isPressed,
+                                             ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
     }
 }
 
@@ -99,18 +93,15 @@ struct WorkflowCanvasCornerZoom: View {
     @Environment(\.dLanguageStore) private var language
     private func text(_ key: String) -> String { workflowText(language, "workflow.dock." + key) }
     var body: some View {
-        Button { zoom = 1 } label: { Text("100%").font(.system(size: 10, weight: .semibold)) }
-            .buttonStyle(WorkbenchIconButtonStyle(diameter: 40, panel: true)).disabled(locked)
+        WorkbenchMenu(text("fineZoom"), keyboardFocusable: true) { actions } label: {
+            Text("\(Int((zoom * 100).rounded()))%")
+                .font(.system(size: WorkbenchDesign.Font.caption).monospacedDigit())
+                .padding(.horizontal, 14).frame(height: 36)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).workbenchPanel(in: Capsule()).disabled(locked)
             .accessibilityIdentifier("workflow-canvas-reset-zoom")
-            .accessibilityLabel(text("resetZoom"))
-            .help(text("resetZoom") + " · \(Int((zoom * 100).rounded()))%")
-            .workbenchContextMenu {
-                WorkbenchMenuAction(text("zoomIn")) { zoom = min(WorkflowCanvasLayoutPolicy.zoomRange.upperBound, zoom * 1.2) }.disabled(locked)
-                WorkbenchMenuAction(text("zoomOut")) { zoom = max(WorkflowCanvasLayoutPolicy.zoomRange.lowerBound, zoom / 1.2) }.disabled(locked)
-                WorkbenchMenuAction(workflowText(language, "refinement.workflow.fitAll"), action: fit).disabled(locked || !canFit)
-                WorkbenchMenuDivider()
-                WorkbenchMenuAction(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%") { precisionVisible = true }.disabled(locked)
-            }
+            .accessibilityLabel(text("fineZoom")).accessibilityValue("\(Int((zoom * 100).rounded()))%")
+            .help(text("fineZoom"))
+            .workbenchContextMenu { actions }
             .workbenchPopover(isPresented: $precisionVisible, title: workflowText(language, "childPanel.name.zoom")) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%")
@@ -119,6 +110,15 @@ struct WorkflowCanvasCornerZoom: View {
                 }.padding(14).frame(width: 240)
             }
     }
+    @WorkbenchMenuBuilder private var actions: WorkbenchMenuRows {
+        WorkbenchMenuAction(text("zoomIn")) { zoom = min(WorkflowCanvasLayoutPolicy.zoomRange.upperBound, zoom * 1.2) }.disabled(locked)
+        WorkbenchMenuAction(text("zoomOut")) { zoom = max(WorkflowCanvasLayoutPolicy.zoomRange.lowerBound, zoom / 1.2) }.disabled(locked)
+        WorkbenchMenuAction(text("resetZoom")) { zoom = 1 }.disabled(locked)
+        WorkbenchMenuAction(workflowText(language, "refinement.workflow.fitAll"), action: fit).disabled(locked || !canFit)
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%") { precisionVisible = true }.disabled(locked)
+    }
+
 }
 
 /// Secondary run surfaces already own a glass shell.

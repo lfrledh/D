@@ -94,16 +94,21 @@ struct WorkflowHostView: View {
         }, uniquingKeysWith: { first, _ in first })
     }
     private var captureControls:some View {
-        VStack(spacing:4) {
-                        WorkflowCaptureRecoveryView(model: model)
-                        if model.projectSession.workflowRecordingNodeID != nil {
-                            HStack {
-                                Text(languageStore?.text("workflow.recording.active", fallback: "本次原声录音：结束后保存为独立资产。") ?? "本次原声录音")
-                                Button(languageStore?.text("workflow.recording.finish", fallback: "结束录音／取消许可等待") ?? "结束录音") {
-                                    Task { await model.projectSession.finishWorkflowRecording() }
-                                }.accessibilityIdentifier("workflow-record-finish")
-                            }.padding().workbenchPanel(cornerRadius: 12)
-                        }
+        VStack(spacing: 4) {
+            WorkflowCaptureRecoveryView(model: model)
+            if model.projectSession.workflowRecordingNodeID != nil {
+                HStack(spacing: 4) {
+                    Text(languageStore?.text("workflow.recording.active", fallback: "本次原声录音：结束后保存为独立资产。") ?? "本次原声录音")
+                        .font(.system(size: WorkbenchDesign.Font.caption)).padding(.leading, 8)
+                    Button {
+                        Task { await model.projectSession.finishWorkflowRecording() }
+                    } label: {
+                        Text(languageStore?.text("workflow.recording.finish", fallback: "结束录音／取消许可等待") ?? "结束录音")
+                            .padding(.horizontal, 12).frame(height: 28)
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        .accessibilityIdentifier("workflow-record-finish")
+                }.padding(4).frame(height: 36).workbenchPanel(in: Capsule())
+            }
         }
     }
     private func preparationAction(controller: WorkflowController) -> (@MainActor (UUID) -> Void)? {

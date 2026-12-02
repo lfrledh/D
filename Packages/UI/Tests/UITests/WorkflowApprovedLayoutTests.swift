@@ -257,7 +257,7 @@ private actor LayoutNoInference: InferenceEngine {
         let profile = try #require(ExternalVideoExecutionProfile.allCases.first { $0.rawValue == "ltx-2.3-dev-q8-gemma3-q4-test-v1" })
         let operationID = WorkflowVideoRecipe(profile: profile).operationID
         controller.addNode(operationID: operationID, modelID: "video:" + profile.modelIdentity, x: 220, y: 200)
-        controller.addNode(operationID: operationID, x: 620, y: 200) // no exact descriptor: both fields remain visible
+        controller.addNode(operationID: operationID, x: 620, y: 200) // Missing descriptor keeps both unknown values in the same subtitle.
         let graph = try #require(controller.graph); try #require(graph.nodes.count == 2)
         let geometry = WorkflowGraphGeometry(graph: graph, registry: controller.registry)
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1600, height: 1100), styleMask: [.titled], backing: .buffered, defer: false)
@@ -284,7 +284,11 @@ private actor LayoutNoInference: InferenceEngine {
                         let center = CGPoint(x: port.bounds.midX, y: port.bounds.midY)
                         let actual = port.convert(center, to: plate)
                         #expect(abs(actual.x / zoom - (identity.input ? 0 : 240)) < 1)
-                        #expect(actual.y / zoom > WorkflowNodePortLayout.firstCenter(collapsed: false))
+                        let definition = try #require(controller.registry.definition(for: node, tools: controller.tools))
+                        let rows = identity.input ? definition.inputs : definition.outputs
+                        let row = try #require(rows.firstIndex(where: { $0.id == identity.port }))
+                        let expectedY = WorkflowNodePortLayout.firstCenter(collapsed: false) + CGFloat(row) * WorkflowNodePortLayout.rowHeight(collapsed: false)
+                        #expect(abs(actual.y / zoom - expectedY) < 1)
                         #expect(actual.y < plate.bounds.maxY)
                         #expect(abs(anchor.x - (position.x - 120 + actual.x / zoom)) < 1)
                         #expect(abs(anchor.y - (position.y - WorkflowNodePortLayout.titleHeight / 2 + actual.y / zoom)) < 1)
@@ -432,9 +436,10 @@ private actor LayoutNoInference: InferenceEngine {
         }
     }
 
-    @Test func dockFitsItsCentralArea() {
+    @Test func runPanelsFitTheirCentralArea() {
         for width: CGFloat in [360, 384, 600, 1200] {
-            #expect(WorkflowDockLayout.width(available: width) == min(440, width))
+            #expect(WorkflowDockLayout.panelWidth(available: width) == min(440, width - 32))
+            #expect(WorkflowDockLayout.panelWidth(available: width, settings: true) == min(360, width - 32))
         }
     }
 

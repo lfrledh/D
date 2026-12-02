@@ -128,6 +128,7 @@ struct WorkflowLibraryPreview: View {
     let pixels: Int
     let load: @MainActor @Sendable () async throws -> ProjectReadOnlyContent
     var exactVersion: String? = nil
+    var imageMode: ContentMode = .fit
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
@@ -148,7 +149,7 @@ struct WorkflowLibraryPreview: View {
     var body: some View {
         ZStack {
             if let image = preview?.image {
-                Image(decorative: image, scale: 1).resizable().scaledToFit()
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: imageMode)
                 if let seconds = preview?.duration {
                     Text(String(format: "%.1f s", seconds)).font(.caption.monospacedDigit()).padding(4)
                         .background(.black.opacity(0.65), in: Capsule()).foregroundStyle(.white)

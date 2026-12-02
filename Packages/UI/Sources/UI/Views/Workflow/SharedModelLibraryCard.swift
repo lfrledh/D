@@ -58,6 +58,7 @@ struct SharedModelVariantCard: View {
     let readiness: String
     let query: String
     var selectingQuickModel = false
+    var canvasSidebar = false
     @Binding var expanded: Bool
     let choose: () -> Void
     let info: () -> Void
@@ -76,6 +77,9 @@ struct SharedModelVariantCard: View {
     }
     private func t(_ key: String) -> String { workflowText(language, "modelLibrary.cards." + key) }
     var body: some View {
+        if canvasSidebar { sidebarCard } else { detailedCard }
+    }
+    private var detailedCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 4) {
                 Text(entry.item.title).font(.headline).lineLimit(2).help(entry.item.title)
@@ -100,6 +104,50 @@ struct SharedModelVariantCard: View {
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, radius: 12))
             .contentShape(RoundedRectangle(cornerRadius: 12)).onTapGesture(perform: choose)
             .accessibilityIdentifier("model-variant-card-" + entry.id)
+    }
+    @Environment(\.chatDisplayPreferences) private var displayPreferences
+    private func sidebarFont(_ size: CGFloat) -> Font {
+        .system(size: size * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body)
+    }
+    private var sidebarCard: some View {
+        let precision = SharedModelLibraryCard.descriptor(entry).map {
+            ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
+        }
+        let caption = [entry.item.title, precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 2) {
+            if functions.isEmpty {
+                Button(action: info) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
+                        Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
+                }.buttonStyle(WorkflowLibraryRowButtonStyle())
+                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
+            }
+            ForEach(shown, id: \.id) { definition in
+                let title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
+                let issue = insertionIssue(definition.id)
+                HStack(spacing: 2) {
+                    Button { choose(); add(definition.id) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
+                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
+                    Button(action: info) { Image(systemName: "info.circle") }
+                        .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
+                }.padding(.vertical, 8).padding(.horizontal, 12)
+                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
+                    .onDrag { drag(definition.id) }
+            }
+            if functions.count > 3 {
+                Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }
+                    .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+            }
+            if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
+            if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
+        }.accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     private var primaryTitle: String { selectingQuickModel ? workflowText(language, "workflow.action.chooseModel") : t("add") }
     @ViewBuilder private func functionRow(_ definition: WorkflowOperationDefinition) -> some View {

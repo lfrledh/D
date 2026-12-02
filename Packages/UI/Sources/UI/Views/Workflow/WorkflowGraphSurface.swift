@@ -28,6 +28,7 @@ struct WorkflowGraphSurface: View {
     private static let emptyGraph = WorkflowGraph()
     let controller: WorkflowController
     let graph: WorkflowGraph?
+    var visibleOperationRect: CGRect? = nil
     @Binding var zoom: CGFloat
     @Binding var tool: WorkflowCanvasTool
     @State private var scrollPosition = ScrollPosition()
@@ -55,6 +56,7 @@ struct WorkflowGraphSurface: View {
     var onInspect: (UUID) -> Void = { _ in }
     var onClearSelection: () -> Void = {}
     var onRequestKeyboardFocus: () -> Void = {}
+    var onQuickUse: ((WorkflowNode) -> Void)? = nil
     @Environment(\.dLanguageStore) private var languageStore
     @GestureState private var gestureScale: CGFloat = 1
     @State private var nodeDrag = WorkflowCanvasNodeDragPresentation()
@@ -80,6 +82,9 @@ struct WorkflowGraphSurface: View {
         let _ = WorkflowCanvasUpdateProbe.surfaceBody?()
         #endif
         let graph = self.graph ?? Self.emptyGraph
+        let selectedIDs = Set(WorkflowObjectSelection.nodes(in: self.graph, single: controller.selectedNodeID,
+            multiple: controller.selectedNodeIDs, connection: selectedConnectionID).map(\.id))
+        let soleSelectedID = selectedIDs.count == 1 ? selectedIDs.first : nil
         Group {
                 let scope = WorkflowCanvasScope(
                     rootGraphID: controller.rootGraph?.id ?? graph.id,
@@ -110,11 +115,16 @@ struct WorkflowGraphSurface: View {
                     zoom: effectiveZoom, translation: geometry.translation
                 )
                 let renderZoom = effectiveZoom
+                let operationRect = visibleOperationRect ?? CGRect(origin: .zero, size: viewport.size)
                 let contentSize = layout.unscaledGraphSize
                 let edge = layout.unscaledPadding
                 ScrollView([.horizontal, .vertical]) {
                     ZStack(alignment: .topLeading) {
                         displayPreferences.resolvedAppearance.palette(for: colorScheme).canvasColor.opacity(localBackground == nil ? 1 : 0)
+                            .overlay {
+                                WorkflowCanvasDotGrid(zoom: renderZoom, color: displayPreferences.resolvedAppearance.palette(for: colorScheme).ink(0.10))
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
                             .contentShape(Rectangle())
                             .modifier(WorkflowHandPointerStyle(presentation: handPointer, tool: tool))
                             .help(workflowText(
@@ -138,12 +148,13 @@ struct WorkflowGraphSurface: View {
                                 pointerPresentation: handPointer,
                                 pendingConnectionScope: pendingConnectionScope,
                                 readOnly: readOnly,
-                                selected: controller.selectedNodeID == node.id || controller.selectedNodeIDs.contains(node.id),
+                                selected: selectedIDs.contains(node.id),
+                                soleSelection: soleSelectedID == node.id,
                                 inspecting: inspectedNodeID == node.id,
                                 runTarget: runTargetNodeID == node.id,
                                 onPlan: onPlan,
                                 onSetRunTarget: onSetRunTarget,
-                                onPlanRange: onPlanRange, onViewResults: onViewResults,
+                                onPlanRange: onPlanRange, onViewResults: onViewResults, onQuickUse: onQuickUse,
                                 onBindAsset: onBindAsset,
                                 onInspect: onInspect,
                                 portVisible: { port, delta in
@@ -179,15 +190,6 @@ struct WorkflowGraphSurface: View {
                                     y: (position.y - WorkflowNodePortLayout.titleHeight / 2) * effectiveZoom)
                             .modifier(WorkflowNodeDragOffset(presentation: nodeDrag,
                                 moving: nodeDrag.movingNodeIDs.contains(node.id), scale: effectiveZoom))
-                        }
-                        if self.graph == nil {
-                            ContentUnavailableView(
-                                workflowText(languageStore, "workflow.canvas.empty"),
-                                systemImage: "point.3.connected.trianglepath.dotted",
-                                description: Text(workflowText(languageStore, "workflow.canvas.emptyDescription"))
-                            )
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .allowsHitTesting(false)
                         }
                         }
                         // Offset-positioned cards keep their intrinsic layout size.
@@ -320,6 +322,32 @@ struct WorkflowGraphSurface: View {
                     .frame(width: layout.contentSize.width,
                            height: layout.contentSize.height,
                            alignment: .topLeading)
+                }
+                .overlay(alignment: .topLeading) {
+                    if self.graph == nil {
+                        ContentUnavailableView(
+                            workflowText(languageStore, "workflow.canvas.empty"),
+                            systemImage: "point.3.connected.trianglepath.dotted",
+                            description: Text(workflowText(languageStore, "workflow.canvas.emptyDescription"))
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-canvas-empty")
+                        .frame(width: operationRect.width, height: operationRect.height)
+                        .offset(x: operationRect.minX, y: operationRect.minY)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .overlayPreferenceValue(WorkflowNodeToolbarAnchor.self) { toolbar in
+                    GeometryReader { proxy in
+                        if let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed, !scrollTracking.isPanning, marquee == nil {
+                            let plate = proxy[toolbar.bounds]
+                            if operationRect.intersects(plate) {
+                                let below = plate.maxY + 8
+                                let top = below + 36 <= operationRect.maxY - 52 ? below : plate.minY - 44
+                                toolbar.content.offset(x: plate.minX, y: top)
+                            }
+                        }
+                    }
                 }
                 .overlay(alignment: .bottom) {
                     if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
@@ -629,7 +657,7 @@ struct WorkflowGraphSurface: View {
                         let raw = layout.rawPoint(screenPoint: update.startPoint, offset: update.startOffset)
                         let displayY = raw.y + geometry.translation.height
                         let center = geometry.displayPosition(id)
-                        if !update.extendingSelection, !readOnly, displayY < center.y + WorkflowNodePortLayout.titleHeight / 2 {
+                        if !update.extendingSelection, !readOnly, displayY < center.y + WorkflowNodePortLayout.titleHeight / 2 + 8 {
                             controller.toggleCollapsed(id)
                         } else { onInspect(id) }
                     }
@@ -1039,7 +1067,7 @@ private struct WorkflowPendingConnectionLayer: View {
             let start = dot
             WorkflowConnectionGeometry.curve(from: pending.input ? point : start,
                 to: pending.input ? start : point)
-                .stroke(color, lineWidth: 2.5).allowsHitTesting(false).accessibilityHidden(true)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round)).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }
@@ -1091,15 +1119,75 @@ private struct WorkflowNodeInspectButtonStyle: ButtonStyle {
 }
 
 enum WorkflowNodePortLayout {
-    static let titleHeight: CGFloat = 36
-    static func rowHeight(collapsed: Bool) -> CGFloat { collapsed ? 16 : 24 }
+    static let titleHeight: CGFloat = 40
+    static func rowHeight(collapsed: Bool) -> CGFloat { 24 }
     static func hitHeight(collapsed: Bool) -> CGFloat { collapsed ? 16 : 22 }
-    static func firstCenter(collapsed: Bool) -> CGFloat { collapsed ? 44 : 72 }
+    static func firstCenter(collapsed: Bool) -> CGFloat { 8 + titleHeight + 6 + rowHeight(collapsed: collapsed) / 2 }
     static func portBottom(inputs: Int, outputs: Int, collapsed: Bool) -> CGFloat {
-        (collapsed ? titleHeight : 60) + CGFloat(max(inputs, outputs)) * rowHeight(collapsed: collapsed) + 8
+        (8 + titleHeight + 6) + CGFloat(max(inputs, outputs)) * rowHeight(collapsed: collapsed) + 8
     }
     static func containsHit(delta: CGPoint, collapsed: Bool) -> Bool {
         pow(delta.x / 11, 2) + pow(delta.y / (hitHeight(collapsed: collapsed) / 2), 2) <= 1
+    }
+}
+
+/// A repeated vector tile follows the scroll document without allocating a graph-sized bitmap.
+private struct WorkflowCanvasDotGrid: View {
+    let zoom: CGFloat
+    let color: Color
+
+    var body: some View {
+        let tile = CGSize(width: 20 * zoom, height: 20 * zoom)
+        Image(size: tile) { context in
+            let dot = CGRect(x: 9.5 * zoom, y: 9.5 * zoom, width: zoom, height: zoom)
+            context.fill(Path(ellipseIn: dot), with: .color(color))
+        }
+        .resizable(resizingMode: .tile)
+    }
+}
+
+private struct WorkflowNodeToolbarAnchor: PreferenceKey {
+    struct Payload {
+        let bounds: Anchor<CGRect>
+        let content: AnyView
+    }
+    static var defaultValue: Payload? { nil }
+    static func reduce(value: inout Payload?, nextValue: () -> Payload?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+struct WorkflowFilterInspectorProjection: Equatable {
+    let nodeID: UUID
+    let graphID: UUID
+    let projectID: UUID?
+    let instanceID: UUID?
+    let presentation: WorkflowContainerPresentation
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.nodeID == rhs.nodeID && lhs.graphID == rhs.graphID && lhs.projectID == rhs.projectID
+            && lhs.instanceID == rhs.instanceID && lhs.presentation === rhs.presentation
+    }
+}
+
+struct WorkflowFilterInspectorProjectionKey: PreferenceKey {
+    static var defaultValue: WorkflowFilterInspectorProjection? { nil }
+    static func reduce(value: inout WorkflowFilterInspectorProjection?, nextValue: () -> WorkflowFilterInspectorProjection?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+private struct WorkflowNodeNotice: ViewModifier {
+    let scale: CGFloat
+    let palette: WorkbenchPalette
+    @Environment(\.chatDisplayPreferences) private var preferences
+
+    func body(content: Content) -> some View {
+        let ratio = CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body
+        content.font(.system(size: WorkbenchDesign.Font.caption * scale * ratio)).lineHeight(.exact(points: 16 * scale * ratio))
+            .padding(.vertical, 7 * scale).padding(.horizontal, 8 * scale)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale))
     }
 }
 
@@ -1125,12 +1213,14 @@ private struct WorkflowNodeCard: View {
     let pendingConnectionScope: WorkflowCanvasScope?
     let readOnly: Bool
     let selected: Bool
+    let soleSelection: Bool
     let inspecting: Bool
     let runTarget: Bool
     let onPlan: (UUID, Bool) -> Void
     let onSetRunTarget: (UUID) -> Void
     let onPlanRange: ((UUID, Int) -> Void)?
     let onViewResults: ((UUID) -> Void)?
+    let onQuickUse: ((WorkflowNode) -> Void)?
     let onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool
     let onInspect: (UUID) -> Void
     let portVisible: (WorkflowPortIdentity, CGPoint) -> Bool
@@ -1157,9 +1247,33 @@ private struct WorkflowNodeCard: View {
         #endif
         // Share only this render's command tree. Each subsequent body still
         // captures the current owner, scope, language and admission state.
-        let actions = nodeActions
-        let container = WorkflowAssetContainerView(controller: controller, node: node, scale: scale, height: cardHeight - 96, presentation: containerPresentation)
-        VStack(alignment: .leading, spacing: 0) {
+        let commands = nodeActions
+        if isContainer && !collapsed {
+            WorkflowAssetContainerView(controller: controller, node: node, scale: scale, presentation: containerPresentation)
+                .providingNodeChrome { containerActions, enlarge in
+                    AnyView(plate(commands: commands, menu: additionalActions(commands, container: containerActions), enlargement: enlarge))
+                }
+        } else {
+            plate(commands: commands, menu: additionalActions(commands, container: nil), enlargement: nil)
+        }
+    }
+
+    private var palette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
+
+    private func nodeFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size * scale * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body, weight: weight)
+    }
+
+    private var subtitle: String {
+        guard definition?.modelKind != nil else { return identitySummary }
+        let specification = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore)
+        return [modelDescriptor?.title ?? modelIdentity, specification.precisionValue, specification.parameterValue]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func plate(commands: WorkbenchMenuRows, menu: WorkbenchMenuRows, enlargement: AnyView?) -> some View {
+        let container = WorkflowAssetContainerView(controller: controller, node: node, scale: scale, height: cardHeight - 96, presentation: containerPresentation, compactNode: true)
+        return VStack(alignment: .leading, spacing: 6 * scale) {
             HStack(spacing: 6 * scale) {
                 if isContainer {
                     Button { if scope.isCurrent(in: controller) { controller.toggleCollapsed(node.id) } } label: {
@@ -1167,9 +1281,14 @@ private struct WorkflowNodeCard: View {
                     }.buttonStyle(.plain).workflowNodeControl(node.id)
                         .accessibilityLabel(workflowText(languageStore, collapsed ? "container.expand" : "container.collapse"))
                 } else { Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9 * scale)).allowsHitTesting(false) }
-                Text(WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore))
-                    .font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1)
-                    .help(WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)).allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: scale) {
+                    let title = WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)
+                    Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
+                    if !collapsed {
+                        Text(subtitle).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
+                            .lineLimit(1).help(subtitle)
+                    }
+                }.allowsHitTesting(false)
                 Spacer(minLength: 0)
                 if let status = controller.presentationStatus(for: node.id) {
                     WorkflowStatusBadge(status: status.status, comparison: .matching, scale: scale)
@@ -1177,39 +1296,18 @@ private struct WorkflowNodeCard: View {
                         .help(WorkflowCanvasPresentation.statusTitle(status.status, language: languageStore))
                         .allowsHitTesting(false)
                 }
-                if !collapsed {
-                    if isContainer {
-                        WorkflowAssetContainerView(controller: controller, node: node, scale: scale, presentation: containerPresentation, headerActions: actions)
-                    } else {
-                        WorkbenchMenu { actions } label: {
-                            Text(consistencyText(languageStore, "tabs.properties")).font(.system(size: 11 * scale)).fixedSize().padding(4 * scale)
-                        }.buttonStyle(.plain).workflowNodeControl(node.id)
-                            .accessibilityIdentifier("workflow-node-menu-" + node.id.uuidString)
-                    }
-                }
-            }.padding(.horizontal, 12 * scale).frame(height: WorkflowNodePortLayout.titleHeight * scale)
-            if !collapsed {
-                if definition?.modelKind != nil {
-                    ModelSpecificationFields(descriptor: modelDescriptor, font: .system(size: 11 * scale))
-                        .padding(.horizontal, 12 * scale).padding(.vertical, 4 * scale)
-                        .allowsHitTesting(false)
-                } else {
-                    Text(identitySummary).font(.system(size: 11 * scale, weight: .medium))
-                        .lineLimit(1).help(identitySummary).allowsHitTesting(false)
-                        .padding(.horizontal, 12 * scale)
-                        .frame(height: 22 * scale, alignment: .leading)
-                        .modifier(WorkflowContainerControlRegion(nodeID: isContainer ? node.id : nil))
-                }
-            }
+                if !collapsed, let enlargement { enlargement }
+            }.padding(.vertical, 2 * scale).padding(.horizontal, 6 * scale)
+                .frame(height: WorkflowNodePortLayout.titleHeight * scale)
+                .padding(.horizontal, 8 * scale)
             if let definition {
                 if isContainer { portGrid(definition).workflowNodeControl(node.id) } else { portGrid(definition) }
             }
             if let status = controller.presentationStatus(for: node.id), status.comparison != .matching {
                 Text(WorkflowOutputComparisonText.title(status.comparison, language: languageStore))
-                    .font(.system(size: 11 * scale)).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12 * scale).padding(.bottom, 6 * scale)
+                    .modifier(WorkflowNodeNotice(scale: scale, palette: palette))
+                    .padding(.horizontal, 8 * scale)
                     .help(WorkflowOutputComparisonText.help(status.comparison, language: languageStore))
                     .allowsHitTesting(false)
             }
@@ -1235,31 +1333,36 @@ private struct WorkflowNodeCard: View {
 
                     if definition == nil {
                         Label(workflowText(languageStore, "workflow.node.unknownOperation"), systemImage: "questionmark.diamond")
-                            .font(.system(size: 11 * scale)).foregroundStyle(.orange).allowsHitTesting(false)
+                            .modifier(WorkflowNodeNotice(scale: scale, palette: palette)).allowsHitTesting(false)
                     }
                 }.padding(.horizontal, 12 * scale).padding(.bottom, 8 * scale)
             }
         }
-        .font(.system(size: 11 * scale))
+        .font(.system(size: 12 * scale))
+        .padding(.vertical, 8 * scale)
         .frame(width: cardWidth * scale, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workflow-node-plate-" + node.id.uuidString)
         // Reserve the entire edge-port hit region inside the hosting bounds.
         // Only the plate paints; this transparent margin is not another panel.
         .padding(.horizontal, 11 * scale)
         .background {
             WorkflowNodePlateReceiver(scale: scale)
                 .modifier(WorkflowHandPointerStyle(presentation: pointerPresentation, tool: tool))
-                .workbenchPanel(cornerRadius: 13 * scale)
+                .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous))
                 .frame(width: cardWidth * scale)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 13 * scale, style: .continuous)
-                .fill(Color.primary.opacity(selected ? 0.10 : 0))
-                .frame(width: cardWidth * scale)
-                .allowsHitTesting(false)
+            if selected {
+                RoundedRectangle(cornerRadius: (WorkbenchDesign.Radius.panel + 3) * scale, style: .continuous)
+                    .strokeBorder(palette.accentColor, lineWidth: 2 * scale)
+                    .padding(-5 * scale)
+                    .frame(width: cardWidth * scale).allowsHitTesting(false)
+            }
         }
         .overlay(alignment: .topLeading) {
             if let resizePreview {
-                RoundedRectangle(cornerRadius: 13 * scale).fill(Color.primary.opacity(0.08))
+                RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale).fill(palette.ink(0.08))
                     .frame(width: resizePreview.width * scale, height: resizePreview.height * scale)
                     .padding(.leading, 11 * scale).allowsHitTesting(false)
             }
@@ -1279,25 +1382,99 @@ private struct WorkflowNodeCard: View {
                     })
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 13 * scale, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous))
+        .background {
+            Color.clear.frame(width: cardWidth * scale)
+                .anchorPreference(key: WorkflowNodeToolbarAnchor.self, value: .bounds) { bounds in
+                    soleSelection ? .init(bounds: bounds, content: AnyView(toolbar(commands, menu: menu))) : nil
+                }
+        }
+        .preference(key: WorkflowFilterInspectorProjectionKey.self, value:
+            soleSelection && !collapsed && node.operationID == WorkflowAssetContainer.filterID
+                ? WorkflowFilterInspectorProjection(nodeID: node.id, graphID: graph.id, projectID: scope.projectID,
+                    instanceID: scope.instanceID, presentation: containerPresentation) : nil)
         .dropDestination(for: WorkflowCanvasTransfer.self) { (items: [WorkflowCanvasTransfer], _: CGPoint) -> Bool in
             acceptAsset(items)
         }
-        .workbenchContextMenu { actions }
+        .workbenchContextMenu { menu }
         .environment(\.workbenchMenuContext, "node:\(scope.projectID):\(scope.instanceID):\(scope.rootGraphID):\(scope.rootRevision):\(scope.bodyPath):\(scope.graphID):\(node.id)")
         .workbenchSurface(.node, group: "node:\(node.id)")
         .accessibilityActions {
-            ForEach(actions.accessibleLeaves, id: \.id) { item in
+            ForEach((commands.accessibleLeaves + menu.accessibleLeaves).reduce(into: [WorkbenchPopupItem]()) { items, item in
+                if !items.contains(where: { $0.id == item.id }) { items.append(item) }
+            }, id: \.id) { item in
                 Button(item.title) { if item.enabled && item.isCurrent() { item.action?() } }.disabled(!item.enabled)
             }
         }
-        .accessibilityIdentifier("workflow-node-\(node.id.uuidString)")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-node-\(node.id.uuidString)")
+    }
+
+    private func toolbar(_ actions: WorkbenchMenuRows, menu: WorkbenchMenuRows) -> some View {
+        HStack(spacing: 2) {
+            commandButton("node.through", symbol: "play.fill", size: 13, in: actions)
+            commandButton("node.only", symbol: "arrow.clockwise", size: 14, in: actions)
+            commandButton("node.copy", symbol: "plus.square.on.square", size: 14, in: actions)
+            commandButton("node.delete", symbol: "trash", size: 14, in: actions)
+            WorkbenchMenu { menu } label: {
+                Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 28, height: 28)
+            }
+            .buttonStyle(WorkbenchChromeButtonStyle()).help(workflowText(languageStore, "container.more"))
+            .accessibilityLabel(workflowText(languageStore, "container.more"))
+            .accessibilityIdentifier("workflow-node-menu-" + node.id.uuidString)
+        }
+        .padding(4).fixedSize().workbenchPanel(in: Capsule())
+        .environment(\.workbenchMenuContext, "node:\(scope.projectID):\(scope.instanceID):\(scope.rootGraphID):\(scope.rootRevision):\(scope.bodyPath):\(scope.graphID):\(node.id)")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-node-actions-" + node.id.uuidString)
+    }
+
+    @ViewBuilder private func commandButton(_ id: String, symbol: String, size: CGFloat, in actions: WorkbenchMenuRows) -> some View {
+        if let command = actions.accessibleLeaves.first(where: { $0.id == id }) {
+            Button {
+                if command.enabled && command.isCurrent() { command.action?() }
+            } label: {
+                Image(systemName: symbol).font(.system(size: size)).frame(width: 28, height: 28)
+            }
+            .buttonStyle(WorkbenchChromeButtonStyle()).disabled(!command.enabled)
+            .opacity(command.enabled ? 1 : WorkbenchDesign.Ink.disabled)
+            .accessibilityLabel(command.title)
+            .help(!command.enabled ? canvasHelpReason(controller, readOnly: readOnly, language: languageStore) ?? command.help ?? command.title : command.title)
+        }
+    }
+
+    private func additionalActions(_ commands: WorkbenchMenuRows, container: WorkbenchMenuRows?) -> WorkbenchMenuRows {
+        let leaves = commands.accessibleLeaves
+        var items: [WorkbenchPopupItem] = []
+        if var plan = leaves.first(where: { $0.id == "node.through" }) {
+            plan.id = "node.plan"
+            plan.title = workflowText(languageStore, "workflow.dock.viewPlan")
+            items.append(plan)
+        }
+        items += leaves.filter { $0.id == "node.from" || $0.id == "node.after" }
+        if let quick = leaves.first(where: { $0.id == "node.quickUse" }) {
+            items += WorkbenchMenuDivider().items + [quick]
+        }
+        // Supplementary node and filter actions keep their established admission and owner.
+        let moved = Set(["node.scope", "node.copy", "node.delete", "node.quickUse"])
+        let supplementary = commands.items.filter { !$0.separator && !moved.contains($0.id) }
+        if !supplementary.isEmpty { items += WorkbenchMenuDivider().items + supplementary }
+        if let container { items += WorkbenchMenuDivider().items + container.items }
+        return WorkbenchMenuRows(items: items)
     }
 
     @WorkbenchMenuBuilder private var nodeActions: WorkbenchMenuRows {
         #if DEBUG
         let _ = WorkflowCanvasUpdateProbe.nodeMenuBuild?(node.id)
         #endif
+        WorkbenchMenuAction(workflowText(languageStore, "workflow.action.copy"), id: "node.copy") {
+            guard scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true, controller.canEditCanvas, !readOnly else { return }
+            controller.selectedNodeID = node.id
+            controller.copySelected()
+        }.disabled(readOnly || !controller.canEditCanvas)
+        if let onQuickUse, definition?.modelKind != nil {
+            WorkbenchMenuAction(workflowText(languageStore, "canvas.identity.quickUse"), id: "node.quickUse") {
+                if scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true { onQuickUse(node) }
+            }
+        }
         WorkbenchMenuAction(consistencyText(languageStore, "menu.node.properties"), id: "node.properties") {
             if scope.isCurrent(in: controller) { onInspect(node.id) }
         }.featureHelp("MENU-NODE-PROPERTIES", language: languageStore)
@@ -1373,7 +1550,7 @@ private struct WorkflowNodeCard: View {
                     portCell(index < definition.outputs.count ? definition.outputs[index] : nil, input: false)
                 }.frame(height: WorkflowNodePortLayout.rowHeight(collapsed: collapsed) * scale)
             }
-        }.padding(.top, collapsed ? 0 : 2 * scale).padding(.bottom, 8 * scale)
+        }
     }
 
     private func portCell(_ port: WorkflowPortDefinition?, input: Bool) -> some View {
@@ -1383,9 +1560,10 @@ private struct WorkflowNodeCard: View {
                 if !collapsed {
                     Text(WorkflowCanvasPresentation.portTitle(operationID: node.operationID,
                         port: port, input: input, language: languageStore))
-                        .font(.system(size: 11 * scale, weight: .medium)).lineLimit(1)
+                        .font(nodeFont(WorkbenchDesign.Font.caption)).lineLimit(1)
+                        .foregroundStyle(!input || port.required ? palette.foregroundColor : palette.secondaryColor)
                         .frame(maxWidth: .infinity, alignment: input ? .leading : .trailing)
-                        .padding(input ? .leading : .trailing, 13 * scale)
+                        .padding(input ? .leading : .trailing, 14 * scale)
                         .help(WorkflowCanvasPresentation.portDetail(port, language: languageStore))
                         .allowsHitTesting(false)
                 }
@@ -1397,11 +1575,17 @@ private struct WorkflowNodeCard: View {
     private func portButton(_ port: WorkflowPortDefinition, input: Bool) -> some View {
         let identity = WorkflowPortIdentity(nodeID: node.id, port: port.id, input: input)
         return Button { onSelectPort(identity) } label: {
-            Circle().fill(WorkflowPortStyle.color(for: port)).frame(width: 9 * scale, height: 9 * scale)
+            Circle().fill(input && !port.required ? palette.canvasColor.opacity(0.6) : WorkflowPortStyle.color(for: port))
+                .overlay {
+                    if input && !port.required { Circle().strokeBorder(WorkflowPortStyle.color(for: port), lineWidth: 2 * scale) }
+                }
+                .background { Circle().strokeBorder(palette.canvasColor.opacity(0.6), lineWidth: 2 * scale).padding(-2 * scale) }
+                .frame(width: 10 * scale, height: 10 * scale)
                 .anchorPreference(key: WorkflowPortAnchorPreferenceKey.self, value: .center) { [identity: $0] }
                 .frame(width: 22 * scale, height: WorkflowNodePortLayout.hitHeight(collapsed: collapsed) * scale).contentShape(Ellipse())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("workflow-node-port-" + node.id.uuidString + (input ? "-input-" : "-output-") + port.id)
         .disabled(readOnly || tool == .hand || !controller.canEditCanvas)
         .help(WorkflowCanvasPresentation.portTitle(operationID: node.operationID,
             port: port, input: input, language: languageStore) + " — "
@@ -1897,7 +2081,7 @@ struct WorkflowPortAnchorPreferenceKey: PreferenceKey {
 
 enum WorkflowConnectionGeometry {
     static func nodePlate(_ rect: CGRect) -> Path {
-        RoundedRectangle(cornerRadius: 13, style: .continuous).path(in: rect)
+        RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous).path(in: rect)
     }
     static func nodeFrames(geometry: WorkflowGraphGeometry, sizes: [UUID: CGSize],
                            moving: Set<UUID> = [], offset: CGSize = .zero) -> [UUID: CGRect] {

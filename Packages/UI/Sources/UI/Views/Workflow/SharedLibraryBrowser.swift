@@ -414,6 +414,40 @@ struct SharedLibraryBrowserRenameDrafts {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var workflowNodeLibraryActions: AnyView? = nil
+}
+
+/// The enclosing 10 pt row owns its hover and selection fill, including when the
+/// pointer is over a secondary action. Use the shared feedback for presses only.
+struct WorkflowLibraryRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(WorkbenchButtonFeedback(
+            shape: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block),
+            isPressed: configuration.isPressed, hoverOpacity: 0))
+    }
+}
+
+struct WorkflowLibraryRowFeedback: ViewModifier {
+    let selected: Bool
+    let focused: Bool
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        content
+            .background(selected ? palette.ink(WorkbenchDesign.Ink.listSelected) :
+                        hovering ? palette.ink(WorkbenchDesign.Ink.hover) : .clear,
+                        in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+            .overlay(alignment: .leading) {
+                if focused { Capsule().fill(palette.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
+            }
+            .onHover { hovering = $0 }
+    }
+}
+
 @MainActor
 public struct SharedLibraryBrowser: View {
     private let initialEntries: [SharedLibraryBrowserEntry]
@@ -455,6 +489,14 @@ public struct SharedLibraryBrowser: View {
     }
 
     @Environment(\.dLanguageStore) private var language
+    @Environment(\.workflowNodeLibraryActions) private var nodeLibraryActions
+    @Environment(\.chatDisplayPreferences) private var displayPreferences
+    @Environment(\.colorScheme) private var colorScheme
+    private var canvasNodeList: Bool { compact && (canvasMode == .nodes || canvasMode == .programs) }
+    private func sidebarFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body, weight: weight)
+    }
+    private var sidebarPalette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
     @Environment(\.workflowLibraryContext) private var workflowContext
     @Environment(\.workflowLibraryInsertionController) private var insertionController
     @State private var state: SharedLibraryBrowserState
@@ -789,17 +831,105 @@ public struct SharedLibraryBrowser: View {
             searchControls
             if !validSelection.isEmpty { bulkControls }
             WorkbenchScrollView {
-                LazyVStack(spacing: 6) {
+                LazyVStack(spacing: canvasNodeList ? 2 : 6) {
                     if canvasMode == .nodes { modelGroups }
                     else if canvasMode == .programs, query.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         operationNavigation
 
                     } else if canvasMode == .image || canvasMode == .video { resourceGrid }
+                    else if canvasMode?.resourceCategory != nil { sidebarAssets }
+                    else if canvasMode == .programs { ForEach(visible) { entry in programNode(entry) } }
                     else { ForEach(visible) { entry in entryRow(entry, compact: true) } }
                 }.padding(.bottom, 16)
             }.scrollPosition(navigationScroll)
             searchFooter
         }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var sidebarAssets: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8, alignment: .top), count: 2), alignment: .leading, spacing: 8) {
+            ForEach(visible) { entry in sidebarAsset(entry) }
+        }
+    }
+
+    private func sidebarAsset(_ entry: SharedLibraryBrowserEntry) -> some View {
+        let owner = insertionController?.assetLibraryOwner
+        let actions = resourceActions(entry).validation {
+            contentVisible && insertionController?.assetLibraryOwner == owner
+        }
+        let kind = entry.item.contentKind
+        let media = kind == .image || kind == .images || kind == .video
+        let symbol = kind == .audio ? "waveform" : (kind == .text || kind == .document ? "text.alignleft" : "doc")
+        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)
+        return VStack(alignment: .leading, spacing: 4) {
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .background(sidebarPalette.ink(WorkbenchDesign.Ink.block))
+                .overlay {
+                    if media, let readPreview {
+                        GeometryReader { geometry in
+                            WorkflowLibraryPreview(entry: entry, cache: state.previewCache,
+                                pixels: Int(state.thumbnailSize * 2), load: { try await readPreview(entry) }, imageMode: .fill)
+                                .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Image(systemName: symbol).font(.system(size: 16))
+                            Spacer(minLength: 0)
+                            Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.caption)).lineLimit(2)
+                        }.padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    }
+                }
+                .clipShape(shape)
+                .overlay(alignment: .topTrailing) {
+                    HStack(spacing: 2) {
+                        if selectedKeys.contains(entry.id) {
+                            WorkbenchMenu(word("more"), keyboardFocusable: true) { actions } label: {
+                                Image(systemName: "ellipsis")
+                            }.buttonStyle(WorkbenchIconButtonStyle(diameter: 24))
+                                .help(word("more")).accessibilityLabel(word("more"))
+                        }
+                        Button {
+                            if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
+                            focusedKey = entry.id
+                            entryKeyboardFocus = entry.id
+                        } label: {
+                            Image(systemName: selectedKeys.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                                .frame(width: 28, height: 28)
+                        }.buttonStyle(WorkbenchIconButtonStyle())
+                            .accessibilityLabel(selectedKeys.contains(entry.id) ? word("deselect") : word("select"))
+                    }
+                }
+            if media { Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.caption)).lineLimit(1).padding(.leading, 2) }
+            assignedTagButtons(entry)
+        }
+        .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { if canPreview(entry) { dispatch(.preview, key: entry.id) } }
+        .onTapGesture { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id }
+        .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
+        .onKeyPress(.return) {
+            guard entryKeyboardFocus == entry.id else { return .ignored }
+            selectedKeys = [entry.id]
+            focusedKey = entry.id
+            return .handled
+        }
+        .onKeyPress(.space) {
+            guard entryKeyboardFocus == entry.id, canPreview(entry) else { return .ignored }
+            dispatch(.preview, key: entry.id)
+            return .handled
+        }
+        .help(workflowText(language, "canvas.assets.hint"))
+        .workbenchContextMenu { actions }
+        .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(entry.item.title)
+        .accessibilityActions {
+            ForEach(actions.accessibleLeaves, id: \.id) { item in
+                Button(item.title) { if item.enabled && item.isCurrent() { item.action?() } }
+                    .disabled(!item.enabled)
+            }
+        }
+        .accessibilityIdentifier("shared-library-entry-" + entry.id)
     }
 
     private var resourceGrid: some View {
@@ -839,7 +969,7 @@ public struct SharedLibraryBrowser: View {
     private var modelGroups: some View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
         let modes = state.modelGroupsCache.tree(models, language: language)
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: canvasNodeList ? 8 : 16) {
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
                     modelFilter(nil, title: word("all", "全部"))
@@ -847,7 +977,7 @@ public struct SharedLibraryBrowser: View {
                 }
             }.scrollIndicators(.hidden)
             ForEach(modes) { mode in
-                if state.modelModality == nil { Text(mode.title).font(.title3).frame(maxWidth: .infinity, alignment: .leading) }
+                if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
                 ForEach(mode.children?.contains(where: { $0.entry != nil }) == true ? [mode] : mode.children ?? []) { group in
                     modelFamily(group)
                 }
@@ -859,13 +989,15 @@ public struct SharedLibraryBrowser: View {
     private func modelFamily(_ group: WorkflowOperationTree) -> some View {
         let leaves = group.children?.compactMap(\.entry) ?? []
         let open = !state.collapsedModelFamilies.contains(group.id) || !query.text.isEmpty
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: canvasNodeList ? 2 : 10) {
             Button {
                 if !state.collapsedModelFamilies.insert(group.id).inserted { state.collapsedModelFamilies.remove(group.id) }
             } label: {
-                HStack { Text(group.title + " (" + String(leaves.count) + ")").font(.headline); Spacer(); Image(systemName: open ? "chevron.down" : "chevron.right") }.contentShape(Rectangle())
+                HStack { Text(group.title + " (" + String(leaves.count) + ")").font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .headline); Spacer(); Image(systemName: open ? "chevron.down" : "chevron.right") }.contentShape(Rectangle())
             }.buttonStyle(WorkbenchGlassButtonStyle())
-            if open {
+            if open && canvasNodeList {
+                ForEach(leaves) { entry in modelCard(entry) }
+            } else if open {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: modelResultsWidth >= 572 ? 280 : 1), spacing: 12, alignment: .top), count: modelResultsWidth >= 572 ? 2 : 1), alignment: .leading, spacing: 10) {
                     ForEach(leaves) { entry in modelCard(entry) }
                 }
@@ -880,7 +1012,7 @@ public struct SharedLibraryBrowser: View {
     }
     private func modelCard(_ entry: SharedLibraryBrowserEntry) -> some View {
         SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
-            readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel,
+            readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
             choose: { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id },
             info: { selectedKeys = [entry.id]; focusedKey = entry.id; compactDetailKey = entry.id },
@@ -896,6 +1028,39 @@ public struct SharedLibraryBrowser: View {
             prepareTitle: SharedLibraryBrowserLogic.allows(.prepare, entry: entry) ? prepareLabel(for: entry) : nil)
             .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
             .workbenchContextMenu { resourceActions(entry) }
+    }
+
+    @ViewBuilder private func programNode(_ entry: SharedLibraryBrowserEntry) -> some View {
+        let canInsert = SharedLibraryBrowserLogic.allows(.add, entry: entry)
+        let issue = insertionIssue(entry)
+        let title = word("addCanvas") + " · " + entry.item.title
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 2) {
+                Button {
+                    if canInsert { dispatch(.add, key: entry.id) }
+                    else { focusedKey = entry.id; compactDetailKey = entry.id }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
+                        Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : word("detail"))
+                Button {
+                    if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
+                    focusedKey = entry.id; entryKeyboardFocus = entry.id
+                } label: { Image(systemName: selectedKeys.contains(entry.id) ? "checkmark.circle.fill" : "circle") }
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 24)).help(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
+                    .accessibilityLabel(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
+                Button { focusedKey = entry.id; compactDetailKey = entry.id } label: { Image(systemName: "info.circle") }
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 24)).accessibilityLabel(word("detail")).help(word("detail"))
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+                .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
+                .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
+                .workbenchContextMenu { resourceActions(entry) }
+                .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                .accessibilityIdentifier("shared-library-entry-" + entry.id)
+            assignedTagButtons(entry)
+        }
     }
 
     private var operationNavigation: some View {
@@ -917,7 +1082,9 @@ public struct SharedLibraryBrowser: View {
                 }.buttonStyle(.plain).font(.caption).padding(.vertical, 3)
             }.scrollIndicators(.hidden)
             ForEach(children) { item in
-                if let entry = item.entry { entryRow(entry, compact: true) }
+                if let entry = item.entry {
+                    if canvasNodeList { programNode(entry) } else { entryRow(entry, compact: true) }
+                }
                 else {
                     Button { state.operationPath = ancestors.map(\.id) + [item.id] } label: {
                         HStack { Text(item.title); Spacer(); Image(systemName: "chevron.right") }
@@ -1047,8 +1214,7 @@ public struct SharedLibraryBrowser: View {
                         .accessibilityLabel(word("more", "更多"))
                         .accessibilityIdentifier("shared-library-more")
     }
-    private var searchControls: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private var browserSearchField: some View {
             HStack(spacing: 8) {
                 TextField(word("search", "搜索名称、说明或我的标签"), text: searchTextBinding)
                     .textFieldStyle(.plain).focused($searchFocused).onSubmit { submitSearch() }
@@ -1057,7 +1223,17 @@ public struct SharedLibraryBrowser: View {
                 Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel(word("searchNow", "搜索"))
                 if onCollect == nil { searchMore }
-            }.padding(7).workbenchInputSurface()
+            }.padding(.horizontal, 7).padding(.vertical, canvasNodeList ? 0 : 7).workbenchInputSurface()
+    }
+
+    private var searchControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if canvasNodeList, let nodeLibraryActions {
+                HStack(spacing: 2) {
+                    browserSearchField.frame(height: 28)
+                    nodeLibraryActions
+                }
+            } else { browserSearchField }
             if state.hasUnsubmittedText {
                 Text(word("searchPending", "待搜索 · 当前仍显示上次搜索结果")).font(.caption2).foregroundStyle(.secondary)
             }
@@ -1267,14 +1443,18 @@ public struct SharedLibraryBrowser: View {
                 .onTapGesture(count:2) { if entry.item.kind == .asset,canPreview(entry) { dispatch(.preview,key:entry.id) } }
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .onKeyPress(.space) { guard entry.item.kind == .asset,canPreview(entry) else { return .ignored }; dispatch(.preview,key:entry.id);return .handled }
-            if let ids = store.metadata.tagAssignments[entry.item.key], !ids.isEmpty {
+            assignedTagButtons(entry)
+        }
+    }
+
+    @ViewBuilder private func assignedTagButtons(_ entry: SharedLibraryBrowserEntry) -> some View {
+        if let ids = store.metadata.tagAssignments[entry.item.key], !ids.isEmpty {
                 HStack {
                     ForEach(tags.filter { ids.contains($0.id) }) { tag in
                         Button(tag.name) { query.allTagIDs.insert(tag.id) }.buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                             .help(metadataText(language, "tagFiltersOnly"))
                     }
                 }.font(.caption).padding(.horizontal, 6)
-            }
         }
     }
 

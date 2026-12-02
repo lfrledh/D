@@ -138,7 +138,7 @@ struct WorkflowConnectionDrawing: NSViewRepresentable {
                     context.setLineWidth(6); context.strokePath()
                 }
                 context.addPath(path); context.setStrokeColor(NSColor(stroke.color).cgColor)
-                context.setLineWidth(2.5); context.strokePath()
+                context.setLineCap(.round); context.setLineWidth(2); context.strokePath()
             }
         }
     }

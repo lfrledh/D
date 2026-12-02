@@ -142,7 +142,15 @@ struct ContainerProjectionIdentity: Equatable {
     var forcedStepID: UUID? = nil
     var scale: CGFloat = 1
     var height: CGFloat = 270
-    private let headerActions: WorkbenchMenuRows?
+    private var compactNode: Bool
+    private var settingsOnly = false
+    private var nodeChrome: ((WorkbenchMenuRows, AnyView) -> AnyView)?
+    @Environment(\.chatDisplayPreferences) private var displayPreferences
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
+    private func cardCaption(_ weight: Font.Weight = .regular) -> Font {
+        .system(size: WorkbenchDesign.Font.caption * scale * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body, weight: weight)
+    }
     private let expandedPresentation: Bool
     @Environment(\.dLanguageStore) private var language
     @Environment(\.workflowViewerModel) private var model
@@ -159,11 +167,25 @@ struct ContainerProjectionIdentity: Equatable {
     private var error: WorkflowIssue? { get { presentation.error } nonmutating set { presentation.error = newValue } }
     private var rejectAll: Bool { get { presentation.rejectAll } nonmutating set { presentation.rejectAll = newValue } }
     private var cache: WorkflowLibraryPreviewCache { get { presentation.cache } nonmutating set { presentation.cache = newValue } }
-    init(controller: WorkflowController, node: WorkflowNode, forcedStepID: UUID? = nil, scale: CGFloat = 1, height: CGFloat = 270, presentation: WorkflowContainerPresentation? = nil, headerActions: WorkbenchMenuRows? = nil, expandedPresentation: Bool = false) {
+    init(controller: WorkflowController, node: WorkflowNode, forcedStepID: UUID? = nil, scale: CGFloat = 1, height: CGFloat = 270, presentation: WorkflowContainerPresentation? = nil, expandedPresentation: Bool = false, compactNode: Bool = false) {
         self.controller = controller; self.node = node; self.forcedStepID = forcedStepID; self.scale = scale; self.height = height
         self._presentation = State(initialValue: presentation ?? WorkflowContainerPresentation())
-        self.headerActions = headerActions; self.expandedPresentation = expandedPresentation
+        self.expandedPresentation = expandedPresentation
+        self.compactNode = compactNode
     }
+    /// The installed view supplies language, library and navigation to its command closures.
+    func providingNodeChrome(_ build: @escaping (WorkbenchMenuRows, AnyView) -> AnyView) -> Self {
+        var copy = self
+        copy.nodeChrome = build
+        return copy
+    }
+
+    var filterSettings: Self {
+        var copy = self
+        copy.settingsOnly = true
+        return copy
+    }
+
     private var displayTitle: String {
         let peers: [WorkflowNode]
         if let forcedStepID,
@@ -201,6 +223,17 @@ struct ContainerProjectionIdentity: Equatable {
         }
         if review { WorkbenchMenuAction(t("rejectAll"), role: .destructive) { rejectAll = true }.disabled(!canDecide) }
     }
+    @WorkbenchMenuBuilder private var cardMenuActions: WorkbenchMenuRows {
+        menuActions
+        if review {
+            WorkbenchMenuDivider()
+            WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(!mutable)
+            WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(!mutable)
+            WorkbenchMenuAction(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
+                .help(t("library.add.help"))
+        }
+    }
+
     private func t(_ key: String, _ arguments: [String: String] = [:]) -> String { workflowText(language, "container." + key, arguments: arguments) }
     private var review: Bool { node.operationID == WorkflowAssetContainer.filterID }
     private var submission: WorkflowContainerSubmission? {
@@ -240,14 +273,10 @@ struct ContainerProjectionIdentity: Equatable {
     private var grid: Bool { !rows.isEmpty && rows.allSatisfy { [WorkflowDataKind.image, .video].contains($0.value?.kind ?? .receipt) } }
     private var mutable: Bool { review && submission == nil && snapshot.map { WorkflowContainerPresentation.hasUndecidedFilter($0.calls) } == true }
     var body: some View {
-        if let headerActions {
-            HStack(spacing: 4 * scale) {
-                enlargeControl
-                WorkbenchMenu { menuActions; headerActions } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
-                }.buttonStyle(.plain).accessibilityLabel(t("more"))
-                    .accessibilityIdentifier("workflow-node-menu-" + node.id.uuidString)
-            }.workflowNodeControl(node.id)
+        if settingsOnly {
+            if review, submission == nil { batchControls }
+        } else if let nodeChrome {
+            nodeChrome(cardMenuActions, AnyView(enlargeControl))
         } else {
             VStack(spacing: 0) {
                 if expandedPresentation || forcedStepID != nil {
@@ -305,44 +334,60 @@ struct ContainerProjectionIdentity: Equatable {
             }
             if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
             WorkbenchScrollView {
-                if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
+                if compactNode && review {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6 * scale), count: 3), spacing: 6 * scale) {
+                        ForEach(rows) { item in square(item) }
+                        if rows.isEmpty {
+                            ForEach(0..<3, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale).fill(palette.ink(WorkbenchDesign.Ink.block))
+                                    .aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    if rows.isEmpty { Text(t("empty")).foregroundStyle(palette.secondaryColor) }
+                } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
                     LazyVGrid(columns: [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)], spacing: 8 * scale) {
                         ForEach(rows) { row($0) }
                     }
                 } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
-            HStack(spacing: 8 * scale) {
-                Button(t("selectAll")) { selectAll() }.disabled(review && !mutable)
-                Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
-                Spacer(minLength: 0)
-                Text(t("selected") + " \(chosen.count)").monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
-            }.buttonStyle(.plain)
-            if review, submission == nil {
-                VStack(alignment: .leading, spacing: 4 * scale) {
-                    Stepper(t("perInput", ["count": String(repetitions)]), value: $presentation.repetitions, in: 1...64)
-                        .help(t("perInput.help"))
-                    let inputs = Set(chosen.compactMap { $0.record?.address.runID }).count
-                    Text(t("runCount", ["inputs": String(inputs), "repetitions": String(repetitions), "total": String(inputs * repetitions)])).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                }.disabled(!canDecide)
-                WorkbenchPicker(workspaceText(language, "seedStrategy"), selection: $presentation.seedStrategy) {
-                    WorkbenchChoice(workspaceText(language, "seedFixed"), value: WorkflowBatchSeedStrategy.fixed)
-                    WorkbenchChoice(workspaceText(language, "seedAutomatic"), value: WorkflowBatchSeedStrategy.automatic)
-                }.disabled(!canDecide)
-            }
-            HStack(spacing: 8 * scale) {
-                Button(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
-                    .buttonStyle(WorkbenchGlassButtonStyle())
-                    .help(t("library.add.help"))
-                Spacer(minLength: 0)
-                if review {
-                    Button(primaryTitle) { submit() }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                        .disabled(controller.isRunning || (!controller.hasPendingSaves && WorkflowContainerPresentation.continuationEnded(submission, stages: controller.batchStages)) || (submission == nil && (!canDecide || chosen.isEmpty)))
-                        .help(controller.hasPendingSaves && submission != nil ? workspaceText(language, "saveOnly.help") : submission != nil ? t("continueSaved.help") : primaryTitle)
+            if compactNode && review {
+                HStack(spacing: 6 * scale) {
+                    Text(t("selected") + " \(chosen.count) / \(rows.count)")
+                        .font(cardCaption()).foregroundStyle(palette.secondaryColor)
+                        .monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                    Spacer(minLength: 0)
+                    Button { submit() } label: {
+                        Text(primaryTitle).font(cardCaption(.semibold))
+                            .padding(.horizontal, 10 * scale).frame(height: 28 * scale)
+                            .foregroundStyle(palette.canvasColor)
+                            .background(palette.accentColor, in: Capsule())
+                    }
+                    .buttonStyle(WorkbenchChromeButtonStyle()).disabled(continueDisabled).help(continueHelp)
+                }.padding(.leading, 6 * scale).frame(height: 32 * scale)
+            } else {
+                HStack(spacing: 8 * scale) {
+                    Button(t("selectAll")) { selectAll() }.disabled(review && !mutable)
+                    Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
+                    Spacer(minLength: 0)
+                    Text(t("selected") + " \(chosen.count)").monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                }.buttonStyle(.plain)
+                if review, submission == nil { batchControls }
+                HStack(spacing: 8 * scale) {
+                    Button(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
+                        .buttonStyle(WorkbenchGlassButtonStyle())
+                        .help(t("library.add.help"))
+                    Spacer(minLength: 0)
+                    if review {
+                        Button(primaryTitle) { submit() }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                            .disabled(continueDisabled)
+                            .help(continueHelp)
+                    }
                 }
             }
         }.font(.system(size: 11 * scale))
-            .padding(12 * scale).frame(height: max(190, height) * scale)
+            .padding((compactNode ? 8 : 12) * scale).frame(height: max(190, height) * scale)
             .contentShape(Rectangle()).workflowNodeControl(node.id)
             .task(id: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
                 graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
@@ -366,6 +411,29 @@ struct ContainerProjectionIdentity: Equatable {
                 }.padding(24).frame(width: 430)
             }
     }
+    @ViewBuilder private var batchControls: some View {
+                VStack(alignment: .leading, spacing: 4 * scale) {
+                    Stepper(t("perInput", ["count": String(repetitions)]), value: $presentation.repetitions, in: 1...64)
+                        .help(t("perInput.help"))
+                    let inputs = Set(chosen.compactMap { $0.record?.address.runID }).count
+                    Text(t("runCount", ["inputs": String(inputs), "repetitions": String(repetitions), "total": String(inputs * repetitions)])).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                }.disabled(!canDecide)
+                WorkbenchPicker(workspaceText(language, "seedStrategy"), selection: $presentation.seedStrategy) {
+                    WorkbenchChoice(workspaceText(language, "seedFixed"), value: WorkflowBatchSeedStrategy.fixed)
+                    WorkbenchChoice(workspaceText(language, "seedAutomatic"), value: WorkflowBatchSeedStrategy.automatic)
+                }.disabled(!canDecide)
+    }
+
+    private var continueDisabled: Bool {
+        controller.isRunning || (!controller.hasPendingSaves && WorkflowContainerPresentation.continuationEnded(submission, stages: controller.batchStages))
+            || (submission == nil && (!canDecide || chosen.isEmpty))
+    }
+
+    private var continueHelp: String {
+        controller.hasPendingSaves && submission != nil ? workspaceText(language, "saveOnly.help")
+            : submission != nil ? t("continueSaved.help") : primaryTitle
+    }
+
     private var otherWaitingCall: WorkflowCallReference? {
         guard let snapshot else { return nil }
         let own = Set(snapshot.calls.map(\.id))
@@ -385,6 +453,55 @@ struct ContainerProjectionIdentity: Equatable {
         if submission != nil { return t("continueSaved") }
         return t(otherWaitingCall == nil ? "useContinue" : "confirm", ["count": String(chosen.count)])
     }
+    private func square(_ item: ContainerItem) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale, style: .continuous)
+        let unavailable = item.value == nil || item.failure != nil || !mutable
+            || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true
+        return shape.fill(palette.ink(WorkbenchDesign.Ink.block)).aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let reference = item.value?.asset {
+                    let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
+                    WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
+                        try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
+                    }, exactVersion: reference.sha256)
+                } else if let failure = item.failure {
+                    WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:])
+                        .font(cardCaption()).foregroundStyle(.red).padding(6 * scale)
+                } else {
+                    Text(name(item)).font(cardCaption()).lineLimit(3).padding(6 * scale)
+                }
+            }
+            .clipShape(shape)
+            .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: 2 * scale) } }
+            .contentShape(shape)
+            .onTapGesture(count: 2) { open(item) }
+            .onTapGesture { currentItem = item.id; if !unavailable { toggle(item) } }
+            .onDrag { provider([item]) } preview: { dragPreview([item]) }
+            .focusable().focusEffectDisabled()
+            .onKeyPress(.space) {
+                guard item.value != nil else { return .ignored }
+                open(item)
+                return .handled
+            }
+            .onKeyPress(.return) {
+                guard !unavailable else { return .ignored }
+                currentItem = item.id
+                toggle(item)
+                return .handled
+            }
+            .help(name(item))
+            .accessibilityRepresentation {
+                VStack {
+                    Toggle(name(item), isOn: Binding(get: { selected(item) }, set: { value in
+                        if !unavailable, value != selected(item) { toggle(item) }
+                    })).disabled(unavailable).accessibilityIdentifier("container-select-" + item.id)
+                    Button(t("viewFullContent")) { open(item) }
+                        .disabled(item.value == nil)
+                        .accessibilityIdentifier("container-preview-" + item.id)
+                }
+            }
+    }
+
     private func row(_ item: ContainerItem) -> some View {
         HStack(alignment: .top, spacing: 6 * scale) {
             Button { toggle(item) } label: {
