@@ -8,6 +8,23 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct UILocalizationTests {
+    @Test func everySharedMenuTextExistsInBothProductionPacks() throws {
+        let packageRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let resources = packageRoot.appendingPathComponent("Sources/UI/Resources/Localization")
+        let store = UILanguageStore(preferredLanguages: ["en"])
+        for locale in ["en", "zh-Hans"] {
+            let file = resources.appendingPathComponent(locale + ".json")
+            let pack = try LanguagePackCodec.decodeBuiltIn(Data(contentsOf: file))
+            try store.select(locale)
+            for item in CommonText.allCases {
+                let expected = try #require(pack.strings[item.rawValue])
+                #expect(!expected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #expect(item.text(store) == expected)
+            }
+        }
+    }
+
     @Test func modelFileConsentAndCleanupCopyLoadsThroughTheActualLanguageStore() throws {
         let store = UILanguageStore(preferredLanguages: ["en"])
         let copy: [(key: String, english: String, chinese: String)] = [
