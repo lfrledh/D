@@ -104,7 +104,7 @@ struct WorkbenchFeatureGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(consistencyText(language, "help.title")).font(.title2)
+                Text(consistencyText(language, "help.title")).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                 Spacer()
                 Button(consistencyText(language, "help.close")) { dismiss() }
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("feature-guide-close")
@@ -135,7 +135,7 @@ struct WorkbenchFeatureGuide: View {
                 WorkbenchScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         if let feature = selectedFeature {
-                            Text(WorkbenchFeatures.text(feature.name_key, language: language)).font(.title3.bold())
+                            Text(WorkbenchFeatures.text(feature.name_key, language: language)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                             if !store.isCurrent(presentation) {
                                 Text(consistencyText(language, "help.stale")).foregroundStyle(.orange)
                             }
@@ -164,9 +164,11 @@ struct WorkbenchFeatureGuide: View {
         return presentation.context?.unavailableReason
     }
     private func section(_ heading: String, _ key: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(consistencyText(language, "help." + heading)).font(.headline)
-            Text(WorkbenchFeatures.text(key, language: language)).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(consistencyText(language, "help." + heading)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).padding(.horizontal, 6)
+            WorkbenchSheetRows {
+                Text(WorkbenchFeatures.text(key, language: language)).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
     private func matches(_ feature: WorkbenchFeature) -> Bool {

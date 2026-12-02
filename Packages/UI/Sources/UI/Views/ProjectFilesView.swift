@@ -355,7 +355,7 @@ struct ProjectFilesView: View {
             }
             Text("\(word("size")): \(item.byteCount.map(bytes) ?? word("unknown"))")
             ForEach(item.locations) { location in
-                VStack(alignment: .leading, spacing: 3) {
+                WorkbenchSheetRows {
                     HStack {
                         Text(location.id == item.selectedLocationID ? "●" : "○")
                         Text(location.location.libraryName).bold()
@@ -382,7 +382,7 @@ struct ProjectFilesView: View {
                     if location.id != item.selectedLocationID {
                         Button(word("useLocation")) { useLocation(item.asset.id, location.id) }.help(word("useLocation.help")).disabled(busy)
                     }
-                }.padding(8).background(Color.secondary.opacity(0.08)).cornerRadius(8)
+                }
             }
             ViewThatFits(in: .horizontal) {
                 fileActions(item, vertical: false).fixedSize(horizontal: true, vertical: false)

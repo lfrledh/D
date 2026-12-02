@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 
 struct ChatDisplayPreferencesPanel: View {
@@ -21,6 +22,8 @@ struct ChatDisplayPreferencesPanel: View {
     @State private var blendDraft: Double?
     @State private var choosingWallpaper = false
     @State private var selectionTask: Task<Void, Never>?
+    @State private var wallpaperThumbnail: CGImage?
+    @State private var thumbnailURL: URL?
     @State private var wallpaperPanel: NSOpenPanel?
     @State private var selectionTicket = UUID()
     @State private var editingScheme: ColorScheme = .light
@@ -234,6 +237,35 @@ struct ChatDisplayPreferencesPanel: View {
         }
     }
 
+    private var wallpaperPreview: some View {
+        // This preview shares the bounded, owned wallpaper already prepared for the workbench.
+        let palette = state.preferences.resolvedAppearance.palette(for: hostScheme)
+        let url = state.wallpaperURL()
+        let cached = state.backgroundTextures.entry
+        let image = cached?.url == url ? cached?.image : (thumbnailURL == url ? wallpaperThumbnail : nil)
+        return RoundedRectangle(cornerRadius: 8).fill(palette.canvasColor)
+            .overlay {
+                if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            }
+            .task(id: url) {
+                guard let url, cached?.url != url else { return }
+                let thumbnail = await Task.detached(priority: .utility) { () -> CGImage? in
+                    guard let source = CGImageSourceCreateWithURL(url as CFURL,
+                              [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+                    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 192] as CFDictionary)
+                }.value
+                guard !Task.isCancelled, state.wallpaperURL() == url else { return }
+                thumbnailURL = url
+                wallpaperThumbnail = thumbnail
+            }
+            .frame(width: 96, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
     private var canvasSettings: some View {
         Section(workflowText(language, "chat.displayPreferencesPanel.canvasAndPanels")) {
             LabeledContent(workflowText(language, "refinement.appearance.palette.canvas"),
@@ -242,6 +274,7 @@ struct ChatDisplayPreferencesPanel: View {
             Text(workflowText(language, "chat.displayPreferencesPanel.theCanvasDefaultsToASolidColorYouCanChoose"))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
+                wallpaperPreview
                 Button(workflowText(language, "chat.displayPreferencesPanel.chooseBackgroundImage"), action: chooseWallpaper).workbenchHelp("SETTINGS-WALLPAPER")
                     .disabled(choosingWallpaper || state.wallpaperPreparing || state.appearanceDirectory == nil)
                 Button(workflowText(language, "chat.displayPreferencesPanel.restoreSolidColor")) { state.restoreSolidCanvas() }.workbenchHelp("SETTINGS-SOLID")
@@ -289,7 +322,7 @@ struct ChatDisplayPreferencesPanel: View {
     }
 
     var body: some View {
-        Form {
+        WorkbenchSheetForm {
             if state.hasInvalidStoredRecord {
                 Text(label("invalidRecord"))
                     .foregroundStyle(.red)
@@ -402,7 +435,6 @@ struct ChatDisplayPreferencesPanel: View {
 
             }
         }
-        .formStyle(.grouped)
         .onAppear { if state.preferences.theme == .dark { editingScheme = .dark } }
         .onDisappear {
             selectionTicket = UUID(); selectionTask?.cancel(); selectionTask = nil

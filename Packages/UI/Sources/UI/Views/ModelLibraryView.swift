@@ -361,18 +361,22 @@ public struct ModelLibraryView: View {
     private func resourceDetail(_ resource: ModelResource) -> some View {
         let record = resource.record, entry = model.presentationEntry(for: resource.record)
         return VStack(alignment: .leading, spacing: 16) {
-            Text(resourceTitle(resource)).font(.title2.bold())
-            LabeledContent(text("files", "文件"), value: fileState(resource))
-            LabeledContent(text("registration", "登记"), value: registration(record.registrationState))
-            LabeledContent(text("preparation", "准备"), value: preparation(resource))
+            Text(resourceTitle(resource)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
+            WorkbenchSheetRows {
+                LabeledContent(text("files", "文件"), value: fileState(resource))
+                LabeledContent(text("registration", "登记"), value: registration(record.registrationState))
+                LabeledContent(text("preparation", "准备"), value: preparation(resource))
+            }
             ModelSpecificationSummary(descriptor: descriptor(entry))
             if entry?.id == "stable-audio-small-music" { Text(text("stableAudioUse")).font(.caption).foregroundStyle(.secondary) }
             Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.secondary)
-            field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
-            field("local.inUseLocation", "", resourceLocation(resource))
-            field("ownership", "文件控制", record.storage == .managed ? text("managed", "D 管理的确切副本") : text("external", "外部原件：不提供直接删除"))
-            field("origin", "取得方式", text("origin." + resource.control.origin.rawValue, resource.control.origin.rawValue))
-            field("repository", "内容来源", entry?.repository ?? text("unknown", "未知"))
+            WorkbenchSheetRows {
+                field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
+                field("local.inUseLocation", "", resourceLocation(resource))
+                field("ownership", "文件控制", record.storage == .managed ? text("managed", "D 管理的确切副本") : text("external", "外部原件：不提供直接删除"))
+                field("origin", "取得方式", text("origin." + resource.control.origin.rawValue, resource.control.origin.rawValue))
+                field("repository", "内容来源", entry?.repository ?? text("unknown", "未知"))
+            }
             Divider()
             if record.activeLeaseCount > 0 { Text(text("inUse", "正在运行、排队、准备或备份中，文件受到保护。")) }
             if resource.control.requiresTokenizerUpgrade == true {
@@ -474,14 +478,16 @@ public struct ModelLibraryView: View {
     }
     private func downloadDetail(_ task: ModelDownloadTask) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID).font(.title2.bold())
+            Text(model.catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
             Text(taskStatus(task)).font(.headline)
             if let resource = model.currentDownloadResource(for: task) {
                 ProgressView(value: Double(resource.record.downloadedBytes), total: Double(max(1, resource.record.totalBytes)))
                 Text(ModelLibraryModel.formatBytes(resource.record.downloadedBytes) + " / " + ModelLibraryModel.formatBytes(resource.record.totalBytes)).font(.caption.monospacedDigit())
             }
-            field("postAction", "下载完成后", task.postAction == .filesOnly ? text("filesOnly", "仅下载文件") : text("downloadRegister", "下载后登记"))
-            if let deadline = task.earliestRetry { field("earliest", "最早重试", deadline.formatted()) }
+            WorkbenchSheetRows {
+                field("postAction", "下载完成后", task.postAction == .filesOnly ? text("filesOnly", "仅下载文件") : text("downloadRegister", "下载后登记"))
+                if let deadline = task.earliestRetry { field("earliest", "最早重试", deadline.formatted()) }
+            }
             if let first = task.firstError {
                 Text(text("firstError")); ModelLibraryFailureText(raw: first, space: task.firstSpaceFailure, code: task.firstErrorCode, arguments: task.firstErrorArguments ?? [:])
             }
@@ -618,7 +624,7 @@ public struct ModelLibraryView: View {
     }
     private func deleteConfirmation(_ task: ModelDownloadTask) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(text("deleteTaskTitle", "删除这条下载记录？")).font(.title2.bold())
+            Text(text("deleteTaskTitle", "删除这条下载记录？")).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
             Text(model.catalog.first(where: { $0.id == task.catalogID })?.title ?? task.catalogID)
             Text(text("deleteTaskHelp", "不会删除已完成的模型文件。"))
             if !task.state.isTerminal { Text(text("deleteActiveHelp", "此任务会先停止，正在写入的内容处理结束后再删除记录。")) }

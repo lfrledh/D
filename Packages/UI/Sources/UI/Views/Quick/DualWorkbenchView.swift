@@ -725,7 +725,7 @@ public struct DualWorkbenchView: View {
         .onChange(of: canvasModel.manifest?.effectiveInstanceID, initial: true) { _, owner in changeLibraryNavigationOwner(owner) }
         .onChange(of: settingsRequest) { _, _ in consumeSettingsRequest() }
         .onChange(of: canPresentSettings) { _, ready in if ready { consumeSettingsRequest() } }
-        .workbenchSheet(isPresented: $settingsVisible, title: workflowText(language, "childPanel.name.settings"), onDismiss: finishSettingsDismissal) {
+        .workbenchSheet(isPresented: $settingsVisible, title: workflowText(language, "childPanel.name.settings"), size: .settings, onDismiss: finishSettingsDismissal) {
             if let language, let context = settingsContext {
                 WorkbenchSettingsView(model: context.owner, library: library, language: language,
                     projectPath: context.files?.store.rootURL.path, searchTargetLabel: context.searchTitle,

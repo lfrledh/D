@@ -68,7 +68,7 @@ public struct WorkbenchSettingsView: View {
                             .accessibilityIdentifier("settings-appearance-scroll")
                     case .language: LanguageSettingsView(store: language).workbenchHelp("SETTINGS-LANGUAGE")
                     case .files:
-                        Form {
+                        WorkbenchSheetForm {
                             if let projectPath {
                                 LabeledContent(text("targetProject"), value: projectPath)
                                 Button(text("projectFiles"), action: { onProjectFiles?() })
@@ -84,7 +84,7 @@ public struct WorkbenchSettingsView: View {
                             Text(text("cacheNote"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if let error = library.errorMessage { WorkbenchIssueText(raw: error, key: library.errorCode, arguments: library.errorArguments).foregroundStyle(.red) }
-                        }.formStyle(.grouped)
+                        }
                     case .models:
                         ScrollView {
                             VStack(alignment: .leading, spacing: 20) {
@@ -163,32 +163,52 @@ public struct WorkbenchSettingsView: View {
                         }
         }
     }
-    public var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                WorkbenchFeatureGuideButton(store: featureHelp)
-            }.padding(.horizontal, 16).padding(.top, 4)
-            if chat != nil && !isChatContextValid() {
-                Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal)
+    private var navigation: some View {
+        let ink = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(workflowText(language, "childPanel.name.settings"))
+                .workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold)
+                .padding(.top, 10).padding(.horizontal, 10).padding(.bottom, 8)
+            ForEach(Section.allCases, id: \.self) { section in
+                Button { visited.insert(section); selected = section } label: {
+                    Text(title(section)).fontWeight(selected == section ? .semibold : .regular)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: selected == section ? 0.18 : 0))
+                .accessibilityIdentifier("settings-" + section.rawValue)
+                .accessibilityAddTraits(selected == section ? .isSelected : [])
             }
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Section.allCases, id: \.self) { section in
-                        Button { visited.insert(section); selected = section } label: {
-                            Text(title(section)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                                .background(selected == section ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                        }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: 10)).accessibilityIdentifier("settings-" + section.rawValue)
-                            .accessibilityAddTraits(selected == section ? .isSelected : [])
-                    }
+            Spacer(minLength: 4)
+            if let searchTargetLabel {
+                Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+            }
+            Button(text("done"), action: dismiss)
+                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: 0.10))
+                .accessibilityIdentifier("child-panel-close")
+        }
+        .padding(6).frame(width: 196)
+        .background(ink.opacity(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("settings-navigation")
+    }
+
+    public var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            navigation
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(title(selected)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                     Spacer()
-                    if let searchTargetLabel { Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary) }
-                }.padding(16).frame(width: 210)
-                Divider()
+                    WorkbenchFeatureGuideButton(store: featureHelp)
+                }.padding(.horizontal, 6)
+                if chat != nil && !isChatContextValid() {
+                    Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, 6)
+                }
                 ZStack {
                     ForEach(Section.allCases.filter { visited.contains($0) }, id: \.self) { section in
                         RetainedContentHost(content: settingsPage(section)
+                            .workbenchSheetFont(WorkbenchDesign.Font.body)
+                            .groupBoxStyle(WorkbenchSheetGroupStyle())
+                            .toggleStyle(.switch)
                             .environment(\.dLanguageStore, language)
                             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
                             .preferredColorScheme(colorScheme)
@@ -201,7 +221,7 @@ public struct WorkbenchSettingsView: View {
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            }.padding(.top, 8).padding(.trailing, 4)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.workbenchHelpStore, featureHelp)
             .workbenchSheet(item: $featureHelp.presentation, title: workflowText(nil, "childPanel.name.help")) { WorkbenchFeatureGuide(presentation: $0, store: featureHelp).environment(\.dLanguageStore, language) }
@@ -210,5 +230,19 @@ public struct WorkbenchSettingsView: View {
             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
             .preferredColorScheme(model.chatDisplaySettings.preferences.preferredColorScheme)
 
+    }
+}
+
+
+private struct SettingsNavigationButtonStyle: ButtonStyle {
+    let ink: Color
+    let opacity: Double
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetRow, style: .continuous)
+        configuration.label
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 32)
+            .background(ink.opacity(opacity), in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))
     }
 }

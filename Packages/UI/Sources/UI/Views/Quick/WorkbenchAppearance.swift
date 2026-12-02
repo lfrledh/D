@@ -139,7 +139,7 @@ struct WorkbenchResolvedAppearance {
 }
 
 enum WorkbenchSurfaceMetrics {
-    static let childRadius: CGFloat = 20
+    static let childRadius: CGFloat = 26
     static let menuRadius = WorkbenchDesign.Radius.panel
     static let menuPadding = WorkbenchDesign.Space.inset
     static let menuRowHeight = WorkbenchDesign.Height.menuRow
@@ -437,15 +437,16 @@ private struct WorkbenchGlassButtonBody: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.workbenchActionHeight) private var actionHeight
+    @Environment(\.workbenchChildClose) private var sheet
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
         let destructive = configuration.role == .destructive
-        let fill = prominent ? (destructive ? Color.red : palette.accentColor) : palette.foregroundColor.opacity(0.06)
+        let fill = prominent ? (destructive ? Color.red : palette.accentColor) : palette.ink(sheet == nil ? 0.06 : 0.12)
         let ink = prominent ? palette.canvasColor : destructive ? .red : palette.foregroundColor
-        let shape = RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.actionRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: sheet == nil ? WorkbenchSurfaceMetrics.actionRadius : 14, style: .continuous)
         configuration.label
-            .padding(.horizontal, compact ? 0 : 12)
-            .frame(minHeight: compact ? 28 : actionHeight)
+            .padding(.horizontal, compact && sheet == nil ? 0 : 12)
+            .frame(minHeight: compact || sheet != nil ? 28 : actionHeight)
             .foregroundStyle(ink)
             .background(fill, in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))
@@ -467,6 +468,8 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     var direction: WorkbenchSegmentGeometry.Direction = .horizontal
     var unavailable: Set<Value> = []
     var minimumItemLength: CGFloat = 0
+    @Environment(\.workbenchChildClose) private var childPanel
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.chatDisplayPreferences) private var preferences
@@ -478,7 +481,8 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     @State private var pressed: Int?
     private var indices: Set<Int> { Set(choices.indices.filter { !unavailable.contains(choices[$0].0) }) }
     private var index: Int { choices.firstIndex(where: { $0.0 == selection }) ?? -1 }
-    private var thickness: CGFloat { trackThickness ?? (standard ? 44 : 32) }
+    private var inSheet: Bool { childPanel != nil && !compactNavigation && direction == .horizontal }
+    private var thickness: CGFloat { inSheet ? 24 : trackThickness ?? (standard ? 44 : 32) }
     private var itemMinimum: CGFloat {
         if compactNavigation { return 56.5 }
         if standard && minimumItemLength == 0 { return 66 }
@@ -498,9 +502,9 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     var body: some View {
         GeometryReader { proxy in
             let length = direction == .horizontal ? proxy.size.width : proxy.size.height
-            let geometry = WorkbenchSegmentGeometry(direction: direction, count: choices.count, length: length, thickness: thickness, compactNavigation: compactNavigation)
+            let geometry = WorkbenchSegmentGeometry(direction: direction, count: choices.count, length: length, thickness: thickness, compactNavigation: compactNavigation || inSheet)
             ZStack(alignment: .topLeading) {
-                if !compactNavigation { Capsule().fill(.clear).frame(width: geometry.track.width, height: geometry.track.height)
+                if !compactNavigation && !inSheet { Capsule().fill(.clear).frame(width: geometry.track.width, height: geometry.track.height)
                     .workbenchPanel(in: Capsule()).offset(x: geometry.track.minX, y: geometry.track.minY)
                     .allowsHitTesting(false) }
                 ForEach(Array(choices.enumerated()), id: \.element.0) { i, choice in
@@ -526,7 +530,8 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
                             enabled: enabled && visible, onPreview: { preview = $0 }, onCommit: select,
                             onFinish: { focus = selection },
                             geometry: geometry, options: choices.map { AnyHashable($0.0) }, available: indices),
-                        geometry: geometry, available: indices, showsSelection: index >= 0)
+                        geometry: geometry, available: indices, showsSelection: index >= 0,
+                        selectionOpacity: inSheet ? 0.22 : WorkbenchDesign.Ink.selected)
                         .animation(preview == nil ? motion : nil, value: preview ?? CGFloat(index))
                         .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : .easeOut(duration: 0.1), value: preview != nil || pressed == index)
                 }
@@ -537,9 +542,13 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
         .frame(minWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
                idealWidth: direction == .horizontal ? itemMinimum * CGFloat(choices.count) : thickness + 8,
                maxWidth: direction == .horizontal ? .infinity : thickness + 8,
-               minHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : itemMinimum * CGFloat(choices.count),
-               idealHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : itemMinimum * CGFloat(choices.count),
-               maxHeight: direction == .horizontal ? thickness + (compactNavigation ? 0 : 8) : .infinity)
+               minHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
+               idealHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
+               maxHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : .infinity)
+        .padding(inSheet ? 2 : 0)
+        .background {
+            if inSheet { Capsule().fill(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.field)) }
+        }
         .opacity(enabled ? 1 : 0.45)
         .onChange(of: visible) { _, value in if !value { clear() } }
         .onChange(of: enabled) { _, value in if !value { clear() } }

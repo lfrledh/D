@@ -108,6 +108,13 @@ public struct WorkbenchChildPanelSize: Equatable {
     var width: CGFloat = 840
     var height: CGFloat = 560
     var download = false
+    var includesNavigationHeader = false
+
+    static var settings: Self {
+        var size = Self(width: 920, height: 660)
+        size.includesNavigationHeader = true
+        return size
+    }
     func resolve(in parent: CGSize) -> CGSize {
         let margin: CGFloat = download ? 64 : 48
         return .init(width: max(1, min(width, parent.width * (download ? 0.82 : 1), parent.width - margin)),
@@ -371,7 +378,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
         visual.background = WorkbenchBackgroundOwner.attachedCanvas(in: owner)
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
-        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
+        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
         gate.commit = { [weak self] in self?.close() }
         overlay.captureFocus(owner)
         overlay.frame = root.convert(root.bounds, to: parent)
@@ -387,7 +394,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     }
     func setTitle(_ title: String) {
         self.title = title
-        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title).modifier(WorkbenchVisualBridge(context: visualContext)))
+        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, includesNavigationHeader: overlay.size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visualContext)))
     }
     func orderFront() {
         guard let parent = overlay.superview else { return }
@@ -415,20 +422,32 @@ private struct WorkbenchChildSurface: View {
     let gate: WorkbenchChildCloseGate
     let title: String
     @Environment(\.dLanguageStore) private var language
+    let includesNavigationHeader: Bool
     private let shape = RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.childRadius, style: .continuous)
     private func t(_ key: String) -> String { workflowText(language, "childPanel." + key) }
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(title).font(.headline).lineLimit(2)
-                Spacer(minLength: 12)
-                Button { gate.requestClose() } label: { Image(systemName: "xmark").frame(width: 32, height: 32).contentShape(Rectangle()) }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 32)).accessibilityLabel(title.isEmpty ? t("close") : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
+            if !includesNavigationHeader {
+                HStack {
+                    Text(title).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).lineLimit(2)
+                    Spacer(minLength: 12)
+                    Button { gate.requestClose() } label: {
+                        Image(systemName: "xmark").frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 28))
+                    .accessibilityLabel(title.isEmpty ? t("close") : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
                     .help(t("close")).accessibilityIdentifier("child-panel-close")
-            }.padding(.horizontal, 16).frame(height: 52)
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 8)
+            }
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().disabled(gate.saving)
         }
+        .padding(12)
+        .workbenchSheetFont(WorkbenchDesign.Font.body)
         .environment(\.workbenchChildClose, gate)
+        .groupBoxStyle(WorkbenchSheetGroupStyle())
+        .toggleStyle(.switch)
         .workbenchTheme(paintsCanvas: false)
         .workbenchPanel(in: shape)
         .onExitCommand { gate.requestClose() }
@@ -444,10 +463,11 @@ private struct WorkbenchChildSurface: View {
                             Button(t("keep")) { gate.keepEditing() }.keyboardShortcut(.cancelAction)
                             Spacer()
                             if gate.allowsDiscard { Button(t(gate.save == nil ? "discard" : "withoutSaving"), role: .destructive) { gate.discard() } }
-                            if gate.save != nil { Button(t("save")) { gate.saveAndClose() }.buttonStyle(WorkbenchPrimaryButtonStyle()).frame(minHeight: 36).keyboardShortcut(.defaultAction) }
+                            if gate.save != nil { Button(t("save")) { gate.saveAndClose() }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction) }
                         }.buttonStyle(WorkbenchGlassButtonStyle())
-                        .environment(\.workbenchActionHeight, 36).disabled(gate.saving)
-                    }.padding(24).frame(maxWidth: 520).workbenchPanel(cornerRadius: 16)
+                        .environment(\.workbenchActionHeight, 28).disabled(gate.saving)
+                    }.padding(12).frame(maxWidth: 520).workbenchPanel(cornerRadius: WorkbenchSurfaceMetrics.childRadius)
+                    .environment(\.workbenchChildClose, gate)
                 }.accessibilityIdentifier("child-panel-unsaved")
             }
         }
@@ -585,7 +605,7 @@ private struct ChildPresentation: NSViewRepresentable {
             }
             var childEnvironment = environment
             childEnvironment.workbenchBackground = presentedBackground
-            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle)
+            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader)
                 .environment(\.self, childEnvironment))
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {

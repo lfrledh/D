@@ -13,7 +13,7 @@ public struct LanguageSettingsView: View {
     }
 
     public var body: some View {
-        Form {
+        WorkbenchSheetForm {
             Section {
                 WorkbenchPicker(store.text("language.selection", fallback: "显示语言"), selection: selectionBinding) {
                     WorkbenchChoiceForEach(store.availableLanguages) { language in
@@ -64,7 +64,6 @@ public struct LanguageSettingsView: View {
                 ))
             }
         }
-        .formStyle(.grouped)
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
