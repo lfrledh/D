@@ -335,7 +335,7 @@ struct ContainerProjectionIdentity: Equatable {
             if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
             WorkbenchScrollView {
                 if compactNode && review {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6 * scale), count: 3), spacing: 6 * scale) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                         ForEach(rows) { item in square(item) }
                         if rows.isEmpty {
                             ForEach(0..<3, id: \.self) { _ in
@@ -353,28 +353,28 @@ struct ContainerProjectionIdentity: Equatable {
                 } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
             if compactNode && review {
-                HStack(spacing: 6 * scale) {
+                HStack(spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                     Text(t("selected") + " \(chosen.count) / \(rows.count)")
                         .font(cardCaption()).foregroundStyle(palette.secondaryColor)
                         .monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
                     Spacer(minLength: 0)
                     Button { submit() } label: {
                         Text(primaryTitle).font(cardCaption(.semibold))
-                            .padding(.horizontal, 10 * scale).frame(height: 28 * scale)
+                            .padding(.horizontal, WorkbenchDesign.Space.labelInset * scale).frame(height: WorkbenchDesign.Height.control * scale)
                             .foregroundStyle(palette.canvasColor)
                             .background(palette.accentColor, in: Capsule())
                     }
                     .buttonStyle(WorkbenchChromeButtonStyle()).disabled(continueDisabled).help(continueHelp)
-                }.padding(.leading, 6 * scale).frame(height: 32 * scale)
+                }.padding(.leading, WorkbenchDesign.Space.iconLabelGap * scale).frame(height: WorkbenchDesign.Control.rowControl * scale)
             } else {
-                HStack(spacing: 8 * scale) {
+                HStack(spacing: WorkbenchDesign.Space.block * scale) {
                     Button(t("selectAll")) { selectAll() }.disabled(review && !mutable)
                     Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
                     Spacer(minLength: 0)
                     Text(t("selected") + " \(chosen.count)").monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
                 }.buttonStyle(.plain)
                 if review, submission == nil { batchControls }
-                HStack(spacing: 8 * scale) {
+                HStack(spacing: WorkbenchDesign.Space.block * scale) {
                     Button(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
                         .buttonStyle(WorkbenchGlassButtonStyle())
                         .help(t("library.add.help"))
@@ -387,7 +387,7 @@ struct ContainerProjectionIdentity: Equatable {
                 }
             }
         }.font(.system(size: 11 * scale))
-            .padding((compactNode ? 8 : 12) * scale).frame(height: max(190, height) * scale)
+            .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)
             .contentShape(Rectangle()).workflowNodeControl(node.id)
             .task(id: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
                 graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
@@ -412,7 +412,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
     }
     @ViewBuilder private var batchControls: some View {
-                VStack(alignment: .leading, spacing: 4 * scale) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset * scale) {
                     Stepper(t("perInput", ["count": String(repetitions)]), value: $presentation.repetitions, in: 1...64)
                         .help(t("perInput.help"))
                     let inputs = Set(chosen.compactMap { $0.record?.address.runID }).count
@@ -466,13 +466,13 @@ struct ContainerProjectionIdentity: Equatable {
                     }, exactVersion: reference.sha256)
                 } else if let failure = item.failure {
                     WorkbenchIssueText(raw: failure, key: item.failureCode, arguments: item.failureArguments ?? [:])
-                        .font(cardCaption()).foregroundStyle(.red).padding(6 * scale)
+                        .font(cardCaption()).foregroundStyle(.red).padding(WorkbenchDesign.Space.iconLabelGap * scale)
                 } else {
-                    Text(name(item)).font(cardCaption()).lineLimit(3).padding(6 * scale)
+                    Text(name(item)).font(cardCaption()).lineLimit(3).padding(WorkbenchDesign.Space.iconLabelGap * scale)
                 }
             }
             .clipShape(shape)
-            .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: 2 * scale) } }
+            .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection * scale) } }
             .contentShape(shape)
             .onTapGesture(count: 2) { open(item) }
             .onTapGesture { currentItem = item.id; if !unavailable { toggle(item) } }

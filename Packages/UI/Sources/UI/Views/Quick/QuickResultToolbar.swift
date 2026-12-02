@@ -60,7 +60,7 @@ struct QuickResultToolbar: View {
             iconButton(previous, symbol: "chevron.left", id: "quick-artwork-previous", shortcut: "←",
                        enabled: hasPrevious) { step(-1) }
             fixedNumber("\(count == 0 ? 0 : index + 1) / \(count)", template: "\(count) / \(count)",
-                        size: WorkbenchDesign.Font.body, inset: 4, color: palette.foregroundColor)
+                        size: WorkbenchDesign.Font.body, inset: WorkbenchDesign.Space.compactInset, color: palette.foregroundColor)
             iconButton(next, symbol: "chevron.right", id: "quick-artwork-next", shortcut: "→",
                        enabled: hasNext) { step(1) }
         }
@@ -72,7 +72,7 @@ struct QuickResultToolbar: View {
             iconButton(workflowText(language, "refinement.quick.media.zoomOut"), symbol: "minus",
                        id: "quick-media-zoom-out", shortcut: "⌘−") { adjustZoom(zoom, by: 1 / QuickMediaZoom.step) }
             fixedNumber("\(percentage)%", template: "1200%",
-                        size: WorkbenchDesign.Font.caption, inset: 2, color: palette.secondaryColor)
+                        size: WorkbenchDesign.Font.caption, inset: WorkbenchDesign.Space.segmentGap, color: palette.secondaryColor)
             iconButton(workflowText(language, "refinement.quick.media.zoomIn"), symbol: "plus",
                        id: "quick-media-zoom-in", shortcut: "⌘+") { adjustZoom(zoom, by: QuickMediaZoom.step) }
             iconButton(fitLabel, symbol: "arrow.up.left.and.arrow.down.right", id: "quick-media-fit") {
@@ -113,7 +113,7 @@ struct QuickResultToolbar: View {
     }
 
     private func group<Content: View>(_ id: String, label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 2, content: content)
+        HStack(spacing: WorkbenchDesign.Space.segmentGap, content: content)
             .padding(WorkbenchDesign.Space.cornerInset)
             .frame(height: WorkbenchDesign.Height.bar)
             .fixedSize()
@@ -140,7 +140,7 @@ struct QuickResultToolbar: View {
         Button(action: action) { icon(symbol) }
             .buttonStyle(QuickResultIconStyle())
             .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.40)
+            .opacity(enabled ? 1 : WorkbenchDesign.Ink.mediaDisabled)
             .help(shortcut.map { "\(title) (\($0))" } ?? title)
             .accessibilityLabel(title)
             .accessibilityIdentifier(id)
@@ -148,7 +148,7 @@ struct QuickResultToolbar: View {
 
     private func icon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .regular))
+            .font(.system(size: WorkbenchDesign.Icon.action, weight: .regular))
             .frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
             .contentShape(.interaction, Circle())
     }

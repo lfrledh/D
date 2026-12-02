@@ -243,7 +243,7 @@ struct ChatDisplayPreferencesPanel: View {
         let url = state.wallpaperURL()
         let cached = state.backgroundTextures.entry
         let image = cached?.url == url ? cached?.image : (thumbnailURL == url ? wallpaperThumbnail : nil)
-        return RoundedRectangle(cornerRadius: 8).fill(palette.canvasColor)
+        return RoundedRectangle(cornerRadius: WorkbenchDesign.Sheet.swatchRadius).fill(palette.canvasColor)
             .overlay {
                 if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
             }
@@ -261,8 +261,8 @@ struct ChatDisplayPreferencesPanel: View {
                 thumbnailURL = url
                 wallpaperThumbnail = thumbnail
             }
-            .frame(width: 96, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: WorkbenchDesign.Sheet.swatchWidth, height: WorkbenchDesign.Sheet.swatchHeight)
+            .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Sheet.swatchRadius, style: .continuous))
             .accessibilityHidden(true)
     }
 

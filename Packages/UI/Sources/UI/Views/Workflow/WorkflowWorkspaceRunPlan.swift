@@ -86,7 +86,7 @@ import SwiftUI
                     .disabled(!current || !controller.canEditCanvas || controller.isRunning || ((draft.mode >= 1 || options.batch) && pins.count != draft.slice.boundaries.count))
                     .accessibilityIdentifier("workflow-run-preview-submit")
             }.environment(\.workbenchActionHeight, 36)
-        }.padding(12).buttonStyle(WorkbenchGlassButtonStyle())
+        }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle())
             .onChange(of:options.choices, initial: true) { _,_ in
                 var labels:[UUID:String]=[:]
                 for boundary in draft.slice.boundaries {

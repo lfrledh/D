@@ -300,6 +300,69 @@ final class WorkbenchGlassWP7Tests: XCTestCase {
             rows.append("\(name)\t\(expected)\t\(actual)\t\(actual - expected)\t\(tolerance)")
             XCTAssertEqual(actual, expected, accuracy: tolerance, name)
         }
+        if scene == "resource-tabs-256" || scene == "resource-tabs-288" {
+            let narrow = scene == "resource-tabs-256"
+            let sidebar = try box("canvas-library-toggle-plate")
+            check("right sidebar.width", sidebar.width, narrow ? 256 : 288)
+            let pairs = [("all", "All"), ("image", "Images"), ("video", "Video"),
+                         ("text", "Text"), ("audio", "Audio"), ("data", "Other")]
+            let trackID = "workflow-resource-tab-track"
+            for (id, label) in pairs {
+                let chosen = controls["workflow-resource-tab-" + id].firstMatch
+                XCTAssertTrue(chosen.waitForExistence(timeout: 5))
+                XCTAssertEqual(chosen.label, label)
+                chosen.click()
+                let compactNarrow = narrow && ["image", "video", "audio", "data"].contains(id)
+                let unselectedWidth: CGFloat = compactNarrow ? 24 : 31
+                func isSettled() -> Bool {
+                    guard chosen.isSelected && chosen.frame.width > unselectedWidth + 1 else { return false }
+                    return pairs.allSatisfy { other, _ in
+                        let item = controls["workflow-resource-tab-" + other].firstMatch
+                        return item.exists && (other == id || abs(item.frame.width - unselectedWidth) <= 1)
+                    }
+                }
+                let deadline = Date().addingTimeInterval(5)
+                while !isSettled() && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                }
+                XCTAssertTrue(isSettled(), label + " did not settle into the expected track")
+                let track = try box(trackID)
+                check(label + " track.width", track.width, sidebar.width - 16)
+                check(label + " track.height", track.height, 28)
+                for (other, otherLabel) in pairs {
+                    let key = "workflow-resource-tab-" + other
+                    XCTAssertEqual(controls[key].firstMatch.label, otherLabel)
+                    let item = try box(key)
+                    check(label + " / " + otherLabel + " height", item.height, 24)
+                    if other != id { check(label + " / " + otherLabel + " width", item.width, unselectedWidth) }
+                    XCTAssertTrue(track.insetBy(dx: -1, dy: -1).contains(item))
+                }
+                if compactNarrow && id == "image" {
+                    let picture = XCTAttachment(screenshot: window.screenshot())
+                    picture.name = "English-256-Images"; picture.lifetime = .keepAlways; add(picture)
+                }
+            }
+            return
+        }
+        if scene == "centered-zoom" {
+            // Stage the existing fine-zoom popup. Resolve the common ancestor from its
+            // controls alone, independently of the expected size and center.
+            let close = controls["child-panel-close"].firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            let groups = window.groups.containing(.button, identifier: "child-panel-close")
+                .containing(.slider, identifier: nil).allElementsBoundByIndex
+            let group = try XCTUnwrap(groups.filter { !$0.frame.isEmpty }.min {
+                $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height
+            })
+            let frame = group.frame
+            let readout = group.staticTexts.allElementsBoundByIndex.map(\.label)
+            XCTAssertTrue(readout.contains { $0.hasPrefix("Fine zoom · ") && $0.hasSuffix("%") })
+            check("fine zoom width", frame.width, 560)
+            check("fine zoom height", frame.height, 520)
+            check("fine zoom center.x", frame.midX, window.frame.midX)
+            check("fine zoom center.y", frame.midY, window.frame.midY)
+            return
+        }
         let empty = scene == "empty-en"
         check("window width", window.frame.width, empty ? 1100 : 1280)
         check("window height", window.frame.height, empty ? 700 : 800)

@@ -202,7 +202,7 @@ private struct WorkflowModelPreparationCellView: View {
                     Button(action: onPrepare) {
                         Text(title)
                             .font(.system(size: WorkbenchDesign.Font.caption * scale * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body))
-                            .padding(.horizontal, 12 * scale).frame(height: WorkbenchDesign.Height.control * scale)
+                            .padding(.horizontal, WorkbenchDesign.Space.contentInset * scale).frame(height: WorkbenchDesign.Height.control * scale)
                             .background(palette.ink(WorkbenchDesign.Ink.iconHover), in: Capsule())
                     }.buttonStyle(WorkbenchChromeButtonStyle())
                 } else {

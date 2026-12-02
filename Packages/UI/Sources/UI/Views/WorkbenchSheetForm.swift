@@ -26,12 +26,12 @@ struct WorkbenchSheetForm<Content: View>: View {
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 ForEach(sections: content) { section in
                     if !section.header.isEmpty {
                         ForEach(section.header) { header in
                             header.workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
-                                .padding(.horizontal, 6).padding(.top, 4)
+                                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset).padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
                         }
                     }
                     if !section.content.isEmpty {
@@ -41,7 +41,7 @@ struct WorkbenchSheetForm<Content: View>: View {
                     }
                     ForEach(section.footer) { footer in
                         footer.workbenchSheetFont(WorkbenchDesign.Font.caption)
-                            .foregroundStyle(palette.secondaryColor).padding(.horizontal, 6)
+                            .foregroundStyle(palette.secondaryColor).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                     }
                 }
             }
@@ -62,14 +62,14 @@ struct WorkbenchSheetRows<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { row in
                     if row.id != rows.first?.id {
-                        Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: 1)
+                        Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: WorkbenchDesign.Stroke.hairline)
                             .accessibilityHidden(true)
                     }
                     row.frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Height.sheetRow, alignment: .leading)
                 }
             }
         }
-        .padding(.leading, 14).padding(.trailing, 12)
+        .padding(.leading, WorkbenchDesign.Sheet.blockLeading).padding(.trailing, WorkbenchDesign.Sheet.blockTrailing)
         .background(palette.ink(WorkbenchDesign.Ink.block),
                     in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock, style: .continuous))
     }
@@ -77,11 +77,11 @@ struct WorkbenchSheetRows<Content: View>: View {
 
 struct WorkbenchSheetGroupStyle: GroupBoxStyle {
     func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             configuration.label.workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
             WorkbenchSheetRows { configuration.content }
         }
-        .padding(.top, 4)
+        .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
     }
 }

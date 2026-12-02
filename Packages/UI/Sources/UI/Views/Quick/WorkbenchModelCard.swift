@@ -63,7 +63,7 @@ struct WorkbenchModelCard: View {
         }.environment(\.workbenchMenuContext, "\(helpOwner):model:\(definition.id):\(modelID ?? "none")")
         .workbenchSheet(isPresented: $details, title: workflowText(language, "childPanel.name.model")) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
                     HStack { Text(consistencyText(language, "MODEL-DETAILS")).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
                     Text(name).font(.title3).textSelection(.enabled)
                     Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).textSelection(.enabled)
@@ -81,13 +81,13 @@ struct WorkbenchModelCard: View {
                         Text(descriptor.precision).textSelection(.enabled)
                     }
                     DisclosureGroup(consistencyText(language, "copy.technical")) {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                             if let modelID { Text(modelID).textSelection(.enabled) }
                             if let descriptor { Text(descriptor.modelIdentity).textSelection(.enabled); Text(descriptor.revision).textSelection(.enabled) }
                             Text(definition.id).textSelection(.enabled)
                         }.font(.caption.monospaced())
                     }
-                }.padding(20)
+                }.padding(WorkbenchDesign.Space.historyInset)
             }.frame(minWidth: 480, idealWidth: 580, minHeight: 360).workbenchPresentation()
         }
     }
@@ -151,15 +151,15 @@ struct WorkbenchModelBlockLabel<Subtitle: View>: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 16)).frame(width: 32, height: 32)
+        HStack(spacing: WorkbenchDesign.Space.labelInset) {
+            Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.largeAction)).frame(width: WorkbenchDesign.Control.rowControl, height: WorkbenchDesign.Control.rowControl)
                 .background(palette.ink(WorkbenchDesign.Ink.toggle), in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                 Text(title).font(.body.weight(.semibold))
                 subtitle().font(.caption).foregroundStyle(palette.secondaryColor)
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
-        }.padding(.leading, 8).padding(.trailing, 10).frame(maxWidth: .infinity).frame(height: 52)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.small))
+        }.padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.modelBlock)
             .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
     }
 }

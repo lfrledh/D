@@ -27,7 +27,7 @@ import SwiftUI
     let legacyFill: NSColor?
     let readability: WorkbenchReadabilitySettings
     var nativeGlass = false
-    var pointSize: CGFloat = 13
+    var pointSize: CGFloat = WorkbenchDesign.Font.body
     var colorScheme: ColorScheme = .light
     var increasedContrast = false
     var appearanceName: NSAppearance.Name {
@@ -72,7 +72,7 @@ import SwiftUI
     var menuHighlighted = false { didSet { needsDisplay = true } }
     var foreground = NSColor.labelColor
     var secondary = NSColor.secondaryLabelColor
-    var pointSize: CGFloat = 13
+    var pointSize: CGFloat = WorkbenchDesign.Font.body
     private var tracking: NSTrackingArea?
     init(entry: WorkbenchPopupEntry, depth: Int, index: Int) {
         self.entry = entry; self.depth = depth; self.index = index
@@ -97,26 +97,26 @@ import SwiftUI
     }
     override func mouseEntered(with event: NSEvent) { popup?.hover(depth: depth, index: index) }
     @objc private func pressed() { popup?.activate(depth: depth, index: index) }
-    private var labelStart: CGFloat { entry.display.symbol == nil ? 10 : 33 }
+    private var labelStart: CGFloat { entry.display.symbol == nil ? WorkbenchDesign.Menu.rowInset : WorkbenchDesign.Menu.leadingLabelWithIcon }
     private var trailingSymbol: String? {
         if !entry.children.isEmpty { return "chevron.right" }
         return entry.display.checked ? "checkmark" : nil
     }
     private var accessoryWidth: CGFloat {
         let shortcut = entry.display.shortcut ?? ""
-        let width = (shortcut as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize * 12 / 13)]).width
-        return (trailingSymbol == nil ? 0 : 20) + (shortcut.isEmpty ? 0 : ceil(width) + 8)
+        let width = (shortcut as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize * WorkbenchDesign.Font.caption / WorkbenchDesign.Font.body)]).width
+        return (trailingSymbol == nil ? 0 : WorkbenchDesign.Menu.accessorySlot) + (shortcut.isEmpty ? 0 : ceil(width) + WorkbenchDesign.Menu.labelGap)
     }
     var preferredWidth: CGFloat {
-        labelStart + (entry.display.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize)]).width + accessoryWidth + 10
+        labelStart + (entry.display.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize)]).width + accessoryWidth + WorkbenchDesign.Menu.rowInset
     }
     private func titleSize(width: CGFloat) -> CGSize {
-        let available = max(1, width - labelStart - accessoryWidth - 10)
+        let available = max(1, width - labelStart - accessoryWidth - WorkbenchDesign.Menu.rowInset)
         let height = (entry.display.title as NSString).boundingRect(with: CGSize(width: available, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: pointSize)]).height
         return CGSize(width: available, height: ceil(height))
     }
-    func height(for width: CGFloat) -> CGFloat { max(WorkbenchSurfaceMetrics.menuRowHeight, titleSize(width: width).height + 8) }
+    func height(for width: CGFloat) -> CGFloat { max(WorkbenchSurfaceMetrics.menuRowHeight, titleSize(width: width).height + WorkbenchDesign.Menu.rowVerticalPadding) }
     private func drawSymbol(_ name: String, size: CGFloat, x: CGFloat, color: NSColor) {
         guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return }
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .regular).applying(.init(paletteColors: [color]))
@@ -135,18 +135,18 @@ import SwiftUI
         }
         let ink = (entry.display.role == .destructive ? NSColor.systemRed : foreground).withAlphaComponent(alpha)
         let quiet = secondary.withAlphaComponent(alpha)
-        if let symbol = entry.display.symbol { drawSymbol(symbol, size: 15, x: 10, color: ink) }
+        if let symbol = entry.display.symbol { drawSymbol(symbol, size: WorkbenchDesign.Menu.rowIcon, x: WorkbenchDesign.Menu.rowInset, color: ink) }
         let size = titleSize(width: bounds.width)
         (entry.display.title as NSString).draw(with: NSRect(x: labelStart, y: (bounds.height - size.height)/2,
             width: size.width, height: size.height), options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: ink])
-        var end = bounds.maxX - 10
+        var end = bounds.maxX - WorkbenchDesign.Menu.rowInset
         if let symbol = trailingSymbol {
-            let side: CGFloat = symbol == "checkmark" ? 12 : 11
-            drawSymbol(symbol, size: side, x: end - side, color: quiet); end -= 20
+            let side: CGFloat = symbol == "checkmark" ? WorkbenchDesign.Menu.checkmark : WorkbenchDesign.Menu.disclosure
+            drawSymbol(symbol, size: side, x: end - side, color: quiet); end -= WorkbenchDesign.Menu.accessorySlot
         }
         if let shortcut = entry.display.shortcut {
-            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: pointSize * 12 / 13), .foregroundColor: quiet]
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: pointSize * WorkbenchDesign.Font.caption / WorkbenchDesign.Font.body), .foregroundColor: quiet]
             let extent = (shortcut as NSString).size(withAttributes: attributes)
             (shortcut as NSString).draw(at: NSPoint(x: end - extent.width, y: (bounds.height - extent.height)/2), withAttributes: attributes)
         }
@@ -189,10 +189,10 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override var isFlipped: Bool { true }
     func documentHeight(width: CGFloat) -> CGFloat {
-        rows.reduce(0) { $0 + ($1?.height(for: width) ?? 11) }
+        rows.reduce(0) { $0 + ($1?.height(for: width) ?? WorkbenchDesign.Menu.separatorHeight) }
     }
     var proposedWidth: CGFloat {
-        min(320, max(200, (rows.compactMap { $0?.preferredWidth }.max() ?? 0) + 2 * WorkbenchSurfaceMetrics.menuPadding))
+        min(WorkbenchDesign.Menu.maxWidth, max(WorkbenchDesign.Menu.minWidth, (rows.compactMap { $0?.preferredWidth }.max() ?? 0) + 2 * WorkbenchSurfaceMetrics.menuPadding))
     }
     func apply(_ style: WorkbenchPopupStyle) {
         if glass.owner !== style.owner || usesNativeGlass != style.nativeGlass { detach() }
@@ -227,7 +227,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         let width = scroll.contentSize.width; document.frame = .init(x: 0, y: 0, width: width, height: documentHeight(width: width))
         var y: CGFloat = 0
         for i in entries.indices {
-            if entries[i].captured.separator { separators[i]?.frame = .init(x: 10, y: y+5, width: max(0,width-20), height: 1); y += 11 }
+            if entries[i].captured.separator { separators[i]?.frame = .init(x: WorkbenchDesign.Menu.rowInset, y: y+WorkbenchDesign.Menu.separatorInset, width: max(0,width-WorkbenchDesign.Menu.separatorHorizontalPadding), height: WorkbenchDesign.Stroke.hairline); y += WorkbenchDesign.Menu.separatorHeight }
             else if let row = rows[i] { let height = row.height(for: width); row.frame = .init(x: 0, y: y, width: width, height: height); y += height }
         }
         glass.owner?.readability.update(glass)
@@ -316,7 +316,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
             let width = min(pane.proposedWidth, area.width)
             let padding = 2 * WorkbenchSurfaceMetrics.menuPadding
             let documentHeight = pane.documentHeight(width: max(1, width - padding)) + padding
-            let height = min(documentHeight, area.height * 0.7)
+            let height = min(documentHeight, area.height * WorkbenchDesign.Menu.maximumHeightFraction)
             let source = pane.parentRow ?? trigger
             let anchor = convert(source.bounds, from: source)
             let parent = depth > 0 ? panes[depth - 1].frame : nil
@@ -331,14 +331,14 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         var height = size.height
         var x: CGFloat, y: CGFloat
         if let parent {
-            x = parent.maxX + 4
-            if x + width > area.maxX { x = parent.minX - width - 4 }
+            x = parent.maxX + WorkbenchDesign.Menu.submenuGap
+            if x + width > area.maxX { x = parent.minX - width - WorkbenchDesign.Menu.submenuGap }
             y = anchor.minY
         } else {
             x = anchor.minX
             if x + width > area.maxX { x = anchor.maxX - width }
-            let below = area.maxY - anchor.maxY - 6
-            let above = anchor.minY - area.minY - 6
+            let below = area.maxY - anchor.maxY - WorkbenchDesign.Menu.anchorGap
+            let above = anchor.minY - area.minY - WorkbenchDesign.Menu.anchorGap
             let opensAbove = below < height && above > below
             let room = opensAbove ? above : below
             // A context target can span the window. Keep its menu usable even when neither
@@ -346,7 +346,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
             if room >= WorkbenchSurfaceMetrics.menuRowHeight + 2 * WorkbenchSurfaceMetrics.menuPadding {
                 height = min(height, room)
             }
-            y = opensAbove ? anchor.minY - 6 - height : anchor.maxY + 6
+            y = opensAbove ? anchor.minY - WorkbenchDesign.Menu.anchorGap - height : anchor.maxY + WorkbenchDesign.Menu.anchorGap
         }
         return CGRect(x: max(area.minX, min(x, area.maxX - width)),
                       y: max(area.minY, min(y, area.maxY - height)), width: width, height: height)

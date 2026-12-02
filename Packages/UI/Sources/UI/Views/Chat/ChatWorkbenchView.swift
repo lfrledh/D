@@ -978,8 +978,8 @@ struct ChatWorkbenchView: View {
     private func materialsContent(_ session: ChatSession) -> some View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+                    HStack(spacing: WorkbenchDesign.Space.block) {
                         Button(layoutText(language, "importAsset"), action: onImportAsset).help(importTargetTitle)
                         Button(layoutText(language, "expandAssets"), action: onOpenLibrary)
                     }
@@ -988,7 +988,7 @@ struct ChatWorkbenchView: View {
                     DisclosureGroup(newLabel("importOptions")) {
                         Toggle(newLabel("importOCR"), isOn: $ocrImport).font(.caption)
                     }
-                }.padding(8).modifier(ChatContentBlock())
+                }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
                 ChatKnowledgePanel(chat: chat, session: session, quote: { id in
                     perform(sessionID: session.id) { present(.quote(session.id, try chat.quoteSource(kind: .document, id: id, sessionID: session.id))) }
                 },
@@ -998,7 +998,7 @@ struct ChatWorkbenchView: View {
                     wording: { english, chinese in
                         language?.effectiveLanguageIdentifier.hasPrefix("zh") == true ? chinese : english
                     }).id(session.id.uuidString + ":knowledge")
-                    .padding(8).modifier(ChatContentBlock())
+                    .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
         }
     }
@@ -1010,7 +1010,7 @@ struct ChatWorkbenchView: View {
                 openArtifact: { present(.artifact($0)) },
                 wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                 .id(session.id.uuidString + ":tools")
-                .padding(8).modifier(ChatContentBlock())
+                .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
         }
     }
 
@@ -1028,16 +1028,16 @@ struct ChatWorkbenchView: View {
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         let filter = workflowText(language, "baseline02.library.filters")
         let owner = chat
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 14)).accessibilityHidden(true)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
+            HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                HStack(spacing: WorkbenchDesign.Space.block) {
+                    Image(systemName: "magnifyingglass").font(.system(size: WorkbenchDesign.Icon.tool)).accessibilityHidden(true)
                     TextField(newLabel("lexicalSearch"), text: $search)
                         .textFieldStyle(.plain)
                         .accessibilityIdentifier("chat-history-search")
                         .help(label("searchHelp", "")).disabled(showDeleted)
                 }
-                .padding(.leading, 10).padding(.trailing, 12)
+                .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.contentInset)
                 .frame(height: WorkbenchDesign.Height.composerControl)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
                 .accessibilityElement(children: .contain)
@@ -1064,7 +1064,7 @@ struct ChatWorkbenchView: View {
                             action: { Task { await importConversation() } })
                     ])
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 14))
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: WorkbenchDesign.Icon.tool))
                 }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl, fill: WorkbenchDesign.Ink.block))
                     .help(filter).accessibilityLabel(filter).accessibilityIdentifier("chat-history-filter")
                     .workbenchMeasureLayout("glass-chat-filter")
@@ -1072,7 +1072,7 @@ struct ChatWorkbenchView: View {
             }
             .onChange(of: showDeleted) { _, _ in selectedTag = "" }
             WorkbenchScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     if !search.isEmpty && !showDeleted {
                         Text(newLabel("lexicalResults"))
                             .font(.caption).foregroundStyle(.secondary)
@@ -1098,7 +1098,7 @@ struct ChatWorkbenchView: View {
                                         Text(label(version == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 8).padding(.horizontal, 12)
+                                    .padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
                                     .contentShape(Rectangle())
                             }.buttonStyle(ChatRowButtonStyle())
                                 .accessibilityLabel(newLabel("searchResult") + searchExcerpt(hit))
@@ -1118,7 +1118,7 @@ struct ChatWorkbenchView: View {
         let actions = newLabel("sessionActionsShort")
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         let context = "session:\(item.id):\(item.selectedLeafID?.uuidString ?? "none"):\(item.archived):\(String(describing: item.contextChoices))"
-        return HStack(spacing: 8) {
+        return HStack(spacing: WorkbenchDesign.Space.block) {
             Button {
                 do {
                     if let currentID = chat.state.selectedSessionID { saveScrollState(for: currentID, captureReadingPoint: true) }
@@ -1129,10 +1129,10 @@ struct ChatWorkbenchView: View {
                     report(error.localizedDescription, for: item.id, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:])
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                    HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                         if item.contextChoices?.pinned == true {
-                            Image(systemName: "pin.fill").font(.system(size: 11))
+                            Image(systemName: "pin.fill").font(.system(size: WorkbenchDesign.Icon.chevron))
                         }
                         Text(item.title).font(.system(size: WorkbenchDesign.Font.body, weight: selected ? .semibold : .regular))
                             .lineLimit(1)
@@ -1144,7 +1144,7 @@ struct ChatWorkbenchView: View {
                             .foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8).padding(.leading, 12)
+                    .padding(.vertical, WorkbenchDesign.Space.block).padding(.leading, WorkbenchDesign.Space.contentInset)
                     .contentShape(Rectangle())
             }.buttonStyle(ChatRowButtonStyle()).help(item.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -1152,12 +1152,12 @@ struct ChatWorkbenchView: View {
             WorkbenchMenu(actions) {
                 WorkbenchMenuRows(items: sessionMenuItems(item).map(ChatActionMenu.convert))
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13))
+                Image(systemName: "ellipsis").font(.system(size: WorkbenchDesign.Icon.compactAction))
             }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.messageAction))
                 .help(actions).accessibilityLabel(actions)
                 .accessibilityIdentifier("chat-session-actions-" + item.id.uuidString)
                 .modifier(ChatMenuScope(contextID: context))
-        }.padding(.trailing, 6)
+        }.padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
             .background(palette.ink(selected ? WorkbenchDesign.Ink.listSelected : 0),
                 in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
     }
@@ -1198,14 +1198,14 @@ struct ChatWorkbenchView: View {
                             action: { perform(sessionID: session.id) { try chat.selectLeaf(leaf.id, sessionID: session.id) } })
                     })
                 } label: {
-                    Image(systemName: "arrow.triangle.branch").font(.system(size: 15))
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: WorkbenchDesign.Icon.action))
                 }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
                     .help(paths).accessibilityLabel(paths).accessibilityIdentifier("chat-paths")
                     .modifier(ChatMenuScope(contextID: "path:\(session.id):\(session.selectedLeafID?.uuidString ?? "none")"))
                     .chatMeasured("paths", probe: layoutProbe)
             }
             Button(action: createSession) {
-                Image(systemName: "square.and.pencil").font(.system(size: 15))
+                Image(systemName: "square.and.pencil").font(.system(size: WorkbenchDesign.Icon.action))
             }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
                 .disabled(!chat.isLoaded || chat.saveIssue != nil)
                 .help(new).accessibilityLabel(new).accessibilityIdentifier("chat-new-conversation")
@@ -1290,7 +1290,7 @@ struct ChatWorkbenchView: View {
                         .background(WorkbenchScrollGeometry().allowsHitTesting(false))
                         .frame(maxWidth: CGFloat(model.chatDisplaySettings.preferences.transcriptWidth))
                         .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
+                        .padding(.horizontal, WorkbenchDesign.Space.historyInset).padding(.top, WorkbenchDesign.Space.block).padding(.bottom, WorkbenchDesign.Space.historyInset)
                 }
                 // Reading is observation, not a persistent request to align the
                 // entire message. A Markdown paragraph may regain focus after a
@@ -1685,7 +1685,7 @@ struct ChatWorkbenchView: View {
                     } else {
                         Text(newLabel("importedSourcesUnavailable")).foregroundStyle(.secondary)
                     }
-                }.padding(12).modifier(ChatContentBlock())
+                }.padding(WorkbenchDesign.Space.contentInset).modifier(ChatContentBlock())
             }
         } else {
             ContentUnavailableView(newLabel("noSourceSelection"), systemImage: "text.book.closed",
@@ -1730,7 +1730,7 @@ struct ChatWorkbenchView: View {
     }
     private func artifactsContent(_ session: ChatSession) -> some View {
         WorkbenchScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
                 Text(newLabel("savedAnswers")).font(.headline)
                 Button(newLabel("newArtifact")) {
                     present(.artifact(.init(sessionID: session.id, title: newLabel("untitledArtifact"), kind: .markdown, text: "")))
@@ -1754,7 +1754,7 @@ struct ChatWorkbenchView: View {
                 if !session.attempts.contains(where: { $0.output != nil }) {
                     Text(newLabel("noArtifacts")).foregroundStyle(.secondary)
                 }
-            }.padding(12).modifier(ChatContentBlock())
+            }.padding(WorkbenchDesign.Space.contentInset).modifier(ChatContentBlock())
         }
     }
 
@@ -2098,8 +2098,8 @@ struct ChatWorkbenchView: View {
                     selectedAnswer: selectedAnswer, onPreview: { present(.preview($0)) })
                     .chatMeasured(selectedAnswer?.revisionID != nil
                         ? "adopted-version-\(message.id.uuidString)" : "original-version-\(message.id.uuidString)", probe: layoutProbe)
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .frame(minHeight: 36)
+                    .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).padding(.vertical, WorkbenchDesign.Chat.bubbleVerticalInset)
+                    .frame(minHeight: WorkbenchDesign.Height.bar)
                     .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
                     .workbenchMeasureLayout("glass-chat-message")
                     .chatMeasured("glass-chat-message-\(message.id.uuidString)", probe: layoutProbe)
@@ -2187,7 +2187,7 @@ struct ChatWorkbenchView: View {
     private func settings(_ session: ChatSession) -> some View {
         let definition = session.configuration.flatMap { WorkflowRegistry.standard.definition(for: $0) }
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
-        let separator = Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: 1)
+        let separator = Rectangle().fill(palette.ink(WorkbenchDesign.Ink.separator)).frame(height: WorkbenchDesign.Stroke.hairline)
             .accessibilityHidden(true)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             rulesBlock(session)
@@ -2200,7 +2200,7 @@ struct ChatWorkbenchView: View {
                     .id(session.id.uuidString + ":output-format")
                 separator
                 DisclosureGroup(newLabel("contextMemory"), isExpanded: $contextExpanded) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                         Button(newLabel("contextPreview")) { showContextPreview.toggle() }
                             .accessibilityIdentifier("chat-context-preview-toggle")
                         if showContextPreview { contextPreviewPanel(session) }
@@ -2216,7 +2216,7 @@ struct ChatWorkbenchView: View {
                     .id(session.id.uuidString + ":organization").id("conversation-organization")
                 separator
                 DisclosureGroup(newLabel("advancedModelSettings")) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                         parameterFields(session, definition: definition, advanced: false)
                         parameterFields(session, definition: definition, advanced: true)
                         DisclosureGroup(newLabel("templatePreview")) {
@@ -2226,7 +2226,7 @@ struct ChatWorkbenchView: View {
                     }
                 }.disclosureGroupStyle(ChatSettingsDisclosureStyle())
             }.modifier(ChatContentBlock())
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.secondary)
                 DisclosureGroup(newLabel("technicalName")) {
                     Text(newLabel("systemPromptMeaning")).font(.caption).foregroundStyle(.secondary)
@@ -2240,7 +2240,7 @@ struct ChatWorkbenchView: View {
                 if session.originSessionID != nil {
                     Text(label("forkOrigin", "此对话从另一条路径分叉；原对话仍保留。")).font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(.horizontal, 10)
+            }.padding(.horizontal, WorkbenchDesign.Space.labelInset)
         }
     }
 
@@ -2249,9 +2249,9 @@ struct ChatWorkbenchView: View {
         let defaults = newLabel("defaultRulesSettings")
         let pointSize = CGFloat(model.chatDisplaySettings.preferences.textPointSize)
         let font = NSFont.systemFont(ofSize: pointSize)
-        let range = nativeEditorHeight(lines: 2, font: font)...nativeEditorHeight(lines: 8, font: font)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+        let range = nativeEditorHeight(lines: WorkbenchDesign.Chat.minimumRulesLines, font: font)...nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumRulesLines, font: font)
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
                 Text(title).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 WorkbenchMenu(title) {
@@ -2261,7 +2261,7 @@ struct ChatWorkbenchView: View {
                     WorkbenchMenuAction(defaults) { openSettings?("defaults") }
                         .disabled(openSettings == nil).accessibilityIdentifier("chat-edit-default-system")
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13))
+                    Image(systemName: "ellipsis").font(.system(size: WorkbenchDesign.Icon.compactAction))
                 }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.messageAction))
                     .help(title).accessibilityLabel(title)
             }
@@ -2273,14 +2273,14 @@ struct ChatWorkbenchView: View {
                 foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                 .id(session.id.uuidString + ":system")
                 .fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 10)
+        }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.top, WorkbenchDesign.Space.block).padding(.bottom, WorkbenchDesign.Space.labelInset)
             .modifier(ChatContentBlock())
     }
 
     private func presetsRow(_ session: ChatSession) -> some View {
         let title = newLabel("commonPresets")
         let canApply = chat.isLoaded && !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil
-        return HStack(spacing: 8) {
+        return HStack(spacing: WorkbenchDesign.Space.block) {
             Text(title)
             Spacer(minLength: 0)
             WorkbenchMenu(title) {
@@ -2297,7 +2297,7 @@ struct ChatWorkbenchView: View {
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
                 .help(title).accessibilityLabel(title)
         }.frame(minHeight: WorkbenchDesign.Height.row)
-            .padding(.leading, 12).padding(.trailing, 6)
+            .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
     }
 
     private func outputFormatName(_ session: ChatSession) -> String {
@@ -2385,7 +2385,7 @@ struct ChatWorkbenchView: View {
     private func composer(_ session: ChatSession, availableHeight: CGFloat) -> some View {
         let font = NSFont.systemFont(ofSize: CGFloat(model.chatDisplaySettings.preferences.textPointSize))
         let heightLimit = speechExpanded ? min(100, max(52, availableHeight * 0.16)) : max(52, availableHeight * 0.3)
-        let editorLimit = min(nativeEditorHeight(lines: 10, font: font), heightLimit)
+        let editorLimit = min(nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumInputLines, font: font), heightLimit)
         let speechLimit = min(180, max(72, availableHeight * 0.24))
         let singleLineHeight = TextSourcesQuestionEditor.fittedHeight(text: "", font: font, width: 320, range: 0...editorLimit)
         let shape = ChatComposerShape(multiline: composerEditorHeight > singleLineHeight + 1 || session.draft.contains("\n"))
@@ -2427,7 +2427,7 @@ struct ChatWorkbenchView: View {
                 }
                 .workbenchMotion(value: speechExpanded)
             if session.configuration == nil || chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
-                HStack(spacing: 8) {
+                HStack(spacing: WorkbenchDesign.Space.block) {
                     if session.configuration == nil {
                         Button(label("chooseModel", "选择模型"), action: onChooseModel)
                             .accessibilityIdentifier("chat-composer-model-picker")
@@ -2454,7 +2454,7 @@ struct ChatWorkbenchView: View {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: 4) {
+            HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
                 composerAttachmentMenu(session)
                 TextSourcesQuestionEditor(value: session.draft, editEpoch: 0,
                     isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
@@ -2489,7 +2489,7 @@ struct ChatWorkbenchView: View {
                 composerSpeechButton
                 composerSubmitButton(session)
             }
-            .padding(8)
+            .padding(WorkbenchDesign.Space.block)
             .background {
                 Color.clear.contentShape(shape).onTapGesture { composerFocusRequest = UUID() }
                     .accessibilityHidden(true)
@@ -2502,7 +2502,7 @@ struct ChatWorkbenchView: View {
             }
             .overlay {
                 if composerFileTargeted || composerAssetTargeted {
-                    shape.strokeBorder(palette.accentColor, lineWidth: 1.5)
+                    shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.dropTarget)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -2512,7 +2512,7 @@ struct ChatWorkbenchView: View {
         }
         .workbenchMotion(value: session.attachments.map(\.id))
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, WorkbenchDesign.Space.composerSide).padding(.top, 8)
+        .padding(.horizontal, WorkbenchDesign.Space.composerSide).padding(.top, WorkbenchDesign.Space.block)
         .dropDestination(for: WorkflowCanvasTransfer.self) { items, _ in
             let owner = session.id
             Task { await importSharedAssets(items, sessionID: owner) }
@@ -2556,7 +2556,7 @@ struct ChatWorkbenchView: View {
             Button {
                 Task { await chat.cancel() }
             } label: {
-                Image(systemName: "stop.fill").font(.system(size: 13))
+                Image(systemName: "stop.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
             }
             .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl, fill: WorkbenchDesign.Ink.iconHover))
             .disabled(chat.isCancelling)
@@ -2569,7 +2569,7 @@ struct ChatWorkbenchView: View {
             .transition(.identity)
         } else {
             Button { submitFromComposer(session.id) } label: {
-                Image(systemName: "arrow.up").font(.system(size: 15))
+                Image(systemName: "arrow.up").font(.system(size: WorkbenchDesign.Icon.action))
             }
                 .buttonStyle(ChatComposerButtonStyle())
                 .accessibilityLabel(label("send", "发送"))
@@ -2586,7 +2586,7 @@ struct ChatWorkbenchView: View {
     private var composerSpeechButton: some View {
         let title = workflowText(language, "refinement.chat.speech")
         return Button { speechExpanded.toggle() } label: {
-            Image(systemName: "mic").font(.system(size: 16))
+            Image(systemName: "mic").font(.system(size: WorkbenchDesign.Icon.largeAction))
         }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl))
             .help(title).accessibilityLabel(title)
             .accessibilityIdentifier("chat-speech-toggle")
@@ -2597,7 +2597,7 @@ struct ChatWorkbenchView: View {
         return WorkbenchMenu(title) {
             WorkbenchMenuRows(items: attachmentMenuItems(session))
         } label: {
-            Image(systemName: "plus").font(.system(size: 15))
+            Image(systemName: "plus").font(.system(size: WorkbenchDesign.Icon.action))
         }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl, fill: WorkbenchDesign.Ink.block))
             .help(title).accessibilityLabel(title).accessibilityIdentifier("chat-attachments-menu")
             .disabled(filePanelBusy || session.archived || session.contextChoices?.deletedAt != nil)

@@ -48,10 +48,10 @@ struct QuickResultThumbnail: View {
                         .font(.system(size: WorkbenchDesign.Font.caption * CGFloat(preferences.textPointSize)
                                       / WorkbenchDesign.Font.body).monospacedDigit())
                         .foregroundStyle(palette.secondaryColor)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(palette.ink(0.40), in: Capsule())
-                        .padding(4)
+                        .padding(.horizontal, WorkbenchDesign.Space.dividerGap)
+                        .padding(.vertical, WorkbenchDesign.Space.segmentGap)
+                        .background(palette.ink(WorkbenchDesign.Ink.thumbnailBadge), in: Capsule())
+                        .padding(WorkbenchDesign.Space.compactInset)
                 }
             }
         }

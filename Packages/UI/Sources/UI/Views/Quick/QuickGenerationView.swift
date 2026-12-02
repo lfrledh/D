@@ -116,7 +116,7 @@ struct QuickGenerationView: View {
                     identifier: "quick-settings-toggle", hostIdentifier: "quick-settings-host",
                     toggle: { sidebars.leading.toggle() }) {
                     WorkbenchScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                             modelHeader
                             if quick.category == .audio { QuickAudioSettings(quick: quick) }
                             else { settings }
@@ -134,7 +134,7 @@ struct QuickGenerationView: View {
                                 (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-", measurementScope: "quick-right")) }) {
                     WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
                         WorkbenchScrollView {
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                                 if tab == .results { results }
                                 else { ForEach(quick.visibleRuns) { run in historyRow(run) } }
                             }
@@ -241,7 +241,7 @@ struct QuickGenerationView: View {
             Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                     ForEach(definition.fields.filter {
                         WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
                     }) { field in
@@ -273,12 +273,12 @@ struct QuickGenerationView: View {
                 ChatTitleCapsule(title: workflowText(language, "quick.textWorkspace.singleTitle"),
                     status: { EmptyView() }, actions: { textWorkspaceActions })
                 WorkbenchScrollView {
-                    LazyVStack(spacing: 14) {
+                    LazyVStack(spacing: WorkbenchDesign.Space.wideLabelInset) {
                         ForEach(currentRuns) { run in runCard(run, single: true) }
                         if !pastRuns.isEmpty {
                             Button { history.toggle() } label: {
                                 Label(refinementText("pastCreations"), systemImage: history ? "chevron.up" : "chevron.down")
-                                    .padding(.horizontal, 12).frame(height: 32).background(palette.ink(0.08), in: Capsule())
+                                    .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl).background(palette.ink(WorkbenchDesign.Ink.track), in: Capsule())
                             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
                             if history { ForEach(pastRuns) { run in runCard(run, single: true) } }
                         }
@@ -286,7 +286,7 @@ struct QuickGenerationView: View {
                             ContentUnavailableView(refinementText("startCreation"), systemImage: "sparkles",
                                 description: Text(refinementText("startCreationHelp")))
                         }
-                    }.frame(maxWidth: 720).padding(12).frame(maxWidth: .infinity)
+                    }.frame(maxWidth: WorkbenchDesign.Chat.singleResultWidth).padding(WorkbenchDesign.Space.contentInset).frame(maxWidth: .infinity)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
@@ -302,16 +302,16 @@ struct QuickGenerationView: View {
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference) } },
                             continueInWorkflow: { onResultToCanvas(reference) }, saveResult: { Task { await saveResult(reference, from: .toolbar) } },
                             retry: { if canRetry && quick.canRetry(run) { quick.retryAttempt(run.id) } })
-                            .padding(.horizontal, 12).padding(.vertical, 12)
+                            .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
                     }
                 }
                 .onKeyPress(phases: .down, action: handleArtworkKey)
                 if quick.category == .audio && quick.audioRequiresWorkflow {
                     QuickAudioWorkflowRecovery(quick: quick, continueInWorkflow: onSettingsToCanvas)
-                        .padding(.horizontal, 12).padding(.bottom, 8)
+                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.bottom, WorkbenchDesign.Space.block)
                 }
             }
-            composer.padding(.horizontal, 12)
+            composer.padding(.horizontal, WorkbenchDesign.Space.contentInset)
         }
     }
 
@@ -341,20 +341,20 @@ struct QuickGenerationView: View {
             ProgressView(runningStatus)
         } else if let reference = selectedMedia {
             if quick.category == .audio {
-                VStack(spacing: 8) {
+                VStack(spacing: WorkbenchDesign.Space.block) {
                     QuickAudioPlayer(playback: audioPlayback) {
                         model.projectSession.audio?.transport.stopPlayback()
                         model.projectSession.audioCreationTransport.stopPlayback()
-                    }.frame(maxWidth: 560)
+                    }.frame(maxWidth: WorkbenchDesign.Audio.playerMaxWidth)
                     audioOutputWarning
-                }.padding(.horizontal, 24)
+                }.padding(.horizontal, WorkbenchDesign.Space.previewInset)
             } else {
                 QuickMediaViewport(store: quick.store, reference: reference, zoom: $zoom)
-                    .id(reference).padding(24)
+                    .id(reference).padding(WorkbenchDesign.Space.previewInset)
             }
         } else {
-            VStack(spacing: 8) {
-                Image(systemName: quick.category == .audio ? "waveform" : quick.category == .image ? "photo" : "video").font(.system(size: 28))
+            VStack(spacing: WorkbenchDesign.Space.block) {
+                Image(systemName: quick.category == .audio ? "waveform" : quick.category == .image ? "photo" : "video").font(.system(size: WorkbenchDesign.Icon.emptyPreview))
                 if quick.category == .audio { Text(audioText("empty")); audioOutputWarning }
                 else { Text(refinementText("preview")); Text(refinementText("previewHelp")) }
             }.foregroundStyle(.secondary)
@@ -390,14 +390,14 @@ struct QuickGenerationView: View {
             ForEach(definition.fields.filter { ["task", "promptText"].contains($0.id) }) { field in
                 QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
                     id: "quick-field-" + field.id, label: workflowText(language, "quick.field.prompt"),
-                    placeholder: nil, maxLines: 8, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
+                    placeholder: nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
                     onSubmit: submitDraft).id([draft.id, field.id])
             }
             if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
-                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.menuSeparator)).frame(height: 1).padding(.horizontal, 10)
+                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.menuSeparator)).frame(height: WorkbenchDesign.Stroke.hairline).padding(.horizontal, WorkbenchDesign.Space.labelInset)
                 let label = baselineText(language, "label.referenceTextOptional")
                 QuickPromptEditor(value: draft.inputs["content"]?.datum?.text ?? "", id: "quick-reference-text",
-                    label: label, placeholder: label, maxLines: 8, onEdit: {
+                    label: label, placeholder: label, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: {
                         quick.setInput("content", value: $0.isEmpty ? nil : .data(.text($0)), draftID: draft.id)
                     }, onSubmit: submitDraft).id([draft.id, "content"])
             }
@@ -410,7 +410,7 @@ struct QuickGenerationView: View {
     }
 
     private func generationBar(add: AnyView) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: WorkbenchDesign.Space.block) {
             add
             if quick.category == .audio { QuickAudioLanguageField(quick: quick) }
             Group {
@@ -437,45 +437,45 @@ struct QuickGenerationView: View {
                 else { submitDraft() }
             } label: {
                 ZStack {
-                    actionLabel(workflowText(language, "quick.action.generate"), symbol: "sparkles", size: 14, shortcut: true).hidden()
+                    actionLabel(workflowText(language, "quick.action.generate"), symbol: "sparkles", size: WorkbenchDesign.Icon.tool, shortcut: true).hidden()
                     actionLabel(name, symbol: stopping ? "stop.fill" : retry ? "arrow.clockwise" : "sparkles",
-                        size: stopping ? 12 : retry ? 13 : 14, shortcut: !stopping && !retry)
-                }.padding(.leading, 12).padding(.trailing, 14).frame(height: 32)
+                        size: stopping ? WorkbenchDesign.Icon.small : retry ? WorkbenchDesign.Icon.compactAction : WorkbenchDesign.Icon.tool, shortcut: !stopping && !retry)
+                }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Control.rowControl)
                     .foregroundStyle(stopping ? palette.foregroundColor : palette.canvasColor)
-                    .background(stopping ? palette.ink(0.16) : palette.accentColor, in: Capsule())
+                    .background(stopping ? palette.ink(WorkbenchDesign.Ink.iconHover) : palette.accentColor, in: Capsule())
                     .contentShape(Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).disabled(!stopping && !retry && !quick.canStart)
-                .opacity(!stopping && !retry && !quick.canStart ? 0.45 : 1)
+                .opacity(!stopping && !retry && !quick.canStart ? WorkbenchDesign.Ink.disabled : 1)
                 .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
                 .help(visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
-        }.frame(height: 32)
+        }.frame(height: WorkbenchDesign.Control.rowControl)
     }
 
     private func actionLabel(_ text: String, symbol: String, size: CGFloat, shortcut: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
             Image(systemName: symbol).font(.system(size: size))
             Text(text).fontWeight(.semibold)
-            if shortcut { Text(verbatim: "⌘↩").fontWeight(.medium).opacity(0.65).accessibilityHidden(true) }
+            if shortcut { Text(verbatim: "⌘↩").fontWeight(.medium).opacity(WorkbenchDesign.Ink.shortcut).accessibilityHidden(true) }
         }.fixedSize()
     }
 
     @ViewBuilder private var results: some View {
         let refs = mediaReferences
-        Text(refinementText("resultsAndCandidates")).font(.system(size: captionSize, weight: .semibold)).foregroundStyle(palette.secondaryColor).padding(.leading, 6)
+        Text(refinementText("resultsAndCandidates")).font(.system(size: captionSize, weight: .semibold)).foregroundStyle(palette.secondaryColor).padding(.leading, WorkbenchDesign.Space.iconLabelGap)
         if refs.isEmpty {
             ForEach(quick.visibleRuns) { run in runCard(run) }
             if quick.visibleRuns.isEmpty { Text(refinementText("noResults")).foregroundStyle(.secondary) }
         } else if quick.category == .image || quick.category == .video {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.block), count: WorkbenchDesign.Quick.resultColumns), spacing: WorkbenchDesign.Space.block) {
                 ForEach(refs, id: \.self) { reference in
                     Button { selectedResults[quick.category] = reference } label: {
                         QuickResultThumbnail(store: quick.store, reference: reference)
-                            .clipShape(RoundedRectangle(cornerRadius: 10)).overlay { selectionRing(reference) }
+                            .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)).overlay { selectionRing(reference) }
                     }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
                 }
             }
         } else {
-            LazyVStack(alignment: .leading, spacing: 6) {
+            LazyVStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
                 ForEach(Array(refs.enumerated()), id: \.element) { index, reference in
                     Button { selectedResults[quick.category] = reference } label: {
                         if quick.category == .audio {
@@ -492,21 +492,21 @@ struct QuickGenerationView: View {
 
     @ViewBuilder private func selectionRing(_ reference: WorkflowAssetReference) -> some View {
         if reference == selectedMedia {
-            RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.media).strokeBorder(palette.accentColor, lineWidth: 2).padding(-2).allowsHitTesting(false)
+            RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.media).strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection).padding(-WorkbenchDesign.Space.segmentGap).allowsHitTesting(false)
         }
     }
 
     private func historyRow(_ run: QuickRunRecord) -> some View {
         Button { detailRun = run } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     Text(run.createdAt, style: .time)
                     Text(statusTitle(run.status)).font(.system(size: captionSize)).foregroundStyle(palette.secondaryColor)
                 }
                 Spacer()
-                Image(systemName: "info.circle").font(.system(size: 13)).frame(width: 24, height: 24)
-            }.padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 8).contentShape(Rectangle())
-        }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: 10))
+                Image(systemName: "info.circle").font(.system(size: WorkbenchDesign.Icon.compactAction)).frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
+            }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).padding(.vertical, WorkbenchDesign.Space.block).contentShape(Rectangle())
+        }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: WorkbenchDesign.Radius.block))
     }
 
     private var mediaReferences: [WorkflowAssetReference] {
@@ -605,7 +605,7 @@ struct QuickGenerationView: View {
         let current = Set(currentRuns.map(\.id)); return quick.visibleRuns.filter { !current.contains($0.id) }
     }
     private func runCard(_ run: QuickRunRecord, single: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
             resultBody(run, single: single)
             if single {
                 ForEach(references(run), id: \.self) { reference in
@@ -630,13 +630,13 @@ struct QuickGenerationView: View {
     }
 
     private func actionCapsule<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 2, content: content).padding(3).frame(height: 30).workbenchPanel(in: Capsule())
+        HStack(spacing: WorkbenchDesign.Space.segmentGap, content: content).padding(WorkbenchDesign.Space.messageActionsInset).frame(height: WorkbenchDesign.Height.messageActions).workbenchPanel(in: Capsule())
     }
 
     @ViewBuilder private func resultButton(_ name: String, symbol: String, iconsOnly: Bool, action: @escaping () -> Void) -> some View {
         if iconsOnly {
-            Button(action: action) { Image(systemName: symbol).font(.system(size: 13)) }
-                .buttonStyle(ChatChromeIconStyle(diameter: 24)).accessibilityLabel(name).help(name)
+            Button(action: action) { Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.compactAction)) }
+                .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(name).help(name)
         } else {
             Button(name, action: action)
         }
@@ -663,7 +663,7 @@ struct QuickGenerationView: View {
     }
 
     private func resultBody(_ run: QuickRunRecord, single: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.labelInset) {
             HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run.status)).font(.caption) }
             if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).font(.caption).foregroundStyle(.secondary) }
             if WorkflowModelRoutes.isLanguage(run.draft.node.operationID) {
@@ -719,7 +719,7 @@ struct QuickGenerationView: View {
                 Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")
                     .font(.caption.monospaced()).textSelection(.enabled)
             }
-        }.padding(.vertical, single ? 12 : 16).padding(.horizontal, single ? 14 : 16).workbenchPanel(cornerRadius: single ? 18 : 14)
+        }.padding(.vertical, single ? WorkbenchDesign.Space.contentInset : WorkbenchDesign.Space.groupInset).padding(.horizontal, single ? WorkbenchDesign.Space.wideLabelInset : WorkbenchDesign.Space.groupInset).workbenchPanel(cornerRadius: single ? WorkbenchDesign.Radius.panel : WorkbenchDesign.Radius.sheetBlock)
     }
     private func statusTitle(_ status: QuickRunRecord.Status) -> String {
         return workflowText(language, "baseline02.quick.status." + status.rawValue)
@@ -861,14 +861,14 @@ struct QuickParameterField: View {
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             HStack {
                 Text(title).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
+                Spacer(minLength: WorkbenchDesign.Space.compactInset)
                 switch field.kind {
                 case .integer, .decimal:
                     TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) }))
                         .textFieldStyle(.plain).focused($numberFocused)
-                        .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, 10)
-                        .frame(width: 64, height: 28)
-                        .background(palette.ink(numberFocused ? 0.14 : WorkbenchDesign.Ink.field), in: Capsule())
+                        .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                        .frame(width: WorkbenchDesign.Control.numberFieldWidth, height: WorkbenchDesign.Height.control)
+                        .background(palette.ink(numberFocused ? WorkbenchDesign.Ink.fieldFocused : WorkbenchDesign.Ink.field), in: Capsule())
                         .accessibilityIdentifier("quick-field-" + field.id)
                 case .choice(let options):
                     WorkbenchPicker(title, selection: stringBinding) {
@@ -884,12 +884,12 @@ struct QuickParameterField: View {
                     if multiline { regularField }
                     else {
                         TextField(title, text: stringBinding).textFieldStyle(.plain)
-                            .multilineTextAlignment(.trailing).padding(.horizontal, 10)
-                            .frame(maxWidth: 100, minHeight: 28)
+                            .multilineTextAlignment(.trailing).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+                            .frame(maxWidth: WorkbenchDesign.Control.textFieldMaxWidth, minHeight: WorkbenchDesign.Height.control)
                             .background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
                     }
                 }
-            }.padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 40)
+            }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.row)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
                 .accessibilityElement(children: .contain).accessibilityIdentifier("quick-row-" + field.id)
                 .help(fieldHelp)
@@ -1029,12 +1029,12 @@ struct QuickCountRow: View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         HStack {
             Text(title)
-            Spacer(minLength: 4)
+            Spacer(minLength: WorkbenchDesign.Space.compactInset)
             HStack(spacing: 0) {
                 countButton("minus", offset: -1)
-                Text(String(count)).monospacedDigit().frame(minWidth: 18)
+                Text(String(count)).monospacedDigit().frame(minWidth: WorkbenchDesign.Control.countWidth)
                 countButton("plus", offset: 1)
-            }.frame(height: 28).background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
+            }.frame(height: WorkbenchDesign.Height.control).background(palette.ink(WorkbenchDesign.Ink.field), in: Capsule())
                 .accessibilityElement(children: .contain).accessibilityLabel(title)
                 .accessibilityValue(String(count)).accessibilityIdentifier("quick-stepper-count")
                 .accessibilityAdjustableAction { direction in
@@ -1044,14 +1044,14 @@ struct QuickCountRow: View {
                     @unknown default: break
                     }
                 }
-        }.padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 40)
+        }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.row)
             .background(paintsBlock ? palette.ink(WorkbenchDesign.Ink.block) : .clear, in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
     }
     private func countButton(_ symbol: String, offset: Int) -> some View {
         let next = count + offset
         let enabled = (1...8).contains(next)
         return Button { if enabled { setCount(next) } } label: {
-            Image(systemName: symbol).frame(width: 28, height: 28)
+            Image(systemName: symbol).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
         }.buttonStyle(WorkbenchChromeButtonStyle()).disabled(!enabled)
             .opacity(enabled ? 1 : WorkbenchDesign.Ink.disabled)
             .help(title + " " + (offset > 0 ? "+" : "−") + "1 (1–8)")

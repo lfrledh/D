@@ -361,7 +361,7 @@ public struct ModelLibraryView: View {
     private func resourceDetail(_ resource: ModelResource) -> some View {
         let record = resource.record, entry = model.presentationEntry(for: resource.record)
         return VStack(alignment: .leading, spacing: 16) {
-            Text(resourceTitle(resource)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
+            Text(resourceTitle(resource)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             WorkbenchSheetRows {
                 LabeledContent(text("files", "文件"), value: fileState(resource))
                 LabeledContent(text("registration", "登记"), value: registration(record.registrationState))
@@ -478,7 +478,7 @@ public struct ModelLibraryView: View {
     }
     private func downloadDetail(_ task: ModelDownloadTask) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
+            Text(model.catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             Text(taskStatus(task)).font(.headline)
             if let resource = model.currentDownloadResource(for: task) {
                 ProgressView(value: Double(resource.record.downloadedBytes), total: Double(max(1, resource.record.totalBytes)))
@@ -624,7 +624,7 @@ public struct ModelLibraryView: View {
     }
     private func deleteConfirmation(_ task: ModelDownloadTask) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(text("deleteTaskTitle", "删除这条下载记录？")).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, 6)
+            Text(text("deleteTaskTitle", "删除这条下载记录？")).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             Text(model.catalog.first(where: { $0.id == task.catalogID })?.title ?? task.catalogID)
             Text(text("deleteTaskHelp", "不会删除已完成的模型文件。"))
             if !task.state.isTerminal { Text(text("deleteActiveHelp", "此任务会先停止，正在写入的内容处理结束后再删除记录。")) }

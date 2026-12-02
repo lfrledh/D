@@ -442,7 +442,7 @@ struct WorkflowLibraryRowFeedback: ViewModifier {
                         hovering ? palette.ink(WorkbenchDesign.Ink.hover) : .clear,
                         in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
             .overlay(alignment: .leading) {
-                if focused { Capsule().fill(palette.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
+                if focused { Capsule().fill(palette.accentColor).frame(width: WorkbenchDesign.Control.focusMarkerWidth, height: WorkbenchDesign.Control.labelIndicatorHeight).allowsHitTesting(false) }
             }
             .onHover { hovering = $0 }
     }
@@ -831,7 +831,7 @@ public struct SharedLibraryBrowser: View {
             searchControls
             if !validSelection.isEmpty { bulkControls }
             WorkbenchScrollView {
-                LazyVStack(spacing: canvasNodeList ? 2 : 6) {
+                LazyVStack(spacing: canvasNodeList ? WorkbenchDesign.Space.segmentGap : WorkbenchDesign.Space.iconLabelGap) {
                     if canvasMode == .nodes { modelGroups }
                     else if canvasMode == .programs, query.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         operationNavigation
@@ -846,7 +846,7 @@ public struct SharedLibraryBrowser: View {
     }
 
     private var sidebarAssets: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8, alignment: .top), count: 2), alignment: .leading, spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.block, alignment: .top), count: WorkbenchDesign.Workflow.assetColumns), alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             ForEach(visible) { entry in sidebarAsset(entry) }
         }
     }
@@ -860,7 +860,7 @@ public struct SharedLibraryBrowser: View {
         let media = kind == .image || kind == .images || kind == .video
         let symbol = kind == .audio ? "waveform" : (kind == .text || kind == .document ? "text.alignleft" : "doc")
         let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             Color.clear.aspectRatio(1, contentMode: .fit)
                 .background(sidebarPalette.ink(WorkbenchDesign.Ink.block))
                 .overlay {
@@ -871,20 +871,20 @@ public struct SharedLibraryBrowser: View {
                                 .frame(width: geometry.size.width, height: geometry.size.height).clipped()
                         }
                     } else {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Image(systemName: symbol).font(.system(size: 16))
+                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+                            Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.largeAction))
                             Spacer(minLength: 0)
                             Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.caption)).lineLimit(2)
-                        }.padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        }.padding(WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     }
                 }
                 .clipShape(shape)
                 .overlay(alignment: .topTrailing) {
-                    HStack(spacing: 2) {
+                    HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                         if selectedKeys.contains(entry.id) {
                             WorkbenchMenu(word("more"), keyboardFocusable: true) { actions } label: {
                                 Image(systemName: "ellipsis")
-                            }.buttonStyle(WorkbenchIconButtonStyle(diameter: 24))
+                            }.buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide))
                                 .help(word("more")).accessibilityLabel(word("more"))
                         }
                         Button {
@@ -893,12 +893,12 @@ public struct SharedLibraryBrowser: View {
                             entryKeyboardFocus = entry.id
                         } label: {
                             Image(systemName: selectedKeys.contains(entry.id) ? "checkmark.circle.fill" : "circle")
-                                .frame(width: 28, height: 28)
+                                .frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
                         }.buttonStyle(WorkbenchIconButtonStyle())
                             .accessibilityLabel(selectedKeys.contains(entry.id) ? word("deselect") : word("select"))
                     }
                 }
-            if media { Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.caption)).lineLimit(1).padding(.leading, 2) }
+            if media { Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.caption)).lineLimit(1).padding(.leading, WorkbenchDesign.Space.segmentGap) }
             assignedTagButtons(entry)
         }
         .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
@@ -968,7 +968,7 @@ public struct SharedLibraryBrowser: View {
     private var modelGroups: some View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
         let modes = state.modelGroupsCache.tree(models, language: language)
-        return VStack(alignment: .leading, spacing: canvasNodeList ? 8 : 16) {
+        return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
             ScrollView(.horizontal) {
                 HStack(spacing: 4) {
                     modelFilter(nil, title: word("all", "全部"))
@@ -988,7 +988,7 @@ public struct SharedLibraryBrowser: View {
     private func modelFamily(_ group: WorkflowOperationTree) -> some View {
         let leaves = group.children?.compactMap(\.entry) ?? []
         let open = !state.collapsedModelFamilies.contains(group.id) || !query.text.isEmpty
-        return VStack(alignment: .leading, spacing: canvasNodeList ? 2 : 10) {
+        return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.segmentGap : WorkbenchDesign.Space.labelInset) {
             Button {
                 if !state.collapsedModelFamilies.insert(group.id).inserted { state.collapsedModelFamilies.remove(group.id) }
             } label: {
@@ -1033,13 +1033,13 @@ public struct SharedLibraryBrowser: View {
         let canInsert = SharedLibraryBrowserLogic.allows(.add, entry: entry)
         let issue = insertionIssue(entry)
         let title = word("addCanvas") + " · " + entry.item.title
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 2) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+            HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                 Button {
                     if canInsert { dispatch(.add, key: entry.id) }
                     else { focusedKey = entry.id; compactDetailKey = entry.id }
                 } label: {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
                         Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -1048,11 +1048,11 @@ public struct SharedLibraryBrowser: View {
                     if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
                     focusedKey = entry.id; entryKeyboardFocus = entry.id
                 } label: { Image(systemName: selectedKeys.contains(entry.id) ? "checkmark.circle.fill" : "circle") }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 24)).help(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).help(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
                     .accessibilityLabel(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
                 Button { focusedKey = entry.id; compactDetailKey = entry.id } label: { Image(systemName: "info.circle") }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 24)).accessibilityLabel(word("detail")).help(word("detail"))
-            }.padding(.horizontal, 12).padding(.vertical, 8)
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(word("detail")).help(word("detail"))
+            }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .workbenchContextMenu { resourceActions(entry) }
@@ -1211,7 +1211,7 @@ public struct SharedLibraryBrowser: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
-                            .frame(width: headerOnly ? 28 : nil, height: headerOnly ? 28 : nil)
+                            .frame(width: headerOnly ? WorkbenchDesign.Height.control : nil, height: headerOnly ? WorkbenchDesign.Height.control : nil)
                     }
                         .accessibilityLabel(word("more", "更多"))
                         .accessibilityIdentifier("shared-library-more")
@@ -1225,14 +1225,14 @@ public struct SharedLibraryBrowser: View {
                 Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel(word("searchNow", "搜索"))
                 if onCollect == nil { searchMore }
-            }.padding(.horizontal, 7).padding(.vertical, canvasNodeList ? 0 : 7).workbenchInputSurface()
+            }.padding(.horizontal, WorkbenchDesign.Space.captionInset).padding(.vertical, canvasNodeList ? 0 : WorkbenchDesign.Space.captionInset).workbenchInputSurface()
     }
 
     private var searchControls: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
             if canvasNodeList, let nodeLibraryActions {
-                HStack(spacing: 2) {
-                    browserSearchField.frame(height: 28)
+                HStack(spacing: WorkbenchDesign.Space.segmentGap) {
+                    browserSearchField.frame(height: WorkbenchDesign.Height.control)
                     nodeLibraryActions
                 }
             } else { browserSearchField }

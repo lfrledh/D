@@ -375,7 +375,7 @@ public struct DualWorkbenchView: View {
                 })
         } label: {
             Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(Circle())
-        }.buttonStyle(WorkbenchIconButtonStyle(diameter: 28, panel: false))
+        }.buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control, panel: false))
             .accessibilityLabel(workflowText(language, "quick.textWorkspace.more"))
             .accessibilityIdentifier("quick-text-internal-menu")
             .help(unavailable ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.more"))
@@ -387,7 +387,7 @@ public struct DualWorkbenchView: View {
         // must be created in the owner that will actually be visible on return.
         let destination = automaticQuickModel.temporaryChatModel ?? quickModel
         let target = destination.projectSession.chat
-        return HStack(spacing: 2) {
+        return HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             Button(workflowText(language, "quick.textWorkspace.newConversation"), systemImage: "square.and.pencil") {
                 guard entry == .quick, quick === owner, owner.category == .text, owner.textPresentation == .single,
                       (automaticQuickModel.temporaryChatModel ?? quickModel) === destination,
@@ -399,7 +399,7 @@ public struct DualWorkbenchView: View {
                     owner.selectTextPresentation(.chat)
                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }.labelStyle(.iconOnly)
-                .buttonStyle(WorkbenchIconButtonStyle(diameter: 28, panel: false))
+                .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control, panel: false))
                 .disabled(target == nil || target?.saveIssue != nil || target?.isLoaded != true || target?.isDiscarding == true || destination.projectSession.isChangingProject || temporaryChatChanging || quickOwnerIsChanging)
                 .help(target?.saveIssue.map { ChatErrorText.display($0, code: target?.saveIssueCode, arguments: target?.saveIssueArguments ?? [:], language: language) } ?? (target?.isLoaded != true ? (target?.error.map { ChatErrorText.display($0, code: target?.errorCode, arguments: target?.errorArguments ?? [:], language: language) } ?? workflowText(language, "chat.loading")) : (quickOwnerIsChanging || temporaryChatChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true) ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.newConversation")))
                 .accessibilityIdentifier("single-text-new-conversation")
@@ -507,7 +507,7 @@ public struct DualWorkbenchView: View {
         }
     }
     @State private var navigationSource = WorkflowNavigationSource()
-    private let navigationModeWidth: CGFloat = 58
+    private let navigationModeWidth: CGFloat = WorkbenchDesign.Shell.modeGroupWidth
     private let navigationTop = WorkbenchDesign.Shell.stripTop
     @State private var windowControlSize = CGSize(width: 80, height: 32)
     @Namespace private var modeIndicator
@@ -517,12 +517,12 @@ public struct DualWorkbenchView: View {
         automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.palette(for: shellScheme)
     }
     private var modeSwitcher: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             ForEach(Entry.allCases, id: \.self) { mode in
                 let title = layoutText(language, mode == .quick ? "quick" : "workflow")
                 Button { navigate(to: mode) } label: {
-                    Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: 15))
-                        .foregroundStyle(shellPalette.ink(entry == mode ? 1 : 0.8)).frame(width: 28, height: 28)
+                    Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: WorkbenchDesign.Icon.action))
+                        .foregroundStyle(shellPalette.ink(entry == mode ? 1 : WorkbenchDesign.Ink.toolbarResting)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
                         .background { if entry == mode { Circle().fill(shellPalette.ink(WorkbenchDesign.Ink.selected))
                             .matchedGeometryEffect(id: "mode", in: modeIndicator) } }
                 }
@@ -539,7 +539,7 @@ public struct DualWorkbenchView: View {
         return Button {
             guard commandScope.permitsCommands, controlsEnabled, canPresentSettings else { return }
             action()
-        } label: { Image(systemName: symbol).frame(width: 28, height: 28) }
+        } label: { Image(systemName: symbol).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
         .buttonStyle(WorkbenchIconButtonStyle()).help(title).accessibilityLabel(title)
         .accessibilityIdentifier("workbench-global-" + id)
     }
@@ -654,7 +654,7 @@ public struct DualWorkbenchView: View {
                     Spacer(minLength: WorkbenchDesign.Shell.navWidth)
                     WorkbenchWindowDragRegion().frame(width: span)
                 }
-            }.frame(height: 36).padding(.top, navigationTop)
+            }.frame(height: WorkbenchDesign.Height.bar).padding(.top, navigationTop)
         }
         .overlay(alignment: .top) {
             let dragOwner = quick
@@ -676,25 +676,25 @@ public struct DualWorkbenchView: View {
         .environment(\.workbenchWindowControlSize, windowFullScreen ? CGSize(width: 80, height: 32) : windowControlSize)
         .overlay(alignment: .topLeading) {
             WorkbenchNativeWindowControls(fullScreen: $windowFullScreen, size: $windowControlSize)
-                .padding(.leading, 12).padding(.top, max(0, 26 - windowControlSize.height / 2))
+                .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.top, max(0, WorkbenchDesign.Shell.trafficLightCenterY - windowControlSize.height / 2))
         }
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 8) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
                 if entry == .quick, let identity = quickModelIdentity, quickModel.projectSession.explicitModelChecking.contains(identity) {
                     ProgressView().controlSize(.small).help(t("checkingModel"))
                 } else if entry == .workflow, !canvasModel.projectSession.explicitModelChecking.isDisjoint(with: graphModelIdentities) {
                     ProgressView().controlSize(.small).help(t("checkingWorkflow"))
                 }
-                HStack(spacing: 2) {
+                HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     globalButton("library", symbol: "books.vertical") {
                         expandedContainerNavigation = nil
                         openLibrary(nil, forCanvas: entry == .workflow)
                     }
                     globalButton("models", symbol: "cube") { library.presentManagement() }
                     globalButton("settings", symbol: "gearshape") { presentSettings() }
-                }.padding(4).workbenchPanel(in: Capsule()).disabled(!canPresentSettings)
+                }.padding(WorkbenchDesign.Space.compactInset).workbenchPanel(in: Capsule()).disabled(!canPresentSettings)
                     .accessibilityElement(children: .contain).accessibilityIdentifier("workbench-global")
-            }.padding(.top, navigationTop).padding(.trailing, 8)
+            }.padding(.top, navigationTop).padding(.trailing, WorkbenchDesign.Space.block)
         }
     }
     private var menuContext: String {

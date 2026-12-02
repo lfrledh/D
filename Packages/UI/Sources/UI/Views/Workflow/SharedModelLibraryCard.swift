@@ -114,30 +114,30 @@ struct SharedModelVariantCard: View {
             ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
         }
         let caption = [entry.item.title, precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             if functions.isEmpty {
                 Button(action: info) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
                         Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
+                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block).contentShape(Rectangle())
                 }.buttonStyle(WorkflowLibraryRowButtonStyle())
                     .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
             }
             ForEach(shown, id: \.id) { definition in
                 let title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
                 let issue = insertionIssue(definition.id)
-                HStack(spacing: 2) {
+                HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     Button { choose(); add(definition.id) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                             Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
                             Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
-                }.padding(.vertical, 8).padding(.horizontal, 12)
+                }.padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
                     .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
                     .onDrag { drag(definition.id) }
             }

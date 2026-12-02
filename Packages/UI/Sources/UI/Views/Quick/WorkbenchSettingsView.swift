@@ -153,45 +153,45 @@ public struct WorkbenchSettingsView: View {
     }
     private var navigation: some View {
         let ink = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Sheet.navRowGap) {
             Text(workflowText(language, "childPanel.name.settings"))
                 .workbenchSheetFont(WorkbenchDesign.Font.title, weight: .semibold)
-                .padding(.top, 10).padding(.horizontal, 10).padding(.bottom, 8)
+                .padding(.top, WorkbenchDesign.Sheet.navLabelInset).padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset).padding(.bottom, WorkbenchDesign.Sheet.titleBottomInset)
             ForEach(Section.allCases, id: \.self) { section in
                 Button { visited.insert(section); selected = section } label: {
                     Text(title(section)).fontWeight(selected == section ? .semibold : .regular)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: selected == section ? 0.18 : 0))
+                .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: selected == section ? WorkbenchDesign.Ink.navigationSelection : 0))
                 .accessibilityIdentifier("settings-" + section.rawValue)
                 .accessibilityAddTraits(selected == section ? .isSelected : [])
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: WorkbenchDesign.Space.compactInset)
             if let searchTargetLabel {
-                Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+                Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, WorkbenchDesign.Space.labelInset)
             }
             if contentClosesSheet {
                 Button(text("done"), action: dismiss)
-                    .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: 0.10))
+                    .buttonStyle(SettingsNavigationButtonStyle(ink: ink, opacity: WorkbenchDesign.Ink.hover))
                     .accessibilityIdentifier("child-panel-close")
             }
         }
-        .padding(6).frame(width: 196)
+        .padding(WorkbenchDesign.Sheet.navInset).frame(width: WorkbenchDesign.Sheet.navWidth)
         .background(ink.opacity(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetBlock))
         .accessibilityElement(children: .contain).accessibilityIdentifier("settings-navigation")
     }
 
     public var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: WorkbenchDesign.Sheet.contentInset) {
             navigation
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                 HStack {
                     Text(title(selected)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                     Spacer()
                     WorkbenchFeatureGuideButton(store: featureHelp)
-                }.padding(.horizontal, 6)
+                }.padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 if chat != nil && !isChatContextValid() {
-                    Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, 6)
+                    Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 }
                 ZStack {
                     ForEach(Section.allCases.filter { visited.contains($0) }, id: \.self) { section in
@@ -211,7 +211,7 @@ public struct WorkbenchSettingsView: View {
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }.padding(.top, 8).padding(.trailing, 4)
+            }.padding(.top, WorkbenchDesign.Sheet.bodyTopInset).padding(.trailing, WorkbenchDesign.Sheet.bodyTrailingInset)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .preference(key: WorkbenchSettingsSheetPreference.self, value: true)
             .environment(\.workbenchHelpStore, featureHelp)
@@ -231,8 +231,8 @@ private struct SettingsNavigationButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetRow, style: .continuous)
         configuration.label
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: 32)
+            .padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset)
+            .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Sheet.navRowHeight)
             .background(ink.opacity(opacity), in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))
     }

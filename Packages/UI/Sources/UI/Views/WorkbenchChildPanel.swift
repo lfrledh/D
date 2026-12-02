@@ -123,8 +123,12 @@ public struct WorkbenchChildPanelSize: Equatable {
     var download = false
     var includesNavigationHeader = false
 
+    private init(_ size: CGSize) { self.init(width: size.width, height: size.height) }
+
+    static var centeredPopover: Self { Self(WorkbenchDesign.SheetGeometry.centeredPopoverSize) }
+
     static var settings: Self {
-        var size = Self(width: 920, height: 660)
+        var size = Self(WorkbenchDesign.SheetGeometry.settingsSize)
         size.includesNavigationHeader = true
         return size
     }
@@ -447,16 +451,16 @@ private struct WorkbenchChildSurface: View {
             if !contentClosesSheet {
                 HStack {
                     Text(title).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).lineLimit(2)
-                    Spacer(minLength: 12)
+                    Spacer(minLength: WorkbenchDesign.Sheet.contentInset)
                     Button { gate.requestClose() } label: {
-                        Image(systemName: "xmark").frame(width: 28, height: 28).contentShape(Rectangle())
+                        Image(systemName: "xmark").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control).contentShape(Rectangle())
                     }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: 28))
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control))
                     .accessibilityLabel(title.isEmpty ? t("close") : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
                     .help(t("close")).accessibilityIdentifier("child-panel-close")
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 8)
+                .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
+                .padding(.bottom, WorkbenchDesign.Space.block)
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped().disabled(gate.saving)
         }
@@ -466,7 +470,7 @@ private struct WorkbenchChildSurface: View {
             onSettingsLayout?(preference)
         }
         .environment(\.workbenchContentClosesSheet, contentClosesSheet)
-        .padding(12)
+        .padding(WorkbenchDesign.Sheet.contentInset)
         .workbenchSheetFont(WorkbenchDesign.Font.body)
         .environment(\.workbenchChildClose, gate)
         .groupBoxStyle(WorkbenchSheetGroupStyle())
@@ -488,8 +492,8 @@ private struct WorkbenchChildSurface: View {
                             if gate.allowsDiscard { Button(t(gate.save == nil ? "discard" : "withoutSaving"), role: .destructive) { gate.discard() } }
                             if gate.save != nil { Button(t("save")) { gate.saveAndClose() }.buttonStyle(WorkbenchPrimaryButtonStyle()).keyboardShortcut(.defaultAction) }
                         }.buttonStyle(WorkbenchGlassButtonStyle())
-                        .environment(\.workbenchActionHeight, 28).disabled(gate.saving)
-                    }.padding(12).frame(maxWidth: 520).workbenchPanel(cornerRadius: WorkbenchSurfaceMetrics.childRadius)
+                        .environment(\.workbenchActionHeight, WorkbenchDesign.Height.control).disabled(gate.saving)
+                    }.padding(WorkbenchDesign.Sheet.contentInset).frame(maxWidth: 520).workbenchPanel(cornerRadius: WorkbenchSurfaceMetrics.childRadius)
                     .environment(\.workbenchChildClose, gate)
                 }.accessibilityIdentifier("child-panel-unsaved")
             }
@@ -707,10 +711,10 @@ extension View {
             close: { if item.wrappedValue?.id == capturedID { item.wrappedValue = nil } }, onDismiss: onDismiss).frame(width: 0, height: 0))
     }
     func workbenchPopover<Content: View>(isPresented: Binding<Bool>, title: String = "", arrowEdge: Edge = .top, @ViewBuilder content: () -> Content) -> some View {
-        workbenchSheet(isPresented: isPresented, title: title, size: .init(width: 560, height: 520), content: content)
+        workbenchSheet(isPresented: isPresented, title: title, size: .centeredPopover, content: content)
     }
     func workbenchPopover<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", @ViewBuilder content: (Item) -> Content) -> some View {
-        workbenchSheet(item: item, title: title, size: .init(width: 560, height: 520), content: content)
+        workbenchSheet(item: item, title: title, size: .centeredPopover, content: content)
     }
 }
 

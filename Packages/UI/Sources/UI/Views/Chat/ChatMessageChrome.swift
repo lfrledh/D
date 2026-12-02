@@ -11,15 +11,15 @@ struct ChatTitleCapsule<Status: View, Actions: View>: View {
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         let scale = CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body
-        HStack(spacing: 10) {
+        HStack(spacing: WorkbenchDesign.Space.labelInset) {
             Text(title).font(.system(size: WorkbenchDesign.Font.body * scale, weight: .semibold))
                 .lineLimit(1).help(title)
             status().font(.system(size: WorkbenchDesign.Font.caption * scale)).foregroundStyle(palette.secondaryColor)
                 .lineLimit(1)
-            HStack(spacing: 2, content: actions).fixedSize()
+            HStack(spacing: WorkbenchDesign.Space.segmentGap, content: actions).fixedSize()
         }
         .foregroundStyle(palette.foregroundColor)
-        .padding(.leading, 16).padding(.trailing, 4)
+        .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.compactInset)
         .frame(height: WorkbenchDesign.Height.bar)
         .workbenchPanel(in: Capsule())
         .accessibilityElement(children: .contain)
@@ -64,22 +64,22 @@ struct ChatSettingsDisclosureStyle: DisclosureGroupStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { configuration.isExpanded.toggle() } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: WorkbenchDesign.Space.block) {
                     configuration.label
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 12))
+                    Image(systemName: "chevron.right").font(.system(size: WorkbenchDesign.Icon.small))
                         .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                         .accessibilityHidden(true)
                 }
                 .frame(minHeight: WorkbenchDesign.Height.row)
-                .padding(.leading, 12).padding(.trailing, 6)
+                .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
                 .contentShape(Rectangle())
             }.buttonStyle(ChatRowButtonStyle())
                 .accessibilityValue(workflowText(language, configuration.isExpanded
                     ? "metadata.panel.workspace.treeExpanded" : "metadata.panel.workspace.treeCollapsed"))
             if configuration.isExpanded {
                 configuration.content.disclosureGroupStyle(.automatic)
-                    .padding(.horizontal, 12).padding(.bottom, 8)
+                    .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.bottom, WorkbenchDesign.Space.block)
             }
         }
     }
@@ -91,7 +91,7 @@ struct ChatFormatPopoverStyle: DisclosureGroupStyle {
     let value: String
 
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: WorkbenchDesign.Space.block) {
             configuration.label
             Spacer(minLength: 0)
             Button { configuration.isExpanded.toggle() } label: {
@@ -101,24 +101,24 @@ struct ChatFormatPopoverStyle: DisclosureGroupStyle {
             .help(title).accessibilityLabel(title).accessibilityValue(value)
             .popover(isPresented: configuration.$isExpanded, arrowEdge: .trailing) {
                 WorkbenchScrollView {
-                    configuration.content.disclosureGroupStyle(.automatic).padding(12)
+                    configuration.content.disclosureGroupStyle(.automatic).padding(WorkbenchDesign.Space.contentInset)
                 }.frame(width: 300, height: 360)
             }
         }
         .frame(minHeight: WorkbenchDesign.Height.row)
-        .padding(.leading, 12).padding(.trailing, 6)
+        .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
     }
 }
 
 struct ChatSettingsMenuLabel: View {
     let title: String
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
             Text(title).lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11))
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
                 .accessibilityHidden(true)
         }
-        .padding(.leading, 10).padding(.trailing, 8)
+        .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.block)
         .frame(height: WorkbenchDesign.Height.control)
         .contentShape(Capsule())
     }

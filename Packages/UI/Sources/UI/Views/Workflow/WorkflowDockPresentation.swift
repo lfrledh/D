@@ -51,7 +51,7 @@ enum WorkflowDockLayout {
         let snapshot = WorkflowDockRecovery.capture(controller)
         Group {
             if snapshot.soleTarget != nil {
-                HStack(spacing: 4) {
+                HStack(spacing: WorkbenchDesign.Space.compactInset) {
                     Button(workflowText(language, snapshot.soleTarget.map { if case .stage = $0 { return "metadata.panel.workspace.resumeQueue" }; return "workflow.dock.resume" } ?? "workflow.dock.resume")) {
                         WorkflowDockRecovery.perform(snapshot, stopping: false, controller: controller, showRecords: showRecords)
                     }.accessibilityIdentifier("workflow-batch-resume")
@@ -75,8 +75,8 @@ struct WorkflowDockButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         configuration.label.font(.system(size: WorkbenchDesign.Font.body))
-            .padding(.horizontal, 12).frame(height: 32)
-            .background(palette.ink(0.14), in: Capsule())
+            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl)
+            .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
             .modifier(WorkbenchButtonFeedback(shape: Capsule(), isPressed: configuration.isPressed,
                                              ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
     }
@@ -96,7 +96,7 @@ struct WorkflowCanvasCornerZoom: View {
         WorkbenchMenu(text("fineZoom"), keyboardFocusable: true) { actions } label: {
             Text("\(Int((zoom * 100).rounded()))%")
                 .font(.system(size: WorkbenchDesign.Font.caption).monospacedDigit())
-                .padding(.horizontal, 14).frame(height: 36)
+                .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Height.bar)
         }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).workbenchPanel(in: Capsule()).disabled(locked)
             .accessibilityIdentifier("workflow-canvas-reset-zoom")
             .accessibilityLabel(text("fineZoom")).accessibilityValue("\(Int((zoom * 100).rounded()))%")

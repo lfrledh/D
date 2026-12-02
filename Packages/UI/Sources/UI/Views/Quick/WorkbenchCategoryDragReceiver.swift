@@ -9,10 +9,10 @@ struct WorkbenchSegmentGeometry: Equatable {
     var length: CGFloat = 264
     var thickness: CGFloat = 44
     var compactNavigation = false
-    var gap: CGFloat { compactNavigation ? 2 : 0 }
+    var gap: CGFloat { compactNavigation ? WorkbenchDesign.Space.segmentGap : 0 }
     var itemLength: CGFloat { count > 0 ? (length - gap * CGFloat(count - 1)) / CGFloat(count) : 0 }
     var stride: CGFloat { itemLength + gap }
-    var crossInset: CGFloat { compactNavigation ? 0 : 4 }
+    var crossInset: CGFloat { compactNavigation ? 0 : WorkbenchDesign.Space.compactInset }
     var slotSize: CGSize { direction == .horizontal ? .init(width: length, height: thickness + 2 * crossInset) : .init(width: thickness + 2 * crossInset, height: length) }
     var track: CGRect { direction == .horizontal ? .init(x: 0, y: crossInset, width: length, height: thickness) : .init(x: crossInset, y: 0, width: thickness, height: length) }
     func coordinate(_ point: CGPoint) -> CGFloat { direction == .horizontal ? point.x : point.y }

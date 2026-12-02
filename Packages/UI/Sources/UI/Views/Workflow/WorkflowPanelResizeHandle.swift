@@ -16,7 +16,7 @@ struct WorkflowPanelResizeHandle: View {
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .onChanged { value in
                     if initialWidth == nil { initialWidth = width }
-                    width = min(maximum, max(260, (initialWidth ?? width)
+                    width = min(maximum, max(WorkbenchDesign.Shell.draggedPanelMinimum, (initialWidth ?? width)
                         + value.translation.width * (leading ? 1 : -1)))
                 }
                 .onEnded { _ in initialWidth = nil })

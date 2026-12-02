@@ -180,6 +180,111 @@ import Testing
         #expect(w.appearance?.name == windowAppearance)
     }
 
+    @Test func menuOpensBelowOrAboveItsTriggerAndStaysInTheWindow() {
+        let area = CGRect(x: 8, y: 8, width: 384, height: 284)
+        let size = CGSize(width: 200, height: 118)
+        func frame(at anchor: CGRect) -> CGRect {
+            WorkbenchPopupOverlay.menuFrame(size: size, anchor: anchor, parent: nil, area: area)
+        }
+        #expect(frame(at: CGRect(x: 50, y: 40, width: 80, height: 24)) ==
+                CGRect(x: 50, y: 70, width: 200, height: 118))
+        #expect(frame(at: CGRect(x: 100, y: 244, width: 60, height: 24)) ==
+                CGRect(x: 100, y: 120, width: 200, height: 118))
+        // A partly clipped anchor is still reachable. Keep the whole menu in the usable area.
+        #expect(frame(at: CGRect(x: 390, y: 140, width: 8, height: 24)) ==
+                CGRect(x: 192, y: 170, width: 200, height: 118))
+    }
+
+    @Test func submenuPrefersTheRightAndMirrorsAtTheRightEdge() {
+        let area = CGRect(x: 8, y: 8, width: 384, height: 284)
+        let size = CGSize(width: 200, height: 118)
+        let anchor = CGRect(x: 60, y: 104, width: 90, height: 30)
+        let leftParent = CGRect(x: 38, y: 60, width: 130, height: 100)
+        let rightParent = CGRect(x: 244, y: 40, width: 140, height: 110)
+        #expect(WorkbenchPopupOverlay.menuFrame(size: size, anchor: anchor, parent: leftParent, area: area) ==
+                CGRect(x: 172, y: 104, width: 200, height: 118))
+        #expect(WorkbenchPopupOverlay.menuFrame(size: size, anchor: anchor.offsetBy(dx: 206, dy: 0),
+                                               parent: rightParent, area: area) ==
+                CGRect(x: 40, y: 104, width: 200, height: 118))
+    }
+
+    @Test func longMenuCanFitACompleteRowEvenBesideATallContextTarget() {
+        let area = CGRect(x: 8, y: 8, width: 384, height: 284)
+        // layout() already capped a long menu to 70% of the window before asking for placement.
+        let size = CGSize(width: 200, height: 198)
+        let ordinary = WorkbenchPopupOverlay.menuFrame(
+            size: size, anchor: CGRect(x: 48, y: 130, width: 100, height: 24), parent: nil, area: area)
+        #expect(ordinary == CGRect(x: 48, y: 160, width: 200, height: 132))
+        let tall = WorkbenchPopupOverlay.menuFrame(
+            size: size, anchor: CGRect(x: 48, y: 40, width: 100, height: 212), parent: nil, area: area)
+        #expect(area.contains(tall))
+        #expect(tall.height - 2 * WorkbenchSurfaceMetrics.menuPadding >= WorkbenchSurfaceMetrics.menuRowHeight)
+    }
+
+    @Test func menuAccessibilityGroupsExposeRootAndSubmenuActions() async throws {
+        let window = self.window()
+        defer { window.close() }
+        let trigger = NSView(frame: CGRect(x: 20, y: 20, width: 40, height: 30))
+        window.contentView?.addSubview(trigger)
+        var activated = [String]()
+        func action(_ id: String, _ title: String) -> WorkbenchPopupItem {
+            .init(id: id, title: title, keepsOpen: true, action: { activated.append(id) })
+        }
+        let items: [WorkbenchPopupItem] = [
+            action("first", "First"), action("second", "Second"),
+            .init(id: "more", title: "More", children: [action("child-a", "A"), action("child-b", "B")])
+        ]
+        let menu = try #require(WorkbenchPopupOverlay.present(
+            from: trigger, contextID: "AX-groups", title: "Menu", items: items, style: style(), validContext: { true }))
+        defer { menu.cancel(restoreFocus: false) }
+        func descendants(of root: any NSAccessibilityProtocol) -> [any NSAccessibilityProtocol] {
+            var pending = root.accessibilityChildren() ?? []
+            var seen = Set<ObjectIdentifier>()
+            var result = [any NSAccessibilityProtocol]()
+            while let candidate = pending.popLast() {
+                // In-process AppKit can return the NSCell for a control. External AX clients see the control.
+                let resolved: Any = (candidate as? NSCell)?.controlView ?? candidate
+                guard let object = resolved as? NSObject,
+                      seen.insert(ObjectIdentifier(object)).inserted,
+                      let element = object as? any NSAccessibilityProtocol else { continue }
+                result.append(element)
+                pending.append(contentsOf: element.accessibilityChildren() ?? [])
+            }
+            return result
+        }
+        func surface(_ id: String) throws -> any NSAccessibilityProtocol {
+            let surfaces = descendants(of: menu).filter { $0.accessibilityIdentifier() == id }
+            try #require(surfaces.count == 1)
+            let surface = try #require(surfaces.first)
+            #expect(surface.accessibilityRole() == .group)
+            return surface
+        }
+        func row(_ id: String, _ title: String, in group: any NSAccessibilityProtocol) throws -> any NSAccessibilityProtocol {
+            let matches = descendants(of: group).filter { $0.accessibilityIdentifier() == id }
+            try #require(matches.count == 1, "Expected one accessible menu row with ID \(id)")
+            let row = try #require(matches.first)
+            #expect(row.accessibilityRole() == .menuItem)
+            #expect(row.accessibilityLabel() == title)
+            return row
+        }
+        let root = try surface("workbench-menu-surface")
+        for (id, title) in [("first", "First"), ("second", "Second")] {
+            let item = try row(id, title, in: root)
+            _ = item.accessibilityPerformPress()
+            try await settle(menu)
+        }
+        let submenu = try row("more", "More", in: root)
+        _ = submenu.accessibilityPerformPress()
+        try await settle(menu)
+        let child = try surface("workbench-menu-surface-1")
+        for (id, title) in [("child-a", "A"), ("child-b", "B")] {
+            let item = try row(id, title, in: child)
+            _ = item.accessibilityPerformPress()
+            try await settle(menu)
+        }
+        #expect(activated == ["first", "second", "child-a", "child-b"])
+    }
+
     @Test func popupUsesCapturedCommandWhileLanguageRefreshesItsLabel() async throws {
         let w = window(); defer { w.close() }
         let anchor = NSView(frame: .init(x: 20,y: 20,width: 40,height: 30)); w.contentView?.addSubview(anchor)

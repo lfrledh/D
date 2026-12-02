@@ -160,12 +160,12 @@ struct ChatMessageTools: View {
     private func tools(compact: Bool, candidates: Bool) -> some View {
         let variant: Variant = candidates ? .candidates : compact ? .compact : .regular
         let palette = preferences.resolvedAppearance.palette(for: scheme)
-        return HStack(spacing: 2) {
+        return HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             ForEach(ChatMessageMenuOrganization.primaryIDs(user: user, compact: compact), id: \.self) { id in
                 if let item = commands.first(where: { $0.id == id }) {
                     Button { activate(item) } label: {
                         Image(systemName: id == "copy" && copied ? "checkmark" : ChatMessageMenuOrganization.symbols(id))
-                            .font(.system(size: 13)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+                            .font(.system(size: WorkbenchDesign.Icon.compactAction)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
                     }
                     .buttonStyle(ChatMessageIconStyle()).focusable(interactions: [.edit, .activate]).focused($focusedItem, equals: id)
                     .accessibilityFocused($accessibleItem, equals: AccessibleItem(variant: variant, action: id))
@@ -179,9 +179,9 @@ struct ChatMessageTools: View {
                 }
             }
             if candidates, let choices = commands.first(where: { $0.id == "candidates" })?.children {
-                Rectangle().fill(palette.ink(0.22)).frame(width: 1, height: 14)
+                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.selectedDivider)).frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Chat.actionDividerHeight)
                     .accessibilityHidden(true)
-                HStack(spacing: 2) {
+                HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     candidateButton("chevron.left", item: choices[max(0, candidateIndex - 1)], enabled: candidateIndex > 0)
                     Text("\(candidateIndex + 1) / \(candidateCount)").font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit()
                     candidateButton("chevron.right", item: choices[min(choices.count - 1, candidateIndex + 1)], enabled: candidateIndex + 1 < choices.count)
@@ -190,12 +190,12 @@ struct ChatMessageTools: View {
             WorkbenchMenu(moreTitle, keyboardFocusable: true, onPresentationChange: { menuOpen = $0 }, onFocusChange: {
                 menuFocused = $0; focus = $0 || focusedItem != nil || accessibleItem != nil
             }) { WorkbenchMenuRows(items: menu.map(ChatActionMenu.convert)) } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+                Image(systemName: "ellipsis").font(.system(size: WorkbenchDesign.Icon.compactAction)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
             }.buttonStyle(ChatMessageIconStyle()).help(moreTitle).accessibilityLabel(moreTitle)
                 .accessibilityIdentifier(identifier)
                 .chatMeasured("message-menu-\(messageID.uuidString)", probe: layoutProbe)
         }
-        .padding(3).frame(height: WorkbenchDesign.Height.messageActions)
+        .padding(WorkbenchDesign.Space.messageActionsInset).frame(height: WorkbenchDesign.Height.messageActions)
         .background {
             Color.clear.workbenchPanel(in: Capsule())
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -220,7 +220,7 @@ struct ChatMessageTools: View {
     }
     private func candidateButton(_ symbol: String, item: ChatActionMenuItem, enabled: Bool) -> some View {
         Button { if enabled { activate(item) } } label: {
-            Image(systemName: symbol).font(.system(size: 13))
+            Image(systemName: symbol).font(.system(size: WorkbenchDesign.Icon.compactAction))
                 .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
 
         }

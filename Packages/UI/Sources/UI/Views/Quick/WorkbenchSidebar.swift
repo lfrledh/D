@@ -26,20 +26,22 @@ extension EnvironmentValues {
 }
 
 enum WorkbenchSidebarLayout {
-    static let leadingWidth: CGFloat = 288
-    static let trailingWidth: CGFloat = 288
-    static let buttonDiameter: CGFloat = 36
-    static let buttonInset: CGFloat = 4
+    static let leadingWidth = WorkbenchDesign.Shell.panelWidth
+    static let trailingWidth = WorkbenchDesign.Shell.panelWidth
+    static let buttonDiameter = WorkbenchDesign.Shell.dropletSize
+    static let buttonInset = WorkbenchDesign.Space.cornerInset
     static let gap = WorkbenchDesign.Space.gap
     // Keep both panels available at the minimum supported window size.
-    static let minimumWindowWidth: CGFloat = 1080
+    static let minimumWindowWidth = WorkbenchDesign.Shell.minimumWindowWidth
     static func widths(available: CGFloat) -> WorkbenchPanelWidths {
-        available < 1180 ? .init(leading: 256, trailing: 256) : .init(leading: 288, trailing: 288)
+        available < WorkbenchDesign.Shell.compactThreshold
+            ? .init(leading: WorkbenchDesign.Shell.compactPanelWidth, trailing: WorkbenchDesign.Shell.compactPanelWidth)
+            : .init(leading: leadingWidth, trailing: trailingWidth)
     }
     static func visible(available: CGFloat, leading: Bool, trailing: Bool, preferTrailing: Bool = false) -> (leading: Bool, trailing: Bool) {
         guard available < minimumWindowWidth else { return (leading, trailing) }
         let widths = widths(available: available)
-        let budget = available - 32 - 2 * gap - 360
+        let budget = available - 32 - 2 * gap - WorkbenchDesign.Shell.minimumCenterWidth
         let first = preferTrailing ? widths.trailing : widths.leading
         let firstRequested = preferTrailing ? trailing : leading
         let firstShown = firstRequested && budget >= first + 48
@@ -55,8 +57,8 @@ enum WorkbenchSidebarLayout {
 }
 
 struct WorkbenchPanelWidths: Equatable {
-    var leading: CGFloat = 288
-    var trailing: CGFloat = 288
+    var leading = WorkbenchDesign.Shell.panelWidth
+    var trailing = WorkbenchDesign.Shell.panelWidth
 }
 private struct WorkbenchPanelWidthsKey: EnvironmentKey { static let defaultValue = WorkbenchPanelWidths() }
 extension EnvironmentValues {
@@ -64,6 +66,12 @@ extension EnvironmentValues {
         get { self[WorkbenchPanelWidthsKey.self] }
         set { self[WorkbenchPanelWidthsKey.self] = newValue }
     }
+}
+
+private typealias TabMetrics = WorkbenchDesign.SidebarTab
+
+private enum SidebarTabForm {
+    case titles, compact, compactNarrow
 }
 
 private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
@@ -80,7 +88,7 @@ private struct EqualWidthSidebarTabs: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let slot = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let ideal = slot * CGFloat(subviews.count) + spacing * CGFloat(max(0, subviews.count - 1))
-        return CGSize(width: max(ideal, proposal.width ?? ideal), height: 24)
+        return CGSize(width: max(ideal, proposal.width ?? ideal), height: WorkbenchDesign.Height.tab)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -89,7 +97,7 @@ private struct EqualWidthSidebarTabs: Layout {
         let slot = (bounds.width - totalSpacing) / CGFloat(subviews.count)
         for (index, view) in subviews.enumerated() {
             view.place(at: CGPoint(x: bounds.minX + CGFloat(index) * (slot + spacing), y: bounds.minY),
-                       anchor: .topLeading, proposal: ProposedViewSize(width: slot, height: 24))
+                       anchor: .topLeading, proposal: ProposedViewSize(width: slot, height: WorkbenchDesign.Height.tab))
         }
     }
 }
@@ -127,9 +135,9 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     var body: some View {
         if fillsResourceRow {
             ViewThatFits(in: .horizontal) {
-                track(inset: 8, balanced: false, equalWidth: true)
-                track(inset: 8, balanced: false, compact: true)
-                inlineTrack
+                track(inset: TabMetrics.minimumInset, balanced: false, equalWidth: true)
+                track(inset: TabMetrics.minimumInset, balanced: false, form: .compact)
+                track(inset: TabMetrics.minimumInset, balanced: false, form: .compactNarrow)
             }
             .frame(maxWidth: .infinity)
             .background(Capsule().fill(palette.ink(WorkbenchDesign.Ink.track)))
@@ -163,30 +171,36 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     }
     private var headerTrack: some View {
         ViewThatFits(in: .horizontal) {
-            track(inset: 14, balanced: true)
-            track(inset: 12, balanced: true)
-            track(inset: 10, balanced: true)
-            track(inset: 8, balanced: true)
-            track(inset: 8, balanced: false)
-            track(inset: 8, balanced: false, compact: true)
+            track(inset: TabMetrics.regularInset, balanced: true)
+            track(inset: TabMetrics.reducedInset, balanced: true)
+            track(inset: TabMetrics.tightInset, balanced: true)
+            track(inset: TabMetrics.minimumInset, balanced: true)
+            track(inset: TabMetrics.minimumInset, balanced: false)
+            track(inset: TabMetrics.minimumInset, balanced: false, form: .compact)
+            track(inset: TabMetrics.minimumInset, balanced: false, form: .compactNarrow)
         }.frame(maxWidth: .infinity)
     }
-    private func track(inset: CGFloat, balanced: Bool, compact: Bool = false, equalWidth: Bool = false) -> some View {
-        let variant = "\(inset)-\(balanced)-\(compact)"
-        let layout = equalWidth ? AnyLayout(EqualWidthSidebarTabs(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+    private func track(inset: CGFloat, balanced: Bool, form: SidebarTabForm = .titles, equalWidth: Bool = false) -> some View {
+        let compact = form != .titles
+        let variant = "\(inset)-\(balanced)-\(form)"
+        let layout = equalWidth ? AnyLayout(EqualWidthSidebarTabs(spacing: TabMetrics.itemGap)) : AnyLayout(HStackLayout(spacing: TabMetrics.itemGap))
         return layout {
             ForEach(choices, id: \.0) { item in
                 let selected = selection == item.0
+                let squareIcon = form == .compactNarrow && !selected
                 Button { selection = item.0 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: TabMetrics.labelGap) {
                         if compact { compactIcon(item.0) }
                         if !compact || selected {
-                            Text(item.1).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            Text(item.1).font(.system(size: WorkbenchDesign.Font.body, weight: selected ? .semibold : .regular))
                                 .fixedSize()
                         }
                     }
                     .opacity(compact ? 0 : 1)
-                    .padding(.horizontal, inset).frame(maxWidth: equalWidth ? .infinity : nil).frame(height: 24)
+                    .padding(.horizontal, squareIcon ? 0 : inset)
+                    .frame(width: squareIcon ? WorkbenchDesign.Height.tab : nil)
+                    .frame(maxWidth: equalWidth ? .infinity : nil)
+                    .frame(height: WorkbenchDesign.Height.tab)
                     .contentShape(Capsule())
                     .anchorPreference(key: CompactTabBounds<Tab>.self, value: .bounds) { compact ? [item.0: $0] : [:] }
                     .background {
@@ -205,11 +219,11 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 .onKeyPress(.rightArrow) { move(1); return .handled }
             }
         }
-        .padding(2).frame(height: 28)
+        .padding(TabMetrics.trackInset).frame(height: WorkbenchDesign.Height.control)
         .backgroundPreferenceValue(CompactTabBounds<Tab>.self) { anchors in
             if compact {
                 GeometryReader { proxy in
-                    compactArtwork(rects: anchors.mapValues { proxy[$0] })
+                    compactArtwork(rects: anchors.mapValues { proxy[$0] }, narrow: form == .compactNarrow)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
             } else if !fillsResourceRow {
@@ -221,15 +235,15 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         .accessibilityElement(children: .contain).accessibilityLabel(title)
         .modifier(WorkbenchMeasuredID(id: fillsResourceRow ? nil : measurementScope.map { $0 + "-tab-track" }))
         .workbenchHelp(helpPrefix?.contains("RESOURCE") == true ? "WORKSPACE-RESOURCES" : helpPrefix?.contains("RIGHT") == true ? "WORKSPACE-ACTIVITY" : "BAR-LEFT")
-        .padding(counterweight == .leading ? .leading : .trailing, balanced && counterweight != nil ? 36 : 0)
+        .padding(counterweight == .leading ? .leading : .trailing, balanced && counterweight != nil ? WorkbenchDesign.Shell.toggleSize + WorkbenchDesign.Space.gap : 0)
     }
     private func compactIcon(_ tab: Tab) -> some View {
-        Image(systemName: symbol(tab)).resizable().scaledToFit().frame(width: 15, height: 15)
+        Image(systemName: symbol(tab)).resizable().scaledToFit().frame(width: TabMetrics.iconSide, height: TabMetrics.iconSide)
     }
 
     // The native buttons own layout, input and accessibility. Draw the decoration in
     // one coordinate space so a newly longer label and its capsule always travel together.
-    private func compactArtwork(rects: [Tab: CGRect]) -> some View {
+    private func compactArtwork(rects: [Tab: CGRect], narrow: Bool) -> some View {
         let index = choices.firstIndex(where: { $0.0 == selection }) ?? 0
         return CompactTabMotion(fraction: CGFloat(index) / CGFloat(max(1, choices.count - 1))) { fraction in
             Canvas { context, size in
@@ -238,13 +252,13 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                     context.fill(Capsule().path(in: track), with: .color(palette.ink(WorkbenchDesign.Ink.track)))
                 }
                 guard let bounds = rects[selection], let selected = choices.first(where: { $0.0 == selection }) else { return }
-                let title = context.resolve(Text(selected.1).font(.system(size: 13, weight: .semibold)))
-                let titleSize = title.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 24))
-                let naturalWidth = 8 + 15 + 6 + titleSize.width + 8
-                let scale = bounds.height / 24
+                let title = context.resolve(Text(selected.1).font(.system(size: WorkbenchDesign.Font.body, weight: .semibold)))
+                let titleSize = title.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: WorkbenchDesign.Height.tab))
+                let naturalWidth = 2 * TabMetrics.minimumInset + TabMetrics.iconSide + TabMetrics.labelGap + titleSize.width
+                let scale = bounds.height / WorkbenchDesign.Height.tab
                 let width = naturalWidth * scale
-                let travel = max(0, size.width - 4 - naturalWidth)
-                let origin = 2 + travel * fraction + (naturalWidth - width) / 2
+                let travel = max(0, size.width - 2 * TabMetrics.trackInset - naturalWidth)
+                let origin = TabMetrics.trackInset + travel * fraction + (naturalWidth - width) / 2
                 let badge = CGRect(x: origin, y: (size.height - bounds.height) / 2,
                                    width: width, height: bounds.height)
                 let capsule = Capsule().path(in: badge)
@@ -255,19 +269,22 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 for (tab, _) in choices where tab != selection {
                     if let rect = rects[tab] {
                         // A resizing track can briefly receive a button anchor from its previous width.
-                        // Preserve the icon's 8 pt inset at either end of the current track.
-                        let edge: CGFloat = 2 + 8 + 15 / 2
+                        // Clamp against a button of the current form while an old anchor is visible.
+                        let slotWidth = narrow ? WorkbenchDesign.Height.tab : 2 * TabMetrics.minimumInset + TabMetrics.iconSide
+                        let edge = TabMetrics.trackInset + slotWidth / 2
                         let x = min(max(rect.midX, edge), size.width - edge)
                         drawCompactIcon(tab, center: CGPoint(x: x, y: size.height / 2),
-                                        side: 15 * rect.height / 24, in: icons)
+                                        side: TabMetrics.iconSide * rect.height / WorkbenchDesign.Height.tab, in: icons)
                     }
                 }
                 context.fill(capsule, with: .color(palette.ink(WorkbenchDesign.Ink.selected)))
                 var contents = context
                 contents.translateBy(x: badge.minX, y: badge.minY)
                 contents.scaleBy(x: scale, y: scale)
-                drawCompactIcon(selection, center: CGPoint(x: 8 + 7.5, y: 12), side: 15, in: contents)
-                contents.draw(title, at: CGPoint(x: 8 + 15 + 6, y: 12), anchor: .leading)
+                let centerY = WorkbenchDesign.Height.tab / 2
+                drawCompactIcon(selection, center: CGPoint(x: TabMetrics.minimumInset + TabMetrics.iconSide / 2, y: centerY),
+                                side: TabMetrics.iconSide, in: contents)
+                contents.draw(title, at: CGPoint(x: TabMetrics.minimumInset + TabMetrics.iconSide + TabMetrics.labelGap, y: centerY), anchor: .leading)
             }
         }
     }
@@ -383,6 +400,8 @@ struct WorkbenchSidebar<Content: View>: View {
             let width = leading ? widths.leading : widths.trailing
             let alignment: Alignment = leading ? .topLeading : .topTrailing
             let visible = expanded && revealPhase == .shown
+            let occupiedToggleSpace = WorkbenchDesign.Space.cornerInset + WorkbenchDesign.Shell.toggleSize + WorkbenchDesign.Space.gap
+            let toggleSize = expanded ? WorkbenchDesign.Shell.toggleSize : WorkbenchDesign.Shell.dropletSize
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             ZStack(alignment: alignment) {
                 WorkbenchSidebarMaterial(expanded: expanded, expandedWidth: width,
@@ -394,23 +413,23 @@ struct WorkbenchSidebar<Content: View>: View {
                     .accessibilityIdentifier(identifier + "-plate")
                     .allowsHitTesting(false)
                 // Keep the retained editor outside the two independently animated dimensions.
-                VStack(spacing: 8) {
+                VStack(spacing: WorkbenchDesign.Space.block) {
                     Group {
                         if let header {
                             header().environment(\.workbenchTabCounterweight, leading ? .trailing : .leading)
                         }
                         else {
-                            HStack(spacing: 2) {
+                            HStack(spacing: TabMetrics.itemGap) {
                                 Text(title).font(.body.weight(.semibold)).lineLimit(1)
                                 Spacer(minLength: 0)
-                                actions().buttonStyle(WorkbenchIconButtonStyle(diameter: 28))
+                                actions().buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Shell.toggleSize))
                             }
                         }
                     }
-                    .padding(.leading, leading ? 40 : 4)
-                    .padding(.trailing, leading ? 4 : 40)
-                    .frame(height: 28)
-                    .padding(.top, 4)
+                    .padding(.leading, leading ? occupiedToggleSpace : WorkbenchDesign.Space.cornerInset)
+                    .padding(.trailing, leading ? WorkbenchDesign.Space.cornerInset : occupiedToggleSpace)
+                    .frame(height: WorkbenchDesign.Height.control)
+                    .padding(.top, WorkbenchDesign.Space.cornerInset)
                     RetainedContentHost(content: content()
                         .foregroundStyle(palette.foregroundColor, palette.secondaryColor)
                         .tint(palette.accentColor)
@@ -420,26 +439,26 @@ struct WorkbenchSidebar<Content: View>: View {
                         .disabled(!visible || !isEnabled), visible: revealPhase != .hidden && isEnabled, identifier: hostIdentifier,
                         acceptsInput: visible && isEnabled)
                         .transaction { $0.animation = nil }
-                        .padding(.horizontal, 8).padding(.bottom, 8)
+                        .padding(.horizontal, WorkbenchDesign.Space.inset).padding(.bottom, WorkbenchDesign.Space.inset)
                 }
                 .foregroundStyle(palette.foregroundColor, palette.secondaryColor)
                 .frame(width: width, height: geometry.size.height)
                 .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
                 .opacity(visible ? 1 : 0)
-                .animation(revealDuration == nil ? nil : .easeInOut(duration: expanded ? 0.2 : 0.15), value: visible)
+                .animation(revealDuration == nil ? nil : expanded ? WorkbenchDesign.Motion.fade : .easeInOut(duration: WorkbenchDesign.Motion.contentFadeOut), value: visible)
                 .allowsHitTesting(expanded && visible && isEnabled)
                 .accessibilityHidden(!expanded || !visible || !isEnabled)
                 let label = systemMenuText(language, leading ? (expanded ? "hideLeft" : "showLeft") : (expanded ? "hideRight" : "showRight"))
                 Button(action: toggle) {
                     Image(systemName: leading ? "sidebar.left" : "sidebar.right")
-                        .frame(width: expanded ? 28 : 36, height: expanded ? 28 : 36)
+                        .frame(width: toggleSize, height: toggleSize)
                         .background(palette.ink(expanded ? WorkbenchDesign.Ink.toggle : 0), in: Circle())
                 }
-                .buttonStyle(WorkbenchIconButtonStyle(diameter: expanded ? 28 : 36))
+                .buttonStyle(WorkbenchIconButtonStyle(diameter: toggleSize))
                 .accessibilityLabel(label)
                 .accessibilityValue(workspaceText(language, expanded ? "treeExpanded" : "treeCollapsed"))
                 .accessibilityIdentifier(identifier).workbenchHelp(leading ? "LEFT-TOGGLE" : "RIGHT-TOGGLE").help(label)
-                .frame(width: 36, height: 36)
+                .frame(width: WorkbenchDesign.Shell.dropletSize, height: WorkbenchDesign.Shell.dropletSize)
 
             }
             .frame(width: width, height: geometry.size.height, alignment: alignment)
@@ -469,7 +488,7 @@ struct WorkbenchSidebar<Content: View>: View {
             if revealDuration != nil {
                 // Same clock as the finite plate transition; no second fade or
                 // settling delay. Task identity cancels stale reveal completions.
-                do { try await Task.sleep(for: .seconds(0.55 + WorkbenchDesign.Motion.dropletWidthDelayOnOpen)) }
+                do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.dropletDuration + WorkbenchDesign.Motion.dropletWidthDelayOnOpen)) }
                 catch { return }
             }
             guard !Task.isCancelled else { return }
@@ -514,7 +533,7 @@ private struct WorkbenchPlateDimension: AnimatableModifier {
 enum WorkbenchSidebarPlate {
     static func extent(_ progress: CGFloat, end: CGFloat) -> CGFloat {
         let start = WorkbenchDesign.Shell.dropletSize
-        return min(max(start, end + 6), max(start, start + (end - start) * progress))
+        return min(max(start, end + WorkbenchDesign.Shell.maximumDropletOvershoot), max(start, start + (end - start) * progress))
     }
 }
 
@@ -545,7 +564,7 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
                 let rect = geometry.lens(CGFloat(index), engagement: 0)
                 WorkbenchCategoryInk(title: titles[index], hovered: hovered == index, pressed: pressed == index)
                     .frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
-                    .opacity(available.contains(index) ? 1 : 0.45)
+                    .opacity(available.contains(index) ? 1 : WorkbenchDesign.Ink.disabled)
             }
         }.frame(width: geometry.slotSize.width, height: geometry.slotSize.height, alignment: .topLeading)
     }
@@ -569,8 +588,8 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
                     let item = geometry.lens(CGFloat(index), engagement: 0)
                     Text(titles[index]).font(.system(size: CGFloat(preferences.textPointSize),
                         weight: index == Int(selection.rounded()) ? .semibold : .regular))
-                        .foregroundStyle(ink.opacity(index == Int(selection.rounded()) ? 1 : 0.8))
-                        .lineLimit(1).minimumScaleFactor(12/13).frame(width: item.width, height: item.height)
+                        .foregroundStyle(ink.opacity(index == Int(selection.rounded()) ? 1 : WorkbenchDesign.Ink.inactiveNavigation))
+                        .lineLimit(1).minimumScaleFactor(WorkbenchDesign.Font.caption / WorkbenchDesign.Font.body).frame(width: item.width, height: item.height)
                         .offset(x: item.minX, y: item.minY)
                 }
             } else { labels

@@ -101,7 +101,7 @@ struct ChatMessageContent: View {
                 sourceContent
             }
             if let reasoning = recordedReasoning {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                     if attempt?.response?.finalText?.isEmpty != false {
                         Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
                         Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
@@ -112,14 +112,14 @@ struct ChatMessageContent: View {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(reasoning, forType: .string)
                             } label: {
-                                Image(systemName: "doc.on.doc").font(.system(size: 13))
+                                Image(systemName: "doc.on.doc").font(.system(size: WorkbenchDesign.Icon.compactAction))
                                     .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
                             }
                             .buttonStyle(ChatMessageIconStyle()).help(label("copyReasoning", "复制思考内容"))
                             .accessibilityLabel(label("copyReasoning", "复制思考内容"))
                         }
                     }
-                }.padding(8).modifier(ChatContentBlock())
+                }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,10 +142,10 @@ struct ChatMessageContent: View {
                             VStack(alignment: .leading) {
                                 Text(call.name).font(.subheadline.bold())
                                 Text(String(data: (try? JSONEncoder().encode(call)) ?? Data(), encoding: .utf8) ?? "")
-                                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                                    .font(.system(size: WorkbenchDesign.Font.caption, design: .monospaced)).textSelection(.enabled)
                             }
                         }
-                    }.padding(8).modifier(ChatContentBlock())
+                    }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
                 }
             } else {
                 ChatSelectableText(text: message.text, pointSize: CGFloat(displayPreferences.textPointSize),
@@ -157,7 +157,7 @@ struct ChatMessageContent: View {
                         Text(attachment.name).lineLimit(1)
                         Button(label("preview", "预览")) { onPreview(attachment.reference) }
                     }
-                    .font(.caption).padding(6).modifier(ChatContentBlock())
+                    .font(.caption).padding(WorkbenchDesign.Space.iconLabelGap).modifier(ChatContentBlock())
                 }
             }
         }

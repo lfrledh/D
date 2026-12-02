@@ -58,22 +58,22 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         let ports = self.ports
         let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
         let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.composer, style: .continuous)
-        VStack(spacing: 4) {
+        VStack(spacing: WorkbenchDesign.Space.compactInset) {
             if let draft, editable, drop.destinations.count > 1 {
-                HStack(spacing: 6) {
+                HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                     ForEach(drop.destinations) { port in
                         let title = portTitle(port, draft)
                         let targeted = drop.hoveredPort == port.id
                         Text(title)
                             .font(materialFont(WorkbenchDesign.Font.body, preferences))
                             .lineLimit(1)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, WorkbenchDesign.Space.block)
                             .frame(maxWidth: .infinity)
                             .frame(height: WorkbenchDesign.Height.composerControl)
                             .background(palette.ink(targeted ? WorkbenchDesign.Ink.selected : WorkbenchDesign.Ink.block), in: Capsule())
                             .overlay {
-                                Capsule().strokeBorder(targeted ? palette.accentColor : palette.ink(0.30),
-                                                       style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                Capsule().strokeBorder(targeted ? palette.accentColor : palette.ink(WorkbenchDesign.Ink.dropGuide),
+                                                       style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
                             }
                             .help(title)
                             .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
@@ -84,7 +84,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 .padding(.horizontal, WorkbenchDesign.Space.inset)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
                 if let draft {
                     let materials = ports.map { presentation($0, draft: draft) }.filter { !$0.chips.isEmpty }
                     if !materials.isEmpty {
@@ -107,7 +107,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             .workbenchPanel(in: shape)
             .overlay {
                 if editable && !drop.destinations.isEmpty {
-                    shape.strokeBorder(palette.accentColor, lineWidth: 1.5).allowsHitTesting(false)
+                    shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.dropTarget).allowsHitTesting(false)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -145,7 +145,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 }
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 15))
+                    .font(.system(size: WorkbenchDesign.Icon.action))
                     .frame(width: WorkbenchDesign.Height.composerControl, height: WorkbenchDesign.Height.composerControl)
                     .background(palette.ink(WorkbenchDesign.Ink.block), in: Circle())
             }
@@ -222,14 +222,14 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             WorkbenchMenu(title, keyboardFocusable: true) {
                 materialActions(port, draft: draft)
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus").font(.system(size: 12))
+                HStack(spacing: WorkbenchDesign.Space.block) {
+                    Image(systemName: "plus").font(.system(size: WorkbenchDesign.Icon.small))
                     chipName(title)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, WorkbenchDesign.Space.labelInset)
                 .frame(height: WorkbenchDesign.Height.composerControl)
                 .overlay {
-                    Capsule().strokeBorder(palette.ink(0.30), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    Capsule().strokeBorder(palette.ink(WorkbenchDesign.Ink.dropGuide), style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
                 }
             }
             .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
@@ -240,15 +240,15 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         case .invalid(_, let issue):
             let message = workflowText(language, "refinement.quick.invalidInput") + issueText(issue, portTitle: title)
             let clear = workflowText(language, "refinement.quick.clearInput")
-            HStack(spacing: 8) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
                 chipName(title)
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.red)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: WorkbenchDesign.Icon.small)).foregroundStyle(.red)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, WorkbenchDesign.Space.labelInset)
             .frame(height: WorkbenchDesign.Height.composerControl)
             .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
-            .overlay { Capsule().strokeBorder(.red, lineWidth: 1).allowsHitTesting(false) }
+            .overlay { Capsule().strokeBorder(.red, lineWidth: WorkbenchDesign.Stroke.hairline).allowsHitTesting(false) }
             .help(message)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
@@ -265,7 +265,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                           items: items, draft: draft)
                     .overlay {
                         if let insertion = drop.insertion, insertion.target == key {
-                            Rectangle().fill(palette.accentColor).frame(width: 2, height: 24)
+                            Rectangle().fill(palette.accentColor).frame(width: WorkbenchDesign.Material.insertionWidth, height: WorkbenchDesign.Material.thumbnailSize)
                                 .frame(maxWidth: .infinity, alignment: insertion.after ? .trailing : .leading)
                                 .allowsHitTesting(false)
                         }
@@ -283,7 +283,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
 
     private func chipName(_ title: String) -> some View {
         Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences))
-            .lineLimit(1).frame(maxWidth: 140).fixedSize(horizontal: true, vertical: false)
+            .lineLimit(1).frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
     }
 
     private func issueText(_ issue: WorkflowIssue, portTitle: String) -> String {
@@ -375,7 +375,7 @@ private struct QuickMaterialStrip<Content: View>: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 6, content: content)
+            HStack(spacing: WorkbenchDesign.Space.iconLabelGap, content: content)
         }
         .scrollIndicators(.hidden)
         .frame(height: WorkbenchDesign.Height.composerControl)
@@ -387,11 +387,11 @@ private struct QuickMaterialStrip<Content: View>: View {
         .mask {
             HStack(spacing: 0) {
                 if fades.leading {
-                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: WorkbenchDesign.Material.stripFadeWidth)
                 }
             Rectangle().fill(.black)
                 if fades.trailing {
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: WorkbenchDesign.Material.stripFadeWidth)
                 }
             }
         }
@@ -450,7 +450,7 @@ private struct QuickMaterialAssetChip: View {
 
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
-        HStack(spacing: 8) {
+        HStack(spacing: WorkbenchDesign.Space.block) {
             if editable, index != nil, count > 1 {
                 previewButton.highPriorityGesture(
                     DragGesture(minimumDistance: 4, coordinateSpace: .named(orderSpace))
@@ -463,19 +463,19 @@ private struct QuickMaterialAssetChip: View {
                 previewButton
             }
             Button(action: remove) {
-                Image(systemName: "xmark").font(.system(size: 10))
-                    .frame(width: 24, height: 24)
+                Image(systemName: "xmark").font(.system(size: WorkbenchDesign.Icon.remove))
+                    .frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
             }
             .buttonStyle(WorkbenchChromeButtonStyle())
             .disabled(!editable)
             .help(removeTitle)
             .accessibilityLabel(removeTitle)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, WorkbenchDesign.Space.compactInset)
         .frame(height: WorkbenchDesign.Height.composerControl)
         .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
         .overlay {
-            if issue != nil { Capsule().strokeBorder(.red, lineWidth: 1).allowsHitTesting(false) }
+            if issue != nil { Capsule().strokeBorder(.red, lineWidth: WorkbenchDesign.Stroke.hairline).allowsHitTesting(false) }
         }
         .contextMenu {
             if index != nil {
@@ -523,16 +523,16 @@ private struct QuickMaterialAssetChip: View {
 
     private var previewButton: some View {
         Button(action: preview) {
-            HStack(spacing: 8) {
+            HStack(spacing: WorkbenchDesign.Space.block) {
                 Group {
                     if let thumbnail { Image(decorative: thumbnail, scale: 1).resizable().scaledToFill() }
-                    else { Image(systemName: thumbnailSymbol).font(.system(size: 12)) }
+                    else { Image(systemName: thumbnailSymbol).font(.system(size: WorkbenchDesign.Icon.small)) }
                 }
-                .frame(width: 24, height: 24)
+                .frame(width: WorkbenchDesign.Material.thumbnailSize, height: WorkbenchDesign.Material.thumbnailSize)
                 .clipShape(Circle())
                 .accessibilityHidden(true)
 
-                HStack(spacing: 4) {
+                HStack(spacing: WorkbenchDesign.Space.compactInset) {
                     if let index {
                         Text("\(index + 1).")
                             .font(materialFont(WorkbenchDesign.Font.caption, preferences))
@@ -540,10 +540,10 @@ private struct QuickMaterialAssetChip: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1)
-                        .frame(maxWidth: 140).fixedSize(horizontal: true, vertical: false)
+                        .frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
                 }
                 if issue != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.red)
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: WorkbenchDesign.Icon.small)).foregroundStyle(.red)
                         .accessibilityHidden(true)
                 }
             }

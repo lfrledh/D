@@ -31,13 +31,13 @@ struct ChatBubbleLayout: Layout {
         guard let child = subviews.first else { return .zero }
         let track = proposal.width ?? 600
         let natural = child.sizeThatFits(.unspecified).width
-        let width = min(track * (user ? 0.72 : 0.80), max(80, natural.isFinite ? natural : track))
+        let width = min(track * (user ? WorkbenchDesign.Chat.userWidthFraction : WorkbenchDesign.Chat.assistantWidthFraction), max(80, natural.isFinite ? natural : track))
         return .init(width: track, height: child.sizeThatFits(.init(width: width, height: nil)).height)
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let child = subviews.first else { return }
         let natural = child.sizeThatFits(.unspecified).width
-        let width = min(bounds.width * (user ? 0.72 : 0.80), max(80, natural.isFinite ? natural : bounds.width))
+        let width = min(bounds.width * (user ? WorkbenchDesign.Chat.userWidthFraction : WorkbenchDesign.Chat.assistantWidthFraction), max(80, natural.isFinite ? natural : bounds.width))
         child.place(at: .init(x: user ? bounds.maxX - width : bounds.minX, y: bounds.minY),
                     proposal: .init(width: width, height: nil))
     }
@@ -69,9 +69,9 @@ struct ChatMessageEntrance: ViewModifier {
 /// Measures the body separately: action width can never enlarge its glass.
 struct ChatMessageStack: Layout {
     let user: Bool
-    private static let toolsGap: CGFloat = 6
+    private static let toolsGap: CGFloat = WorkbenchDesign.Chat.toolsGap
     private static let toolsHeight = WorkbenchDesign.Height.messageActions
-    private static let footerGap: CGFloat = 4
+    private static let footerGap: CGFloat = WorkbenchDesign.Chat.footerGap
     struct Geometry: Equatable {
         let bubble: CGSize
         let tools: CGSize

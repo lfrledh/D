@@ -94,20 +94,20 @@ struct WorkflowHostView: View {
         }, uniquingKeysWith: { first, _ in first })
     }
     private var captureControls:some View {
-        VStack(spacing: 4) {
+        VStack(spacing: WorkbenchDesign.Space.compactInset) {
             WorkflowCaptureRecoveryView(model: model)
             if model.projectSession.workflowRecordingNodeID != nil {
-                HStack(spacing: 4) {
+                HStack(spacing: WorkbenchDesign.Space.compactInset) {
                     Text(languageStore?.text("workflow.recording.active", fallback: "本次原声录音：结束后保存为独立资产。") ?? "本次原声录音")
-                        .font(.system(size: WorkbenchDesign.Font.caption)).padding(.leading, 8)
+                        .font(.system(size: WorkbenchDesign.Font.caption)).padding(.leading, WorkbenchDesign.Space.block)
                     Button {
                         Task { await model.projectSession.finishWorkflowRecording() }
                     } label: {
                         Text(languageStore?.text("workflow.recording.finish", fallback: "结束录音／取消许可等待") ?? "结束录音")
-                            .padding(.horizontal, 12).frame(height: 28)
+                            .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
                     }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
                         .accessibilityIdentifier("workflow-record-finish")
-                }.padding(4).frame(height: 36).workbenchPanel(in: Capsule())
+                }.padding(WorkbenchDesign.Space.compactInset).frame(height: WorkbenchDesign.Height.bar).workbenchPanel(in: Capsule())
             }
         }
     }

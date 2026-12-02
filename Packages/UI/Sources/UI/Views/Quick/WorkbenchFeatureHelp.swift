@@ -164,8 +164,8 @@ struct WorkbenchFeatureGuide: View {
         return presentation.context?.unavailableReason
     }
     private func section(_ heading: String, _ key: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(consistencyText(language, "help." + heading)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).padding(.horizontal, 6)
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
+            Text(consistencyText(language, "help." + heading)).workbenchSheetFont(WorkbenchDesign.Font.caption, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             WorkbenchSheetRows {
                 Text(WorkbenchFeatures.text(key, language: language)).fixedSize(horizontal: false, vertical: true)
             }

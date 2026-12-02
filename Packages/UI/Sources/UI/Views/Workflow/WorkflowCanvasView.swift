@@ -395,7 +395,7 @@ public struct WorkflowCanvasView: View {
                 .accessibilityIdentifier("workflow-canvas-workspace")
                 .overlay(alignment: .top) {
                     if navigationSource == nil {
-                        WorkbenchNavigationShell { Color.clear.frame(width: 58, height: 28) } context: {
+                        WorkbenchNavigationShell { Color.clear.frame(width: WorkbenchDesign.Shell.modeGroupWidth, height: WorkbenchDesign.Height.control) } context: {
                             WorkbenchWorkflowNavigation(controller: controller, commands: canvasCommands)
                         }.padding(.top, navigationTop)
                     }
@@ -650,27 +650,27 @@ public struct WorkflowCanvasView: View {
                     hostIdentifier: "canvas-inspector-host", toggle: {
                         showInspector = !shown.inspector; narrowLibrary = false
                     }, header: { AnyView(preparationTabs) }) { preparationPanel }
-                    .frame(width: shown.inspector ? panelWidths.leading : 36, alignment: .leading)
+                    .frame(width: shown.inspector ? panelWidths.leading : WorkbenchDesign.Shell.dropletSize, alignment: .leading)
                     // The sidebar clips its own content; this layout slot must
                     // neither crop the glass shadow nor animate across the button.
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.top, shell.panelTop).padding(.bottom, 8)
+                    .padding(.top, shell.panelTop).padding(.bottom, WorkbenchDesign.Space.block)
                 WorkbenchSidebar(leading: false, expanded: shown.library,
                     title: layoutText(languageStore, "assetLibrary"), identifier: "canvas-library-toggle",
                     hostIdentifier: "canvas-library-host", toggle: {
                         showLibrary = !shown.library; narrowLibrary = true
                     }, actions: { AnyView(resourceActions) }) { resourcePanel }
-                    .frame(width: shown.library ? panelWidths.trailing : 36, alignment: .trailing)
+                    .frame(width: shown.library ? panelWidths.trailing : WorkbenchDesign.Shell.dropletSize, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, shell.panelTop).padding(.bottom, 8)
+                    .padding(.top, shell.panelTop).padding(.bottom, WorkbenchDesign.Space.block)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, WorkbenchDesign.Space.block)
             VStack(spacing: 0) {
                 secondaryRunSurface(width: shell.center.width, height: shell.center.height)
                     .padding(.bottom, workspaceDraft != nil || runSettingsVisible || activityVisible ? 8 : 0)
                 runDock
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { runDockWidth = $0 }
-                    .frame(maxWidth: max(1, shell.center.width - 16))
+                    .frame(maxWidth: max(1, shell.center.width - WorkbenchDesign.Workflow.toolbarSideReserve))
             }.padding(.bottom, 16).offset(x: shell.center.midX - width / 2)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
@@ -686,18 +686,18 @@ public struct WorkflowCanvasView: View {
         }.overlay(alignment: .top) {
             captureControls
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { captureWidth = $0 }
-                .frame(maxWidth: shell.center.width).padding(.top, shell.panelTop + 8)
+                .frame(maxWidth: shell.center.width).padding(.top, shell.panelTop + WorkbenchDesign.Space.gap)
                 .offset(x: shell.center.midX - width / 2)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
         }
         .overlay(alignment: .topLeading) {
             if !controller.bodyPath.isEmpty {
-                let left = shell.center.minX + 8
-                let right = captureWidth > 0 ? shell.center.midX - captureWidth / 2 - 8 : shell.center.maxX - 8
+                let left = shell.center.minX + WorkbenchDesign.Space.gap
+                let right = captureWidth > 0 ? shell.center.midX - captureWidth / 2 - WorkbenchDesign.Space.gap : shell.center.maxX - WorkbenchDesign.Space.gap
                 bodyLocation
                     .frame(maxWidth: max(0, right - left), alignment: .leading)
-                    .padding(.leading, left).padding(.top, shell.center.minY + 8)
+                    .padding(.leading, left).padding(.top, shell.center.minY + WorkbenchDesign.Space.gap)
                     .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                     .modifier(WorkbenchSidebarMotion(expanded: shown.library))
             }
@@ -712,7 +712,7 @@ public struct WorkflowCanvasView: View {
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
             guard let label = subviews.first else { return .zero }
             let ideal = label.sizeThatFits(.unspecified)
-            return CGSize(width: min(ideal.width, 360, proposal.width ?? 360), height: ideal.height)
+            return CGSize(width: min(ideal.width, WorkbenchDesign.Workflow.breadcrumbMaxWidth, proposal.width ?? WorkbenchDesign.Workflow.breadcrumbMaxWidth), height: ideal.height)
         }
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
@@ -720,15 +720,15 @@ public struct WorkflowCanvasView: View {
     }
 
     private var bodyLocation: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: WorkbenchDesign.Space.block) {
             Button {
                 rememberViewContext()
                 controller.closeBody()
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.backward").font(.system(size: 13))
+                HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                    Image(systemName: "arrow.up.backward").font(.system(size: WorkbenchDesign.Icon.compactAction))
                     Text(text("workflow.language.control.back", "返回上一级"))
-                }.padding(.horizontal, 12).frame(height: 28)
+                }.padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
                     .background(palette.ink(WorkbenchDesign.Ink.selected), in: Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
             BreadcrumbLimit {
@@ -736,7 +736,7 @@ public struct WorkflowCanvasView: View {
                     .lineLimit(1).help(bodyBreadcrumb)
             }
         }.fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, 4).padding(.trailing, 14).frame(height: 36).workbenchPanel(in: Capsule())
+            .padding(.leading, WorkbenchDesign.Space.compactInset).padding(.trailing, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Height.bar).workbenchPanel(in: Capsule())
             .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-body-location")
     }
 
@@ -755,9 +755,9 @@ public struct WorkflowCanvasView: View {
                 WorkflowWorkspaceRunPlan(controller: controller, draft: draft, close: { workspaceDraft = nil },
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true })
-                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight).workbenchPanel(cornerRadius: 18)
+                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
             } else if runSettingsVisible {
-                runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: 18)
+                runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
             }
         }.frame(height: opened ? panelHeight : 0, alignment: .bottom)
             .onChange(of: activityVisible, initial: true) { _, visible in if visible { visitedRecords = true } }
@@ -844,7 +844,7 @@ public struct WorkflowCanvasView: View {
     private var preparationPanel: some View {
         VStack(spacing: 0) {
             if libraryContent == nil, panelsState.preparation != .configuration {
-                HStack(spacing: 0) { Spacer(); preparationActions }.frame(height: 28)
+                HStack(spacing: 0) { Spacer(); preparationActions }.frame(height: WorkbenchDesign.Height.control)
             }
 
             ZStack {
@@ -879,30 +879,30 @@ public struct WorkflowCanvasView: View {
     }
     private func manageCustomNodes() { extractSelection = false; toolsPresented = true }
     @ViewBuilder private var preparationActions: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: WorkbenchDesign.Space.segmentGap) {
         if panelsState.preparation != .configuration {
             if panelsState.preparation == .programs {
                 WorkbenchMenu {
                     WorkbenchMenuAction(layoutText(languageStore, "manageNodes"), action: manageCustomNodes).featureHelp("MENU-FLOW-CUSTOM", language: languageStore)
-                } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+                } label: { Image(systemName: "ellipsis").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
                     .help(layoutText(languageStore, "manageNodes")).accessibilityLabel(layoutText(languageStore, "manageNodes"))
                     .accessibilityIdentifier("workflow-program-actions")
             }
-            Button { onExpandLibrary?(panelsState.preparation == .programs ? .programs : .nodes, nil, {}, containerNavigation) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28) }
+            Button { onExpandLibrary?(panelsState.preparation == .programs ? .programs : .nodes, nil, {}, containerNavigation) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandNodes")).accessibilityLabel(layoutText(languageStore, "expandNodes"))
                 .accessibilityIdentifier("workflow-expand-nodes")
         }
         }.buttonStyle(WorkbenchChromeButtonStyle())
     }
     private var resourceActions: some View {
-        HStack(spacing: 2) {
-            Button(action: onImportAsset) { Image(systemName: "square.and.arrow.down").frame(width: 28, height: 28) }
+        HStack(spacing: WorkbenchDesign.Space.segmentGap) {
+            Button(action: onImportAsset) { Image(systemName: "square.and.arrow.down").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
                 .disabled(!controller.canEditCanvas).help(layoutText(languageStore, "importAsset")).accessibilityLabel(layoutText(languageStore, "importAsset"))
                 .accessibilityIdentifier("workflow-import-asset")
             Button {
                 let captured = resourceContext
                 onExpandLibrary?(resourceCategory.mode, captured, { if resourceContext == captured { clearLibraryLocation() } }, containerNavigation)
-            } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28) }
+            } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandAssets")).accessibilityLabel(layoutText(languageStore, "expandAssets"))
                 .accessibilityIdentifier("workflow-expand-assets")
         }.buttonStyle(WorkbenchChromeButtonStyle())
@@ -918,14 +918,14 @@ public struct WorkflowCanvasView: View {
     }
     private var resourcePanel:some View {
         VStack(spacing:6) {
-            HStack(spacing: 2) {
+            HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                 Text(resourceContext?.displayName(in: controller, language: languageStore) ?? libraryProjectName)
                     .font(.system(size: WorkbenchDesign.Font.body)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                 if resourceContext != nil {
                     Button(action: clearLibraryLocation) {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 13))
-                            .frame(width: 24, height: 24)
+                        Image(systemName: "xmark.circle.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
+                            .frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
                     }
                     .buttonStyle(WorkbenchChromeButtonStyle())
                     .help(workspaceText(languageStore, "removeRelated"))
@@ -937,7 +937,7 @@ public struct WorkflowCanvasView: View {
                     libraryHeaderContent(resourceCategory.mode).environment(\.workflowLibraryContext, resourceContext)
                         .fixedSize(horizontal: true, vertical: true)
                 }
-            }.frame(height: 28)
+            }.frame(height: WorkbenchDesign.Height.control)
             WorkbenchSidebarTabs(title: workspaceText(languageStore, "resources"), selection: $resourceCategory,
                 choices: WorkflowResourceCategory.allCases.map { ($0, $0.title(languageStore)) },
                 helpPrefix: "WORKSPACE-RESOURCE-", fillsResourceRow: true, measurementScope: "workflow-resource")
@@ -1363,25 +1363,25 @@ public struct WorkflowCanvasView: View {
         recordsDetail = true; activityVisible = true; workspaceDraft = nil; runSettingsVisible = false
     }
     private var runDock: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: WorkbenchDesign.Space.compactInset) {
             Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
                 .help(controller.progressPresentation?.code == "phase.lowMemoryExecution" ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
-                .padding(.trailing, 6).layoutPriority(-1)
+                .padding(.trailing, WorkbenchDesign.Space.iconLabelGap).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
             dockMainAction.fixedSize(horizontal: true, vertical: false)
             Button { openRecords() } label: {
                 Text(dockText("records") + (pendingCalls.isEmpty ? "" : " · \(pendingCalls.count)"))
-                    .lineLimit(1).padding(.horizontal, 14).frame(height: 32)
+                    .lineLimit(1).padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
                 .accessibilityIdentifier("workflow-records")
         }.font(.system(size: WorkbenchDesign.Font.body))
-            .padding(.leading, 16).padding(.trailing, 6).frame(height: 44)
+            .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
             .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
     }
     @ViewBuilder private var dockMainAction: some View {
         if controller.isRunning {
             let stopping = controller.activePresentationRun?.status == .cancelling
-            HStack(spacing: 4) {
+            HStack(spacing: WorkbenchDesign.Space.compactInset) {
                 Button(controller.activeBatchID != nil ? workspaceText(languageStore, "batchPauseReview") : dockText("pause")) { controller.pause() }
                     .help(controller.activeBatchID != nil ? workspaceText(languageStore, "batchPauseReview.help") : workflowText(languageStore, "workflow.run.pauseHelp"))
                     .disabled(stopping || !controller.canPausePresentation)
@@ -1406,19 +1406,19 @@ public struct WorkflowCanvasView: View {
         } else {
             HStack(spacing: 0) {
                 Button { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "play.fill").font(.system(size: 12))
+                    HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                        Image(systemName: "play.fill").font(.system(size: WorkbenchDesign.Icon.small))
                         Text(dockText("run"))
-                    }.padding(.leading, 14).padding(.trailing, 10).frame(height: 32)
+                    }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
                 }.disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
                     .help(runHelpReason ?? dockText("run")).accessibilityIdentifier("workflow-run")
-                Rectangle().fill(palette.ink(0.14)).frame(width: 1, height: 18).accessibilityHidden(true)
+                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.listSelected)).frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Workflow.runDividerHeight).accessibilityHidden(true)
                 Button {
                     toggleRunSettings()
-                } label: { Image(systemName: "chevron.down").font(.system(size: 11)).frame(width: 30, height: 32) }
+                } label: { Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron)).frame(width: WorkbenchDesign.Workflow.runDisclosureWidth, height: WorkbenchDesign.Workflow.runControlHeight) }
                     .accessibilityLabel(dockText("settings")).accessibilityIdentifier("workflow-run-settings")
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
-                .background(palette.ink(0.14), in: Capsule())
+                .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
         }
     }
     private var runSettings: some View {
@@ -1465,7 +1465,7 @@ public struct WorkflowCanvasView: View {
                 Button(dockText("viewPlan")) { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } }
                     .disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
             }
-        }.buttonStyle(WorkbenchGlassButtonStyle()).padding(12)
+        }.buttonStyle(WorkbenchGlassButtonStyle()).padding(WorkbenchDesign.Space.contentInset)
     }
     private var seedSupported: Bool {
         guard let target = validRunTarget, let draft = try? WorkflowWorkspaceRunDraft(controller: controller, target: target.id, mode: runRange) else { return false }
@@ -1522,7 +1522,7 @@ public struct WorkflowCanvasView: View {
                 }
             }
             }
-        }.padding(12).buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle())
+        }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle()).textFieldStyle(WorkbenchGlassTextFieldStyle())
             .onChange(of: recordsDetail, initial: true) { _, visible in if visible { visitedRecordsDetail = true } }
     }
 
@@ -1531,9 +1531,9 @@ public struct WorkflowCanvasView: View {
             Button {
                 canvasTool = canvasTool == .hand ? .pointer : .hand
             } label: {
-                Image(systemName: "hand.draw").font(.system(size: 16))
+                Image(systemName: "hand.draw").font(.system(size: WorkbenchDesign.Icon.largeAction))
                     .foregroundStyle(canvasTool == .hand ? palette.accentColor : palette.foregroundColor)
-                    .frame(width: 36, height: 36)
+                    .frame(width: WorkbenchDesign.Workflow.handControl, height: WorkbenchDesign.Workflow.handControl)
             }.buttonStyle(WorkbenchChromeButtonStyle()).workbenchPanel(in: Circle())
                 .help(text("refinement.workflow.hand", "手形"))
                 .disabled(viewportInteractionLocked).accessibilityLabel(text("refinement.workflow.hand", "手形"))
@@ -1801,7 +1801,7 @@ private struct WorkflowNodeInspector: View {
     var body: some View {
         WorkbenchScrollView {
             if let node {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
                     if !resultsOnly {
                     nodeHeading(node)
                     if node.operationID == WorkflowAssetContainer.filterID {
@@ -1846,7 +1846,7 @@ private struct WorkflowNodeInspector: View {
                     }
                     }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, WorkbenchDesign.Space.block)
             } else {
                 ContentUnavailableView(
                     workflowText(languageStore, "workflow.inspector.empty"),
@@ -1993,14 +1993,14 @@ private struct WorkflowNodeInspector: View {
             definition: controller.registry.definition(for: node, tools: controller.tools),
             modelChoices: controller.modelChoices, assets: controller.availableAssets,
             tools: controller.tools, language: languageStore)
-        return VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
             Text(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
                 .font(.system(size: WorkbenchDesign.Font.title, weight: .semibold))
             if let detail = resolved.detail {
                 Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
+            .padding(.horizontal, WorkbenchDesign.Space.labelInset).padding(.top, WorkbenchDesign.Space.iconLabelGap).padding(.bottom, WorkbenchDesign.Space.segmentGap)
     }
 
     @ViewBuilder private func filterProperties(_ node: WorkflowNode) -> some View {
@@ -2021,7 +2021,7 @@ private struct WorkflowNodeInspector: View {
                 ForEach(definition.outputs) { port in filterPort(port, node: node, input: false) }
             }
         }
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
             DisclosureGroup(workflowText(languageStore, "workflow.section.execution")) {
                 execution(node)
                 history(node)
@@ -2030,7 +2030,7 @@ private struct WorkflowNodeInspector: View {
                 identity(node)
                 WorkflowRegistrationView(node: node, controller: controller)
             }
-        }.padding(.horizontal, 10)
+        }.padding(.horizontal, WorkbenchDesign.Space.labelInset)
     }
 
     @ViewBuilder private func filterPort(_ port: WorkflowPortDefinition, node: WorkflowNode, input: Bool) -> some View {
@@ -2040,15 +2040,15 @@ private struct WorkflowNodeInspector: View {
             input ? ($0.targetNode == node.id && $0.targetPort == port.id) : ($0.sourceNode == node.id && $0.sourcePort == port.id)
         } ?? []
         if connections.isEmpty {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                 Text(portName)
                 Text(workflowText(languageStore, "workflow.port.notConnected"))
                     .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
             }.font(.system(size: WorkbenchDesign.Font.body)).help(description)
         } else {
             ForEach(connections) { connection in
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                         Text(portName).font(.system(size: WorkbenchDesign.Font.body)).help(description)
                         let source = WorkflowConnectionPresentation.title(connection, graph: controller.graph, registry: controller.registry,
                                                                           tools: controller.tools, language: languageStore)
@@ -2221,7 +2221,7 @@ private struct WorkflowNodeInspector: View {
                     let incoming = controller.graph?.connections.filter {
                         $0.targetNode == node.id && $0.targetPort == port.id
                     } ?? []
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(WorkflowCanvasPresentation.portTitle(
                             operationID: node.operationID, port: port, input: true, language: languageStore
                         )).font(.system(size: WorkbenchDesign.Font.body))
@@ -2250,10 +2250,10 @@ private struct WorkflowNodeInspector: View {
                             WorkflowConnectionInspection(controller: controller, connection: connection)
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, WorkbenchDesign.Space.compactInset)
                 }
                 Text(workflowText(languageStore, "workflow.port.outputs"))
-                    .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold)).padding(.top, 4)
+                    .font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold)).padding(.top, WorkbenchDesign.Space.compactInset)
                 if definition.outputs.isEmpty {
                     Text(workflowText(languageStore, "workflow.port.noOutputs"))
                         .foregroundStyle(.secondary)
@@ -3265,11 +3265,11 @@ private struct WorkflowInspectorSection<Content: View>: View {
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             Text(title).font(.system(size: WorkbenchDesign.Font.caption, weight: .semibold))
-                .padding(.leading, 10).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 4) { content }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.top, WorkbenchDesign.Space.compactInset)
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) { content }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 .background(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.block),
                             in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
         }
@@ -3610,7 +3610,7 @@ struct WorkbenchWindowWorkflowNavigation: View {
                 .environment(\.workbenchMenuContext, [menuContext, commands.navigationContextID, active ? "visible" : "hidden"].joined(separator: ":"))
         } else {
             Text(controller?.rootGraph?.name ?? workflowText(language, "workflow.toolbar.noGraph"))
-                .lineLimit(1).frame(maxWidth: .infinity).frame(height: 28)
+                .lineLimit(1).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.control)
         }
     }
 }
@@ -3629,7 +3629,7 @@ struct WorkbenchWorkflowNavigation: View {
         let original = controller.rootGraph.map { $0.id == controller.presentationEditingOriginalID } == true
         let copy = !original && controller.presentationCopySourceID != nil
         let originDescription: String? = original ? consistencyText(languageStore, "copy.copyOnEdit") : copy ? workflowText(languageStore, "workspace.editingCopy") : nil
-        return HStack(spacing: 2) {
+        return HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             WorkbenchMenu(name) {
                 WorkbenchSubmenu(workflowText(languageStore, "workflow.management.switch")) {
                     WorkbenchMenuForEach(Array(commands.workflowChoices.indices), id: \.self) { i in
@@ -3656,33 +3656,33 @@ struct WorkbenchWorkflowNavigation: View {
                     WorkbenchMenuAction(retry.title, action: retry.action).disabled(!retry.isEnabled)
                 }
             } label: {
-                HStack(spacing: 6) {
-                    if original || copy { Image(systemName: original ? "lock" : "doc.on.doc").font(.system(size: 13)) }
+                HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                    if original || copy { Image(systemName: original ? "lock" : "doc.on.doc").font(.system(size: WorkbenchDesign.Icon.compactAction)) }
                     Text(name).font(.body.weight(.semibold)).lineLimit(1)
                     Group {
                         switch state {
-                        case "saved": Image(systemName: "checkmark").font(.system(size: 12)).foregroundStyle(ink.opacity(0.55))
-                        case "unsaved": Circle().fill(.orange).frame(width: 8, height: 8)
+                        case "saved": Image(systemName: "checkmark").font(.system(size: WorkbenchDesign.Icon.small)).foregroundStyle(ink.opacity(WorkbenchDesign.Ink.saved))
+                        case "unsaved": Circle().fill(.orange).frame(width: WorkbenchDesign.Icon.statusDot, height: WorkbenchDesign.Icon.statusDot)
                         case "saving": ProgressView().controlSize(.mini)
-                        case "failed": Image(systemName: "exclamationmark.circle.fill").font(.system(size: 13)).foregroundStyle(.red)
+                        case "failed": Image(systemName: "exclamationmark.circle.fill").font(.system(size: WorkbenchDesign.Icon.compactAction)).foregroundStyle(.red)
                         default: EmptyView()
                         }
                     }.accessibilityLabel(status).accessibilityValue(status).accessibilityIdentifier("workflow-save-status")
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.down").font(.system(size: 11))
-                }.padding(.leading, 12).padding(.trailing, 10).frame(maxWidth: .infinity).frame(height: 28)
-                    .background(ink.opacity(0.10), in: Capsule())
+                    Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
+                }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.control)
+                    .background(ink.opacity(WorkbenchDesign.Ink.hover), in: Capsule())
             }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
                 .accessibilityIdentifier("workflow-management-menu").accessibilityValue(status)
                 .help([name, status, originDescription].compactMap { $0 }.joined(separator: " · "))
             if state == "failed", let retry = commands.retrySave {
                 Button(action: retry.action) {
-                    Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
-                        .background(ink.opacity(0.14), in: Circle())
+                    Image(systemName: "arrow.clockwise").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
+                        .background(ink.opacity(WorkbenchDesign.Ink.focusedChannel), in: Circle())
                 }.buttonStyle(WorkbenchChromeButtonStyle()).disabled(!retry.isEnabled)
                     .accessibilityLabel(retry.title).help(retry.title).accessibilityIdentifier("workflow-save-retry")
             }
-        }.frame(width: 232, height: 28)
+        }.frame(width: WorkbenchDesign.Shell.navContextWidth, height: WorkbenchDesign.Height.control)
     }
 
 }

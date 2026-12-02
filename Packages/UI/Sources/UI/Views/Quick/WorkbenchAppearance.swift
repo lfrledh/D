@@ -139,7 +139,7 @@ struct WorkbenchResolvedAppearance {
 }
 
 enum WorkbenchSurfaceMetrics {
-    static let childRadius: CGFloat = 26
+    static let childRadius: CGFloat = WorkbenchDesign.Radius.window
     static let menuRadius = WorkbenchDesign.Radius.panel
     static let menuPadding = WorkbenchDesign.Space.inset
     static let menuRowHeight = WorkbenchDesign.Height.menuRow
@@ -441,12 +441,12 @@ private struct WorkbenchGlassButtonBody: View {
     var body: some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
         let destructive = configuration.role == .destructive
-        let fill = prominent ? (destructive ? Color.red : palette.accentColor) : palette.ink(sheet == nil ? 0.06 : 0.12)
+        let fill = prominent ? (destructive ? Color.red : palette.accentColor) : palette.ink(sheet == nil ? WorkbenchDesign.Ink.subtleButton : WorkbenchDesign.Ink.sheetButton)
         let ink = prominent ? palette.canvasColor : destructive ? .red : palette.foregroundColor
-        let shape = RoundedRectangle(cornerRadius: sheet == nil ? WorkbenchSurfaceMetrics.actionRadius : 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: sheet == nil ? WorkbenchSurfaceMetrics.actionRadius : WorkbenchDesign.Radius.sheetBlock, style: .continuous)
         configuration.label
-            .padding(.horizontal, compact && sheet == nil ? 0 : 12)
-            .frame(minHeight: compact || sheet != nil ? 28 : actionHeight)
+            .padding(.horizontal, compact && sheet == nil ? 0 : WorkbenchDesign.Space.contentInset)
+            .frame(minHeight: compact || sheet != nil ? WorkbenchDesign.Height.control : actionHeight)
             .foregroundStyle(ink)
             .background(fill, in: shape)
             .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: ink))
@@ -482,20 +482,20 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
     private var indices: Set<Int> { Set(choices.indices.filter { !unavailable.contains(choices[$0].0) }) }
     private var index: Int { choices.firstIndex(where: { $0.0 == selection }) ?? -1 }
     private var inSheet: Bool { childPanel != nil && !compactNavigation && direction == .horizontal }
-    private var thickness: CGFloat { inSheet ? 24 : trackThickness ?? (standard ? 44 : 32) }
+    private var thickness: CGFloat { inSheet ? WorkbenchDesign.Height.tab : trackThickness ?? (standard ? 44 : 32) }
     private var itemMinimum: CGFloat {
-        if compactNavigation { return 56.5 }
+        if compactNavigation { return WorkbenchDesign.Shell.categorySegmentWidth }
         if inSheet {
             let font = NSFont.systemFont(ofSize: CGFloat(preferences.textPointSize), weight: .semibold)
             let widest = choices.map { ($0.1 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-            return max(minimumItemLength, ceil(widest) + 24)
+            return max(minimumItemLength, ceil(widest) + WorkbenchDesign.Sheet.segmentInlinePadding)
         }
         if standard && minimumItemLength == 0 { return 66 }
         return max(minimumItemLength, (choices.map { ($0.1 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width }.max() ?? 0) + 24)
     }
     private var minimumTrackLength: CGFloat {
         // The sheet track reserves its 2 pt inter-item gaps in addition to each label's two 12 pt insets.
-        itemMinimum * CGFloat(choices.count) + (inSheet ? CGFloat(max(0, choices.count - 1)) * 2 : 0)
+        itemMinimum * CGFloat(choices.count) + (inSheet ? CGFloat(max(0, choices.count - 1)) * WorkbenchDesign.Space.segmentGap : 0)
     }
     private var motion: Animation? {
         let policy = WorkbenchEffectsPolicy(appearance: preferences.resolvedAppearance, reduceMotion: reduceMotion,
@@ -540,7 +540,7 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
                             onFinish: { focus = selection },
                             geometry: geometry, options: choices.map { AnyHashable($0.0) }, available: indices),
                         geometry: geometry, available: indices, showsSelection: index >= 0,
-                        selectionOpacity: inSheet ? 0.22 : WorkbenchDesign.Ink.selected)
+                        selectionOpacity: inSheet ? WorkbenchDesign.Ink.sheetSelection : WorkbenchDesign.Ink.selected)
                         .animation(preview == nil ? motion : nil, value: preview ?? CGFloat(index))
                         .animation(reduceMotion || preferences.resolvedAppearance.motion == 0 ? nil : .easeOut(duration: 0.1), value: preview != nil || pressed == index)
                 }
@@ -554,7 +554,7 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
                minHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
                idealHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : itemMinimum * CGFloat(choices.count),
                maxHeight: direction == .horizontal ? thickness + (compactNavigation || inSheet ? 0 : 8) : .infinity)
-        .padding(inSheet ? 2 : 0)
+        .padding(inSheet ? WorkbenchDesign.Space.segmentGap : 0)
         .background {
             if inSheet { Capsule().fill(preferences.resolvedAppearance.palette(for: scheme).ink(WorkbenchDesign.Ink.field)) }
         }
@@ -651,7 +651,7 @@ struct ChatComposerButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
-        configuration.label.frame(width: 32, height: 32)
+        configuration.label.frame(width: WorkbenchDesign.Control.rowControl, height: WorkbenchDesign.Control.rowControl)
             .foregroundStyle(palette.canvasColor)
             .background(palette.accentColor, in: Circle())
             .contentShape(Circle())
@@ -724,11 +724,11 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
         let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
-                shape.fill(ink.opacity(isEnabled ? (isPressed ? 0.22 : (hovered || focused) ? hoverOpacity : 0) : 0))
+                shape.fill(ink.opacity(isEnabled ? (isPressed ? WorkbenchDesign.Ink.buttonPressed : (hovered || focused) ? hoverOpacity : 0) : 0))
                     .allowsHitTesting(false)
             }
-            .scaleEffect(isPressed && motion ? 0.96 : 1)
-            .animation(motion ? .spring(response: 0.24, dampingFraction: 0.6) : nil, value: isPressed)
+            .scaleEffect(isPressed && motion ? WorkbenchDesign.Motion.pressScale : 1)
+            .animation(motion ? .spring(response: WorkbenchDesign.Motion.pressResponse, dampingFraction: WorkbenchDesign.Motion.pressDamping) : nil, value: isPressed)
             .contentShape(.interaction, shape)
             .onHover { hovered = $0 }
             .workbenchMotion(value: hovered)
