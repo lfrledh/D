@@ -348,6 +348,9 @@ struct WorkbenchSidebar<Content: View>: View {
             ZStack(alignment: alignment) {
                 WorkbenchSidebarMaterial(expanded: expanded, expandedWidth: width,
                     expandedHeight: geometry.size.height, motion: revealDuration != nil)
+                    // Replace only the native material when the user switches appearance.
+                    // The sidebar's retained pages, selection and editor stay mounted.
+                    .id(preferences.preferredColorScheme ?? scheme)
                     .accessibilityElement(children: .ignore)
                     .accessibilityIdentifier(identifier + "-plate")
                     .allowsHitTesting(false)
