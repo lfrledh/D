@@ -239,21 +239,23 @@ struct WorkflowCanvasViewportHostingTests {
             return result
         }
         func selectTool(_ hand: Bool) async throws {
-            let picker = try #require(accessibilityElements(host).first {
-                $0.accessibilityIdentifier() == "workflow-canvas-tool"
-            })
-            let buttons = accessibilityElements(try #require(picker as? NSObject))
-                .filter { $0.accessibilityRole() == .button }
-            try #require(buttons.count == 2)
-            try #require(Set(buttons.compactMap { $0.accessibilityLabel() }) == Set(["指针", "手形"]))
-            let button = try #require(buttons.first { $0.accessibilityLabel() == (hand ? "手形" : "指针") })
-            try #require(HostingControlClick.send(to: button, in: host))
+            func handControl() throws -> any NSAccessibilityProtocol {
+                try #require(accessibilityElements(host).first {
+                    $0.accessibilityIdentifier() == "workflow-canvas-hand" && $0.accessibilityRole() == .button
+                })
+            }
+            let button = try handControl()
+            #expect(button.accessibilityLabel() == "手形")
+            if button.isAccessibilitySelected() != hand {
+                try #require(HostingControlClick.send(to: button, in: host))
+            }
             for _ in 0..<20 {
                 host.layoutSubtreeIfNeeded()
-                if button.isAccessibilitySelected() { break }
+                if try handControl().isAccessibilitySelected() == hand { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            try #require(button.isAccessibilitySelected())
+            let selected = try handControl().isAccessibilitySelected()
+            try #require(selected == hand)
         }
         try await selectTool(false)
         #expect(!scroll.hasHorizontalScroller && !scroll.hasVerticalScroller)
@@ -378,7 +380,7 @@ struct WorkflowCanvasViewportHostingTests {
         // A non-scrolling SwiftUI card surface uses the same ordinary-wheel zoom route
         // as blank canvas. Genuine native editors and nested scroll views keep their owner.
         let cardNode = try #require(graph.nodes.first)
-        let cardSize = try #require(cardSizes[cardNode.id])
+        let measuredCardSize = try #require(cardSizes[cardNode.id])
         let cardRaw = graphGeometry.rawPosition(cardNode.id)
         clip.scroll(to: zoomedLayout.centeredOffset(on: cardRaw))
         scroll.reflectScrolledClipView(clip)
@@ -393,18 +395,25 @@ struct WorkflowCanvasViewportHostingTests {
         let cardFrame = window.convertFromScreen(cardElement.accessibilityFrame())
         try #require(cardFrame.contains(windowPoint(inClip: cardCenter)),
                      "The geometric node center must belong to this actual rendered card")
-        let inspectElement = try #require(accessibilityElements(host).first {
-            $0.accessibilityIdentifier() == "workflow-node-menu-" + cardNode.id.uuidString
+        let plateElement = try #require(accessibilityElements(host).first {
+            $0.accessibilityIdentifier() == "workflow-node-plate-" + cardNode.id.uuidString
         })
-        let inspectFrame = window.convertFromScreen(inspectElement.accessibilityFrame())
-        try #require(inspectFrame.width > 0 && inspectFrame.height > 0)
-        let nativeButtonPoint = clip.convert(CGPoint(x: inspectFrame.midX, y: inspectFrame.midY), from: nil)
-        let cardButton = CGPoint(x: nativeButtonPoint.x - clip.bounds.minX,
-            y: clip.isFlipped ? nativeButtonPoint.y - clip.bounds.minY : clip.bounds.maxY - nativeButtonPoint.y)
-        #expect(cardButton.x > 0 && cardButton.x < clip.bounds.width)
-        #expect(cardButton.y > 0 && cardButton.y < clip.bounds.height)
+        let plateFrame = window.convertFromScreen(plateElement.accessibilityFrame())
+        try #require(abs(plateFrame.width / zoomed - measuredCardSize.width) < 1)
+        let realPort = try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }.first {
+            $0.port?.nodeID == cardNode.id
+        })
+        let portCenter = realPort.convert(CGPoint(x: realPort.bounds.midX, y: realPort.bounds.midY), to: nil)
+        // Use the non-interactive center of this actual port row. Its edge receiver
+        // and the selected-node toolbar outside the scroll view have different owners.
+        let rowWindowPoint = CGPoint(x: plateFrame.midX, y: portCenter.y)
+        try #require(plateFrame.contains(rowWindowPoint) && cardFrame.contains(rowWindowPoint))
+        let rowInDocument = clip.convert(rowWindowPoint, from: nil)
+        let rowInClip = CGPoint(x: rowInDocument.x - clip.bounds.minX,
+            y: clip.isFlipped ? rowInDocument.y - clip.bounds.minY : clip.bounds.maxY - rowInDocument.y)
+        try #require(CGRect(origin: .zero, size: clip.bounds.size).contains(rowInClip))
         let cardOffset = clip.bounds.origin
-        for point in [cardButton, cardCenter] {
+        for point in [rowInClip, cardCenter] {
             let eventLocation = windowPoint(inClip: point)
             var hit: NSView? = try #require(host.hitTest(host.superview?.convert(eventLocation, from: nil) ?? eventLocation))
             while let current = hit, current !== scroll {
@@ -432,8 +441,11 @@ struct WorkflowCanvasViewportHostingTests {
             #expect(abs(clip.bounds.origin.x - cardOffset.x) < 3 && abs(clip.bounds.origin.y - cardOffset.y) < 3)
         }
 
-        let cardBackdrop = windowPoint(inClip: CGPoint(x: cardCenter.x - 75 * zoomed,
-            y: cardCenter.y - (cardSize.height / 2 - 28) * zoomed))
+        // NSWindow coordinates increase upwards. Aim inside the measured title plate,
+        // away from the centered title and from either edge port.
+        let cardBackdrop = CGPoint(x: plateFrame.minX + plateFrame.width * 0.25,
+                                   y: plateFrame.maxY - 24 * zoomed)
+        try #require(plateFrame.contains(cardBackdrop))
         try await dispatch(left(.leftMouseDown, at: cardBackdrop))
         try await dispatch(left(.leftMouseDragged,
             at: CGPoint(x: cardBackdrop.x + 32, y: cardBackdrop.y + 14)))
@@ -603,8 +615,8 @@ struct WorkflowCanvasViewportHostingTests {
         })
         #expect(controller.graph == nil && controller.canUndo == undoBefore)
 
-        // The card menu and its Properties command preserve exact selection and
-        // configuration visibility. Opening a menu alone must not inspect a node.
+        // The floating menu belongs to exactly one selected node. Opening it alone
+        // preserves selection and configuration visibility; only Properties opens the inspector.
         controller.selectedGraphID = graph.id
         for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         let restoredZoom = try #require(observations.last).zoom
@@ -613,7 +625,9 @@ struct WorkflowCanvasViewportHostingTests {
                 $0.accessibilityIdentifier() == "workflow-node-menu-" + nodeID.uuidString
             })
         }
-        func revealNode(_ nodeID: UUID) async throws {
+        func selectAndRevealNode(_ nodeID: UUID) async throws {
+            controller.selectedNodeIDs = []
+            controller.selectedNodeID = nodeID
             let layout = WorkflowCanvasViewportGeometry(graphSize: graphGeometry.size,
                 viewportSize: clip.bounds.size, zoom: restoredZoom, translation: graphGeometry.translation)
             clip.scroll(to: layout.centeredOffset(on: graphGeometry.rawPosition(nodeID)))
@@ -627,11 +641,11 @@ struct WorkflowCanvasViewportHostingTests {
             descendants(host).first { $0.accessibilityIdentifier() == "workflow-preparation-configuration" }
         }
         func inspect(_ nodeID: UUID) async throws {
-            let selectedBefore = controller.selectedNodeID
+            try #require(controller.selectedNodeID == nodeID && controller.selectedNodeIDs.isEmpty)
             let visibleBefore = configurationHost().map { !$0.isHiddenOrHasHiddenAncestor } ?? false
             try #require(HostingControlClick.send(to: nodeMenu(nodeID), in: host))
             for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
-            #expect(controller.selectedNodeID == selectedBefore)
+            #expect(controller.selectedNodeID == nodeID && controller.selectedNodeIDs.isEmpty)
             #expect((configurationHost().map { !$0.isHiddenOrHasHiddenAncestor } ?? false) == visibleBefore,
                     "Opening the card menu alone does not change configuration")
             let presentationRoot = try #require(window.contentView?.superview)
@@ -649,13 +663,15 @@ struct WorkflowCanvasViewportHostingTests {
             let visibleConfiguration = try #require(configurationHost())
             #expect(!visibleConfiguration.isHiddenOrHasHiddenAncestor)
         }
-        controller.selectedNodeID = firstNode.id
-        try await revealNode(firstNode.id)
+        try await selectAndRevealNode(firstNode.id)
         #expect(configurationHost().map { $0.isHiddenOrHasHiddenAncestor } ?? true,
                 "Ordinary selection has not opened configuration")
         try await inspect(firstNode.id)
         #expect(HostingControlClick.contains("workflow-field-text", in: host))
-        try await revealNode(secondNode.id)
+        try await selectAndRevealNode(secondNode.id)
+        #expect(!accessibilityElements(host).contains {
+            $0.accessibilityIdentifier() == "workflow-node-menu-" + firstNode.id.uuidString
+        })
         try await inspect(secondNode.id)
         let inspectorToggle = try #require(accessibilityElements(host).first {
             $0.accessibilityIdentifier() == "canvas-inspector-toggle"
