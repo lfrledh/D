@@ -4,6 +4,8 @@
 
 施工线从 `850189eadf9f63143e804199f50b930ed3040c73` 接续。用户已选择 XCUITest 免逐次本人认证；同线普通候选 `36f470a1` 在具名图像项目中通过 material 场景。截屏、单窗口录屏、AX 读控件与发送按键、系统外观往返、外盘原子读写、开发密钥签名均已实测。证据在 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r19-closeout/preflight/` 和同级 `tests/permission-material.xcresult`。[本批记录](tasks/D-UI-GLASS-01.md#glass-r19-start)
 
+**待用户与独立审计决定（D-I018）**　同一版 D 在全新外观配置中采用玻璃，在缺少本地材质字段的旧配置中沿用预混实色。本轮用同一普通候选分别实测两种配置，结果分列。是否统一材质、旧偏好如何过渡，由用户和独立审计在下一任务裁定。[诊断记录](tasks/D-UI-GLASS-DIAG-01.md#appearance-defaults)
+
 英文工作流左侧的 Video 露出半个，位于“已登记条目”的**模型类型筛选**，实现是 `SharedLibraryBrowser.modelGroups` 中的横向滚动按钮。它与顶端页签分属两个控件；用户决定留到下一批与独立审计一起裁定。Klein Q8 的两张可读 JPEG 参考图触发“参考 PNG 已损坏或数据不完整”，原始专属输入与失败请求保存在上一轮证据，另作产品问题处理。工作流菜单混合键盘与 AX 输入后父行高亮不随已打开子菜单更新，在 [D-UI-MENU-01](tasks/D-UI-MENU-01.md) 处理。
 
 ## 玻璃界面阶段 3 · r1.8

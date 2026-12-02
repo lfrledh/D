@@ -128,3 +128,10 @@ DEBUG 包与 Release 包的现象若不同，分别写明。
 ## 记录
 
 （实验结果与结论写在这里。）
+
+<a id="appearance-defaults"></a>
+### 外观 4 的两组对照 · 2026-12-02
+
+用户批准在同一普通候选分别检查两种来源。4a 使用没有已存外观、没有待导入初始偏好的配置，启动时由 `ChatDisplayPreferences.swift` 创建本地外观，`WorkbenchLocalBackground.swift` 的材质默认值为玻璃。4b 使用有效的旧版偏好，其中没有 `appearance.local` 字段；`WorkbenchAppearance.swift` 会选择旧的预混实色。产品首次配置和读取旧偏好时因此可能显示不同材质。
+
+本轮记录两组各自的画面、固定位置 RGB 和诊断条件。双方决策前保留两种现有行为，待办见 [D-I018](../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i018)。
