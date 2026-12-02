@@ -123,6 +123,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
     var helpPrefix: String? = nil
     var paintsPlate = true
     var fillsResourceRow = false
+    var symbolProvider: ((Tab) -> String)? = nil
     @FocusState private var focused: Tab?
     var measurementScope: String?
     @Namespace private var highlight
@@ -306,7 +307,8 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
         return helpPrefix.map { $0 + suffix } ?? "BAR-LEFT"
     }
     private func symbol(_ value: Tab) -> String {
-        switch String(describing: value) {
+        if let symbolProvider { return symbolProvider(value) }
+        return switch String(describing: value) {
         case "settings": "gearshape"
         case "configuration": "slider.horizontal.3"
         case "assets": "paperclip"

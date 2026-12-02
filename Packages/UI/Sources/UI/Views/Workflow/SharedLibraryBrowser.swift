@@ -628,14 +628,19 @@ public struct SharedLibraryBrowser: View {
     private var visible: [SharedLibraryBrowserEntry] { (try? visibleResult.get()) ?? [] }
 
     private var exportMenuCommand: WorkbenchGenerationCommand? {
-        let selected = visible.filter { selectedKeys.contains($0.id) }
-        guard contentVisible, selected.count == 1, let item = selected.first, selectedKeys == [item.id], item.runtimeValue == nil,
-              item.item.kind == .asset, let mediaType = item.metadataSnapshot?.asset.mediaType,
+        guard selectedKeys.count == 1, let item = visible.first(where: { selectedKeys.contains($0.id) }) else { return nil }
+        return exportCommand(for: item, requireSingleSelection: true)
+    }
+
+    private func exportCommand(for item: SharedLibraryBrowserEntry, requireSingleSelection: Bool) -> WorkbenchGenerationCommand? {
+        guard contentVisible, item.runtimeValue == nil, item.item.kind == .asset,
+              let mediaType = item.metadataSnapshot?.asset.mediaType,
               WorkflowMediaFormat.supportsReadOnlyExport(mediaType), let onExport else { return nil }
         let current: () -> Bool = {
-            contentVisible && selectedKeys == [item.id] && visible.contains { $0.id == item.id && $0.selection == item.selection && $0.metadataSnapshot == item.metadataSnapshot }
+            contentVisible && selectedKeys.contains(item.id) && (!requireSingleSelection || selectedKeys.count == 1)
+                && visible.contains { $0.id == item.id && $0.selection == item.selection && $0.metadataSnapshot == item.metadataSnapshot }
         }
-        return .init(title: systemMenuText(language, "export"), isEnabled: true) {
+        return .init(title: CommonText.exportSelectedAssets.text(language), isEnabled: true) {
             guard commandScope.permitsCommands, current() else { return }
             onExport(item, current)
         }
@@ -886,6 +891,7 @@ public struct SharedLibraryBrowser: View {
                                 Image(systemName: "ellipsis")
                             }.buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide))
                                 .help(word("more")).accessibilityLabel(word("more"))
+                                .accessibilityIdentifier("shared-library-asset-actions-" + entry.id)
                         }
                         Button {
                             if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
@@ -918,7 +924,7 @@ public struct SharedLibraryBrowser: View {
             return .handled
         }
         .help(workflowText(language, "canvas.assets.hint"))
-        .workbenchContextMenu { actions }
+        .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { actions }
         .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(entry.item.title)
@@ -958,7 +964,7 @@ public struct SharedLibraryBrowser: View {
                         .onTapGesture(count: 2) { dispatch(.preview, key: entry.id) }
                         .onTapGesture { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id }
                         .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled().onKeyPress(.space) { dispatch(.preview, key: entry.id); return .handled }
-                        .workbenchContextMenu { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                        .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                         .accessibilityElement(children: .combine).accessibilityIdentifier("shared-library-entry-" + entry.id)
                 }
             }
@@ -969,12 +975,7 @@ public struct SharedLibraryBrowser: View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
         let modes = state.modelGroupsCache.tree(models, language: language)
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    modelFilter(nil, title: word("all", "全部"))
-                    ForEach(CreatorMode.allCases, id: \.self) { mode in modelFilter(mode, title: workspaceText(language, mode.rawValue)) }
-                }
-            }.scrollIndicators(.hidden)
+            modelTypeFilter
             ForEach(modes) { mode in
                 if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
                 ForEach(mode.children?.contains(where: { $0.entry != nil }) == true ? [mode] : mode.children ?? []) { group in
@@ -1003,11 +1004,15 @@ public struct SharedLibraryBrowser: View {
             }
         }.id(group.id)
     }
-    private func modelFilter(_ mode: CreatorMode?, title: String) -> some View {
-        Button { state.modelModality = mode } label: {
-            Text(title).padding(.horizontal, 10).frame(minHeight: 28)
-                .background(state.modelModality == mode ? Color.accentColor.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-        }.buttonStyle(.plain).accessibilityAddTraits(state.modelModality == mode ? .isSelected : [])
+    private var modelTypeFilter: some View {
+        let modes: [CreatorMode] = [.text, .image, .video, .audio]
+        let choices = [("all", word("all"))] + modes.map { ($0.rawValue, workspaceText(language, $0.rawValue)) }
+        return WorkbenchSidebarTabs(title: word("filters"), selection: Binding(
+            get: { state.modelModality?.rawValue ?? "all" },
+            set: { state.modelModality = CreatorMode(rawValue: $0) }
+        ), choices: choices, fillsResourceRow: true,
+           symbolProvider: { CreatorMode(rawValue: $0)?.symbol ?? "square.grid.2x2" },
+           measurementScope: "shared-library-model-filter")
     }
     private func modelCard(_ entry: SharedLibraryBrowserEntry) -> some View {
         SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
@@ -1026,7 +1031,7 @@ public struct SharedLibraryBrowser: View {
             }, prepare: { dispatch(.prepare, key: entry.id) },
             prepareTitle: SharedLibraryBrowserLogic.allows(.prepare, entry: entry) ? prepareLabel(for: entry) : nil)
             .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
-            .workbenchContextMenu { resourceActions(entry) }
+            .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
     }
 
     @ViewBuilder private func programNode(_ entry: SharedLibraryBrowserEntry) -> some View {
@@ -1055,7 +1060,7 @@ public struct SharedLibraryBrowser: View {
             }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
-                .workbenchContextMenu { resourceActions(entry) }
+                .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
                 .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .accessibilityIdentifier("shared-library-entry-" + entry.id)
             assignedTagButtons(entry)
@@ -1190,37 +1195,50 @@ public struct SharedLibraryBrowser: View {
         case .saved(let id): word("savedQueries", "智能筛选") + ": " + (store.metadata.savedQueries[id]?.name ?? "—")
         }
     }
+    private var filterMenu: some View {
+        WorkbenchMenu {
+            WorkbenchMenuAction(workflowText(language, "library.filter.advancedConditions")) { showFilters = true }
+            WorkbenchSubmenu(consistencyText(language, "menu.library.saved")) {
+                WorkbenchMenuForEach(saved) { item in WorkbenchMenuAction(item.name) { selectScope(.saved(item.id)) } }
+            }
+            WorkbenchMenuDivider()
+            WorkbenchMenuAction(layoutText(language, "saveFilter")) { openSaveQuery() }
+                .featureHelp("QUERY-SAVE", language: language)
+        } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
+            .accessibilityLabel(word("filters")).accessibilityIdentifier("shared-library-filters-menu")
+    }
+
     private var searchMore: some View {
-                    WorkbenchMenu {
-                        if allowsImport { WorkbenchMenuAction(layoutText(language, "importAsset"), action: onImport) }
-                        WorkbenchMenuAction(layoutText(language, "saveFilter")) { openSaveQuery() }.featureHelp("QUERY-SAVE", language: language)
-                        WorkbenchMenuAction(word("advancedConditions", "高级条件")) { showFilters = true }
-                        WorkbenchSubmenu(consistencyText(language, "menu.library.saved")) { WorkbenchMenuForEach(saved) { item in WorkbenchMenuAction(item.name) { selectScope(.saved(item.id)) } } }
-                        WorkbenchMenuAction(consistencyText(language, "menu.library.manage")) { showOrganizer = true }
-                        WorkbenchMenuDivider()
-                        WorkbenchMenuAction(word("undo", "撤销")) { perform { try store.undo() } }.disabled(!store.canUndo)
-                        WorkbenchMenuAction(word("redo", "重做")) { perform { try store.redo() } }.disabled(!store.canRedo)
-                        if onCollect != nil, let controller = insertionController, let owner = controller.assetLibraryOwner {
-                            WorkbenchMenuDivider()
-                            WorkbenchMenuAction(workflowText(language, "container.library.undoCollection")) {
-                                updateCollectionHistory(controller, owner: owner, redo: false)
-                            }.disabled(!controller.canUndoCollection)
-                            WorkbenchMenuAction(workflowText(language, "container.library.redoCollection")) {
-                                updateCollectionHistory(controller, owner: owner, redo: true)
-                            }.disabled(!controller.canRedoCollection)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .frame(width: headerOnly ? WorkbenchDesign.Height.control : nil, height: headerOnly ? WorkbenchDesign.Height.control : nil)
-                    }
-                        .accessibilityLabel(word("more", "更多"))
-                        .accessibilityIdentifier("shared-library-more")
+        WorkbenchMenu {
+            if allowsImport {
+                WorkbenchMenuAction(layoutText(language, "importAsset"), action: onImport)
+                WorkbenchMenuDivider()
+            }
+            WorkbenchMenuAction(consistencyText(language, "menu.library.manage")) { showOrganizer = true }
+            WorkbenchMenuDivider()
+            WorkbenchMenuAction(word("undo")) { perform { try store.undo() } }.disabled(!store.canUndo)
+            WorkbenchMenuAction(word("redo")) { perform { try store.redo() } }.disabled(!store.canRedo)
+            if onCollect != nil, let controller = insertionController, let owner = controller.assetLibraryOwner {
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(workflowText(language, "container.library.undoCollection")) {
+                    updateCollectionHistory(controller, owner: owner, redo: false)
+                }.disabled(!controller.canUndoCollection)
+                WorkbenchMenuAction(workflowText(language, "container.library.redoCollection")) {
+                    updateCollectionHistory(controller, owner: owner, redo: true)
+                }.disabled(!controller.canRedoCollection)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .frame(width: headerOnly ? WorkbenchDesign.Height.control : nil, height: headerOnly ? WorkbenchDesign.Height.control : nil)
+        }
+        .accessibilityLabel(word("more")).accessibilityIdentifier("shared-library-more")
     }
     private var browserSearchField: some View {
             HStack(spacing: 8) {
                 TextField(word("search", "搜索名称、说明或我的标签"), text: searchTextBinding)
                     .textFieldStyle(.plain).focused($searchFocused).onSubmit { submitSearch() }
                     .accessibilityIdentifier("shared-library-search").workbenchHelp("LIB-SEARCH")
+                filterMenu
                 if onCollect == nil { tagSearchControl }
                 Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel(word("searchNow", "搜索"))
@@ -1441,7 +1459,7 @@ public struct SharedLibraryBrowser: View {
         }
         .accessibilityIdentifier("shared-library-entry-" + entry.id)
         VStack(alignment: .leading, spacing: 4) {
-            row.workbenchContextMenu { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+            row.workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .onTapGesture(count:2) { if entry.item.kind == .asset,canPreview(entry) { dispatch(.preview,key:entry.id) } }
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .onKeyPress(.space) { guard entry.item.kind == .asset,canPreview(entry) else { return .ignored }; dispatch(.preview,key:entry.id);return .handled }
@@ -1460,22 +1478,53 @@ public struct SharedLibraryBrowser: View {
         }
     }
 
-    @WorkbenchMenuBuilder private func resourceActions(_ entry: SharedLibraryBrowserEntry) -> WorkbenchMenuRows {
-        if let onCollect, entry.item.kind == .asset {
-            WorkbenchMenuAction(workflowText(language, entry.collected ? "container.library.remove" : "container.library.add"), id: "asset.collection") { onCollect([entry], !entry.collected) }
+    private func selectForMenu(_ entry: SharedLibraryBrowserEntry) {
+        guard contentVisible, visible.contains(where: { $0.id == entry.id && $0.selection == entry.selection }) else { return }
+        if !selectedKeys.contains(entry.id) { selectedKeys = [entry.id] }
+        focusedKey = entry.id
+        entryKeyboardFocus = entry.id
+    }
+
+    private func resourceActions(_ entry: SharedLibraryBrowserEntry) -> WorkbenchMenuRows {
+        let owner = insertionController?.assetLibraryOwner
+        return resourceMenuRows(entry).validation {
+            contentVisible && insertionController?.assetLibraryOwner == owner && entries.contains {
+                $0.id == entry.id && $0.selection == entry.selection && $0.metadataSnapshot == entry.metadataSnapshot && $0.collected == entry.collected
+            }
         }
-        if canPreview(entry) { WorkbenchMenuAction(word("viewReadOnly", "在 D 内只读查看")) { dispatch(.preview, key: entry.id) } }
-        WorkbenchMenuAction(word("detailsAndTags", "详情、名称与标签…")) { focusedKey = entry.id; compactDetailKey = compact ? entry.id : nil }
+    }
+
+    @WorkbenchMenuBuilder private func resourceMenuRows(_ entry: SharedLibraryBrowserEntry) -> WorkbenchMenuRows {
+        if canPreview(entry) { WorkbenchMenuAction(word("viewReadOnly")) { dispatch(.preview, key: entry.id) } }
+        WorkbenchMenuAction(word("detailsAndTags")) { focusedKey = entry.id; compactDetailKey = compact ? entry.id : nil }
+        if SharedLibraryBrowserLogic.allows(.location, entry: entry) {
+            WorkbenchMenuAction(word("location")) { dispatch(.location, key: entry.id) }
+        }
+        if entry.item.kind == .asset {
+            WorkbenchMenuDivider()
+            WorkbenchMenuAction(workflowText(language, "metadata.tags.edit")) { openTagEditor(activityIDs: [entry.id]) }
+        }
+        WorkbenchMenuDivider()
+        if !selectingQuickModel, SharedModelLibraryCard.functions(entry).count <= 1, SharedLibraryBrowserLogic.allows(.add, entry: entry) {
+            WorkbenchMenuAction(word("addCanvas")) { dispatch(.add, key: entry.id) }.disabled(!canAdd(entry))
+        }
         if entry.item.kind == .asset, entry.runtimeValue == nil || entry.runtimeValue?.reference != nil, let onExternalCopy {
-            WorkbenchMenuAction(word("openExternalCopy", "用外部应用打开独立副本…")) {
+            WorkbenchMenuAction(word("openExternalCopy")) {
                 guard let current = SharedLibraryBrowserLogic.currentEntry(key: entry.id, entries: entries, action: .preview), current.selection == entry.selection else { return }
                 onExternalCopy(current)
             }
         }
-        if SharedLibraryBrowserLogic.allows(.location, entry: entry) { WorkbenchMenuAction(word("location", "在访达显示来源")) { dispatch(.location, key: entry.id) } }
-        if !selectingQuickModel, SharedModelLibraryCard.functions(entry).count <= 1, SharedLibraryBrowserLogic.allows(.add, entry: entry) { WorkbenchMenuAction(word("addCanvas", "添加画布")) { dispatch(.add, key: entry.id) }.disabled(!canAdd(entry)) }
+        if let onCollect, entry.item.kind == .asset, !entry.collected {
+            WorkbenchMenuAction(CommonText.saveToProjectAssetLibrary.text(language), id: "asset.collection") { onCollect([entry], true) }
+        }
+        if let export = exportCommand(for: entry, requireSingleSelection: false) {
+            WorkbenchMenuAction(CommonText.export.text(language), action: export.action)
+        }
+        if let onCollect, entry.item.kind == .asset, entry.collected {
+            WorkbenchMenuDivider()
+            WorkbenchMenuAction(CommonText.removeFromProjectAssetLibrary.text(language), role: .destructive, id: "asset.collection") { onCollect([entry], false) }
+        }
     }
-
     private var detailPane: some View {
         WorkbenchScrollView {
             if let entry = selectedEntry { details(entry).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 16) }
@@ -1523,11 +1572,8 @@ public struct SharedLibraryBrowser: View {
                 Button(workflowText(language, "container.locateSource")) { navigation.source(source.call) }
                     .accessibilityIdentifier("shared-library-locate-source")
             }
-            if SharedLibraryBrowserLogic.allows(.location, entry: entry) {
-                WorkbenchMenu(word("more", "更多")) {
-                    WorkbenchMenuAction(word("location", "查看文件位置…")) { dispatch(.location, key: entry.id) }
-                }.accessibilityIdentifier("shared-library-more")
-            }
+            WorkbenchMenu(word("more")) { resourceActions(entry) }
+                .accessibilityIdentifier("shared-library-detail-actions-" + entry.id)
             if SharedLibraryBrowserLogic.allows(.prepare, entry: entry) {
                 Button(prepareLabel(for: entry)) { dispatch(.prepare, key: entry.id) }
                     .accessibilityIdentifier("shared-library-prepare")
@@ -1638,7 +1684,7 @@ public struct SharedLibraryBrowser: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 TextField(word("tagSearch", "搜索或新建标签"), text: $tagSearch)
-                Button(word("newTag", "新建标签")) {
+                Button(workflowText(language, "library.tag.new")) {
                     perform {
                         let id = try store.createTags([tagSearch]).first!
                         query.allTagIDs.insert(id); tagSearch = ""

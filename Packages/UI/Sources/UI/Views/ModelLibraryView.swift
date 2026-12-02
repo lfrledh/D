@@ -430,20 +430,21 @@ public struct ModelLibraryView: View {
                         .disabled(model.selectionDisabled(for: record.id, fallback: selectedModelID))
                 }
                 WorkbenchMenu(consistencyText(language, "copy.more"), systemImage: "ellipsis.circle") {
-                    WorkbenchMenuAction(consistencyText(language, "menu.model.locate")) { model.reveal(resource) }.featureHelp("MENU-MODEL-LOCATE", language: language).disabled(record.directory == nil || record.availability != .available)
-                    WorkbenchMenuDivider()
-                    if record.registrationState == .registered {
-                        WorkbenchMenuAction(consistencyText(language, "menu.model.unregister")) { confirmation = .unregister(resource) }.featureHelp("MODELS-UNREGISTER", language: language, unavailableReason: record.activeLeaseCount > 0 ? consistencyText(language, "help.reason.leased") : nil).disabled(record.activeLeaseCount > 0)
-                    }
+                    WorkbenchMenuAction(CommonText.showInFinder.text(language)) { model.reveal(resource) }.featureHelp("MENU-MODEL-LOCATE", language: language).disabled(record.directory == nil || record.availability != .available)
                     WorkbenchMenuDivider()
                     if record.storage == .managed, resource.control.preparationRecipe == "ace-xl-f32-ssd-v1" {
                         WorkbenchMenuAction(text("clearPrepared")) { confirmation = .clearPrepared(resource) }
                             .disabled(record.activeLeaseCount > 0 || model.hasActiveWork)
+                        WorkbenchMenuDivider()
+                    }
+                    if record.registrationState == .registered {
+                        WorkbenchMenuAction(consistencyText(language, "menu.model.unregister"), role: .destructive) { confirmation = .unregister(resource) }.featureHelp("MODELS-UNREGISTER", language: language, unavailableReason: record.activeLeaseCount > 0 ? consistencyText(language, "help.reason.leased") : nil).disabled(record.activeLeaseCount > 0)
                     }
                     if record.storage == .managed, resource.control.fileState != .deleted {
                         WorkbenchMenuAction(consistencyText(language, "menu.model.delete"), role: .destructive) { confirmation = .delete(resource) }.featureHelp("MODELS-DELETE", language: language, unavailableReason: record.activeLeaseCount > 0 ? consistencyText(language, "help.reason.leased") : model.hasActiveWork ? consistencyText(language, "help.reason.modelOperation") : nil).disabled(record.activeLeaseCount > 0 || model.hasActiveWork)
                     }
-                }.environment(\.workbenchMenuContext, "resource:\(ObjectIdentifier(model)):\(resource.id)")
+                }.accessibilityIdentifier("model-manager-resource-actions-" + resource.id.description)
+                .environment(\.workbenchMenuContext, "resource:\(ObjectIdentifier(model)):\(resource.id)")
             }.buttonStyle(WorkbenchGlassButtonStyle())
             DisclosureGroup(text("technical", "身份与来源详情")) {
             WorkflowTechnicalDetails(value: resource.id.description + "\n" + record.revision + "\n" + resourceLocation(resource))
@@ -581,6 +582,7 @@ public struct ModelLibraryView: View {
             switch task.state {
             case .downloading, .verifying, .publishing:
                 Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task.id) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
+                Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
             case .paused, .cancelled, .failed:
                 Button(text(!model.queueIsRunning ? "queueOne" : task.state == .paused ? "continue" : task.state == .failed ? "retry" : "start")) { Task { await model.continueTask(task) } }
                     .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
@@ -594,27 +596,35 @@ public struct ModelLibraryView: View {
     }
     private func taskMenu(_ task: ModelDownloadTask) -> some View {
         WorkbenchMenu(consistencyText(language, "copy.more"), systemImage: "ellipsis") {
-            if !task.state.isTerminal {
-                WorkbenchMenuAction(text("stop", "停止")) { Task { await model.cancelTask(task.id, keepPartial: true) } }.help(text("stopHelp", "结束本次下载，保留已下载部分。"))
-            }
-            if task.state == .queued && task.attempts == 0 {
-                WorkbenchMenuAction(text("up", "上移")) { Task { await model.move(task.id, by: -1) } }
-                WorkbenchMenuAction(text("down", "下移")) { Task { await model.move(task.id, by: 1) } }
-            }
             if task.state == .failed {
-                WorkbenchMenuAction(text("viewError", "查看错误")) { model.selectedTask = task.id; expandedTask = task.id }
+                WorkbenchMenuAction(text("viewError")) { model.selectedTask = task.id; expandedTask = task.id }
             }
-            if (task.state == .failed || task.state == .cancelled), model.canContinueDownload(task) {
-                WorkbenchMenuAction(text("restart", "重新下载…")) { Task { await model.restartTask(task) } }
-            }
-            if task.state == .completed, let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
-                WorkbenchMenuAction(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
+            if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
+                WorkbenchMenuAction(text("viewResource")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
             }
             WorkbenchMenuDivider()
+            if (task.state == .failed || task.state == .cancelled), model.canContinueDownload(task) {
+                WorkbenchMenuAction(text("restart")) { Task { await model.restartTask(task) } }
+            }
+            if (task.state == .failed || task.state == .waitingRetry),
+               ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid"].contains(task.errorCode ?? "") {
+                WorkbenchMenuAction(text("setAccessToken")) { tokenVisible = true }
+            }
+            WorkbenchMenuDivider()
+            if task.state == .queued && task.attempts == 0 {
+                WorkbenchMenuAction(text("up")) { Task { await model.move(task.id, by: -1) } }
+                WorkbenchMenuAction(text("down")) { Task { await model.move(task.id, by: 1) } }
+                WorkbenchMenuDivider()
+            }
+            if !task.state.isTerminal {
+                WorkbenchMenuAction(text("stop"), role: .destructive) { Task { await model.cancelTask(task.id, keepPartial: true) } }
+                    .help(text("stopHelp"))
+            }
             WorkbenchMenuAction(text(task.state == .completed ? "deleteRecord" : "deleteTask"), role: .destructive) {
                 cleanupPartial = false; deletingTask = task
             }
         }.disabled(model.pendingActions[task.resourceID.modelID] != nil || task.preparationRunning == true)
+            .accessibilityIdentifier("model-manager-download-actions-" + task.state.rawValue + "-" + task.id.uuidString)
             .environment(\.workbenchMenuContext, "download:\(task.id):\(task.generation):\(task.state)")
             .buttonStyle(.plain)
     }
