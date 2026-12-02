@@ -161,13 +161,12 @@ struct TableView: View {
   var scrollView: some View {
     ScrollView([.horizontal]) {
       gridView
-        .background(config.tableStyle.backgroundColor)
         .overlay(
-          RoundedRectangle(cornerRadius: config.tableStyle.cornerRadius)
+          RoundedRectangle(cornerRadius: 12)
             .inset(by: 0.5)
             .stroke(config.tableStyle.borderColor, lineWidth: 1)
         )
-        .cornerRadius(config.tableStyle.cornerRadius)
+        .cornerRadius(12)
         .onWidthChange { newWidth in
           scrollWidth = newWidth
         }

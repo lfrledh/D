@@ -174,6 +174,10 @@ final class WorkbenchGlassStopBTests: XCTestCase {
             XCTFail("Expected the prelaunched ordinary QA candidate"); return
         }
         app.activate()
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+            XCTFail("The selected ordinary candidate is not the active process")
+            return
+        }
         let window = app.windows.matching(identifier: "workbench").firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         var rows = ["measurement\texpected\tobserved\tdelta"]

@@ -115,9 +115,9 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         }
         .contentShape(Rectangle())
         .coordinateSpace(name: drop.space)
-        .onDrop(of: QuickMaterialDropState.types, delegate: MaterialDropDelegate(
+        .onDrop(of: [.workflowCanvasItem, .fileURL], delegate: MaterialDropDelegate(
             drop: drop, quick: quick, scope: scope, ports: ports, enabled: editable,
-            applyItems: applyItems, edit: edit))
+            applyItems: applyItems))
         .onChange(of: scope) { _, _ in drop.reset() }
         .onChange(of: editable) { _, value in if !value { drop.reset() } }
         .onDisappear { drop.reset() }
@@ -273,10 +273,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                     .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
                         drop.itemFrames[key] = $0
                     }
-                    .onDrop(of: [.quickMaterialOrder], delegate: MaterialDropDelegate(
-                        drop: drop, quick: quick,
-                        scope: .init(controller: ObjectIdentifier(quick), category: category, draft: draft),
-                        ports: [port], enabled: editable, applyItems: applyItems, edit: edit, targetItem: key))
+
             } else {
                 assetChip(id, reference: reference, index: nil, port: port, title: title,
                           items: items, draft: draft)
@@ -304,10 +301,33 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 guard visible, quick.draft == draft else { return }
                 showPreview(reference)
             },
-            startDrag: {
-                guard isCurrent(draft), index != nil, items.count > 1 else { return NSItemProvider() }
+            orderSpace: drop.space,
+            dragChanged: { point in
                 let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
-                return drop.startOrder(.init(port: port.id, item: id), items: items, scope: scope)
+                guard isCurrent(draft), drop.releaseID == nil, index != nil, items.count > 1 else { return }
+                let source = QuickMaterialDropState.ItemKey(port: port.id, item: id)
+                let order = QuickMaterialDropState.Order(scope: scope, source: source, items: items)
+                drop.order = order
+                drop.insertion = drop.insertion(at: point, order: order)
+            },
+            dragEnded: { point in
+                defer { drop.order = nil; drop.insertion = nil }
+                guard isCurrent(draft), let order = drop.order, order.scope.controller == ObjectIdentifier(quick),
+                      order.scope.category == category, order.scope.draft == draft,
+                      order.source == .init(port: port.id, item: id),
+                      let insertion = drop.insertion(at: point, order: order),
+                      let source = order.items.firstIndex(of: id),
+                      let target = order.items.firstIndex(of: insertion.target.item) else { return }
+                let boundary = target + (insertion.after ? 1 : 0)
+                let destination = boundary - (source < boundary ? 1 : 0)
+                guard destination != source else { return }
+                edit {
+                    guard try quick.inputAssetItems(port: port, draftID: draft.id).map(\.id) == order.items else { return }
+                    let direction = destination > source ? 1 : -1
+                    for _ in 0..<abs(destination - source) {
+                        try quick.moveInputAsset(id, by: direction, port: port, draftID: draft.id)
+                    }
+                }
             },
             move: { offset in
                 guard isCurrent(draft) else { return }
@@ -394,7 +414,9 @@ private struct QuickMaterialAssetChip: View {
     let visible: Bool
     let thumbnails: WorkflowLibraryPreviewCache
     let preview: () -> Void
-    let startDrag: () -> NSItemProvider
+    let orderSpace: UUID
+    let dragChanged: (CGPoint) -> Void
+    let dragEnded: (CGPoint) -> Void
     let move: (Int) -> Void
     let remove: () -> Void
     let clear: () -> Void
@@ -422,7 +444,11 @@ private struct QuickMaterialAssetChip: View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
         HStack(spacing: 8) {
             if editable, index != nil, count > 1 {
-                previewButton.onDrag(startDrag)
+                previewButton.highPriorityGesture(
+                    DragGesture(minimumDistance: 4, coordinateSpace: .named(orderSpace))
+                        .onChanged { dragChanged($0.location) }
+                        .onEnded { dragEnded($0.location) }
+                )
             } else {
                 previewButton
             }
@@ -525,10 +551,6 @@ private struct QuickMaterialAssetChip: View {
     }
 }
 
-private extension UTType {
-    static let quickMaterialOrder = UTType(exportedAs: "org.d-workbench.quick-material-order", conformingTo: .data)
-}
-
 @MainActor @Observable private final class QuickMaterialDropState {
     struct Scope: Equatable {
         let controller: ObjectIdentifier
@@ -540,7 +562,6 @@ private extension UTType {
         let item: String
     }
     struct Order {
-        let token: UUID
         let scope: Scope
         let source: ItemKey
         let items: [String]
@@ -550,7 +571,6 @@ private extension UTType {
         let after: Bool
     }
 
-    static let types: [UTType] = [.quickMaterialOrder, .workflowCanvasItem, .fileURL]
     let space = UUID()
     var destinations: [WorkflowPortDefinition] = []
     var hoveredPort: String?
@@ -563,19 +583,6 @@ private extension UTType {
     @ObservationIgnored var hoverTask: Task<Void, Never>?
     @ObservationIgnored var releaseTask: Task<Void, Never>?
     @ObservationIgnored var releaseID: UUID?
-
-    func startOrder(_ source: ItemKey, items: [String], scope: Scope) -> NSItemProvider {
-        reset()
-        let token = UUID()
-        order = Order(token: token, scope: scope, source: source, items: items)
-        let bytes = Data(token.uuidString.utf8)
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.quickMaterialOrder.identifier, visibility: .ownProcess) { completion in
-            completion(bytes, nil)
-            return nil
-        }
-        return provider
-    }
 
     func insertion(at point: CGPoint, order: Order) -> Insertion? {
         guard stripFrame.contains(point) else { return nil }
@@ -617,17 +624,6 @@ private extension UTType {
     let ports: [WorkflowPortDefinition]
     let enabled: Bool
     let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
-    let edit: (() throws -> Void) -> Void
-
-    var targetItem: QuickMaterialDropState.ItemKey? = nil
-
-    private func insertion(at location: CGPoint, order: QuickMaterialDropState.Order) -> QuickMaterialDropState.Insertion? {
-        if let targetItem {
-            guard targetItem.port == order.source.port, let width = drop.itemFrames[targetItem]?.width, width > 0 else { return nil }
-            return .init(target: targetItem, after: location.x >= width / 2)
-        }
-        return drop.insertion(at: location, order: order)
-    }
 
     private var current: Bool {
         enabled && quick.isLoaded && ObjectIdentifier(quick) == scope.controller &&
@@ -636,13 +632,12 @@ private extension UTType {
 
     func validateDrop(info: DropInfo) -> Bool {
         guard current, !ports.isEmpty, drop.releaseID == nil else { return false }
-        if info.hasItemsConforming(to: [.quickMaterialOrder]) { return drop.order?.scope == scope }
         return info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL])
     }
 
     func dropEntered(info: DropInfo) {
         drop.leave()
-        guard validateDrop(info: info), !info.hasItemsConforming(to: [.quickMaterialOrder]) else { return }
+        guard validateDrop(info: info) else { return }
         drop.hoverScope = scope
         drop.order = nil
 
@@ -675,21 +670,13 @@ private extension UTType {
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard validateDrop(info: info) else { return DropProposal(operation: .forbidden) }
         updateHover(info)
-        if info.hasItemsConforming(to: [.quickMaterialOrder]) {
-            // The provider transports only a token. The controller owns the move.
-            return DropProposal(operation: drop.insertion == nil ? .forbidden : .copy)
-        }
         // Keep tracking across the composer as the pointer moves up to the choices.
         return DropProposal(operation: drop.hoverScope != scope || drop.destinations.isEmpty ||
             (drop.destinations.count > 1 && drop.hoveredPort == nil) ? .forbidden : .copy)
     }
 
     private func updateHover(_ info: DropInfo) {
-        if info.hasItemsConforming(to: [.quickMaterialOrder]), let order = drop.order, order.scope == scope {
-            drop.insertion = insertion(at: info.location, order: order)
-        } else {
-            drop.hoveredPort = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
-        }
+        drop.hoveredPort = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
     }
 
     func dropExited(info: DropInfo) { drop.leave() }
@@ -697,18 +684,6 @@ private extension UTType {
     func performDrop(info: DropInfo) -> Bool {
         defer { drop.leave() }
         guard validateDrop(info: info), let draft = scope.draft else { return false }
-        if info.hasItemsConforming(to: [.quickMaterialOrder]) {
-            defer { drop.order = nil }
-            guard let order = drop.order, order.scope == scope,
-                  let insertion = self.insertion(at: info.location, order: order),
-                  let provider = info.itemProviders(for: [.quickMaterialOrder]).first else { return false }
-            // Start loading the provider while still inside performDrop.
-            return beginRelease([provider], type: .quickMaterialOrder) { bytes in
-                guard let data = bytes.first, String(data: data, encoding: .utf8) == order.token.uuidString else { return }
-                reorder(order, insertion: insertion, draft: draft)
-            }
-        }
-
         guard drop.hoverScope == scope else { return false }
         let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
         let type: UTType = info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : .fileURL
@@ -767,24 +742,6 @@ private extension UTType {
             await receive(bytes)
         }
         return true
-    }
-
-    private func reorder(_ order: QuickMaterialDropState.Order, insertion: QuickMaterialDropState.Insertion, draft: QuickDraft) {
-        guard order.source.port == insertion.target.port,
-              let port = ports.first(where: { $0.id == order.source.port }),
-              let source = order.items.firstIndex(of: order.source.item),
-              let target = order.items.firstIndex(of: insertion.target.item) else { return }
-        let boundary = target + (insertion.after ? 1 : 0)
-        let destination = boundary - (source < boundary ? 1 : 0)
-        guard destination != source else { return }
-        edit {
-            let items = try quick.inputAssetItems(port: port, draftID: draft.id)
-            guard current, items.map(\.id) == order.items else { return }
-            let direction = destination < source ? -1 : 1
-            for _ in 0..<abs(destination - source) {
-                try quick.moveInputAsset(order.source.item, by: direction, port: port, draftID: draft.id)
-            }
-        }
     }
 
     private struct ManagedAsset {

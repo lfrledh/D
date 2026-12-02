@@ -42,7 +42,7 @@ struct QuickGenerationView: View {
     @State private var pendingPreview: WorkflowAssetReference?
     @State private var advanced = false
     @State private var audioPlayback = QuickAudioPlayback()
-    @State private var savingAudio = false
+    @State private var savingResult = false
     @State private var history = false
     @State private var commandScope = WorkbenchCommandScope()
     @Environment(\.workbenchContentVisible) private var contentVisible
@@ -179,8 +179,10 @@ struct QuickGenerationView: View {
             selectedResults[.audio] = reference
             await audioPlayback.select(reference, store: quick.store)
         }
-        .onChange(of: selectedResults[.audio]) { _, _ in
-            if quick.category == .audio { inputIssue = nil; inputIssueCode = nil; inputNotice = nil; inputNoticeKey = nil }
+        .onChange(of: selectedMedia) { _, _ in
+            if quick.category == .audio || inputNoticeKey == "quick.audio.saved" {
+                inputIssue = nil; inputNotice = nil; inputNoticeKey = nil
+            }
         }
         .onChange(of: contentVisible) { _, visible in if !visible { audioPlayback.stop() } }
         .onDisappear { inputAction?.feedbackValid = false; audioPlayback.stop() }
@@ -295,9 +297,9 @@ struct QuickGenerationView: View {
                        let index = mediaReferences.firstIndex(of: reference) {
                         let canRetry = [.failed, .cancelled, .interrupted, .partial].contains(run.status) && quick.canRetry(run)
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
-                            isAudio: quick.category == .audio, canSaveAudio: !savingAudio, canRetry: canRetry,
+                            isAudio: quick.category == .audio, canSaveResult: !savingResult, canRetry: canRetry,
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference) } },
-                            continueInWorkflow: { onResultToCanvas(reference) }, saveAudio: { Task { await saveAudio(reference) } },
+                            continueInWorkflow: { onResultToCanvas(reference) }, saveResult: { Task { await saveResult(reference, from: .toolbar) } },
                             retry: { if canRetry && quick.canRetry(run) { quick.retryAttempt(run.id) } })
                             .padding(.horizontal, 12).padding(.vertical, 12)
                     }
@@ -528,21 +530,49 @@ struct QuickGenerationView: View {
         guard quick.category == .audio, contentVisible else { return "inactive" }
         return "\(ObjectIdentifier(quick.store)):\(quick.category.rawValue):\(selectedMedia?.assetID.uuidString ?? "none"):\(selectedMedia?.version.uuidString ?? "none"):\(contentVisible):\(detailRun?.id.uuidString ?? "none"):\(preview?.assetID.uuidString ?? "none")"
     }
-    private func saveAudio(_ reference: WorkflowAssetReference) async {
-        guard !savingAudio else { return }
-        let source = quick.store, owner = model.projectSession
-        guard owner.currentStore === source else { return }
-        savingAudio = true; inputIssue = nil; inputIssueCode = nil; inputNotice = nil; inputNoticeKey = nil
-        defer { savingAudio = false }
+    private enum ResultActionOrigin {
+        case toolbar
+        case card(QuickRunRecord.ID, detail: Bool)
+    }
+
+    private func saveResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) async {
+        let source = quick.store
+        let owner = model.projectSession
+        let category = quick.category
+        let draftID = quick.draft?.id
+        func stillVisible() -> Bool {
+            guard contentVisible, quick.store === source, quick.category == category, quick.draft?.id == draftID else { return false }
+            switch origin {
+            case .toolbar: return detailRun == nil && selectedMedia == reference
+            case .card(let id, let detail):
+                if detail { return detailRun?.id == id }
+                return detailRun == nil && quick.visibleRuns.contains { $0.id == id && references($0).contains(reference) }
+            }
+        }
+        guard !savingResult, stillVisible() else { return }
+        savingResult = true
+        inputIssue = nil
+        inputNotice = nil
+        inputNoticeKey = nil
+        defer { savingResult = false }
         do {
+            guard owner.currentStore === source else { throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged") }
             if owner.workflow == nil { await owner.openWorkflow() }
             guard owner.currentStore === source, let controller = owner.workflow,
-                  controller.services.store === source, let identity = controller.assetLibraryOwner else { throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged") }
+                  controller.services.store === source, let identity = controller.assetLibraryOwner else {
+                throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged")
+            }
             try await controller.setCollected([.asset(reference)], collected: true, owner: identity)
+            guard owner.currentStore === source else { return }
             onAssetsChanged()
-            guard quick.store === source, selectedMedia == reference else { return }
-            inputIssue = nil; inputIssueCode = nil; inputNoticeKey = "quick.audio.saved"
-        } catch { if quick.store === source, selectedMedia == reference { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] } }
+            if stillVisible() { inputNoticeKey = "quick.audio.saved" }
+        } catch {
+            guard stillVisible() else { return }
+            let issue = WorkflowIssue.presentation(for: error)
+            inputIssue = error.localizedDescription
+            inputIssueCode = issue?.code
+            inputIssueArguments = issue?.arguments ?? [:]
+        }
     }
     private var currentRuns: [QuickRunRecord] {
         guard let latest = quick.visibleRuns.first else { return [] }
@@ -556,7 +586,7 @@ struct QuickGenerationView: View {
             resultBody(run, single: single)
             if single {
                 ForEach(references(run), id: \.self) { reference in
-                    actionCapsule { referenceButtons(reference, iconsOnly: true) }
+                    actionCapsule { referenceButtons(reference, from: .card(run.id, detail: false), iconsOnly: true) }
                 }
                 ForEach(run.outputs.keys.sorted(), id: \.self) { key in
                     if let value = run.outputs[key]?.datum, run.outputs[key]?.asset == nil, value.text == nil {
@@ -588,11 +618,16 @@ struct QuickGenerationView: View {
         }
     }
 
-    @ViewBuilder private func referenceButtons(_ reference: WorkflowAssetReference, iconsOnly: Bool) -> some View {
+    @ViewBuilder private func referenceButtons(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin, iconsOnly: Bool) -> some View {
         resultButton(baselineText(language, "label.view"), symbol: "eye", iconsOnly: iconsOnly) {
             if detailRun != nil { pendingPreview = reference; detailRun = nil }
             else { preview = reference }
         }
+        resultButton(audioText("save"), symbol: "square.and.arrow.down", iconsOnly: iconsOnly) {
+            Task { await saveResult(reference, from: origin) }
+        }
+        .disabled(savingResult)
+        .accessibilityIdentifier("quick-save-result-" + reference.assetID.uuidString)
         resultButton(baselineText(language, "label.useResultInWorkflow"), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { onResultToCanvas(reference) }
         resultButton(baselineText(language, "label.exportAction"), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference) } }
     }
@@ -621,7 +656,7 @@ struct QuickGenerationView: View {
                     if quick.category == .audio { QuickAudioCandidate(store: quick.store, reference: reference, attempt: run.attemptIndex) }
                     else if !WorkflowModelRoutes.isLanguage(run.draft.node.operationID) { QuickAssetPreview(store: quick.store, reference: reference, compact: true) }
                     if !single {
-                        HStack { referenceButtons(reference, iconsOnly: false) }
+                        HStack { referenceButtons(reference, from: .card(run.id, detail: true), iconsOnly: false) }
                     }
                 }
             }

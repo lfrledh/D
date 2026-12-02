@@ -108,10 +108,10 @@ struct CodeBlockView: View {
         .background(
           backgroundColor
             .clipShape(.rect(
-              topLeadingRadius: config.codeBlockConfig.cornerRadius,
+              topLeadingRadius: 20,
               bottomLeadingRadius: 0,
               bottomTrailingRadius: 0,
-              topTrailingRadius: config.codeBlockConfig.cornerRadius
+              topTrailingRadius: 20
             ))
         )
       codeblock
@@ -122,8 +122,8 @@ struct CodeBlockView: View {
           return view.background(color
             .clipShape(.rect(
               topLeadingRadius: 0,
-              bottomLeadingRadius: config.codeBlockConfig.cornerRadius,
-              bottomTrailingRadius: config.codeBlockConfig.cornerRadius,
+              bottomLeadingRadius: 20,
+              bottomTrailingRadius: 20,
               topTrailingRadius: 0
             ))
           )

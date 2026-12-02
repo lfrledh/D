@@ -6,13 +6,13 @@ struct QuickResultToolbar: View {
     let count: Int
     let zoom: Binding<CGFloat>?
     let isAudio: Bool
-    let canSaveAudio: Bool
+    let canSaveResult: Bool
     let canRetry: Bool
     let step: (Int) -> Void
     let details: () -> Void
     let export: () -> Void
     let continueInWorkflow: () -> Void
-    let saveAudio: () -> Void
+    let saveResult: () -> Void
     let retry: () -> Void
 
     @State private var commandScope = WorkbenchCommandScope()
@@ -82,7 +82,7 @@ struct QuickResultToolbar: View {
     }
 
     private var actions: some View {
-        let detailsTitle = isAudio ? audioText("details") : workflowText(language, "refinement.quick.resultDetails")
+        let detailsTitle = workflowText(language, "refinement.quick.resultDetails")
         let moreTitle = consistencyText(language, "copy.more")
         return group("quick-artwork-actions", label: workflowText(language, "workflow.kind.result")) {
             iconButton(detailsTitle, symbol: "info.circle", id: "quick-artwork-details", action: details)
@@ -92,15 +92,16 @@ struct QuickResultToolbar: View {
             iconButton(baselineText(language, "label.useResultInWorkflow"), symbol: "square.stack.3d.up",
                        id: "quick-artwork-continue", action: continueInWorkflow)
             WorkbenchMenu(moreTitle, keyboardFocusable: true) {
-                if isAudio {
-                    WorkbenchMenuAction(audioText("save"), systemImage: "square.and.arrow.down", action: saveAudio)
-                        .disabled(!canSaveAudio)
-                    WorkbenchMenuAction(audioText("export"), systemImage: "square.and.arrow.up", action: export)
-                    WorkbenchMenuAction(audioText("continue"), action: continueInWorkflow)
-                    WorkbenchMenuDivider()
-                }
-                WorkbenchMenuAction(baselineText(language, "retry.generate"), action: retry)
+                WorkbenchMenuAction(detailsTitle, systemImage: "info.circle", action: details)
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(baselineText(language, "retry.generate"), systemImage: "arrow.clockwise", action: retry)
                     .disabled(!canRetry)
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(audioText("save"), systemImage: "square.and.arrow.down", action: saveResult)
+                    .disabled(!canSaveResult)
+                WorkbenchMenuAction(baselineText(language, "label.useResultInWorkflow"), systemImage: "square.stack.3d.up", action: continueInWorkflow)
+                WorkbenchMenuAction(baselineText(language, "label.exportAction"), systemImage: "square.and.arrow.up", action: export)
+                    .keyboardShortcut("e", modifiers: [.shift, .command])
             } label: {
                 icon("ellipsis")
             }

@@ -71,8 +71,6 @@ public struct MarkdownRenderConfig: Hashable, Sendable {
   /// Styling applied to markdown tables, covering both header and body cells
   /// plus chrome such as borders and the "view full table" action button.
   public struct MarkdownTableTextStyle: Hashable, Sendable {
-    public var cornerRadius: CGFloat = 12
-    public var backgroundColor: Color = .clear
     /// Font set used in both header and body cells.
     public let textFonts: TextFonts
     /// Foreground color applied to header cell text.
