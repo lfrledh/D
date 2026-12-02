@@ -1446,7 +1446,7 @@ public struct WorkflowCanvasView: View {
             }.buttonStyle(WorkflowDockButtonStyle())
         } else if controller.hasPendingSaves {
             let pending = pendingSavingTargets, context = runContext
-            Button(CommonText.retrySaving.text(language)) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle())
+            Button(CommonText.retrySaving.text(languageStore)) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle())
                 .help(workspaceText(languageStore, "saveOnly.help"))
         } else if !WorkflowDockRecovery.capture(controller).targets.isEmpty {
             WorkflowPausedBatchControls(controller: controller) {
@@ -1565,7 +1565,7 @@ public struct WorkflowCanvasView: View {
                                     if isBatchRun(run.id) {
                                         Button(workspaceText(languageStore, "batches")) { panelsState.selectRun(run.id); panelsState.output = .batches; recordsDetail = true }
                                     } else if run.id == controller.pendingPausedStopRunID {
-                                        Button(CommonText.retrySaving.text(language)) { Task { await controller.retryRunSaving(runID: run.id) } }
+                                        Button(CommonText.retrySaving.text(languageStore)) { Task { await controller.retryRunSaving(runID: run.id) } }
                                             .help(workspaceText(languageStore, "saveOnly.help"))
                                     } else if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
                                 }

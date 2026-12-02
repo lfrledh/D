@@ -270,6 +270,26 @@ struct SharedLibraryBrowserTests {
         #expect(try Data(contentsOf: restored.rootURL.appendingPathComponent("project.json")) == restoredBytes)
         try await restored.close(); try await original.close()
     }
+    @Test func exportTargetsTheFocusedObjectOrOneCheckedAssetAndRejectsAReboundInstance() {
+        let project = UUID(), asset = UUID()
+        let item = SharedLibraryItem(key: "asset", title: "test", kind: .asset)
+        let original = SharedLibraryBrowserEntry(item: item,
+            selection: .assetInstance(projectID: project, instanceID: UUID(), assetID: asset), activityID: "row")
+        let rebound = SharedLibraryBrowserEntry(item: item,
+            selection: .assetInstance(projectID: project, instanceID: UUID(), assetID: asset), activityID: "row")
+        func allowed(_ entries: [SharedLibraryBrowserEntry], _ focused: String?, _ checked: Set<String>, single: Bool = false) -> Bool {
+            SharedLibraryBrowserLogic.exportTargetIsCurrent(original, visible: entries, focused: focused,
+                selected: checked, requireSingleSelection: single)
+        }
+        #expect(allowed([original], "row", []))
+        #expect(!allowed([original], "row", [], single: true))
+        #expect(allowed([original], nil, ["row"], single: true))
+        #expect(!allowed([original], "row", ["row", "other"], single: true))
+        #expect(!allowed([original], "other", []))
+        #expect(!allowed([rebound], "row", ["row"]))
+        #expect(!allowed([], "row", ["row"]))
+    }
+
     @Test func selectingOneRestoredRowDoesNotIntegrateUnselectedLegacySource() throws {
         let project = UUID(), asset = UUID(), a = UUID(), b = UUID()
         let key = "asset:\(project):\(asset)"

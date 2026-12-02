@@ -48,6 +48,45 @@ private actor ViewportNoInferenceEngine: InferenceEngine {
 
 @Suite(.serialized) @MainActor
 struct WorkflowCanvasViewportHostingTests {
+    @Test func nodeMenuRunRangeUsesCapturedNodeAndExpiresWhenTheGraphChanges() async throws {
+        let temporaryRoot = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let url = URL(fileURLWithPath: temporaryRoot).appendingPathComponent("menu-" + UUID().uuidString + ".dproject")
+        let store = try await ProjectStore.create(at: url, name: "Menu")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let runtime = WorkbenchSession(engine: ViewportNoInferenceEngine(), backendID: "never",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let services = WorkflowServices(store: store, session: runtime,
+            resolveText: { throw WorkflowIssue("No model in menu test") },
+            resolveImage: { throw WorkflowIssue("No model in menu test") })
+        let controller = WorkflowController(services: services)
+        await controller.load()
+        controller.addExample("template")
+        let graph = try #require(controller.graph), node = try #require(graph.nodes.first)
+        let scope = WorkflowCanvasScope(rootGraphID: graph.id, rootRevision: graph.revision, graphID: graph.id,
+            bodyPath: controller.bodyPath, projectID: controller.projectID, instanceID: controller.projectInstanceID)
+        var invocations: [UUID] = []
+        let menu = WorkflowNodeMenu(controller: controller, node: node, scope: scope,
+            definition: controller.registry.definition(for: node, tools: controller.tools), readOnly: false, languageStore: nil,
+            onPlan: { id, _ in invocations.append(id) }, onSetRunTarget: { _ in }, onPlanRange: { _,_ in },
+            onViewResults: { _ in }, onQuickUse: nil, onInspect: { _ in }, onViewInternals: nil)
+        let rows = menu.rows()
+        let ids = rows.items.filter { !$0.separator }.map(\.id)
+        #expect(ids.starts(with: ["node.properties", "node.results", "node.plan", "node.scope"]))
+        #expect(ids.last == "node.delete")
+        let range = try #require(rows.items.first { $0.id == "node.scope" })
+        #expect(range.children.map(\.id) == ["node.through", "node.only", "node.from", "node.after"])
+        let only = try #require(rows.accessibleLeaves.first { $0.id == "node.only" })
+        #expect(only.enabled && only.isCurrent())
+        only.action?()
+        #expect(invocations == [node.id])
+        controller.addBlankGraph()
+        #expect(!only.isCurrent())
+        only.action?()
+        #expect(invocations == [node.id])
+        try await store.close()
+    }
+
     @Test(arguments: ["horizontal", "hidden-scrollers", "nested-scroll"])
     func nativeNavigationTakesOwnershipBeforePendingWheelLayout(kind: String) throws {
         _ = NSApplication.shared

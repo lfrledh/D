@@ -278,6 +278,13 @@ struct SharedLibraryBrowserRenameDrafts {
         }.map(\.element)
     }
 
+    static func exportTargetIsCurrent(_ item: SharedLibraryBrowserEntry, visible: [SharedLibraryBrowserEntry],
+                                      focused: String?, selected: Set<String>, requireSingleSelection: Bool) -> Bool {
+        let isTarget = requireSingleSelection ? selected == [item.id] : (focused == item.id || selected.contains(item.id))
+        return isTarget && visible.contains {
+            $0.id == item.id && $0.selection == item.selection && $0.metadataSnapshot == item.metadataSnapshot
+        }
+    }
     static func tagEditEntries(_ ids: Set<String>, in entries: [SharedLibraryBrowserEntry]) -> [SharedLibraryBrowserEntry] {
         entries.filter { ids.contains($0.id) && ($0.runtimeValue == nil || $0.runtimeValue?.annotationIdentity != nil) }
     }
@@ -637,8 +644,8 @@ public struct SharedLibraryBrowser: View {
               let mediaType = item.metadataSnapshot?.asset.mediaType,
               WorkflowMediaFormat.supportsReadOnlyExport(mediaType), let onExport else { return nil }
         let current: () -> Bool = {
-            contentVisible && selectedKeys.contains(item.id) && (!requireSingleSelection || selectedKeys.count == 1)
-                && visible.contains { $0.id == item.id && $0.selection == item.selection && $0.metadataSnapshot == item.metadataSnapshot }
+            contentVisible && SharedLibraryBrowserLogic.exportTargetIsCurrent(item, visible: visible, focused: focusedKey,
+                selected: selectedKeys, requireSingleSelection: requireSingleSelection)
         }
         return .init(title: CommonText.exportSelectedAssets.text(language), isEnabled: true) {
             guard commandScope.permitsCommands, current() else { return }
@@ -1503,6 +1510,7 @@ public struct SharedLibraryBrowser: View {
         if entry.item.kind == .asset {
             WorkbenchMenuDivider()
             WorkbenchMenuAction(workflowText(language, "metadata.tags.edit")) { openTagEditor(activityIDs: [entry.id]) }
+                .disabled(SharedLibraryBrowserLogic.tagEditEntries([entry.id], in: [entry]).isEmpty)
         }
         WorkbenchMenuDivider()
         if !selectingQuickModel, SharedModelLibraryCard.functions(entry).count <= 1, SharedLibraryBrowserLogic.allows(.add, entry: entry) {
