@@ -207,11 +207,11 @@ private struct WorkbenchCommands: Commands {
         }
         CommandGroup(replacing: .importExport) {
             button(current ? workspace?.importAsset : nil, title: text("import"))
-            Button(text("export")) { if !bootstrap.isTerminating { exportCommand?.action() } }
+            button(current && workspace?.chat == true ? chatCommands?.importConversation : nil, title: label("chat.importConversation"))
+                .help(workspace?.chat == true ? label("chat.importConversation") : label("chat.import.unavailableOutsideChat"))
+            Button(CommonText.exportSelectedAssets.text(bootstrap.languageStore)) { if !bootstrap.isTerminating { exportCommand?.action() } }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(bootstrap.isTerminating || exportCommand?.isEnabled != true)
-            Divider()
-            button(current ? workspace?.documents : nil, title: label("workbench.creation"))
             Divider()
             Button(label("command.window.close")) { WorkbenchWindowCloseCommand.perform(on: NSApp.keyWindow) }
                 .keyboardShortcut("w").disabled(bootstrap.isTerminating || NSApp.keyWindow == nil || NSApp.keyWindow?.attachedSheet != nil)
@@ -234,6 +234,8 @@ private struct WorkbenchCommands: Commands {
             } else {
                 ForEach(["zoomIn", "zoomOut", "actualSize", "fit"], id: \.self) { key in button(nil, title: text(key)) }
             }
+            Divider()
+            button(canvas?.legend, title: label("refinement.workflow.typeLegend"))
         }
         CommandMenu(label("command.creation", "创作")) {
             if workspace?.chat == true {
@@ -245,42 +247,47 @@ private struct WorkbenchCommands: Commands {
                     .disabled(!current || generation?.isEnabled != true || NSApp.keyWindow?.firstResponder is NSTextView)
             }
             button(canvas?.settings, title: text("runSettings"))
+            Divider()
             button(canvas?.pause, title: text("pause"))
             button(canvas?.resume, title: text("resume"))
             button(workspace?.workflow == true ? canvas?.stop : (current ? (workspace?.chat == true ? chatCommands?.stop : workspace?.stop) : nil), title: text("stop"))
-            if let retry = workspace?.workflow == true ? canvas?.retrySave : (current ? (workspace?.chat == true ? chatCommands?.retrySave : workspace?.retrySave) : nil) { button(retry, title: text("retrySave")) }
             Divider()
-            Menu(text("workflow")) {
-                Menu(label("workflow.management.switch")) { choices(canvas?.workflowChoices ?? []) }
-                Divider()
-                button(canvas?.workflow.first, title: text("blankFlow"))
-                // Menu children can update after the key window is lost. Keep
-                // the offered values; each action still revalidates its scope.
-                Menu(text("templates")) {
-                    ForEach(Array((canvas?.templates ?? []).enumerated()), id: \.offset) { _, command in button(command, title: "") }
-                }
-                Divider()
-                button(canvas?.save, title: label("layoutInteraction.save"))
-                ForEach(Array((canvas?.workflow ?? []).dropFirst().enumerated()), id: \.offset) { _, command in button(command, title: "") }
-            }.disabled(canvas == nil)
+            button(workspace?.workflow == true ? canvas?.retrySave : (current ? (workspace?.chat == true ? chatCommands?.retrySave : workspace?.retrySave) : nil),
+                   title: CommonText.retrySaving.text(bootstrap.languageStore))
+        }
+        CommandMenu(CommonText.workflow.text(bootstrap.languageStore)) {
+            Menu(label("workflow.management.switch")) { choices(canvas?.workflowChoices ?? []) }
+                .disabled(canvas == nil || canvas?.workflowChoices.isEmpty == true)
             Divider()
+            button(canvas?.workflow.first, title: text("blankFlow"))
+            Menu(text("templates")) {
+                ForEach(Array((canvas?.templates ?? []).enumerated()), id: \.offset) { _, command in button(command, title: "") }
+            }.disabled(canvas == nil || canvas?.templates.isEmpty == true)
+            Divider()
+            ForEach(Array((canvas?.workflow ?? []).dropFirst().enumerated()), id: \.offset) { _, command in button(command, title: "") }
+            Divider()
+            button(canvas?.createCustomNode, title: label("refinement.workflow.extractSelection"))
             button(canvas?.manageNodes, title: label("layoutInteraction.manageNodes"))
         }
         CommandGroup(before: .windowList) {
             Button(text("showWorkbench")) { openWindow(id: "workbench") }.disabled(bootstrap.isTerminating)
-            Button(label("modelManagement.downloadTitle") + "…") { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.libraryModel?.presentDownloads() } }
-                .disabled(navigationBlocked || bootstrap.libraryModel == nil)
-            Button(label("command.models")) { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.libraryModel?.presentManagement() } }
+            Divider()
+            button(current ? workspace?.library : nil, title: CommonText.library.text(bootstrap.languageStore))
+            Button(CommonText.modelLibrary.text(bootstrap.languageStore)) { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.libraryModel?.presentManagement() } }
                 .keyboardShortcut("m", modifiers: [.command, .shift]).disabled(navigationBlocked || bootstrap.libraryModel == nil)
+            Button(CommonText.downloads.text(bootstrap.languageStore)) { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.libraryModel?.presentDownloads() } }
+                .disabled(navigationBlocked || bootstrap.libraryModel == nil)
+            button(current ? workspace?.documents : nil, title: label("workbench.creation"))
+            Divider()
         }
         CommandGroup(replacing: .help) {
+            button(current ? workspace?.help : nil, title: text("guide"))
+            Divider()
+            button(current ? workspace?.thirdPartyNotices : nil, title: label("notices.title"))
+            Divider()
             Button(label("tips.menu")) {
                 WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.tips?.presented = true }
             }.disabled(navigationBlocked || bootstrap.tips == nil)
-            Divider()
-            button(current ? workspace?.help : nil, title: text("guide"))
-            button(current ? workspace?.thirdPartyNotices : nil, title: label("notices.title"))
-            if let command = canvas?.legend { button(command, title: "") }
         }
     }
 }

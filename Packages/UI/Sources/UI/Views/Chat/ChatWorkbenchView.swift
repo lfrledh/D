@@ -579,7 +579,7 @@ struct ChatWorkbenchView: View {
     @State private var newPresetName = ""
     @State private var filePanelBusy = false
     @State private var ocrImport = false
-    private var textWorkspaceActions: AnyView
+    private var textWorkspaceActions: (WorkbenchGenerationCommand) -> AnyView
     private var openToolsRequest: ChatToolsNavigationRequest?
     private var onToolsOpened: (UUID) -> Void
     private var layoutProbe: ((String, CGRect) -> Void)?
@@ -603,7 +603,7 @@ struct ChatWorkbenchView: View {
          onAssetsChanged: @escaping () -> Void,
          onSavedValue: ((WorkflowDatum, UUID) async throws -> Void)? = nil,
          onResolveSharedAsset: ((UUID, UUID?, UUID) async throws -> (ProjectStore, WorkflowAssetReference, String))? = nil,
-         textWorkspaceActions: AnyView = AnyView(EmptyView()),
+         textWorkspaceActions: @escaping (WorkbenchGenerationCommand) -> AnyView = { _ in AnyView(EmptyView()) },
          initialPreparationTab: String = "settings",
          initialInspectorVisible: Bool = false,
          initialSettingsVisible: Bool = false,
@@ -1027,7 +1027,6 @@ struct ChatWorkbenchView: View {
     private func sidebarContent(_ sessions: [ChatSession], selected: UUID?, filePanelBusy: Bool) -> some View {
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         let filter = workflowText(language, "baseline02.library.filters")
-        let owner = chat
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
             HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                 HStack(spacing: WorkbenchDesign.Space.block) {
@@ -1053,15 +1052,11 @@ struct ChatWorkbenchView: View {
                                 .init(id: "tag:" + tag, title: tag.isEmpty ? newLabel("allTags") : tag,
                                     checked: selectedTag == tag, action: { selectedTag = tag })
                             }),
+                        .init(id: "separator-archived", title: "", separator: true),
                         .init(id: "archived", title: label("archived", "已归档"), checked: showArchived,
                             action: { showArchived.toggle() }),
                         .init(id: "deleted", title: newLabel("deleted"), checked: showDeleted,
-                            action: { showDeleted.toggle() }),
-                        .init(id: "separator-import", title: "", separator: true),
-                        .init(id: "import", title: newLabel("importConversation"),
-                            enabled: !filePanelBusy && owner.isLoaded && owner.saveIssue == nil,
-                            isCurrent: { chat === owner && !filePanelBusy && owner.isLoaded && owner.saveIssue == nil },
-                            action: { Task { await importConversation() } })
+                            action: { showDeleted.toggle() })
                     ])
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease").font(.system(size: WorkbenchDesign.Icon.tool))
@@ -1209,7 +1204,7 @@ struct ChatWorkbenchView: View {
             }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.control))
                 .disabled(!chat.isLoaded || chat.saveIssue != nil)
                 .help(new).accessibilityLabel(new).accessibilityIdentifier("chat-new-conversation")
-            textWorkspaceActions
+            textWorkspaceActions(chatCommands.importConversation)
         }.chatMeasured("topbar", probe: layoutProbe)
     }
 
@@ -2646,7 +2641,10 @@ struct ChatWorkbenchView: View {
                 perform()
             }
         }
-        return .init(run: command(label("send", "发送"), enabled: session.map { ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields) } ?? false) { if let id { submitFromComposer(id) } },
+        return .init(importConversation: command(newLabel("importConversation"),
+            enabled: chat.isLoaded && chat.saveIssue == nil && !chat.isDiscarding) {
+                Task { guard importOwnerIsCurrent(controller, sessionID: id) else { return }; await importConversation() }
+            }, run: command(label("send", "发送"), enabled: session.map { ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields) } ?? false) { if let id { submitFromComposer(id) } },
             stop: command(systemMenuText(language, "stop"), enabled: chat.canStopGeneration && !chat.isCancelling) { Task { await controller.cancel() } },
             retrySave: chat.pendingSaveAttemptID != nil || chat.saveIssue != nil ? command(systemMenuText(language, "retrySave"), enabled: !chat.isRunning) { Task { await controller.retrySave() } } : nil)
     }
@@ -2908,12 +2906,17 @@ struct ChatWorkbenchView: View {
             reportImportFailures(failures, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }
+    private func importOwnerIsCurrent(_ owner: ChatController, sessionID: UUID?) -> Bool {
+        workspaceVisible && model.projectSession.chat === owner && chat === owner && chat.state.selectedSessionID == sessionID
+            && owner.isLoaded && !owner.isDiscarding && owner.saveIssue == nil && !model.projectSession.isChangingProject
+    }
+
     private func importConversation() async {
-        guard !filePanelBusy else { return }
+        let owner = chat, sessionID = chat.state.selectedSessionID
+        guard !filePanelBusy, importOwnerIsCurrent(owner, sessionID: sessionID) else { return }
         filePanelBusy = true; defer { filePanelBusy = false }
-        let owner = chat
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url, owner === chat else { return }
+        guard await panel.begin() == .OK, let url = panel.url, importOwnerIsCurrent(owner, sessionID: sessionID) else { return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {

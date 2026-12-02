@@ -352,7 +352,7 @@ public struct DualWorkbenchView: View {
         }
     }
 
-    private var textWorkspaceMenu: some View {
+    private func textWorkspaceMenu(importConversation: WorkbenchGenerationCommand? = nil) -> some View {
         let owner = quick
         let destination = automaticQuickModel.temporaryChatModel ?? quickModel
         let target = destination.projectSession.chat
@@ -369,7 +369,7 @@ public struct DualWorkbenchView: View {
         let unavailable = temporaryChatChanging || quickOwnerIsChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true
         return WorkbenchMenu {
             quickTextWorkspaceRows(presentation: presentation, temporary: temporary != nil,
-                language: language, enabled: !unavailable, current: current,
+                language: language, enabled: !unavailable, current: current, importConversation: importConversation,
                 temporaryAction: changeTemporaryChat, switchAction: {
                     captureChatReading(); owner.selectTextPresentation(presentation == .chat ? .single : .chat)
                 })
@@ -403,7 +403,7 @@ public struct DualWorkbenchView: View {
                 .disabled(target == nil || target?.saveIssue != nil || target?.isLoaded != true || target?.isDiscarding == true || destination.projectSession.isChangingProject || temporaryChatChanging || quickOwnerIsChanging)
                 .help(target?.saveIssue.map { ChatErrorText.display($0, code: target?.saveIssueCode, arguments: target?.saveIssueArguments ?? [:], language: language) } ?? (target?.isLoaded != true ? (target?.error.map { ChatErrorText.display($0, code: target?.errorCode, arguments: target?.errorArguments ?? [:], language: language) } ?? workflowText(language, "chat.loading")) : (quickOwnerIsChanging || temporaryChatChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true) ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.newConversation")))
                 .accessibilityIdentifier("single-text-new-conversation")
-            textWorkspaceMenu
+            textWorkspaceMenu()
         }
     }
 
@@ -477,6 +477,10 @@ public struct DualWorkbenchView: View {
                 if let store, let instance { filesRoute = .init(store: store, instanceID: instance, assetID: nil) }
             }, quickDestination: destinations,
             importAsset: action(systemMenuText(language, "import"), enabled: quickModel.projectSession.currentStore != nil && (entry != .workflow || canvasModel.projectSession.workflow?.canEditCanvas == true)) { beginLibraryImport(forCanvas: capturedEntry == .workflow) },
+            library: action(CommonText.library.text(language), enabled: canPresentSettings) {
+                expandedContainerNavigation = nil
+                openLibrary(nil, forCanvas: capturedEntry == .workflow)
+            },
             documents: action(workflowText(language, "workbench.creation"), enabled: targetName != nil) { guard model.manifest?.effectiveInstanceID == targetInstance else { return }; openProjectDocuments() },
             modes: Entry.allCases.map { mode in .init(action(layoutText(language, mode == .quick ? "quick" : "workflow")) { navigate(to: mode) }, selected: entry == mode) },
             sidebars: [action(systemMenuText(language, sidebarState.leading ? "hideLeft" : "showLeft")) { sidebarState.leading.toggle() },
@@ -597,7 +601,7 @@ public struct DualWorkbenchView: View {
                                             guard let asset = manifest.assets.first(where: { $0.id == assetID }) else { throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2") }
                                             let reference = try await source.pinWorkflowAsset(assetID)
                                             return (source, reference, asset.name)
-                                        }, textWorkspaceActions: AnyView(textWorkspaceMenu))
+                                        }, textWorkspaceActions: { AnyView(textWorkspaceMenu(importConversation: $0)) })
                                         .environment(\.workflowModelPreparation, library.nodePreparationPresentation)
                                         .environment(\.workflowModelInstallations, quickModelIdentity.flatMap { identity in
                                             selectionModel.projectSession.workflowInstallationID(for: identity).map { [identity: $0] }
@@ -1661,11 +1665,17 @@ func suggestedExternalCopyName(_ name: String, suffix: String) -> String {
 @MainActor @WorkbenchMenuBuilder
 func quickTextWorkspaceRows(presentation: QuickTextPresentation, temporary: Bool,
     language: UILanguageStore?, enabled: Bool, current: @escaping () -> Bool,
-    temporaryAction: @escaping () -> Void, switchAction: @escaping () -> Void) -> WorkbenchMenuRows {
+    importConversation: WorkbenchGenerationCommand? = nil, temporaryAction: @escaping () -> Void, switchAction: @escaping () -> Void) -> WorkbenchMenuRows {
     if presentation == .chat {
         WorkbenchMenuAction(workflowText(language, temporary ? "quick.textWorkspace.endTemporary" : "quick.textWorkspace.newTemporary"), id: "chat-temporary-toggle") {
             guard current() else { return }; temporaryAction()
         }.disabled(!enabled).validation(current)
+        if let importConversation {
+            WorkbenchMenuAction(importConversation.title, id: "chat-import-conversation") {
+                guard current() else { return }
+                importConversation.action()
+            }.disabled(!enabled || !importConversation.isEnabled).validation(current)
+        }
         WorkbenchMenuDivider()
     }
     WorkbenchMenuAction(workflowText(language, presentation == .chat ? "quick.textWorkspace.toSingle" : "quick.textWorkspace.toChat"), id: "text-presentation-switch") {

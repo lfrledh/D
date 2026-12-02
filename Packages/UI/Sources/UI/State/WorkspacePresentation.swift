@@ -84,6 +84,7 @@ public extension FocusedValues {
     var navigationContextID = ""
     public var workflowChoices: [WorkbenchChoiceCommand] = []
     public var save: WorkbenchGenerationCommand? = nil
+    public var createCustomNode: WorkbenchGenerationCommand? = nil
     public var manageNodes: WorkbenchGenerationCommand? = nil
     public init(edit: [WorkbenchGenerationCommand], legend: WorkbenchGenerationCommand) {
         self.edit = edit; self.legend = legend
@@ -153,6 +154,7 @@ struct WorkbenchCommandWindow: NSViewRepresentable {
     public let files: WorkbenchGenerationCommand
     public let quickDestination: [WorkbenchChoiceCommand]
     public let importAsset: WorkbenchGenerationCommand
+    public let library: WorkbenchGenerationCommand
     public let documents: WorkbenchGenerationCommand
     public let modes: [WorkbenchChoiceCommand]
     public let sidebars: [WorkbenchGenerationCommand]
@@ -178,6 +180,7 @@ public extension FocusedValues {
 }
 
 @MainActor public struct WorkbenchChatCommands {
+    public let importConversation: WorkbenchGenerationCommand
     public let run: WorkbenchGenerationCommand
     public let stop: WorkbenchGenerationCommand
     public let retrySave: WorkbenchGenerationCommand?

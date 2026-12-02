@@ -4,6 +4,17 @@ import SwiftUI
 /// Menus use declared command values, never reflection over SwiftUI children.
 @MainActor struct WorkbenchMenuRows {
     var items: [WorkbenchPopupItem]
+    var normalizedItems: [WorkbenchPopupItem] {
+        var result: [WorkbenchPopupItem] = []
+        for var item in items {
+            if item.separator && (result.isEmpty || result.last?.separator == true) { continue }
+            if !item.children.isEmpty { item.children = Self(items: item.children).normalizedItems }
+            result.append(item)
+        }
+        if result.last?.separator == true { result.removeLast() }
+        return result
+    }
+
     var accessibleLeaves: [WorkbenchPopupItem] {
         func leaves(_ item: WorkbenchPopupItem, enabled: Bool, valid: @escaping () -> Bool) -> [WorkbenchPopupItem] {
             let allowed = enabled && item.enabled
@@ -96,7 +107,7 @@ extension EnvironmentValues {
                 handle.open?(); return .handled
             }
             .onChange(of: focused) { _, value in onFocusChange(value) }
-            .background(WorkbenchMenuAnchor(title: title, items: items.items, handle: handle, restoreTrigger: { focused = true }, onPresentationChange: onPresentationChange).allowsHitTesting(false))
+            .background(WorkbenchMenuAnchor(title: title, items: items.normalizedItems, handle: handle, restoreTrigger: { focused = true }, onPresentationChange: onPresentationChange).allowsHitTesting(false))
     }
 }
 private struct WorkbenchMenuTabFocus: ViewModifier {
@@ -133,6 +144,7 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
     var restoreTrigger: () -> Void = {}
     var onPresentationChange: (Bool) -> Void = { _ in }
     var contextClick = false
+    var prepareContext: (() -> [WorkbenchPopupItem])?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.workbenchMenuContext) private var contextID
     @Environment(\.workbenchBackground) private var background
@@ -151,12 +163,14 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
     func updateNSView(_ view:WorkbenchMenuAnchorView,context:Context) {
         let c=context.coordinator
         c.contextID=contextID;c.enabled=enabled;c.style=style;c.items=items;c.title=title.isEmpty ? consistencyText(language,"menu.title") : title
+        c.prepareContext = prepareContext
         c.anchor=view; c.restoreTrigger = restoreTrigger; c.onPresentationChange = onPresentationChange; view.contextClick = contextClick; view.openContext = { [weak c] in c?.open() }; handle.anchor=view; handle.open={ [weak c] in c?.open() }
         if enabled { c.popup?.update(contextID:contextID,title:c.title,items:items,style:style) }
         else { c.popup?.cancel() }
     }
     static func dismantleNSView(_ view:WorkbenchMenuAnchorView,coordinator:Coordinator) { coordinator.enabled=false;coordinator.popup?.cancel(restoreFocus:false);coordinator.anchor=nil }
     @MainActor final class Coordinator {
+        var prepareContext: (() -> [WorkbenchPopupItem])?
         var contextID=""
         var enabled=false
         var style:WorkbenchPopupStyle?
@@ -169,6 +183,7 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
         func open() {
             guard enabled,let anchor,let style else { return }
             if let popup { popup.cancel();return }
+            let items = prepareContext?() ?? self.items
             let captured=contextID, owner=style.owner
             popup=WorkbenchPopupOverlay.present(from:anchor,contextID:captured,title:title,items:items,style:style,validContext:{ [weak self, weak anchor] in
                 guard let self,let anchor else { return false }
@@ -237,15 +252,20 @@ struct WorkbenchPicker<Value:Hashable>:View {
     override func rightMouseUp(with event: NSEvent) {}
 }
 @MainActor private struct WorkbenchContextMenuModifier: ViewModifier {
-    let rows: WorkbenchMenuRows
+    let rows: () -> WorkbenchMenuRows
+    var beforeOpen: () -> Void
     var onPresentationChange: (Bool) -> Void = { _ in }
     @State private var handle = WorkbenchMenuHandle()
     func body(content: Content) -> some View {
-        content.overlay(WorkbenchMenuAnchor(title: "", items: rows.items, handle: handle, onPresentationChange: onPresentationChange, contextClick: true))
+        content.overlay(WorkbenchMenuAnchor(title: "", items: rows().normalizedItems, handle: handle,
+            onPresentationChange: onPresentationChange, contextClick: true, prepareContext: {
+                beforeOpen()
+                return rows().normalizedItems
+            }))
     }
 }
 extension View {
-    @MainActor func workbenchContextMenu(onPresentationChange: @escaping (Bool) -> Void = { _ in }, @WorkbenchMenuBuilder content: () -> WorkbenchMenuRows) -> some View {
-        modifier(WorkbenchContextMenuModifier(rows: content(), onPresentationChange: onPresentationChange))
+    @MainActor func workbenchContextMenu(beforeOpen: @escaping () -> Void = {}, onPresentationChange: @escaping (Bool) -> Void = { _ in }, @WorkbenchMenuBuilder content: @escaping () -> WorkbenchMenuRows) -> some View {
+        modifier(WorkbenchContextMenuModifier(rows: content, beforeOpen: beforeOpen, onPresentationChange: onPresentationChange))
     }
 }

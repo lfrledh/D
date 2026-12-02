@@ -380,7 +380,11 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         let entry = panes[depth].entries[index]
         guard entry.eligible,entry.captured.isCurrent() else { return }
         for ancestor in panes.prefix(depth+1).dropFirst() { guard ancestor.parentRow?.entry.eligible == true, ancestor.parentRow?.entry.captured.isCurrent() == true else { cancel();return } }
-        if !entry.children.isEmpty { showChildren(depth:depth,index:index,enter:true);return }
+        if !entry.children.isEmpty {
+            panes[depth].focus(index)
+            showChildren(depth:depth,index:index,enter:true)
+            return
+        }
         guard let action = entry.captured.action else { return }
         activationPending = true; let gate = validContext, current = entry.captured.isCurrent
         if entry.captured.keepsOpen {
