@@ -47,6 +47,42 @@ throw WorkflowIssue(presenting: error, fallbackCode: "stable.key")
         packs["en"]["a"] = "中文 {name}"
         self.assertTrue(any("en: 含中文" in x for x in GUARD.pack_problems(packs)))
 
+    def test_copy_guard_rejects_each_regression(self):
+        zh = {"old.noun": "素材", "dots": "选取...", "spacing": "在Mac 上",
+              "common.action.selectItem": "选择", "other.select": "选择",
+              "help.unused": "提示", "baseline02.new": "字段"}
+        en = {"old.noun": "Asset", "dots": "Pick…", "spacing": "On Mac",
+              "common.action.selectItem": "Select item", "other.select": "Select item",
+              "help.unused": "Hint", "baseline02.new": "Field"}
+        found = GUARD.copy_findings(zh, en, set(zh)-{"help.unused"}, {"other.select"}, set())
+        self.assertEqual({row[0] for row in found}, set(GUARD.COPY_LABELS))
+        expected = {"common.action.selectItem", "other.select"}
+        self.assertTrue(any(rule == "duplicate_command" and {key,detail} == expected
+                            for rule,key,detail in found))
+
+    def test_copy_guard_resolves_suffix_helpers_dynamic_families_and_real_buttons(self):
+        swift = r'''func word(_ key: String) -> String { workflowText(language, "fields." + key) }
+        let caption = word("title")
+        Button(workflowText(language, "actions.save")) { save() }
+        Button("actions.done") { done() }
+        Text(workflowText(language, "models.\(model.id).status"))
+        let name = workflowText(language, "state." + phase.rawValue)
+        let metric = workflowText(language, "metrics." + sample.id + ".unit")
+        baselineText(language, "label.value")
+        '''
+        keys={"fields.title", "fields.orphan", "models.a.status", "models.a.title", "state.loading",
+              "metrics.length.unit", "metrics.length.label", "baseline02.ui.label.value", "actions.save","actions.done","menu.a.name"}
+        refs, commands = GUARD.consumer_keys([("Demo.swift", swift)], [("help.json", '{"name_key":"menu.a.name"}')], keys)
+        self.assertEqual(refs, keys-{"fields.orphan","models.a.title","metrics.length.label"})
+        self.assertEqual(commands, {"actions.save","actions.done"})
+
+    def test_copy_guard_waiver_matches_exact_problem_and_key(self):
+        zh = {"model.a":"素材","model.b":"素材","baseline02.allowed":"资产"}
+        en = {"model.a":"Item","model.b":"Item","baseline02.allowed":"Asset"}
+        results=GUARD.copy_findings(zh,en,set(zh),{},{"baseline02.allowed"})
+        approved={("forbidden_term","model.a","素材")}
+        self.assertEqual(set(results)-approved,{("forbidden_term","model.b","素材")})
+
 
 if __name__ == "__main__":
     unittest.main()

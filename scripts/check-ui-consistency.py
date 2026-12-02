@@ -323,6 +323,167 @@ LABELS = {
 }
 
 
+# D-UI-MENU-01 — These checks apply to built-in UI copy, not to imported packs.
+COPY_POLICY = ROOT / "scripts/ui-copy-allowlist.json"
+OBSOLETE_PREFIXES = ("baseline02.", "refinement.", "consistency.")
+# Library names and 保留“项目资产库” are whole terms. Do not match their components as standalone old names.
+OLD_TERMS = re.compile(r"共享资料库|全部资料库|资料库|(?<!项目)资产库|素材库|素材|资源(?!库)|作品|生成结果|产出|聊天|会话|提示词|模型管理|左侧工具|右侧结果|侧栏|详细信息|技术详情|Finder|\bQuick\b|\bSingle\b")
+ADJACENT_SCRIPT = re.compile(r"[㐀-鿿][A-Za-z0-9]|[A-Za-z0-9][㐀-鿿]")
+MINOR = {"a", "an", "the", "and", "or", "nor", "as", "at", "but", "by", "for", "from", "in", "into", "of", "off", "on", "onto", "over", "per", "than", "to", "up", "via", "with"}
+PROPER = {"macOS", "iOS", "iPadOS", "eGPU", "dB", "kHz", "sRGB", "iCloud", "ffmpeg"}
+KEY_LITERAL = re.compile(r'"([a-zA-Z0-9][\w.\-]*)"')
+HELPER = re.compile(r'\bfunc\s+(\w+)\s*\([^{}]*?\)\s*->\s*String\s*\{([^{}]{0,420})')
+PREFIX = re.compile(r'"([\w.-]+\.)"\s*\+\s*(?:key|suffix|id)\b')
+GLOBAL_HELPERS = {"baselineText": "baseline02.ui.", "layoutText": "layoutInteraction.", "workspaceText": "metadata.panel.workspace.", "metadataText": "metadata.panel.", "systemMenuText": "systemMenu.", "consistencyText": "consistency."}
+TITLE_CALL = re.compile(r'\b(?:Button|Menu|CommandMenu|WorkbenchMenuAction|WorkbenchMenuEntry|WorkbenchMenuItem)\s*\(\s*$|\b(?:WorkbenchMenu\w*|\.init)\(\s*id:\s*"[^"]+"\s*,\s*title:\s*$')
+TITLE_VALUE = re.compile(r"\b(?:\w+)\s*\(\s*(?:(?:[\w?.]+)\s*,\s*)?$")
+INTERPOLATION = re.compile(r'"([a-zA-Z][\w.-]*(?:\\\([^)"\n]+\)[\w.-]*)+)"')
+DYNAMIC_SUFFIX = re.compile(r'"([a-zA-Z][\w.-]*\.)"\s*\+\s*\w+(?:\.\w+)*\.rawValue')
+WORD = re.compile(r"[A-Za-z]+(?:[’'][a-z]+)?")
+COPY_LABELS = {
+    "forbidden_term": "已停用的术语", "three_dots": "三个 ASCII 句点",
+    "mixed_spacing": "中英数字缺空格", "command_case": "命令大小写",
+    "duplicate_command": "重复中英命令", "unused_key": "未定位到生产消费者",
+    "new_legacy_prefix": "新增旧任务前缀",
+}
+
+
+def consumer_keys(files, resources, keys):
+    """Index literal, prefixed, typed and runtime-built keys. Dynamic references are possible consumers."""
+    keys = set(keys)
+    references, commands, patterns = set(), set(), set()
+    def found(key, command=False):
+        if key in keys:
+            references.add(key)
+            if command:
+                commands.add(key)
+    common_cases = {}
+    for path,source in files:
+        if Path(path).name == "CommonText.swift":
+            common_cases.update(re.findall(r'case (\w+) = "(common\.[\w.]+)"', source))
+    for path, source in files:
+        if Path(path).name == "CommonText.swift":
+            continue
+        for m in re.finditer(r'\bCommonText\.(\w+)', source):
+            if m[1] in common_cases:
+                found(common_cases[m[1]])
+        # In a typed table/parameter the caller may use a bare enum member.
+        if re.search(r':\s*(?:\[\s*)?CommonText\b',source):
+            for name, key in common_cases.items():
+                if re.search(r'(?<![.\w])\.'+re.escape(name)+r'\b',source):
+                    found(key)
+        # File and line boundaries matter: help calls on adjacent lines do not turn their text into a button label.
+        source = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+        helpers = {}
+        for m in HELPER.finditer(source):
+            direct = PREFIX.search(m[2])
+            wraps = re.search(r'\b(' + '|'.join(GLOBAL_HELPERS) + r')\(\s*\w+,\s*key\b', m[2])
+            if direct or wraps:
+                helpers.setdefault(m[1], set()).add(direct[1] if direct else GLOBAL_HELPERS[wraps[1]])
+        for match in KEY_LITERAL.finditer(source):
+            key = match[1]
+            before = source[max(0,match.start()-170):match.start()]
+            helper = TITLE_VALUE.search(before)
+            context = before[:helper.start()] if helper else before
+            command = bool(TITLE_CALL.search(context) or TITLE_CALL.search(before))
+            found(key, command)
+            if helper:
+                name = helper[0].split("(")[0].strip()
+                possible = helpers.get(name, set())
+                if name in GLOBAL_HELPERS:
+                    possible = possible | {GLOBAL_HELPERS[name]}
+                for prefix in possible:
+                    found(prefix + key, command)
+                    # Prefix added by a wrapper to a runtime-composed argument, e.g. text("catalog." + entry.id + "." + field).
+                    if key.endswith(".") and source[match.end():].lstrip().startswith("+"):
+                        patterns.add(re.escape(prefix + key) + r"[\w.-]+")
+        for match in INTERPOLATION.finditer(source):
+            parts = re.split(r'\\\([^)"\n]+\)',match[1])
+            if "." in parts[0]:
+                patterns.add(r"[\w.-]+".join(re.escape(part) for part in parts))
+        # A concatenation with a runtime value is open-ended. Exclude helper definitions:
+        # e.g. "chat." + key resolves only through the actual calls to the helper above.
+        for m in re.finditer(r'"([a-zA-Z][\w.-]*\.)"\s*\+\s*(\w+(?:\.\w+)*)(\s*\()', source):
+            if m[2] not in {"key","id","suffix"}:
+                patterns.add(re.escape(m[1]) + r"[\w.-]+")
+        for m in re.finditer(r'"([a-zA-Z][\w.-]*\.)"\s*\+\s*(\w+(?:\.\w+)*)\s*\+\s*"(\.[\w.-]+)"', source):
+            patterns.add(re.escape(m[1]) + r"[\w.-]+" + re.escape(m[3]))
+        for m in DYNAMIC_SUFFIX.finditer(source):
+            patterns.add(re.escape(m[1]) + r"[\w.-]+")
+    # Explicit name/purpose/object keys in production descriptors, including WorkbenchFeatureHelp.
+    for _, data in resources:
+        for m in KEY_LITERAL.finditer(data):
+            found(m[1])
+    for pat in patterns:
+        rx = re.compile(pat)
+        references.update(k for k in keys if rx.fullmatch(k))
+    return references, commands
+
+
+def title_case_issues(value):
+    # Format arguments, keyboard notation and file extensions do not have English grammatical case.
+    value = re.sub(r'\{[^}]+\}|\b[a-zA-Z0-9_]+\.[a-zA-Z0-9_.]+', ' ', value)
+    out=[]
+    for i, m in enumerate(WORD.finditer(value)):
+        word=m[0]
+        phrasal = word in {"Up", "In", "To"} and value.startswith(
+            ("Back Up", "Move ", "Set Up", "Zoom ", "Save Quick Generation To"))
+        if word in PROPER or phrasal or word.isupper() or any(c.isupper() for c in word[1:]):
+            continue
+        expected = word.lower() if i and word.lower() in MINOR else word[0].upper()+word[1:]
+        if word != expected:
+            out.append(word)
+    return out
+
+
+def copy_findings(zh, en, references, commands, legacy_keys):
+    """Return (rule, key, detail). Each waiver must target the particular wording or exact duplicate pair."""
+    commands = set(commands).union(k for k in en if k.startswith("common.action."))
+    hits=[]
+    pairs={}
+    for k in sorted(set(zh).intersection(en)):
+        z,e=zh[k],en[k]
+        for word in sorted(set(OLD_TERMS.findall(z))):
+            hits.append(("forbidden_term", k, word))
+        if "..." in z or "..." in e:
+            hits.append(("three_dots", k, "..."))
+        for pair in sorted(set(ADJACENT_SCRIPT.findall(re.sub(r'\{\w+\}', ' ', z)))):
+            hits.append(("mixed_spacing", k, pair))
+        if k in commands:
+            if title_case_issues(e):
+                hits.append(("command_case",k,e))
+            pairs.setdefault((z,e),[]).append(k)
+        if k not in references:
+            hits.append(("unused_key", k, ""))
+        if k.startswith(OBSOLETE_PREFIXES) and k not in legacy_keys:
+            hits.append(("new_legacy_prefix",k,""))
+    for pair,members in pairs.items():
+        if len(members)>1:
+            for k in members[1:]:
+                hits.append(("duplicate_command",k,members[0]))
+    return hits
+
+
+def copy_inputs():
+    roots=(ROOT/"D", UI, SERVICE, ROOT/"Sources")
+    files=[(p,p.read_text(encoding="utf-8")) for p in swift_files(*roots)]
+    resources=[(p,p.read_text(encoding="utf-8")) for root in roots for p in sorted(root.rglob("*.json")) if p.parent!=PACKS or p.name=="WorkbenchFeatureHelp.json"]
+    return files,resources
+
+
+def copy_checks(packs,policy):
+    keys=set(packs["en"])
+    refs,commands=consumer_keys(*copy_inputs(),keys)
+    hits=copy_findings(packs["zh-Hans"],packs["en"],refs,commands,policy["existingLegacyPrefixKeys"])
+    permitted={(group["rule"], key, detail) for group in policy["exceptions"]
+               if group["reason"].strip() for key,detail in group["entries"]}
+    checks={rule:[] for rule in COPY_LABELS}
+    for rule,key,detail in hits:
+        if (rule,key,detail) not in permitted:
+            checks[rule].append(f"{key} {detail}".rstrip())
+    return checks
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--report", action="store_true")
@@ -333,7 +494,19 @@ def main():
     counts, checks = measure()
     baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
 
+    policy = json.loads(COPY_POLICY.read_text(encoding="utf-8"))
+    copy_results = copy_checks(load_packs(), policy)
+    copy_failed = False
+    for rule, items in copy_results.items():
+        print(f"  {COPY_LABELS[rule]}: {len(items)}")
+        if items:
+            copy_failed = True
+            for item in items[:args.samples]:
+                print(f"      {item}")
+
     if args.lower_baseline:
+        if copy_failed:
+            return 1
         updated = dict(baseline)
         for name, value in counts.items():
             if name not in baseline or value < baseline[name]:
@@ -342,7 +515,7 @@ def main():
         print(f"基线已写入 {BASELINE.relative_to(ROOT)}（只会调低）")
         return 0
 
-    failed = False
+    failed = copy_failed
     for name in LABELS:
         value = counts[name]
         limit = baseline.get(name)
