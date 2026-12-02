@@ -244,8 +244,10 @@ import Testing
         preferences.wrapsCode = true
         let config = ChatMarkdownPresentation.config(for: preferences)
         #expect(config.paragraphStyle.textFonts.normal.pointSize == 22)
-        #expect(config.codeBlockConfig.codeTextFonts.normal.pointSize == 22)
-        #expect(config.inlineStyle.codeTextFont.pointSize == 22)
+        // The 12 pt code face scales with the user's 13 pt body reference.
+        let expectedCodeSize = CGFloat(22) * 12 / 13
+        #expect(config.codeBlockConfig.codeTextFonts.normal.pointSize == expectedCodeSize)
+        #expect(config.inlineStyle.codeTextFont.pointSize == expectedCodeSize)
         #expect(!config.imageConfig.enabled)
         #expect(config.codeBlockConfig.wrapsLines)
         // A local theme must win over a contrary system appearance, including
@@ -256,7 +258,11 @@ import Testing
             let palette = preferences.resolvedAppearance.palette(for: resolved)
             #expect(styled.codeBlockConfig.theme == .xcode)
             #expect(styled.codeBlockConfig.foregroundColor == palette.foregroundColor)
-            #expect(styled.codeBlockConfig.backgroundColor == palette.panelColor)
+            let blockFill = palette.foregroundColor.opacity(0.07)
+            #expect(styled.codeBlockConfig.backgroundColor == blockFill)
+            #expect(styled.tableStyle.backgroundColor == blockFill)
+            #expect(styled.codeBlockConfig.cornerRadius == 10)
+            #expect(styled.tableStyle.cornerRadius == 10)
         }
         #expect(!ChatMarkdownPresentation.config.codeBlockConfig.wrapsLines)
         let document = await ChatMarkdownPresentation.parse("**Hello**", pointSize: 22)
