@@ -1,6 +1,6 @@
 # D-UI-GLASS-01：按设计稿实装玻璃界面（阶段 3）
 
-规格草案 r1.6（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+规格草案 r1.7（2026-12-01，阶段 3 版式与视觉；r1.1 为开工确认后的修订，修订处标注“r1.1”）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
 
 **设计稿**：`docs/design/D-UI-GLASS-01/`（规格文字 01–10、参考图 `reference/`、设计变量 `tokens/`）。本任务的验收标准是“与设计稿一致”，不是“看起来差不多”：做法见下文“验收”。
 
@@ -8,7 +8,7 @@
 
 ### 身份与基线
 
-- task_id：D-UI-GLASS-01；spec_revision：r1.5。
+- task_id：D-UI-GLASS-01；spec_revision：r1.7。
 - 编写依据：`main` `5303749`（D-UI-I18N-PRINCIPLES-01 阶段 1 验收之后）。设计稿中提到的文件、类型、方法、语言包 key、`accessibilityIdentifier` 都以这个版本为准。
 - source_base：**开工时的最新 `main`**（交付本任务包时其他修补仍在进行，实际基线会比 `5303749` 新）。开工前先做下面的“基线核对”。
 - 依赖：阶段 1 的语言包机制与 `scripts/check-ui-consistency.py` 护栏。
@@ -73,6 +73,7 @@
 ### 允许路径
 
 - `Packages/UI/Sources/UI/**`（视图与 UI 内部状态）、`Packages/UI/Sources/UI/Resources/Localization/{zh-Hans,en}.json`（只新增 10 §3 的 key）、`DUITests/**`、`Tests` 下的 UI 测试、`docs/tasks/D-UI-GLASS-01.md`、`docs/CURRENT_ACTIONS.zh-CN.md`。
+- r1.7 单独批准的 Vendor 源码路径位于 `Vendor/SwiftStreamingMarkdown/Sources/MarkdownText/`：`Models/CodeBlockConfig.swift`、`Models/MarkdownRenderConfig.swift`、`UI/CodeBlockView.swift`、`UI/TableView.swift`。外观接线限于现有 `ChatMarkdownView`；来源与重放方法随 Vendor 原登记更新。
 - 禁区：`Packages/UI/Sources/DWorkbench/**` 的业务逻辑（只读；如必须加只读属性供界面读取，先报告 Lead）、推理 / 模型 / 后端包、保存格式、`docs/design/D-UI-GLASS-01/**`（设计稿由 Lead 从交接包原样放入仓库，之后只读；发现问题记录到本文件，不改设计稿）。
 - 参考图（`reference/`，约 13 MB）：按仓库对二进制文件的规程决定是否提交；不宜提交时放在本地被忽略的同名目录，保证文档里的相对路径在本机可读。
 
@@ -319,9 +320,10 @@
 | 补07 | 人工筛选更多中的反选、收集全部、规则、库定位、来源、拒绝、恢复，沿用原操作条件 | 待验 |
 | 补08 | 聊天滚动到底部、保存重试、部分采用、归档/删除恢复，额外菜单操作进入对应更多 | 待验 |
 | 补09 | 模型队列暂停、继续、取消、重试、部分文件清理及凭据，保留原入口及条件 | 待验 |
-| 补10 | 图像、视频、音频工具条共用结果菜单；单次生成与结果详情逐项复用项目资产收藏 | 停点 B 已核三种菜单、单次卡片及实际图像收藏；结果详情收藏复用同一消费者，见下方 B 回执 |
+| 补10 | 图像、视频、音频工具条共用结果菜单；单次生成与结果详情逐项复用项目资产收藏 | B 已实际收藏图像。WP9 逐项实际收藏视频、音频、单次文字结果，并在该项目的资产库逐项读回。 |
+| 补11 | 同一具名项目切换深浅外观时，右侧结果栏随主题更新 | 双向切换后，同一坐标对比对应冷开截图和像素。 |
 
-新增窄窗核对：02 §3.1 同时写小于 1180 默认各 256 与宽 1080 时中心 464。按两侧边距及两道间距各 8 计算，中心为 536。原补丁保留；已提出两种验收口径，等待用户裁定该项。
+窄窗已于 r1.2 裁定。1080 pt 窗口、两侧默认各 256 pt 时，中间列 536 pt（1080 − 2×256 − 4×8）；r1.1 所记 464 为计算错误。
 
 ### WP0 普通 App 实拍与尺寸核对
 
@@ -468,3 +470,8 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 - **深浅切换对照**。同一具名图像项目先以深色打开，再切换浅色。停点 A 与 B 的结果栏空白处在同一窗口坐标 (1100,550) 均为 RGB (106,108,104)，深色字较难辨认。以浅色冷开 B 得到 (243,246,240)，标签可读。独立对照也观察到反向切换时右栏偏浅。两版原图在审阅页末尾并排，现场与冷开各自留存于 `E/preflight/panel-appearance`、`live-change` 与 `cold-light`。五类主图已由非实施者逐图审阅。此既有外观切换问题仍开放，后续可在同一具名项目中分别核右侧玻璃与保留内容的外观更新。
 - **I012 回归**。停点 A 与 B 使用同一七条消息的合成项目、英文 1280 × 800、旁白关闭、左栏开右栏收、消息历史滚动条在 1。A 的 Scroll Up 超时，正常退出失败；在 B 的同一辅助功能滚动区执行同一动作，读回 0.0808569454，用时 1.292 秒，键盘焦点保留且正常退出。前后 `quick-chat.json` SHA256 均为 `44ba915b6f5c24be6eb3c0073fdabc18504f8edc80f814f11bdf5197175d8eab`。一次对照未复现卡死，不足以关闭 I012；旁白查找未取得合格查找记录。原始结果在 `E/preflight/i012-before-result.json`、`i012-cua-result.json`。最后一个演示窗口恢复简中、深色、14 pt，正常退出。
 - **交付核对**。普通包和 Archive 的包内源码一致。审阅页 111 个本地链接、27 张精选图的摘要及三段视频已核，实际渲染见 `E/preflight/review-render.png`。ZIP 完整性通过，SHA256 为 `5ccd0915d6529aa4af047ceb700202fab56426674cf24266a399f2f00ab68251`。WP7–WP9 留在停点 B 确认之后。
+
+
+### r1.7 · 停点 B 分步确认与 WP7
+
+设计方已核停点 B 的实现及 C/D/E 78 项读数；用户回到 Mac 后补看 r1.6 封存的原图，视觉接纳单列。现获准执行节点工作流 WP7、补11及 05 §2.2 的四文件外观增补。九个停点 B GUI 场景与 WP7 场景待用户在场时串行执行。WP9 补三种结果的入库实写。I012 保持开放。停点 B 归档与审阅包沿用历史路径。

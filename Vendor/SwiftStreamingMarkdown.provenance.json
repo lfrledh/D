@@ -127,7 +127,7 @@
     {
       "path": "Sources/MarkdownText/Models/CodeBlockConfig.swift",
       "upstreamSHA256": "88373a402ec150870f1a87ff84a12f7c38940ef455d95e0fbd55868c423b96a7",
-      "currentSHA256": "ae82e53fa8fe0a24c6a75c30ac996d2cefcd7354a814d75255b0d839be9dec63"
+      "currentSHA256": "5fffb0e404ef1b103119add039e42b93ef1013ec66ecf45d722a07c4b3c1a852"
     },
     {
       "path": "Sources/MarkdownText/Models/ImageConfig+SourceResolution.swift",
@@ -167,7 +167,7 @@
     {
       "path": "Sources/MarkdownText/Models/MarkdownRenderConfig.swift",
       "upstreamSHA256": "e48063556e118cda45ec3699c0bb2df5347c5adfc53a11bde6ac36029dd52636",
-      "currentSHA256": "e48063556e118cda45ec3699c0bb2df5347c5adfc53a11bde6ac36029dd52636"
+      "currentSHA256": "a5a11860b35d1a565291b022b956fc3609391e4ef9adf24bdb64e8cc645f6b85"
     },
     {
       "path": "Sources/MarkdownText/Models/MarkdownRenderable.swift",
@@ -582,7 +582,7 @@
     {
       "path": "Sources/MarkdownText/UI/CodeBlockView.swift",
       "upstreamSHA256": "db30fa36da0d657af8434c8e28ca948120f908be7236ff6a0f866c971fe9feba",
-      "currentSHA256": "9e08acfbfac7a5c55cda967342dfb15f93f2dab42f8d3c303ddbb02276ff6460"
+      "currentSHA256": "8f65001f1e4ac014046268666b33952e42af11dbc7e2401b56d5da8f8e376a31"
     },
     {
       "path": "Sources/MarkdownText/UI/DocumentView.swift",
@@ -672,7 +672,7 @@
     {
       "path": "Sources/MarkdownText/UI/TableView.swift",
       "upstreamSHA256": "02078a3f60d432ad3b9c9f54a54eb3b12cb2bdca994eec04ada0f743f4652b0e",
-      "currentSHA256": "02078a3f60d432ad3b9c9f54a54eb3b12cb2bdca994eec04ada0f743f4652b0e"
+      "currentSHA256": "2726e3649d9d0e500cc511d98aea6843450aae97612afc175a525021d524b8d9"
     },
     {
       "path": "Sources/MarkdownText/UI/TextSelection/SelectableTextView.swift",

@@ -11,6 +11,7 @@ import SwiftUI
 public struct CodeBlockConfig: Hashable, Sendable {
 
   /// D local presentation option; the copied code is never rewritten.
+  public var cornerRadius: CGFloat = 20
   public var wrapsLines = false
   public var copyLabel = "Copy code"
   public var copiedLabel = "Copied"

@@ -57,12 +57,15 @@ enum ChatMarkdownPresentation {
         let inline = MarkdownRenderConfig.defaultInlineStyle
         var block = CodeBlockConfig(theme: .xcode, backgroundColor: palette.ink(WorkbenchDesign.Ink.block),
             foregroundColor: palette.foregroundColor, codeTextFonts: code, chromeTextFonts: fonts(max(12, size - 2)))
+        block.cornerRadius = WorkbenchDesign.Radius.block
         block.wrapsLines = preferences.wrapsCode
         block.copyLabel = key.copyCode
         block.copiedLabel = key.copied
         var tableStyle = MarkdownRenderConfig.MarkdownTableTextStyle(textFonts: base, headerTextColor: palette.foregroundColor,
-            regularTextColor: palette.foregroundColor, headerBackgroundColor: palette.ink(WorkbenchDesign.Ink.block),
+            regularTextColor: palette.foregroundColor, headerBackgroundColor: .clear,
             borderColor: table.borderColor, actionButtonColor: palette.accentColor)
+        tableStyle.cornerRadius = WorkbenchDesign.Radius.block
+        tableStyle.backgroundColor = palette.ink(WorkbenchDesign.Ink.block)
         tableStyle.copyLabel = key.copyTable
         let minorHeading = fonts(size * 20 / 17)
         let config = MarkdownRenderConfig(

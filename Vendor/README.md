@@ -80,3 +80,14 @@ Existing Package.resolved files lock transitive dependencies, including the upst
 `SwiftStreamingMarkdown/`保留固定官方提交`5f7c04e0558df6146f90d482edb62cb456986bda`的全部生产Sources及Package/LICENSE/README/SECURITY（MIT）。它是生产子集，不含上游示例、工具和30MB快照测试；Package移除了相应测试依赖/target。依赖版本不变，Equatable宏继续按既有信任校验。`SwiftStreamingMarkdown.provenance.json`记录原始/当前摘要，`patches/markdown-code-wrap.patch`可重放。
 
 局部补丁仅给现有CodeBlockConfig/CodeBlockView增加默认关闭的换行展示开关；保留高亮、原始代码复制及解析器。选择依据：固定库只提供横向ScrollView且无公开代码块替换入口；用小补丁复用成熟渲染而不再解析Markdown。升级时检查上游是否已支持、核局部补丁并运行字体/原文/代码宽度回归；不得修改SwiftPM缓存。实际运行证据见CHAT-PRODUCT任务记录。
+
+**代码块与表格外观（D-UI-GLASS-01 r1.7）。** 固定版本的代码块及表格将圆角写在视图内，外部主题只能指定表头底色。以下路径均相对于 `SwiftStreamingMarkdown/Sources/MarkdownText/`。
+
+| 文件 | 本地增量 |
+|---|---|
+| `Models/CodeBlockConfig.swift` | 提供代码块圆角参数，默认 20 pt。 |
+| `UI/CodeBlockView.swift` | 顶部与内容底部使用相同的配置。 |
+| `Models/MarkdownRenderConfig.swift` | 提供表格圆角与整表底色，默认 12 pt 和透明。 |
+| `UI/TableView.swift` | 在包含表头和正文的同一层着底色，并以配置值裁切边框和内容。 |
+
+D 的 `ChatMarkdownView` 给两者传入 10 pt 与调色板 `F.block`。升级时先检查上游等价配置。仍需本地补丁时，在仓库根目录运行 `git diff e1a30f0d^ e1a30f0d -- Vendor/SwiftStreamingMarkdown/Sources/MarkdownText > /tmp/d-markdown-appearance.patch`，核查四项路径，先执行 `git apply --check /tmp/d-markdown-appearance.patch` 再应用。若上下文有改动，按表逐项移植。更新来源摘要，并在普通 App 对照同一条含代码与表格的消息在中英深浅下的外观；同时保留已有代码复制、表格复制、语法高亮及换行验证。
