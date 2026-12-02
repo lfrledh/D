@@ -175,12 +175,15 @@ struct ChatMessageClarityTests {
     }
 
     @Test func menuKeepsCommandsAndFixedPrimaryOrder() {
-        let ids = ["copy", "favorite", "quote", "fork", "context", "generate", "new-candidate", "compare", "adopt", "adopt-partial", "candidates", "versions", "reproduce", "save", "workflow", "artifact", "fields", "speak", "pause-reading", "resume-reading", "stop-reading", "sources", "raw", "details"]
+        let ids = ["copy", "favorite", "quote", "fork", "context", "edit", "generate", "new-candidate", "compare", "adopt", "adopt-partial", "candidates", "versions", "reproduce", "save", "workflow", "artifact", "fields", "speak", "pause-reading", "stop-reading", "sources", "view-raw", "copy-raw", "details"]
         var executed: [String] = []
         let commands = ids.map { id in ChatActionMenuItem(id: id, title: id) { executed.append(id) } }
-        let menu = ChatMessageMenuOrganization.organize(commands, contextTitle: "Context", generationTitle: "Generate", user: false)
-        #expect(menu.filter { !$0.isSeparator }.map(\.id) == ["favorite", "quote", "fork", "context", "generation", "save", "workflow", "artifact", "fields", "speak", "pause-reading", "resume-reading", "stop-reading", "sources", "raw", "details"])
-        #expect(menu.first { $0.id == "generation" }?.children?.map(\.id) == ["generate", "new-candidate", "compare", "adopt", "adopt-partial", "candidates", "versions", "reproduce"])
+        let menu = ChatMessageMenuOrganization.organize(commands, user: false)
+        #expect(menu.filter { !$0.isSeparator }.map(\.id) == ["sources", "details", "view-raw", "new-candidate", "reproduce", "adopt-partial", "adopt", "compare", "candidates", "versions", "favorite", "context", "copy", "copy-raw", "quote", "pause-reading", "stop-reading", "fork", "save", "artifact", "fields", "workflow"])
+        #expect(menu.filter(\.isSeparator).count == 3)
+        #expect(ChatMessageMenuOrganization.organize(commands, user: true).filter { !$0.isSeparator }.map(\.id) == ["details", "generate", "edit", "favorite", "context", "copy", "quote", "fork"])
+        let idle = commands.filter { $0.id != "stop-reading" && $0.id != "pause-reading" }
+        #expect(ChatMessageMenuOrganization.organize(idle, user: false).contains { $0.id == "speak" })
         #expect(ChatMessageMenuOrganization.primaryIDs(user: true) == ["copy", "edit"])
         #expect(ChatMessageMenuOrganization.primaryIDs(user: false) == ["copy", "new-candidate", "speak"])
         #expect(ChatMessageMenuOrganization.primaryIDs(user: false, compact: true) == ["copy"])

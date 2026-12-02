@@ -724,7 +724,7 @@ struct ChatWorkbenchView: View {
                 .transaction { $0.animation = nil }
 
                 WorkbenchSidebar(leading: true, expanded: sidebarShown,
-                    title: consistencyText(language, "tabs." + preparationTab.rawValue),
+                    title: preparationTab == .assets ? consistencyText(language, "TAB-CHAT-LEFT-ASSETS") : consistencyText(language, "tabs." + preparationTab.rawValue),
                     identifier: "chat-sessions-toggle", hostIdentifier: "chat-sessions-host",
                     toggle: { showSidebar.toggle(); sidebarWasPresented = showSidebar }, header: { AnyView(preparationTabs) }) {
                         configurationPane
@@ -1113,17 +1113,20 @@ struct ChatWorkbenchView: View {
         let actions = newLabel("sessionActionsShort")
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         let context = "session:\(item.id):\(item.selectedLeafID?.uuidString ?? "none"):\(item.archived):\(String(describing: item.contextChoices))"
-        return HStack(spacing: WorkbenchDesign.Space.block) {
-            Button {
-                do {
+        func selectRow(closePanel: Bool) {
+            do {
+                if chat.state.selectedSessionID != item.id {
                     if let currentID = chat.state.selectedSessionID { saveScrollState(for: currentID, captureReadingPoint: true) }
                     searchJump = nil
                     try chat.selectSession(item.id)
-                    closeNarrowPanel()
-                } catch {
-                    report(error.localizedDescription, for: item.id, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:])
                 }
-            } label: {
+                if closePanel { closeNarrowPanel() }
+            } catch {
+                report(error.localizedDescription, for: item.id, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:])
+            }
+        }
+        return HStack(spacing: WorkbenchDesign.Space.block) {
+            Button { selectRow(closePanel: true) } label: {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                     HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                         if item.contextChoices?.pinned == true {
@@ -1155,6 +1158,12 @@ struct ChatWorkbenchView: View {
         }.padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
             .background(palette.ink(selected ? WorkbenchDesign.Ink.listSelected : 0),
                 in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
+            .workbenchContextMenu(beforeOpen: { selectRow(closePanel: false) }) {
+                if chat.state.selectedSessionID == item.id {
+                    WorkbenchMenuRows(items: sessionMenuItems(item).map(ChatActionMenu.convert))
+                }
+            }
+            .environment(\.workbenchMenuContext, "session:\(ObjectIdentifier(chat.store)):" + context)
     }
 
     private func searchExcerpt(_ hit: ChatSearchHit) -> String {
@@ -1734,7 +1743,7 @@ struct ChatWorkbenchView: View {
                     HStack {
                         Button("\(value.title) · v\(value.revision)") { present(.artifact(value)) }
                         if let output = value.output {
-                            Button(newLabel("useWorkflow")) { onSavedAsset(output) }
+                            Button(CommonText.useResultInWorkflow.text(language)) { onSavedAsset(output) }
                         }
                     }
                 }
@@ -1865,19 +1874,21 @@ struct ChatWorkbenchView: View {
             .init(id: "tags", title: newLabel("editTags")) {
                 present(.edit(ChatEdit(kind: .tags, sessionID: item.id, messageID: nil, text: (item.contextChoices?.tags ?? []).joined(separator: "\n"))))
             },
-            .init(id: "archive", title: item.archived ? newLabel("restoreArchive") : label("archive", "归档"), enabled: chat.activeSessionID != item.id) {
+            .init(id: item.archived ? "restore-archive" : "archive", title: item.archived ? newLabel("restoreArchive") : label("archive", "归档"), enabled: chat.activeSessionID != item.id, destructive: !item.archived) {
                 perform(sessionID: item.id) { try chat.setArchived(!item.archived, sessionID: item.id) }
             },
-            .init(id: "delete", title: item.contextChoices?.deletedAt == nil ? newLabel("softDelete") : newLabel("restoreDeleted"), enabled: chat.activeSessionID != item.id) {
+            .init(id: item.contextChoices?.deletedAt == nil ? "delete" : "restore-deleted", title: item.contextChoices?.deletedAt == nil ? newLabel("softDelete") : newLabel("restoreDeleted"), enabled: chat.activeSessionID != item.id, destructive: item.contextChoices?.deletedAt == nil) {
                 perform(sessionID: item.id) { try chat.setDeleted(item.contextChoices?.deletedAt == nil, sessionID: item.id) }
             }
         ]
         if item.selectedLeafID != nil {
             result += [
                 .init(id: "copy", title: label("copyPath", "复制所选路径"), help: workflowText(language, "chat.exportBranchHelp")) { perform(sessionID: item.id) { copy(try chat.exportSelectedPath(sessionID: item.id, markdown: false, labels: exportLabels)) } },
-                .init(id: "markdown", title: label("exportMarkdown", "导出 Markdown"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: true) } },
-                .init(id: "text", title: label("exportPlain", "导出纯文字"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: false) } },
-                .init(id: "html", title: newLabel("exportHTML"), help: workflowText(language, "chat.exportBranchHelp") + "\n" + workflowText(language, "chat.exportHTMLHelp")) { Task { await export(sessionID: item.id, markdown: false, html: true) } }
+                .init(id: "export", title: workflowText(language, "chat.exportAs"), children: [
+                    .init(id: "markdown", title: workflowText(language, "chat.export.markdown"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: true) } },
+                    .init(id: "text", title: workflowText(language, "chat.export.plainText"), help: workflowText(language, "chat.exportBranchHelp")) { Task { await export(sessionID: item.id, markdown: false) } },
+                    .init(id: "html", title: workflowText(language, "chat.export.html"), help: workflowText(language, "chat.exportBranchHelp") + "\n" + workflowText(language, "chat.exportHTMLHelp")) { Task { await export(sessionID: item.id, markdown: false, html: true) } }
+                ])
             ]
         }
         if !chat.isTemporary {
@@ -1885,7 +1896,6 @@ struct ChatWorkbenchView: View {
                 Task { await exportSessionPackage(sessionID: item.id) }
             })
         }
-        result.insert(.init(id: "new", title: label("new", "新建")) { createSession() }, at: 0)
         result.append(.init(id: "organization", title: newLabel("conversationOrganization")) {
             perform(sessionID: item.id) {
                 if let currentID = chat.state.selectedSessionID { saveScrollState(for: currentID, captureReadingPoint: true) }
@@ -1895,7 +1905,7 @@ struct ChatWorkbenchView: View {
                 preparationTab = .settings; showSidebar = true
             }
         })
-        return ChatActionMenuItem.grouped(result, ids: [["new", "rename", "pin", "tags"], ["organization"], ["copy", "markdown", "text", "html", "sessionPackage"], ["archive", "delete"]])
+        return ChatActionMenuItem.grouped(result, ids: [["rename", "pin", "tags", "organization"], ["copy", "export", "sessionPackage"], ["restore-archive", "restore-deleted"], ["archive", "delete"]])
     }
 
     private func messageMenuItems(_ message: ChatMessage, session: ChatSession, attempt: ChatAttempt?, siblings: [ChatMessage]) -> [ChatActionMenuItem] {
@@ -1922,9 +1932,9 @@ struct ChatWorkbenchView: View {
             selectedAnswer: session.selectedAnswer(messageID: message.id))
         let canAdopt = session.contextChoices?.deletedAt == nil && ChatContextCommands.canAdopt(attempt, in: chat)
         var result: [ChatActionMenuItem] = [
-            .init(id: "copy", title: clarity(message.role == .user ? "copyMessage" : session.selectedAnswer(messageID: message.id)?.revisionID == nil && attempt.map { ChatChannelPresentation($0, checksFormat: false).isUnseparatedRaw } == true ? "copyCurrent" : "copyAnswer")) { copy(displayedText()) },
-            .init(id: "details", title: clarity("details")) { let (owner, current) = currentValues(); present(.message(owner, message, current)) },
-            .init(id: "favorite", title: favorite ? newLabel("unfavorite") : newLabel("favorite")) {
+            .init(id: "copy", title: CommonText.copy.text(language)) { copy(displayedText()) },
+            .init(id: "details", title: CommonText.details.text(language)) { let (owner, current) = currentValues(); present(.message(owner, message, current)) },
+            .init(id: "favorite", title: favorite ? newLabel("unfavorite") : CommonText.favorite.text(language)) {
                 changeMessageChoice(session: session) { value in
                     if value.favoriteMessageIDs.contains(message.id) { value.favoriteMessageIDs.removeAll { $0 == message.id } }
                     else { value.favoriteMessageIDs.append(message.id) }
@@ -1943,21 +1953,21 @@ struct ChatWorkbenchView: View {
             })
         }
         if message.role == .user {
-            result.append(.init(id: "edit", title: clarity("editMessage"), enabled: session.contextChoices?.deletedAt == nil && !chat.isBusy && chat.saveIssue == nil) {
+            result.append(.init(id: "edit", title: CommonText.edit.text(language), enabled: session.contextChoices?.deletedAt == nil && !chat.isBusy && chat.saveIssue == nil) {
                 present(.edit(ChatEdit(kind: .message, sessionID: session.id, messageID: message.id, text: message.text)))
             })
             result.append(.init(id: "generate", title: label("generateReply", "生成回复"), enabled: canRun(session)) {
                 Task { guard stillCurrent(true) else { return }; await run(sessionID: session.id) { try await chat.regenerate(message.id, sessionID: session.id) } }
             })
         } else if let parent = message.parentID {
-            result.append(.init(id: "new-candidate", title: clarity("regenerate"), enabled: canRun(session)) {
+            result.append(.init(id: "new-candidate", title: CommonText.regenerate.text(language), enabled: canRun(session)) {
                 Task { guard stillCurrent(true) else { return }; await run(sessionID: session.id) { try await chat.regenerate(parent, sessionID: session.id) } }
             })
             if let attempt {
                 result += [
                     .init(id: "inspect", title: newLabel("inspectRequest")) { openDataInspector(attemptID: attempt.id) },
                     .init(id: "compare", title: newLabel("compareAnswers")) { present(.comparison(session.id, attempt.id)) },
-                    .init(id: "reproduce", title: clarity("reproduce"), enabled: ChatRunAdmission.allowsReplay(session, attempt: attempt, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil), help: clarity("reproduceHelp")) {
+                    .init(id: "reproduce", title: CommonText.regenerateWithOriginalSettings.text(language), enabled: ChatRunAdmission.allowsReplay(session, attempt: attempt, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil), help: clarity("reproduceHelp")) {
                         Task { guard stillCurrent(true) else { return }; await run(sessionID: session.id) { try await chat.reproduce(attempt.id, sessionID: session.id) } }
                     }
                 ]
@@ -1965,13 +1975,13 @@ struct ChatWorkbenchView: View {
         }
         if message.role == .assistant {
             if message.parentID == nil {
-                result.append(.init(id: "new-candidate", title: clarity("regenerate"), enabled: false))
+                result.append(.init(id: "new-candidate", title: CommonText.regenerate.text(language), enabled: false))
             }
             result.append(.init(id: "sources", title: newLabel("viewSources")) {
                 openSources(messageID: message.id, sessionID: session.id, attemptID: message.attemptID)
             })
             result += [
-                .init(id: "speak", title: clarity("read"), enabled: chat.speechPlaybackState == .idle) {
+                .init(id: "speak", title: CommonText.readAloud.text(language), enabled: chat.speechPlaybackState == .idle) {
                     perform(sessionID: session.id) { try chat.speech.speak(displayedText()) }
                 },
                 .init(id: "adopt", title: clarity("editAnswer"), enabled: canAdopt) {
@@ -2011,8 +2021,8 @@ struct ChatWorkbenchView: View {
                         } catch { report(error.localizedDescription, for: session.id, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
                     }
                 },
-                .init(id: "save", title: clarity("saveAsset")) { Task { guard stillCurrent(true) else { return }; await saveFinal(message.id, sessionID: session.id, useInWorkflow: false) } },
-                .init(id: "workflow", title: label("useWorkflow", "用于工作流")) { Task { guard stillCurrent(true) else { return }; await saveFinal(message.id, sessionID: session.id, useInWorkflow: true) } }
+                .init(id: "save", title: CommonText.saveAsAsset.text(language)) { Task { guard stillCurrent(true) else { return }; await saveFinal(message.id, sessionID: session.id, useInWorkflow: false) } },
+                .init(id: "workflow", title: CommonText.useAnswerInWorkflow.text(language)) { Task { guard stillCurrent(true) else { return }; await saveFinal(message.id, sessionID: session.id, useInWorkflow: true) } }
             ]
         }
         if session.selectedAnswer(messageID: message.id)?.attempt?.outputFormat?.kind == .schema {
@@ -2033,10 +2043,10 @@ struct ChatWorkbenchView: View {
                 let current = currentValues().1 ?? attempt
                 return current.response?.rawText ?? current.rawText
             }
-            result.append(.init(id: "raw", title: clarity("raw"), children: [
+            result += [
                 .init(id: "view-raw", title: clarity("viewRaw")) { present(.raw(attempt.id, rawOutput())) },
                 .init(id: "copy-raw", title: clarity("copyRaw")) { copy(rawOutput()) }
-            ]))
+            ]
         }
         if siblings.count > 1 {
             result.append(.init(id: "candidates", title: clarity("candidates"), children: siblings.enumerated().map { index, sibling in
@@ -2073,8 +2083,7 @@ struct ChatWorkbenchView: View {
     }
 
     private func organizedMessageMenu(_ commands: [ChatActionMenuItem], user: Bool) -> [ChatActionMenuItem] {
-        ChatMessageMenuOrganization.organize(commands, contextTitle: clarity("context"),
-            generationTitle: clarity("generation"), user: user)
+        ChatMessageMenuOrganization.organize(commands, user: user)
     }
 
     private func messageCard(_ message: ChatMessage, session: ChatSession,
@@ -2273,7 +2282,7 @@ struct ChatWorkbenchView: View {
     }
 
     private func presetsRow(_ session: ChatSession) -> some View {
-        let title = newLabel("commonPresets")
+        let title = CommonText.chatPresets.text(language)
         let canApply = chat.isLoaded && !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil
         return HStack(spacing: WorkbenchDesign.Space.block) {
             Text(title)

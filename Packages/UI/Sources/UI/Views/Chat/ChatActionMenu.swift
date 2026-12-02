@@ -9,18 +9,20 @@ struct ChatActionMenuItem: Identifiable {
     let help: String?
     let enabled: Bool
     let selected: Bool
+    let destructive: Bool
     let isSeparator: Bool
     let children: [ChatActionMenuItem]?
     var isCurrent: @MainActor () -> Bool = { true }
     let action: (@MainActor () -> Void)?
 
     init(id: String, title: String, enabled: Bool = true, selected: Bool = false,
-         children: [ChatActionMenuItem]? = nil, isSeparator: Bool = false, help: String? = nil, action: (@MainActor () -> Void)? = nil) {
+         children: [ChatActionMenuItem]? = nil, isSeparator: Bool = false, destructive: Bool = false, help: String? = nil, action: (@MainActor () -> Void)? = nil) {
         self.id = id
         self.title = title
         self.help = help
         self.enabled = enabled
         self.selected = selected
+        self.destructive = destructive
         self.isSeparator = isSeparator
         self.children = children
         self.action = action
@@ -358,7 +360,7 @@ struct ChatLegacyActionMenu: NSViewRepresentable {
             .environment(\.workbenchMenuContext, inherited + ":" + contextID)
     }
     static func convert(_ item: ChatActionMenuItem) -> WorkbenchPopupItem {
-        .init(id: item.id, title: item.title, help: item.help, enabled: item.enabled, checked: item.selected,
+        .init(id: item.id, title: item.title, role: item.destructive ? .destructive : .normal, help: item.help, enabled: item.enabled, checked: item.selected,
             separator: item.isSeparator, children: (item.children ?? []).map(convert), isCurrent: item.isCurrent, action: item.action)
     }
 }

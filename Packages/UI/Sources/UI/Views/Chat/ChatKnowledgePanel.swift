@@ -23,7 +23,7 @@ struct ChatKnowledgePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(workflowText(copyLanguage, "chat.knowledgePanel.findMaterialsByKeywords")).font(.headline)
+            Text(CommonText.references.text(copyLanguage)).font(.headline)
             VStack(alignment: .leading, spacing: 8) {
                 DisclosureGroup(workflowText(copyLanguage, "chat.knowledgePanel.howMatchingWorks")) {
                     Text(workflowText(copyLanguage, "chat.knowledgePanel.matchesKeywordsLexicallyItIsNotVectorSearchSelectingA")).font(.caption).foregroundStyle(.secondary)
@@ -56,12 +56,14 @@ struct ChatKnowledgePanel: View {
                             }
                         }))
                         WorkbenchMenu {
-                            WorkbenchMenuAction(workflowText(copyLanguage, "chat.quoteSelection")) { quote(document.id) }
                             WorkbenchMenuAction(workflowText(copyLanguage, "chat.sourceOriginal")) { preview(document.material.reference) }
+                            WorkbenchMenuAction(workflowText(copyLanguage, "chat.quoteSelection")) { quote(document.id) }
                             if !chat.ownsPersonalMemory && !chat.isTemporary {
+                                WorkbenchMenuDivider()
                                 WorkbenchMenuAction(workflowText(copyLanguage, "chat.knowledgePanel.copyToPersonalCollection")) { copy(document.id, toPersonal: true) }
                             }
-                            WorkbenchMenuAction(workflowText(copyLanguage, chat.ownsPersonalMemory ? "chat.knowledgePanel.removePersonal" : "chat.knowledgePanel.removeFromSearchCollection")) {
+                            WorkbenchMenuDivider()
+                            WorkbenchMenuAction(workflowText(copyLanguage, chat.ownsPersonalMemory ? "chat.knowledgePanel.removePersonal" : "chat.knowledgePanel.removeFromSearchCollection"), role: .destructive) {
                                 change { try chat.removeKnowledgeDocument(document.id) }
                             }.help(workflowText(copyLanguage, "chat.knowledgePanel.removeHelp"))
                         } label: { Image(systemName: "ellipsis") }

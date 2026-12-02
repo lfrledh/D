@@ -51,31 +51,24 @@ extension ChatActionMenuItem {
         let guarded: (@MainActor () -> Void)?
         if let action { guarded = { if valid() { action() } } } else { guarded = nil }
         var value = Self(id: id, title: title, enabled: enabled, selected: selected,
-            children: children?.map { $0.validated(valid) }, isSeparator: isSeparator, help: help, action: guarded)
+            children: children?.map { $0.validated(valid) }, isSeparator: isSeparator, destructive: destructive, help: help, action: guarded)
         value.isCurrent = { isCurrent() && valid() }
         return value
     }
 }
 
 enum ChatMessageMenuOrganization {
-    static func organize(_ commands: [ChatActionMenuItem], contextTitle: String, generationTitle: String, user: Bool) -> [ChatActionMenuItem] {
-        func rows(_ ids: [String]) -> [ChatActionMenuItem] { ids.compactMap { id in commands.first { $0.id == id } } }
-        var result = rows(["favorite", "quote", "fork"])
-        if let context = commands.first(where: { $0.id == "context" }) {
-            result.append(.init(id: "context", title: contextTitle, children: [context]))
-        }
-        let generation = rows(["generate", "new-candidate", "compare", "edit", "adopt", "adopt-partial", "candidates", "versions", "reproduce"])
-        if !generation.isEmpty {
-            result.append(.init(id: "separator-generation", title: "", isSeparator: true))
-            result.append(.init(id: "generation", title: generationTitle, children: generation))
-        }
-        for (key, ids) in [("assets", ["save", "workflow", "artifact", "fields"]),
-                           ("speech", ["speak", "pause-reading", "resume-reading", "stop-reading"]),
-                           ("details", ["sources", "raw", "details"])] {
-            let group = rows(ids)
-            if !group.isEmpty { result.append(.init(id: "separator-" + key, title: "", isSeparator: true)); result += group }
-        }
-        return result
+    static func organize(_ commands: [ChatActionMenuItem], user: Bool) -> [ChatActionMenuItem] {
+        let speech = commands.contains { $0.id == "stop-reading" }
+            ? ["pause-reading", "resume-reading", "stop-reading"] : ["speak"]
+        let groups = user
+            ? [["details"], ["generate", "edit"], ["favorite", "context"], ["copy", "quote", "fork"]]
+            : [["sources", "details", "view-raw"],
+               ["new-candidate", "reproduce", "adopt-partial", "adopt", "compare", "candidates", "versions"],
+               ["favorite", "context"],
+               ["copy", "copy-raw", "quote"] + speech + ["fork", "save", "artifact", "fields", "workflow"]]
+        let visible = groups.flatMap { $0 }.compactMap { id in commands.first { $0.id == id } }
+        return ChatActionMenuItem.grouped(visible, ids: groups)
     }
     static func primaryIDs(user: Bool, compact: Bool = false) -> [String] {
         compact ? ["copy"] : user ? ["copy", "edit"] : ["copy", "new-candidate", "speak"]
