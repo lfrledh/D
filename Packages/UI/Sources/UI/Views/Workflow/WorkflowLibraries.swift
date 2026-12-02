@@ -126,6 +126,8 @@ struct WorkflowLibraryFilters: View {
                 WorkbenchMenuForEach(tags, id: \.self) { tag in
                     WorkbenchMenuToggle(tag, isOn: Binding(get: { selected.contains(tag) }, set: { if $0 { selected.insert(tag) } else { selected.remove(tag) } }))
                 }
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(workflowText(language, "canvas.library.clear")) { selected = [] }.disabled(selected.isEmpty)
             } label: { Label(workflowText(language, "canvas.library.filter") + (selected.isEmpty ? "" : " (\(selected.count))"), systemImage: "line.3.horizontal.decrease") }
             if !selected.isEmpty {
                 Button { selected = [] } label: { Image(systemName: "xmark.circle") }

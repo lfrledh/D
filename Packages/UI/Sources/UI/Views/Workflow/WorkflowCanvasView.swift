@@ -197,6 +197,7 @@ public struct WorkflowCanvasView: View {
     @State private var runDockWidth: CGFloat = 0
     @State private var cornerToolsWidth: CGFloat = 0
     @State private var captureWidth: CGFloat = 0
+    @State private var nodeToolDetails: WorkflowFixedToolPresentation?
     @State private var filterInspector: WorkflowFilterInspectorProjection?
     @State private var commandScope = WorkbenchCommandScope()
     @State private var narrowLibrary = false
@@ -321,6 +322,14 @@ public struct WorkflowCanvasView: View {
             }.keyboardShortcut(.defaultAction)
             Button(workspaceText(languageStore, "cancel"),role:.cancel) { pendingHistoryRetry=nil }.keyboardShortcut(.cancelAction)
         } message: { Text(workspaceText(languageStore, "retryHistoryExplanation")) }
+        .workbenchSheet(item: $nodeToolDetails, title: workflowText(languageStore, "childPanel.name.tools")) { request in
+            WorkflowFixedToolSheet(controller: controller, reference: request.reference,
+                onClose: { nodeToolDetails = nil }, onCopy: {
+                    nodeToolDetails = nil
+                    rememberViewContext()
+                    controller.openToolCopy(request.reference, suffix: workflowText(languageStore, "workflow.language.tools.copySuffix"))
+                })
+        }
         .workbenchSheet(isPresented: $toolsPresented, title: workflowText(languageStore, extractSelection ? "workflow.language.tools.selectionTitle" : "workflow.language.tools.title")) {
             VStack(alignment: .leading) {
                 WorkbenchRequestCloseButton(title: workflowText(languageStore, "childPanel.close"), fallback: { toolsPresented = false }).padding([.top, .leading])
@@ -500,7 +509,7 @@ public struct WorkflowCanvasView: View {
 
     private func navigationStamp(_ commands: WorkbenchCanvasCommands) -> NavigationStamp {
         let actions = commands.workflow + commands.templates + commands.workflowChoices.map(\.command)
-            + [commands.save, commands.retrySave].compactMap { $0 }
+            + [commands.save, commands.retrySave, commands.createCustomNode, commands.manageNodes].compactMap { $0 }
         return NavigationStamp(context: commands.navigationContextID, visible: contentVisible,
             document: commands.documentDescription, availableGraphs: controller.graphs.map(\.id),
             pending: pendingSavingTargets, items: actions.map { .init(title: $0.title, enabled: $0.isEnabled) })
@@ -573,13 +582,7 @@ public struct WorkflowCanvasView: View {
                     inspectedNodeID: inspectedNodeID, runTargetNodeID: validRunTarget?.id,
                     planMarks: currentPlanMarks,
                     onPlan: presentPlan, onSetRunTarget: setRunTarget,
-                    onPlanRange: { id, mode in
-                        guard let graph = controller.rootGraph, controller.bodyPath.isEmpty, !isReadOnly else { return }
-                        setRunTarget(id); runRange = mode; presentWorkspacePlan(id,mode:mode)
-                    }, onViewResults: { id in
-                        guard let node=controller.graph?.nodes.first(where:{$0.id == id}) else { return }
-                        revealLibrary(.init(controller: controller, source: .node(id), name: node.title))
-                    }, nodeSizeObserver: { id, size in
+                    onPlanRange: planNodeRange, onViewResults: viewNodeResults, nodeSizeObserver: { id, size in
                         guard camera.owner == ObjectIdentifier(controller),
                               camera.context == measuredContext, viewContext == measuredContext else { return }
                         measuredCardSizes[id] = size
@@ -629,14 +632,11 @@ public struct WorkflowCanvasView: View {
                               let target = controller.assetBindingTarget(nodeID: node) else { return false }
                         Task { await controller.bindLibraryAsset(projectID: project, assetID: asset, target: target) }
                         return true
-                    }, onInspect: { id in
-                        guard controller.graph?.nodes.contains(where: { $0.id == id }) == true else { return }
-                        controller.selectedNodeIDs = []; controller.selectedNodeID = id; selectedConnectionID = nil
-                        panelsState.inspect(id); showInspector = true; narrowLibrary = false
-                    }, onClearSelection: { panelsState.clearSelection() },
+                    }, onInspect: inspectNode, onClearSelection: { panelsState.clearSelection() },
                     onRequestKeyboardFocus: {
                         if contentVisible { workspaceKeyboardFocused = true }
-                    }, onQuickUse: onQuickUse)
+                    }, onQuickUse: onQuickUse, onViewInternals: { nodeToolDetails = .init(reference: $0) },
+                    blankMenu: { canvasContextRows }, selectionMenu: { selectedContextRows })
                     .onPreferenceChange(WorkflowFilterInspectorProjectionKey.self) { filterInspector = $0 }
 
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -787,7 +787,7 @@ public struct WorkflowCanvasView: View {
                 Spacer()
             }.padding(14)
         } else if let node = selectedNodes.first {
-            WorkflowNodeInspector(controller: controller, metadata: metadata, filterInspector: filterInspector, node: node,
+            WorkflowNodeInspector(controller: controller, metadata: metadata, filterInspector: filterInspector, menu: inspectorMenu(for: node), node: node,
                     readOnly: isReadOnly, onTextModel: { guard selectForAction(node) else { return }; guarded(onTextModel)() }, onImageModel: { guard selectForAction(node) else { return }; guarded(onImageModel)() },
                     onAdditionalModel: { kind in guard selectForAction(node) else { return }; guarded { onAdditionalModel(kind) }() },
                     onImport: { id in guard !isReadOnly else { return }; onImport(id) },
@@ -816,6 +816,60 @@ public struct WorkflowCanvasView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 16)
             }
+        }
+    }
+
+    private func inspectNode(_ id: UUID) {
+        guard controller.graph?.nodes.contains(where: { $0.id == id }) == true else { return }
+        controller.selectedNodeIDs = []; controller.selectedNodeID = id; selectedConnectionID = nil
+        panelsState.inspect(id); showInspector = true; narrowLibrary = false
+    }
+
+    private func viewNodeResults(_ id: UUID) {
+        guard let node = controller.graph?.nodes.first(where: { $0.id == id }) else { return }
+        revealLibrary(.init(controller: controller, source: .node(id), name: node.title))
+    }
+
+    private func planNodeRange(_ id: UUID, mode: Int) {
+        guard controller.rootGraph != nil, controller.bodyPath.isEmpty, !isReadOnly else { return }
+        setRunTarget(id); runRange = mode; presentWorkspacePlan(id, mode: mode)
+    }
+
+    private func inspectorMenu(for node: WorkflowNode) -> WorkflowNodeMenu? {
+        guard let root = controller.rootGraph, let graph = controller.graph, graph.nodes.contains(node) else { return nil }
+        let scope = WorkflowCanvasScope(rootGraphID: root.id, rootRevision: root.revision, graphID: graph.id,
+            bodyPath: controller.bodyPath, projectID: controller.projectID, instanceID: controller.projectInstanceID)
+        return WorkflowNodeMenu(controller: controller, node: node, scope: scope,
+            definition: controller.registry.definition(for: node, tools: controller.tools), readOnly: isReadOnly,
+            languageStore: languageStore, onPlan: presentPlan, onSetRunTarget: setRunTarget,
+            onPlanRange: planNodeRange, onViewResults: viewNodeResults, onQuickUse: onQuickUse, onInspect: inspectNode,
+            onViewInternals: { nodeToolDetails = .init(reference: $0) })
+    }
+
+    @WorkbenchMenuBuilder private var canvasContextRows: WorkbenchMenuRows {
+        let commands = canvasCommands
+        for command in commands.edit.dropFirst(2) {
+            WorkbenchMenuAction(command.title, id: "canvas." + command.title, action: command.action).disabled(!command.isEnabled)
+        }
+        WorkbenchMenuDivider()
+        for command in commands.zoom {
+            WorkbenchMenuAction(command.title, id: "canvas." + command.title, action: command.action).disabled(!command.isEnabled)
+        }
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(commands.legend.title, action: commands.legend.action).disabled(!commands.legend.isEnabled)
+    }
+
+    @WorkbenchMenuBuilder private var selectedContextRows: WorkbenchMenuRows {
+        let commands = canvasCommands
+        let selectedIDs = controller.selectedNodeIDs
+        if let command = commands.createCustomNode {
+            WorkbenchMenuAction(command.title, action: command.action).disabled(!command.isEnabled)
+                .validation { controller.selectedNodeIDs == selectedIDs }
+        }
+        WorkbenchMenuDivider()
+        if let clear = commands.edit.last {
+            WorkbenchMenuAction(clear.title, action: clear.action).disabled(!clear.isEnabled)
+                .validation { controller.selectedNodeIDs == selectedIDs }
         }
     }
 
@@ -1230,12 +1284,12 @@ public struct WorkflowCanvasView: View {
             action("workflow.action.undo", enabled: controller.canEditCanvas && controller.canUndo, editing: true) { controller.undo() },
             action("workflow.action.redo", enabled: controller.canEditCanvas && controller.canRedo, editing: true) { controller.redo() },
             action("workflow.selection.all", editing: true) { controller.selectedNodeID = nil; selectedConnectionID = nil; controller.selectedNodeIDs = Set(controller.graph?.nodes.map(\.id) ?? []) },
-            action("workflow.selection.clear", editing: true) { controller.selectedNodeID = nil; controller.selectedNodeIDs = []; selectedConnectionID = nil },
-            action("refinement.workflow.extractSelection", enabled: controller.canEditCanvas && !selectedNodes.isEmpty, editing: true) {
-                if let node = selectedNodes.first, selectedNodes.count == 1 { controller.selectedNodeIDs = [node.id] }
-                extractSelection = true; toolsPresented = true
-            }
+            action("workflow.selection.clear", editing: true) { controller.selectedNodeID = nil; controller.selectedNodeIDs = []; selectedConnectionID = nil }
         ], legend: action("refinement.workflow.typeLegend") { portLegendPresented = true })
+        commands.createCustomNode = action("refinement.workflow.extractSelection", enabled: controller.canEditCanvas && !selectedNodes.isEmpty, editing: true) {
+            if let node = selectedNodes.first, selectedNodes.count == 1 { controller.selectedNodeIDs = [node.id] }
+            extractSelection = true; toolsPresented = true
+        }
         commands.scope = commandScope
         commands.controllerID = ObjectIdentifier(controller)
         commands.documentDescription = publishDocumentDescription
@@ -1244,8 +1298,8 @@ public struct WorkflowCanvasView: View {
                              action("systemMenu." + (showLibrary ? "hideRight" : "showRight")) { showLibrary.toggle() }]
         // Do not read the observable zoom here: this provider is on the retained
         // page, while only the camera leaf subscribes to continuous zoom updates.
-        commands.zoom = [action("systemMenu.zoomIn", enabled: !viewportInteractionLocked) { changeMenuZoom(multiplier: 1.2) },
-                         action("systemMenu.zoomOut", enabled: !viewportInteractionLocked) { changeMenuZoom(multiplier: 1 / 1.2) },
+        commands.zoom = [action(CommonText.zoomInCanvas.rawValue, enabled: !viewportInteractionLocked) { changeMenuZoom(multiplier: 1.2) },
+                         action(CommonText.zoomOutCanvas.rawValue, enabled: !viewportInteractionLocked) { changeMenuZoom(multiplier: 1 / 1.2) },
                          action("systemMenu.actualSize", enabled: !viewportInteractionLocked) { changeMenuZoom(actual: true) },
                          action("systemMenu.fit", enabled: !viewportInteractionLocked && camera.hasViewport) { if let canvasViewport = camera.viewport { fitAllNodes(targetWidth: canvasViewport.clip.width) } }]
         commands.run = action("workflow.dock.run", enabled: !controller.isRunning && !controller.hasPendingSaves && validRunTarget != nil && controller.canEditCanvas && controller.bodyPath.isEmpty) {
@@ -1772,6 +1826,7 @@ private struct WorkflowNodeInspector: View {
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
     var filterInspector: WorkflowFilterInspectorProjection? = nil
+    var menu: WorkflowNodeMenu? = nil
     let node: WorkflowNode?
     let readOnly: Bool
     let onTextModel: () -> Void
@@ -1994,13 +2049,33 @@ private struct WorkflowNodeInspector: View {
             modelChoices: controller.modelChoices, assets: controller.availableAssets,
             tools: controller.tools, language: languageStore)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
-            Text(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
-                .font(.system(size: WorkbenchDesign.Font.title, weight: .semibold))
+            HStack {
+                Text(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [node], language: languageStore))
+                    .font(.system(size: WorkbenchDesign.Font.title, weight: .semibold))
+                Spacer(minLength: 0)
+                if let menu {
+                    if let projection = filterInspector, projection.nodeID == node.id,
+                       projection.projectID == controller.projectID, projection.instanceID == controller.projectInstanceID,
+                       projection.graphID == controller.graph?.id {
+                        WorkflowAssetContainerView(controller: controller, node: node, presentation: projection.presentation)
+                            .providingNodeChrome(hostsDetails: false) { candidateRows, _ in
+                                AnyView(inspectorMenuButton(menu.rows(container: candidateRows)))
+                            }
+                    } else { inspectorMenuButton(menu.rows()) }
+                }
+            }
             if let detail = resolved.detail {
                 Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, WorkbenchDesign.Space.labelInset).padding(.top, WorkbenchDesign.Space.iconLabelGap).padding(.bottom, WorkbenchDesign.Space.segmentGap)
+    }
+
+    private func inspectorMenuButton(_ rows: WorkbenchMenuRows) -> some View {
+        WorkbenchMenu { rows } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+            .buttonStyle(WorkbenchChromeButtonStyle())
+            .accessibilityLabel(workflowText(languageStore, "container.more"))
+            .accessibilityIdentifier("workflow-inspector-node-menu")
     }
 
     @ViewBuilder private func filterProperties(_ node: WorkflowNode) -> some View {
@@ -2091,33 +2166,6 @@ private struct WorkflowNodeInspector: View {
             if let annotation = resolved.annotation, annotation != resolved.title {
                 Text(annotation).font(.callout).foregroundStyle(.secondary)
             }
-            let commandScope = controller.rootGraph.flatMap { root in controller.graph.map { graph in
-                WorkflowCanvasScope(rootGraphID: root.id, rootRevision: root.revision, graphID: graph.id,
-                    bodyPath: controller.bodyPath, projectID: controller.projectID, instanceID: controller.projectInstanceID)
-            } }
-            let commandIsCurrent = { commandScope?.isCurrent(in: controller) == true && controller.graph?.nodes.contains(node) == true && controller.canEditCanvas && !readOnly }
-            WorkbenchMenu(workflowText(languageStore, "semantics.nodePlan")) {
-                WorkbenchMenuAction(workflowText(languageStore, "workflow.action.runToHere")) { if commandIsCurrent() { onPlan(node.id, false) } }
-                WorkbenchMenuAction(workflowText(languageStore, "workflow.action.rerunOnly")) { if commandIsCurrent() { onPlan(node.id, true) } }
-                WorkbenchMenuAction(workflowText(languageStore, "workflow.scope.from")) {
-                    if commandIsCurrent() { onPlanRange(node.id,2) }
-                }
-                WorkbenchMenuAction(workflowText(languageStore, "workflow.scope.after")) {
-                    if commandIsCurrent() { onPlanRange(node.id,3) }
-                }
-            }.disabled(readOnly || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
-            if let onQuickUse, controller.registry.definition(for: node, tools: controller.tools)?.modelKind != nil {
-                Button(workflowText(languageStore, "canvas.identity.quickUse", fallback: "在快速生成中使用设置")) {
-                    onQuickUse(node)
-                }
-                .accessibilityIdentifier("canvas-quick-use-" + node.id.uuidString)
-            }
-            if case .invoke(let reference) = node.control {
-                Button(workflowText(languageStore, "canvas.tool.fixedTitle")) {
-                    fixedToolPresentation = .init(reference: reference)
-                }
-                .accessibilityIdentifier("canvas-view-fixed-tool-" + node.id.uuidString)
-            }
             Button { showTechnical.toggle() } label: {
                 HStack {
                     Text(workflowText(languageStore, "canvas.identity.technical", fallback: "技术信息"))
@@ -2134,19 +2182,6 @@ private struct WorkflowNodeInspector: View {
                 WorkflowMetadataRow(workflowText(languageStore, "workflow.metadata.definitionVersion"),
                                     String(node.definitionVersion))
             }
-            HStack {
-                Button(workflowText(languageStore, "workflow.action.copy"),
-                       systemImage: "doc.on.doc") {
-                    guard controller.graph?.nodes.contains(node) == true else { return }
-                    controller.selectedNodeID = node.id; controller.copySelected()
-                }
-                Button(workflowText(languageStore, "workflow.action.delete"),
-                       systemImage: "trash", role: .destructive) {
-                    guard let target = controller.canvasInsertionTarget(), controller.graph?.nodes.contains(node) == true else { return }
-                    controller.deleteNode(id: node.id, target: target)
-                }
-            }
-            .disabled(readOnly || !controller.canEditCanvas)
             if controller.registry.operation(node.operationID)?.definition.interaction == .assetInput {
                 WorkbenchMenu(workflowText(languageStore, "workflow.asset.referenceExisting")) {
                     WorkbenchMenuForEach(controller.availableAssets) { asset in
@@ -3631,6 +3666,13 @@ struct WorkbenchWorkflowNavigation: View {
         let originDescription: String? = original ? consistencyText(languageStore, "copy.copyOnEdit") : copy ? workflowText(languageStore, "workspace.editingCopy") : nil
         return HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             WorkbenchMenu(name) {
+                if let save = commands.save {
+                    WorkbenchMenuAction(save.title, action: save.action).keyboardShortcut("s").disabled(!save.isEnabled)
+                }
+                if state == "failed", let retry = commands.retrySave {
+                    WorkbenchMenuAction(CommonText.retrySaving.text(languageStore), action: retry.action).disabled(!retry.isEnabled)
+                }
+                WorkbenchMenuDivider()
                 WorkbenchSubmenu(workflowText(languageStore, "workflow.management.switch")) {
                     WorkbenchMenuForEach(Array(commands.workflowChoices.indices), id: \.self) { i in
                         let item = commands.workflowChoices[i]
@@ -3646,14 +3688,17 @@ struct WorkbenchWorkflowNavigation: View {
                     }
                 }
                 WorkbenchMenuDivider()
-                if let save = commands.save { WorkbenchMenuAction(save.title, action: save.action).keyboardShortcut("s").disabled(!save.isEnabled) }
                 WorkbenchMenuForEach(Array(commands.workflow.dropFirst().indices), id: \.self) { i in
                     let item = commands.workflow[i]
                     WorkbenchMenuAction(item.title, action: item.action).disabled(!item.isEnabled)
                         .help(i == 1 ? workflowText(languageStore, "workflow.management.interfaceHelp") : i == 2 ? layoutText(languageStore, "exportHelp") : commands.documentDescription ?? layoutText(languageStore, "noDocument"))
                 }
-                if state != "failed", let retry = commands.retrySave {
-                    WorkbenchMenuAction(retry.title, action: retry.action).disabled(!retry.isEnabled)
+                WorkbenchMenuDivider()
+                if let create = commands.createCustomNode {
+                    WorkbenchMenuAction(create.title, action: create.action).disabled(!create.isEnabled)
+                }
+                if let manage = commands.manageNodes {
+                    WorkbenchMenuAction(manage.title, action: manage.action).disabled(!manage.isEnabled)
                 }
             } label: {
                 HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {

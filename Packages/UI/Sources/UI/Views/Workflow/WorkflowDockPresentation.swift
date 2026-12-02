@@ -111,12 +111,12 @@ struct WorkflowCanvasCornerZoom: View {
             }
     }
     @WorkbenchMenuBuilder private var actions: WorkbenchMenuRows {
-        WorkbenchMenuAction(text("zoomIn")) { zoom = min(WorkflowCanvasLayoutPolicy.zoomRange.upperBound, zoom * 1.2) }.disabled(locked)
-        WorkbenchMenuAction(text("zoomOut")) { zoom = max(WorkflowCanvasLayoutPolicy.zoomRange.lowerBound, zoom / 1.2) }.disabled(locked)
-        WorkbenchMenuAction(text("resetZoom")) { zoom = 1 }.disabled(locked)
-        WorkbenchMenuAction(workflowText(language, "refinement.workflow.fitAll"), action: fit).disabled(locked || !canFit)
+        WorkbenchMenuAction(CommonText.zoomInCanvas.text(language)) { zoom = min(WorkflowCanvasLayoutPolicy.zoomRange.upperBound, zoom * 1.2) }.disabled(locked)
+        WorkbenchMenuAction(CommonText.zoomOutCanvas.text(language)) { zoom = max(WorkflowCanvasLayoutPolicy.zoomRange.lowerBound, zoom / 1.2) }.disabled(locked)
+        WorkbenchMenuAction(workflowText(language, "systemMenu.actualSize")) { zoom = 1 }.disabled(locked)
+        WorkbenchMenuAction(workflowText(language, "systemMenu.fit"), action: fit).disabled(locked || !canFit)
         WorkbenchMenuDivider()
-        WorkbenchMenuAction(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%") { precisionVisible = true }.disabled(locked)
+        WorkbenchMenuAction(text("fineZoom")) { precisionVisible = true }.disabled(locked)
     }
 
 }

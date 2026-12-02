@@ -57,6 +57,9 @@ struct WorkflowGraphSurface: View {
     var onClearSelection: () -> Void = {}
     var onRequestKeyboardFocus: () -> Void = {}
     var onQuickUse: ((WorkflowNode) -> Void)? = nil
+    var onViewInternals: ((WorkflowToolReference) -> Void)? = nil
+    var blankMenu: (() -> WorkbenchMenuRows)? = nil
+    var selectionMenu: (() -> WorkbenchMenuRows)? = nil
     @Environment(\.dLanguageStore) private var languageStore
     @GestureState private var gestureScale: CGFloat = 1
     @State private var nodeDrag = WorkflowCanvasNodeDragPresentation()
@@ -133,6 +136,7 @@ struct WorkflowGraphSurface: View {
                                 fallback: "将节点或项目素材拖到这里；拖动输出端口可建立连接。"
                             ))
                             .background(viewportInput(geometry: geometry, layout: layout, scope: scope))
+                            .workbenchContextMenu { if let blankMenu { blankMenu() } }
                         ZStack(alignment: .topLeading) {
                         ForEach(graph.nodes) { node in
                             let position = geometry.displayPosition(node.id)
@@ -156,7 +160,15 @@ struct WorkflowGraphSurface: View {
                                 onSetRunTarget: onSetRunTarget,
                                 onPlanRange: onPlanRange, onViewResults: onViewResults, onQuickUse: onQuickUse,
                                 onBindAsset: onBindAsset,
-                                onInspect: onInspect,
+                                onInspect: onInspect, onViewInternals: onViewInternals, selectionMenu: selectionMenu,
+                                selectForMenu: {
+                                    guard scope.isCurrent(in: controller) else { return }
+                                    if !selectedIDs.contains(node.id) {
+                                        controller.selectedNodeIDs = []
+                                        controller.selectedNodeID = node.id
+                                        selectedConnectionID = nil
+                                    }
+                                },
                                 portVisible: { port, delta in
                                     guard let center = measuredPortCenters[port],
                                           let index = graph.nodes.firstIndex(where: { $0.id == node.id }) else { return false }
@@ -1221,6 +1233,96 @@ private struct WorkflowNodeNotice: ViewModifier {
     }
 }
 
+/// The capsule, the context click and the inspector resolve this same command tree.
+@MainActor struct WorkflowNodeMenu {
+    let controller: WorkflowController
+    let node: WorkflowNode
+    let scope: WorkflowCanvasScope
+    let definition: WorkflowOperationDefinition?
+    let readOnly: Bool
+    let languageStore: UILanguageStore?
+    let onPlan: (UUID, Bool) -> Void
+    let onSetRunTarget: (UUID) -> Void
+    let onPlanRange: ((UUID, Int) -> Void)?
+    let onViewResults: ((UUID) -> Void)?
+    let onQuickUse: ((WorkflowNode) -> Void)?
+    let onInspect: (UUID) -> Void
+    let onViewInternals: ((WorkflowToolReference) -> Void)?
+
+    func rows(container: WorkbenchMenuRows? = nil) -> WorkbenchMenuRows {
+        commandRows(container: container).validation {
+            scope.isCurrent(in: controller) && controller.graph?.nodes.contains(node) == true
+        }
+    }
+
+    @WorkbenchMenuBuilder private func commandRows(container: WorkbenchMenuRows?) -> WorkbenchMenuRows {
+        WorkbenchMenuAction(consistencyText(languageStore, "menu.node.properties"), id: "node.properties") {
+            if scope.isCurrent(in: controller) { onInspect(node.id) }
+        }.featureHelp("MENU-NODE-PROPERTIES", language: languageStore)
+        WorkbenchMenuAction(consistencyText(languageStore, "menu.node.results"), id: "node.results") {
+            if scope.isCurrent(in: controller) { onViewResults?(node.id) }
+        }.featureHelp("MENU-NODE-RESULTS", language: languageStore).disabled(onViewResults == nil)
+        if case .invoke(let reference) = node.control, let onViewInternals {
+            WorkbenchMenuAction(workflowText(languageStore, "workflow.node.viewInternals"), id: "node.internals") {
+                onViewInternals(reference)
+            }.help(workflowText(languageStore, "canvas.tool.fixedTitle"))
+        }
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(workflowText(languageStore, "semantics.nodePlan"), id: "node.plan") {
+            if scope.isCurrent(in: controller) { onPlan(node.id, false) }
+        }.disabled(readOnly || definition == nil)
+        WorkbenchSubmenu(consistencyText(languageStore, "menu.node.scope"), id: "node.scope") {
+            WorkbenchMenuAction(CommonText.runThroughNode.text(languageStore), id: "node.through") { if scope.isCurrent(in: controller) { onPlan(node.id, false) } }.featureHelp("MENU-NODE-THROUGH", language: languageStore).disabled(readOnly || definition == nil)
+            WorkbenchMenuAction(CommonText.runOnlyNode.text(languageStore), id: "node.only") { if scope.isCurrent(in: controller) { onPlan(node.id, true) } }.featureHelp("MENU-NODE-ONLY", language: languageStore).disabled(readOnly || definition == nil)
+            WorkbenchMenuAction(CommonText.rerunFromNode.text(languageStore), id: "node.from") { if scope.isCurrent(in: controller) { onPlanRange?(node.id, 2) } }.help(workflowText(languageStore, "workflow.node.rerunFromHereHelp")).disabled(readOnly || definition == nil || onPlanRange == nil || !controller.bodyPath.isEmpty)
+            WorkbenchMenuAction(CommonText.continueAfterNode.text(languageStore), id: "node.after") { if scope.isCurrent(in: controller) { onPlanRange?(node.id, 3) } }.help(workflowText(languageStore, "workflow.node.continueAfterHelp")).disabled(readOnly || definition == nil || onPlanRange == nil || !controller.bodyPath.isEmpty)
+        }.featureHelp("MENU-NODE-SCOPE", language: languageStore)
+        WorkbenchMenuAction(workflowText(languageStore, "workflow.run.setTarget"), id: "node.target") {
+            if scope.isCurrent(in: controller) { onSetRunTarget(node.id) }
+        }.disabled(readOnly || definition == nil)
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(workflowText(languageStore, controller.selectedNodeIDs.contains(node.id) ? "workflow.selection.remove" : "workflow.language.selection", fallback: controller.selectedNodeIDs.contains(node.id) ? "移出当前选择" : "加入当前选择"), id: "node.select") {
+            guard scope.isCurrent(in: controller) else { return }
+            if controller.selectedNodeIDs.contains(node.id) { controller.selectedNodeIDs.remove(node.id) }
+            else { controller.selectedNodeIDs.insert(node.id) }
+            controller.selectedNodeID = controller.selectedNodeIDs.count == 1 ? controller.selectedNodeIDs.first : nil
+        }
+        if let definition, !WorkflowAssetContainer.isContainer(node.operationID), definition.outputs.contains(where: { $0.kinds.count == 1 && $0.kinds != [.receipt] }) {
+            WorkbenchSubmenu(workflowText(languageStore, "container.addPreview"), id: "node.previewContainer") {
+                WorkbenchMenuForEach(definition.outputs, id: \.id) { port in
+                    WorkbenchMenuAction(WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: false, language: languageStore)) {
+                        guard scope.isCurrent(in: controller), let target = controller.canvasInsertionTarget() else { return }
+                        do { try controller.addPreviewContainer(after: node.id, port: port.id, target: target) }
+                        catch { controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
+                    }.disabled(readOnly || port.kinds.count != 1 || port.kinds == [.receipt])
+                }
+            }
+        }
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(CommonText.duplicate.text(languageStore), id: "node.copy") {
+            guard scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true, controller.canEditCanvas, !readOnly else { return }
+            controller.selectedNodeID = node.id
+            controller.copySelected()
+        }.disabled(readOnly || !controller.canEditCanvas)
+        if let onQuickUse, definition?.modelKind != nil {
+            WorkbenchMenuAction(CommonText.useSettingsInQuickGeneration.text(languageStore), id: "node.quickUse") {
+                if scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true { onQuickUse(node) }
+            }
+        }
+        if let container {
+            WorkbenchMenuDivider()
+            if [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID) {
+                WorkbenchSubmenu(CommonText.candidates.text(languageStore), id: "node.candidates") { container }
+            } else { container }
+        }
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(CommonText.deleteNode.text(languageStore), role: .destructive, id: "node.delete") {
+            guard scope.isCurrent(in: controller), let target = controller.canvasInsertionTarget() else { return }
+            controller.deleteNode(id: node.id, target: target)
+        }.featureHelp("MENU-NODE-DELETE", language: languageStore).disabled(readOnly || !controller.canEditCanvas)
+    }
+}
+
 private struct WorkflowNodeCard: View {
     @State private var containerPresentation = WorkflowContainerPresentation()
     @State private var resizePreview: CGSize?
@@ -1253,6 +1355,9 @@ private struct WorkflowNodeCard: View {
     let onQuickUse: ((WorkflowNode) -> Void)?
     let onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool
     let onInspect: (UUID) -> Void
+    let onViewInternals: ((WorkflowToolReference) -> Void)?
+    let selectionMenu: (() -> WorkbenchMenuRows)?
+    let selectForMenu: () -> Void
     let portVisible: (WorkflowPortIdentity, CGPoint) -> Bool
     let onSelectPort: (WorkflowPortIdentity) -> Void
     let onPortDrag: (WorkflowPortIdentity, CGSize) -> Void
@@ -1277,14 +1382,20 @@ private struct WorkflowNodeCard: View {
         #endif
         // Share only this render's command tree. Each subsequent body still
         // captures the current owner, scope, language and admission state.
-        let commands = nodeActions
-        if isContainer && !collapsed {
+        #if DEBUG
+        let _ = WorkflowCanvasUpdateProbe.nodeMenuBuild?(node.id)
+        #endif
+        let commands = WorkflowNodeMenu(controller: controller, node: node, scope: scope, definition: definition,
+            readOnly: readOnly, languageStore: languageStore, onPlan: onPlan, onSetRunTarget: onSetRunTarget,
+            onPlanRange: onPlanRange, onViewResults: onViewResults, onQuickUse: onQuickUse, onInspect: onInspect,
+            onViewInternals: onViewInternals)
+        if isContainer {
             WorkflowAssetContainerView(controller: controller, node: node, scale: scale, presentation: containerPresentation)
-                .providingNodeChrome { containerActions, enlarge in
-                    AnyView(plate(commands: commands, menu: additionalActions(commands, container: containerActions), enlargement: enlarge))
+                .providingNodeChrome { actions, enlarge in
+                    AnyView(plate(menu: commands.rows(container: actions), enlargement: enlarge))
                 }
         } else {
-            plate(commands: commands, menu: additionalActions(commands, container: nil), enlargement: nil)
+            plate(menu: commands.rows(), enlargement: nil)
         }
     }
 
@@ -1301,7 +1412,7 @@ private struct WorkflowNodeCard: View {
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private func plate(commands: WorkbenchMenuRows, menu: WorkbenchMenuRows, enlargement: AnyView?) -> some View {
+    private func plate(menu: WorkbenchMenuRows, enlargement: AnyView?) -> some View {
         let container = WorkflowAssetContainerView(controller: controller, node: node, scale: scale, height: cardHeight - WorkbenchDesign.Workflow.containerHeaderReserve, presentation: containerPresentation, compactNode: true)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
             HStack(spacing: 6 * scale) {
@@ -1417,23 +1528,25 @@ private struct WorkflowNodeCard: View {
         .background {
             Color.clear.frame(width: cardWidth * scale)
                 .anchorPreference(key: WorkflowNodeToolbarAnchor.self, value: .bounds) { bounds in
-                    soleSelection ? .init(bounds: bounds, content: AnyView(toolbar(commands, menu: menu))) : nil
+                    soleSelection ? .init(bounds: bounds, content: AnyView(toolbar(menu, menu: menu))) : nil
                 }
         }
         .preference(key: WorkflowFilterInspectorProjectionKey.self, value:
-            soleSelection && !collapsed && node.operationID == WorkflowAssetContainer.filterID
+            soleSelection && isContainer
                 ? WorkflowFilterInspectorProjection(nodeID: node.id, graphID: graph.id, projectID: scope.projectID,
                     instanceID: scope.instanceID, presentation: containerPresentation) : nil)
         .dropDestination(for: WorkflowCanvasTransfer.self) { (items: [WorkflowCanvasTransfer], _: CGPoint) -> Bool in
             acceptAsset(items)
         }
-        .workbenchContextMenu { menu }
+        .workbenchContextMenu(beforeOpen: selectForMenu) {
+            if controller.selectedNodeIDs.count > 1, controller.selectedNodeIDs.contains(node.id), let selectionMenu {
+                selectionMenu()
+            } else { menu }
+        }
         .environment(\.workbenchMenuContext, "node:\(scope.projectID):\(scope.instanceID):\(scope.rootGraphID):\(scope.rootRevision):\(scope.bodyPath):\(scope.graphID):\(node.id)")
         .workbenchSurface(.node, group: "node:\(node.id)")
         .accessibilityActions {
-            ForEach((commands.accessibleLeaves + menu.accessibleLeaves).reduce(into: [WorkbenchPopupItem]()) { items, item in
-                if !items.contains(where: { $0.id == item.id }) { items.append(item) }
-            }, id: \.id) { item in
+            ForEach(menu.accessibleLeaves, id: \.id) { item in
                 Button(item.title) { if item.enabled && item.isCurrent() { item.action?() } }.disabled(!item.enabled)
             }
         }
@@ -1470,80 +1583,6 @@ private struct WorkflowNodeCard: View {
             .accessibilityLabel(command.title)
             .help(!command.enabled ? canvasHelpReason(controller, readOnly: readOnly, language: languageStore) ?? command.help ?? command.title : command.title)
         }
-    }
-
-    private func additionalActions(_ commands: WorkbenchMenuRows, container: WorkbenchMenuRows?) -> WorkbenchMenuRows {
-        let leaves = commands.accessibleLeaves
-        var items: [WorkbenchPopupItem] = []
-        if var plan = leaves.first(where: { $0.id == "node.through" }) {
-            plan.id = "node.plan"
-            plan.title = workflowText(languageStore, "workflow.dock.viewPlan")
-            items.append(plan)
-        }
-        items += leaves.filter { $0.id == "node.from" || $0.id == "node.after" }
-        if let quick = leaves.first(where: { $0.id == "node.quickUse" }) {
-            items += WorkbenchMenuDivider().items + [quick]
-        }
-        // Supplementary node and filter actions keep their established admission and owner.
-        let moved = Set(["node.scope", "node.copy", "node.delete", "node.quickUse"])
-        let supplementary = commands.items.filter { !$0.separator && !moved.contains($0.id) }
-        if !supplementary.isEmpty { items += WorkbenchMenuDivider().items + supplementary }
-        if let container { items += WorkbenchMenuDivider().items + container.items }
-        return WorkbenchMenuRows(items: items)
-    }
-
-    @WorkbenchMenuBuilder private var nodeActions: WorkbenchMenuRows {
-        #if DEBUG
-        let _ = WorkflowCanvasUpdateProbe.nodeMenuBuild?(node.id)
-        #endif
-        WorkbenchMenuAction(workflowText(languageStore, "workflow.action.copy"), id: "node.copy") {
-            guard scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true, controller.canEditCanvas, !readOnly else { return }
-            controller.selectedNodeID = node.id
-            controller.copySelected()
-        }.disabled(readOnly || !controller.canEditCanvas)
-        if let onQuickUse, definition?.modelKind != nil {
-            WorkbenchMenuAction(workflowText(languageStore, "canvas.identity.quickUse"), id: "node.quickUse") {
-                if scope.isCurrent(in: controller), controller.graph?.nodes.contains(node) == true { onQuickUse(node) }
-            }
-        }
-        WorkbenchMenuAction(consistencyText(languageStore, "menu.node.properties"), id: "node.properties") {
-            if scope.isCurrent(in: controller) { onInspect(node.id) }
-        }.featureHelp("MENU-NODE-PROPERTIES", language: languageStore)
-        WorkbenchMenuAction(consistencyText(languageStore, "menu.node.results"), id: "node.results") {
-            if scope.isCurrent(in: controller) { onViewResults?(node.id) }
-        }.featureHelp("MENU-NODE-RESULTS", language: languageStore).disabled(onViewResults == nil)
-        if let definition, !isContainer {
-            WorkbenchSubmenu(workflowText(languageStore, "container.addPreview"), id: "node.previewContainer") {
-                WorkbenchMenuForEach(definition.outputs, id: \.id) { port in
-                    WorkbenchMenuAction(WorkflowCanvasPresentation.portTitle(operationID: node.operationID, port: port, input: false, language: languageStore)) {
-                        guard scope.isCurrent(in: controller), let target = controller.canvasInsertionTarget() else { return }
-                        do { try controller.addPreviewContainer(after: node.id, port: port.id, target: target) }
-                        catch { controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
-                    }.disabled(readOnly || port.kinds.count != 1 || port.kinds == [.receipt])
-                }
-            }
-        }
-        WorkbenchMenuDivider()
-        WorkbenchSubmenu(consistencyText(languageStore, "menu.node.scope"), id: "node.scope") {
-            WorkbenchMenuAction(consistencyText(languageStore, "menu.node.through"), id: "node.through") { if scope.isCurrent(in: controller) { onPlan(node.id, false) } }.featureHelp("MENU-NODE-THROUGH", language: languageStore).disabled(readOnly || definition == nil)
-            WorkbenchMenuAction(consistencyText(languageStore, "menu.node.only"), id: "node.only") { if scope.isCurrent(in: controller) { onPlan(node.id, true) } }.featureHelp("MENU-NODE-ONLY", language: languageStore).disabled(readOnly || definition == nil)
-            WorkbenchMenuAction(consistencyText(languageStore, "menu.node.from"), id: "node.from") { if scope.isCurrent(in: controller) { onPlanRange?(node.id, 2) } }.featureHelp("MENU-NODE-FROM", language: languageStore).disabled(readOnly || definition == nil || onPlanRange == nil || !controller.bodyPath.isEmpty)
-            WorkbenchMenuAction(consistencyText(languageStore, "menu.node.after"), id: "node.after") { if scope.isCurrent(in: controller) { onPlanRange?(node.id, 3) } }.featureHelp("MENU-NODE-AFTER", language: languageStore).disabled(readOnly || definition == nil || onPlanRange == nil || !controller.bodyPath.isEmpty)
-        }.featureHelp("MENU-NODE-SCOPE", language: languageStore)
-        WorkbenchMenuAction(workflowText(languageStore, "workflow.run.setTarget"), id: "node.target") {
-            if scope.isCurrent(in: controller) { onSetRunTarget(node.id) }
-        }.disabled(readOnly || definition == nil)
-        WorkbenchMenuAction(workflowText(languageStore, controller.selectedNodeIDs.contains(node.id) ? "workflow.selection.remove" : "workflow.language.selection", fallback: controller.selectedNodeIDs.contains(node.id) ? "移出当前选择" : "加入当前选择"), id: "node.select") {
-            guard scope.isCurrent(in: controller) else { return }
-            if controller.selectedNodeIDs.contains(node.id) { controller.selectedNodeIDs.remove(node.id) }
-            else { controller.selectedNodeIDs.insert(node.id) }
-            controller.selectedNodeID = controller.selectedNodeIDs.count == 1 ? controller.selectedNodeIDs.first : nil
-        }
-        WorkbenchMenuDivider()
-        WorkbenchMenuAction(consistencyText(languageStore, "menu.node.delete"), role: .destructive, id: "node.delete") {
-            guard scope.isCurrent(in: controller), let target = controller.canvasInsertionTarget() else { return }
-            controller.deleteNode(id: node.id, target: target)
-        }.featureHelp("MENU-NODE-DELETE", language: languageStore).disabled(readOnly || !controller.canEditCanvas)
     }
 
     private var modelDescriptor: ModelNodeDescriptor? {

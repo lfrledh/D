@@ -144,6 +144,7 @@ struct ContainerProjectionIdentity: Equatable {
     var height: CGFloat = 270
     private var compactNode: Bool
     private var settingsOnly = false
+    private var hostsCandidateDetails = true
     private var nodeChrome: ((WorkbenchMenuRows, AnyView) -> AnyView)?
     @Environment(\.chatDisplayPreferences) private var displayPreferences
     @Environment(\.colorScheme) private var colorScheme
@@ -174,9 +175,10 @@ struct ContainerProjectionIdentity: Equatable {
         self.compactNode = compactNode
     }
     /// The installed view supplies language, library and navigation to its command closures.
-    func providingNodeChrome(_ build: @escaping (WorkbenchMenuRows, AnyView) -> AnyView) -> Self {
+    func providingNodeChrome(hostsDetails: Bool = true, _ build: @escaping (WorkbenchMenuRows, AnyView) -> AnyView) -> Self {
         var copy = self
         copy.nodeChrome = build
+        copy.hostsCandidateDetails = hostsDetails
         return copy
     }
 
@@ -202,13 +204,24 @@ struct ContainerProjectionIdentity: Equatable {
         Button { presentation.expanded = true } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
         }.buttonStyle(.plain).accessibilityLabel(t("enlarge")).help(t("enlarge.help")).workflowNodeControl(node.id)
-            .workbenchSheet(isPresented: $presentation.expanded, title: displayTitle) {
-                WorkflowAssetContainerView(controller: controller, node: node, forcedStepID: forcedStepID, height: 560, presentation: presentation, expandedPresentation: true).frame(width: 720)
-            }
     }
-    @WorkbenchMenuBuilder var menuActions: WorkbenchMenuRows {
+    @WorkbenchMenuBuilder private var candidateActions: WorkbenchMenuRows {
+        if !expandedPresentation && forcedStepID == nil {
+            WorkbenchMenuAction(workflowText(language, "workflow.node.candidateDetails")) { presentation.expanded = true }
+            WorkbenchMenuDivider()
+        }
+        WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(review && !mutable)
         WorkbenchMenuAction(t("invert")) { selectAll(invert: true) }.disabled(review && !mutable)
-        WorkbenchMenuAction(t("collectAll") + " (\(rows.count))") { collect(rows) }.disabled(rows.isEmpty)
+        WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }
+            .disabled(chosen.isEmpty).help(t("library.add.help"))
+        WorkbenchMenuAction(CommonText.saveAllToProjectAssetLibrary.text(language)) { collect(rows) }.disabled(rows.isEmpty)
+        WorkbenchMenuAction(CommonText.showInProjectAssetLibrary.text(language)) { showInLibrary(chosen.isEmpty ? rows : chosen) }.disabled(rows.isEmpty || navigation == nil)
+        if let item = rows.first(where: { $0.id == currentItem }), let call = sourceCall(item) {
+            WorkbenchMenuAction(CommonText.showSourceOnCanvas.text(language)) { navigation?.source(call) }
+        }
+        WorkbenchMenuDivider()
         if [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID) {
             WorkbenchMenuAction(t("collectionSettings")) {
                 guard let target = controller.canvasInsertionTarget(),
@@ -217,20 +230,9 @@ struct ContainerProjectionIdentity: Equatable {
                 showCollectionSettings = true
             }
         }
-        WorkbenchMenuAction(t("showInLibrary")) { showInLibrary(chosen.isEmpty ? rows : chosen) }.disabled(rows.isEmpty || navigation == nil)
-        if let item = rows.first(where: { $0.id == currentItem }), let call = sourceCall(item) {
-            WorkbenchMenuAction(t("locateSource")) { navigation?.source(call) }
-        }
-        if review { WorkbenchMenuAction(t("rejectAll"), role: .destructive) { rejectAll = true }.disabled(!canDecide) }
-    }
-    @WorkbenchMenuBuilder private var cardMenuActions: WorkbenchMenuRows {
-        menuActions
         if review {
             WorkbenchMenuDivider()
-            WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(!mutable)
-            WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(!mutable)
-            WorkbenchMenuAction(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
-                .help(t("library.add.help"))
+            WorkbenchMenuAction(t("rejectAll"), role: .destructive) { rejectAll = true }.disabled(!canDecide)
         }
     }
 
@@ -276,13 +278,20 @@ struct ContainerProjectionIdentity: Equatable {
         if settingsOnly {
             if review, submission == nil { batchControls }
         } else if let nodeChrome {
-            nodeChrome(cardMenuActions, AnyView(enlargeControl))
+            if hostsCandidateDetails {
+                nodeChrome(candidateActions, AnyView(enlargeControl))
+            .workbenchSheet(isPresented: $presentation.expanded, title: displayTitle) {
+                WorkflowAssetContainerView(controller: controller, node: node, forcedStepID: forcedStepID, height: 560, presentation: presentation, expandedPresentation: true).frame(width: 720)
+            }
+            } else {
+                nodeChrome(candidateActions, AnyView(EmptyView()))
+            }
         } else {
             VStack(spacing: 0) {
                 if expandedPresentation || forcedStepID != nil {
                     HStack {
                         Text(displayTitle).font(.headline); Spacer()
-                        WorkbenchMenu { menuActions } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
+                        WorkbenchMenu { candidateActions } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
                             .buttonStyle(.plain).accessibilityLabel(t("more"))
                     }.padding([.top, .horizontal], 12)
                 }
@@ -375,7 +384,7 @@ struct ContainerProjectionIdentity: Equatable {
                 }.buttonStyle(.plain)
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
-                    Button(t("library.add")) { collect(chosen) }.disabled(chosen.isEmpty)
+                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.disabled(chosen.isEmpty)
                         .buttonStyle(WorkbenchGlassButtonStyle())
                         .help(t("library.add.help"))
                     Spacer(minLength: 0)
