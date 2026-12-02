@@ -355,7 +355,9 @@ final class WorkbenchGlassWP7Tests: XCTestCase {
                 $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height
             })
             let frame = group.frame
-            let readout = group.staticTexts.allElementsBoundByIndex.map(\.label)
+            let readout = group.staticTexts.allElementsBoundByIndex.flatMap { text in
+                [text.label, text.value as? String].compactMap { $0 }
+            }
             XCTAssertTrue(readout.contains { $0.hasPrefix("Fine zoom · ") && $0.hasSuffix("%") })
             check("fine zoom width", frame.width, 560)
             check("fine zoom height", frame.height, 520)
