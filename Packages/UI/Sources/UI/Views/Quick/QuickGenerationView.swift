@@ -31,9 +31,11 @@ struct QuickGenerationView: View {
     @Environment(\.workbenchSidebars) private var sharedSidebars
     @State private var localSidebars = WorkbenchSidebarState()
     private var sidebars: WorkbenchSidebarState { sharedSidebars ?? localSidebars }
-    private enum LeftTab: String, CaseIterable { case settings, assets }
     private enum RightTab: String, CaseIterable { case results, history }
-    @State private var leftTab: LeftTab = .settings
+    @State private var zoom: CGFloat = 1
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
     @State private var rightTab: RightTab = .results
     @State private var detailRun: QuickRunRecord?
     @State private var pendingPreview: WorkflowAssetReference?
@@ -105,88 +107,22 @@ struct QuickGenerationView: View {
             let shell = WorkbenchShellLayout(viewport: geometry.size, navigationTop: navigationTop,
                 requested: sidebars.requestedWidths(at: geometry.size.width), leading: leftShown, trailing: rightShown)
             ZStack(alignment: .topLeading) {
-                VStack(spacing: 10) {
-                    HStack {
-                        Text(quick.category == .text ? workflowText(language, "quick.textWorkspace.singleTitle") : title).font(.headline).lineLimit(1)
-                        Spacer()
-                        if quick.category == .text { textWorkspaceActions }
-                        if let result = selectedMedia, let run = run(containing: result) {
-                            Button(refinementText("resultDetails", fallback: "结果详情"), systemImage: "info.circle") { detailRun = run }
-                                .labelStyle(.iconOnly)
-                                .buttonStyle(WorkbenchIconButtonStyle())
-                                .help(refinementText("resultDetails", fallback: "结果详情"))
-                        }
-                    }
-                    if quick.category == .audio {
-                        audioStage
-                    } else if quick.category == .image || quick.category == .video {
-                        mediaStage
-                    } else {
-                        WorkbenchScrollView {
-                            LazyVStack(alignment: .leading, spacing: 16) {
-                                ForEach(currentRuns) { run in runCard(run) }
-                                if !pastRuns.isEmpty { DisclosureGroup(refinementText("pastCreations", fallback: "以前的创作"), isExpanded: $history) { ForEach(pastRuns) { run in runCard(run) } } }
-                                if quick.visibleRuns.isEmpty { ContentUnavailableView(refinementText("startCreation", fallback: "开始一份创作"), systemImage: "sparkles", description: Text(refinementText("startCreationHelp", fallback: "输入任务后生成；结果会自动保存。"))) }
-                            }.padding(12)
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                    if quick.category == .audio {
-                        let compactAudio = geometry.size.height < 720
-                        let lyrics = quick.draft?.node.parameters["vocal"]?.string == "lyrics" && !quick.audioRequiresWorkflow
-                        WorkbenchScrollView {
-                            QuickAudioInput(quick: quick, continueInWorkflow: onSettingsToCanvas, compact: compactAudio)
-                        }.frame(height: quick.audioRequiresWorkflow ? 94 : lyrics ? (compactAudio ? 198 : 234) : (compactAudio ? 78 : 94))
-                    } else if let definition, let draft = quick.draft,
-                       !definition.fields.filter({ ["task", "promptText"].contains($0.id) }).isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(definition.fields.filter { ["task", "promptText"].contains($0.id) }) { field in
-                                QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID, modelIdentity: draft.node.parameters["modelID"]?.string, field: field, value: WorkflowParameterPresentation.value(field, node: draft.node),
-                                    onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) }, raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) })
-                            }
-                        }.frame(maxHeight: min(180, geometry.size.height * 0.28))
-                    }
-                    if let result = inputImportResult, result.display(language) != nil {
-                        QuickInputImportIssueText(result: result).font(.caption).foregroundStyle(.red)
-                    } else if let issue = visibleIssue(suppressComplexAudio: true) {
-                        WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).font(.caption).foregroundStyle(.red).lineLimit(3).textSelection(.enabled)
-                    }
-                    generationBar
-                    }.padding(12).workbenchPanel(cornerRadius: 16)
-                        .workbenchMeasureLayout("quick-input")
-                }.frame(width: shell.center.width, height: shell.center.height)
+                center
+                    .frame(width: shell.center.width, height: shell.center.height)
                     .workbenchMeasureLayout("quick-center")
                     .position(x: shell.center.midX, y: shell.center.midY)
                     .modifier(WorkbenchSidebarMotion(expanded: leftShown))
                     .modifier(WorkbenchSidebarMotion(expanded: rightShown))
                 WorkbenchSidebar(leading: true, expanded: leftShown,
-                    title: consistencyText(language, quick.category == .audio ? "tabs.settings" : "tabs." + leftTab.rawValue),
+                    title: consistencyText(language, "tabs.settings"),
                     identifier: "quick-settings-toggle", hostIdentifier: "quick-settings-host",
-                    toggle: { sidebars.leading.toggle() }, header: quick.category == .audio ? nil : { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.tools"), selection: $leftTab, choices: [
-                                (.settings, consistencyText(language, "tabs.settings")), (.assets, consistencyText(language, "tabs.assets"))], helpPrefix: "TAB-QUICK-LEFT-", measurementScope: "quick-left")) }) {
-                        if quick.category == .audio {
-                            WorkbenchScrollView { VStack(alignment: .leading, spacing: 16) { modelHeader; QuickAudioSettings(quick: quick) }.padding(.bottom, 16) }
-                        } else {
-                        VStack(spacing: 0) {
-
-                            WorkbenchSidebarPages(selection: leftTab, choices: LeftTab.allCases, identifier: "quick-left") { tab in
-                                if tab == .settings { VStack(spacing: 0) { modelHeader; parameterPanel(assets: false) } }
-                                else { VStack(spacing: 0) {
-                                    HStack(spacing: 8) {
-                                        Button(layoutText(language, "importAsset"), action: onImportAsset).help(importTargetTitle)
-                                        Button(layoutText(language, "expandAssets"), action: onOpenLibrary)
-                                    }.padding(.horizontal, 12).padding(.vertical, 8)
-                                    if !inputReferences.isEmpty {
-                                        ScrollView(.horizontal) { HStack {
-                                            ForEach(inputReferences, id: \.self) { reference in
-                                                Button { preview = reference } label: { QuickInputAssetName(store: quick.store, reference: reference) }
-                                            }
-                                        }.padding(.horizontal, 12).padding(.vertical, 10) }.frame(maxHeight: 56)
-                                    }
-                                    parameterPanel(assets: true)
-                                } }
-                            }
-                        }
+                    toggle: { sidebars.leading.toggle() }) {
+                    WorkbenchScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            modelHeader
+                            if quick.category == .audio { QuickAudioSettings(quick: quick) }
+                            else { settings }
+                        }.padding(.horizontal, 8).padding(.bottom, 8)
                     }
                 }.frame(width: shell.widths.leading, height: shell.panelHeight)
                     .position(x: shell.panel(leading: true).midX, y: shell.panel(leading: true).midY)
@@ -195,45 +131,15 @@ struct QuickGenerationView: View {
                     identifier: "quick-assets-toggle", hostIdentifier: "quick-assets-host",
                     toggle: { sidebars.trailing.toggle() }, header: { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.output"), selection: $rightTab, choices: [
                                 (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-", measurementScope: "quick-right")) }) {
-                        VStack(spacing: 0) {
-
-                            WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
-                                if tab == .results {
-                        let references = mediaReferences
-                        let selectedReference = selectedMedia(in: references)
+                    WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
                         WorkbenchScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                Text(refinementText("resultsAndCandidates", fallback: "结果与候选")).font(.caption.bold())
-                                ForEach(Array(references.enumerated()), id: \.element) { index, reference in
-                                    Button { selectedResults[quick.category] = reference } label: {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            if reference.kind == .image { QuickAssetPreview(store: quick.store, reference: reference, compact: true).frame(height: 100) }
-                                            if quick.category == .audio { QuickAudioCandidate(store: quick.store, reference: reference, attempt: run(containing: reference)?.attemptIndex) }
-                                            else { QuickInputAssetName(store: quick.store, reference: reference)
-                                            Text(WorkflowCanvasPresentation.kind(reference.kind, language: language)).font(.caption).foregroundStyle(.secondary) }
-                                        }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(selectedReference == reference ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                                            .contentShape(.interaction, RoundedRectangle(cornerRadius: 10))
-                                    }.buttonStyle(.plain)
-                                        .modifier(QuickAudioCandidateAccessibility(enabled: quick.category == .audio,
-                                            index: index, count: references.count, selected: selectedReference == reference))
-                                }
-                                if references.isEmpty {
-                                    ForEach(quick.visibleRuns) { run in runCard(run) }
-                                    if quick.visibleRuns.isEmpty { Text(refinementText("noResults", fallback: "尚无结果")).foregroundStyle(.secondary).padding() }
-                                }
-                            }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 16)
+                            VStack(alignment: .leading, spacing: 8) {
+                                if tab == .results { results }
+                                else { ForEach(quick.visibleRuns) { run in historyRow(run) } }
+                            }.padding(.horizontal, 8).padding(.bottom, 8)
                         }
-                                } else {
-                                    WorkbenchScrollView { LazyVStack(alignment: .leading, spacing: 10) {
-                                ForEach(quick.visibleRuns) { run in
-                                    Button { detailRun = run } label: { HStack { Text(run.createdAt, style: .time); Text(statusTitle(run.status)); Spacer(); Image(systemName: "info.circle") } }
-                                }
-                                    }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 16) }
-                                }
-                            }
-                        }
-                    }.frame(width: shell.widths.trailing, height: shell.panelHeight)
+                    }
+                }.frame(width: shell.widths.trailing, height: shell.panelHeight)
                     .position(x: shell.panel(leading: false).midX, y: shell.panel(leading: false).midY)
             }.frame(width: geometry.size.width, height: geometry.size.height)
                 .environment(\.workbenchMaximumSidebarWidth, WorkbenchShellLayout.maximumWidth(at: geometry.size.width))
@@ -320,150 +226,253 @@ struct QuickGenerationView: View {
         case .audio: "waveform"
         }
     }
-    private func parameterPanel(assets: Bool) -> some View {
-                WorkbenchScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-
-                        if let definition, let draft = quick.draft {
-                            if assets {
-                            if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
-                                Text(baselineText(language, "label.referenceTextOptional")).font(.subheadline)
-                                TextEditor(text: Binding(get: { draft.inputs["content"]?.datum?.text ?? "" },
-                                    set: { quick.setInput("content", value: $0.isEmpty ? nil : .data(.text($0)), draftID: draft.id) }))
-                                    .frame(minHeight: 100).padding(6).workbenchInputSurface()
-                            }
-                            ForEach(definition.inputs.filter { $0.assetListKind != nil || !["task", "prompt", "content"].contains($0.id) }) { port in
-                                VStack(alignment: .leading) {
-                                    Text(WorkflowCanvasPresentation.portTitle(operationID: draft.node.operationID, port: port, input: true, language: language) +
-                                         (port.required ? baselineText(language, "required") : baselineText(language, "optional"))).font(.subheadline)
-                                    if port.assetListKind != nil {
-                                        switch assetListPresentation(port: port, draftID: draft.id) {
-                                        case .valid(let items):
-                                            ForEach(items) { item in
-                                                if let ordinal = items.firstIndex(where: { $0.id == item.id }),
-                                                   case .asset(let reference) = item.value {
-                                                    HStack {
-                                                        Text("\(ordinal + 1).")
-                                                        QuickInputAssetName(store: quick.store, reference: reference)
-                                                        Spacer()
-                                                        Button(refinementText("moveUp", fallback: "上移")) { editInput { try quick.moveInputAsset(item.id, by: -1, port: port, draftID: draft.id) } }
-                                                            .disabled(ordinal == 0)
-                                                        Button(refinementText("moveDown", fallback: "下移")) { editInput { try quick.moveInputAsset(item.id, by: 1, port: port, draftID: draft.id) } }
-                                                            .disabled(ordinal == items.count - 1)
-                                                        Button(refinementText("removeInput", fallback: "移除")) { editInput { try quick.removeInputAsset(item.id, port: port, draftID: draft.id) } }
-                                                    }
-                                                }
-                                            }
-                                            if items.isEmpty { Text(refinementText("unboundInput", fallback: "未绑定输入")).foregroundStyle(.secondary) }
-                                        case .invalid(let issue):
-                                            Text(refinementText("invalidInput", fallback: "已保存的输入无效：") + issue).foregroundStyle(.red).textSelection(.enabled)
-                                            Button(refinementText("clearInput", fallback: "清空整个输入")) {
-                                                editInput {
-                                                    try quick.clearInputAssetList(port: port, draftID: draft.id,
-                                                                                  expectedNode: draft.node, expectedInputs: draft.inputs)
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        HStack {
-                                            Text(draft.inputs[port.id] == nil ? refinementText("unboundInput", fallback: "未绑定输入") : refinementText("savedInput", fallback: "已保存输入快照")).foregroundStyle(.secondary)
-                                            Spacer()
-                                            if draft.inputs[port.id] != nil {
-                                                Button(baselineText(language, "label.remove", fallback: refinementText("removeInput", fallback: "移除"))) { quick.setInput(port.id, value: nil, draftID: draft.id) }
-                                            }
-                                        }
-                                    }
-                                    HStack {
-                                        Button(baselineText(language, "label.importAction")) {
-                                            _ = startInputAction { ticket in await importInput(port: port, draft: draft, ticket: ticket) }
-                                        }
-                                        Button(inputLabel("paste")) {
-                                            _ = startInputAction { ticket in await pasteInput(port: port, draft: draft, ticket: ticket) }
-                                        }
-                                        .disabled(inputAction != nil)
-                                    }
-                                    .disabled(inputAction != nil)
-                                    HStack(spacing: 8) {
-                                        Text(inputLabel("dropFiles"))
-                                            .frame(maxWidth: .infinity, minHeight: 34)
-                                            .workbenchInputSurface()
-                                            .dropDestination(for: URL.self) { urls, _ in
-                                                guard !urls.isEmpty else { return false }
-                                                return startInputAction { ticket in
-                                                    await applyInput(urls.map(QuickInputImport.Item.file), port: port, draft: draft, ticket: ticket)
-                                                }
-                                            }
-                                        Text(inputLabel("dropAssets"))
-                                            .frame(maxWidth: .infinity, minHeight: 34)
-                                            .workbenchInputSurface()
-                                            .dropDestination(for: WorkflowCanvasTransfer.self) { items, _ in
-                                                guard !items.isEmpty else { return false }
-                                                return startInputAction { ticket in
-                                                    await applyInput(items.map(QuickInputImport.Item.managed), port: port, draft: draft, ticket: ticket)
-                                                }
-                                            }
-                                    }.font(.caption).foregroundStyle(.secondary).disabled(inputAction != nil)
-                                }
-                            }
-                            } else {
-                            DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
-                                VStack(alignment: .leading, spacing: 14) {
-                                    ForEach(definition.fields.filter { WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id) }) { field in
-                                        QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID, modelIdentity: draft.node.parameters["modelID"]?.string, field: field, value: WorkflowParameterPresentation.value(field, node: draft.node),
-                                            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) }, raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) }, sidebarField: true)
-                                    }
-                                    if WorkflowModelRoutes.isLanguage(draft.node.operationID),
-                                       definition.fields.contains(where: { $0.id == "outputMode" }),
-                                       draft.node.parameters["outputMode"]?.string == "json" {
-                                        WorkflowNodeDataEditor(node: Binding(get: { draft.node }, set: {
-                                            quick.setDataConfiguration($0.dataConfiguration, draftID: draft.id)
-                                        }))
-                                    }
-                                }.padding(.top, 12)
-                            }
-                            QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts) {
-                                quick.setAttempts($0, draftID: draft.id)
-                            }
-                            Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
-                                .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let result = inputImportResult, result.display(language) != nil {
-                                QuickInputImportIssueText(result: result).foregroundStyle(.red)
-                            } else if let issue = visibleIssue() { WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
-                            if let notice = displayedInputNotice { Text(notice).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                        } else {
-                            if let error = quick.error { WorkbenchIssueText(raw: error, key: quick.errorCode, arguments: quick.errorArguments).foregroundStyle(.red).textSelection(.enabled) }
-                            ContentUnavailableView(baselineText(language, "label.startWithAModel"), systemImage: "square.stack.3d.up",
-                                description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
-                            Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
-                        }
-                    }.padding(22)
+    @ViewBuilder private var settings: some View {
+        if let definition, let draft = quick.draft {
+            QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts) {
+                quick.setAttempts($0, draftID: draft.id)
+            }
+            Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
+                .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(definition.fields.filter {
+                        WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
+                    }) { field in
+                        QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID,
+                            modelIdentity: draft.node.parameters["modelID"]?.string, field: field,
+                            value: WorkflowParameterPresentation.value(field, node: draft.node),
+                            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
+                            raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
+                            sidebarField: true)
+                    }
+                    if WorkflowModelRoutes.isLanguage(draft.node.operationID),
+                       definition.fields.contains(where: { $0.id == "outputMode" }), draft.node.parameters["outputMode"]?.string == "json" {
+                        WorkflowNodeDataEditor(node: Binding(get: { draft.node }, set: {
+                            quick.setDataConfiguration($0.dataConfiguration, draftID: draft.id)
+                        }))
+                    }
                 }
-    }
-    private var generationBar: some View {
-            HStack {
-                Text(quick.isRunning ? runningStatus : (quick.category == .audio ? displayedInputNotice : nil) ?? refinementText("saveNote", fallback: "输入与结果保存到快速创作记录")).font(.caption).foregroundStyle(.secondary)
-                    .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : "")
-                Spacer()
-                if quick.isRunning {
-                    ProgressView().controlSize(.small)
-                    Button(workflowText(language, "quick.action.stop")) { Task { await quick.cancel() } }
-                } else if quick.pendingSaveRunID != nil || quick.saveIssue != nil {
-                    Button(baselineText(language, "label.retrySavingNoRegeneration")) { Task { await quick.retrySave() } }
-                } else {
-                    Button(workflowText(language, "quick.action.generate")) { quick.start() }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                        .disabled(!quick.canStart)
-                        .accessibilityIdentifier("quick-generate")
-                }
-            }.padding(16)
-    }
-    private var inputReferences: [WorkflowAssetReference] {
-        var result: [WorkflowAssetReference] = []
-        for key in (quick.draft?.inputs.keys.sorted() ?? []) {
-            for ref in quick.draft?.inputs[key]?.datum?.assetReferences ?? [] where !result.contains(ref) { result.append(ref) }
+            }
+        } else {
+            ContentUnavailableView(baselineText(language, "label.startWithAModel"), systemImage: "square.stack.3d.up",
+                description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
+            Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
         }
-        return result
     }
+
+    private var center: some View {
+        VStack(spacing: 0) {
+            if quick.category == .text {
+                ChatTitleCapsule(title: workflowText(language, "quick.textWorkspace.singleTitle"),
+                    status: { EmptyView() }, actions: { textWorkspaceActions })
+                WorkbenchScrollView {
+                    LazyVStack(spacing: 14) {
+                        ForEach(currentRuns) { run in runCard(run, single: true) }
+                        if !pastRuns.isEmpty {
+                            Button { history.toggle() } label: {
+                                Label(refinementText("pastCreations"), systemImage: history ? "chevron.up" : "chevron.down")
+                                    .padding(.horizontal, 12).frame(height: 32).background(palette.ink(0.08), in: Capsule())
+                            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                            if history { ForEach(pastRuns) { run in runCard(run, single: true) } }
+                        }
+                        if quick.visibleRuns.isEmpty {
+                            ContentUnavailableView(refinementText("startCreation"), systemImage: "sparkles",
+                                description: Text(refinementText("startCreationHelp")))
+                        }
+                    }.frame(maxWidth: 720).padding(12).frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                artwork.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("quick-fixed-preview")
+                if let reference = selectedMedia, let run = run(containing: reference),
+                   let index = mediaReferences.firstIndex(of: reference) {
+                    let canRetry = [.failed, .cancelled, .interrupted, .partial].contains(run.status) && quick.canRetry(run)
+                    QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
+                        isAudio: quick.category == .audio, canSaveAudio: !savingAudio, canRetry: canRetry,
+                        step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference) } },
+                        continueInWorkflow: { onResultToCanvas(reference) }, saveAudio: { Task { await saveAudio(reference) } },
+                        retry: { if canRetry && quick.canRetry(run) { quick.retryAttempt(run.id) } })
+                        .padding(.horizontal, 12).padding(.vertical, 12)
+                }
+                if quick.category == .audio && quick.audioRequiresWorkflow {
+                    QuickAudioWorkflowRecovery(quick: quick, continueInWorkflow: onSettingsToCanvas)
+                        .padding(.horizontal, 12).padding(.bottom, 8)
+                }
+            }
+            composer.padding(.horizontal, 12)
+        }
+    }
+
+    @ViewBuilder private var artwork: some View {
+        if quick.isRunning && selectedMedia == nil {
+            ProgressView(runningStatus)
+        } else if let reference = selectedMedia {
+            if quick.category == .audio {
+                VStack(spacing: 8) {
+                    QuickAudioPlayer(playback: audioPlayback) {
+                        model.projectSession.audio?.transport.stopPlayback()
+                        model.projectSession.audioCreationTransport.stopPlayback()
+                    }.frame(maxWidth: 560)
+                    audioOutputWarning
+                }.padding(.horizontal, 24)
+            } else {
+                QuickMediaViewport(store: quick.store, reference: reference, zoom: $zoom)
+                    .id(reference).padding(24)
+            }
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: quick.category == .audio ? "waveform" : quick.category == .image ? "photo" : "video").font(.system(size: 28))
+                if quick.category == .audio { Text(audioText("empty")); audioOutputWarning }
+                else { Text(refinementText("preview")); Text(refinementText("previewHelp")) }
+            }.foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var audioOutputWarning: some View {
+        if quick.visibleRuns.contains(where: QuickAudioPresentation.hasUnexpectedOutput) {
+            Text(audioText("outputMismatch")).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private var composer: some View {
+        QuickMaterialComposer(quick: quick, busy: inputAction != nil, importFiles: { port, draft in
+            _ = startInputAction { await importInput(port: port, draft: draft, ticket: $0) }
+        }, pasteFiles: { port, draft in
+            _ = startInputAction { await pasteInput(port: port, draft: draft, ticket: $0) }
+        }, openLibrary: onOpenLibrary, applyItems: { items, port, draft in
+            startInputAction { await applyInput(items, port: port, draft: draft, ticket: $0) }
+        }, showPreview: { preview = $0 }, edit: editInput) {
+            promptFields
+        } controls: { add in
+            generationBar(add: add)
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("glass-quick-composer")
+        .workbenchMeasureLayout("quick-input")
+    }
+
+    @ViewBuilder private var promptFields: some View {
+        if quick.category == .audio {
+            QuickAudioPromptFields(quick: quick, onSubmit: submitDraft)
+        } else if let draft = quick.draft, let definition {
+            ForEach(definition.fields.filter { ["task", "promptText"].contains($0.id) }) { field in
+                QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
+                    id: "quick-field-" + field.id, label: workflowText(language, "quick.field.prompt"),
+                    placeholder: nil, maxLines: 8, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
+                    onSubmit: submitDraft).id([draft.id, field.id])
+            }
+            if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
+                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.menuSeparator)).frame(height: 1).padding(.horizontal, 10)
+                let label = baselineText(language, "label.referenceTextOptional")
+                QuickPromptEditor(value: draft.inputs["content"]?.datum?.text ?? "", id: "quick-reference-text",
+                    label: label, placeholder: label, maxLines: 8, onEdit: {
+                        quick.setInput("content", value: $0.isEmpty ? nil : .data(.text($0)), draftID: draft.id)
+                    }, onSubmit: submitDraft).id([draft.id, "content"])
+            }
+        }
+    }
+
+    private func submitDraft() {
+        guard contentVisible, quick.canStart, !quick.isRunning, quick.saveIssue == nil, quick.pendingSaveRunID == nil else { return }
+        quick.start()
+    }
+
+    private func generationBar(add: AnyView) -> some View {
+        HStack(spacing: 8) {
+            add
+            if quick.category == .audio { QuickAudioLanguageField(quick: quick) }
+            Group {
+                if let result = inputImportResult, result.display(language) != nil {
+                    QuickInputImportIssueText(result: result).foregroundStyle(.red)
+                } else if let issue = visibleIssue(suppressComplexAudio: true) {
+                    WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
+                        .foregroundStyle(.red).help(workbenchIssueSummary(issue, language: language))
+                } else {
+                    Text(quick.isRunning ? runningStatus : displayedInputNotice ?? refinementText("saveNote"))
+                        .foregroundStyle(.secondary)
+                        .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
+                }
+            }.font(.caption).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            let stopping = quick.isRunning
+            let retry = !stopping && (quick.pendingSaveRunID != nil || quick.saveIssue != nil)
+            let name = stopping ? workflowText(language, "quick.action.stop") : retry ? workflowText(language, "workflow.dock.retrySave") : workflowText(language, "quick.action.generate")
+            Button {
+                if stopping { Task { await quick.cancel() } }
+                else if retry { Task { await quick.retrySave() } }
+                else { submitDraft() }
+            } label: {
+                ZStack {
+                    actionLabel(workflowText(language, "quick.action.generate"), symbol: "sparkles", size: 14, shortcut: true).hidden()
+                    actionLabel(name, symbol: stopping ? "stop.fill" : retry ? "arrow.clockwise" : "sparkles",
+                        size: stopping ? 12 : retry ? 13 : 14, shortcut: !stopping && !retry)
+                }.padding(.leading, 12).padding(.trailing, 14).frame(height: 32)
+                    .foregroundStyle(stopping ? palette.foregroundColor : palette.canvasColor)
+                    .background(stopping ? palette.ink(0.16) : palette.accentColor, in: Capsule())
+                    .contentShape(Capsule())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).disabled(!stopping && !retry && !quick.canStart)
+                .opacity(!stopping && !retry && !quick.canStart ? 0.45 : 1)
+                .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
+                .help(visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? name)
+        }.frame(height: 32)
+    }
+
+    private func actionLabel(_ text: String, symbol: String, size: CGFloat, shortcut: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: size))
+            Text(text).fontWeight(.semibold)
+            if shortcut { Text(verbatim: "⌘↩").fontWeight(.medium).opacity(0.65).accessibilityHidden(true) }
+        }.fixedSize()
+    }
+
+    @ViewBuilder private var results: some View {
+        let refs = mediaReferences
+        Text(refinementText("resultsAndCandidates")).font(.caption.bold()).padding(.leading, 6)
+        if refs.isEmpty {
+            ForEach(quick.visibleRuns) { run in runCard(run) }
+            if quick.visibleRuns.isEmpty { Text(refinementText("noResults")).foregroundStyle(.secondary) }
+        } else if quick.category == .image || quick.category == .video {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: 2), spacing: 8) {
+                ForEach(refs, id: \.self) { reference in
+                    Button { selectedResults[quick.category] = reference } label: {
+                        QuickResultThumbnail(store: quick.store, reference: reference)
+                            .clipShape(RoundedRectangle(cornerRadius: 10)).overlay { selectionRing(reference) }
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                }
+            }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(refs.enumerated()), id: \.element) { index, reference in
+                    Button { selectedResults[quick.category] = reference } label: {
+                        if quick.category == .audio {
+                            QuickAudioCandidate(store: quick.store, reference: reference, attempt: run(containing: reference)?.attemptIndex)
+                                .overlay { selectionRing(reference) }
+                        } else { QuickInputAssetName(store: quick.store, reference: reference) }
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        .modifier(QuickAudioCandidateAccessibility(enabled: quick.category == .audio, index: index,
+                            count: refs.count, selected: reference == selectedMedia))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func selectionRing(_ reference: WorkflowAssetReference) -> some View {
+        if reference == selectedMedia {
+            RoundedRectangle(cornerRadius: 12).strokeBorder(palette.accentColor, lineWidth: 2).allowsHitTesting(false)
+        }
+    }
+
+    private func historyRow(_ run: QuickRunRecord) -> some View {
+        Button { detailRun = run } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(run.createdAt, style: .time)
+                    Text(statusTitle(run.status)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "info.circle").font(.system(size: 13)).frame(width: 24, height: 24)
+            }.padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 8).contentShape(Rectangle())
+        }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+    }
+
     private var mediaReferences: [WorkflowAssetReference] {
         var result: [WorkflowAssetReference] = []
         for run in quick.visibleRuns {
@@ -484,64 +493,10 @@ struct QuickGenerationView: View {
         let next = index + delta
         if mediaReferences.indices.contains(next) { selectedResults[quick.category] = mediaReferences[next] }
     }
-    private var mediaStage: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text(refinementText("currentResultHelp", fallback: "当前结果 · 与下次生成设置独立")).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(refinementText("previousResult", fallback: "上一项"), systemImage: "chevron.left") { stepCandidate(-1) }.labelStyle(.iconOnly).disabled(selectedMedia == mediaReferences.first)
-                Text("\(selectedMedia.flatMap { mediaReferences.firstIndex(of: $0) }.map { $0 + 1 } ?? 0) / \(mediaReferences.count)").monospacedDigit()
-                Button(refinementText("nextResult", fallback: "下一项"), systemImage: "chevron.right") { stepCandidate(1) }.labelStyle(.iconOnly).disabled(selectedMedia == mediaReferences.last)
-            }
-            if let reference = selectedMedia {
-                QuickMediaViewport(store: quick.store, reference: reference)
-                    .id(reference).frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack {
-                    Button(baselineText(language, "label.useResultInWorkflow"), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
-                    Spacer()
-                    Button(baselineText(language, "label.exportAction"), systemImage: "square.and.arrow.up") { Task { await export(reference) } }
-                }
-            } else {
-                ContentUnavailableView(refinementText("preview", fallback: "预览"), systemImage: quick.category == .image ? "photo" : "video", description: Text(refinementText("previewHelp", fallback: "生成后在这里查看；素材与结果保留在右侧。")))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }.padding(12).workbenchPanel(cornerRadius: 16).accessibilityIdentifier("quick-fixed-preview")
-    }
     private func audioText(_ key: String) -> String { workflowText(language, "quick.audio." + key) }
     private var audioIdentity: String {
         guard quick.category == .audio, contentVisible else { return "inactive" }
         return "\(ObjectIdentifier(quick.store)):\(quick.category.rawValue):\(selectedMedia?.assetID.uuidString ?? "none"):\(selectedMedia?.version.uuidString ?? "none"):\(contentVisible):\(detailRun?.id.uuidString ?? "none"):\(preview?.assetID.uuidString ?? "none")"
-    }
-    private var audioStage: some View {
-        VStack(spacing: 8) {
-            if let reference = selectedMedia {
-                HStack {
-                    QuickAudioCandidate(store: quick.store, reference: reference, attempt: run(containing: reference)?.attemptIndex)
-                    Spacer()
-                    Button(audioText("details"), systemImage: "info.circle") { detailRun = run(containing: reference) }.labelStyle(.iconOnly).help(audioText("details"))
-                    WorkbenchMenu {
-                        WorkbenchMenuAction(audioText("save"), systemImage: "square.and.arrow.down") { Task { await saveAudio(reference) } }.disabled(savingAudio)
-                        WorkbenchMenuAction(audioText("export"), systemImage: "square.and.arrow.up") { Task { await export(reference) } }
-                        WorkbenchMenuAction(audioText("continue")) { onResultToCanvas(reference) }
-                    } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }.help(audioText("details"))
-                }
-                Spacer(minLength: 0)
-                QuickAudioPlayer(playback: audioPlayback, beforePlay: {
-                    model.projectSession.audio?.transport.stopPlayback()
-                    model.projectSession.audioCreationTransport.stopPlayback()
-                })
-                Spacer(minLength: 0)
-                HStack {
-                    Button(audioText("previous"), systemImage: "chevron.left") { stepCandidate(-1) }.labelStyle(.iconOnly).help(audioText("previous")).disabled(reference == mediaReferences.first)
-                    Text("\((mediaReferences.firstIndex(of: reference) ?? 0) + 1) / \(mediaReferences.count)").monospacedDigit()
-                    Button(audioText("next"), systemImage: "chevron.right") { stepCandidate(1) }.labelStyle(.iconOnly).help(audioText("next")).disabled(reference == mediaReferences.last)
-                }
-            } else {
-                Spacer(); Image(systemName: "waveform").font(.largeTitle).foregroundStyle(.secondary)
-                Text(audioText("empty")).foregroundStyle(.secondary); Spacer()
-            }
-            if quick.visibleRuns.contains(where: QuickAudioPresentation.hasUnexpectedOutput) { Text(audioText("outputMismatch")).font(.caption).foregroundStyle(.red) }
-        }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).workbenchPanel(cornerRadius: 20)
     }
     private func saveAudio(_ reference: WorkflowAssetReference) async {
         guard !savingAudio else { return }
@@ -566,15 +521,7 @@ struct QuickGenerationView: View {
     private var pastRuns: [QuickRunRecord] {
         let current = Set(currentRuns.map(\.id)); return quick.visibleRuns.filter { !current.contains($0.id) }
     }
-    private enum AssetListPresentation {
-        case valid([WorkflowDataItem])
-        case invalid(String)
-    }
-    private func assetListPresentation(port: WorkflowPortDefinition, draftID: String) -> AssetListPresentation {
-        do { return .valid(try quick.inputAssetItems(port: port, draftID: draftID)) }
-        catch { return .invalid(error.localizedDescription) }
-    }
-    private func runCard(_ run: QuickRunRecord) -> some View {
+    private func runCard(_ run: QuickRunRecord, single: Bool = false) -> some View {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack { Text(run.createdAt, style: .time); Spacer(); Text(statusTitle(run.status)).font(.caption) }
                                 if let index = run.attemptIndex { Text(workflowText(language, "refinement.quick.attempt", arguments: ["index": String(index)])).font(.caption).foregroundStyle(.secondary) }
@@ -635,7 +582,7 @@ struct QuickGenerationView: View {
                                     Text(String(data: (try? JSONEncoder().encode(run.draft)) ?? Data(), encoding: .utf8) ?? "")
                                         .font(.caption.monospaced()).textSelection(.enabled)
                                 }
-                            }.padding(16).workbenchPanel(cornerRadius: 14)
+                            }.padding(.vertical, single ? 12 : 16).padding(.horizontal, single ? 14 : 16).workbenchPanel(cornerRadius: single ? 18 : 14)
     }
     private func statusTitle(_ status: QuickRunRecord.Status) -> String {
         return workflowText(language, "baseline02.quick.status." + status.rawValue)
@@ -906,9 +853,10 @@ private struct QuickInputImportIssueText: View {
     }
 }
 
-private struct QuickCountRow: View {
+struct QuickCountRow: View {
     let title: String
     let count: Int
+    var paintsBlock = true
     let setCount: (Int) -> Void
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -932,7 +880,7 @@ private struct QuickCountRow: View {
                     }
                 }
         }.padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 40)
-            .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+            .background(paintsBlock ? palette.ink(WorkbenchDesign.Ink.block) : .clear, in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
     }
     private func countButton(_ symbol: String, offset: Int) -> some View {
         let next = count + offset

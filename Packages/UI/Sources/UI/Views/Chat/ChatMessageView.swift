@@ -101,21 +101,26 @@ struct ChatMessageContent: View {
                 sourceContent
             }
             if let reasoning = recordedReasoning {
-                if attempt?.response?.finalText?.isEmpty != false {
-                    Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
-                    Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
-                } else {
-                DisclosureGroup(label("reasoning", "思考过程"), isExpanded: $reasoningExpanded) {
-                    Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(reasoning, forType: .string)
-                    } label: { Image(systemName: "doc.on.doc").font(.system(size: 16)).frame(width: 28, height: 28) }
-                    .buttonStyle(ChatMessageIconStyle()).help(label("copyReasoning", "复制思考内容"))
-                    .accessibilityLabel(label("copyReasoning", "复制思考内容"))
-                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if attempt?.response?.finalText?.isEmpty != false {
+                        Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
+                        Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
+                    } else {
+                        DisclosureGroup(label("reasoning", "思考过程"), isExpanded: $reasoningExpanded) {
+                            Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
+                            Button {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(reasoning, forType: .string)
+                            } label: {
+                                Image(systemName: "doc.on.doc").font(.system(size: 13))
+                                    .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+                            }
+                            .buttonStyle(ChatMessageIconStyle()).help(label("copyReasoning", "复制思考内容"))
+                            .accessibilityLabel(label("copyReasoning", "复制思考内容"))
+                        }
+                    }
+                }.padding(8).modifier(ChatContentBlock())
             }
-        }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("chat-message-content-\(message.id.uuidString)")
@@ -137,10 +142,10 @@ struct ChatMessageContent: View {
                             VStack(alignment: .leading) {
                                 Text(call.name).font(.subheadline.bold())
                                 Text(String(data: (try? JSONEncoder().encode(call)) ?? Data(), encoding: .utf8) ?? "")
-                                    .font(.caption.monospaced()).textSelection(.enabled)
+                                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                             }
                         }
-                    }
+                    }.padding(8).modifier(ChatContentBlock())
                 }
             } else {
                 ChatSelectableText(text: message.text, pointSize: CGFloat(displayPreferences.textPointSize),
@@ -152,8 +157,7 @@ struct ChatMessageContent: View {
                         Text(attachment.name).lineLimit(1)
                         Button(label("preview", "预览")) { onPreview(attachment.reference) }
                     }
-                    .font(.caption).padding(6)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                    .font(.caption).padding(6).modifier(ChatContentBlock())
                 }
             }
         }

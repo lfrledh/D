@@ -245,6 +245,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
 
     private func featureID(_ value: Tab) -> String {
         let name = String(describing: value)
+        if name == "conversations" && helpPrefix == "TAB-CHAT-RIGHT-" { return "TAB-CHAT-LEFT-CHATS" }
         let suffix = ["configuration": "PROPERTIES", "node": "NODE", "conversations": "CHATS", "artifacts": "RESULTS" ][name] ?? name.uppercased()
         return helpPrefix.map { $0 + suffix } ?? "BAR-LEFT"
     }

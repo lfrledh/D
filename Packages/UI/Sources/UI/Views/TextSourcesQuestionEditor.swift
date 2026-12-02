@@ -14,6 +14,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
     var sendsOnReturn = false
     var onSubmit: (() -> Void)? = nil
     var onFileDrop: (([URL]) -> Void)? = nil
+    var onFileHover: ((Bool) -> Void)? = nil
     // Opt-in for the chat composer. Other native editors keep their existing sizing.
     var contentHeight: ClosedRange<CGFloat>? = nil
     var transparentBackground = true
@@ -35,6 +36,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
         // keep NSTextView's normal text/paste/drag behavior.
         let editor: NSTextView = onFileDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
+        (editor as? FileDropTextView)?.onFileHover = onFileHover
         editor.isRichText = false
         editor.allowsUndo = true
         editor.isSelectable = true
@@ -104,6 +106,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
         applyAppearance(scroll, editor: editor)
         (scroll as? ComposerTextScrollView)?.acceptsWhitespaceInput = context.environment.isEnabled && isEditable
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
+        (editor as? FileDropTextView)?.onFileHover = onFileHover
         if editor.accessibilityLabel() != accessibilityLabel { editor.setAccessibilityLabel(accessibilityLabel) }
         context.coordinator.update(editor, value: liveValue?.wrappedValue ?? value, isEditable: isEditable, onEdit: onEdit,
             pointSize: pointSize, sendsOnReturn: sendsOnReturn, onSubmit: onSubmit)
@@ -114,6 +117,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
         // A removed document must not receive a late input-method callback.
         (scroll.documentView as? NSTextView)?.delegate = nil
         (scroll.documentView as? FileDropTextView)?.onFileDrop = nil
+        (scroll.documentView as? FileDropTextView)?.onFileHover = nil
         coordinator.typingUndo.removeAllActions()
         coordinator.onSubmit = nil
         coordinator.onEdit = nil
@@ -371,6 +375,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
                              .foregroundColor: (textColor ?? .labelColor).withAlphaComponent(0.65)])
     }
 
+    var onFileHover: ((Bool) -> Void)?
     var onFileDrop: (([URL]) -> Void)? {
         didSet { updateDragTypeRegistration() }
     }
@@ -405,7 +410,14 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
     // independently of caret/selection. Preserve native text drag handling.
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard !files(sender.draggingPasteboard).isEmpty else { return super.draggingEntered(sender) }
-        return canReceive(sender) ? .copy : []
+        let accepts = canReceive(sender)
+        onFileHover?(accepts)
+        return accepts ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onFileHover?(false)
+        super.draggingExited(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -427,6 +439,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onFileHover?(false)
         let urls = files(sender.draggingPasteboard)
         guard !urls.isEmpty else { return super.performDragOperation(sender) }
         // Bypass native insertion only for file drops, before it can replace

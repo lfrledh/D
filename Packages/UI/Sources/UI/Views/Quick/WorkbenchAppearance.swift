@@ -633,7 +633,7 @@ struct ChatComposerButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
-        configuration.label.frame(width: 36, height: 36)
+        configuration.label.frame(width: 32, height: 32)
             .foregroundStyle(palette.canvasColor)
             .background(palette.accentColor, in: Circle())
             .contentShape(Circle())

@@ -149,14 +149,14 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         ChatRowUpdateProbe.browserBody = { browserUpdates += 1 }
         defer { ChatRowUpdateProbe.body = nil; ChatRowUpdateProbe.browserBody = nil }
         let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
-            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {}, initialPreparationTab: "conversations"))
+            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {}, initialInspectorVisible: true))
         host.frame = .init(x: 0, y: 0, width: 1100, height: 800)
         for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
         func allViews(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + allViews($0) } }
         #expect(session.messages.contains { materializedRows.contains($0.id) })
         // Materialize the retained history host for this offscreen dependency
         // measurement. This is not an assertion of native tab/AX interaction.
-        let browser = try #require(allViews(host).first { $0.accessibilityIdentifier() == "chat-left-conversations" })
+        let browser = try #require(allViews(host).first { $0.accessibilityIdentifier() == "chat-right-conversations" })
         browser.isHidden = false; browser.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
         try #require(browserUpdates > 0)
@@ -474,7 +474,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
             let scroll = try #require(editor.enclosingScrollView)
             #expect(scroll.frame.height >= 25 && scroll.frame.height <= 36)
-            #expect(try #require(rectangles["composer-capsule"]).height <= 56)
+            #expect(abs(try #require(rectangles["composer-capsule"]).height - 48) < 1)
             window.makeFirstResponder(editor)
             editor.insertText("Short draft", replacementRange: .init(location: 0, length: editor.string.utf16.count))
             try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
@@ -486,7 +486,10 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
                 replacementRange: .init(location: 0, length: editor.string.utf16.count))
             try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
             #expect(descendants(host).compactMap { $0 as? FileDropTextView }.first === editor)
-            #expect(scroll.frame.height > 100 && scroll.frame.height <= 180)
+            let font = try #require(editor.font)
+            let tenLines = TextSourcesQuestionEditor.fittedHeight(text: String(repeating: "M\n", count: 9) + "M",
+                font: font, width: 320, range: 0...CGFloat.greatestFiniteMagnitude)
+            #expect(scroll.frame.height > 100 && scroll.frame.height <= tenLines)
             let composer = try #require(rectangles["composer"])
             #expect(composer.contains(try #require(rectangles["composer-send"])))
             let capsule = try #require(rectangles["composer-capsule"])
@@ -1009,7 +1012,13 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
     @Test func emptyConversationRealViewFixture() async throws {
         let (chat, model, store, root) = try await fixture(ChatState())
         #expect(chat.selectedSession == nil)
-        let layout = renderFixture(chat, model: model, width: 1080)
+        let layout = renderFixture(chat, model: model, width: 1080, inspector: true) { host in
+            let browser = descendants(host).first { $0.accessibilityIdentifier() == "chat-right-conversations" }
+            #expect(browser?.isHiddenOrHasHiddenAncestor == false)
+        }
+        for key in ["glass-chat-search", "glass-chat-filter"] {
+            #expect(abs(try #require(layout[key]).height - 32) < 1)
+        }
         #expect(horizontallyInside(layout["empty-conversation"], width: 1080))
         // The retained empty draft is editable before the first real message;
         // rendering it must not create a conversation or send anything.
@@ -1196,7 +1205,14 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         #expect(horizontallyInside(layout["transcript"], width: 1080))
         #expect(horizontallyInside(layout["composer"], width: 1080))
         #expect(layout["attempt-status-\(session.attempts[0].id.uuidString)"] != nil)
-        #expect(layout["message-menu-\(session.messages[0].id.uuidString)"] != nil)
+        let messageID = session.messages[0].id.uuidString
+        let bubble = try #require(layout["glass-chat-message-\(messageID)"])
+        let tools = try #require(layout["glass-chat-tools-\(messageID)"])
+        let menu = try #require(layout["message-menu-\(messageID)"])
+        #expect(abs(bubble.height - 36) < 1)
+        #expect(abs(tools.height - 30) < 1)
+        #expect(abs(menu.height - 24) < 1)
+        #expect(abs(tools.minY - bubble.maxY - 6) < 1)
         #expect(ChatPresentationText.branchSummary(sibling, you: "你", assistant: "助手") == "修改后的提问")
         try await close(store, root: root)
     }

@@ -117,7 +117,8 @@ struct ChatMessageTools: View {
     let messageID: UUID
     var focusReturn: UUID? = nil
     var acceptFocusReturn: (UUID) -> Bool = { _ in false }
-    @Environment(\.chatMessageToolOpacity) private var toolOpacity
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var focusedItem: String?
     @AccessibilityFocusState(for: .voiceOver) private var accessibleItem: AccessibleItem?
     @State private var copied = false
@@ -129,6 +130,8 @@ struct ChatMessageTools: View {
             tools(compact: false, candidates: false).fixedSize()
             tools(compact: true, candidates: false).fixedSize()
         }
+        .workbenchMeasureLayout("glass-chat-tools")
+        .chatMeasured("glass-chat-tools-\(messageID.uuidString)", probe: layoutProbe)
         .onChange(of: focusedItem) { _, value in focus = value != nil || menuFocused || accessibleItem != nil }
         .onChange(of: accessibleItem) { _, value in focus = value != nil || menuFocused || focusedItem != nil }
         .onChange(of: focusReturn, initial: true) { _, token in requestReturn(token) }
@@ -154,12 +157,13 @@ struct ChatMessageTools: View {
 
     private func tools(compact: Bool, candidates: Bool) -> some View {
         let variant: Variant = candidates ? .candidates : compact ? .compact : .regular
-        return HStack(spacing: 4) {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        return HStack(spacing: 2) {
             ForEach(ChatMessageMenuOrganization.primaryIDs(user: user, compact: compact), id: \.self) { id in
                 if let item = commands.first(where: { $0.id == id }) {
                     Button { activate(item) } label: {
                         Image(systemName: id == "copy" && copied ? "checkmark" : ChatMessageMenuOrganization.symbols(id))
-                            .font(.system(size: 16)).frame(width: 28, height: 28).opacity(toolOpacity)
+                            .font(.system(size: 13)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
                     }
                     .buttonStyle(ChatMessageIconStyle()).focusable(interactions: [.edit, .activate]).focused($focusedItem, equals: id)
                     .accessibilityFocused($accessibleItem, equals: AccessibleItem(variant: variant, action: id))
@@ -172,20 +176,27 @@ struct ChatMessageTools: View {
                     .accessibilityIdentifier(identifier + "-" + id)
                 }
             }
-            WorkbenchMenu(moreTitle, keyboardFocusable: true, onPresentationChange: { menuOpen = $0 }, onFocusChange: {
-                menuFocused = $0; focus = $0 || focusedItem != nil || accessibleItem != nil
-            }) { WorkbenchMenuRows(items: menu.map(ChatActionMenu.convert)) } label: {
-                Image(systemName: "ellipsis").font(.system(size: 16)).frame(width: 28, height: 28).opacity(toolOpacity)
-            }.buttonStyle(ChatMessageIconStyle()).help(moreTitle).accessibilityLabel(moreTitle)
-                .accessibilityIdentifier(identifier)
-                .chatMeasured("message-menu-\(messageID.uuidString)", probe: layoutProbe)
             if candidates, let choices = commands.first(where: { $0.id == "candidates" })?.children {
-                HStack(spacing: 0) {
+                Rectangle().fill(palette.ink(0.22)).frame(width: 1, height: 14)
+                    .accessibilityHidden(true)
+                HStack(spacing: 2) {
                     candidateButton("chevron.left", item: choices[max(0, candidateIndex - 1)], enabled: candidateIndex > 0)
-                    Text("\(candidateIndex + 1) / \(candidateCount)").font(.caption).monospacedDigit().opacity(toolOpacity)
+                    Text("\(candidateIndex + 1) / \(candidateCount)").font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit()
                     candidateButton("chevron.right", item: choices[min(choices.count - 1, candidateIndex + 1)], enabled: candidateIndex + 1 < choices.count)
                 }
             }
+            WorkbenchMenu(moreTitle, keyboardFocusable: true, onPresentationChange: { menuOpen = $0 }, onFocusChange: {
+                menuFocused = $0; focus = $0 || focusedItem != nil || accessibleItem != nil
+            }) { WorkbenchMenuRows(items: menu.map(ChatActionMenu.convert)) } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13)).frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+            }.buttonStyle(ChatMessageIconStyle()).help(moreTitle).accessibilityLabel(moreTitle)
+                .accessibilityIdentifier(identifier)
+                .chatMeasured("message-menu-\(messageID.uuidString)", probe: layoutProbe)
+        }
+        .padding(3).frame(height: WorkbenchDesign.Height.messageActions)
+        .background {
+            Color.clear.workbenchPanel(in: Capsule())
+                .allowsHitTesting(false).accessibilityHidden(true)
         }
         .onAppear {
             visibleVariant = variant
@@ -206,7 +217,11 @@ struct ChatMessageTools: View {
         if item.id == "copy" { copied = true; copyGeneration += 1 }
     }
     private func candidateButton(_ symbol: String, item: ChatActionMenuItem, enabled: Bool) -> some View {
-        Button { if enabled { activate(item) } } label: { Image(systemName: symbol).font(.system(size: 12)).frame(width: 28, height: 28).opacity(toolOpacity) }
+        Button { if enabled { activate(item) } } label: {
+            Image(systemName: symbol).font(.system(size: 13))
+                .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+
+        }
             .buttonStyle(ChatMessageIconStyle())
             .focusable(interactions: [.edit, .activate]).focused($focusedItem, equals: symbol)
             .onKeyPress(phases: .down) { press in

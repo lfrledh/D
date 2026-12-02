@@ -375,7 +375,7 @@ public struct DualWorkbenchView: View {
                 })
         } label: {
             Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(Circle())
-        }.buttonStyle(WorkbenchIconButtonStyle())
+        }.buttonStyle(WorkbenchIconButtonStyle(diameter: 28, panel: false))
             .accessibilityLabel(workflowText(language, "quick.textWorkspace.more"))
             .accessibilityIdentifier("quick-text-internal-menu")
             .help(unavailable ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.more"))
@@ -387,8 +387,8 @@ public struct DualWorkbenchView: View {
         // must be created in the owner that will actually be visible on return.
         let destination = automaticQuickModel.temporaryChatModel ?? quickModel
         let target = destination.projectSession.chat
-        return HStack(spacing: 8) {
-            Button(workflowText(language, "quick.textWorkspace.newConversation"), systemImage: "plus") {
+        return HStack(spacing: 2) {
+            Button(workflowText(language, "quick.textWorkspace.newConversation"), systemImage: "square.and.pencil") {
                 guard entry == .quick, quick === owner, owner.category == .text, owner.textPresentation == .single,
                       (automaticQuickModel.temporaryChatModel ?? quickModel) === destination,
                       destination.projectSession.chat === target, let target,
@@ -399,7 +399,7 @@ public struct DualWorkbenchView: View {
                     owner.selectTextPresentation(.chat)
                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }.labelStyle(.iconOnly)
-                .buttonStyle(WorkbenchIconButtonStyle())
+                .buttonStyle(WorkbenchIconButtonStyle(diameter: 28, panel: false))
                 .disabled(target == nil || target?.saveIssue != nil || target?.isLoaded != true || target?.isDiscarding == true || destination.projectSession.isChangingProject || temporaryChatChanging || quickOwnerIsChanging)
                 .help(target?.saveIssue.map { ChatErrorText.display($0, code: target?.saveIssueCode, arguments: target?.saveIssueArguments ?? [:], language: language) } ?? (target?.isLoaded != true ? (target?.error.map { ChatErrorText.display($0, code: target?.errorCode, arguments: target?.errorArguments ?? [:], language: language) } ?? workflowText(language, "chat.loading")) : (quickOwnerIsChanging || temporaryChatChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true) ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.newConversation")))
                 .accessibilityIdentifier("single-text-new-conversation")

@@ -1,0 +1,828 @@
+import AppKit
+import DWorkbench
+import Observation
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
+    private let quick: QuickGenerationController
+    private let busy: Bool
+    private let importFiles: (WorkflowPortDefinition, QuickDraft) -> Void
+    private let pasteFiles: (WorkflowPortDefinition, QuickDraft) -> Void
+    private let openLibrary: () -> Void
+    private let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
+    private let showPreview: (WorkflowAssetReference) -> Void
+    private let edit: (() throws -> Void) -> Void
+    private let prompt: Prompt
+    private let controls: (AnyView) -> Controls
+
+    @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.workbenchContentVisible) private var visible
+    @State private var drop = QuickMaterialDropState()
+    @State private var thumbnails = WorkflowLibraryPreviewCache()
+
+    init(quick: QuickGenerationController, busy: Bool,
+         importFiles: @escaping (WorkflowPortDefinition, QuickDraft) -> Void,
+         pasteFiles: @escaping (WorkflowPortDefinition, QuickDraft) -> Void,
+         openLibrary: @escaping () -> Void,
+         applyItems: @escaping ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool,
+         showPreview: @escaping (WorkflowAssetReference) -> Void,
+         edit: @escaping (() throws -> Void) -> Void,
+         @ViewBuilder prompt: () -> Prompt,
+         @ViewBuilder controls: @escaping (AnyView) -> Controls) {
+        self.quick = quick
+        self.busy = busy
+        self.importFiles = importFiles
+        self.pasteFiles = pasteFiles
+        self.openLibrary = openLibrary
+        self.applyItems = applyItems
+        self.showPreview = showPreview
+        self.edit = edit
+        self.prompt = prompt()
+        self.controls = controls
+    }
+
+    private var palette: WorkbenchPalette { preferences.resolvedAppearance.palette(for: scheme) }
+    private var editable: Bool { enabled && visible && quick.isLoaded && !busy }
+    private var category: QuickCategory { quick.category }
+    private var ports: [WorkflowPortDefinition] {
+        guard category != .audio else { return [] }
+        return quick.definition?.inputs.filter { $0.assetListKind != nil || !["task", "prompt", "content"].contains($0.id) } ?? []
+    }
+
+    var body: some View {
+        let draft = quick.draft
+        let ports = self.ports
+        let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
+        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.composer, style: .continuous)
+        VStack(spacing: 4) {
+            if let draft, editable, drop.destinations.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(drop.destinations) { port in
+                        let title = portTitle(port, draft)
+                        let targeted = drop.hoveredPort == port.id
+                        Text(title)
+                            .font(materialFont(WorkbenchDesign.Font.body, preferences))
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: WorkbenchDesign.Height.composerControl)
+                            .background(palette.ink(targeted ? WorkbenchDesign.Ink.selected : WorkbenchDesign.Ink.block), in: Capsule())
+                            .overlay {
+                                Capsule().strokeBorder(targeted ? palette.accentColor : palette.ink(0.30),
+                                                       style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            }
+                            .help(title)
+                            .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
+                                drop.portFrames[port.id] = $0
+                            }
+                    }
+                }
+                .padding(.horizontal, WorkbenchDesign.Space.inset)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let draft {
+                    let materials = ports.map { presentation($0, draft: draft) }.filter { !$0.chips.isEmpty }
+                    if !materials.isEmpty {
+                        QuickMaterialStrip(drop: drop) {
+                            ForEach(materials) { material in
+                                let items = material.chips.map(\.id)
+                                ForEach(material.chips) { chip in
+                                    materialChip(chip, port: material.port, items: items, draft: draft)
+                                }
+                            }
+                        }
+                    }
+                }
+                prompt
+                controls(addControl(ports, draft: draft))
+                    .frame(height: WorkbenchDesign.Height.composerControl)
+            }
+            .padding(WorkbenchDesign.Space.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .workbenchPanel(in: shape)
+            .overlay {
+                if editable && !drop.destinations.isEmpty {
+                    shape.strokeBorder(palette.accentColor, lineWidth: 1.5).allowsHitTesting(false)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("quick-composer")
+        }
+        .contentShape(Rectangle())
+        .coordinateSpace(name: drop.space)
+        .onDrop(of: QuickMaterialDropState.types, delegate: MaterialDropDelegate(
+            drop: drop, quick: quick, scope: scope, ports: ports, enabled: editable,
+            applyItems: applyItems, edit: edit))
+        .onChange(of: scope) { _, _ in drop.reset() }
+        .onChange(of: editable) { _, value in if !value { drop.reset() } }
+        .onDisappear { drop.reset() }
+    }
+
+    private func isCurrent(_ draft: QuickDraft) -> Bool {
+        editable && quick.draft == draft && quick.category != .audio
+    }
+
+    private func portTitle(_ port: WorkflowPortDefinition, _ draft: QuickDraft) -> String {
+        WorkflowCanvasPresentation.portTitle(operationID: draft.node.operationID, port: port, input: true, language: language)
+    }
+
+    private func addControl(_ ports: [WorkflowPortDefinition], draft: QuickDraft?) -> AnyView {
+        guard let draft, let first = ports.first else { return AnyView(EmptyView()) }
+        let title = workflowText(language, "chat.addMaterials")
+        return AnyView(
+            WorkbenchMenu(title, keyboardFocusable: true) {
+                if ports.count == 1 {
+                    materialActions(first, draft: draft)
+                } else {
+                    WorkbenchMenuForEach(ports) { port in
+                        WorkbenchSubmenu(portTitle(port, draft), id: port.id) { materialActions(port, draft: draft) }
+                    }
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 15))
+                    .frame(width: WorkbenchDesign.Height.composerControl, height: WorkbenchDesign.Height.composerControl)
+                    .background(palette.ink(WorkbenchDesign.Ink.block), in: Circle())
+            }
+            .buttonStyle(WorkbenchChromeButtonStyle())
+            .disabled(!editable)
+            .opacity(editable ? 1 : WorkbenchDesign.Ink.disabled)
+            .help(title)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("add-material")
+        )
+    }
+
+    @WorkbenchMenuBuilder
+    private func materialActions(_ port: WorkflowPortDefinition, draft: QuickDraft) -> WorkbenchMenuRows {
+        WorkbenchMenuAction(baselineText(language, "label.importAction"), systemImage: "folder") {
+            guard isCurrent(draft) else { return }
+            importFiles(port, draft)
+        }
+        WorkbenchMenuAction(workflowText(language, "quick.input.paste"), systemImage: "clipboard") {
+            guard isCurrent(draft) else { return }
+            pasteFiles(port, draft)
+        }
+        WorkbenchMenuAction(workflowText(language, "quick.input.openLibrary"), systemImage: "books.vertical") {
+            guard isCurrent(draft) else { return }
+            openLibrary()
+        }
+    }
+
+    private enum Chip: Identifiable {
+        case empty(String)
+        case invalid(String, WorkflowIssue)
+        case asset(String, WorkflowAssetReference, index: Int?)
+
+        var id: String {
+            switch self {
+            case .empty(let id), .invalid(let id, _), .asset(let id, _, _): id
+            }
+        }
+    }
+
+    private struct PortPresentation: Identifiable {
+        let port: WorkflowPortDefinition
+        let chips: [Chip]
+        var id: String { port.id }
+    }
+
+    private func presentation(_ port: WorkflowPortDefinition, draft: QuickDraft) -> PortPresentation {
+        do {
+            let chips: [Chip]
+            if port.assetListKind != nil {
+                // This also handles saved single-asset values on historical list ports.
+                let items = try quick.inputAssetItems(port: port, draftID: draft.id)
+                chips = items.enumerated().compactMap { index, item in
+                    guard case .asset(let reference) = item.value else { return nil }
+                    return .asset(item.id, reference, index: index)
+                }
+            } else if let value = draft.inputs[port.id] {
+                chips = try port.resolveAssets(value).map { .asset($0.assetID.uuidString, $0, index: nil) }
+            } else {
+                chips = []
+            }
+            return .init(port: port, chips: chips.isEmpty && port.required ? [.empty(port.id)] : chips)
+        } catch {
+            let issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+            return .init(port: port, chips: [.invalid(port.id, issue)])
+        }
+    }
+
+    @ViewBuilder private func materialChip(_ chip: Chip, port: WorkflowPortDefinition,
+                                           items: [String], draft: QuickDraft) -> some View {
+        let title = portTitle(port, draft)
+        switch chip {
+        case .empty:
+            WorkbenchMenu(title, keyboardFocusable: true) {
+                materialActions(port, draft: draft)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(size: 12))
+                    chipName(title)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: WorkbenchDesign.Height.composerControl)
+                .overlay {
+                    Capsule().strokeBorder(palette.ink(0.30), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+            }
+            .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+            .disabled(!editable)
+            .accessibilityLabel(title)
+            .help(title)
+            .accessibilityIdentifier("material-item-" + chip.id)
+        case .invalid(_, let issue):
+            let message = workflowText(language, "refinement.quick.invalidInput") + issueText(issue, portTitle: title)
+            let clear = workflowText(language, "refinement.quick.clearInput")
+            HStack(spacing: 8) {
+                chipName(title)
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.red)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: WorkbenchDesign.Height.composerControl)
+            .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
+            .overlay { Capsule().strokeBorder(.red, lineWidth: 1).allowsHitTesting(false) }
+            .help(message)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(message)
+            .accessibilityIdentifier("material-item-" + chip.id)
+            .contextMenu {
+                Button(clear) { clearInput(port, draft: draft) }.disabled(!editable)
+            }
+            .accessibilityAction(named: Text(clear)) { clearInput(port, draft: draft) }
+        case .asset(let id, let reference, let index):
+            let key = QuickMaterialDropState.ItemKey(port: port.id, item: id)
+            if let index {
+                assetChip(id, reference: reference, index: index, port: port, title: title,
+                          items: items, draft: draft)
+                    .overlay {
+                        if let insertion = drop.insertion, insertion.target == key {
+                            Rectangle().fill(palette.accentColor).frame(width: 2, height: 24)
+                                .frame(maxWidth: .infinity, alignment: insertion.after ? .trailing : .leading)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
+                        drop.itemFrames[key] = $0
+                    }
+            } else {
+                assetChip(id, reference: reference, index: nil, port: port, title: title,
+                          items: items, draft: draft)
+            }
+        }
+    }
+
+    private func chipName(_ title: String) -> some View {
+        Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences))
+            .lineLimit(1).frame(maxWidth: 140).fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func issueText(_ issue: WorkflowIssue, portTitle: String) -> String {
+        guard let code = issue.code else { return issue.reason }
+        var arguments = issue.arguments ?? [:]
+        if arguments["port"] != nil { arguments["port"] = portTitle }
+        return workflowText(language, code, fallback: issue.reason, arguments: arguments)
+    }
+
+    private func assetChip(_ id: String, reference: WorkflowAssetReference, index: Int?,
+                           port: WorkflowPortDefinition, title: String, items: [String], draft: QuickDraft) -> some View {
+        QuickMaterialAssetChip(store: quick.store, reference: reference, id: id, portTitle: title,
+            index: index, count: items.count, editable: editable, visible: visible, thumbnails: thumbnails,
+            preview: {
+                guard visible, quick.draft == draft else { return }
+                showPreview(reference)
+            },
+            startDrag: {
+                guard isCurrent(draft), index != nil, items.count > 1 else { return NSItemProvider() }
+                let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
+                return drop.startOrder(.init(port: port.id, item: id), items: items, scope: scope)
+            },
+            move: { offset in
+                guard isCurrent(draft) else { return }
+                edit { try quick.moveInputAsset(id, by: offset, port: port, draftID: draft.id) }
+            },
+            remove: {
+                guard isCurrent(draft) else { return }
+                if port.assetListKind == nil { clearInput(port, draft: draft) }
+                else { edit { try quick.removeInputAsset(id, port: port, draftID: draft.id) } }
+            },
+            clear: { clearInput(port, draft: draft) })
+    }
+
+    private func clearInput(_ port: WorkflowPortDefinition, draft: QuickDraft) {
+        guard isCurrent(draft), draft.inputs[port.id] != nil else { return }
+        edit {
+            if port.assetListKind != nil {
+                try quick.clearInputAssetList(port: port, draftID: draft.id, expectedNode: draft.node, expectedInputs: draft.inputs)
+            } else {
+                quick.setInput(port.id, value: nil, draftID: draft.id)
+            }
+        }
+    }
+}
+
+private func materialFont(_ size: CGFloat, _ preferences: ChatDisplayPreferences) -> Font {
+    .system(size: size * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body)
+}
+
+private struct QuickMaterialStrip<Content: View>: View {
+    private struct Fades: Equatable {
+        var leading = false
+        var trailing = false
+    }
+
+    let drop: QuickMaterialDropState
+    @ViewBuilder let content: () -> Content
+    @State private var fades = Fades()
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6, content: content)
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: WorkbenchDesign.Height.composerControl)
+        .onScrollGeometryChange(for: Fades.self) { geometry in
+            Fades(leading: geometry.visibleRect.minX > 1, trailing: geometry.visibleRect.maxX < geometry.contentSize.width - 1)
+        } action: { _, value in
+            fades = value
+        }
+        .mask {
+            HStack(spacing: 0) {
+                if fades.leading {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+                }
+            Rectangle().fill(.black)
+                if fades.trailing {
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 12)
+                }
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
+            drop.stripFrame = $0
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("material-strip")
+    }
+}
+
+private struct QuickMaterialAssetChip: View {
+    private struct PreviewID: Hashable {
+        let store: ObjectIdentifier
+        let reference: WorkflowAssetReference
+        let visible: Bool
+    }
+
+    let store: ProjectStore
+    let reference: WorkflowAssetReference
+    let id: String
+    let portTitle: String
+    let index: Int?
+    let count: Int
+    let editable: Bool
+    let visible: Bool
+    let thumbnails: WorkflowLibraryPreviewCache
+    let preview: () -> Void
+    let startDrag: () -> NSItemProvider
+    let move: (Int) -> Void
+    let remove: () -> Void
+    let clear: () -> Void
+    @Environment(\.dLanguageStore) private var language
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    @State private var name: String?
+    @State private var thumbnail: CGImage?
+    @State private var issue: WorkflowIssue?
+
+    private var title: String { name ?? reference.assetID.uuidString }
+    private var removeTitle: String { workflowText(language, "refinement.quick.removeInput") }
+    private var upTitle: String { workflowText(language, "refinement.quick.moveUp") }
+    private var downTitle: String { workflowText(language, "refinement.quick.moveDown") }
+    private var clearTitle: String { workflowText(language, "refinement.quick.clearInput") }
+    private var canMoveUp: Bool { editable && index.map { $0 > 0 } == true }
+    private var canMoveDown: Bool { editable && index.map { $0 < count - 1 } == true }
+    private var help: String {
+        guard let issue else { return title }
+        return workflowText(language, "refinement.quick.invalidInput") +
+            (issue.code.map { workflowText(language, $0, fallback: issue.reason, arguments: issue.arguments ?? [:]) } ?? issue.reason)
+    }
+
+    var body: some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        HStack(spacing: 8) {
+            if editable, index != nil, count > 1 {
+                previewButton.onDrag(startDrag)
+            } else {
+                previewButton
+            }
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 10))
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(WorkbenchChromeButtonStyle())
+            .disabled(!editable)
+            .help(removeTitle)
+            .accessibilityLabel(removeTitle)
+        }
+        .padding(.horizontal, 4)
+        .frame(height: WorkbenchDesign.Height.composerControl)
+        .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
+        .overlay {
+            if issue != nil { Capsule().strokeBorder(.red, lineWidth: 1).allowsHitTesting(false) }
+        }
+        .contextMenu {
+            if index != nil {
+                Button(upTitle) { move(-1) }.disabled(!canMoveUp)
+                Button(downTitle) { move(1) }.disabled(!canMoveDown)
+            }
+            Button(removeTitle, action: remove).disabled(!editable)
+            if issue != nil { Button(clearTitle, action: clear).disabled(!editable) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("material-item-" + id)
+        .task(id: PreviewID(store: ObjectIdentifier(store), reference: reference, visible: visible)) {
+            guard visible else { return }
+            name = nil
+            thumbnail = nil
+            issue = nil
+            do {
+                let metadata = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference)
+                try Task.checkCancellation()
+                name = metadata.asset.name
+                if reference.kind == .image || reference.kind == .video {
+                    let result = try await thumbnails.preview(version: nil, pixels: 48) { [store, reference] in
+                        try await store.readOnlyAsset(id: reference.assetID, reference: reference)
+                    }
+                    try Task.checkCancellation()
+                    thumbnail = result.image
+                } else {
+                    _ = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+            }
+        }
+    }
+
+    private var thumbnailSymbol: String {
+        switch reference.kind {
+        case .image: "photo"
+        case .video: "film"
+        case .audio: "waveform"
+        default: "doc"
+        }
+    }
+
+    private var previewButton: some View {
+        Button(action: preview) {
+            HStack(spacing: 8) {
+                Group {
+                    if let thumbnail { Image(decorative: thumbnail, scale: 1).resizable().scaledToFill() }
+                    else { Image(systemName: thumbnailSymbol).font(.system(size: 12)) }
+                }
+                .frame(width: 24, height: 24)
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+
+                HStack(spacing: 4) {
+                    if let index {
+                        Text("\(index + 1).")
+                            .font(materialFont(WorkbenchDesign.Font.caption, preferences))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1)
+                        .frame(maxWidth: 140).fixedSize(horizontal: true, vertical: false)
+                }
+                if issue != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.red)
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+        .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+        .help(help)
+        .accessibilityLabel(title)
+        .accessibilityHint(portTitle)
+        .accessibilityValue(issue == nil ? index.map { String($0 + 1) } ?? "" : help)
+        .accessibilityActions {
+            if canMoveUp { Button(upTitle) { move(-1) } }
+            if canMoveDown { Button(downTitle) { move(1) } }
+            if editable, issue != nil { Button(clearTitle, action: clear) }
+        }
+    }
+}
+
+private extension UTType {
+    static let quickMaterialOrder = UTType(exportedAs: "org.d-workbench.quick-material-order", conformingTo: .data)
+}
+
+@MainActor @Observable private final class QuickMaterialDropState {
+    struct Scope: Equatable {
+        let controller: ObjectIdentifier
+        let category: QuickCategory
+        let draft: QuickDraft?
+    }
+    struct ItemKey: Hashable {
+        let port: String
+        let item: String
+    }
+    struct Order {
+        let token: UUID
+        let scope: Scope
+        let source: ItemKey
+        let items: [String]
+    }
+    struct Insertion: Equatable {
+        let target: ItemKey
+        let after: Bool
+    }
+
+    static let types: [UTType] = [.quickMaterialOrder, .workflowCanvasItem, .fileURL]
+    let space = UUID()
+    var destinations: [WorkflowPortDefinition] = []
+    var hoveredPort: String?
+    var insertion: Insertion?
+    @ObservationIgnored var hoverScope: Scope?
+    @ObservationIgnored var order: Order?
+    @ObservationIgnored var stripFrame: CGRect = .null
+    @ObservationIgnored var itemFrames: [ItemKey: CGRect] = [:]
+    @ObservationIgnored var portFrames: [String: CGRect] = [:]
+    @ObservationIgnored var hoverTask: Task<Void, Never>?
+    @ObservationIgnored var releaseTask: Task<Void, Never>?
+    @ObservationIgnored var releaseID: UUID?
+
+    func startOrder(_ source: ItemKey, items: [String], scope: Scope) -> NSItemProvider {
+        reset()
+        let token = UUID()
+        order = Order(token: token, scope: scope, source: source, items: items)
+        let bytes = Data(token.uuidString.utf8)
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.quickMaterialOrder.identifier, visibility: .ownProcess) { completion in
+            completion(bytes, nil)
+            return nil
+        }
+        return provider
+    }
+
+    func insertion(at point: CGPoint, order: Order) -> Insertion? {
+        guard stripFrame.contains(point) else { return nil }
+        for item in order.items {
+            let key = ItemKey(port: order.source.port, item: item)
+            if let frame = itemFrames[key], frame.contains(point) {
+                return Insertion(target: key, after: point.x >= frame.midX)
+            }
+        }
+        return nil
+    }
+
+    func port(at point: CGPoint) -> String? {
+        destinations.first { portFrames[$0.id]?.contains(point) == true }?.id
+    }
+
+    func leave() {
+        hoverTask?.cancel()
+        hoverTask = nil
+        hoverScope = nil
+        destinations = []
+        hoveredPort = nil
+        insertion = nil
+    }
+
+    func reset() {
+        leave()
+        releaseID = nil
+        releaseTask?.cancel()
+        releaseTask = nil
+        order = nil
+    }
+}
+
+@MainActor private struct MaterialDropDelegate: DropDelegate {
+    let drop: QuickMaterialDropState
+    let quick: QuickGenerationController
+    let scope: QuickMaterialDropState.Scope
+    let ports: [WorkflowPortDefinition]
+    let enabled: Bool
+    let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
+    let edit: (() throws -> Void) -> Void
+
+    private var current: Bool {
+        enabled && quick.isLoaded && ObjectIdentifier(quick) == scope.controller &&
+            quick.category == scope.category && quick.draft == scope.draft
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        guard current, !ports.isEmpty, drop.releaseID == nil else { return false }
+        if info.hasItemsConforming(to: [.quickMaterialOrder]) { return drop.order?.scope == scope }
+        return info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL])
+    }
+
+    func dropEntered(info: DropInfo) {
+        drop.leave()
+        guard validateDrop(info), !info.hasItemsConforming(to: [.quickMaterialOrder]) else { return }
+        drop.hoverScope = scope
+        drop.order = nil
+
+        // SwiftUI's providers are for the actual drop. The macOS drag pasteboard
+        // can describe the item before release without importing or pinning it.
+        let pasteboard = NSPasteboard(name: .drag)
+        if info.hasItemsConforming(to: [.workflowCanvasItem]) {
+            let transfers = pasteboard.pasteboardItems?.compactMap { item in
+                item.data(forType: .init(UTType.workflowCanvasItem.identifier)).flatMap { try? WorkflowCanvasTransfer.decode($0) }
+            } ?? []
+            guard transfers.allSatisfy({ ManagedAsset($0) != nil }) else { return }
+            if transfers.isEmpty {
+                drop.destinations = ports
+            } else {
+                let assets = transfers.compactMap(ManagedAsset.init)
+                drop.hoverTask = Task {
+                    let candidates = compatiblePorts(await managedKinds(assets))
+                    guard !Task.isCancelled, current, drop.hoverScope == scope else { return }
+                    drop.destinations = candidates
+                }
+            }
+        } else {
+            let urls = (pasteboard.readObjects(forClasses: [NSURL.self],
+                options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            drop.destinations = urls.isEmpty ? ports : compatiblePorts(urls.compactMap(Self.fileKind).map(Optional.some))
+        }
+        updateHover(info)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard validateDrop(info) else { return DropProposal(operation: .forbidden) }
+        updateHover(info)
+        if info.hasItemsConforming(to: [.quickMaterialOrder]) {
+            // The provider transports only a token. The controller owns the move.
+            return DropProposal(operation: drop.insertion == nil ? .forbidden : .copy)
+        }
+        // Keep tracking across the composer as the pointer moves up to the choices.
+        return DropProposal(operation: drop.hoverScope != scope || drop.destinations.isEmpty ||
+            (drop.destinations.count > 1 && drop.hoveredPort == nil) ? .forbidden : .copy)
+    }
+
+    private func updateHover(_ info: DropInfo) {
+        if info.hasItemsConforming(to: [.quickMaterialOrder]), let order = drop.order, order.scope == scope {
+            drop.insertion = drop.insertion(at: info.location, order: order)
+        } else {
+            drop.hoveredPort = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
+        }
+    }
+
+    func dropExited(info: DropInfo) { drop.leave() }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { drop.leave() }
+        guard validateDrop(info), let draft = scope.draft else { return false }
+        if info.hasItemsConforming(to: [.quickMaterialOrder]) {
+            defer { drop.order = nil }
+            guard let order = drop.order, order.scope == scope,
+                  let insertion = drop.insertion(at: info.location, order: order),
+                  let provider = info.itemProviders(for: [.quickMaterialOrder]).first else { return false }
+            // Start loading the provider while still inside performDrop.
+            return beginRelease([provider], type: .quickMaterialOrder) { bytes in
+                guard let data = bytes.first, String(data: data, encoding: .utf8) == order.token.uuidString else { return }
+                reorder(order, insertion: insertion, draft: draft)
+            }
+        }
+
+        guard drop.hoverScope == scope else { return false }
+        let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
+        let type: UTType = info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : .fileURL
+        return beginRelease(info.itemProviders(for: [type]), type: type) { bytes in
+            let items: [QuickInputImport.Item]
+            let kinds: [WorkflowDataKind?]
+            if type == .workflowCanvasItem {
+                let transfers = bytes.compactMap { try? WorkflowCanvasTransfer.decode($0) }
+                let assets = transfers.compactMap(ManagedAsset.init)
+                guard assets.count == bytes.count else { return }
+                kinds = await managedKinds(assets)
+                items = transfers.map(QuickInputImport.Item.managed)
+            } else {
+                let urls = bytes.compactMap { URL(dataRepresentation: $0, relativeTo: nil) }.filter(\.isFileURL)
+                guard urls.count == bytes.count else { return }
+                items = urls.map(QuickInputImport.Item.file)
+                kinds = urls.compactMap(Self.fileKind).map(Optional.some)
+            }
+            guard !Task.isCancelled, current else { return }
+            let candidates = compatiblePorts(kinds)
+            let port = target.flatMap { id in candidates.first { $0.id == id } }
+                ?? (target == nil && candidates.count == 1 ? candidates.first : nil)
+            if let port { _ = applyItems(items, port, draft) }
+        }
+    }
+
+    private func beginRelease(_ providers: [NSItemProvider], type: UTType,
+                              receive: @escaping @MainActor ([Data]) async -> Void) -> Bool {
+        guard !providers.isEmpty else { return false }
+        let id = UUID()
+        drop.releaseID = id
+        // Call the provider APIs synchronously at the SwiftUI admission boundary.
+        // Each stream gets one callback and remembers its order in the source batch.
+        let reads = providers.map { provider in
+            AsyncStream<Data?> { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                    continuation.yield(data)
+                    continuation.finish()
+                }
+            }
+        }
+        drop.releaseTask = Task {
+            defer {
+                if drop.releaseID == id {
+                    drop.releaseID = nil
+                    drop.releaseTask = nil
+                }
+            }
+            var bytes: [Data] = []
+            for read in reads {
+                var iterator = read.makeAsyncIterator()
+                guard let next = await iterator.next(), let data = next, !Task.isCancelled else { return }
+                bytes.append(data)
+            }
+            guard drop.releaseID == id, current, !Task.isCancelled else { return }
+            await receive(bytes)
+        }
+        return true
+    }
+
+    private func reorder(_ order: QuickMaterialDropState.Order, insertion: QuickMaterialDropState.Insertion, draft: QuickDraft) {
+        guard order.source.port == insertion.target.port,
+              let port = ports.first(where: { $0.id == order.source.port }),
+              let source = order.items.firstIndex(of: order.source.item),
+              let target = order.items.firstIndex(of: insertion.target.item) else { return }
+        let boundary = target + (insertion.after ? 1 : 0)
+        let destination = boundary - (source < boundary ? 1 : 0)
+        guard destination != source else { return }
+        edit {
+            let items = try quick.inputAssetItems(port: port, draftID: draft.id)
+            guard current, items.map(\.id) == order.items else { return }
+            let direction = destination < source ? -1 : 1
+            for _ in 0..<abs(destination - source) {
+                try quick.moveInputAsset(order.source.item, by: direction, port: port, draftID: draft.id)
+            }
+        }
+    }
+
+    private struct ManagedAsset {
+        let project: UUID
+        let instance: UUID?
+        let asset: UUID
+
+        init?(_ transfer: WorkflowCanvasTransfer) {
+            switch transfer {
+            case .asset(let project, let asset): self.project = project; instance = nil; self.asset = asset
+            case .assetInstance(let project, let instance, let asset):
+                self.project = project; self.instance = instance; self.asset = asset
+            default: return nil
+            }
+        }
+    }
+
+    private func managedKinds(_ assets: [ManagedAsset]) async -> [WorkflowDataKind?] {
+        let manifest = await quick.store.snapshot()
+        return assets.map { asset in
+            guard asset.project == manifest.id,
+                  asset.instance == manifest.effectiveInstanceID else { return nil }
+            return manifest.assets.first { $0.id == asset.asset }?.workflowContentKind
+        }
+    }
+
+    private func compatiblePorts(_ kinds: [WorkflowDataKind?]) -> [WorkflowPortDefinition] {
+        ports.filter { port in
+            kinds.contains { kind in
+                // Older and cross-project managed transfers can carry only IDs.
+                // The owner's ingest resolves the source and verifies its type.
+                guard let kind else { return true }
+                return port.assetListKind.map { $0 == kind } ?? port.kinds.contains(kind)
+            }
+        }
+    }
+
+    private static func fileKind(_ url: URL) -> WorkflowDataKind? {
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "png", "jpg", "jpeg": return .image
+        case "mp4": return .video
+        case "wav", "caf": return .audio
+        case "pdf", "docx": return .document
+        case "json":
+            let name = url.lastPathComponent
+            if name.hasSuffix(".notes.json") { return .notes }
+            if name.hasSuffix(".chords.json") { return .chords }
+            if name.hasSuffix(".tempo.json") { return .tempo }
+            fallthrough
+        default:
+            return DocumentTextExtractor.supportsPlainText(fileExtension: ext) ? .text : nil
+        }
+    }
+}
