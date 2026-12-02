@@ -1,10 +1,12 @@
 # 当前行动与接手点
 
-## 当前施工（2026-12-02）
+## 当前交付（2026-12-03）
 
-用户已接纳普通候选 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`，远端 main 已按此 SHA 快进并读回。正在按 r3 调查边栏染色，随后统一未选择过的默认材质并实施资源库及菜单 r2。菜单停点 B 供用户看图确认。[玻璃边缘诊断](tasks/D-UI-GLASS-DIAG-02.md) · [菜单裁定](tasks/D-UI-MENU-01.md#r2-施工基线)
+已接纳的玻璃界面在远端 `main`，提交为 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。施工分支上的菜单 r2 普通 Release 为 `8a19b6c4951209875edc1cf279cc99141180f919`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。可从 `D-Development/AgentTrials/D-UI-MENU-01/run-20261202-r3/candidates/8a19b6c4951209875edc1cf279cc99141180f919/D.app` 试用。桌面“D 最新版”在本次 Finder 实读指向 `CurrentD/Nov26-Final-74599686/D.app`，仍打开旧包；本批保留了这个入口。模型类型筛选已支持窄栏，菜单停在 WP1–WP8 的双语实图审阅，WP9 等用户确认。[普通菜单实图与差异](tasks/D-UI-MENU-01.md#menu-r2-stop-b)
 
-## 上批交付时的状态（2026-12-02）
+全新配置和缺少本地材质的旧配置均已实测默认玻璃；显式选择实色可保留。红蓝背景对照中，窗内普通材质的边缘染色测值为零，增加玻璃边距未呈稳定改善。A5 依用户要求保留原窗口，采用两窗合成。是否改变侧栏材质交设计与用户决定。[六张对照图与读数](tasks/D-UI-GLASS-DIAG-02.md#r3-光学验证与默认材质交付2026-12-03)
+
+## 12 月 2 日交付时的历史状态
 
 施工线从 `850189eadf9f63143e804199f50b930ed3040c73` 接续。用户已选择 XCUITest 免逐次本人认证；同线普通候选 `36f470a1` 在具名图像项目中通过 material 场景。截屏、单窗口录屏、AX 读控件与发送按键、系统外观往返、外盘原子读写、开发密钥签名均已实测。证据在 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r19-closeout/preflight/` 和同级 `tests/permission-material.xcresult`。[本批记录](tasks/D-UI-GLASS-01.md#glass-r19-start)
 

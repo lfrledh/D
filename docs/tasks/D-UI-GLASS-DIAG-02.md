@@ -137,6 +137,8 @@ source_base 为 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`，macOS 26.6.2 (25G83
 
 第 0 段已实际读取普通候选 AX 按钮、发送 Esc、截取窗口与整屏、录制窗口、切换并恢复系统外观、开发签名验证及外盘写入读回。XCTest 免认证进入测试；此次图像场景 M30 为 900/648、M33/36 为 766/640（实测/预期），两条断言失败。已正常退出专属 QA。见 `preflight/window-check.json` 与 `tests/r3-permission.xcresult`。
 
+在同一个已接纳的普通 Release 和同一份 Visual Studio 副本上，重做了上述图像测试的场景核对。将窗口设为 1280 × 800，通过正常按钮展开两侧栏，分别读回 Expanded，随后用相同 XCTest 方法串行复验。用例通过，退出码 0，未弹认证窗口，专属 App 正常退出。首次的两条断言和原始 xcresult 保留。两次窗口状态与复验结果可对照本机 `preflight/qualified-both.json`、`tests/r3-qualified-both.json` 和 `tests/r3-qualified-both.xcresult`。
+
 用户决定保留现有窗口。操作前后同为 ChatGPT「ChatGPT」(3)、通知中心「Notification Center」(21)、Window Server「Menubar」(24)、控制中心 11 项 (25)：FocusModes、WiFi、BentoBox-0、Clock、Time Machine 与六个 Item-0。见 `preflight/layers-all-before.json` 和 `layers-all-after.json`。含其他窗口的整屏原图仅在本机保留。
 
 ### r3 光学验证与默认材质交付（2026-12-03）
