@@ -110,11 +110,16 @@ final class WorkflowPortDragView: NSView {
 /// Opaque cards must also occlude native event receivers in lower cards. The
 /// viewport owns node gestures; this transparent receiver only establishes z-order.
 struct WorkflowNodePlateReceiver: NSViewRepresentable {
+    let nodeID: UUID
     var scale: CGFloat = 1
     func makeNSView(context: Context) -> WorkflowNodePlateView { WorkflowNodePlateView() }
-    func updateNSView(_ view: WorkflowNodePlateView, context: Context) { view.scale = scale }
+    func updateNSView(_ view: WorkflowNodePlateView, context: Context) {
+        view.nodeID = nodeID
+        view.scale = scale
+    }
 }
 final class WorkflowNodePlateView: NSView {
+    var nodeID: UUID?
     var scale: CGFloat = 1
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }

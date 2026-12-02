@@ -395,10 +395,10 @@ struct WorkflowCanvasViewportHostingTests {
         let cardFrame = window.convertFromScreen(cardElement.accessibilityFrame())
         try #require(cardFrame.contains(windowPoint(inClip: cardCenter)),
                      "The geometric node center must belong to this actual rendered card")
-        let plateElement = try #require(accessibilityElements(host).first {
-            $0.accessibilityIdentifier() == "workflow-node-plate-" + cardNode.id.uuidString
+        let plate = try #require(descendants(host).compactMap { $0 as? WorkflowNodePlateView }.first {
+            $0.nodeID == cardNode.id
         })
-        let plateFrame = window.convertFromScreen(plateElement.accessibilityFrame())
+        let plateFrame = plate.convert(plate.bounds, to: nil)
         try #require(abs(plateFrame.width / zoomed - measuredCardSize.width) < 1)
         let realPort = try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }.first {
             $0.port?.nodeID == cardNode.id

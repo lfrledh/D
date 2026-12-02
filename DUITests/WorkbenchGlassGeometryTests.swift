@@ -332,7 +332,10 @@ final class WorkbenchGlassWP7Tests: XCTestCase {
             }
         case "selected":
             let node = try XCTUnwrap(env["D_WP7_NODE"])
-            let plate = try box("workflow-node-plate-" + node)
+            // At the default 100% zoom this outer group reserves both 11pt port-hit
+            // margins. Its children group is the union of controls, not the glass.
+            let card = try box("workflow-node-" + node)
+            let plate = card.insetBy(dx: 11, dy: 0)
             let actions = try box("workflow-node-actions-" + node)
             check("M64 actions.height", actions.height, 36)
             check("M64 actions.left", actions.minX, plate.minX)

@@ -323,20 +323,7 @@ struct WorkflowGraphSurface: View {
                            height: layout.contentSize.height,
                            alignment: .topLeading)
                 }
-                .overlay(alignment: .topLeading) {
-                    if self.graph == nil {
-                        ContentUnavailableView(
-                            workflowText(languageStore, "workflow.canvas.empty"),
-                            systemImage: "point.3.connected.trianglepath.dotted",
-                            description: Text(workflowText(languageStore, "workflow.canvas.emptyDescription"))
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-canvas-empty")
-                        .frame(width: operationRect.width, height: operationRect.height)
-                        .offset(x: operationRect.minX, y: operationRect.minY)
-                        .allowsHitTesting(false)
-                    }
-                }
+                .accessibilityIdentifier("workflow-graph-surface")
                 .overlayPreferenceValue(WorkflowNodeToolbarAnchor.self) { toolbar in
                     GeometryReader { proxy in
                         if let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed, !scrollTracking.isPanning, marquee == nil {
@@ -500,9 +487,15 @@ struct WorkflowGraphSurface: View {
                             .padding(.top, pendingConnection == nil ? 10 : 48).padding(.leading, 10)
                     }
                 }
+                if self.graph == nil {
+                    WorkflowEmptyCanvasMessage(title: workflowText(languageStore, "workflow.canvas.empty"),
+                        detail: workflowText(languageStore, "workflow.canvas.emptyDescription"))
+                        .frame(width: operationRect.width, height: operationRect.height)
+                        .position(x: operationRect.midX, y: operationRect.midY)
+                        .allowsHitTesting(false)
+                }
                 }
         }
-        .accessibilityIdentifier("workflow-graph-surface")
     }
 
     private func updatePortCenters(_ centers: [WorkflowPortIdentity: CGPoint]) {
@@ -1131,6 +1124,43 @@ enum WorkflowNodePortLayout {
     }
 }
 
+private struct WorkflowEmptyCanvasParts: PreferenceKey {
+    static var defaultValue: [Anchor<CGRect>] { [] }
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+        value += nextValue()
+    }
+}
+
+/// Keep the system symbol, text styles and wrapping. Center their union, since
+/// ContentUnavailableView also reserves vertical space beyond its visible content.
+private struct WorkflowEmptyCanvasMessage: View {
+    let title: String
+    let detail: String
+    @State private var insetAdjustment: CGSize = .zero
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "point.3.connected.trianglepath.dotted")
+                .anchorPreference(key: WorkflowEmptyCanvasParts.self, value: .bounds) { [$0] }
+        } description: {
+            Text(detail).anchorPreference(key: WorkflowEmptyCanvasParts.self, value: .bounds) { [$0] }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .backgroundPreferenceValue(WorkflowEmptyCanvasParts.self) { parts in
+            GeometryReader { proxy in
+                if parts.count == 2 {
+                    let bounds = proxy[parts[0]].union(proxy[parts[1]])
+                    let adjustment = CGSize(width: proxy.size.width / 2 - bounds.midX,
+                                            height: proxy.size.height / 2 - bounds.midY)
+                    Color.clear.onChange(of: adjustment, initial: true) { _, value in insetAdjustment = value }
+                }
+            }.accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("workflow-canvas-empty")
+        .offset(x: insetAdjustment.width, y: insetAdjustment.height)
+    }
+}
+
 /// A repeated vector tile follows the scroll document without allocating a graph-sized bitmap.
 private struct WorkflowCanvasDotGrid: View {
     let zoom: CGFloat
@@ -1342,12 +1372,13 @@ private struct WorkflowNodeCard: View {
         .padding(.vertical, 8 * scale)
         .frame(width: cardWidth * scale, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("workflow-node-plate-" + node.id.uuidString)
+        // SwiftUI reports the union of these controls, including their overhanging port hits.
+        .accessibilityIdentifier("workflow-node-controls-" + node.id.uuidString)
         // Reserve the entire edge-port hit region inside the hosting bounds.
         // Only the plate paints; this transparent margin is not another panel.
         .padding(.horizontal, 11 * scale)
         .background {
-            WorkflowNodePlateReceiver(scale: scale)
+            WorkflowNodePlateReceiver(nodeID: node.id, scale: scale)
                 .modifier(WorkflowHandPointerStyle(presentation: pointerPresentation, tool: tool))
                 .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous))
                 .frame(width: cardWidth * scale)
