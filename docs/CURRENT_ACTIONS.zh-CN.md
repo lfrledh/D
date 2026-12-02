@@ -1,8 +1,10 @@
 # 当前行动与接手点
 
-## 玻璃界面阶段 3 · r1.7
+## 玻璃界面阶段 3 · r1.8
 
-用户已确认停点 B 的代码和 C/D/E 78 项读数，r1.6 实图待回 Mac 后补看。[封存的停点 B](tasks/D-UI-GLASS-01.md#glass-stop-b-r16)。WP7 普通候选 `4b230964e8e7bf5e1355189e078f7016e146f1d8` 已取得节点工作流 F 表、中英深浅富文本实图、补11双向冷开对照及 1100 × 700 英文空画布实图。右栏的缩略图尺寸、窄栏分类和位置筛选三处等待设计裁定。[r1.7 审阅与证据入口](tasks/D-UI-GLASS-01.md#glass-wp7-r17-native)。Xcode GUI 认证及 B/WP7 串行补跑留待用户在场。WP9 补视频、音频与单次生成的真实收藏写入。
+WP8 与 WP9 的普通 Release 源码为 `36f470a17498e11e97ddff7a44b8ab892ab5a40a`。本轮审阅目录为 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r18-wp89`，其中的 `review-36f470a17498e11e97ddff7a44b8ab892ab5a40a/review.html` 汇集中英深浅的菜单、弹窗、设置与测量。候选已完成四种快速生成、聊天、四步工作流，以及视频、音频、单次文字收藏的写入与冷开查找。[r1.8 交付与差异](tasks/D-UI-GLASS-01.md#glass-r18-wp89)
+
+256 pt 英文右栏有四个选中状态放不下，八处既有居中浮层没有可沿用的锚点。需本人认证的 XCUITest 待用户在场后串行补停点 B 九场、WP7 五场。两份原审阅包保留，待用户补看。[停点 B](tasks/D-UI-GLASS-01.md#glass-stop-b-r16) · [WP7](tasks/D-UI-GLASS-01.md#glass-wp7-r17-native)
 
 - 独立项目打开问题：Finder 打开文件、重新打开窗口后，以 ⌘O 打开同一具名项目，画布可能持续显示“正在读取项目工作流…”。WP0 普通包与停点 A 调查均已记录；直接从 Finder 冷开同一项目可进入画布。后续独立检查 `WorkflowHostView` 和 `ProjectSession.openWorkflow()` 的项目任务归属。本玻璃界面任务保持现行打开逻辑。
 - 聊天重生成宿主的末条消息边框断言按 WP0 与端点隔离对照归为既有问题，与 I012 并列。WP7 的 1100 × 700 英文空画布图文已在可见中栏居中。桌面“D 最新版”仍为 12 月 1 日日用候选。
