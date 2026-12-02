@@ -1,8 +1,10 @@
 # 当前行动与接手点
 
-## 玻璃收尾与下一批任务 · 第 0 段（2026-12-02）
+## 玻璃界面 r1.9、外观诊断和菜单核对（2026-12-02）
 
 施工线从 `850189eadf9f63143e804199f50b930ed3040c73` 接续。用户已选择 XCUITest 免逐次本人认证；同线普通候选 `36f470a1` 在具名图像项目中通过 material 场景。截屏、单窗口录屏、AX 读控件与发送按键、系统外观往返、外盘原子读写、开发密钥签名均已实测。证据在 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r19-closeout/preflight/` 和同级 `tests/permission-material.xcresult`。[本批记录](tasks/D-UI-GLASS-01.md#glass-r19-start)
+
+普通 Release 与归档的生产源码为 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`，资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。同一候选串行跑完停点 B 九场、WP7 五场和本次三场，17 场各有 XCTest 方法通过记录。14 张实图已整理供远程目视；用户确认前保留现用桌面入口和 main。[普通候选、读数与实图](tasks/D-UI-GLASS-01.md#glass-r19-native)
 
 **待用户与独立审计决定（D-I018）**　同一版 D 在全新外观配置中采用玻璃，在缺少本地材质字段的旧配置中沿用预混实色。已在同一普通 Release 分别冷开：前者勾选“玻璃”，后者勾选“实色”；退出后均保留原配置。是否统一材质、旧偏好如何过渡，由用户和独立审计在下一任务裁定。[诊断记录](tasks/D-UI-GLASS-DIAG-01.md#appearance-defaults)
 
