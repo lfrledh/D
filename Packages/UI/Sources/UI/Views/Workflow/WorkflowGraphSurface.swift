@@ -1311,9 +1311,7 @@ private struct WorkflowNodeNotice: ViewModifier {
         }
         if let container {
             WorkbenchMenuDivider()
-            if [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID) {
-                WorkbenchSubmenu(CommonText.candidates.text(languageStore), id: "node.candidates") { container }
-            } else { container }
+            container
         }
         WorkbenchMenuDivider()
         WorkbenchMenuAction(CommonText.deleteNode.text(languageStore), role: .destructive, id: "node.delete") {

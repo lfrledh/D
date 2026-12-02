@@ -205,6 +205,18 @@ struct ContainerProjectionIdentity: Equatable {
             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
         }.buttonStyle(.plain).accessibilityLabel(t("enlarge")).help(t("enlarge.help")).workflowNodeControl(node.id)
     }
+    // The two container nodes that accept a collection rule also own the Candidates submenu.
+    // Static source containers keep their existing actions directly in the node menu.
+    private var supportsCandidateCollection: Bool {
+        [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID)
+    }
+
+    @WorkbenchMenuBuilder private var nodeMenuSection: WorkbenchMenuRows {
+        if supportsCandidateCollection {
+            WorkbenchSubmenu(CommonText.candidates.text(language), id: "node.candidates") { candidateActions }
+        } else { candidateActions }
+    }
+
     @WorkbenchMenuBuilder private var candidateActions: WorkbenchMenuRows {
         if !expandedPresentation && forcedStepID == nil {
             WorkbenchMenuAction(workflowText(language, "workflow.node.candidateDetails")) { presentation.expanded = true }
@@ -222,7 +234,7 @@ struct ContainerProjectionIdentity: Equatable {
             WorkbenchMenuAction(CommonText.showSourceOnCanvas.text(language)) { navigation?.source(call) }
         }
         WorkbenchMenuDivider()
-        if [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID) {
+        if supportsCandidateCollection {
             WorkbenchMenuAction(t("collectionSettings")) {
                 guard let target = controller.canvasInsertionTarget(),
                       let current = controller.graph?.nodes.first(where: { $0.id == node.id }) else { error = .init("Container target changed.", code: "container.stale"); return }
@@ -279,12 +291,13 @@ struct ContainerProjectionIdentity: Equatable {
             if review, submission == nil { batchControls }
         } else if let nodeChrome {
             if hostsCandidateDetails {
-                nodeChrome(candidateActions, AnyView(enlargeControl))
-            .workbenchSheet(isPresented: $presentation.expanded, title: displayTitle) {
-                WorkflowAssetContainerView(controller: controller, node: node, forcedStepID: forcedStepID, height: 560, presentation: presentation, expandedPresentation: true).frame(width: 720)
-            }
+                nodeChrome(nodeMenuSection, AnyView(enlargeControl))
+                    .workbenchSheet(isPresented: $presentation.expanded, title: displayTitle) {
+                        WorkflowAssetContainerView(controller: controller, node: node, forcedStepID: forcedStepID,
+                            height: 560, presentation: presentation, expandedPresentation: true).frame(width: 720)
+                    }
             } else {
-                nodeChrome(candidateActions, AnyView(EmptyView()))
+                nodeChrome(nodeMenuSection, AnyView(EmptyView()))
             }
         } else {
             VStack(spacing: 0) {
