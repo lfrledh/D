@@ -629,7 +629,10 @@ private struct ChildPresentation: NSViewRepresentable {
             var childEnvironment = environment
             childEnvironment.workbenchBackground = presentedBackground
             let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader,
-                onSettingsLayout: { [weak self] value in self?.overlay?.contentIsSettings = value })
+                onSettingsLayout: { [weak self, weak gate] value in
+                    guard let current = self?.overlay, current.gate === gate else { return }
+                    current.contentIsSettings = value
+                })
                 .environment(\.self, childEnvironment))
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
