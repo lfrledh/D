@@ -80,7 +80,7 @@ struct ChatPresetsManagementPanel: View {
                 Text(workflowText(language, "chat.importPresetsNote")).font(.caption)
                 Text(pending.names.joined(separator: "、"))
                 HStack {
-                    Button(pending.applied ? workflowText(language, "chat.retrySave") : t("presets.importConfirm", "Import these chat presets", "导入这些聊天预设")) {
+                    Button(pending.applied ? CommonText.retrySaving.text(language) : t("presets.importConfirm", "Import these chat presets", "导入这些聊天预设")) {
                         Task { await commitImport(pending) }
                     }
                     Button(t("presets.importCancel", "Cancel import", "取消导入")) { self.pending = nil }
@@ -171,7 +171,7 @@ struct ChatSpeechSettingsPanel: View {
                 WorkbenchChoiceForEach(voices) { WorkbenchChoice($0.name + " · " + (Locale(identifier: language?.effectiveLanguageIdentifier ?? "en").localizedString(forIdentifier: $0.language) ?? $0.language), value:$0.id) }
             }
             if let selected = voices.first(where: { $0.id == voice }) {
-                DisclosureGroup(workflowText(language, "chat.assistancePanel.technicalDetails")) { Text(selected.language).textSelection(.enabled) }
+                DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(selected.language).textSelection(.enabled) }
             }
             Text(t("voice.rate", "Reading speed", "朗读速度"))
             Slider(value: Binding(get: { rate }, set: { value in

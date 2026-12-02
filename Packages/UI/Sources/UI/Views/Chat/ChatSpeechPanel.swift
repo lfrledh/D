@@ -37,7 +37,7 @@ struct ChatSpeechPanel: View {
                     Text(workflowText(language, "chat.speechPanel.selectedLanguage", arguments: ["language": recognitionLanguageName(recognitionLanguage)]))
                         .font(.caption)
                     Text(workflowText(language, ChatSpeechCapabilityPresentation.statusKey(capability))).font(.caption)
-                    DisclosureGroup(workflowText(language, "chat.assistancePanel.technicalDetails")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(recognitionLanguage.rawValue)
                         Text(workflowText(language, "chat.speechPanel.permission", arguments: ["status": authorizationText(capability.authorization)]))
                         Text(capability.supportsOnDeviceRecognition

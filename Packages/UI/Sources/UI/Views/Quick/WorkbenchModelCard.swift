@@ -66,7 +66,7 @@ struct WorkbenchModelCard: View {
         .workbenchSheet(isPresented: $details, title: workflowText(language, "childPanel.name.model")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.contentInset) {
-                    HStack { Text(consistencyText(language, "MODEL-DETAILS")).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
+                    HStack { Text(CommonText.details.text(language)).font(.headline); Spacer(); Button(workflowText(language, "common.done")) { details = false }.keyboardShortcut(.cancelAction) }
                     Text(name).font(.title3).textSelection(.enabled)
                     Text(WorkflowCanvasPresentation.operationDetail(definition, language: language)).textSelection(.enabled)
                     if blockSymbol != nil {
@@ -82,7 +82,7 @@ struct WorkbenchModelCard: View {
                         Text(descriptor.engine).textSelection(.enabled)
                         Text(descriptor.precision).textSelection(.enabled)
                     }
-                    DisclosureGroup(consistencyText(language, "copy.technical")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                             if let modelID { Text(modelID).textSelection(.enabled) }
                             if let descriptor { Text(descriptor.modelIdentity).textSelection(.enabled); Text(descriptor.revision).textSelection(.enabled) }
@@ -120,7 +120,7 @@ struct WorkbenchModelCard: View {
             }
             HStack {
                 if let change { Button(consistencyText(language, "MODEL-CHANGE"), action: change).workbenchHelp("MODEL-CHANGE", unavailableReason: canChange ? nil : changeUnavailableReason).disabled(!canChange) }
-                Button(consistencyText(language, "MODEL-DETAILS")) { details = true }.workbenchHelp("MODEL-DETAILS")
+                Button(CommonText.details.text(language)) { details = true }.workbenchHelp("MODEL-DETAILS")
             }
         }
     }

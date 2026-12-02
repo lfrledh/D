@@ -222,7 +222,7 @@ struct WorkflowLibraryDropIssueView: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             WorkbenchIssueText(raw: message, key: code, arguments: arguments).foregroundStyle(.orange)
-            Button(workflowText(language, "workflow.action.close"), systemImage: "xmark", action: dismiss)
+            Button(CommonText.closePanel.text(language), systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
         }.font(.caption).padding(10).frame(maxWidth: 420)
             .workbenchPanel(cornerRadius: 10).padding(.horizontal, 20).padding(.bottom, 72)

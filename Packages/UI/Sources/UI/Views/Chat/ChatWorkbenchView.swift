@@ -803,7 +803,7 @@ struct ChatWorkbenchView: View {
             case .searchHit(let hit):
                 VStack(alignment: .leading, spacing: 12) {
                     Text(label(hit.textVersion == .selected ? "searchSelectedVersion" : "searchOriginalVersion", "")).font(.caption)
-                    Button(label("copy", "复制"), systemImage: "doc.on.doc") { copy(hit.sourceText) }
+                    Button(CommonText.copy.text(language), systemImage: "doc.on.doc") { copy(hit.sourceText) }
                     WorkbenchScrollView { Text(hit.sourceText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 }.padding(20)
             case .request(let attempt):
@@ -957,7 +957,7 @@ struct ChatWorkbenchView: View {
                             .modifier(ChatContentBlock())
                             .disabled(chat.isRunning || !chat.isLoaded || session.contextChoices?.deletedAt != nil)
                     } else {
-                        let title = label("conversation", "对话")
+                        let title = CommonText.chat.text(language)
                         let change = label("changeModel", "更换模型")
                         Button(action: onChooseModel) {
                             WorkbenchModelBlockLabel(symbol: "text.bubble", title: title) { Text(change) }
@@ -1176,7 +1176,7 @@ struct ChatWorkbenchView: View {
     private func conversationTitle(_ session: ChatSession?, leaves: [ChatMessage] = []) -> some View {
         let new = workflowText(language, "quick.textWorkspace.newConversation")
         let paths = label("paths", "路径")
-        return ChatTitleCapsule(title: session?.title ?? label("conversation", "对话")) {
+        return ChatTitleCapsule(title: session?.title ?? CommonText.chat.text(language)) {
             if chat.isTemporary {
                 let notice = workflowText(language, "refinement.chat.temporaryNotice")
                 Text(notice).help(notice)
@@ -1699,17 +1699,17 @@ struct ChatWorkbenchView: View {
 
     private var inspectorTitle: String {
         switch inspectorTab {
-        case .conversations: label("history", "对话")
-        case .artifacts: consistencyText(language, "tabs.results")
-        case .sources: consistencyText(language, "tabs.sources")
+        case .conversations: CommonText.conversations.text(language)
+        case .artifacts: CommonText.results.text(language)
+        case .sources: CommonText.sources.text(language)
         }
     }
 
     private var inspectorTabs: some View {
         WorkbenchSidebarTabs(title: consistencyText(language, "BAR-RIGHT"), selection: $inspectorTab, choices: [
-                (.conversations, consistencyText(language, "TAB-CHAT-LEFT-CHATS")),
-                (.artifacts, consistencyText(language, "TAB-CHAT-RIGHT-RESULTS")),
-                (.sources, consistencyText(language, "TAB-CHAT-RIGHT-SOURCES"))], helpPrefix: "TAB-CHAT-RIGHT-", measurementScope: "chat-right")
+                (.conversations, CommonText.conversations.text(language)),
+                (.artifacts, CommonText.results.text(language)),
+                (.sources, CommonText.sources.text(language))], helpPrefix: "TAB-CHAT-RIGHT-", measurementScope: "chat-right")
     }
 
     private var inspector: some View {
@@ -2171,7 +2171,7 @@ struct ChatWorkbenchView: View {
                     Text(report.status == .valid ? label("validFormat", "原文符合请求的格式") : clarity("invalidFormat"))
                     if let reason = report.reason { WorkbenchIssueText(raw: reason, key: report.code, arguments: report.arguments ?? [:]).textSelection(.enabled) }
                 }
-                DisclosureGroup(clarity("technical")) { requestInspectionPanel(attempt) }
+                DisclosureGroup(CommonText.technicalInformation.text(language)) { requestInspectionPanel(attempt) }
             }
             if let excerpts = message.knowledgeExcerpts, !excerpts.isEmpty {
                 DisclosureGroup(newLabel("usedSources")) {
@@ -2183,7 +2183,7 @@ struct ChatWorkbenchView: View {
                 }
             }
             if attempt == nil {
-                DisclosureGroup(clarity("technical")) { Text(message.id.uuidString).textSelection(.enabled) }
+                DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(message.id.uuidString).textSelection(.enabled) }
             }
         }.accessibilityIdentifier("chat-message-details-" + message.id.uuidString)
     }
@@ -2359,7 +2359,7 @@ struct ChatWorkbenchView: View {
                         else { try chat.setArchived(false, sessionID: session.id) }
                     }
                 }.buttonStyle(WorkbenchPrimaryButtonStyle()).accessibilityIdentifier("chat-composer-restore")
-                Button(newLabel("newForInput")) { createSession() }
+                Button(CommonText.newConversation.text(language)) { createSession() }
                     .accessibilityIdentifier("chat-composer-new")
             }.disabled(!chat.isLoaded || chat.saveIssue != nil || chat.activeSessionID == session.id)
             if chat.canStopGeneration { composerSubmitButton(session) }
@@ -2376,7 +2376,7 @@ struct ChatWorkbenchView: View {
                 Text(label("projectSaveIssue", "项目聊天保存失败：") + ChatErrorText.display(issue, code: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:], language: language)).font(.caption).foregroundStyle(.red)
             }
             if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
-                Button(label("retrySave", "重试保存（不重新生成）")) { Task { await chat.retrySave() } }
+                Button(CommonText.retrySaving.text(language)) { Task { await chat.retrySave() } }
                     .help(clarity("retrySaveHelp"))
                     .disabled(chat.isRunning).accessibilityIdentifier("chat-composer-retry-save")
                     .chatMeasured("composer-retry-save", probe: layoutProbe)
@@ -2437,7 +2437,7 @@ struct ChatWorkbenchView: View {
                             .accessibilityIdentifier("chat-composer-model-picker")
                     }
                     if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
-                        Button(label("retrySave", "重试保存（不重新生成）")) { Task { await chat.retrySave() } }
+                        Button(CommonText.retrySaving.text(language)) { Task { await chat.retrySave() } }
                             .help(clarity("retrySaveHelp"))
                             .disabled(chat.isRunning)
                     }
@@ -2654,8 +2654,8 @@ struct ChatWorkbenchView: View {
             enabled: chat.isLoaded && chat.saveIssue == nil && !chat.isDiscarding) {
                 Task { guard importOwnerIsCurrent(controller, sessionID: id) else { return }; await importConversation() }
             }, run: command(label("send", "发送"), enabled: session.map { ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields) } ?? false) { if let id { submitFromComposer(id) } },
-            stop: command(systemMenuText(language, "stop"), enabled: chat.canStopGeneration && !chat.isCancelling) { Task { await controller.cancel() } },
-            retrySave: chat.pendingSaveAttemptID != nil || chat.saveIssue != nil ? command(systemMenuText(language, "retrySave"), enabled: !chat.isRunning) { Task { await controller.retrySave() } } : nil)
+            stop: command(CommonText.stopGeneration.text(language), enabled: chat.canStopGeneration && !chat.isCancelling) { Task { await controller.cancel() } },
+            retrySave: chat.pendingSaveAttemptID != nil || chat.saveIssue != nil ? command(CommonText.retrySaving.text(language), enabled: !chat.isRunning) { Task { await controller.retrySave() } } : nil)
     }
 
     private func submitFromComposer(_ captured: UUID) {
@@ -2988,7 +2988,7 @@ struct ChatWorkbenchView: View {
         panel.message = ["chat.sessionPackageSummary", "chat.sessionPackagePrivacy"].map { workflowText(language, $0) }.joined(separator: "\n")
         let memoryNote = workflowText(language, "chat.sessionPackageMemory")
         panel.accessoryView = NSHostingView(rootView:
-            DisclosureGroup(workflowText(language, "chat.conversationImportSheet.details")) {
+            DisclosureGroup(CommonText.technicalInformation.text(language)) {
                 Text(memoryNote).font(.caption).fixedSize(horizontal: false, vertical: true)
             }.frame(width: 360, alignment: .leading).padding(6))
         guard await panel.begin() == .OK, let destination = panel.url, owner === chat else { return }
@@ -3210,7 +3210,7 @@ private struct ChatEditForm: View {
             HStack {
                 Spacer()
                 WorkbenchRequestCloseButton(title: label("cancel", "取消"), fallback: onCancel)
-                Button(applied ? label("retrySave", "重试保存（不重新生成）") : edit.kind == .message ? label("createBranch", "创建分支") : edit.kind == .answer ? label("saveAndUse", "保存并采用") : label("save", "保存")) {
+                Button(applied ? CommonText.retrySaving.text(language) : edit.kind == .message ? label("createBranch", "创建分支") : edit.kind == .answer ? label("saveAndUse", "保存并采用") : label("save", "保存")) {
                     saving = true
                     Task { defer { saving = false }; do { try await saveDraft(); onSaved() } catch { saveFailure = error.localizedDescription; saveFailureCode = ChatToolIssue.code(error); saveFailureArguments = ChatToolIssue.arguments(error) ?? [:] } }
                 }

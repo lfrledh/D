@@ -115,7 +115,7 @@ struct ChatAssistancePanel: View {
                 if let phase = phaseText {
                     Text(phase).font(.caption)
                     if [.failed, .savePending, .retained].contains(chat.assistanceDisplayPhase), !chat.assistancePhase.isEmpty {
-                        DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) { WorkbenchIssueText(raw: chat.assistancePhase, key: chat.assistancePhaseCode, arguments: chat.assistancePhaseArguments ?? [:]).textSelection(.enabled) }
+                        DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) { WorkbenchIssueText(raw: chat.assistancePhase, key: chat.assistancePhaseCode, arguments: chat.assistancePhaseArguments ?? [:]).textSelection(.enabled) }
                     }
                 }
                 if let error { WorkbenchIssueText(raw: error, key: errorCode, arguments: errorArguments).foregroundStyle(.red).textSelection(.enabled) }
@@ -136,7 +136,7 @@ struct ChatAssistancePanel: View {
                                 }
                             }
                         }
-                        DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) {
+                        DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
                             Text("ID: " + execution.id.uuidString).font(.caption).textSelection(.enabled)
                             Text(workflowText(copyLanguage, "chat.assistancePanel.source") + execution.record.source.sha256).font(.caption).textSelection(.enabled)
                         }

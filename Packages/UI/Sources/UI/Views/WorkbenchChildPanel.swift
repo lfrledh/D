@@ -456,8 +456,8 @@ private struct WorkbenchChildSurface: View {
                         Image(systemName: "xmark").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control).contentShape(Rectangle())
                     }
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control))
-                    .accessibilityLabel(title.isEmpty ? t("close") : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
-                    .help(t("close")).accessibilityIdentifier("child-panel-close")
+                    .accessibilityLabel(title.isEmpty ? CommonText.closePanel.text(language) : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
+                    .help(CommonText.closePanel.text(language)).accessibilityIdentifier("child-panel-close")
                 }
                 .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 .padding(.bottom, WorkbenchDesign.Space.block)

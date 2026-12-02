@@ -230,7 +230,7 @@ public struct ModelLibraryView: View {
                             VStack(spacing: 8) {
                                 taskMenu(task)
                                 Button { model.selectedTask = task.id; expandedTask = expandedTask == task.id ? nil : task.id } label: { Image(systemName: "info.circle").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                                    .buttonStyle(.plain).help(text("details", "详情"))
+                                    .buttonStyle(.plain).help(CommonText.details.text(language))
                             }
                         }.frame(minHeight: 64)
                         if expandedTask == task.id { Divider(); downloadDetail(task).padding(.vertical, 8) }

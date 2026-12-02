@@ -320,7 +320,7 @@ struct ChatArtifactEditor: View {
             }
             HStack {
                 Spacer()
-                Button(workflowText(language, "workflow.action.close")) { if let closeGate { closeGate.requestClose() } else { state.requestClose(onClose) } }
+                Button(CommonText.closePanel.text(language)) { if let closeGate { closeGate.requestClose() } else { state.requestClose(onClose) } }
                     .keyboardShortcut(.cancelAction)
                     .disabled(state.isSaving)
                     .accessibilityIdentifier("chat-artifact-close")

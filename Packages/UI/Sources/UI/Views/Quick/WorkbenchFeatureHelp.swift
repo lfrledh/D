@@ -25,7 +25,10 @@ struct WorkbenchFeature: Decodable, Identifiable {
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
     static func feature(_ id: String) -> WorkbenchFeature? { byID[id] }
     static func text(_ key: String, language: UILanguageStore?) -> String {
-        consistencyText(language, String(key.dropFirst("consistency.".count)))
+        if let shared = CommonText(rawValue: key) {
+            return shared.text(language)
+        }
+        return consistencyText(language, String(key.dropFirst("consistency.".count)))
     }
     static func purpose(_ id: String, language: UILanguageStore?) -> String {
         feature(id).map { text($0.help_key, language: language) } ?? ""

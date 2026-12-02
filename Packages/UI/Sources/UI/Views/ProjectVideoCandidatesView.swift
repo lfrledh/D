@@ -32,7 +32,7 @@ struct ProjectVideoCandidatesView: View {
                 .frame(minHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("video-create-preview")
             Divider()
-            Text(consistencyText(consistencyLanguage, "remaining.candidates")).font(.headline)
+            Text(CommonText.candidates.text(consistencyLanguage)).font(.headline)
             if candidates.isEmpty { Text(consistencyText(consistencyLanguage, "remaining.noCandidatesYetEnterAPromptToCreateOne")).font(.caption).foregroundStyle(.secondary) }
             ForEach(candidates) { candidateRow($0) }
         }
@@ -69,7 +69,7 @@ struct ProjectVideoCandidatesView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-reject-\(asset.id.uuidString)", $0)
                     }
-                Button(consistencyText(consistencyLanguage, "remaining.export")) { _ = VideoCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }
+                Button(CommonText.export.text(consistencyLanguage)) { _ = VideoCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }
                     .disabled(isBusy).accessibilityIdentifier("video-create-export-\(asset.id.uuidString)")
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("video-workbench-layout")) } action: {
                         layoutProbe?("video-create-export-\(asset.id.uuidString)", $0)

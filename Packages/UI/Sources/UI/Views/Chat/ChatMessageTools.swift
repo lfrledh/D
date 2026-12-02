@@ -303,7 +303,7 @@ struct ChatMessageNoticeView: View {
                         .lineLimit(2).foregroundStyle(.red)
                 } else { Text(summary).lineLimit(2).foregroundStyle(.secondary) }
                 if attempt != nil {
-                    Button(workflowText(language, "chat.clarity.details"), action: openDetails)
+                    Button(CommonText.details.text(language), action: openDetails)
                         .buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }.font(.system(size: 12)).textSelection(.enabled)

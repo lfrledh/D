@@ -132,7 +132,7 @@ struct QuickGenerationView: View {
                     title: consistencyText(language, "tabs." + rightTab.rawValue),
                     identifier: "quick-assets-toggle", hostIdentifier: "quick-assets-host",
                     toggle: { sidebars.trailing.toggle() }, header: { AnyView(WorkbenchSidebarTabs(title: consistencyText(language, "tabs.output"), selection: $rightTab, choices: [
-                                (.results, consistencyText(language, "tabs.results")), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-", measurementScope: "quick-right")) }) {
+                                (.results, CommonText.results.text(language)), (.history, consistencyText(language, "tabs.history"))], helpPrefix: "TAB-QUICK-RIGHT-", measurementScope: "quick-right")) }) {
                     WorkbenchSidebarPages(selection: rightTab, choices: RightTab.allCases, identifier: "quick-right") { tab in
                         WorkbenchScrollView {
                             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
@@ -153,7 +153,7 @@ struct QuickGenerationView: View {
         .workbenchSheet(item: $detailRun, title: workflowText(language, "childPanel.name.tasks"), onDismiss: {
             if let pendingPreview { preview = pendingPreview; self.pendingPreview = nil }
         }) { run in
-            VStack { HStack { Text(refinementText("resultDetails", fallback: "结果详情")).font(.headline); Spacer(); Button(refinementText("done", fallback: "完成")) { detailRun = nil }.keyboardShortcut(.cancelAction) }; WorkbenchScrollView { runCard(run) } }
+            VStack { HStack { Text(CommonText.generationDetails.text(language)).font(.headline); Spacer(); Button(refinementText("done", fallback: "完成")) { detailRun = nil }.keyboardShortcut(.cancelAction) }; WorkbenchScrollView { runCard(run) } }
                 .padding(20).frame(minWidth: 580, minHeight: 420)
         }
         .workbenchSheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }), title: workflowText(language, "childPanel.name.preview")) {
@@ -387,7 +387,7 @@ struct QuickGenerationView: View {
         } else if let draft = quick.draft, let definition {
             ForEach(definition.fields.filter { ["task", "promptText"].contains($0.id) }) { field in
                 QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
-                    id: "quick-field-" + field.id, label: workflowText(language, "quick.field.prompt"),
+                    id: "quick-field-" + field.id, label: CommonText.prompt.text(language),
                     placeholder: nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
                     onSubmit: submitDraft).id([draft.id, field.id])
             }
@@ -428,7 +428,7 @@ struct QuickGenerationView: View {
             }.font(.system(size: captionSize)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             let stopping = quick.isRunning
             let retry = !stopping && (quick.pendingSaveRunID != nil || quick.saveIssue != nil)
-            let name = stopping ? workflowText(language, "quick.action.stop") : retry ? workflowText(language, "workflow.dock.retrySave") : workflowText(language, "quick.action.generate")
+            let name = stopping ? CommonText.stopGeneration.text(language) : retry ? CommonText.retrySaving.text(language) : workflowText(language, "quick.action.generate")
             Button {
                 if stopping { Task { await quick.cancel() } }
                 else if retry { Task { await quick.retrySave() } }
@@ -674,13 +674,13 @@ struct QuickGenerationView: View {
                 ForEach(run.outputs.keys.sorted(), id: \.self) { key in
                     if let value = run.outputs[key]?.datum, run.outputs[key]?.asset == nil, value.text == nil {
                         actionCapsule {
-                            resultButton(baselineText(language, "result.toCanvas"), symbol: "square.stack.3d.up", iconsOnly: true) { onValueToCanvas(value) }
+                            resultButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up", iconsOnly: true) { onValueToCanvas(value) }
                         }
                     }
                 }
                 if [.failed, .cancelled, .interrupted, .partial].contains(run.status) {
                     actionCapsule {
-                        resultButton(baselineText(language, "retry.generate"), symbol: "arrow.clockwise", iconsOnly: true) { quick.retryAttempt(run.id) }
+                        resultButton(CommonText.regenerateWithOriginalSettings.text(language), symbol: "arrow.clockwise", iconsOnly: true) { quick.retryAttempt(run.id) }
                             .disabled(!quick.canRetry(run))
                     }
                 }
@@ -712,13 +712,13 @@ struct QuickGenerationView: View {
             if detailRun != nil { pendingPreview = reference; detailRun = nil }
             else { preview = reference }
         }
-        resultButton(audioText("save"), symbol: "square.and.arrow.down", iconsOnly: iconsOnly) {
+        resultButton(CommonText.saveToProjectAssetLibrary.text(language), symbol: "square.and.arrow.down", iconsOnly: iconsOnly) {
             Task { await saveResult(reference, from: origin) }
         }
         .disabled(savingResult)
         .accessibilityIdentifier("quick-save-result-" + reference.assetID.uuidString)
-        resultButton(baselineText(language, "label.useResultInWorkflow"), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { onResultToCanvas(reference) }
-        resultButton(baselineText(language, "label.exportAction"), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference) } }
+        resultButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { onResultToCanvas(reference) }
+        resultButton(CommonText.export.text(language), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference) } }
     }
 
     private func resultBody(_ run: QuickRunRecord, single: Bool) -> some View {
@@ -737,7 +737,7 @@ struct QuickGenerationView: View {
                 } else if let value = run.outputs[key]?.datum, run.outputs[key]?.asset == nil,
                     !(WorkflowModelRoutes.isLanguage(run.draft.node.operationID) && value.text != nil) {
                     WorkflowDatumSnapshotView(value: value)
-                    if !single { Button(baselineText(language, "result.toCanvas", fallback: "带结果到工作流")) { onValueToCanvas(value) } }
+                    if !single { Button(CommonText.useResultInWorkflow.text(language)) { onValueToCanvas(value) } }
                 }
             }
             ForEach(references(run), id: \.assetID) { reference in
@@ -769,7 +769,7 @@ struct QuickGenerationView: View {
                 }
             }
             if !single, [.failed, .cancelled, .interrupted, .partial].contains(run.status) {
-                Button(baselineText(language, "retry.generate", fallback: "按本次输入重新生成")) { quick.retryAttempt(run.id) }
+                Button(CommonText.regenerateWithOriginalSettings.text(language)) { quick.retryAttempt(run.id) }
                     .disabled(!quick.canRetry(run))
             }
             if QuickAudioPresentation.requiresWorkflow(run.draft) { Button(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(run.draft) } }
@@ -914,7 +914,7 @@ struct QuickParameterField: View {
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dLanguageStore) private var language
-    private var title: String { titleOverride ?? (["task", "promptText"].contains(field.id) ? workflowText(language, "quick.field.prompt") : WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: language)) }
+    private var title: String { titleOverride ?? (["task", "promptText"].contains(field.id) ? CommonText.prompt.text(language) : WorkflowCanvasPresentation.fieldTitle(operationID: operationID, field: field, language: language)) }
     var body: some View {
         if sidebarField {
             let palette = preferences.resolvedAppearance.palette(for: scheme)

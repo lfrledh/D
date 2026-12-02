@@ -148,7 +148,7 @@ public struct DualWorkbenchView: View {
     @State private var expandedLibraryContext: WorkflowLibraryContext?
     @State private var clearExpandedContext: () -> Void = {}
     private func workspaceDisplayName(_ owner: WorkbenchModel) -> String {
-        if automaticWorkspace && owner === automaticQuickModel { return t("quickMode") }
+        if automaticWorkspace && owner === automaticQuickModel { return CommonText.quickGeneration.text(language) }
         if owner === automaticQuickModel.temporaryChatModel { return t("temporary") }
         return owner.manifest?.name ?? t("workspace")
     }
@@ -322,9 +322,9 @@ public struct DualWorkbenchView: View {
             } catch is CancellationError { } catch { library.report(error, context: library.managementText("operationFailed")) }
         }
         let targetName = controller.category == .text && controller.textPresentation == .chat
-            ? (chat?.selectedSession.map { $0.title.isEmpty ? workflowText(language, "quick.textWorkspace.newConversation") : $0.title } ?? t("chat"))
+            ? (chat?.selectedSession.map { $0.title.isEmpty ? workflowText(language, "quick.textWorkspace.newConversation") : $0.title } ?? CommonText.chat.text(language))
             : workflowText(language, "quick.category.\(controller.category.rawValue)")
-        let targetTitle = workspaceDisplayName(selectionModel) + " · " + t("quickMode") + " · " + targetName
+        let targetTitle = workspaceDisplayName(selectionModel) + " · " + CommonText.quickGeneration.text(language) + " · " + targetName
         library.captureSelectionPresentation(targetTitle) {
             !quickOwnerIsChanging && selectionModel.projectSession === owner && owner.currentStore === store
                 && temporary == usesTemporaryChat && quick === controller
@@ -487,8 +487,8 @@ public struct DualWorkbenchView: View {
                        action(systemMenuText(language, sidebarState.trailing ? "hideRight" : "showRight")) { sidebarState.trailing.toggle() }],
             help: action(systemMenuText(language, "guide")) { featureHelp.presentation = .init(featureID: nil, token: nil, context: nil) },
             thirdPartyNotices: action(workflowText(language, "notices.title")) { noticesVisible = true },
-            stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(systemMenuText(language, "stop"), enabled: originalQuick.isRunning) { Task { await originalQuick.cancel() } } : nil,
-            retrySave: entry == .quick && (originalQuick.pendingSaveRunID != nil || originalQuick.saveIssue != nil) ? action(systemMenuText(language, "retrySave"), enabled: !originalQuick.isRunning) { Task { await originalQuick.retrySave() } } : nil)
+            stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(CommonText.stopGeneration.text(language), enabled: originalQuick.isRunning) { Task { await originalQuick.cancel() } } : nil,
+            retrySave: entry == .quick && (originalQuick.pendingSaveRunID != nil || originalQuick.saveIssue != nil) ? action(CommonText.retrySaving.text(language), enabled: !originalQuick.isRunning) { Task { await originalQuick.retrySave() } } : nil)
     }
     @State private var projectNavigationID: UUID?
     private func performProjectNavigation(_ operation: @escaping @MainActor (@escaping (WorkflowIssue) -> Void) async -> Bool) {
@@ -745,7 +745,7 @@ public struct DualWorkbenchView: View {
             }
         }
         .onChange(of: libraryVisible) { _, shown in if shown { navigationIntent = UUID() } }
-        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : workflowText(language, "childPanel.name.library"),
+        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : CommonText.library.text(language),
             size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
@@ -960,7 +960,7 @@ public struct DualWorkbenchView: View {
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
         .environment(\.metadataEditorLifecycle, MetadataEditorLifecycle(begin: model.beginEditing, end: model.endEditing))
-        .focusedSceneValue(\.workbenchGeneration, WorkbenchGenerationCommand(title: t("quickAction"), isEnabled: quickCommandEnabled,
+        .focusedSceneValue(\.workbenchGeneration, WorkbenchGenerationCommand(title: CommonText.quickGeneration.text(language), isEnabled: quickCommandEnabled,
             action: { if commandScope.permitsCommands && quickCommandEnabled { quick.start() } }))
     }
     private func presentLibraryDestination(_ value: LibraryDestination) {

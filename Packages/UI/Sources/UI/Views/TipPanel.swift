@@ -90,7 +90,7 @@ struct TipPanel: View {
                     .disabled(owner.catalogStatus == .loading || owner.status == .purchasing)
                     .accessibilityIdentifier("tip-reload")
                 if owner.needsRetrySave {
-                    Button(workflowText(language, "chat.retrySave")) { owner.retrySave() }
+                    Button(CommonText.retrySaving.text(language)) { owner.retrySave() }
                         .disabled(!owner.canRetrySave).accessibilityIdentifier("tip-retry-save")
                 }
                 Spacer()
@@ -102,7 +102,7 @@ struct TipPanel: View {
                     }.disabled(!owner.canPurchase || window == nil).accessibilityIdentifier("tip-purchase")
                 }
             }.buttonStyle(WorkbenchGlassButtonStyle())
-            WorkbenchRequestCloseButton(title: text("close"), fallback: { owner.presented = false })
+            WorkbenchRequestCloseButton(title: CommonText.closePanel.text(language), fallback: { owner.presented = false })
         }.padding(20).background(TipWindowReader { window = $0 }).task { await owner.loadProducts() }
             .workbenchSheet(isPresented: Binding(get: { additionalConfirmation != nil }, set: { shown in
                 if !shown, let value = additionalConfirmation { owner.cancelAdditionalConfirmation(value); additionalConfirmation = nil }

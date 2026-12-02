@@ -164,7 +164,7 @@ struct ModelFileCopyDecisionPanel: View {
             HStack {
                 Button(text("cancel")) { resolve(false) }.buttonStyle(WorkbenchGlassButtonStyle())
                 Spacer()
-                Button(text("local.copy")) { resolve(true) }.buttonStyle(WorkbenchPrimaryButtonStyle())
+                Button(text("local.confirmCopy")) { resolve(true) }.buttonStyle(WorkbenchPrimaryButtonStyle())
                     .disabled(choosing || storage != .managed || proposal.destination == nil || (proposal.availableBytes ?? 0) < proposal.requiredFreeBytes)
             }
         }.padding(20).id(proposal.id)

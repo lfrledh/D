@@ -89,7 +89,7 @@ struct ChatProjectAttachmentSheet: View {
             HStack {
                 Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.projectAssets")).font(.headline)
                 Spacer()
-                WorkbenchRequestCloseButton(title: workflowText(copyLanguage, "workflow.action.close"), fallback: close).keyboardShortcut(.cancelAction)
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: close).keyboardShortcut(.cancelAction)
             }
             Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
                 .font(.caption).foregroundStyle(.secondary)
@@ -100,7 +100,7 @@ struct ChatProjectAttachmentSheet: View {
                     Text(choice.name)
                     Text(WorkflowCanvasPresentation.kind(choice.reference.kind, language: copyLanguage))
                         .font(.caption).foregroundStyle(.secondary)
-                    DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
                         Text(choice.reference.version.uuidString).font(.caption).textSelection(.enabled)
                     }
                 }.tag(choice.id)

@@ -361,7 +361,7 @@ public struct AudioCreationView: View {
         VStack(alignment: .leading, spacing: 12) {
             sourceInfo
             Divider()
-            Text(workflowText(language, "consistency.audio.copy31")).font(.headline)
+            Text(CommonText.candidates.text(language)).font(.headline)
             if candidates.isEmpty {
                 Text(workflowText(language, "consistency.audio.copy32"))
                     .font(.caption).foregroundStyle(.secondary)
@@ -383,9 +383,9 @@ public struct AudioCreationView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 8)], alignment: .leading, spacing: 8) {
                 Button(workflowText(language, "consistency.audio.copy35")) { _ = AudioCreationButtonHandler.play(source.id, isBusy: isBusy, actions: actions) }.disabled(isBusy)
                     .accessibilityIdentifier("audio-create-source-play")
-                Button(workflowText(language, "consistency.audio.copy36"), action: actions.stop)
+                Button(CommonText.stopGeneration.text(language), action: actions.stop)
                     .accessibilityIdentifier("audio-create-stop")
-                Button(workflowText(language, "consistency.audio.copy37")) { _ = AudioCreationButtonHandler.export(source.id, isBusy: isBusy, actions: actions) }.disabled(isBusy)
+                Button(CommonText.export.text(language)) { _ = AudioCreationButtonHandler.export(source.id, isBusy: isBusy, actions: actions) }.disabled(isBusy)
                     .accessibilityIdentifier("audio-create-source-export")
                 Button(workflowText(language, "consistency.audio.copy38")) {
                     _ = AudioCreationButtonHandler.adopt(nil, isRejected: false, isBusy: isBusy, actions: actions)
@@ -429,7 +429,7 @@ public struct AudioCreationView: View {
                 }.disabled(isBusy)
                     .accessibilityIdentifier("audio-create-reject-\(asset.id.uuidString)")
                     .audioMeasured("audio-create-reject-\(asset.id.uuidString)", probe: layoutProbe)
-                Button(workflowText(language, "consistency.audio.copy37")) { _ = AudioCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }.disabled(isBusy)
+                Button(CommonText.export.text(language)) { _ = AudioCreationButtonHandler.export(asset.id, isBusy: isBusy, actions: actions) }.disabled(isBusy)
                     .accessibilityIdentifier("audio-create-export-\(asset.id.uuidString)")
                     .audioMeasured("audio-create-export-\(asset.id.uuidString)", probe: layoutProbe)
                 if asset.metadata.audio?.format.sampleRate != 48_000 {

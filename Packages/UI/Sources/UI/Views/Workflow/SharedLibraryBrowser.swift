@@ -666,7 +666,7 @@ public struct SharedLibraryBrowser: View {
                     WorkbenchIssueText(raw: collectionNotice, key: collectionNoticeCode).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if let collectedLocation, let containerNavigation {
-                        Button(workflowText(language, "container.showInLibrary")) { containerNavigation.reveal(collectedLocation) }
+                        Button(CommonText.showInProjectAssetLibrary.text(language)) { containerNavigation.reveal(collectedLocation) }
                     }
                     Button { self.collectionNotice = nil; collectionNoticeCode = nil; collectedLocation = nil; collectionFeedback = nil; collectionNoticeIntent = nil } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(word("dismissError", "关闭错误"))
@@ -768,12 +768,12 @@ public struct SharedLibraryBrowser: View {
         .workbenchSheet(isPresented: Binding(
             get: { SharedLibraryBrowserLogic.detailEntry(key: compactDetailKey, entries: entries) != nil },
             set: { if !$0 { compactDetailKey = nil } }
-        ), title: word("detail", "详情")) {
+        ), title: CommonText.details.text(language)) {
             if let entry = SharedLibraryBrowserLogic.detailEntry(key: compactDetailKey, entries: entries) {
                 VStack(alignment: .leading) {
                     HStack {
                         Button(word("back", "返回")) { compactDetailKey = nil }
-                        Text(word("detail", "详情")).font(.headline)
+                        Text(CommonText.details.text(language)).font(.headline)
                         Spacer()
                     }
                     WorkbenchScrollView { details(entry) }
@@ -1048,7 +1048,7 @@ public struct SharedLibraryBrowser: View {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
                         Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : word("detail"))
+                }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : CommonText.details.text(language))
                 Button {
                     if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
                     focusedKey = entry.id; entryKeyboardFocus = entry.id
@@ -1056,7 +1056,7 @@ public struct SharedLibraryBrowser: View {
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).help(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
                     .accessibilityLabel(word(selectedKeys.contains(entry.id) ? "deselect" : "select"))
                 Button { focusedKey = entry.id; compactDetailKey = entry.id } label: { Image(systemName: "info.circle") }
-                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(word("detail")).help(word("detail"))
+                    .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(CommonText.details.text(language)).help(CommonText.details.text(language))
             }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
@@ -1261,7 +1261,7 @@ public struct SharedLibraryBrowser: View {
             HStack {
                 WorkbenchMenu(onCollect != nil && scope == .all ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle) {
                     if onCollect != nil {
-                        WorkbenchMenuAction(workflowText(language, "container.library.collected")) { state.collectedOnly = true; selectScope(.all) }
+                        WorkbenchMenuAction(CommonText.savedToProjectAssetLibrary.text(language)) { state.collectedOnly = true; selectScope(.all) }
                         WorkbenchMenuAction(workflowText(language, "container.library.all")) { state.collectedOnly = false; selectScope(.all) }
                     } else { WorkbenchMenuAction(word("all", "全部")) { selectScope(.all) } }
                     if onCollect == nil { WorkbenchMenuForEach(SharedLibraryItemKind.allCases, id: \.self) { kind in WorkbenchMenuAction(kindName(kind)) { selectScope(.kind(kind)) } } }
@@ -1446,7 +1446,7 @@ public struct SharedLibraryBrowser: View {
                 }
                 Button { compactDetailKey=entry.id } label: { Image(systemName:"info.circle") }
                     .buttonStyle(WorkbenchGlassButtonStyle(compact:true))
-                    .accessibilityLabel(word("detail","详情"))
+                    .accessibilityLabel(CommonText.details.text(language))
             }
         }
         .padding(6)
@@ -1569,7 +1569,7 @@ public struct SharedLibraryBrowser: View {
             }
             if !selectingQuickModel, let reason = insertionIssue(entry) { Text(reason).font(.caption).foregroundStyle(.secondary) }
             if case .runtime(let source) = entry.collectionSource, let navigation = containerNavigation {
-                Button(workflowText(language, "container.locateSource")) { navigation.source(source.call) }
+                Button(CommonText.showSourceOnCanvas.text(language)) { navigation.source(source.call) }
                     .accessibilityIdentifier("shared-library-locate-source")
             }
             WorkbenchMenu(word("more")) { resourceActions(entry) }
@@ -1808,7 +1808,7 @@ public struct SharedLibraryBrowser: View {
     private var organizer: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                WorkbenchRequestCloseButton(title: workflowText(language, "childPanel.close"), fallback: { showOrganizer = false })
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(language), fallback: { showOrganizer = false })
                 Text(word("organize", "整理资料库")).font(.headline)
                 Spacer()
             }
@@ -2190,7 +2190,7 @@ public struct SharedLibraryBrowser: View {
         case .component: word("kind.component", "组件")
         case .program: word("kind.program", "程序")
         case .tool: word("kind.tool", "工具")
-        case .asset: word("kind.asset", "素材")
+        case .asset: CommonText.asset.text(language)
         }
     }
     private func readinessName(_ readiness: SharedLibraryReadiness) -> String {

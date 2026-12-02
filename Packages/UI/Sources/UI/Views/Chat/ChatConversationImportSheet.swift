@@ -125,7 +125,7 @@ struct ChatImportLossList: View {
                 if let field = loss.field { Text(verbatim: field).font(.caption.monospaced()) }
                 Text(workflowText(language, "chat.conversationImportSheet.loss." + loss.kind.rawValue,
                                   arguments: ["count": String(loss.count ?? 0)]))
-                DisclosureGroup(workflowText(language, "chat.conversationImportSheet.details")) {
+                DisclosureGroup(CommonText.technicalInformation.text(language)) {
                     Text(verbatim: (loss.pointer ?? loss.location) + "\n" + "chat.conversationImportSheet.loss." + loss.kind.rawValue).textSelection(.enabled)
                 }
             }.font(.caption)

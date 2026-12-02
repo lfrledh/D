@@ -133,7 +133,7 @@ import SwiftUI
             }
             Spacer()
             if let revealLibrary {
-                Button(workspaceText(language, "locateResults", "", ""), systemImage: "tray.full") {
+                Button(CommonText.showInProjectAssetLibrary.text(language), systemImage: "tray.full") {
                     revealLibrary(.init(controller: controller, source: .attempt(stage: stageID, attempt: attempt.id, run: run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: language)))
                 }.accessibilityIdentifier("attempt-locate-results")
             }

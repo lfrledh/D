@@ -336,7 +336,7 @@ struct ContainerProjectionIdentity: Equatable {
                 Button(t("retryCollection")) { Task { await retryCollection() } }
             }
             if let location = presentation.collectionLocation, location.isCurrent(in: controller) {
-                HStack { Text(t("collected")).font(.caption).foregroundStyle(.secondary); Button(t("showInLibrary")) {
+                HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
                     guard location.isCurrent(in: controller) else { error = .init("Container target changed.", code: "container.stale"); return }
                     navigation?.reveal(location)
                 } }
@@ -626,7 +626,7 @@ struct ContainerProjectionIdentity: Equatable {
         return result
     }
     private func name(_ item: ContainerItem) -> String {
-        item.displayName(assets: controller.availableAssets, metadata: library?.metadata, fallback: t("item") + " \(item.ordinal)")
+        item.displayName(assets: controller.availableAssets, metadata: library?.metadata, fallback: CommonText.asset.text(language) + " \(item.ordinal)")
     }
     private func refresh() {
         guard controller.canReadLibraryMetadata else {

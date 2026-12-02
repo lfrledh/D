@@ -255,7 +255,7 @@ struct ProjectFilesView: View {
                     if results.filter({ $0.assetName == result.assetName }).count > 1 {
                         Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).font(.caption).foregroundStyle(.secondary)
                     }
-                    DisclosureGroup(word("technical")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(result.id.uuidString + "\n" + (ProjectFilesMessage.result(result).diagnostic ?? result.message) + (result.sourcePath.map { "\n" + $0 } ?? "")).font(.caption.monospaced()).textSelection(.enabled)
                     }
                 } }
@@ -291,7 +291,7 @@ struct ProjectFilesView: View {
             if let message {
                 Text(message.text(language)).foregroundStyle(.secondary).textSelection(.enabled)
                 if let diagnostic = message.diagnostic {
-                    DisclosureGroup(word("technical")) { Text(diagnostic).font(.caption.monospaced()).textSelection(.enabled) }
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) { Text(diagnostic).font(.caption.monospaced()).textSelection(.enabled) }
                 }
             }
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -334,7 +334,7 @@ struct ProjectFilesView: View {
                         Text(ProjectFilesMessage.useTitle(use, language: language)).font(.caption.weight(.semibold))
                         Text(ProjectFilesMessage.useSummary(use, language: language)).font(.caption2).foregroundStyle(.secondary)
                     }
-                    DisclosureGroup(word("technical")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         Text(ProjectFilesMessage.usePath(use, language: language) + "\n" + use.id + "\n" + use.title + "\n" + use.detail).font(.caption.monospaced()).textSelection(.enabled)
                     }
                     Spacer()
@@ -350,7 +350,7 @@ struct ProjectFilesView: View {
                     }
                 }
             }
-            DisclosureGroup(word("technical")) {
+            DisclosureGroup(CommonText.technicalInformation.text(language)) {
                 Text(item.asset.id.uuidString + "\nSHA-256: " + (item.contentSHA256 ?? word("unknown"))).font(.caption.monospaced()).textSelection(.enabled)
             }
             Text("\(word("size")): \(item.byteCount.map(bytes) ?? word("unknown"))")
@@ -367,7 +367,7 @@ struct ProjectFilesView: View {
                         .font(.caption).textSelection(.enabled)
                     if let issue = location.issue { Text(word("issue." + issue.rawValue)).font(.caption).foregroundStyle(.orange) }
                     if location.reason != nil {
-                        DisclosureGroup(word("technical")) {
+                        DisclosureGroup(CommonText.technicalInformation.text(language)) {
                             Text(location.diagnosticCode ?? "files.issue." + (location.issue ?? .checkFailed).rawValue).font(.caption.monospaced()).textSelection(.enabled)
                             ForEach(location.diagnosticArguments.keys.sorted(), id: \.self) { key in
                                 Text(key + ": " + (location.diagnosticArguments[key] ?? "")).font(.caption.monospaced()).textSelection(.enabled)
@@ -377,7 +377,7 @@ struct ProjectFilesView: View {
                     if location.status == .needsAuthorization { Text(word("authorization.help")).font(.caption) }
                     Text("\(word("registered")): \(item.asset.fileLocations == nil ? word("unknown") : date(location.location.registeredAt)) · \(word("verified")): \(date(location.location.lastVerifiedAt)) · \(location.location.role == .externalOriginal ? consistencyText(consistencyLanguage, "remaining.originalCreated") : consistencyText(consistencyLanguage, "remaining.thisCopyCreated")): \(date(location.location.contentCreatedAt))")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button(consistencyText(consistencyLanguage, "remaining.showInFinder")) { reveal(location) }
+                    Button(CommonText.showInFinder.text(consistencyLanguage)) { reveal(location) }
                         .disabled(busy || !canReveal(location))
                     if location.id != item.selectedLocationID {
                         Button(word("useLocation")) { useLocation(item.asset.id, location.id) }.help(word("useLocation.help")).disabled(busy)

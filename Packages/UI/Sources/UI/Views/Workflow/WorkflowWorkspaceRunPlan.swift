@@ -58,7 +58,7 @@ import SwiftUI
                         }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
                     }
                     }
-                    DisclosureGroup(text("planIdentity")) {
+                    DisclosureGroup(CommonText.technicalInformation.text(language)) {
                         WorkflowTechnicalDetails(value:"\(draft.project) / \(draft.instance)\n\(draft.graph.id) / \(draft.graph.revision)\n\(draft.target)")
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)

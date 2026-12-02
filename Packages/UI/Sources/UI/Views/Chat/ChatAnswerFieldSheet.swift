@@ -19,7 +19,7 @@ struct ChatAnswerFieldSheet: View {
             HStack {
                 Text(workflowText(copyLanguage, "chat.answerFieldSheet.structuredAnswerFields")).font(.headline)
                 Spacer()
-                WorkbenchRequestCloseButton(title: workflowText(copyLanguage, "workflow.action.close"), fallback: onClose)
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: onClose)
             }
             Text(workflowText(copyLanguage, "chat.answerFieldSheet.savesTheSelectedAnswerVersionAndTypedFieldWorkflowReceives"))
                 .font(.caption).foregroundStyle(.secondary)

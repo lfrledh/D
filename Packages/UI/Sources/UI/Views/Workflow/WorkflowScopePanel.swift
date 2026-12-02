@@ -55,10 +55,10 @@ struct WorkflowScopePresentation: Identifiable {
         VStack(alignment: .leading, spacing: 14) {
             Text(text("title", "选择运行范围与历史输入")).font(.headline)
             WorkbenchPicker(text("range", "运行范围"), selection: $mode) {
-                WorkbenchChoice(text("through", "运行到这里"), value:0)
-                WorkbenchChoice(text("only", "仅重新运行此节点"), value:1)
-                WorkbenchChoice(text("from", "从这里重新运行（含此节点）"), value:2)
-                WorkbenchChoice(text("after", "从其输出继续（不重算此节点）"), value:3)
+                WorkbenchChoice(CommonText.runThroughNode.text(language), value:0)
+                WorkbenchChoice(CommonText.runOnlyNode.text(language), value:1)
+                WorkbenchChoice(CommonText.rerunFromNode.text(language), value:2)
+                WorkbenchChoice(CommonText.continueAfterNode.text(language), value:3)
             }.onChange(of: mode) { _, _ in choices = [:] }
             Text(text("explanation", "边界输入必须选择一个明确的已保存结果；不会自动取最新版本。重新运行产生新记录，旧记录不变。"))
                 .font(.callout).foregroundStyle(.secondary)

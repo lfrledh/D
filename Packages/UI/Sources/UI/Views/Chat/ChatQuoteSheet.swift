@@ -21,7 +21,7 @@ struct ChatQuoteSheet: View {
             HStack {
                 Text(workflowText(language, "chat.quoteSheet.selectTextToQuote")).font(.headline)
                 Spacer()
-                WorkbenchRequestCloseButton(title: workflowText(language, "workflow.action.close"), fallback: onClose).keyboardShortcut(.cancelAction)
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(language), fallback: onClose).keyboardShortcut(.cancelAction)
             }
             Text(workflowText(language, "chat.quoteSheet.thisAddsAnEditableQuotationToTheOriginalConversationNothing"))
                 .font(.caption).foregroundStyle(.secondary)

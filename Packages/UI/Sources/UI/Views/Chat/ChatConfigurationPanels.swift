@@ -156,7 +156,7 @@ struct ChatPresetsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if showsHeading { Text(text("presets")).font(.headline) }
+            if showsHeading { Text(CommonText.chatPresets.text(language)).font(.headline) }
             Text(text("future"))
                 .font(.caption).foregroundStyle(.secondary)
             if chat.state.presets.isEmpty {
@@ -251,7 +251,7 @@ struct ChatPresetsPanel: View {
                     Spacer()
                     Button(text("cancel")) { editorOpen = false; draftLoaded = false; issue = nil }
                         .disabled(closeSaveApplied)
-                    Button(closeSaveApplied ? workflowText(language, "chat.retrySave") : text("save")) {
+                    Button(closeSaveApplied ? CommonText.retrySaving.text(language) : text("save")) {
                         Task {
                             guard !saving else { return }
                             do { try await saveAndFlush() } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
@@ -359,7 +359,7 @@ struct ChatComparisonPanel: View {
                     .disabled(!ChatConfigurationActions.canCompare(session, source: source, chat: chat))
                     .accessibilityIdentifier("chat-comparison-new")
                     .help(text("compareHelp"))
-                    Button(text("reproduce")) {
+                    Button(CommonText.regenerateWithOriginalSettings.text(language)) {
                         launch { try await chat.reproduce(sourceAttemptID, sessionID: sessionID) }
                     }
                     .disabled(!ChatRunAdmission.allowsReplay(session, attempt: source,

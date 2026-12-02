@@ -47,7 +47,7 @@ public struct WorkbenchSettingsView: View {
         case .files: text("files")
         case .models: workflowText(language, "modelManagement.storageTitle")
         case .network: text("networkCredentials")
-        case .defaults: text("chatDefaults")
+        case .defaults: CommonText.chat.text(language)
         case .voice: text("voice")
         case .language: text("language")
         case .assistance: text("operation")

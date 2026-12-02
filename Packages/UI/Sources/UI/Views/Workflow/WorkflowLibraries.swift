@@ -212,7 +212,7 @@ struct WorkflowLibraryFilters: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(text("title", "资产库"), systemImage: "photo.on.rectangle.angled").font(.headline)
+                Label(CommonText.projectAssetLibrary.text(language), systemImage: "photo.on.rectangle.angled").font(.headline)
                 Spacer()
                 Button(action: onImport) { Image(systemName: "square.and.arrow.down") }
                     .buttonStyle(WorkbenchGlassButtonStyle(compact: true)).disabled(!controller.canEditCanvas)

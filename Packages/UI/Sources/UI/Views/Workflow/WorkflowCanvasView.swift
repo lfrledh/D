@@ -332,7 +332,7 @@ public struct WorkflowCanvasView: View {
         }
         .workbenchSheet(isPresented: $toolsPresented, title: workflowText(languageStore, extractSelection ? "workflow.language.tools.selectionTitle" : "workflow.language.tools.title")) {
             VStack(alignment: .leading) {
-                WorkbenchRequestCloseButton(title: workflowText(languageStore, "childPanel.close"), fallback: { toolsPresented = false }).padding([.top, .leading])
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(languageStore), fallback: { toolsPresented = false }).padding([.top, .leading])
                 WorkflowToolPanel(controller: controller, selectionOnly: extractSelection)
             }.workbenchPresentation()
         }
@@ -992,7 +992,7 @@ public struct WorkflowCanvasView: View {
                         .fixedSize(horizontal: true, vertical: true)
                 }
             }.frame(height: WorkbenchDesign.Height.control)
-            WorkbenchSidebarTabs(title: workspaceText(languageStore, "resources"), selection: $resourceCategory,
+            WorkbenchSidebarTabs(title: CommonText.projectAssetLibrary.text(languageStore), selection: $resourceCategory,
                 choices: WorkflowResourceCategory.allCases.map { ($0, $0.title(languageStore)) },
                 helpPrefix: "WORKSPACE-RESOURCE-", fillsResourceRow: true, measurementScope: "workflow-resource")
             if let context = resourceContext {
@@ -1079,7 +1079,7 @@ public struct WorkflowCanvasView: View {
             if let record = selectedResultRecord {
                 WorkbenchScrollView {
                     VStack(alignment:.leading,spacing:10) {
-                        Button(workspaceText(languageStore, "locateResults", "", ""), systemImage: "tray.full") {
+                        Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
                             revealLibrary(.init(controller: controller, source: .call(.init(address: record.address, stepID: record.id)), name: record.step.node.title + " · " + WorkflowHumanPresentation.call(record, in: selectedResultRun.map(WorkflowWorkspacePanels.records) ?? [], language: languageStore)))
                         }.accessibilityIdentifier("call-locate-results")
                         HStack { Text(record.step.node.title).font(.headline);Spacer();WorkflowStatusBadge(status:record.step.status,comparison:.matching) }
@@ -1142,7 +1142,7 @@ public struct WorkflowCanvasView: View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let run = selectedResultRun {
-                    Button(workspaceText(languageStore, "locateResults", "", ""), systemImage: "tray.full") {
+                    Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
                         revealLibrary(.init(controller: controller, source: .run(run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)))
                     }.accessibilityIdentifier("run-locate-results")
                     Text(run.graph.name).font(.headline)
@@ -1446,7 +1446,7 @@ public struct WorkflowCanvasView: View {
             }.buttonStyle(WorkflowDockButtonStyle())
         } else if controller.hasPendingSaves {
             let pending = pendingSavingTargets, context = runContext
-            Button(dockText("retrySave")) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle())
+            Button(CommonText.retrySaving.text(language)) { retryPendingSaving(pending, context: context) }.buttonStyle(WorkflowDockButtonStyle())
                 .help(workspaceText(languageStore, "saveOnly.help"))
         } else if !WorkflowDockRecovery.capture(controller).targets.isEmpty {
             WorkflowPausedBatchControls(controller: controller) {
@@ -1559,13 +1559,13 @@ public struct WorkflowCanvasView: View {
                                     }.frame(maxWidth: .infinity, alignment: .leading)
                                 }.buttonStyle(.plain)
                                 HStack {
-                                    Button(workspaceText(languageStore, "locateResults"), systemImage: "tray.full") {
+                                    Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
                                         revealLibrary(.init(controller: controller, source: .run(run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)))
                                     }
                                     if isBatchRun(run.id) {
                                         Button(workspaceText(languageStore, "batches")) { panelsState.selectRun(run.id); panelsState.output = .batches; recordsDetail = true }
                                     } else if run.id == controller.pendingPausedStopRunID {
-                                        Button(dockText("retrySave")) { Task { await controller.retryRunSaving(runID: run.id) } }
+                                        Button(CommonText.retrySaving.text(language)) { Task { await controller.retryRunSaving(runID: run.id) } }
                                             .help(workspaceText(languageStore, "saveOnly.help"))
                                     } else if WorkflowCanvasPresentation.canResume(run.status) { recoveryActions(run) }
                                 }
@@ -1668,7 +1668,7 @@ public struct WorkflowCanvasView: View {
                         WorkbenchIssueText(raw: "", key: saveCode, arguments: controller.saveErrorArguments ?? [:])
                     }
                 }.foregroundStyle(.red).help(error).accessibilityIdentifier("workflow-error")
-                Button(workflowText(languageStore, "workflow.action.close"),
+                Button(CommonText.closePanel.text(languageStore),
                        systemImage: "xmark") { controller.errorMessage = nil }
                     .labelStyle(.iconOnly)
             }
@@ -2168,7 +2168,7 @@ private struct WorkflowNodeInspector: View {
             }
             Button { showTechnical.toggle() } label: {
                 HStack {
-                    Text(workflowText(languageStore, "canvas.identity.technical", fallback: "技术信息"))
+                    Text(CommonText.technicalInformation.text(languageStore))
                     Spacer()
                     Image(systemName: showTechnical ? "chevron.down" : "chevron.right")
                 }
@@ -2387,7 +2387,7 @@ private struct WorkflowNodeInspector: View {
                     ForEach(WorkflowWorkspacePanels.records(in: run)) { call in
                         DisclosureGroup(call.step.node.title + " · " + WorkflowCanvasPresentation.statusTitle(call.step.status, language: languageStore)) {
                             if let revealLibrary {
-                                Button(workspaceText(languageStore, "locateResults", "", "")) {
+                                Button(CommonText.showInProjectAssetLibrary.text(languageStore)) {
                                     revealLibrary(.init(controller: controller, source: .call(.init(address: call.address, stepID: call.id)), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore) + " · " + WorkflowHumanPresentation.call(call, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)))
                                 }
                             }

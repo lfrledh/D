@@ -165,7 +165,7 @@ private struct WorkbenchModelRecoveryCellView: View {
                 if let issue = project.explicitModelIssues[identity] {
                     WorkbenchIssueText(raw: issue, key: project.explicitModelIssueCodes[identity], arguments: project.explicitModelIssueArguments[identity] ?? [:]).font(.caption).textSelection(.enabled)
                 }
-                Button(workflowText(language, "modelManagement.title"), action: onRecover)
+                Button(CommonText.modelLibrary.text(language), action: onRecover)
                     .accessibilityIdentifier("model-recovery")
             }
         }

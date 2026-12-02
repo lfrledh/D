@@ -29,7 +29,7 @@ struct ChatKnowledgeDirectorySheet: View {
             }
             if let issue { Text(ChatErrorText.display(issue, code: issueCode, arguments: issueArguments, language: language)).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
-                WorkbenchRequestCloseButton(title: workflowText(copyLanguage, "workflow.action.close"), fallback: close).disabled(importing).keyboardShortcut(.cancelAction)
+                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: close).disabled(importing).keyboardShortcut(.cancelAction)
                 Spacer()
                 if importing { ProgressView().controlSize(.small) }
                 Button(workflowText(copyLanguage, "chat.knowledgeDirectorySheet.importSelectedCopies")) {

@@ -128,7 +128,7 @@ struct SharedAssetMetadataPanel: View {
                 VStack(alignment: .leading, spacing: 5) {
                     row(t("project"), snapshot.projectName)
                     row(t("instance"), snapshot.instanceID.uuidString)
-                    row(t("asset"), snapshot.asset.id.uuidString)
+                    row(CommonText.asset.text(language), snapshot.asset.id.uuidString)
                     if let record = snapshot.record {
                         row(t("version"), record.reference.version.uuidString)
                         DisclosureGroup(t("digest")) {

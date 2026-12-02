@@ -329,7 +329,7 @@ public struct AudioWorkbenchView: View {
                     Spacer()
                     Text("\(time(clip.range.startFrame, format: format)) – \(time(clip.range.endFrame, format: format))")
                         .font(.caption)
-                    Button(consistencyText(consistencyLanguage, "remaining.export")) { export(clip: clip) }
+                    Button(CommonText.export.text(consistencyLanguage)) { export(clip: clip) }
                         .accessibilityIdentifier("audio-export-clip-\(clip.id.uuidString)")
                 }
                 .audioMeasured("audio-clip-row-\(clip.id.uuidString)", probe: layoutProbe)

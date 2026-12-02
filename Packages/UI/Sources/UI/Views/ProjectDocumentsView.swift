@@ -124,7 +124,7 @@ public struct ProjectDocumentsView: View {
             Button(workflowText(language, "common.done")) { model.clearError() }
         } message: { WorkbenchIssueText(raw: model.errorMessage ?? "", key: model.projectSession.errorCode, arguments: model.projectSession.errorArguments) }
         .workbenchSheet(isPresented: Binding(get: { library?.isPresented ?? false }, set: { library?.isPresented = $0 }),
-            title: workflowText(language, "modelManagement.modelTitle")) {
+            title: CommonText.modelLibrary.text(language)) {
             if let library { ModelLibraryView(model: library) }
         }
     }

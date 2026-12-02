@@ -101,7 +101,7 @@ struct ChatMemoryPanel: View {
                                 if entry.acceptance == .suggested {
                                     Button(workflowText(copyLanguage, "chat.memoryPanel.confirmMemory")) { write { try entry.approved() } }
                                 }
-                                Button(workflowText(copyLanguage, "chat.edit")) { editingMemory = entry; memoryText = entry.text; personal = entry.scope == .personal }
+                                Button(CommonText.edit.text(copyLanguage)) { editingMemory = entry; memoryText = entry.text; personal = entry.scope == .personal }
                                 Button(workflowText(copyLanguage, "chat.memoryPanel.forget"), role: .destructive) { pendingDeactivation = entry }
                             }
                         } else { Text(workflowText(copyLanguage, "chat.MemoryPanel.Forgottenretainedonlyashistory")).font(.caption).foregroundStyle(.secondary) }
@@ -151,7 +151,7 @@ struct ChatMemoryPanel: View {
                 }
                 Text(workflowText(copyLanguage, "chat.memoryPanel.sourceMessageCount", arguments: ["count": String(source.coveredMessageIDs.count)]))
             }
-            DisclosureGroup(workflowText(copyLanguage, "chat.assistancePanel.technicalDetails")) {
+            DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
                 Text(workflowText(copyLanguage, "chat.memoryPanel.revision") + " \(value.revision)")
                 if let scope = value.scope {
                     switch scope {

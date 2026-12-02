@@ -81,7 +81,7 @@ struct WorkflowToolPanel: View {
                 }
                 if let publicationError { WorkbenchIssueText(raw: publicationError.reason, key: publicationError.code, arguments: publicationError.arguments ?? [:]).foregroundStyle(.red) }
                 if boundary != nil { boundaryEditor }
-                Button(selectionOnly ? t("cancel", "取消") : workflowText(language, "childPanel.close")) { dismiss() }.disabled(publishing)
+                Button(selectionOnly ? t("cancel", "取消") : CommonText.closePanel.text(language)) { dismiss() }.disabled(publishing)
             }.padding(20).disabled(publishing)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .workbenchCloseProtection(isDirty: formIdentity != baseline, isSaving: publishing)

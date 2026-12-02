@@ -114,7 +114,7 @@ struct ModelAcquisitionView: View {
             }
             Divider()
             HStack(spacing: 8) {
-                WorkbenchRequestCloseButton(title: t("cancel"), fallback: { model.acquisitionRequest = nil })
+                WorkbenchRequestCloseButton(title: CommonText.cancelPanel.text(language), fallback: { model.acquisitionRequest = nil })
                 if confirming, request.target == nil { Button(t("back")) { confirming = false } }
                 Spacer(minLength: 8)
                 primary

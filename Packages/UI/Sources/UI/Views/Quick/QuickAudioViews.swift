@@ -233,7 +233,7 @@ struct QuickAudioPromptFields: View {
         if let draft = quick.draft, !quick.audioRequiresWorkflow {
             let palette = preferences.resolvedAppearance.palette(for: scheme)
             VStack(alignment: .leading, spacing: 0) {
-                editor("promptText", label: workflowText(language, "quick.field.prompt"),
+                editor("promptText", label: CommonText.prompt.text(language),
                     placeholder: audioText(language, "placeholder"), draft: draft)
                 if QuickAudioPresentation.form(for: draft) == .aceGenerate {
                     if draft.node.parameters["vocal"]?.string == "lyrics" {
@@ -394,7 +394,7 @@ struct QuickAudioCandidate: View {
         let identity = self.identity
         let current = metadata.flatMap { $0.identity == identity ? $0 : nil }
         let name = current?.name ?? ""
-        let title = name.isEmpty ? consistencyText(language, "tabs.results") : name
+        let title = name.isEmpty ? CommonText.results.text(language) : name
         let duration = current?.seconds.map {
             consistencyText(language, "audio.seconds", arguments: ["seconds": String(format: "%.2f", $0)])
         }

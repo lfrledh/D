@@ -81,7 +81,7 @@ struct QuickResultToolbar: View {
     private var actions: some View {
         let detailsTitle = CommonText.generationDetails.text(language)
         let moreTitle = consistencyText(language, "copy.more")
-        return group("quick-artwork-actions", label: workflowText(language, "workflow.kind.result")) {
+        return group("quick-artwork-actions", label: CommonText.result.text(language)) {
             iconButton(detailsTitle, symbol: "info.circle", id: "quick-artwork-details", action: details)
             // The parent Export command owns Shift-Command-E.
             iconButton(CommonText.export.text(language), symbol: "square.and.arrow.up",

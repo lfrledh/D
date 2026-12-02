@@ -341,7 +341,7 @@
   },
   {
     "id": "LIB-ENTRY-INFO",
-    "name_key": "consistency.help.LIB-ENTRY-INFO.name",
+    "name_key": "common.action.details",
     "help_key": "consistency.help.LIB-ENTRY-INFO.purpose",
     "object_key": "consistency.help.LIB-ENTRY-INFO.object",
     "conditions_key": "consistency.help.LIB-ENTRY-INFO.conditions",
@@ -792,7 +792,7 @@
   },
   {
     "id": "MODELS-DOWNLOAD",
-    "name_key": "consistency.help.MODELS-DOWNLOAD.name",
+    "name_key": "common.term.downloads",
     "help_key": "consistency.help.MODELS-DOWNLOAD.purpose",
     "object_key": "consistency.help.MODELS-DOWNLOAD.object",
     "conditions_key": "consistency.help.MODELS-DOWNLOAD.conditions",
@@ -824,8 +824,8 @@
     "conditions_key": "consistency.help.MODELS-UNREGISTER.conditions",
     "category": "models",
     "aliases": [
-      "从模型库移除，保留文件",
-      "Remove from Library, Keep Files"
+      "从可选列表移除",
+      "Remove from Model Choices"
     ],
     "destructive": false
   },
@@ -850,8 +850,8 @@
     "conditions_key": "consistency.help.MODELS-DELETE.conditions",
     "category": "models",
     "aliases": [
-      "删除此副本…",
-      "Delete This Copy…"
+      "删除模型文件…",
+      "Delete Model Files…"
     ],
     "destructive": true
   },
@@ -870,7 +870,7 @@
   },
   {
     "id": "TAB-WORKFLOW-LEFT-ASSETS",
-    "name_key": "consistency.help.TAB-WORKFLOW-LEFT-ASSETS.name",
+    "name_key": "common.term.assets",
     "help_key": "consistency.help.TAB-WORKFLOW-LEFT-ASSETS.purpose",
     "object_key": "consistency.help.TAB-WORKFLOW-LEFT-ASSETS.object",
     "conditions_key": "consistency.help.TAB-WORKFLOW-LEFT-ASSETS.conditions",
@@ -934,7 +934,7 @@
   },
   {
     "id": "TAB-QUICK-LEFT-ASSETS",
-    "name_key": "consistency.help.TAB-QUICK-LEFT-ASSETS.name",
+    "name_key": "common.term.assets",
     "help_key": "consistency.help.TAB-QUICK-LEFT-ASSETS.purpose",
     "object_key": "consistency.help.TAB-QUICK-LEFT-ASSETS.object",
     "conditions_key": "consistency.help.TAB-QUICK-LEFT-ASSETS.conditions",
@@ -947,7 +947,7 @@
   },
   {
     "id": "TAB-QUICK-RIGHT-RESULTS",
-    "name_key": "consistency.help.TAB-QUICK-RIGHT-RESULTS.name",
+    "name_key": "common.term.results",
     "help_key": "consistency.help.TAB-QUICK-RIGHT-RESULTS.purpose",
     "object_key": "consistency.help.TAB-QUICK-RIGHT-RESULTS.object",
     "conditions_key": "consistency.help.TAB-QUICK-RIGHT-RESULTS.conditions",
@@ -999,7 +999,7 @@
   },
   {
     "id": "TAB-CHAT-LEFT-CHATS",
-    "name_key": "consistency.help.TAB-CHAT-LEFT-CHATS.name",
+    "name_key": "common.term.conversations",
     "help_key": "consistency.help.TAB-CHAT-LEFT-CHATS.purpose",
     "object_key": "consistency.help.TAB-CHAT-LEFT-CHATS.object",
     "conditions_key": "consistency.help.TAB-CHAT-LEFT-CHATS.conditions",
@@ -1025,7 +1025,7 @@
   },
   {
     "id": "TAB-CHAT-RIGHT-RESULTS",
-    "name_key": "consistency.help.TAB-CHAT-RIGHT-RESULTS.name",
+    "name_key": "common.term.results",
     "help_key": "consistency.help.TAB-CHAT-RIGHT-RESULTS.purpose",
     "object_key": "consistency.help.TAB-CHAT-RIGHT-RESULTS.object",
     "conditions_key": "consistency.help.TAB-CHAT-RIGHT-RESULTS.conditions",
@@ -1038,7 +1038,7 @@
   },
   {
     "id": "TAB-CHAT-RIGHT-SOURCES",
-    "name_key": "consistency.help.TAB-CHAT-RIGHT-SOURCES.name",
+    "name_key": "common.term.sources",
     "help_key": "consistency.help.TAB-CHAT-RIGHT-SOURCES.purpose",
     "object_key": "consistency.help.TAB-CHAT-RIGHT-SOURCES.object",
     "conditions_key": "consistency.help.TAB-CHAT-RIGHT-SOURCES.conditions",
@@ -1140,7 +1140,7 @@
   },
   {
     "id": "MENU-FILE-EXPORT",
-    "name_key": "consistency.help.MENU-FILE-EXPORT.name",
+    "name_key": "common.action.exportSelectedAssets",
     "help_key": "consistency.help.MENU-FILE-EXPORT.purpose",
     "object_key": "consistency.help.MENU-FILE-EXPORT.object",
     "category": "project",
@@ -1180,7 +1180,7 @@
   },
   {
     "id": "MENU-RESOURCES-MODELS",
-    "name_key": "consistency.help.MENU-RESOURCES-MODELS.name",
+    "name_key": "common.term.modelLibrary",
     "help_key": "consistency.help.MENU-RESOURCES-MODELS.purpose",
     "object_key": "consistency.help.MENU-RESOURCES-MODELS.object",
     "category": "models",
@@ -1312,7 +1312,7 @@
   },
   {
     "id": "MENU-NODE-THROUGH",
-    "name_key": "consistency.help.MENU-NODE-THROUGH.name",
+    "name_key": "common.action.runThroughNode",
     "help_key": "consistency.help.MENU-NODE-THROUGH.purpose",
     "object_key": "consistency.help.MENU-NODE-THROUGH.object",
     "category": "build",
@@ -1324,7 +1324,7 @@
   },
   {
     "id": "MENU-NODE-ONLY",
-    "name_key": "consistency.help.MENU-NODE-ONLY.name",
+    "name_key": "common.action.runOnlyNode",
     "help_key": "consistency.help.MENU-NODE-ONLY.purpose",
     "object_key": "consistency.help.MENU-NODE-ONLY.object",
     "category": "build",
@@ -1336,7 +1336,7 @@
   },
   {
     "id": "MENU-NODE-FROM",
-    "name_key": "consistency.help.MENU-NODE-FROM.name",
+    "name_key": "common.action.rerunFromNode",
     "help_key": "consistency.help.MENU-NODE-FROM.purpose",
     "object_key": "consistency.help.MENU-NODE-FROM.object",
     "category": "build",
@@ -1348,7 +1348,7 @@
   },
   {
     "id": "MENU-NODE-AFTER",
-    "name_key": "consistency.help.MENU-NODE-AFTER.name",
+    "name_key": "common.action.continueAfterNode",
     "help_key": "consistency.help.MENU-NODE-AFTER.purpose",
     "object_key": "consistency.help.MENU-NODE-AFTER.object",
     "category": "build",
@@ -1360,7 +1360,7 @@
   },
   {
     "id": "MENU-NODE-DELETE",
-    "name_key": "consistency.help.MENU-NODE-DELETE.name",
+    "name_key": "common.action.deleteNode",
     "help_key": "consistency.help.MENU-NODE-DELETE.purpose",
     "object_key": "consistency.help.MENU-NODE-DELETE.object",
     "category": "build",
@@ -1372,7 +1372,7 @@
   },
   {
     "id": "MENU-MODEL-LOCATE",
-    "name_key": "consistency.help.MENU-MODEL-LOCATE.name",
+    "name_key": "common.action.showInFinder",
     "help_key": "consistency.help.MENU-MODEL-LOCATE.purpose",
     "object_key": "consistency.help.MENU-MODEL-LOCATE.object",
     "category": "models",
@@ -1468,7 +1468,7 @@
   },
   {
     "id": "WORKSPACE-RESOURCES",
-    "name_key": "consistency.help.WORKSPACE-RESOURCES.name",
+    "name_key": "common.term.projectAssetLibrary",
     "help_key": "consistency.help.WORKSPACE-RESOURCES.purpose",
     "object_key": "consistency.help.WORKSPACE-RESOURCES.object",
     "conditions_key": "consistency.help.WORKSPACE-RESOURCES.conditions",
