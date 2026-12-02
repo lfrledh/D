@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 玻璃界面 r1.9、外观诊断和菜单核对（2026-12-02）
+## 当前施工（2026-12-02）
+
+用户已接纳普通候选 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`，远端 main 已按此 SHA 快进并读回。正在按 r3 调查边栏染色，随后统一未选择过的默认材质并实施资源库及菜单 r2。菜单停点 B 供用户看图确认。[玻璃边缘诊断](tasks/D-UI-GLASS-DIAG-02.md) · [菜单裁定](tasks/D-UI-MENU-01.md#r2-施工基线)
+
+## 上批交付时的状态（2026-12-02）
 
 施工线从 `850189eadf9f63143e804199f50b930ed3040c73` 接续。用户已选择 XCUITest 免逐次本人认证；同线普通候选 `36f470a1` 在具名图像项目中通过 material 场景。截屏、单窗口录屏、AX 读控件与发送按键、系统外观往返、外盘原子读写、开发密钥签名均已实测。证据在 `D-Development/AgentTrials/D-UI-GLASS-01/run-20261202-r19-closeout/preflight/` 和同级 `tests/permission-material.xcresult`。[本批记录](tasks/D-UI-GLASS-01.md#glass-r19-start)
 

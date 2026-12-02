@@ -640,3 +640,18 @@ xcodebuild -workspace D.xcworkspace -scheme D -configuration Debug \
 |X09 模型队列控制|没有专属在途/中断任务、可清理残片或待更新凭据的上下文，尚无暂停、继续、重试、取消或清理的本版动作回执。|
 
 详细来源为 R19 的 `acceptance/08-residuals-final-e31.json`、`acceptance/*.log` 和 `coverage-actions/`；r18 的 106 个细分动作及原层级见原 `coverage/08-actions.tsv`。
+
+<a id="glass-r19-acceptance"></a>
+### r1.9 验收结论 · 2026-12-02 · 设计方，经用户确认
+
+**GLASS-01 以普通候选 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5` 验收通过。** Lead 按协作规程把这个固定 SHA 合入集成树，合入后的 SHA 写在 MENU-01 记录里，作为 MENU-01 WP1 的 source_base。
+
+- **视觉**：用户已看过本轮 13 张实图（`docs/images/glass-r19/01–13.jpg`），确认正常。
+- **测试**：停点 B、WP7 与窄栏共 17 场，在同一普通 App 上串行全部通过。
+- **旧右键测试**（`contextMenuRoutesControlClickAndPreservesOrdinaryClick`）：在 `36f470a`、`73510e2`、WP0 `66301163` 三处表现相同，早于 WP8，不算本任务的回退。MENU-01 `09` §3 要新写“⋯ 与右键一致”的测试，届时一并修好或替换这一条，结果写进 MENU-01 记录。
+- **08 表剩下的 28 行**：本任务不再追。登记为测试欠账，处理方式：
+  - 菜单动作相关的行（V13、A02、T06、T11、T20、T23、W05、W07、X07、X08、X09 等）由 MENU-01 WP9 的 `09` §1 一对一清单覆盖：新位置逐项实际点一次，点不到的写明原因；
+  - 需要专属条件的行（W06、W08、W13、X01–X04、S04、S07 等）留在这张表里，在 1.0 发行前的整体验收里按条件补做。
+- **转到 MENU-01 的两项**（见 MENU-01“已知问题”）：
+  - 模型类型筛选行（`SharedLibraryBrowser.modelGroups`）改用标签页组件和 `02` §3.2 规则；
+  - 设置主题选择器宽度 658 → 641 pt 的原因。

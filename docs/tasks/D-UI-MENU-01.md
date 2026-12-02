@@ -1,6 +1,6 @@
 # D-UI-MENU-01：菜单层级与界面文案统一（阶段 2a + 2b）
 
-规格草案 r1（2026-12-02）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后的变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
+规格 r2（2026-12-02，停点 A 之后；r1 同日初稿）。由产品负责人与设计方提供；Lead 冻结前可修订，冻结后的变更由 Lead 明确修订。稳定规则见[协作规程](../MULTI_AGENT_WORKFLOW.zh-CN.md)，产品原则见[产品原则](../PRODUCT_PRINCIPLES.zh-CN.md)。
 
 **设计稿**：`docs/design/D-UI-MENU-01/`（01–09 与附录）。本任务的验收标准是“与设计稿一致”：每个菜单的项目、顺序、分隔线、名字、快捷键都按设计稿实现。
 
@@ -8,11 +8,12 @@
 
 ### 身份与基线
 
-- task_id：D-UI-MENU-01；spec_revision：r1。
+- task_id：D-UI-MENU-01；spec_revision：r2。r2 的变更见文末“停点 A 裁定”与设计稿 README 的修订记录。
 - 编写依据：施工分支 `codex/ui-consolidated-20261020` 的 `50be672`，并对照 `36f470a`（GLASS-01 WP8 / WP9）复核过菜单内容未变。设计稿中提到的菜单项、key、文件以这两个版本为准。
 - source_base：
   - WP0（只读核对与改动清单）可以在 GLASS-01 收尾完成、等待用户视觉确认期间开始；
   - WP1 及以后，要等 **GLASS-01 全部验收并合入**、停点 A 确认之后。
+  - **2026-12-02 更新**：GLASS-01 以候选 `e31b16a` 验收通过（见 GLASS-01 记录“r1.9 验收结论”）；停点 A 已裁定（文末）。Lead 按协作规程把 GLASS-01 的固定 SHA 合入集成树后，以合入后的 SHA 作为 WP1 的 source_base，写进记录。
 - 依赖：GLASS-01 的菜单样式（`WorkbenchMenu`）、作品工具条“更多”菜单（GLASS-01 r1.6 `03` §4.2）、节点操作胶囊（GLASS-01 `06` §3.4）。
 
 ### 基线核对（WP0，开工前，只读）
@@ -98,6 +99,15 @@ WP2–WP6 依赖 WP1 的共用 key；建议 WP1 先合入，WP2–WP6 按文件�
 
 - **菜单高亮不同步**（GLASS-01 WP8 发现，起点前已存在）：先用方向键高亮第二行，再用辅助功能按第一行时，子菜单内容正确，父行高亮却留在第二行。本任务改菜单时一并修正：任何方式激活一行，高亮都移到这一行。
 - **标签页排法**：沿用 GLASS-01 r1.9 的 `02` §3.2（含紧凑窄形态）。本任务改名后，英文窄位置要按这条规则重新核对。
+- **模型类型筛选行**（GLASS-01 r1.9 登记，停点 A 裁定，放在 WP6）：`SharedLibraryBrowser.modelGroups` 顶部那排“全部 / 文字 / 图像 / 视频 / 音频”现在是横向滚动的按钮行，窄栏里最后一项只露出一半。改为与边栏标签页相同的组件和 `02` §3.2 规则：
+  - 顺序与窗口条类型分段一致：全部 · 文字 · 图像 · 视频 · 音频（不改 `CreatorMode` 的定义顺序，只在视图里按这个顺序排）；
+  - 图标：全部用 `square.grid.2x2`，其余用 `CreatorMode.symbol`；
+  - 放得下全称就用全称；放不下时选中项为图标加全称、其余只有图标；再放不下时未选中项为 24 × 24 pt 方块；
+  - 不滚动、不截断。中英文、256 pt 与 288 pt 栏宽各截一张，选中“全部”和“音频”各一次，写进记录。
+  - 这是本任务“非目标：不改布局”的唯一例外。
+- **设置主题选择器宽度**（GLASS-01 r1.9 登记，放在 WP9 一并交代）：r1.8 读数 658 pt，r1.9 读数 641 pt，相差 17 pt。r1.9 把写死的数值收进 token，规则是“只换写法，数值不变”。请找出差异的原因：
+  - 若是某个 token 的值与原数值不同，改回原数值，并写明是哪一个；
+  - 若是选择器随容器伸缩、两次取图的窗口或内容宽度不同，在同一窗口尺寸下分别量 r1.8 与当前候选，给出两个读数。
 
 ## 记录
 
@@ -207,3 +217,65 @@ DApp 指 D/DApp.swift。Dual、Quick 分别为 Views/Quick 下的 DualWorkbenchV
 </details>
 
 复核脚本、源引用索引和校验结果在 D-Development/AgentTrials/D-UI-MENU-01/run-20261202-wp0/。GLASS 视觉确认并合入、此清单与上述取舍获确认后，再开始 WP1。
+
+<a id="menu-stop-a-rulings"></a>
+### 停点 A 裁定 · 2026-12-02 · 设计方，两项经用户确认
+
+WP0 的核对与改动清单已收到并逐项审阅，可以按下面的裁定进入 WP1。设计稿已按这些裁定改为 r2（`docs/design/D-UI-MENU-01/`，修订记录见 README）。下表中“设计稿”一列指 r2 的位置。
+
+**用户确认的两项**
+
+1. 跨项目库窗口定名为“**资源库 / Library**”（`common.term.library`）。项目内收藏仍叫“项目资产库”。
+2. 面板材质的默认值统一为玻璃。这一项不在本任务做，见 `D-UI-GLASS-DIAG-02`。
+
+**影响用户操作的差异（清单上半部“请在 WP1 前裁定”）**
+
+| 对象 | 裁定 | 设计稿 |
+|---|---|---|
+| 跨项目库与对话栏 | 窗口叫“资源库”。对话左边栏“素材”改名“附件与资料 / Attachments and References”，右边栏“结果”与“来源”不变；不拆页，不新增标签。检索文档那一段的小标题用“资料 / References” | `04` §6、`07` §3 |
+| 快速生成输入 ＋ | 现有动作只打开资源库窗口，名字按实际写“打开资源库 / Open Library”（`common.action.openLibrary`），不加省略号；多输入时放在各输入子菜单之外，单独一组。“从资源库选择…”作废，那个新增共用键不建 | `03` §5、`07` §2 |
+| 快速生成结果与历史 | 结果 ⋯ 与工具条的“结果详情”改为“生成详情 / Generation Details”（`common.action.generationDetails`）；历史行写“详情”。“按原设置重新生成”的准入范围沿用现有代码，不满足时置灰并写原因（`03` §1 给出文字）。缩略图和历史行的右键先选中再弹菜单，复用工具条的方法，不另写目标捕获 | `01` §1.2、`03` §1–2 |
+| 对话两种重新生成 | 保留两个动作：“重新生成”（当前设置、新种子，外面 / ⋯ / 右键同一个）与“按原设置重新生成”（原尝试、原种子）。活跃 key `chat.clarity.regenerate` 迁到 `common.action.regenerate`；`chat.regenerate`、`chat.newCandidate` 按 `08` §5 的无调用规则处理 | `04` §1、`07` §2 |
+| 对话漏列的动作 | 全部补上，位置见 `04` §1：采用部分回答、保存结构化字段…、朗读中的暂停 / 继续 / 停止（去掉“当前”）、预设的复制与删除（留在管理弹窗） | `04` §1、§5 |
+| 对话恢复、导入、移交 | 两种恢复都保留，“从归档恢复 / 从已删除恢复”，放在不红的“恢复”组。导入用现有动作和守卫；单次生成模式下不出现（与现状同），菜单栏在非对话界面置灰并写原因。`chat.useWorkflow` 拆成两个 key：消息菜单“带回答到工作流”，可编辑结果“带结果到工作流” | `04` §3–4、§7，`02` §2 |
+| 节点与画布 | “查看内部”只给自定义节点。候选详情窗口进“候选 ›”第一组，叫“候选详情”。缩放胶囊加“精细缩放…”。导航胶囊工作流菜单保留条件式“重试保存” | `05` §1–3 |
+| 资源库筛选与资产 | “保存筛选条件…”“保存搜索…”合为一项“保存筛选条件…”。新增 `library.filter.advancedConditions`（“高级条件… / Advanced Conditions…”）并改调用处。资产 ⋯ 删去“开始新对话”，补上“添加到画布”；顶部 ⋯ 删去“旧版创作工具…”。“导入资产…”沿用现有条件，“全部”视图里不出现 | `06` §1–2 |
+| 模型移除与下载 | 模型只有两个移除动作，平铺：“从可选列表移除”（`unregister`）和“删除模型文件…”（`deleteOwnedCopy`），都红色；不用通用 `remove(id)`。功能指南里的两个别名指向这两项。下载任务保留全部现有动作，按五组排序，名字沿用现有文字；“清理部分文件”仍是删除确认里的勾选项 | `06` §3 |
+| 菜单栏“创作” | 暂停 / 继续 / 停止的标题和条件沿用现有代码，不改成固定文字 | `02` §5 |
+
+**清单中 245 行“〔待核〕”的处理规则**
+
+| 情况 | 行数（约） | 裁定 |
+|---|---:|---|
+| 只因库名待定 | 23 | 按候选文字落实（“资源库”）。快速生成导入的几条场景提示，候选里的“原目标项目”改为“原项目”，例如“输入已改变；导入的资产已保留在原项目中，当前草稿未覆盖。”英文用 original project |
+| 只定位到语言包、消费者未证 | 160 | 文字按清单改（万一有动态调用，显示也是对的）。删除只按 `08` §5 新增的“无调用 key 的删除”规则：脚本认得全部取字方式后仍报告没有引用的才删；其余列入例外名单，原因写“消费者未证”。删除与保留的条数写进验收记录 |
+| 业务层也持有的旧 key | 约 30 | 按 `08` §1 新增的“业务层也读的 key”规则：只作显示的，改文字、不改名；保存、比较或拼接的，保持原样并列入例外。WP1 开工前逐个核，结果写进 `note` |
+| 例外或保留 | 53 | 同意清单里的理由，全部进例外名单（如“来源 / Source”、“资源”指系统资源、模型节点的“输出”）。下面单列的几条除外 |
+| 写法修正、同文大小写组 | 约 90 | 同意清单的判定：命令用标题式大写，字段和说明用句子式 |
+| 规范预留词 | 2 | “资料 / References”用于对话左边栏检索文档的小标题；单数“对话 / Conversation”只在确有消费者时引入，列表标签仍用复数 Conversations |
+
+**单列的几条**
+
+| key | 裁定 |
+|---|---|
+| `project.failure.temporarySessionBackupRequiresExplicitSave`、`project.failure.temporarySessionExcludedFromBackup`、`state.failure.temporarySessionSwitching`、`project.failure.sessionPackageStorageBudgetExceeded` | 用户看得到的文字按术语表改：“临时会话”→“临时对话”，“会话包”→“对话数据”，“成果”→“结果”，英文 session → conversation。例：“临时对话不进入常规备份；请另行保存需要的结果。”“对话数据超出现有存储上限；原对话未改变。”key 不改名；若业务层比较这些文字，保持原样并列入例外 |
+| `workflow.example.textPromptInput` | 内置示例节点名改为“文字描述输入 / Text Prompt Input”，只影响新插入的示例；用户已有的节点标题不动 |
+| `workflow.dock.run` | 节点工作流里的按钮仍写“运行…”（打开计划，`01` §2.2：工作流用“运行”），动态取标题的方式不变，不改成“开始生成” |
+| `workflow.dock.fineZoom` | 菜单项写“精细缩放… / Fine Zoom…” |
+| `chat.exportMarkdown` | 只在“导出为 ›”子菜单里显示“Markdown…”，为它新增 `chat.export.markdown`；纯文本、HTML 同理。原 key 在其他表单里保持“导出 Markdown…” |
+| `baseline02.ui.label.importAction` | 只有快速生成输入 ＋ 用“导入文件…”，为它新增 `quick.input.importFiles`；共用 key 仍是“导入…” |
+| `quick.textWorkspace.newConversation` | 命令改用 `common.action.newConversation`；新对话的默认标题仍用原 key，两者文字相同但不合并 |
+| `chat.empty` | 空对话页的标题，与资产菜单无关，保持“开始新对话 / Start a Conversation” |
+| `chat.clarity.technical`、`chat.assistancePanel.technicalDetails`、`chat.conversationImportSheet.details` | 都改为“技术信息 / Technical Information”（术语表不再用“技术详情”） |
+| `command.asset.export`、`layoutInteraction.legacy` | 无调用，按 `08` §5 处理 |
+| `consistency.MODELS-DELETE`、`consistency.MODELS-UNREGISTER`、`modelManagement.cleanupPartial` | 见上表“模型移除与下载” |
+
+**数值范围**：14 个中文、13 个英文的“...”都是闭区间，按 `01` §2.5 新增规则改为“–”；任一端为负数时用“至 / to”。
+
+**记入 1.0 之后的候选**（不在本任务做）：从资源库选择后直接填进输入；已成功的生成也能按原设置重新生成。
+
+**菜单高亮不同步**：WP0 的定向对照已定位到 `WorkbenchPopup.swift` 的 activate 与 hover 两条路径，按“已知问题”在本任务修正。
+
+### r2 施工基线
+
+用户已接纳 GLASS-01。远端 main 由 `babf027c8d21e63148c51be2b30815300c530721` 快进至 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`，已读回。此提交为 WP1 的 source_base。施工从同线后继 `3a76d6af7cffe825806a879bb82f06ecbd851666` 接续。
