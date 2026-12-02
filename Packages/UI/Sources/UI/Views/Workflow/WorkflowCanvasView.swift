@@ -1516,7 +1516,7 @@ public struct WorkflowCanvasView: View {
             HStack {
                 Button(dockText("close")) { runSettingsVisible = false }
                 Spacer()
-                Button(dockText("viewPlan")) { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } }
+                Button(CommonText.reviewPlanAndRun.text(languageStore)) { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } }
                     .disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
             }
         }.buttonStyle(WorkbenchGlassButtonStyle()).padding(WorkbenchDesign.Space.contentInset)

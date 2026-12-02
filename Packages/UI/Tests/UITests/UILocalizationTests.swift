@@ -37,7 +37,7 @@ struct UILocalizationTests {
             ("modelManagement.local.availableSpace", "Available space on destination volume", "目标卷可用空间"),
             ("modelManagement.local.aceOriginal", "The original files can be used by methods that read them directly. If a low-memory method needs prepared weight files, D will first ask you to confirm “Copy to Model Library”.", "原文件可用于直接读取的运行方式。若所选低内存方式需要制作权重文件，D 会先请你确认“复制到模型库”。"),
             ("modelManagement.clearPrepared", "Clean Rebuildable Low-Memory Files…", "清理可重建的低内存文件…"),
-            ("modelManagement.clearPreparedHelp", "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your work. D will prepare them again when needed.", "仅删除此模型可重新准备的低内存文件，保留完整模型文件及作品。下次需要时会重新准备。"),
+            ("modelManagement.clearPreparedHelp", "Remove only the low-memory files that can be prepared again for this model. Keep the complete model files and your results. D will prepare them again when needed.", "仅删除此模型可重新准备的低内存文件，保留完整模型文件及结果。下次需要时会重新准备。"),
         ]
         for locale in ["en", "zh-Hans"] {
             try store.select(locale)
@@ -163,7 +163,7 @@ struct UILocalizationTests {
         let unsupported = ChatSpeechCapability(localeIdentifier: "fr_FR", authorization: .authorized,
             recognizerAvailable: true, supportsOnDeviceRecognition: true)
         #expect(ChatSpeechCapabilityPresentation.statusKey(unsupported) == "chat.speechPanel.offlineResourcesUnavailableForThisLanguage")
-        #expect(store.text("chat.speechPanel.dismissTranscript", fallback: "missing") == "Do not use this transcription")
+        #expect(store.text("chat.speechPanel.dismissTranscript", fallback: "missing") == "Do Not Use This Transcription")
         try store.select("zh-Hans")
         #expect(store.text("chat.speechPanel.dismissTranscript", fallback: "missing") == "不采用本次转写结果")
     }
@@ -555,7 +555,7 @@ extension UILocalizationTests {
                 let text = language.text(key, fallback: "MISSING")
                 #expect(text != "MISSING" && text != key && !text.isEmpty)
             }
-            #expect(language.text("container.library.undoCollection", fallback: "MISSING") == (locale == "en" ? "Undo saving to Asset Library" : "撤销保存到资产库的变更"))
+            #expect(language.text("container.library.undoCollection", fallback: "MISSING") == (locale == "en" ? "Undo Project Asset Library Change" : "撤销保存到项目资产库的变更"))
         }
     }
 }

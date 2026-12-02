@@ -69,9 +69,12 @@ throw WorkflowIssue(presenting: error, fallbackCode: "stable.key")
         let name = workflowText(language, "state." + phase.rawValue)
         let metric = workflowText(language, "metrics." + sample.id + ".unit")
         baselineText(language, "label.value")
+        ForEach(["first","second"], id: \.self) { key in Button(word(key)) {} }
+        word(ready ? "enabled" : "disabled")
         '''
         keys={"fields.title", "fields.orphan", "models.a.status", "models.a.title", "state.loading",
-              "metrics.length.unit", "metrics.length.label", "baseline02.ui.label.value", "actions.save","actions.done","menu.a.name"}
+              "metrics.length.unit", "metrics.length.label", "baseline02.ui.label.value",
+              "fields.first","fields.second","fields.enabled","fields.disabled", "actions.save","actions.done","menu.a.name"}
         refs, commands = GUARD.consumer_keys([("Demo.swift", swift)], [("help.json", '{"name_key":"menu.a.name"}')], keys)
         self.assertEqual(refs, keys-{"fields.orphan","models.a.title","metrics.length.label"})
         self.assertEqual(commands, {"actions.save","actions.done"})

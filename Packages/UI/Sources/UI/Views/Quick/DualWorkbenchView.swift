@@ -388,7 +388,7 @@ public struct DualWorkbenchView: View {
         let destination = automaticQuickModel.temporaryChatModel ?? quickModel
         let target = destination.projectSession.chat
         return HStack(spacing: WorkbenchDesign.Space.segmentGap) {
-            Button(workflowText(language, "quick.textWorkspace.newConversation"), systemImage: "square.and.pencil") {
+            Button(CommonText.newConversation.text(language), systemImage: "square.and.pencil") {
                 guard entry == .quick, quick === owner, owner.category == .text, owner.textPresentation == .single,
                       (automaticQuickModel.temporaryChatModel ?? quickModel) === destination,
                       destination.projectSession.chat === target, let target,
@@ -401,7 +401,7 @@ public struct DualWorkbenchView: View {
             }.labelStyle(.iconOnly)
                 .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control, panel: false))
                 .disabled(target == nil || target?.saveIssue != nil || target?.isLoaded != true || target?.isDiscarding == true || destination.projectSession.isChangingProject || temporaryChatChanging || quickOwnerIsChanging)
-                .help(target?.saveIssue.map { ChatErrorText.display($0, code: target?.saveIssueCode, arguments: target?.saveIssueArguments ?? [:], language: language) } ?? (target?.isLoaded != true ? (target?.error.map { ChatErrorText.display($0, code: target?.errorCode, arguments: target?.errorArguments ?? [:], language: language) } ?? workflowText(language, "chat.loading")) : (quickOwnerIsChanging || temporaryChatChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true) ? workflowText(language, "quick.textWorkspace.unavailable") : workflowText(language, "quick.textWorkspace.newConversation")))
+                .help(target?.saveIssue.map { ChatErrorText.display($0, code: target?.saveIssueCode, arguments: target?.saveIssueArguments ?? [:], language: language) } ?? (target?.isLoaded != true ? (target?.error.map { ChatErrorText.display($0, code: target?.errorCode, arguments: target?.errorArguments ?? [:], language: language) } ?? workflowText(language, "chat.loading")) : (quickOwnerIsChanging || temporaryChatChanging || destination.projectSession.isChangingProject || target?.isDiscarding == true) ? workflowText(language, "quick.textWorkspace.unavailable") : CommonText.newConversation.text(language)))
                 .accessibilityIdentifier("single-text-new-conversation")
             textWorkspaceMenu()
         }
@@ -482,7 +482,7 @@ public struct DualWorkbenchView: View {
                 openLibrary(nil, forCanvas: capturedEntry == .workflow)
             },
             documents: action(workflowText(language, "workbench.creation"), enabled: targetName != nil) { guard model.manifest?.effectiveInstanceID == targetInstance else { return }; openProjectDocuments() },
-            modes: Entry.allCases.map { mode in .init(action(layoutText(language, mode == .quick ? "quick" : "workflow")) { navigate(to: mode) }, selected: entry == mode) },
+            modes: Entry.allCases.map { mode in .init(action((mode == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)) { navigate(to: mode) }, selected: entry == mode) },
             sidebars: [action(systemMenuText(language, sidebarState.leading ? "hideLeft" : "showLeft")) { sidebarState.leading.toggle() },
                        action(systemMenuText(language, sidebarState.trailing ? "hideRight" : "showRight")) { sidebarState.trailing.toggle() }],
             help: action(systemMenuText(language, "guide")) { featureHelp.presentation = .init(featureID: nil, token: nil, context: nil) },
@@ -523,7 +523,7 @@ public struct DualWorkbenchView: View {
     private var modeSwitcher: some View {
         HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             ForEach(Entry.allCases, id: \.self) { mode in
-                let title = layoutText(language, mode == .quick ? "quick" : "workflow")
+                let title = (mode == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)
                 Button { navigate(to: mode) } label: {
                     Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: WorkbenchDesign.Icon.action))
                         .foregroundStyle(shellPalette.ink(entry == mode ? 1 : WorkbenchDesign.Ink.toolbarResting)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)

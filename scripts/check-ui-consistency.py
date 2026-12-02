@@ -380,6 +380,18 @@ def consumer_keys(files, resources, keys):
             wraps = re.search(r'\b(' + '|'.join(GLOBAL_HELPERS) + r')\(\s*\w+,\s*key\b', m[2])
             if direct or wraps:
                 helpers.setdefault(m[1], set()).add(direct[1] if direct else GLOBAL_HELPERS[wraps[1]])
+        # A literal table passed through a localizer by its loop parameter, common in Commands.
+        for seq in re.finditer(r'ForEach\(\s*\[([^\[\]]+)\][^{}]*\{\s*(\w+)\s+in([^{}]{0,480})', source):
+            for call in re.finditer(r'\b(\w+)\(\s*(?:\w+,\s*)?'+re.escape(seq[2])+r'\s*\)', seq[3]):
+                roots = helpers.get(call[1],set()) | ({GLOBAL_HELPERS[call[1]]} if call[1] in GLOBAL_HELPERS else set())
+                for prefix in roots:
+                    for literal in KEY_LITERAL.finditer(seq[1]):
+                        found(prefix+literal[1])
+        # In a ternary both suffixes belong to the helper, not only to the chosen path today.
+        for choice in re.finditer(r'\b(\w+)\(\s*(?:\w+,\s*)?[^()\n,]{1,100}\?\s*"([\w.-]+)"\s*:\s*"([\w.-]+)"',source):
+            roots=helpers.get(choice[1],set()) | ({GLOBAL_HELPERS[choice[1]]} if choice[1] in GLOBAL_HELPERS else set())
+            for prefix in roots:
+                found(prefix+choice[2]);found(prefix+choice[3])
         for match in KEY_LITERAL.finditer(source):
             key = match[1]
             before = source[max(0,match.start()-170):match.start()]

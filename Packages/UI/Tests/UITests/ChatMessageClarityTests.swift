@@ -72,11 +72,11 @@ struct ChatMessageClarityTests {
             #expect(store.diagnostics.isEmpty)
         }
         try store.select("en")
-        #expect(store.text("chat.clarity.copyAnswer", fallback: "missing") == "Copy answer")
+        #expect(store.text("chat.clarity.copyAnswer", fallback: "missing") == "Copy")
         #expect(store.text("chat.reasoning", fallback: "missing") == "Reasoning")
         #expect(store.text("chat.clarity.retrySaveHelp", fallback: "missing") == "Retry saving without generating again.")
         let english = ChatMarkdownPresentation.config(for: .init(), language: store)
-        #expect(english.codeBlockConfig.copyLabel == "Copy code")
+        #expect(english.codeBlockConfig.copyLabel == "Copy Code")
         try store.select("zh-Hans")
         #expect(store.text("chat.clarity.readHelp", fallback: "missing") == "使用系统声音朗读当前显示的回答。")
         #expect(store.text("chat.clarity.retrySaveHelp", fallback: "missing") == "只重试保存，不重新生成。")

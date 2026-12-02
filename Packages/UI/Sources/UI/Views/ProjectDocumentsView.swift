@@ -178,7 +178,7 @@ public struct ProjectDocumentsView: View {
                     if model.creatorMode == .image {
                         RecipeHandoffButton(model: model)
                         if let asset = model.selectedAsset {
-                            Button(workflowText(language, "childPanel.name.details")) { detailsAsset = asset }
+                            Button(CommonText.details.text(language)) { detailsAsset = asset }
                                 .accessibilityIdentifier("project-image-details")
                         }
                         Button {

@@ -8,6 +8,8 @@ public enum CommonText: String, CaseIterable, Sendable {
     case details = "common.action.details"
     case duplicate = "common.action.duplicate"
     case edit = "common.action.edit"
+    case editTags = "common.action.editTags"
+    case reviewPlanAndRun = "common.action.reviewPlanAndRun"
     case export = "common.action.export"
     case exportSelectedAssets = "common.action.exportSelectedAssets"
     case favorite = "common.action.favorite"

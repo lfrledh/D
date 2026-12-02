@@ -1372,7 +1372,7 @@ public struct SharedLibraryBrowser: View {
             Text(word("selected", "已选") + " \(validSelection.count)").font(.caption).foregroundStyle(.secondary)
             Spacer()
             WorkbenchMenu {
-                WorkbenchMenuAction(word("editTags", "编辑所选对象标签…")) { openTagEditor(activityIDs: capturedSelection) }
+                WorkbenchMenuAction(CommonText.editTags.text(language)) { openTagEditor(activityIDs: capturedSelection) }
                 WorkbenchMenuForEach(tags) { tag in
                     WorkbenchMenuAction(word("addTag", "添加标签") + " · " + tag.name) {
                         openTagEditor(activityIDs: capturedSelection, add: [tag.id])
@@ -1509,7 +1509,7 @@ public struct SharedLibraryBrowser: View {
         }
         if entry.item.kind == .asset {
             WorkbenchMenuDivider()
-            WorkbenchMenuAction(workflowText(language, "metadata.tags.edit")) { openTagEditor(activityIDs: [entry.id]) }
+            WorkbenchMenuAction(CommonText.editTags.text(language)) { openTagEditor(activityIDs: [entry.id]) }
                 .disabled(SharedLibraryBrowserLogic.tagEditEntries([entry.id], in: [entry]).isEmpty)
         }
         WorkbenchMenuDivider()

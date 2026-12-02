@@ -42,7 +42,7 @@ struct SharedLibraryTagSection: View {
                     Text(text("legacy", "旧标签（尚未整合）") + ": " + target.legacy.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                 }
                 if target.legacyFailure != nil { Text(workflowText(language, "metadata.tags.legacyCorrupt")).font(.caption).foregroundStyle(.orange) }
-                Button(text("edit", "编辑标签…")) { editing = true }
+                Button(CommonText.editTags.text(language)) { editing = true }
                     .accessibilityIdentifier("organization-tags-edit")
                     .workbenchSheet(isPresented: $editing, title: workflowText(language, "childPanel.name.tags")) { SharedLibraryTagEditor(store: store, targets: [target], validateTarget: validateTarget) }
             } else { Text(text("unavailable", "共享标签库不可用；未写入旧标签存储。")) .font(.caption).foregroundStyle(.secondary) }

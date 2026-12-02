@@ -270,7 +270,7 @@ struct QuickGenerationView: View {
     private var center: some View {
         VStack(spacing: 0) {
             if quick.category == .text {
-                ChatTitleCapsule(title: workflowText(language, "quick.textWorkspace.singleTitle"),
+                ChatTitleCapsule(title: CommonText.singleGeneration.text(language),
                     status: { EmptyView() }, actions: { textWorkspaceActions })
                 WorkbenchScrollView {
                     LazyVStack(spacing: WorkbenchDesign.Space.wideLabelInset) {

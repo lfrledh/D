@@ -232,7 +232,10 @@ private struct WorkbenchCommands: Commands {
             if let canvas {
                 ForEach(canvas.zoom.indices, id: \.self) { i in button(canvas.zoom[i], title: "") }
             } else {
-                ForEach(["zoomIn", "zoomOut", "actualSize", "fit"], id: \.self) { key in button(nil, title: text(key)) }
+                button(nil, title: CommonText.zoomInCanvas.text(bootstrap.languageStore))
+                button(nil, title: CommonText.zoomOutCanvas.text(bootstrap.languageStore))
+                button(nil, title: text("actualSize"))
+                button(nil, title: text("fit"))
             }
             Divider()
             button(canvas?.legend, title: label("refinement.workflow.typeLegend"))
@@ -264,7 +267,15 @@ private struct WorkbenchCommands: Commands {
                 ForEach(Array((canvas?.templates ?? []).enumerated()), id: \.offset) { _, command in button(command, title: "") }
             }.disabled(canvas == nil || canvas?.templates.isEmpty == true)
             Divider()
-            ForEach(Array((canvas?.workflow ?? []).dropFirst().enumerated()), id: \.offset) { _, command in button(command, title: "") }
+            if let canvas {
+                ForEach(Array(canvas.workflow.dropFirst().enumerated()), id: \.offset) { _, command in
+                    button(command, title: "")
+                }
+            } else {
+                button(nil, title: label("workflow.language.interface"))
+                button(nil, title: label("layoutInteraction.exportLocation"))
+                button(nil, title: label("layoutInteraction.addDocument"))
+            }
             Divider()
             button(canvas?.createCustomNode, title: label("refinement.workflow.extractSelection"))
             button(canvas?.manageNodes, title: label("layoutInteraction.manageNodes"))

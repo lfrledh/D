@@ -1268,7 +1268,7 @@ private struct WorkflowNodeNotice: ViewModifier {
             }.help(workflowText(languageStore, "canvas.tool.fixedTitle"))
         }
         WorkbenchMenuDivider()
-        WorkbenchMenuAction(workflowText(languageStore, "semantics.nodePlan"), id: "node.plan") {
+        WorkbenchMenuAction(CommonText.reviewPlanAndRun.text(languageStore), id: "node.plan") {
             if scope.isCurrent(in: controller) { onPlan(node.id, false) }
         }.disabled(readOnly || definition == nil)
         WorkbenchSubmenu(consistencyText(languageStore, "menu.node.scope"), id: "node.scope") {

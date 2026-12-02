@@ -1174,7 +1174,7 @@ struct ChatWorkbenchView: View {
     }
 
     private func conversationTitle(_ session: ChatSession?, leaves: [ChatMessage] = []) -> some View {
-        let new = workflowText(language, "quick.textWorkspace.newConversation")
+        let new = CommonText.newConversation.text(language)
         let paths = label("paths", "路径")
         return ChatTitleCapsule(title: session?.title ?? CommonText.chat.text(language)) {
             if chat.isTemporary {
