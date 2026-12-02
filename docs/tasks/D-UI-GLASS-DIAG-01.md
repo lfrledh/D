@@ -135,3 +135,14 @@ DEBUG 包与 Release 包的现象若不同，分别写明。
 用户批准在同一普通候选分别检查两种来源。4a 使用没有已存外观、没有待导入初始偏好的配置，启动时由 `ChatDisplayPreferences.swift` 创建本地外观，`WorkbenchLocalBackground.swift` 的材质默认值为玻璃。4b 使用有效的旧版偏好，其中没有 `appearance.local` 字段；`WorkbenchAppearance.swift` 会选择旧的预混实色。产品首次配置和读取旧偏好时因此可能显示不同材质。
 
 本轮记录两组各自的画面、固定位置 RGB 和诊断条件。双方决策前保留两种现有行为，待办见 [D-I018](../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i018)。
+
+**普通 Release 实测**　生产源码 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。在同一具名 QA 项目分别冷启动两次，打开“设置 → 外观 → 面板材质”，读取两行的选中值并截取实际窗口。两组都在看完后正常退出。
+
+| 对照 | 启动前的外观记录 | 普通 App 勾选 | 退出后回读 |
+|---|---|---|---|
+| 4a 全新配置 | 无已存外观记录，无待采用初始设置 | 玻璃 | 外观记录仍为空 |
+| 4b 旧配置 | 有效旧 JSON，有外观配色，缺少 `appearance.local` | 实色 | 原始 JSON 字节一致 |
+
+![面板材质的实际选择。左侧是全新配置，右侧是旧配置。](../images/glass-appearance-defaults-r19.png)
+
+图中左为 4a，右为 4b，均取自 1280 × 800 pt 窗口。原图、两项带勾选状态的 AX 读回和启动身份见 `D-Development/AgentTrials/D-UI-GLASS-DIAG-01/run-20261202-e31b16a2/control-1796213969849307000/`。同目录上一级的 `ui-material.log` 记录原偏好摘要恢复，`4ab-store-qualified.log` 记录生产偏好组件的定向测试。菜单勾选证明当前选用的材质；玻璃是否透出窗后的颜色另由红蓝背景取样检验。
