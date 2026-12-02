@@ -1040,6 +1040,8 @@ struct ChatWorkbenchView: View {
                 .padding(.leading, 10).padding(.trailing, 12)
                 .frame(height: WorkbenchDesign.Height.composerControl)
                 .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("glass-chat-search")
                 .workbenchMeasureLayout("glass-chat-search")
                 .chatMeasured("glass-chat-search", probe: layoutProbe)
                 WorkbenchMenu(filter) {
@@ -2107,6 +2109,7 @@ struct ChatWorkbenchView: View {
                     }
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(message.role == .user ? label("you", "你") : label("assistant", "助手"))
+                    .accessibilityIdentifier("glass-chat-message-\(message.id.uuidString)")
             } actions: { focused, open in
                 ChatMessageTools(commands: commands, menu: menu, user: message.role == .user,
                     contextID: context, identifier: "chat-message-actions-" + message.id.uuidString,
@@ -2498,6 +2501,8 @@ struct ChatWorkbenchView: View {
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("glass-chat-composer")
             .workbenchMeasureLayout("glass-chat-composer")
             .chatMeasured("composer-capsule", probe: layoutProbe)
             .workbenchMotion(value: chat.canStopGeneration)

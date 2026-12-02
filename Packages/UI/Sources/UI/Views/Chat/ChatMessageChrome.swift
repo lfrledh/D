@@ -22,6 +22,8 @@ struct ChatTitleCapsule<Status: View, Actions: View>: View {
         .padding(.leading, 16).padding(.trailing, 4)
         .frame(height: WorkbenchDesign.Height.bar)
         .workbenchPanel(in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("glass-chat-title")
         .workbenchMeasureLayout("glass-chat-title")
         .padding(.horizontal, WorkbenchDesign.Space.composerSide)
         .frame(maxWidth: .infinity)

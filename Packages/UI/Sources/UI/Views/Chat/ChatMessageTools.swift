@@ -130,6 +130,8 @@ struct ChatMessageTools: View {
             tools(compact: false, candidates: false).fixedSize()
             tools(compact: true, candidates: false).fixedSize()
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("glass-chat-tools-\(messageID.uuidString)")
         .workbenchMeasureLayout("glass-chat-tools")
         .chatMeasured("glass-chat-tools-\(messageID.uuidString)", probe: layoutProbe)
         .onChange(of: focusedItem) { _, value in focus = value != nil || menuFocused || accessibleItem != nil }

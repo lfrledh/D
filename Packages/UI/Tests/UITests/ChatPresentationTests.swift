@@ -319,7 +319,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
                 for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
                 let input = try #require(sizes["quick-input"]), center = try #require(sizes["quick-center"])
                 #expect(input.height < 130, "Pitch has no prompt editor; its plate must not reserve an empty 180pt field")
-                #expect(abs(input.width - center.width) < 1, "The input plate fills the central area; no old bottom mode reservation remains")
+                #expect(abs(input.width - (center.width - 24)) < 1, "The input plate has the specified 12pt inset at each side of the visible center")
             }
         }
         #expect(quick.draft?.id == draftID && quick.state.runs.isEmpty)

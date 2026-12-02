@@ -52,16 +52,16 @@ enum ChatMarkdownPresentation {
         #endif
         let size = CGFloat(preferences.textPointSize)
         let base = fonts(size)
-        let code = fonts(size, monospaced: true)
+        let code = fonts(size * WorkbenchDesign.Font.caption / WorkbenchDesign.Font.body, monospaced: true)
         let table = MarkdownRenderConfig.defaultTableStyle
         let inline = MarkdownRenderConfig.defaultInlineStyle
-        var block = CodeBlockConfig(theme: .xcode, backgroundColor: palette.panelColor,
+        var block = CodeBlockConfig(theme: .xcode, backgroundColor: palette.ink(WorkbenchDesign.Ink.block),
             foregroundColor: palette.foregroundColor, codeTextFonts: code, chromeTextFonts: fonts(max(12, size - 2)))
         block.wrapsLines = preferences.wrapsCode
         block.copyLabel = key.copyCode
         block.copiedLabel = key.copied
         var tableStyle = MarkdownRenderConfig.MarkdownTableTextStyle(textFonts: base, headerTextColor: palette.foregroundColor,
-            regularTextColor: palette.foregroundColor, headerBackgroundColor: palette.panelColor,
+            regularTextColor: palette.foregroundColor, headerBackgroundColor: palette.ink(WorkbenchDesign.Ink.block),
             borderColor: table.borderColor, actionButtonColor: palette.accentColor)
         tableStyle.copyLabel = key.copyTable
         let minorHeading = fonts(size * 20 / 17)

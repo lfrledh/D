@@ -628,7 +628,7 @@ private extension UTType {
 
     func dropEntered(info: DropInfo) {
         drop.leave()
-        guard validateDrop(info), !info.hasItemsConforming(to: [.quickMaterialOrder]) else { return }
+        guard validateDrop(info: info), !info.hasItemsConforming(to: [.quickMaterialOrder]) else { return }
         drop.hoverScope = scope
         drop.order = nil
 
@@ -653,13 +653,13 @@ private extension UTType {
         } else {
             let urls = (pasteboard.readObjects(forClasses: [NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-            drop.destinations = urls.isEmpty ? ports : compatiblePorts(urls.compactMap(Self.fileKind).map(Optional.some))
+            drop.destinations = urls.isEmpty ? ports : compatiblePorts(urls.map(Self.fileKind))
         }
         updateHover(info)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard validateDrop(info) else { return DropProposal(operation: .forbidden) }
+        guard validateDrop(info: info) else { return DropProposal(operation: .forbidden) }
         updateHover(info)
         if info.hasItemsConforming(to: [.quickMaterialOrder]) {
             // The provider transports only a token. The controller owns the move.
@@ -682,7 +682,7 @@ private extension UTType {
 
     func performDrop(info: DropInfo) -> Bool {
         defer { drop.leave() }
-        guard validateDrop(info), let draft = scope.draft else { return false }
+        guard validateDrop(info: info), let draft = scope.draft else { return false }
         if info.hasItemsConforming(to: [.quickMaterialOrder]) {
             defer { drop.order = nil }
             guard let order = drop.order, order.scope == scope,
@@ -711,7 +711,7 @@ private extension UTType {
                 let urls = bytes.compactMap { URL(dataRepresentation: $0, relativeTo: nil) }.filter(\.isFileURL)
                 guard urls.count == bytes.count else { return }
                 items = urls.map(QuickInputImport.Item.file)
-                kinds = urls.compactMap(Self.fileKind).map(Optional.some)
+                kinds = urls.map(Self.fileKind)
             }
             guard !Task.isCancelled, current else { return }
             let candidates = compatiblePorts(kinds)

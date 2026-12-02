@@ -55,11 +55,13 @@ struct QuickMediaViewport: View {
                 switch presentedIdentity == identity ? preview : nil {
                 case .image(let image):
                     imageStage(image, in: proxy.size)
+                        .accessibilityIdentifier("quick-media-rendered-image")
                 case .player(let player, let size):
                     let frame = size.map { fittedSize($0, in: proxy.size) } ?? proxy.size
                     VideoPlayer(player: player)
                         .frame(width: frame.width, height: frame.height)
                         .clipShape(mediaShape)
+                        .accessibilityIdentifier("quick-media-rendered-video")
                 case .issue(let issue):
                     Text(workbenchIssueSummary(issue, language: language))
                         .foregroundStyle(.red)

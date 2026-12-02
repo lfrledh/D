@@ -19,7 +19,6 @@ struct QuickResultToolbar: View {
     @Environment(\.dLanguageStore) private var language
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.workbenchContentVisible) private var visible
 
     private var mediaZoom: Binding<CGFloat>? { isAudio ? nil : zoom }
     private var hasPrevious: Bool { count > 0 && index > 0 }
@@ -52,7 +51,6 @@ struct QuickResultToolbar: View {
         .frame(maxWidth: .infinity)
         .background(WorkbenchCommandWindow(scope: commandScope))
         .focusable()
-        .onKeyPress(phases: .down) { handleKey($0) }
     }
 
     private var navigation: some View {
@@ -160,26 +158,7 @@ struct QuickResultToolbar: View {
         zoom.wrappedValue = QuickMediaZoom.clamped(QuickMediaZoom.clamped(zoom.wrappedValue) * factor)
     }
 
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        guard visible, commandScope.permitsVisibleCommands, NSApp.modalWindow == nil,
-              !(commandScope.window?.firstResponder is NSTextView) else { return .ignored }
-        let modifiers = press.modifiers.intersection([.command, .control, .option, .shift])
-        if modifiers.isEmpty {
-            if press.key == .leftArrow, hasPrevious { step(-1); return .handled }
-            if press.key == .rightArrow, hasNext { step(1); return .handled }
-            return .ignored
-        }
-        guard let mediaZoom, modifiers.subtracting(.shift) == .command else { return .ignored }
-        if press.key == "-", modifiers == .command {
-            adjustZoom(mediaZoom, by: 1 / QuickMediaZoom.step)
-            return .handled
-        }
-        if press.key == "+" || press.key == "=" {
-            adjustZoom(mediaZoom, by: QuickMediaZoom.step)
-            return .handled
-        }
-        return .ignored
-    }
+
 }
 
 private struct QuickResultIconStyle: ButtonStyle {
