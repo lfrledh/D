@@ -1,11 +1,11 @@
 id	title	level	status	task	source	evidence	verify
-I020a	合法 JPEG 参考图按 PNG 解码失败；普通照片尺寸不合规	一级	待修	D-FIX-01 F1	D-REL-01.md §1	合法 JPEG 参考图按 PNG 解码失败；普通照片尺寸不合规	两种语言的 Quick/节点：合规 JPEG 可生成；自动裁切有提示与详情；不合规时先拒绝，原件保留。
-I020b	单份 ACE 恢复失败阻断工作台启动	一级	待修	D-FIX-01 F2	D-REL-01.md §1	单份 ACE 恢复失败阻断工作台启动	坏记录的原件/派生字节保留；启动和其他模型正常；修复后可重试。
-R001	重开项目后工作流一直显示“正在读取”	一级	待修	D-FIX-01 F3	D-REL-01.md §1	D-UI-GLASS-01：Finder→同一项目⌘O，transfer-r14	六种入口20秒内到达画布或错误；同项目关闭重开五次；失败重试可恢复。
-I012	对话长历史与 VoiceOver 查找卡死	一级	待查	D-FIX-01 F4	D-REL-01.md §1	D-UI-CONSOLIDATED-01：11月27日合格Find；b18及48e4撤回	原项目有效旁白查找连续三次，五秒内空闲、辅助树非空、正常退出；300条历史回归。
+I020a	合法 JPEG 参考图按 PNG 解码失败；普通照片尺寸不合规	一级	已修待验	D-FIX-01 F1	D-REL-01.md §1	合法 JPEG 参考图按 PNG 解码失败；普通照片尺寸不合规；94fce50f：项目、像素与双语组件验证，待真实生成及截图；7935265f 保留大 PNG 原件、跨项目副本和 Quick 缩略；逐字节兼容见 f1-native/compat/result.json	两种语言的 Quick/节点：合规 JPEG 可生成；自动裁切有提示与详情；不合规时先拒绝，原件保留。
+I020b	单份 ACE 恢复失败阻断工作台启动	一级	已修待验	D-FIX-01 F2	D-REL-01.md §1	单份 ACE 恢复失败阻断工作台启动；aaade080：28个测试函数，含逐分支参数化，最终普通包带故障库冷开及正常退出已验；同库另一准确模型运行、模型详情双语图待验，见 D-FIX-01 的最终候选记录	坏记录的原件/派生字节保留；启动和其他模型正常；修复后可重试。
+R001	重开项目后工作流一直显示“正在读取”	一级	已修待验	D-FIX-01 F3	D-REL-01.md §1	bca4af2e：已复现具名项目就位却未派发读取；原生显隐窗口反例修后通过；六个系统入口及五次重开待最终普通 App	六种入口20秒内到达画布或错误；同项目关闭重开五次；失败重试可恢复。
+I012	对话长历史与 VoiceOver 查找卡死	一级	待查	D-FIX-01 F4	D-REL-01.md §1	D-UI-CONSOLIDATED-01：11月27日合格Find；b18及48e4撤回；r6 f4/run-20261203-221219311671/result.json 同目标进入视口121pt，未提交查找	原项目有效旁白查找连续三次，五秒内空闲、辅助树非空、正常退出；300条历史回归。
 I017	窗口缩放、画布与对话渲染性能	待定（先取数据）	待查	D-REL-01 §4	D-REL-01.md §1	窗口缩放、画布与对话渲染性能	两种外观、四类真实操作各三次，有可重开的 trace 并列明可观测指标。
-R002	子面板外观来源分裂（C1）	二级	待修	D-UI-CHILD-01	D-REL-01.md §1	子面板外观来源分裂（C1）	五种实际面板跟随所属窗口；两窗口独立，编辑状态不丢。
-R003	准备按钮形状来源不统一	三级	待修	D-UI-CHILD-01	D-REL-01.md §1	准备按钮形状来源不统一	胶囊底板、命中和反馈共用形状；静止、悬停、按下差值在1pt内。
+R002	子面板外观来源分裂（C1）	二级	已修待验	D-UI-CHILD-01	D-REL-01.md §1	子面板外观来源分裂（C1）；0393e8b4：真实组件反例修前失败、修后通过，待五类独立窗口实图	五种实际面板跟随所属窗口；两窗口独立，编辑状态不丢。
+R003	准备按钮形状来源不统一	三级	已修待验	D-UI-CHILD-01	D-REL-01.md §1	准备按钮形状来源不统一；0393e8b4：同一形状已接线，待原生三帧与实际准备确认	胶囊底板、命中和反馈共用形状；静止、悬停、按下差值在1pt内。
 R004	英文资源库“已登记条目”类型筛选 Video 只露半个（SharedLibraryBrowser.modelGroups）；窄英文右栏选中状态放不下	三级	待查	D-REL-01 §5	D-REL-01.md §1	英文资源库“已登记条目”类型筛选 Video 只露半个（`SharedLibraryBrowser.modelGroups`）；窄英文右栏选中状态放不下	两种英文窄栏定位、实图、可操作性及设计方处置。
 R005	复制名称本地化	—	已关闭	D-UI-TEXT-01	D-REL-01.md §1	r5 普通 App 中英复制、保存、冷开，读回“Resize copy”“Resize 副本”	普通App两种语言复制、保存并冷开核对名称。
 R006	Escape 关闭菜单后的焦点	—	已关闭	D-UI-HIT-01	D-REL-01.md §1	r5 XCUITest 与普通 App 见证，键入替换原选区；原来没有焦点时不新造	菜单Escape后原选区仍可替换，无焦点时保持原状。
@@ -18,6 +18,8 @@ R012	原生绿色按钮的系统菜单显示时，两次 QA 普通退出未完�
 R013	HIT-01 未测完的组合（见 §5）	三级	待查	D-REL-01 §5	D-REL-01.md §1	HIT-01 未测完的组合（见 §5）	逐点记录命中、动作和结果，覆盖四角、标签、中英、宽窄和系统红绿灯。
 R014	分类、历史行、工作流名称的高亮边界在 1× 图上读到 1.414 pt（疑为 1× 采样的对角像素）	三级	待查	D-REL-01 §5	D-REL-01.md §1	D-UI-HIT-01：1× 1.414pt	三处2×截图中高亮与底板边缘差均不超过1pt。
 R015	TEXT-01 迁移文字的英文实图，89 处缺 34 处	三级	待查	D-REL-01 §5	D-REL-01.md §1	D-UI-TEXT-01：55/89实际英文画面	34处英文实图或每个无法触发点的具体条件。
+R016	归属不明或文件身份冲突的 ACE 记录缺少用户可操作的恢复入口	二级	待查	D-FIX-01 F2 R2.5	D-FIX-01.md F2	坏日志和未知内容保留；正常模型仍可用；tests/f2-final-closure.log	设计方给出可恢复或安全转交的操作范围；验证不会删除唯一文件或把有效模型锁在库外。
+R017	系统与会话持续读到左 ⌘ 已按下，真实点击与快捷键不具备验收条件	环境条件	待查	D-REL-01 §2/4/5	r6 原生输入资格	第0段已实际恢复，之后再次读到键码55；native/final-input-gate.json 与 child-audit/input-after-project-matrix.json。未向未知窗口派发事件。	两路均释放后，由 Lead 在准确候选的独立项目串行执行。
 I001	模型库空闲轮询及同链重复投影	—	已关闭	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i001	已关闭：事件驱动模型库路径	保持订阅终结/后台完成/绑定反例；不重做轮询。
 I002	已确认的模型错误及状态本地化旁路	—	已关闭	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i002	已关闭：已触发模型状态旁路	未审页面文案归I013，不外推全库。
 I003	输入兼容验证依赖中文显示名称	—	已关闭	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i003	已关闭：执行验证身份	保持operation/port身份与改名反例。
@@ -43,7 +45,7 @@ I024	Mac App Store Archive、签名、验证与安装测试	发行事项	待查	
 I025	main接纳、版本标签、提审与正式发布	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i025	main已获授权并快进读回；标签/上传/提审/发布未授权	2026-11-17从91bef7d7快进接纳组合0b23adff并读回，随后8bef记录后继已接纳；本轮批准工具/打赏/记录继续同线快进；最终SHA、旧main完整Git/源码备份见当前行动。
 I026	商店运行时、沙盒与下载代码边界	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i026	确定沙盒/加载接线已修；Store适用性开放	本轮固定包manifest/来源核查见发行事实表：ACE包内vendor、独立Pitch、MRT2导出图、WASI与远程MCP按真实执行含义区分；11月6日曾保留Audio未调用旧pitch副本；11月13日已按真实provider闭包移除，独立Pitch及vendor/core.py保留。
 I027	第三方代码及随包资源分发许可	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i027	已补确定许可材料；随包代码/运行时分发方案仍开放	本项仅覆盖实际随包代码/运行时，不包含D不分发的模型权重，不再以权重授权阻塞开发或发行。
-I028	隐私、网络、凭据与商店声明	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i028	隐私事实/manifest已有；正式声明未定	当前决定：正式隐私政策草稿交用户审阅，公开主体/邮箱/支持及隐私URL仍缺；不部署服务。
+I028	隐私、网络、凭据与商店声明	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i028	隐私事实/manifest已有；正式声明未定；Bootstrap 三处系统错误日志可带路径，静态已定位，真实日志见本批 REL §3	当前决定：正式隐私政策草稿交用户审阅，公开主体/邮箱/支持及隐私URL仍缺；不部署服务。
 I029	商店材料、审核可复现路径与年龄/内容合规	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i029	真实复现材料部分已有；正式商店材料未定	当前决定：主类别图形与设计、副类别效率、尽量全球、默认英文＋简中已定；正式名称及公开材料/账号仍分开处理。
 I030	自愿打赏及正式商品配置	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i030	明确另发一笔已实现；组件/本地API/原生测试面板通过，普通最终包入口/实际不可用状态与正常冷开已验	11月17日6对批准文案、真实价格确认、一次nonce一次派发，旧请求保留，新验证成功可见。
 I031	是否开源D、自有代码许可证与公开范围	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i031	开源可考虑；D许可证未选	当前条件核验：Lead已认证repo scope且D admin/push/pull；当前GitHub连接installations为空，不能替顾问证明私库授权。

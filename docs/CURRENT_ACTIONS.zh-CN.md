@@ -2,9 +2,11 @@
 
 ## 当前施工线 · 1.0 核心流程与发行准备（2026-12-03）
 
-用户已验收 HIT-01、GLASS-03、TEXT-01。远端 main 由 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd` 快进至 `8dfb4aa4e947bc3d3b4bba1c943f504096478f46`。本轮从该提交施工，产品源码仍为 `9aafa0698444a91107377b2f0dcb144581cecfe5`。r6 完整组合经用户验收后再接纳到 main。
+本轮普通候选的生产源码为 `7935265ffaf21fca0b9cfe6596fabac8083c829c`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。[普通 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261203-r6/candidates/7935265ffaf21fca0b9cfe6596fabac8083c829c/D.app) 与同目录 D.xcarchive 已核对。试用请直接打开此包；桌面“D 最新版”在本次核对时指向早先的 Dec1-Final-66301163。上一批普通候选 `9aafa0698444a91107377b2f0dcb144581cecfe5` 仍可回退。
 
-本批[四项核心修复](tasks/D-FIX-01.md)、[旧工作区去向](tasks/D-LEGACY-01.md)、[子面板](tasks/D-UI-CHILD-01.md)、[文字第二期](tasks/D-UI-TEXT-02.md)和[发行走查](tasks/D-REL-01.md)使用同一证据目录 `D-Development/AgentTrials/D-REL-01/run-20261203-r6`。本机普通 App 的免认证 XCUITest、实际按键及独立窗口的旁白查找已复核，输入源及旁白已恢复。权限见 `preflight/stage0.json`。
+已接纳的 r5 交付使 main 从 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd` 快进至 `8dfb4aa4e947bc3d3b4bba1c943f504096478f46`。r6 在原施工线上交审。图片参考输入、ACE 启动恢复、重开项目画布、子面板外观与背景图复用已有产品修补。[核心修复与分层验收](tasks/D-FIX-01.md#记录) · [子面板](tasks/D-UI-CHILD-01.md#记录) · [问题总表](tasks/D-REL-01-issues.tsv) · [走查及打包](tasks/D-REL-01.md#记录)。
+
+外盘证据根为 `D-Development/AgentTrials/D-REL-01/run-20261203-r6`。第 0 段在输入恢复后实跑了 XCUITest、截图、录屏和 trace。此后系统与 HID 又同时读到左 ⌘ 按下（R017）。普通包已在隔离的空配置和有问题的 ACE 库中实际冷开并正常退出，原偏好、项目和模型库已还原。逐步走查状态见[中英流程表](tasks/D-REL-01-journeys.tsv)。
 
 旧工作区退役已在 [WP0](tasks/D-LEGACY-01.md#wp0--旧数据可见性与退役停点2026-12-03) 遇到 R6.1 停点。已有非空未发布文稿、摘录和录音备注依赖旧入口，设计方需决定它们的查看或导出位置。施工线保留旧入口及已有数据。
 

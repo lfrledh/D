@@ -1,0 +1,105 @@
+流程	步骤	语言	结果	问题编号	截图位置
+J1 首次启动	在隔离的干净配置首次启动	zh-Hans	通过		native/support-run-ec38179a-ae6b-48b6-9c62-e5ed04fd5987/ordinary-window.png
+J1 首次启动	在隔离的干净配置首次启动	en	通过		native/support-run-c7b35f2f-3489-4f79-938c-ae9ba6b178a3/ordinary-window.png
+J1 首次启动	空模型库的取得引导可见	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J1 首次启动	空模型库的取得引导可见	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J1 首次启动	通过普通界面下载或导入准确文字模型	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J1 首次启动	通过普通界面下载或导入准确文字模型	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J1 首次启动	用已添加的文字模型完成一轮有正文的对话	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J1 首次启动	用已添加的文字模型完成一轮有正文的对话	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	选择准确模型并填写用户输入	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	选择准确模型并填写用户输入	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	发起生成并看到实际输出	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	发起生成并看到实际输出	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	从普通界面停止并等待真实停止/释放	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	从普通界面停止并等待真实停止/释放	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	根据已保留输入重新生成	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	根据已保留输入重新生成	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	复制结果并读回正确文本	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J2 快速生成·文字	复制结果并读回正确文本	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	无参考图生成图像	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	无参考图生成图像	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	合规尺寸的 JPEG 参考图生成	zh-Hans	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	合规尺寸的 JPEG 参考图生成	en	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	合规尺寸的 PNG 参考图生成	zh-Hans	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	合规尺寸的 PNG 参考图生成	en	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	自动调整关闭时用手机原图，读原始尺寸和明确结果	zh-Hans	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	自动调整关闭时用手机原图，读原始尺寸和明确结果	en	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	自动调整打开时用同一手机原图，读转换信息、原件保护及生成结果	zh-Hans	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J3 快速生成·图像	自动调整打开时用同一手机原图，读转换信息、原件保护及生成结果	en	受阻	I020a、R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	按准确视频配置生成	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	按准确视频配置生成	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	在普通 App 中播放视频	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	在普通 App 中播放视频	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	将该视频保存到资源库并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	将该视频保存到资源库并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	按准确音频配置生成	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	按准确音频配置生成	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	在普通 App 中播放音频	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	在普通 App 中播放音频	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	将该音频保存到资源库并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J4 快速生成·视频与音频	将该音频保存到资源库并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	新建独立项目与空画布	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	新建独立项目与空画布	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	搭建并连接文字→图像	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	搭建并连接文字→图像	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	运行并读实际文字与图像输出	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	运行并读实际文字与图像输出	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	结果保存到资源库并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	结果保存到资源库并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	导出一份可读的导出包	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J5 节点工作流	导出一份可读的导出包	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	新建独立具名项目	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	新建独立具名项目	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	保存并核可读项目标记	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	保存并核可读项目标记	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	关闭当前项目窗口	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	关闭当前项目窗口	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	⌘O 重开到同一项目的工作流画布	zh-Hans	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	⌘O 重开到同一项目的工作流画布	en	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	从最近项目重开到该画布	zh-Hans	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	从最近项目重开到该画布	en	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	从 Finder 冷启动重开到该画布	zh-Hans	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	从 Finder 冷启动重开到该画布	en	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	关窗后再次打开同一画布	zh-Hans	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J6 项目的打开与关闭	关窗后再次打开同一画布	en	受阻	R001、R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	打开含至少300条消息的专属历史并确认标识/数量	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	打开含至少300条消息的专属历史并确认标识/数量	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	滚动既有长历史到原目标	zh-Hans	受阻	I012、R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	滚动既有长历史到原目标	en	受阻	I012、R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	在同一具名历史查找并读回目标	zh-Hans	受阻	I012、R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	在同一具名历史查找并读回目标	en	受阻	I012、R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	导入一份合法 ChatGPT 或 Open WebUI 测试记录并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J7 对话	导入一份合法 ChatGPT 或 Open WebUI 测试记录并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	导入一个可复核的真实测试文件	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	导入一个可复核的真实测试文件	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	按条件筛选并读回命中与排除	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	按条件筛选并读回命中与排除	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	建立或选择智能筛选并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	建立或选择智能筛选并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	从资源库拖入目标工作流并读目标与节点身份	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J8 资源库	从资源库拖入目标工作流并读目标与节点身份	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	在隔离库中启动真实模型下载	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	在隔离库中启动真实模型下载	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	暂停同一个在途任务	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	暂停同一个在途任务	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	继续并读回同一次任务	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	继续并读回同一次任务	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	删除独立 QA 管理文件并确认范围	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	删除独立 QA 管理文件并确认范围	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	原位添加一份准确外部模型并读回来源位置	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	原位添加一份准确外部模型并读回来源位置	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	专属 ACE 正在准备时正常退出	zh-Hans	受阻	I020b、R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	专属 ACE 正在准备时正常退出	en	受阻	I020b、R017	本步未取图；证据 native/final-input-gate.json
+J9 模型库	冷开，确认受影响 ACE 与其他模型及工作台状态	zh-Hans	受阻	I020b、R017	本步未取图；证据 native/support-run-80fcf6bb-3725-4a04-bd67-2891b23f5f89/state.json
+J9 模型库	冷开，确认受影响 ACE 与其他模型及工作台状态	en	受阻	I020b、R017	本步未取图；证据 native/support-run-80fcf6bb-3725-4a04-bd67-2891b23f5f89/state.json
+J10 设置	切换为实色并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	切换为实色并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	切换为原生玻璃并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	切换为原生玻璃并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	选用自定义背景并读回	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	选用自定义背景并读回	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	切换另一种内置语言再回到本车道语言	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	切换另一种内置语言再回到本车道语言	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	正常退出再冷开，核语言、外观和背景保持	zh-Hans	受阻	R017	本步未取图；证据 native/final-input-gate.json
+J10 设置	正常退出再冷开，核语言、外观和背景保持	en	受阻	R017	本步未取图；证据 native/final-input-gate.json
