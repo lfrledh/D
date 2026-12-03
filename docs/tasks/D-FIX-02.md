@@ -184,3 +184,8 @@ F2 之后，有两类失败：
 | 仅 device.audio-input | 系统日志记录请求并弹出麦克风授权框，已截取该系统窗口 | 现场只列出 Mac mini 扬声器，未取得非静音采样 |
 
 现有节点与聊天的录音共用 ProjectAudioController，经 AVAudioApplication 请求授权及 AudioQueueNewInput 打开输入。AVAudioEngine 的播放不作为录音入口。保留现有签名与两种界面语言的权限说明。有可用输入设备并获系统授权后，用仅 audio-input 的包及普通候选确认非静音声峰、中英录制和保存，再决定是否可以删减权限。外盘证据 `D-REL-01/run-20261204-r7/g2/` 包含签后清单、TCC 请求、授权截图与音频设备清单。平台定义见 [App Sandbox 麦克风权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.microphone) 和 [Hardened Runtime 音频输入权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input)。
+
+
+### G3 · 统一日志导出
+
+首次测试中三个错误都到达用户界面，但 Xcode 收集的开发日志仍展开了 `.private` 说明中的路径。修订后，含文件路径的说明在进入日志前替换为 `<path omitted>`，界面继续保留原始错误。实际运行应用宿主测试，分别触发启动、临时聊天清理和退出缓存清理。按宿主进程与时间段导出的系统日志保留 `D.QA.LogPrivacy` 和 7901、7902、7903，三行均未带路径。其余同类 NSLog 静态检索为零。证据在本轮外盘 `tests/g3-private-proof/Logger.xcresult` 和 `tests/lifecycle-final.txt`。
