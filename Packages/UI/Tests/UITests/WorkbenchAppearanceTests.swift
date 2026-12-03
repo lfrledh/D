@@ -225,8 +225,16 @@ import Testing
 
     @Test func categoryFeedbackUsesTheUnengagedSlotInBothRenderingBranches() throws {
         let sizeScale = 2
+        // The delivery measurements use 8-bit sRGB channels from a composited window.
+        typealias Pixel = SIMD3<UInt8>
+        func byte(_ component: CGFloat) -> UInt8 {
+            UInt8(clamping: Int((component * 255).rounded()))
+        }
+        func channelDistance(_ a: Pixel, _ b: Pixel) -> Int {
+            max(abs(Int(a.x) - Int(b.x)), abs(Int(a.y) - Int(b.y)), abs(Int(a.z) - Int(b.z)))
+        }
         func pixels(geometry: WorkbenchSegmentGeometry, selection: CGFloat, feedback: String?,
-                    material: WorkbenchLocalAppearance.Material, scheme: ColorScheme) throws -> [NSColor] {
+                    material: WorkbenchLocalAppearance.Material, scheme: ColorScheme) throws -> [Pixel] {
             var appearance = WorkbenchAppearance()
             appearance.local = WorkbenchLocalAppearance(material: material)
             var preferences = ChatDisplayPreferences()
@@ -242,8 +250,13 @@ import Testing
             renderer.isOpaque = true
             renderer.scale = CGFloat(sizeScale)
             let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+            try #require(bitmap.pixelsWide == Int(geometry.slotSize.width * CGFloat(sizeScale)))
+            try #require(bitmap.pixelsHigh == Int(geometry.slotSize.height * CGFloat(sizeScale)))
             return try (0..<bitmap.pixelsHigh).flatMap { y in
-                try (0..<bitmap.pixelsWide).map { x in try #require(bitmap.colorAt(x: x, y: y)) }
+                try (0..<bitmap.pixelsWide).map { x in
+                    let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                    return Pixel(byte(color.redComponent), byte(color.greenComponent), byte(color.blueComponent))
+                }
             }
         }
         for geometry in [WorkbenchSegmentGeometry(), .init(length: 232, thickness: 28, compactNavigation: true)] {
@@ -253,18 +266,37 @@ import Testing
             for material: WorkbenchLocalAppearance.Material in [.solid, .glass] {
                 for scheme: ColorScheme in [.light, .dark] {
                     for selection: CGFloat in [0, 1] {
-                        let rest = try pixels(geometry: geometry, selection: selection, feedback: nil, material: material, scheme: scheme)
+                        func frame(_ state: String?) throws -> [Pixel] {
+                            try pixels(geometry: geometry, selection: selection, feedback: state,
+                                       material: material, scheme: scheme)
+                        }
+                        let cold = try frame(nil)
+                        let firstNeutral = try frame(nil)
+                        let rest = try frame(nil)
+                        let outside = rest.indices.filter { i in
+                            let center = CGPoint(x: (CGFloat(i % width) + 0.5) / CGFloat(sizeScale),
+                                                 y: (CGFloat(i / width) + 0.5) / CGFloat(sizeScale))
+                            return !tolerance.contains(center)
+                        }
+                        func outsideDistance(_ first: [Pixel], _ second: [Pixel]) -> Int {
+                            outside.map { channelDistance(first[$0], second[$0]) }.max() ?? 0
+                        }
+                        let identity = "\(material)/\(scheme) selection=\(selection) width=\(width)"
+                        // Unchanged 8-bit glyphs and lens compositing vary by one channel level on this renderer.
+                        // Bound the neutral noise independently of each feedback frame and keep the 1 pt spatial limit.
+                        let neutralPeak = max(outsideDistance(cold, firstNeutral), outsideDistance(firstNeutral, rest))
+                        try #require(neutralPeak <= 1, "Neutral sRGB variation for \(identity): \(neutralPeak)")
                         for feedback in ["hover", "press", "focus"] {
-                            let active = try pixels(geometry: geometry, selection: selection, feedback: feedback, material: material, scheme: scheme)
-                            try #require(active.count == rest.count)
-                            let changed = rest.indices.filter { rest[$0] != active[$0] }
+                            let active = try frame(feedback)
+                            let restored = try frame(nil)
+                            try #require(active.count == rest.count && restored.count == rest.count)
+                            let restoredPeak = outsideDistance(rest, restored)
+                            try #require(restoredPeak <= 1, "Neutral sRGB variation following \(identity) \(feedback): \(restoredPeak)")
+                            let changed = rest.indices.filter { channelDistance(rest[$0], active[$0]) > 1 }
                             #expect(changed.count > 20)
-                            let outside = changed.filter { pixel in
-                                !tolerance.contains(CGPoint(x: (CGFloat(pixel % width) + 0.5) / CGFloat(sizeScale),
-                                                           y: (CGFloat(pixel / width) + 0.5) / CGFloat(sizeScale)))
-                            }
-                            #expect(outside.isEmpty,
-                                    "Unexpected pixels for \(material)/\(scheme), selection \(selection), \(feedback), slot \(slot), row width \(width): \(outside.prefix(10))")
+                            let leaked = outside.filter { channelDistance(rest[$0], active[$0]) > 1 }
+                            #expect(leaked.isEmpty,
+                                    "Feedback outside slot for \(identity) \(feedback): \(leaked.prefix(32))")
                         }
                     }
                 }
