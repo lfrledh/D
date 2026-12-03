@@ -9,6 +9,9 @@ import Synchronization
 private struct ACEFileFixture: Sendable {
     let root: URL, source: URL, state: URL, destination: URL
     let entry: ModelCatalogEntry
+    static var temporaryDirectory: URL {
+        ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+    }
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
     static func tensor(_ keys: [String]) throws -> Data {
         var offset = 0, header: [String: Any] = [:]
@@ -18,10 +21,10 @@ private struct ACEFileFixture: Sendable {
         var data = withUnsafeBytes(of: &size) { Data($0) }; data += raw; data += Data(repeating: 0, count: offset); return data
     }
     init() throws {
-        let temp = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        let temp = Self.temporaryDirectory
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         root = try ModelDirectory.canonicalURL(temp).appendingPathComponent("D-ACEFiles-" + UUID().uuidString)
-        source = root.appendingPathComponent("source"); state = root.appendingPathComponent("state"); destination = root.appendingPathComponent("library")
+        source = root.appendingPathComponent("source"); state = root.appendingPathComponent("state", isDirectory: true); destination = root.appendingPathComponent("library")
         let prefix = ModelACEPreparation.checkpoint
         var contents: [String: Data] = ["tokenizer/config.json": Data("{}".utf8), "vae/weights.bin": Data([1, 2, 3]), "embedding/weights.bin": Data([4, 5])]
         var index: [String: String] = [:]
@@ -691,6 +694,7 @@ private struct ACEFileFixture: Sendable {
         let before = try fingerprint(f, only: [setup.installed, f.source, f.staging])
         let badJournal = try Data(contentsOf: setup.journal)
         let library = try await open(f, other)
+        #expect(await library.snapshot().aceRecoveryRecord == nil)
         let resource = ModelResourceID(rawValue: setup.id.rawValue)
         let x = try await library.inspectLocalFiles(at: setup.installed, catalogID: f.entry.id, validatePrepared: nil)
         let blocked = "model.failure.recoveryPendingForModel"
@@ -722,6 +726,554 @@ private struct ACEFileFixture: Sendable {
         #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
         await library.release(lease)
         try await library.shutdown()
+    }
+
+    @Test(arguments: ["undecodable", "missingID", "orphan", "filenameConflict", "coexistingRecords"])
+    func setAsideLibraryRecoveryPreservesBytesAndUnblocksNewPreparation(_ fault: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let fresh = try ACEFileFixture(); defer { fresh.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let pending = try await makePending(.cleanupSave, fixture: f, other: other)
+        let scoped = f.state.appendingPathComponent("ace-cleanup." + pending.id.description + ".json")
+        let journal: URL
+        switch fault {
+        case "undecodable":
+            _ = try damage(.cleanupCorrupt, fixture: f, setup: pending)
+            journal = pending.journal
+        case "missingID":
+            var payload = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: pending.journal)) as? [String: Any])
+            payload["id"] = nil
+            try JSONSerialization.data(withJSONObject: payload).write(to: pending.journal)
+            journal = pending.journal
+        case "orphan":
+            _ = try damage(.cleanupOrphan, fixture: f, setup: pending)
+            journal = pending.journal
+        case "filenameConflict":
+            _ = try damage(.cleanupOwner, fixture: f, setup: pending)
+            try FileManager.default.moveItem(at: pending.journal, to: scoped)
+            journal = scoped
+        default:
+            try Data(contentsOf: pending.journal).write(to: scoped, options: .withoutOverwriting)
+            journal = scoped
+        }
+        let bytes = try Data(contentsOf: journal)
+        let journalIdentity = try ModelDirectory(f.state).fileIdentity(journal.lastPathComponent)
+        let modelFiles = try fingerprint(f, only: [f.installations, f.source, other.source])
+        let originalFiles = try ModelDirectory(pending.installed).entries()
+        var library: ModelLibrary? = try await open(f, other)
+        let before = await library!.snapshot()
+        #expect(before.aceRecoveryIssue != nil)
+        #expect(before.aceRecoveryModelIDs.isEmpty)
+        let record = try #require(before.aceRecoveryRecord)
+        #expect(try await library!.recoveryRecordRevealURL(record) == journal)
+        let healthy = try await library!.acquire(pending.healthyID)
+        let selection = try await library!.inspectLocalFiles(at: fresh.source, catalogID: f.entry.id, validatePrepared: nil)
+        let confirmation = try await library!.confirmableACESetAside(record)
+        try await library!.setAsideACERecoveryRecord(confirmation)
+        let after = await library!.snapshot()
+        #expect(after.aceRecoveryIssue == nil && after.aceRecoveryRecord == nil)
+        #expect(after.aceRecoveryModelIDs == (fault == "coexistingRecords" ? [pending.id] : []))
+        #expect(after.records.first { $0.id == healthy.modelID }?.activeLeaseCount == 1)
+        await library!.release(healthy)
+        let archive = try onlySetAsideDirectory(f)
+        let moved = archive.appendingPathComponent(journal.lastPathComponent)
+        let movedBytes = try Data(contentsOf: moved)
+        #expect(movedBytes == bytes)
+        #expect(ACEFileFixture.digest(movedBytes) == ACEFileFixture.digest(bytes))
+        let movedIdentity = try ModelDirectory(archive).fileIdentity(moved.lastPathComponent)
+        #expect(movedIdentity.sameNode(journalIdentity))
+        #expect(movedIdentity.modifiedSeconds == journalIdentity.modifiedSeconds)
+        #expect(movedIdentity.modifiedNanoseconds == journalIdentity.modifiedNanoseconds)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        #expect(try await library!.recoveryRecordRevealURL(record) == f.state)
+        #expect(try String(contentsOf: archive.appendingPathComponent("README.txt"), encoding: .utf8).contains(journal.path))
+        #expect(try fingerprint(f, only: [f.installations, f.source, other.source]) == modelFiles)
+        #expect(try ModelDirectory(pending.installed).entries() == originalFiles)
+
+        let newID = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
+        let newLease = try await library!.acquire(newID)
+        #expect(try await library!.preparationIdentity(for: newLease) == ModelACEPreparation.recipe)
+        await library!.release(newLease)
+        if fault == "coexistingRecords" {
+            #expect(FileManager.default.fileExists(atPath: pending.journal.path))
+            let recovered = try await library!.acquire(pending.id)
+            await library!.release(recovered)
+            #expect(await library!.snapshot().aceRecoveryModelIDs.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: pending.journal.path))
+        }
+        try await library!.shutdown(); library = nil
+        let reopened = try await open(f, other)
+        #expect(await reopened.snapshot().aceRecoveryIssue == nil)
+        #expect(try Data(contentsOf: moved) == bytes)
+        try await reopened.shutdown()
+    }
+
+    @Test func largeUndecodableRecordCanFinishAfterInterruptedRename() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        var library: ModelLibrary? = try await f.library()
+        try await library!.configureRoot(at: f.destination)
+        try await library!.shutdown(); library = nil
+        let bytes = Data(repeating: 0xFF, count: 4 * 1024 * 1024 + 1)
+        let journal = f.state.appendingPathComponent("ace-preparation.json")
+        try bytes.write(to: journal, options: .withoutOverwriting)
+        library = try await f.library { phase in
+            if phase == "aceSetAside.afterJournalMove" || phase == "aceSetAside.beforeRestore" {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+        }
+        let initial = try #require(await library!.snapshot().aceRecoveryRecord)
+        let move = try await library!.confirmableACESetAside(initial)
+        #expect(move.stage == nil)
+        do {
+            try await library!.setAsideACERecoveryRecord(move)
+            Issue.record("Expected the interrupted rename to require recovery")
+        } catch {
+            #expect(await library!.snapshot().aceRecoveryIssue != nil)
+        }
+        try await library!.shutdown(); library = nil
+        let reopened = try await f.library()
+        let record = try #require(await reopened.snapshot().aceRecoveryRecord)
+        let retry = try await reopened.confirmableACESetAside(record)
+        #expect(retry.journalArchived)
+        try await reopened.setAsideACERecoveryRecord(retry)
+        #expect(await reopened.snapshot().aceRecoveryRecord == nil)
+        let archive = try onlySetAsideDirectory(f)
+        #expect(try Data(contentsOf: archive.appendingPathComponent(journal.lastPathComponent)) == bytes)
+        try await reopened.shutdown()
+    }
+
+    @Test func setAsideShowsActionableJournalBeforeAnEarlierBlockedRecord() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        var library: ModelLibrary? = try await f.library()
+        try await library!.configureRoot(at: f.destination)
+        try await library!.shutdown(); library = nil
+        let blocked = f.state.appendingPathComponent("ace-attachment.json")
+        let eligible = f.state.appendingPathComponent("ace-cleanup.json")
+        let alias = f.root.appendingPathComponent("attachment-hard-link")
+        let blockedBytes = Data("blocked attachment".utf8)
+        let eligibleBytes = Data("broken cleanup".utf8)
+        try blockedBytes.write(to: blocked)
+        try FileManager.default.linkItem(at: blocked, to: alias)
+        try eligibleBytes.write(to: eligible)
+        library = try await f.library()
+        let before = try #require(await library!.snapshot().aceRecoveryRecord)
+        #expect(before.canSetAside)
+        #expect(try await library!.recoveryRecordRevealURL(before) == eligible)
+        let confirmation = try await library!.confirmableACESetAside(before)
+        try await library!.setAsideACERecoveryRecord(confirmation)
+        let after = await library!.snapshot()
+        let last = try #require(after.aceRecoveryRecord)
+        #expect(last.name == blocked.lastPathComponent && !last.canSetAside)
+        #expect(after.aceRecoveryIssue != nil)
+        #expect(try Data(contentsOf: blocked) == blockedBytes)
+        #expect(try Data(contentsOf: alias) == blockedBytes)
+        let archive = try onlySetAsideDirectory(f)
+        #expect(try Data(contentsOf: archive.appendingPathComponent(eligible.lastPathComponent)) == eligibleBytes)
+        try await library!.shutdown()
+    }
+
+    @Test(arguments: ["success", "secondMove", "readme", "afterJournal", "incompleteRollback", "journalChangedAtCommit",
+                      "interruptedAfterStage", "interruptedAfterJournal", "journalRelocatedDuringRollback"])
+    func setAsideOwnedStageAndRestoreExactItemsOnFailure(_ outcome: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let pending = try await makePending(.attachmentSave, fixture: f, other: other)
+        let stage = try f.pendingContent().url.deletingLastPathComponent()
+        let journal = f.state.appendingPathComponent("ace-preparation.json")
+        let intent = f.state.appendingPathComponent("ace-set-aside.json")
+        let displacedJournal = f.root.appendingPathComponent("relocated-journal.json")
+        // This case exercises a standalone preparation intent. The attachment
+        // fixture is preserved outside the journal inventory.
+        try FileManager.default.moveItem(at: pending.journal, to: f.root.appendingPathComponent("fixture-attachment.json"))
+        var payload = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        payload["id"] = nil
+        let bytes = try JSONSerialization.data(withJSONObject: payload)
+        try bytes.write(to: journal)
+        let modelFiles = try fingerprint(f, only: [f.installations, f.source])
+        let staged = try leafDigests(stage)
+        let stageIdentity = try ModelDirectory(stage).identity
+        let moveCount = Mutex(0)
+        let restoreCount = Mutex(0)
+        let displaced = Data("unrelated".utf8)
+        var library: ModelLibrary? = try await open(f, other) { point in
+            if point == "aceSetAside.beforeMove" {
+                let move = moveCount.withLock { count in count += 1; return count }
+                #expect(FileManager.default.fileExists(atPath: intent.path))
+                #expect(try Data(contentsOf: journal) == bytes)
+                #expect(FileManager.default.fileExists(atPath: stage.path) == (move == 1))
+                if outcome == "secondMove", move == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+                if outcome == "journalChangedAtCommit", move == 2 { try displaced.write(to: journal, options: .atomic) }
+            } else if point == "aceSetAside.beforeREADME", outcome == "readme" {
+                throw CocoaError(.fileWriteOutOfSpace)
+            } else if point == "aceSetAside.afterStageSync", outcome == "interruptedAfterStage" {
+                throw CocoaError(.fileWriteUnknown)
+            } else if point == "aceSetAside.afterJournalMove",
+                      ["afterJournal", "incompleteRollback", "interruptedAfterJournal", "journalRelocatedDuringRollback"].contains(outcome) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            } else if point == "aceSetAside.beforeRestore" {
+                let restore = restoreCount.withLock { count in count += 1; return count }
+                if outcome == "interruptedAfterStage" || outcome == "interruptedAfterJournal" {
+                    // Preserve the durable on-disk layout a process interruption leaves.
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                if outcome == "afterJournal" || outcome == "incompleteRollback" {
+                    #expect(FileManager.default.fileExists(atPath: journal.path) == (restore == 2))
+                    #expect(!FileManager.default.fileExists(atPath: stage.path))
+                }
+                if outcome == "incompleteRollback", restore == 1 {
+                    try displaced.write(to: journal, options: .withoutOverwriting)
+                }
+                if outcome == "journalRelocatedDuringRollback", restore == 1 {
+                    let setAside = f.staging.deletingLastPathComponent().appendingPathComponent("Set Aside")
+                    let entries = try FileManager.default.contentsOfDirectory(at: setAside, includingPropertiesForKeys: nil)
+                    let archive = try #require(entries.first)
+                    try FileManager.default.moveItem(at: archive.appendingPathComponent(journal.lastPathComponent), to: displacedJournal)
+                }
+            }
+        }
+        let record = try #require(await library!.snapshot().aceRecoveryRecord)
+        let confirmation = try await library!.confirmableACESetAside(record)
+        #expect(confirmation.stage?.path == "Staging/" + stage.lastPathComponent)
+        let interrupted = outcome.hasPrefix("interrupted")
+        let incomplete = interrupted || ["incompleteRollback", "journalChangedAtCommit", "journalRelocatedDuringRollback"].contains(outcome)
+        if outcome == "success" {
+            try await library!.setAsideACERecoveryRecord(confirmation)
+        } else {
+            do {
+                try await library!.setAsideACERecoveryRecord(confirmation)
+                Issue.record("Expected a Set Aside failure")
+            } catch {
+                let issue = WorkflowIssue.presentation(for: error)
+                #expect(issue?.code == (incomplete ? "modelManagement.operationFailed" : "model.library.setAsideFailed"))
+                if incomplete {
+                    let archive = try onlySetAsideDirectory(f)
+                    let detail = try #require(issue?.arguments?["originalDiagnostic"])
+                    #expect(!detail.localizedCaseInsensitiveContains("all files were put back"))
+                    let verified: URL
+                    switch outcome {
+                    case "journalChangedAtCommit": verified = stage
+                    case "journalRelocatedDuringRollback": verified = displacedJournal
+                    case "incompleteRollback": verified = archive.appendingPathComponent(journal.lastPathComponent)
+                    default: verified = archive.appendingPathComponent(stage.lastPathComponent)
+                    }
+                    #expect(detail.contains(verified.path))
+                    let note = try String(contentsOf: archive.appendingPathComponent("README.txt"), encoding: .utf8)
+                    #expect(note.contains(journal.path) && note.contains(stage.path))
+                    #expect(FileManager.default.fileExists(atPath: intent.path))
+                    #expect(await library!.snapshot().aceRecoveryRecord?.canSetAside == false)
+                } else {
+                    #expect(!FileManager.default.fileExists(atPath: intent.path))
+                    #expect(try Data(contentsOf: journal) == bytes)
+                    #expect(await library!.snapshot().aceRecoveryRecord?.canSetAside == true)
+                }
+            }
+            #expect(await library!.snapshot().aceRecoveryIssue != nil)
+            if !interrupted {
+                #expect(try leafDigests(stage) == staged)
+                #expect(try ModelDirectory(stage).identity.sameNode(stageIdentity))
+            }
+        }
+
+        if incomplete {
+            let archive = try onlySetAsideDirectory(f)
+            let movedStage = archive.appendingPathComponent(stage.lastPathComponent)
+            let movedJournal = archive.appendingPathComponent(journal.lastPathComponent)
+            let reveal: URL
+            switch outcome {
+            case "interruptedAfterStage":
+                #expect(try Data(contentsOf: journal) == bytes)
+                #expect(!FileManager.default.fileExists(atPath: movedJournal.path))
+                reveal = journal
+            case "journalChangedAtCommit":
+                #expect(try Data(contentsOf: journal) == displaced)
+                #expect(!FileManager.default.fileExists(atPath: movedJournal.path))
+                #expect(!FileManager.default.fileExists(atPath: movedStage.path))
+                #expect(try leafDigests(stage) == staged)
+                reveal = stage
+                // This other file is independently actionable. The interrupted
+                // transaction must still own the banner after reopening.
+                try Data("unrelated broken record".utf8).write(
+                    to: f.state.appendingPathComponent("ace-attachment.json"), options: .withoutOverwriting)
+            case "journalRelocatedDuringRollback":
+                #expect(try Data(contentsOf: displacedJournal) == bytes)
+                #expect(!FileManager.default.fileExists(atPath: journal.path))
+                #expect(!FileManager.default.fileExists(atPath: movedJournal.path))
+                reveal = displacedJournal
+            default:
+                #expect(try Data(contentsOf: movedJournal) == bytes)
+                if outcome == "incompleteRollback" { #expect(try Data(contentsOf: journal) == displaced) }
+                reveal = movedJournal
+            }
+            let hot = try #require(await library!.snapshot().aceRecoveryRecord)
+            #expect(try await library!.recoveryRecordRevealURL(hot).path == reveal.path)
+            try await library!.shutdown(); library = nil
+            library = try await open(f, other)
+            let cold = await library!.snapshot()
+            #expect(cold.aceRecoveryIssue?.code == "modelManagement.operationFailed")
+            let diagnostic = try #require(cold.aceRecoveryIssue?.arguments?["originalDiagnostic"])
+            #expect(diagnostic.contains(archive.path) && diagnostic.contains(reveal.path))
+            #expect(!diagnostic.localizedCaseInsensitiveContains("all files were put back"))
+            let reopenedRecord = try #require(cold.aceRecoveryRecord)
+            #expect(reopenedRecord.name == journal.lastPathComponent)
+            #expect(try await library!.recoveryRecordRevealURL(reopenedRecord).path == reveal.path)
+            #expect(cold.aceRecoveryRecord?.canSetAside == interrupted)
+            await expectBlock("model.library.recoveryPending", cause: "modelManagement.operationFailed") {
+                try await library!.clearRebuildableModelFiles(.init(rawValue: pending.id.rawValue))
+            }
+            if interrupted {
+                #expect(try leafDigests(movedStage) == staged)
+                #expect(!FileManager.default.fileExists(atPath: stage.path))
+                let resumed = try #require(cold.aceRecoveryRecord)
+                let retry = try await library!.confirmableACESetAside(resumed)
+                #expect(retry.stageArchived)
+                #expect(retry.journalArchived == (outcome == "interruptedAfterJournal"))
+                try await library!.setAsideACERecoveryRecord(retry)
+                #expect(try onlySetAsideDirectory(f) == archive)
+            } else {
+                #expect(try leafDigests(stage) == staged)
+                if outcome == "journalRelocatedDuringRollback" {
+                    #expect(try Data(contentsOf: displacedJournal) == bytes)
+                    #expect(!FileManager.default.fileExists(atPath: journal.path))
+                } else {
+                    #expect(try Data(contentsOf: journal) == displaced)
+                }
+                if outcome != "incompleteRollback" {
+                    #expect(!FileManager.default.fileExists(atPath: movedJournal.path))
+                }
+                if outcome == "journalChangedAtCommit" {
+                    #expect(diagnostic.contains(journal.path + " → location could not be verified"))
+                }
+            }
+        }
+
+        if outcome == "success" || interrupted {
+            let archive = try onlySetAsideDirectory(f)
+            let moved = archive.appendingPathComponent(stage.lastPathComponent)
+            #expect(try Data(contentsOf: archive.appendingPathComponent(journal.lastPathComponent)) == bytes)
+            #expect(try leafDigests(moved) == staged)
+            #expect(try ModelDirectory(moved).identity.sameNode(stageIdentity))
+            #expect(!FileManager.default.fileExists(atPath: stage.path))
+            #expect(!FileManager.default.fileExists(atPath: intent.path))
+            #expect(await library!.snapshot().aceRecoveryIssue == nil)
+        }
+        let expectedMoves = outcome == "readme" ? 0 : (outcome == "interruptedAfterStage" ? 1 : 2)
+        #expect(moveCount.withLock { $0 } == expectedMoves)
+        #expect(try fingerprint(f, only: [f.installations, f.source]) == modelFiles)
+        try await library!.shutdown()
+    }
+
+    @Test(arguments: ["outsideStaging", "shared", "symlink", "alias", "hardLink", "liveOwner", "changedRecord", "changedStage"])
+    func setAsideProtectsUnownedStagingAndRejectsStaleConfirmation(_ scenario: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let pending = try await makePending(.attachmentSave, fixture: f, other: other)
+        let content = try f.pendingContent().url
+        let intent = f.state.appendingPathComponent("ace-preparation.json")
+        let journal = pending.journal
+        if scenario != "shared" {
+            try FileManager.default.moveItem(at: intent, to: f.root.appendingPathComponent("fixture-intent.json"))
+        }
+        var payload = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        var stored = try #require(payload["record"] as? [String: Any])
+        var record = try #require(stored["record"] as? [String: Any])
+        record["id"] = nil; stored["record"] = record; payload["record"] = stored
+        if scenario == "outsideStaging" { payload["stage"] = "Installations/" + pending.id.description }
+        let linkedLeaf = "layer-000.safetensors"
+        let externalLink = f.root.appendingPathComponent("outside-hard-link")
+        if scenario == "symlink" || scenario == "alias" {
+            let target = f.root.appendingPathComponent("symlink-target")
+            try FileManager.default.moveItem(at: content, to: target)
+            if scenario == "symlink" {
+                try FileManager.default.createSymbolicLink(at: content, withDestinationURL: target)
+            } else {
+                let bookmark = try target.bookmarkData(options: .suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil)
+                try URL.writeBookmarkData(bookmark, to: content)
+                #expect(try content.resourceValues(forKeys: [.isAliasFileKey]).isAliasFile == true)
+            }
+        } else if scenario == "hardLink" {
+            try FileManager.default.linkItem(at: content.appendingPathComponent(linkedLeaf), to: externalLink)
+        }
+        let bytes = try JSONSerialization.data(withJSONObject: payload)
+        try bytes.write(to: journal)
+        let library: ModelLibrary
+        let liveLease: ModelUsageLease?
+        if scenario == "liveOwner" {
+            let value = try Data(contentsOf: content.appendingPathComponent(linkedLeaf))
+            let entry = ModelCatalogEntry(id: "staged-owner", title: "Active fixture", repository: "fixture/staged",
+                revision: String(repeating: "b", count: 40),
+                files: [.init(path: linkedLeaf, size: UInt64(value.count), sha256: ACEFileFixture.digest(value))])
+            library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, other.entry, entry])
+            let owner = try await library.registerExisting(at: content, catalogID: entry.id)
+            liveLease = try await library.acquire(owner)
+        } else {
+            library = try await open(f, other)
+            liveLease = nil
+        }
+        let selected = try #require(await library.snapshot().aceRecoveryRecord)
+        let confirmation = try await library.confirmableACESetAside(selected)
+        let changed = scenario == "changedRecord" || scenario == "changedStage"
+        #expect((confirmation.stage != nil) == changed)
+        if scenario == "changedRecord" {
+            try Data("replacement".utf8).write(to: journal, options: .atomic)
+            #expect(try await library.recoveryRecordRevealURL(selected) == f.state)
+        } else if scenario == "changedStage" {
+            try Data("unowned".utf8).write(to: content.appendingPathComponent("unowned.txt"))
+        }
+        if changed {
+            await #expect(throws: WorkflowIssue.self) { try await library.setAsideACERecoveryRecord(confirmation) }
+            #expect(FileManager.default.fileExists(atPath: journal.path))
+            #expect(await library.snapshot().aceRecoveryIssue != nil)
+            #expect(!FileManager.default.fileExists(atPath: f.staging.deletingLastPathComponent().appendingPathComponent("Set Aside").path))
+        } else {
+            try await library.setAsideACERecoveryRecord(confirmation)
+            let archive = try onlySetAsideDirectory(f)
+            let readme = try String(contentsOf: archive.appendingPathComponent("README.txt"), encoding: .utf8)
+            #expect(readme.contains("Not moved:"))
+            #expect(readme.contains(scenario == "outsideStaging" ? "Installations/" + pending.id.description : content.path))
+            #expect(try Data(contentsOf: archive.appendingPathComponent(journal.lastPathComponent)) == bytes)
+        }
+        if let liveLease {
+            #expect(await library.snapshot().records.first { $0.id == liveLease.modelID }?.activeLeaseCount == 1)
+            await library.release(liveLease)
+        }
+        if scenario == "hardLink" {
+            #expect(try Data(contentsOf: externalLink) == Data(contentsOf: content.appendingPathComponent(linkedLeaf)))
+            var info = stat()
+            let status = lstat(externalLink.path, &info)
+            #expect(status == 0 && info.st_nlink == 2)
+        }
+        #expect(FileManager.default.fileExists(atPath: content.path))
+        #expect(FileManager.default.fileExists(atPath: pending.installed.path))
+        try await library.shutdown()
+    }
+
+    @Test func setAsideRetainsUnknownFilesInOwnedContainer() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let pending = try await makePending(.attachmentSave, fixture: f, other: other)
+        let stage = try f.pendingContent().url.deletingLastPathComponent()
+        try FileManager.default.moveItem(at: pending.journal, to: f.root.appendingPathComponent("fixture-attachment.json"))
+        let journal = f.state.appendingPathComponent("ace-preparation.json")
+        var payload = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        payload["id"] = nil
+        try JSONSerialization.data(withJSONObject: payload).write(to: journal)
+        try Data("unrelated".utf8).write(to: stage.appendingPathComponent("unrelated.txt"), options: .withoutOverwriting)
+        let staged = try ModelDirectory(stage).entries()
+        let library = try await open(f, other)
+        let selected = try #require(await library.snapshot().aceRecoveryRecord)
+        let confirmation = try await library.confirmableACESetAside(selected)
+        #expect(confirmation.stage == nil)
+        try await library.setAsideACERecoveryRecord(confirmation)
+        #expect(try ModelDirectory(stage).entries() == staged)
+        let archive = try onlySetAsideDirectory(f)
+        let note = try String(contentsOf: archive.appendingPathComponent("README.txt"), encoding: .utf8)
+        #expect(note.contains("Not moved:") && note.contains(stage.path))
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["registered", "retired"])
+    func setAsideRetainsStageContainingRelocatedModelRoot(_ ownership: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let pending = try await makePending(.attachmentSave, fixture: f, other: other)
+        let content = try f.pendingContent().url
+        let stage = content.deletingLastPathComponent()
+        let journal = f.state.appendingPathComponent("ace-preparation.json")
+        try FileManager.default.moveItem(at: pending.journal, to: f.root.appendingPathComponent("fixture-attachment.json"))
+        var payload = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        payload["id"] = nil
+        try JSONSerialization.data(withJSONObject: payload).write(to: journal)
+        let leaf = "layer-000.safetensors"
+        let bytes = try Data(contentsOf: content.appendingPathComponent(leaf))
+        let entry = ModelCatalogEntry(id: "relocated-owner", title: "Relocated fixture", repository: "fixture/relocated",
+            revision: String(repeating: "c", count: 40),
+            files: [.init(path: leaf, size: UInt64(bytes.count), sha256: ACEFileFixture.digest(bytes))])
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, other.entry, entry])
+        let record = try #require(await library.snapshot().aceRecoveryRecord)
+        let baseline = try await library.confirmableACESetAside(record)
+        #expect(baseline.stage?.path == "Staging/" + stage.lastPathComponent)
+        let original = f.root.appendingPathComponent("registered-outside-staging")
+        try FileManager.default.moveItem(at: content, to: original)
+        let owner = try await library.registerExisting(at: original, catalogID: entry.id)
+        let ownerIdentity = try ModelDirectory(original).identity
+        if ownership == "retired" {
+            let replacement = f.root.appendingPathComponent("replacement-outside-staging")
+            try FileManager.default.createDirectory(at: replacement, withIntermediateDirectories: false)
+            try bytes.write(to: replacement.appendingPathComponent(leaf))
+            try await library.rebind(owner, to: replacement)
+        }
+        try FileManager.default.moveItem(at: original, to: content)
+        #expect(!FileManager.default.fileExists(atPath: original.path))
+        #expect(try ModelDirectory(content).identity.sameNode(ownerIdentity))
+        let staged = try ModelDirectory(stage).entries()
+        let confirmation = try await library.confirmableACESetAside(record)
+        #expect(confirmation.stage == nil)
+        #expect(confirmation.skippedStage?.contains("registered or retired model directory") == true)
+        try await library.setAsideACERecoveryRecord(confirmation)
+        let archive = try onlySetAsideDirectory(f)
+        #expect(!FileManager.default.fileExists(atPath: archive.appendingPathComponent(stage.lastPathComponent).path))
+        #expect(try ModelDirectory(stage).entries() == staged)
+        try await library.shutdown()
+    }
+
+    private static var setAsideTestVolume: URL {
+        ProcessInfo.processInfo.environment["D_TEST_ACE_SET_ASIDE_VOLUME"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory
+    }
+
+    private static func hasDistinctSetAsideTestVolumes() throws -> Bool {
+        var stateParent = ACEFileFixture.temporaryDirectory
+        while stateParent.path != "/", !FileManager.default.fileExists(atPath: stateParent.path) {
+            stateParent = stateParent.deletingLastPathComponent()
+        }
+        let state = try ModelDirectory(ModelDirectory.canonicalURL(stateParent))
+        let managed = try ModelDirectory(ModelDirectory.canonicalURL(setAsideTestVolume))
+        return state.identity.device != managed.identity.device
+    }
+
+    @Test(.enabled("Requires distinct fixture volumes. Set D_TEST_ACE_SET_ASIDE_VOLUME to an existing directory on a second volume.") {
+        try ModelACERecoveryTests.hasDistinctSetAsideTestVolumes()
+    })
+    func setAsideAcrossAvailableFixtureVolumesFailsIntact() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let volume = try ModelDirectory.canonicalURL(Self.setAsideTestVolume)
+        let fixtureDevice = try ModelDirectory(f.root).identity.device
+        let destinationDevice = try ModelDirectory(volume).identity.device
+        try #require(fixtureDevice != destinationDevice)
+        let destination = volume.appendingPathComponent("D-ACESetAside-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: destination) }
+        var library: ModelLibrary? = try await f.library()
+        try await library!.configureRoot(at: destination)
+        try await library!.shutdown(); library = nil
+        let journal = f.state.appendingPathComponent("ace-cleanup.json")
+        let bytes = Data("{broken".utf8)
+        try bytes.write(to: journal, options: .withoutOverwriting)
+        let before = try ModelDirectory(f.state).fileIdentity(journal.lastPathComponent)
+        library = try await f.library()
+        let shown = try #require(await library!.snapshot().aceRecoveryRecord)
+        do {
+            _ = try await library!.confirmableACESetAside(shown)
+            Issue.record("Expected cross-volume Set Aside preflight to reject the move")
+        } catch {
+            let issue = WorkflowIssue.presentation(for: error)
+            #expect(issue?.code == "model.library.setAsideFailed")
+            #expect(issue?.arguments?["domain"] == NSPOSIXErrorDomain)
+            #expect(issue?.arguments?["systemCode"] == String(EXDEV))
+            #expect(issue?.arguments?["originalDiagnostic"]?.contains("EXDEV") == true)
+        }
+        #expect(try Data(contentsOf: journal) == bytes)
+        #expect(try ModelDirectory(f.state).fileIdentity(journal.lastPathComponent) == before)
+        #expect(await library!.snapshot().aceRecoveryIssue != nil)
+        #expect(!FileManager.default.fileExists(atPath: destination.appendingPathComponent(".d-model-library/Set Aside").path))
+        try await library!.shutdown()
+    }
+
+    private func onlySetAsideDirectory(_ fixture: ACEFileFixture) throws -> URL {
+        let root = fixture.staging.deletingLastPathComponent().appendingPathComponent("Set Aside")
+        let entries = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        #expect(entries.count == 1)
+        return try #require(entries.first)
     }
 
     @Test(arguments: ["aceCleanup.afterRename", "aceCleanup.beforeUnlink.layer-001.safetensors"])

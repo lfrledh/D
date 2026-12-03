@@ -25,6 +25,8 @@ public struct ModelLibraryView: View {
     @State private var rate = ModelDownloadRate()
     @State private var preparableResource: ModelID?
     @State private var confirmation: Confirmation?
+    @State private var setAsideConfirmation: ModelACESetAsideConfirmation?
+    @State private var setAsideInFlight = false
     private enum Confirmation: Identifiable {
         case unregister(ModelResource), delete(ModelResource), clearPrepared(ModelResource), clear(ModelDownloadTask), discard(ModelDownloadTask)
         var id: String {
@@ -85,9 +87,29 @@ public struct ModelLibraryView: View {
                     Image(systemName: "exclamationmark.triangle")
                     Text(workflowText(language, "model.library.recoveryPending"))
                     Spacer()
+                    if let record = model.snapshot?.aceRecoveryRecord {
+                        Button(CommonText.showInFinder.text(language)) {
+                            Task { await model.revealACERecoveryRecord(record) }
+                        }
+                        .accessibilityIdentifier("model-manager-ace-recovery-reveal")
+                        Button(workflowText(language, "model.library.setAside")) {
+                            setAsideInFlight = true
+                            Task {
+                                defer { setAsideInFlight = false }
+                                setAsideConfirmation = await model.confirmableACESetAside(record)
+                            }
+                        }
+                        .disabled(!record.canSetAside || setAsideInFlight)
+                        .accessibilityIdentifier("model-manager-ace-recovery-set-aside")
+                    }
                 }.font(.callout).padding(12).background(.orange.opacity(0.1))
                     .help(workflowText(language, issue.code ?? "modelManagement.operationFailed", arguments: issue.arguments ?? [:]))
                     .accessibilityIdentifier("model-manager-ace-recovery")
+                if let diagnostic = issue.arguments?["originalDiagnostic"] {
+                    DisclosureGroup(workflowText(language, "consistency.error.original")) {
+                        Text(verbatim: diagnostic).font(.caption).textSelection(.enabled)
+                    }.padding(.horizontal, 12)
+                }
             }
             if let error = model.errorMessage ?? model.snapshot?.queueError {
                 let code = model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode
@@ -95,7 +117,14 @@ public struct ModelLibraryView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "exclamationmark.triangle")
                     VStack(alignment: .leading) {
-                        WorkbenchIssueText(raw: error, key: code, arguments: arguments)
+                        if let diagnostic = arguments["originalDiagnostic"] {
+                            Text(workflowText(language, code ?? "modelManagement.operationFailed", arguments: arguments))
+                            DisclosureGroup(workflowText(language, "consistency.error.original")) {
+                                Text(verbatim: diagnostic).font(.caption)
+                            }
+                        } else {
+                            WorkbenchIssueText(raw: error, key: code, arguments: arguments)
+                        }
                         if code == "model.library.recoveryPending" || code == "model.failure.recoveryPendingForModel",
                            let cause = arguments["causeCode"] {
                             let details = Dictionary(uniqueKeysWithValues: arguments.compactMap { key, value in
@@ -161,6 +190,20 @@ public struct ModelLibraryView: View {
             Button(confirmationTitle(action), role: .destructive) { confirmation = nil; Task { await confirm(action) } }
             Button(text("keep", "保留"), role: .cancel) { confirmation = nil }.keyboardShortcut(.cancelAction)
         } message: { action in Text(confirmationMessage(action)) }
+        .workbenchConfirmation(workflowText(language, "model.library.setAsideTitle"),
+            isPresented: Binding(get: { setAsideConfirmation != nil }, set: { if !$0 { setAsideConfirmation = nil } }),
+            presenting: setAsideConfirmation) { action in
+            Button(workflowText(language, "model.library.setAsideConfirm")) {
+                setAsideConfirmation = nil
+                setAsideInFlight = true
+                Task {
+                    defer { setAsideInFlight = false }
+                    await model.setAsideACERecoveryRecord(action)
+                }
+            }.keyboardShortcut(.defaultAction)
+            Button(CommonText.cancelPanel.text(language), role: .cancel) { setAsideConfirmation = nil }
+                .keyboardShortcut(.cancelAction)
+        } message: { _ in Text(workflowText(language, "model.library.setAsideMessage")) }
     }
     private var downloadWorkspace: some View {
         GeometryReader { geometry in
@@ -427,6 +470,11 @@ public struct ModelLibraryView: View {
                 ModelLibraryFailureText(raw: issue.reason, space: nil, code: issue.code, arguments: issue.arguments ?? [:])
             }
             VStack(alignment: .leading, spacing: 10) {
+                if recoveryPending || model.snapshot?.aceFinalizationIssues[record.id] != nil {
+                    Button(CommonText.showInFinder.text(language)) { model.reveal(resource) }
+                        .disabled(record.directory == nil)
+                        .accessibilityIdentifier("model-manager-ace-recovery-model-reveal")
+                }
                 if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution, record.storage == .managed {
                     Button(text("completeTokenizer", "")) { Task { await model.continueResource(resource) } }
                         .disabled(record.activeLeaseCount > 0 || model.hasActiveWork || model.globalOperation != nil)

@@ -893,6 +893,23 @@ extension ModelLibraryModel {
         guard let url = resource.record.directory else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
+    func revealACERecoveryRecord(_ record: ModelACERecoveryRecord) async {
+        do {
+            let url = try await library.recoveryRecordRevealURL(record)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch { report(error, context: managementText("operationFailed")) }
+    }
+    func confirmableACESetAside(_ record: ModelACERecoveryRecord) async -> ModelACESetAsideConfirmation? {
+        clearError()
+        do { return try await library.confirmableACESetAside(record) }
+        catch {
+            report(error, context: managementText("operationFailed"))
+            return nil
+        }
+    }
+    func setAsideACERecoveryRecord(_ confirmation: ModelACESetAsideConfirmation) async {
+        await command { try await self.library.setAsideACERecoveryRecord(confirmation) }
+    }
     @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false) async -> Bool {
         guard pendingCatalogIDs.isEmpty else { return false }
         pendingCatalogIDs.formUnion(entries)

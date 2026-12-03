@@ -77,6 +77,7 @@ public actor ModelLibrary {
     private var libraryRoot: ModelDirectory?
     private var preparedRecoveryIssue: (id: ModelID, message: String, code: String?, arguments: [String: String]?)?
     private var aceRecoveryFailures: [String: ACERecoveryFailure] = [:]
+    private var pendingACESetAsideName: String?
     private var aceJournalOwners: [String: ModelID] = [:]
     // The exact journal was unlinked, but its parent directory still needs syncing.
     private var removedACEJournalsAwaitingSync: [String: ModelFileIdentity] = [:]
@@ -487,6 +488,7 @@ public actor ModelLibrary {
                      resources: zip(records, disk.records).map { .init(record: $0.0, control: $0.1.control ?? .init(fileState: .unchecked, origin: .local)) },
                      downloads: disk.downloads ?? [], queueState: disk.queueState ?? .waitingForResume, queueError: queueError, queueErrorCode: queueErrorCode, queueErrorArguments: queueErrorArguments,
                      aceRecoveryIssue: aceLibraryRecoveryIssue,
+                     aceRecoveryRecord: aceLibraryRecoveryName.flatMap(aceRecoveryRecord),
                      aceRecoveryModelIDs: Set(aceRecoveryFailures.values.filter { !$0.committed }.compactMap(\.owner)),
                      aceFinalizationIssues: aceFinalizationIssues)
     }
@@ -3321,7 +3323,7 @@ extension ModelLibrary {
 }
 
 private extension ModelLibrary {
-    enum ACEJournal: String, CaseIterable {
+    enum ACEJournal: String, CaseIterable, Codable {
         case preparation = "ace-preparation"
         case attachment = "ace-attachment"
         case cleanup = "ace-cleanup"
@@ -3341,29 +3343,27 @@ private extension ModelLibrary {
         let owner: ModelID?
         let issue: WorkflowIssue
         let committed: Bool
+        let fileIdentity: ModelFileIdentity?
+        var incompleteSetAside = false
     }
+    enum ACERecoveryMode: Equatable { case recover, identify, reclassify }
     static let aceRecoveryLogger = Logger(subsystem: "D", category: "ModelLibraryRecovery")
 
     func recoverACEJournalsAtStartup() {
-        let names: [String]
+        refreshPendingACESetAside()
+        let names: [(journal: ACEJournal, name: String)]
         do {
-            try stateDirectory.validateLocation()
-            names = try FileManager.default.contentsOfDirectory(atPath: stateDirectory.url.path).sorted()
-            try stateDirectory.validateLocation()
+            names = try aceJournalNames()
         } catch {
             retainACERecoveryFailure(error, journal: .preparation, name: "inventory", owner: nil, recordedID: nil)
             return
         }
-        for journal in ACEJournal.allCases {
-            for name in names where name == journal.legacyName || journal.scopedID(name) != nil {
-                recoverACEJournal(journal, name: name, identifyOnly: true)
-            }
+        for (journal, name) in names where name != pendingACESetAsideName {
+            recoverACEJournal(journal, name: name, mode: .identify)
         }
-        for journal in [ACEJournal.attachment, .cleanup] {
-            for name in names where aceJournalOwners[name] != nil && aceRecoveryFailures[name] == nil &&
-                (name == journal.legacyName || journal.scopedID(name) != nil) {
-                recoverACEJournal(journal, name: name)
-            }
+        for (journal, name) in names where pendingACESetAsideName != Self.unreadableSetAside &&
+            journal != .preparation && aceJournalOwners[name] != nil && aceRecoveryFailures[name] == nil {
+            recoverACEJournal(journal, name: name)
         }
     }
 
@@ -3376,15 +3376,21 @@ private extension ModelLibrary {
         return (try JSONDecoder().decode(type, from: bytes), identity)
     }
 
-    @discardableResult func recoverACEJournal(_ journal: ACEJournal, name: String, identifyOnly: Bool = false,
+    @discardableResult func recoverACEJournal(_ journal: ACEJournal, name: String, mode: ACERecoveryMode = .recover,
                                               expectedOwner: ModelID? = nil) -> Result<Void, any Error> {
+        if pendingACESetAsideName == name || (pendingACESetAsideName == Self.unreadableSetAside && mode != .identify) {
+            return .failure(aceRecoveryBlock(aceLibraryRecoveryIssue ?? .init("Set Aside recovery is pending."), libraryWide: true))
+        }
         var recordedID: ModelID?
+        var observedIdentity: ModelFileIdentity?
         var claim: (id: ModelID, identity: ModelFileIdentity)?
         var provenOwner: ModelID?
         var committed = false
         do {
             if let removed = removedACEJournalsAwaitingSync[name] {
+                if mode == .reclassify { return .success(()) }
                 guard !(try Self.exists(name, in: stateDirectory)) else {
+                    observedIdentity = try? stateDirectory.fileIdentity(name)
                     throw ModelLibraryError.integrity("A different journal occupies the retired name.", presentationCode: "model.failure.publicationOwnerChanged")
                 }
                 if let previous = aceRecoveryFailures[name], let owner = previous.owner {
@@ -3397,16 +3403,17 @@ private extension ModelLibrary {
                 removedACEJournalsAwaitingSync[name] = nil
             }
             if try Self.exists(name, in: stateDirectory) {
+                observedIdentity = try stateDirectory.fileIdentity(name)
                 func identify(_ id: ModelID, identity: ModelFileIdentity) throws -> StoredRecord {
                     recordedID = id
                     let owner = try stored(id)
-                    guard (expectedOwner == nil || expectedOwner == id),
+                    guard identity == observedIdentity, (expectedOwner == nil || expectedOwner == id),
                           name == journal.legacyName || journal.scopedID(name) == id else {
                         throw ModelLibraryError.integrity("Preparation record owner changed.", presentationCode: "model.failure.publicationOwnerChanged")
                     }
                     claim = (id, identity)
                     aceJournalOwners[name] = id
-                    if !identifyOnly, journal != .preparation {
+                    if mode != .identify, journal != .preparation {
                         try validateACERecoveryOrder(for: id, journal: journal, name: name)
                     }
                     provenOwner = id
@@ -3416,17 +3423,27 @@ private extension ModelLibrary {
                 case .attachment:
                     let (record, identity) = try readACEJournal(ACEAttachment.self, name: name)
                     let owner = try identify(record.record.record.id, identity: identity)
-                    if !identifyOnly { try recoverACEAttachment(record, owner: owner, name: name, identity: identity, committed: &committed) }
+                    if mode == .recover { try recoverACEAttachment(record, owner: owner, name: name, identity: identity, committed: &committed) }
                 case .cleanup:
                     let (record, identity) = try readACEJournal(ACECleanup.self, name: name)
                     let owner = try identify(record.id, identity: identity)
-                    if !identifyOnly { try recoverACECleanup(record, owner: owner, name: name, identity: identity, committed: &committed) }
+                    if mode == .recover { try recoverACECleanup(record, owner: owner, name: name, identity: identity, committed: &committed) }
                 case .preparation:
                     let (record, identity) = try readACEJournal(ACEPreparationIntent.self, name: name)
                     _ = try identify(record.id, identity: identity)
                     try validateACEPreparationLeaf(record.leaf)
                 }
             } else { aceJournalOwners[name] = nil }
+            if mode == .reclassify, journal != .preparation, let owner = provenOwner {
+                // Defer recovery of the survivor to its own operation or startup.
+                // Set Aside never performs publication or cleanup on an installation.
+                let issue = aceRecoveryFailures[name]?.issue ?? WorkflowIssue("ACE recovery pending.",
+                    code: "model.failure.preparationRecoveryPending")
+                aceRecoveryFailures[name] = .init(journal: journal, owner: owner, issue: issue, committed: false,
+                                                   fileIdentity: nil)
+                stateDidChange(urgent: true)
+                return .success(())
+            }
             if aceRecoveryFailures.removeValue(forKey: name) != nil { stateDidChange(urgent: true) }
             return .success(())
         } catch {
@@ -3442,7 +3459,7 @@ private extension ModelLibrary {
             aceJournalOwners[name] = currentClaim
             let owner = currentClaim == provenOwner ? provenOwner : nil
             retainACERecoveryFailure(error, journal: journal, name: name, owner: owner, recordedID: recordedID,
-                                     committed: owner != nil && committed)
+                                     committed: owner != nil && committed, observedIdentity: observedIdentity)
             return .failure(error)
         }
     }
@@ -3467,17 +3484,29 @@ private extension ModelLibrary {
         }
     }
 
-    func retainACERecoveryFailure(_ error: any Error, journal: ACEJournal, name: String, owner: ModelID?, recordedID: ModelID?, committed: Bool = false) {
+    func retainACERecoveryFailure(_ error: any Error, journal: ACEJournal, name: String, owner: ModelID?, recordedID: ModelID?,
+                                  committed: Bool = false, observedIdentity: ModelFileIdentity? = nil) {
         let issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription,
             code: error is DecodingError ? "model.failure.preparedRecoveryInvalid" : "modelManagement.operationFailed",
             arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
         Self.aceRecoveryLogger.error("ACE recovery branch=\(journal.rawValue, privacy: .public) committed=\(committed, privacy: .public) presentationCode=\(issue.code ?? "unknown", privacy: .public) modelID=\(recordedID?.description ?? "unknown", privacy: .public)")
-        let failure = ACERecoveryFailure(journal: journal, owner: owner, issue: issue, committed: committed)
+        let failure = ACERecoveryFailure(journal: journal, owner: owner, issue: issue, committed: committed,
+                                         fileIdentity: owner == nil ? observedIdentity : nil)
         if aceRecoveryFailures.updateValue(failure, forKey: name) != failure { stateDidChange(urgent: true) }
     }
 
     var aceLibraryRecoveryIssue: WorkflowIssue? {
-        aceRecoveryFailures.keys.sorted().compactMap { aceRecoveryFailures[$0] }.first { $0.owner == nil }?.issue
+        aceLibraryRecoveryName.flatMap { aceRecoveryFailures[$0]?.issue }
+    }
+    var aceLibraryRecoveryName: String? {
+        if let pendingACESetAsideName { return pendingACESetAsideName }
+        let libraryFailures = aceRecoveryFailures.keys.sorted().filter { aceRecoveryFailures[$0]?.owner == nil }
+        return libraryFailures.first { aceRecoveryRecord($0)?.canSetAside == true } ?? libraryFailures.first
+    }
+    func aceRecoveryRecord(_ name: String) -> ModelACERecoveryRecord? {
+        guard let failure = aceRecoveryFailures[name], failure.owner == nil else { return nil }
+        return .init(name: name, stateDirectory: stateDirectory.url,
+                     identity: failure.incompleteSetAside ? nil : failure.fileIdentity, managedRoot: libraryRoot?.identity)
     }
     func aceModelRecoveryIssue(_ id: ModelID) -> WorkflowIssue? {
         aceRecoveryFailures.keys.sorted().compactMap { aceRecoveryFailures[$0] }.first { $0.owner == id && !$0.committed }?.issue
@@ -3553,6 +3582,9 @@ private extension ModelLibrary {
         }
     }
     func retireACEJournal(_ name: String, identity: ModelFileIdentity) throws {
+        if name == pendingACESetAsideName || pendingACESetAsideName == Self.unreadableSetAside {
+            try requireACELibraryRecoveryCleared()
+        }
         try clearPublicationJournal(name, expected: identity) { parent in
             self.removedACEJournalsAwaitingSync[name] = identity
             try self.syncACEJournalRemoval(parent)
@@ -3566,6 +3598,822 @@ private extension ModelLibrary {
             throw ModelLibraryError.integrity("Preparation record changed.", presentationCode: "model.failure.publicationOwnerChanged")
         }
     }
+
+    struct ACESetAsideStageClaim {
+        let path: String
+        let root: ModelFileIdentity
+        let files: [String: ModelFileIdentity]?
+        let markerLeaf: String?
+    }
+
+    func aceSetAsideStageClaim(_ journal: ACEJournal, bytes: Data) throws -> ACESetAsideStageClaim {
+        let decoder = JSONDecoder()
+        switch journal {
+        case .preparation:
+            struct Stage: Decodable {
+                let leaf: String
+                let containerRoot: ModelFileIdentity
+            }
+            let stage = try decoder.decode(Stage.self, from: bytes)
+            return .init(path: "Staging/" + stage.leaf, root: stage.containerRoot, files: nil, markerLeaf: stage.leaf)
+        case .attachment:
+            struct Stage: Decodable {
+                let stage: String
+                let stageRoot: ModelFileIdentity
+                let derived: [String: ModelFileIdentity]
+            }
+            let stage = try decoder.decode(Stage.self, from: bytes)
+            return .init(path: stage.stage, root: stage.stageRoot, files: stage.derived,
+                         markerLeaf: stage.stage.split(separator: "/").dropFirst().first.map(String.init))
+        case .cleanup:
+            struct Stage: Decodable { let id: ModelID; let derivedRoot: ModelFileIdentity; let derivedFiles: [String: ModelFileIdentity] }
+            let stage = try decoder.decode(Stage.self, from: bytes)
+            return .init(path: "Staging/ace-retired-" + stage.id.description, root: stage.derivedRoot,
+                         files: stage.derivedFiles, markerLeaf: nil)
+        }
+    }
+
+    func aceJournalNames() throws -> [(journal: ACEJournal, name: String)] {
+        try stateDirectory.validateLocation()
+        let names = try FileManager.default.contentsOfDirectory(atPath: stateDirectory.url.path).sorted()
+        try stateDirectory.validateLocation()
+        return ACEJournal.allCases.flatMap { journal in
+            names.filter { $0 == journal.legacyName || journal.scopedID($0) != nil }.map { (journal, $0) }
+        }
+    }
+
+    static func pathsOverlap(_ first: String, _ second: String) -> Bool {
+        let a = first.precomposedStringWithCanonicalMapping.lowercased()
+        let b = second.precomposedStringWithCanonicalMapping.lowercased()
+        return a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/") || a == "/" || b == "/"
+    }
+
+    func isACEStagingPath(_ path: String, journal: ACEJournal) -> Bool {
+        guard let parts = try? ModelDirectory.parts(path), parts.count >= 2, parts[0] == "Staging" else { return false }
+        let leaf = parts[1]
+        switch journal {
+        case .preparation: return parts.count == 2 && (try? validateACEPreparationLeaf(leaf)) != nil
+        case .attachment: return parts.count == 3 && parts[2] == "Content" && (try? validateACEPreparationLeaf(leaf)) != nil
+        case .cleanup:
+            let prefix = "ace-retired-"
+            return parts.count == 2 && leaf.hasPrefix(prefix) && UUID(uuidString: String(leaf.dropFirst(prefix.count))) != nil
+        }
+    }
+
+    func aceDirectoryAncestors(_ directory: ModelDirectory) throws -> [ModelFileIdentity] {
+        try directory.validateLocation()
+        var current = Darwin.dup(directory.descriptor)
+        guard current >= 0 else { throw ModelDirectory.failure("Open staging ownership reference") }
+        defer { Darwin.close(current) }
+        var identities = [directory.identity]
+        for _ in directory.url.pathComponents {
+            let parent = Darwin.openat(current, "..", O_SEARCH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard parent >= 0 else { throw ModelDirectory.failure("Verify staging ownership ancestors") }
+            Darwin.close(current)
+            current = parent
+            let identity = try ModelDirectory.identity(current, regular: false)
+            if identities.last?.sameNode(identity) == true {
+                try directory.validateLocation()
+                return identities
+            }
+            identities.append(identity)
+        }
+        throw ModelLibraryError.integrity("The staging ownership ancestors could not be verified.")
+    }
+
+    func aceStagingConflict(_ path: String, journal: ACEJournal, name: String, stage: ModelDirectory,
+                            locations: [URL]) throws -> String? {
+        func overlapsLocation(_ owner: URL) -> Bool {
+            locations.contains { Self.pathsOverlap(owner.path, $0.path) }
+        }
+        let modelConflict = "overlaps a registered or retired model directory"
+        let liveConflict = "overlaps a model directory held by an active lease"
+        let unverified = "could not verify that the staging directory is separate from a model directory"
+        let protected = disk.records.flatMap { stored in
+            [stored.record.directory, externalScopes[stored.record.id]?.url].compactMap { $0 } +
+                (stored.retiredLocations ?? []).map(\.url)
+        }
+        if protected.contains(where: overlapsLocation) { return modelConflict }
+        if leases.values.contains(where: { overlapsLocation($0.reference.directory) }) { return liveConflict }
+        if overlapsLocation(stateDirectory.url) { return "overlaps the model library state directory" }
+        for publication in ["local-publication.json", "prepared-publication.json"] {
+            if try Self.exists(publication, in: stateDirectory) { return "another model publication may use this directory" }
+        }
+        do {
+            let ancestors = try aceDirectoryAncestors(stage)
+            var stageNodes = [stage.identity]
+            if journal == .preparation, try Self.exists("Content", in: stage) {
+                stageNodes.append(try stage.child("Content").identity)
+            }
+            func overlapsIdentity(_ identity: ModelFileIdentity) -> Bool {
+                ancestors.contains { $0.sameNode(identity) } || stageNodes.contains { $0.sameNode(identity) }
+            }
+            func overlapsDirectory(_ directory: ModelDirectory) throws -> Bool {
+                if overlapsIdentity(directory.identity) || overlapsLocation(directory.url) { return true }
+                return try aceDirectoryAncestors(directory).contains { ancestor in
+                    stageNodes.contains { $0.sameNode(ancestor) }
+                }
+            }
+            if try overlapsDirectory(stateDirectory) { return "overlaps the model library state directory" }
+            for other in try aceJournalNames() where other.name != name {
+                guard let claim = try? aceSetAsideStageClaim(other.journal,
+                    bytes: stateDirectory.read(other.name, maximum: 4 * 1024 * 1024)) else {
+                    return "could not verify staging ownership of competing record \(other.name)"
+                }
+                if Self.pathsOverlap(claim.path, path) || overlapsIdentity(claim.root) {
+                    return "competing record \(other.name) also refers to this stage"
+                }
+            }
+            for stored in disk.records {
+                if stored.verifiedRoot.map(overlapsIdentity) == true ||
+                    stored.verifiedDirectories?.values.contains(where: overlapsIdentity) == true { return modelConflict }
+                for retired in stored.retiredLocations ?? [] {
+                    if retired.root.map(overlapsIdentity) == true { return modelConflict }
+                    do {
+                        if try overlapsDirectory(ModelDirectory(retired.url)) { return modelConflict }
+                    } catch ModelLibraryError.fileAccess(_, let code, _, _) where code == ENOENT && retired.root != nil {
+                        // The retired node has already been compared against
+                        // each opened directory in the bounded staging tree.
+                    }
+                }
+                // Managed installation roots are under Installations, outside
+                // the bounded Stage tree. External bookmarks can resolve after a move.
+                guard stored.record.storage == .external else { continue }
+                let known = externalScopes[stored.record.id]?.url ?? stored.record.directory
+                var directory = known.flatMap { try? ModelDirectory($0) }
+                var restoredScope: ModelScopedLocation?
+                if directory == nil || stored.verifiedRoot.map({ directory?.identity.sameNode($0) != true }) == true {
+                    restoredScope = stored.bookmark.flatMap { try? ModelScopedLocation.restore($0) }
+                    directory = restoredScope.flatMap { try? ModelDirectory($0.url) }
+                }
+                defer { withExtendedLifetime(restoredScope) {} }
+                guard let directory, stored.verifiedRoot.map({ directory.identity.sameNode($0) }) != false else {
+                    return unverified
+                }
+                if try overlapsDirectory(directory) { return modelConflict }
+            }
+            for lease in leases.values {
+                if let directory = try? ModelDirectory(lease.reference.directory) {
+                    if try overlapsDirectory(directory) { return liveConflict }
+                } else if !disk.records.contains(where: { $0.record.id == lease.modelID && $0.verifiedRoot != nil }) {
+                    return unverified
+                }
+            }
+        } catch {
+            return unverified
+        }
+        return nil
+    }
+
+    func aceSetAsideStage(_ journal: ACEJournal, name: String, bytes: Data,
+                          root: ModelDirectory) throws -> (ModelACESetAsideConfirmation.Stage?, String?) {
+        guard let claim = try? aceSetAsideStageClaim(journal, bytes: bytes) else {
+            let object = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
+            let path = object?["stage"] as? String ?? (object?["leaf"] as? String).map { "Staging/" + $0 }
+            return (nil, path.map { "\($0) (ownership could not be verified)" })
+        }
+        let path = claim.path
+        guard isACEStagingPath(path, journal: journal) else { return (nil, "\(path) (outside the owned ACE staging layout)") }
+        let url = root.url.appendingPathComponent(path, isDirectory: true)
+        do {
+            let stage = try root.child(path)
+            let parent = try ModelDirectory(stage.url.deletingLastPathComponent())
+            guard stage.identity.sameNode(claim.root) else {
+                return (nil, "\(url.path) (directory identity changed)")
+            }
+            let files: [String: ModelFileIdentity]
+            if let markerLeaf = claim.markerLeaf {
+                let container = journal == .preparation ? stage : try root.child("Staging/" + markerLeaf)
+                guard container.identity.device == stage.identity.device,
+                      try container.read("owner") == Data((disk.libraryID.uuidString + "\n" + markerLeaf).utf8) else {
+                    return (nil, "\(url.path) (ownership marker did not match)")
+                }
+            }
+            if let expected = claim.files {
+                guard Set(expected.keys) == Self.aceDerivedPaths else {
+                    return (nil, "\(url.path) (staged file list did not match)")
+                }
+                files = try stage.entries(expectedPaths: Self.aceDerivedPaths)
+                let matches = journal == .cleanup
+                    ? files.allSatisfy { expected[$0.key] == $0.value } : files == expected
+                guard matches else { return (nil, "\(url.path) (staged files changed)") }
+            } else {
+                let allowed = try setAsideStagePaths(journal, stage: stage)
+                files = try stage.entries(expectedPaths: allowed)
+                guard files.keys.allSatisfy(allowed.contains) else {
+                    return (nil, "\(url.path) (unrecognized staging files)")
+                }
+            }
+            guard files.values.allSatisfy({ $0.device == stage.identity.device }) else { throw POSIXError(.EXDEV) }
+            if let conflict = try aceStagingConflict(path, journal: journal, name: name, stage: stage, locations: [url]) {
+                return (nil, "\(url.path) (\(conflict))")
+            }
+            try stage.validateLocation()
+            return (.init(path: path, identity: stage.identity, parentIdentity: parent.identity, files: files), nil)
+        } catch {
+            if (error as? POSIXError)?.code == .EXDEV { throw error }
+            return (nil, "\(url.path) (missing or unable to verify the staged contents)")
+        }
+    }
+
+    func validateACESetAsideRecord(_ record: ModelACERecoveryRecord) throws -> (ModelFileIdentity, ACEJournal) {
+        try stateDirectory.validateLocation()
+        guard record == aceRecoveryRecord(record.name), let identity = record.identity,
+              let journal = aceRecoveryFailures[record.name]?.journal else {
+            throw ModelLibraryError.integrity("The recovery record selection changed.")
+        }
+        do { try validateACEJournal(record.name, identity: identity) }
+        catch {
+            // Stop offering a stale identity while retaining its unresolved issue.
+            if let failure = aceRecoveryFailures[record.name] {
+                aceRecoveryFailures[record.name] = .init(journal: failure.journal, owner: nil,
+                    issue: failure.issue, committed: false, fileIdentity: nil)
+                stateDidChange(urgent: true)
+            }
+            throw error
+        }
+        return (identity, journal)
+    }
+
+    static let aceSetAsideIntentName = "ace-set-aside.json"
+    static let unreadableSetAside = "set-aside"
+
+    struct ACESetAsideIntent: Codable {
+        let journal: ACEJournal
+        let name: String
+        let journalIdentity: ModelFileIdentity
+        let journalDigest: Data?
+        let rootIdentity: ModelFileIdentity
+        let archiveName: String
+        let archiveIdentity: ModelFileIdentity
+        let readmeIdentity: ModelFileIdentity
+        let stage: ModelACESetAsideConfirmation.Stage?
+        var observedJournalPath: String? = nil
+        var observedStagePath: String? = nil
+    }
+
+    struct ACESetAsideLocations {
+        let archive: ModelDirectory
+        let journalParent: ModelDirectory
+        let journalIdentity: ModelFileIdentity
+        let stageParent: ModelDirectory?
+        let stage: ModelDirectory?
+    }
+
+    func readACESetAsideIntent() throws -> (ACESetAsideIntent, ModelFileIdentity)? {
+        let name = Self.aceSetAsideIntentName
+        guard try Self.exists(name, in: stateDirectory) else { return nil }
+        let (intent, identity) = try readACEJournal(ACESetAsideIntent.self, name: name)
+        guard intent.name == intent.journal.legacyName || intent.journal.scopedID(intent.name) != nil,
+              try ModelDirectory.parts(intent.archiveName).count == 1,
+              intent.stage.map({ isACEStagingPath($0.path, journal: intent.journal) }) != false else {
+            throw ModelLibraryError.integrity("The Set Aside recovery intent has an unexpected path.")
+        }
+        return (intent, identity)
+    }
+
+    func setAsideArchive(_ intent: ACESetAsideIntent, root: ModelDirectory) throws -> ModelDirectory {
+        guard root.identity.device == stateDirectory.identity.device else { throw POSIXError(.EXDEV) }
+        guard root.identity.sameNode(intent.rootIdentity) else { throw ModelLibraryError.integrity("The Set Aside library changed.") }
+        let archive = try root.child("Set Aside/" + intent.archiveName)
+        guard archive.identity.device == root.identity.device else { throw POSIXError(.EXDEV) }
+        guard archive.identity.sameNode(intent.archiveIdentity) else { throw ModelLibraryError.integrity("The Set Aside archive changed.") }
+        return archive
+    }
+
+    static func sameSetAsideVersion(_ current: ModelFileIdentity, _ expected: ModelFileIdentity) -> Bool {
+        current.sameNode(expected) && current.size == expected.size &&
+            current.modifiedSeconds == expected.modifiedSeconds && current.modifiedNanoseconds == expected.modifiedNanoseconds
+    }
+
+    func setAsideItemParent(_ name: String, original: ModelDirectory, archive: ModelDirectory) throws -> ModelDirectory {
+        try original.validateLocation()
+        try archive.validateLocation()
+        let atOriginal = try Self.exists(name, in: original)
+        let atArchive = try Self.exists(name, in: archive)
+        guard atOriginal != atArchive else { throw ModelLibraryError.integrity("A Set Aside item is missing or its paths are occupied.") }
+        return atOriginal ? original : archive
+    }
+
+    // Reading the recovery record must stay bounded even when damaged JSON is unusually large.
+    func setAsideJournalDigest(in directory: ModelDirectory, name: String, expected: ModelFileIdentity) throws -> Data {
+        let fd = try directory.openFile(name)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        guard try ModelDirectory.identity(fd, regular: true) == expected, expected.size >= 0 else {
+            throw ModelLibraryError.integrity("The recovery record changed before verification.")
+        }
+        var remaining = expected.size
+        var hash = SHA256()
+        while remaining > 0 {
+            try Task.checkCancellation()
+            guard let block = try handle.read(upToCount: Int(min(remaining, 1024 * 1024))), !block.isEmpty else {
+                throw ModelLibraryError.integrity("The recovery record ended during verification.")
+            }
+            hash.update(data: block)
+            remaining -= Int64(block.count)
+        }
+        guard try ModelDirectory.identity(fd, regular: true) == expected, try directory.fileIdentity(name) == expected else {
+            throw ModelLibraryError.integrity("The recovery record changed during verification.")
+        }
+        return Data(hash.finalize())
+    }
+
+    func inspectACESetAside(_ intent: ACESetAsideIntent, root: ModelDirectory) throws -> ACESetAsideLocations {
+        let archive = try setAsideArchive(intent, root: root)
+        guard try archive.fileIdentity("README.txt") == intent.readmeIdentity else {
+            throw ModelLibraryError.integrity("The Set Aside README changed.")
+        }
+        let journalParent = try setAsideItemParent(intent.name, original: stateDirectory, archive: archive)
+        let journalIdentity = try journalParent.fileIdentity(intent.name)
+        if journalIdentity != intent.journalIdentity {
+            guard Self.sameSetAsideVersion(journalIdentity, intent.journalIdentity), let digest = intent.journalDigest,
+                  try setAsideJournalDigest(in: journalParent, name: intent.name, expected: journalIdentity) == digest,
+                  try journalParent.fileIdentity(intent.name) == journalIdentity else {
+                throw ModelLibraryError.integrity("The Set Aside recovery record changed.")
+            }
+        }
+        let isJournalArchived = journalParent.identity.sameNode(archive.identity)
+        guard let planned = intent.stage else {
+            return .init(archive: archive, journalParent: journalParent, journalIdentity: journalIdentity, stageParent: nil, stage: nil)
+        }
+        let parts = try ModelDirectory.parts(planned.path)
+        let leaf = parts[parts.count - 1]
+        let original = try root.child(parts.dropLast().joined(separator: "/"))
+        guard original.identity.sameNode(planned.parentIdentity), original.identity.device == root.identity.device else {
+            throw ModelLibraryError.integrity("The original Set Aside staging parent changed.")
+        }
+        let current = try setAsideItemParent(leaf, original: original, archive: archive)
+        let stage = try current.child(leaf)
+        let allowed = try setAsideStagePaths(intent.journal, stage: stage)
+        guard Self.sameSetAsideVersion(stage.identity, planned.identity),
+              !isJournalArchived || current.identity.sameNode(archive.identity),
+              try stage.entries(expectedPaths: allowed) == planned.files else {
+            throw ModelLibraryError.integrity("The staged Set Aside directory changed.")
+        }
+        if let conflict = try aceStagingConflict(planned.path, journal: intent.journal, name: intent.name, stage: stage,
+            locations: [original.url.appendingPathComponent(leaf), archive.url.appendingPathComponent(leaf)]) {
+            throw ModelLibraryError.integrity(conflict)
+        }
+        return .init(archive: archive, journalParent: journalParent, journalIdentity: journalIdentity, stageParent: original, stage: stage)
+    }
+
+    func setAsideStagePaths(_ kind: ACEJournal, stage: ModelDirectory) throws -> Set<String> {
+        guard kind == .preparation else { return Self.aceDerivedPaths }
+        if try Self.exists("Content", in: stage) {
+            let content = try stage.child("Content")
+            guard content.identity.device == stage.identity.device else { throw POSIXError(.EXDEV) }
+        }
+        return Set(Self.aceDerivedPaths.map { "Content/" + $0 }).union(["owner"])
+    }
+
+    func verifiedSetAsideJournalURL(_ intent: ACESetAsideIntent, archive: ModelDirectory?) -> URL? {
+        if let parent = [stateDirectory, archive].compactMap({ $0 }).first(where: { directory in
+            (try? directory.fileIdentity(intent.name)).map { $0.sameNode(intent.journalIdentity) } == true
+        }) {
+            return parent.url.appendingPathComponent(intent.name)
+        }
+        guard let path = intent.observedJournalPath, path.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: path)
+        guard let parent = try? ModelDirectory(url.deletingLastPathComponent()),
+              (try? parent.fileIdentity(url.lastPathComponent)).map({ $0.sameNode(intent.journalIdentity) }) == true else { return nil }
+        return url
+    }
+
+    func verifiedSetAsideStageURL(_ intent: ACESetAsideIntent, root: ModelDirectory?, archive: ModelDirectory?) -> URL? {
+        guard let stage = intent.stage, let leaf = try? ModelDirectory.parts(stage.path).last else { return nil }
+        let candidates = [root.flatMap { try? $0.child(stage.path) }, archive.flatMap { try? $0.child(leaf) }]
+        if let known = candidates.compactMap({ $0 }).first(where: { $0.identity.sameNode(stage.identity) }) { return known.url }
+        guard let path = intent.observedStagePath, path.hasPrefix("/"),
+              let directory = try? ModelDirectory(URL(fileURLWithPath: path)), directory.identity.sameNode(stage.identity) else { return nil }
+        return directory.url
+    }
+
+    func saveSetAsideObservedLocations(_ intent: ACESetAsideIntent, identity: ModelFileIdentity, root: ModelDirectory,
+                                       archive: ModelDirectory, observed: [String: String]) throws -> ACESetAsideIntent {
+        var updated = intent
+        let sourceJournal = stateDirectory.url.appendingPathComponent(intent.name).path
+        if let observedJournal = observed[sourceJournal], verifiedSetAsideJournalURL(intent, archive: archive)?.path != observedJournal {
+            updated.observedJournalPath = observedJournal
+        }
+        if let stage = intent.stage, let observedStage = observed[root.url.appendingPathComponent(stage.path).path],
+           verifiedSetAsideStageURL(intent, root: root, archive: archive)?.path != observedStage {
+            updated.observedStagePath = observedStage
+        }
+        if updated.observedJournalPath != intent.observedJournalPath || updated.observedStagePath != intent.observedStagePath {
+            // These paths only help Finder and diagnostics find the same nodes.
+            // Resume still verifies the original and archive locations exclusively.
+            try stateDirectory.atomicWrite(JSONEncoder().encode(updated), to: Self.aceSetAsideIntentName, beforeRename: {
+                try validateACEJournal(Self.aceSetAsideIntentName, identity: identity)
+            })
+        }
+        return updated
+    }
+
+    func setAsideLocationsDiagnostic(_ intent: ACESetAsideIntent, root: ModelDirectory?,
+                                     observed: [String: String] = [:]) -> String {
+        let archive = root.flatMap { try? setAsideArchive(intent, root: $0) }
+        var locations = ["Set Aside archive: " + (archive?.url.path ?? "location could not be verified")]
+        let sourceJournal = stateDirectory.url.appendingPathComponent(intent.name).path
+        let actualJournal = verifiedSetAsideJournalURL(intent, archive: archive)?.path ?? observed[sourceJournal]
+        locations.append(sourceJournal + " → " + (actualJournal ?? "location could not be verified"))
+        if let stage = intent.stage {
+            let original = root?.url.appendingPathComponent(stage.path).path ?? stage.path
+            let actual = verifiedSetAsideStageURL(intent, root: root, archive: archive)?.path ?? observed[original]
+            locations.append(original + " → " + (actual ?? "location could not be verified"))
+        }
+        return locations.joined(separator: "\n")
+    }
+
+    func refreshPendingACESetAside() {
+        do {
+            guard let (intent, _) = try readACESetAsideIntent() else { return }
+            pendingACESetAsideName = intent.name
+            let locations = setAsideLocationsDiagnostic(intent, root: libraryRoot)
+            let verified: ACESetAsideLocations?
+            let diagnostic: String
+            do {
+                guard let root = libraryRoot else { throw ModelLibraryError.unavailable("Model library volume unavailable.") }
+                verified = try inspectACESetAside(intent, root: root)
+                diagnostic = locations
+            } catch {
+                verified = nil
+                diagnostic = aceSetAsideDiagnostic(error) + "\n" + locations
+            }
+            aceRecoveryFailures[intent.name] = .init(journal: intent.journal, owner: nil,
+                issue: .init(diagnostic, code: "modelManagement.operationFailed", arguments: ["originalDiagnostic": diagnostic]),
+                committed: false, fileIdentity: verified?.journalIdentity)
+        } catch {
+            pendingACESetAsideName = Self.unreadableSetAside
+            let diagnostic = stateDirectory.url.appendingPathComponent(Self.aceSetAsideIntentName).path + "\n" + aceSetAsideDiagnostic(error)
+            aceRecoveryFailures[Self.unreadableSetAside] = .init(journal: .preparation, owner: nil,
+                issue: .init(diagnostic, code: "modelManagement.operationFailed", arguments: ["originalDiagnostic": diagnostic]),
+                committed: false, fileIdentity: nil)
+        }
+        stateDidChange(urgent: true)
+    }
+
+    func planACESetAside(_ record: ModelACERecoveryRecord) throws -> ModelACESetAsideConfirmation {
+        guard let root = libraryRoot else {
+            throw ModelLibraryError.unavailable("Model library volume unavailable.")
+        }
+        try root.validateLocation()
+        guard stateDirectory.identity.device == root.identity.device else { throw POSIXError(.EXDEV) }
+        if let (intent, identity) = try readACESetAsideIntent() {
+            guard record.name == intent.name, record == aceRecoveryRecord(record.name) else {
+                throw ModelLibraryError.integrity("Another Set Aside recovery needs attention first.")
+            }
+            let current = try inspectACESetAside(intent, root: root)
+            guard current.journalIdentity == record.identity else {
+                throw ModelLibraryError.integrity("The pending Set Aside recovery record changed.")
+            }
+            let journalArchived = current.journalParent.identity.sameNode(current.archive.identity)
+            let stageArchived = current.stage.map { $0.url.deletingLastPathComponent().path == current.archive.url.path } ?? false
+            return .init(record: record, stage: intent.stage, skippedStage: nil, pendingIntent: identity,
+                         journalArchived: journalArchived, stageArchived: stageArchived, stageObserved: current.stage?.identity)
+        }
+        let (identity, journal) = try validateACESetAsideRecord(record)
+        let bytes: Data?
+        do { bytes = try stateDirectory.read(record.name, maximum: 4 * 1024 * 1024) }
+        catch {
+            // An oversized journal can still be set aside by identity. Its
+            // contents cannot authorize moving a staging directory.
+            guard identity.size > 4 * 1024 * 1024 else { throw error }
+            bytes = nil
+        }
+        try validateACEJournal(record.name, identity: identity)
+        let (stage, skipped) = try bytes.map { try aceSetAsideStage(journal, name: record.name, bytes: $0, root: root) }
+            ?? (nil, "Staging (the record was too large to inspect)")
+        if let stage, stage.identity.device != root.identity.device { throw POSIXError(.EXDEV) }
+        return .init(record: record, stage: stage, skippedStage: skipped)
+    }
+
+    func reclassifyACEJournalsAfterSetAside() {
+        do {
+            for (journal, name) in try aceJournalNames() {
+                if let failure = aceRecoveryFailures[name] {
+                    guard failure.owner == nil, !failure.incompleteSetAside else { continue }
+                } else if aceJournalOwners[name] != nil { continue }
+                recoverACEJournal(journal, name: name, mode: .reclassify)
+            }
+            aceRecoveryFailures["inventory"] = nil
+        } catch {
+            retainACERecoveryFailure(error, journal: .preparation, name: "inventory", owner: nil, recordedID: nil)
+        }
+        stateDidChange(urgent: true)
+    }
+
+    struct ACESetAsideItem {
+        let parent: ModelDirectory
+        let name: String
+        let handle: ModelFileHandle? // Journal file only.
+        let directory: ModelDirectory? // Staging directory only.
+        let identity: ModelFileIdentity
+
+        var url: URL { parent.url.appendingPathComponent(name) }
+        var descriptor: Int32 { handle?.descriptor ?? directory!.descriptor }
+
+        func identity(in parent: ModelDirectory) throws -> ModelFileIdentity? {
+            var value = stat()
+            if fstatat(parent.descriptor, name, &value, AT_SYMLINK_NOFOLLOW) != 0 {
+                if errno == ENOENT { return nil }
+                throw ModelDirectory.failure("Inspect the Set Aside item")
+            }
+            guard value.st_mode & S_IFMT == (handle == nil ? S_IFDIR : S_IFREG),
+                  handle == nil || value.st_nlink == 1 else { return nil }
+            return .init(value)
+        }
+
+        func currentLocation(archive: ModelDirectory) -> String? {
+            for candidate in [parent, archive] {
+                if (try? candidate.validateLocation()) != nil,
+                   (try? identity(in: candidate)).map({ identity.sameNode($0) }) == true {
+                    return candidate.url.appendingPathComponent(name).path
+                }
+            }
+            var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard buffer.withUnsafeMutableBufferPointer({ fcntl(descriptor, F_GETPATH, $0.baseAddress!) }) == 0 else {
+                return nil
+            }
+            let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            var value = stat()
+            guard lstat(path, &value) == 0, identity.sameNode(.init(value)) else { return nil }
+            return path
+        }
+    }
+
+    func makeACESetAsideDirectory(in parent: ModelDirectory, time: String) throws -> ModelDirectory {
+        for sequence in 1...1000 {
+            let name = sequence == 1 ? time : "\(time) - \(sequence)"
+            try parent.validateLocation()
+            if mkdirat(parent.descriptor, name, 0o700) == 0 { return try parent.child(name) }
+            guard errno == EEXIST else { throw ModelDirectory.failure("Create the Set Aside transaction directory") }
+        }
+        throw POSIXError(.EEXIST)
+    }
+
+    func moveACESetAside(_ item: ACESetAsideItem, from source: ModelDirectory, to destination: ModelDirectory,
+                         restoring: Bool = false) throws {
+        try source.validateLocation()
+        try destination.validateLocation()
+        let current = try item.identity(in: source)
+        guard let current, restoring ? Self.sameSetAsideVersion(current, item.identity) : item.identity == current else {
+            throw ModelLibraryError.integrity("A Set Aside item changed before the move.")
+        }
+        guard renameatx_np(source.descriptor, item.name, destination.descriptor, item.name, UInt32(RENAME_EXCL)) == 0 else {
+            if errno == EXDEV { throw POSIXError(.EXDEV) }
+            throw ModelDirectory.failure(restoring ? "Restore the Set Aside item" : "Move the Set Aside item")
+        }
+    }
+
+    func restoreACESetAside(_ moved: [ACESetAsideItem], from archive: ModelDirectory,
+                            intent: ACESetAsideIntent) -> [any Error] {
+        var failures: [any Error] = []
+        for item in moved.reversed() {
+            do {
+                try checkpoint("aceSetAside.beforeRestore")
+                if item.directory != nil, let planned = intent.stage {
+                    let stage = try archive.child(item.name)
+                    let paths = try setAsideStagePaths(intent.journal, stage: stage)
+                    guard try stage.entries(expectedPaths: paths) == planned.files else {
+                        throw ModelLibraryError.integrity("The archived stage changed before rollback.")
+                    }
+                }
+                try moveACESetAside(item, from: archive, to: item.parent, restoring: true)
+                try syncACEMove(archive, item.parent, code: "model.fileFailure.syncPublishedState")
+            } catch { failures.append(error) }
+        }
+        return failures
+    }
+
+    func prepareACESetAside(_ confirmation: ModelACESetAsideConfirmation, root: ModelDirectory) throws
+        -> (ACESetAsideIntent, ModelFileIdentity) {
+        let record = confirmation.record
+        let (journalIdentity, kind) = try validateACESetAsideRecord(record)
+        let digest = try setAsideJournalDigest(in: stateDirectory, name: record.name, expected: journalIdentity)
+        try validateACEJournal(record.name, identity: journalIdentity)
+        let archiveURL = root.url.appendingPathComponent("Set Aside")
+        guard !Self.pathsOverlap(stateDirectory.url.path, archiveURL.path) else { throw POSIXError(.EXDEV) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd HHmm"
+        let time = formatter.string(from: now())
+        let parent = try root.child("Set Aside", create: true)
+        guard parent.identity.device == root.identity.device else { throw POSIXError(.EXDEV) }
+        let archive = try makeACESetAsideDirectory(in: parent, time: time)
+        var ownedNote: ModelFileIdentity?
+        do {
+            try checkpoint("aceSetAside.beforeREADME")
+            let journalPath = stateDirectory.url.appendingPathComponent(record.name).path
+            var lines = ["Set aside at \(time) (local time).", "", "Planned original paths and archive names:",
+                         "\(journalPath) → \(record.name)"]
+            if let stage = confirmation.stage {
+                let url = root.url.appendingPathComponent(stage.path)
+                lines.append("\(url.path) → \(url.lastPathComponent)")
+            }
+            if let skipped = confirmation.skippedStage { lines += ["", "Not moved: \(skipped)"] }
+            lines += ["", "The recovery record moves last. Keep this folder while D reports a recovery issue.",
+                      "D will no longer read the successfully set-aside items. After the recovery issue clears, you may keep or delete them.", ""]
+            try archive.atomicWrite(Data(lines.joined(separator: "\n").utf8), to: "README.txt", replace: false)
+            ownedNote = try archive.fileIdentity("README.txt")
+            try syncACEMove(archive, parent, code: "model.fileFailure.syncPublishedState")
+            try syncACEMove(parent, root, code: "model.fileFailure.syncPublishedState")
+            let intent = ACESetAsideIntent(journal: kind, name: record.name, journalIdentity: journalIdentity,
+                journalDigest: digest, rootIdentity: root.identity, archiveName: archive.url.lastPathComponent,
+                archiveIdentity: archive.identity, readmeIdentity: try archive.fileIdentity("README.txt"), stage: confirmation.stage)
+            // This bounded intent is durable before any original item can move.
+            try stateDirectory.atomicWrite(JSONEncoder().encode(intent), to: Self.aceSetAsideIntentName, replace: false)
+            pendingACESetAsideName = record.name
+            return (intent, try stateDirectory.fileIdentity(Self.aceSetAsideIntentName))
+        } catch {
+            if (try? Self.exists(Self.aceSetAsideIntentName, in: stateDirectory)) != false {
+                refreshPendingACESetAside()
+            } else if (try? parent.child(archive.url.lastPathComponent).identity.sameNode(archive.identity)) == true {
+                if let ownedNote,
+                   (try? archive.entries(expectedPaths: ["README.txt"])) == ["README.txt": ownedNote] {
+                    _ = unlinkat(archive.descriptor, "README.txt", 0)
+                }
+                _ = unlinkat(parent.descriptor, archive.url.lastPathComponent, AT_REMOVEDIR)
+            }
+            throw error
+        }
+    }
+
+    func clearACESetAsideIntent(_ identity: ModelFileIdentity) throws {
+        try clearPublicationJournal(Self.aceSetAsideIntentName, expected: identity)
+        pendingACESetAsideName = nil
+    }
+
+    func incompleteACESetAside(_ error: any Error, failures: [any Error], locations: String,
+                               name: String) -> WorkflowIssue {
+        let cause = error as NSError
+        Self.aceRecoveryLogger.error("ACE Set Aside incomplete domain=\(cause.domain, privacy: .public) code=\(cause.code, privacy: .public)")
+        let details = ([error] + failures).map(aceSetAsideDiagnostic).joined(separator: "\n") + "\n" + locations
+        let issue = WorkflowIssue(details, code: "modelManagement.operationFailed", arguments: ["originalDiagnostic": details])
+        if let pending = aceRecoveryFailures[name] {
+            aceRecoveryFailures[name] = .init(journal: pending.journal, owner: nil, issue: issue, committed: false,
+                                             fileIdentity: nil, incompleteSetAside: true)
+        }
+        stateDidChange(urgent: true)
+        return issue
+    }
+
+    func archiveACESetAside(_ confirmation: ModelACESetAsideConfirmation, root: ModelDirectory) throws {
+        let intent: ACESetAsideIntent, intentIdentity: ModelFileIdentity
+        if let expected = confirmation.pendingIntent {
+            guard let pending = try readACESetAsideIntent(), pending.1 == expected else {
+                throw ModelLibraryError.integrity("The Set Aside recovery intent changed after confirmation.")
+            }
+            (intent, intentIdentity) = pending
+        } else {
+            (intent, intentIdentity) = try prepareACESetAside(confirmation, root: root)
+        }
+        let record = confirmation.record
+        let archive = try setAsideArchive(intent, root: root)
+        var moved: [ACESetAsideItem] = []
+        var items: [ACESetAsideItem] = []
+        do {
+            let current = try inspectACESetAside(intent, root: root)
+            guard current.journalIdentity == record.identity else {
+                throw ModelLibraryError.integrity("The Set Aside recovery record changed.")
+            }
+            let handle = ModelFileHandle(try current.journalParent.openFile(intent.name))
+            guard try ModelDirectory.identity(handle.descriptor, regular: true) == current.journalIdentity else {
+                throw ModelLibraryError.integrity("The Set Aside recovery record changed.")
+            }
+            let journal = ACESetAsideItem(parent: stateDirectory, name: intent.name, handle: handle,
+                                         directory: nil, identity: current.journalIdentity)
+            items.append(journal)
+            if let planned = intent.stage, let stage = current.stage, let original = current.stageParent {
+                guard stage.identity == (confirmation.stageObserved ?? planned.identity) else {
+                    throw ModelLibraryError.integrity("The Set Aside stage changed after confirmation.")
+                }
+                let item = ACESetAsideItem(parent: original, name: stage.url.lastPathComponent,
+                                           handle: nil, directory: stage, identity: stage.identity)
+                items.append(item)
+                if !confirmation.stageArchived {
+                    try checkpoint("aceSetAside.beforeMove")
+                    try validateACEJournal(Self.aceSetAsideIntentName, identity: intentIdentity)
+                    try validateACEJournal(intent.name, identity: current.journalIdentity)
+                    let bytes = try current.journalParent.read(intent.name, maximum: 4 * 1024 * 1024)
+                    let (owned, _) = try aceSetAsideStage(intent.journal, name: intent.name, bytes: bytes, root: root)
+                    guard let owned, owned.files == planned.files, owned.identity == stage.identity,
+                          owned.parentIdentity.sameNode(planned.parentIdentity) else {
+                        throw ModelLibraryError.integrity("Staging ownership changed during Set Aside.")
+                    }
+                    try moveACESetAside(item, from: original, to: archive)
+                    moved.append(item)
+                }
+                try syncACEMove(archive, original, code: "model.fileFailure.syncPublishedState")
+                try checkpoint("aceSetAside.afterStageSync")
+            }
+            if !confirmation.journalArchived {
+                try checkpoint("aceSetAside.beforeMove")
+                try validateACEJournal(Self.aceSetAsideIntentName, identity: intentIdentity)
+                let verified = try inspectACESetAside(intent, root: root)
+                guard verified.journalIdentity == current.journalIdentity,
+                      verified.journalParent.identity.sameNode(stateDirectory.identity),
+                      verified.stage.map({ $0.url.deletingLastPathComponent().path == archive.url.path }) != false else {
+                    throw ModelLibraryError.integrity("The Set Aside items changed before the journal commit.")
+                }
+                try moveACESetAside(journal, from: stateDirectory, to: archive)
+                moved.append(journal)
+                try checkpoint("aceSetAside.afterJournalMove")
+            }
+            try validateACEJournal(Self.aceSetAsideIntentName, identity: intentIdentity)
+            guard let archivedJournal = try journal.identity(in: archive),
+                  Self.sameSetAsideVersion(archivedJournal, journal.identity) else {
+                throw ModelLibraryError.integrity("The archived Set Aside journal could not be verified.")
+            }
+            try syncACEMove(archive, stateDirectory, code: "model.fileFailure.syncPublishedState")
+        } catch {
+            // The journal was moved last, so it must be restored first.
+            var failures = restoreACESetAside(moved, from: archive, intent: intent)
+            let restored = (try? inspectACESetAside(intent, root: root)).map {
+                $0.journalParent.identity.sameNode(stateDirectory.identity) &&
+                    $0.stage.map { $0.url.deletingLastPathComponent().path != archive.url.path } != false
+            } == true
+            if restored && failures.isEmpty {
+                do {
+                    try clearACESetAsideIntent(intentIdentity)
+                    removeRestoredACESetAsideArchive(intent, archive: archive)
+                } catch let retirementError {
+                    throw incompleteACESetAside(error, failures: [retirementError],
+                        locations: setAsideLocationsDiagnostic(intent, root: root), name: record.name)
+                }
+                refreshACESetAsideIdentity(record)
+                throw error
+            }
+            let actual = Dictionary(uniqueKeysWithValues: items.compactMap { item in
+                item.currentLocation(archive: archive).map { (item.url.path, $0) }
+            })
+            let updated: ACESetAsideIntent
+            do {
+                updated = try saveSetAsideObservedLocations(intent, identity: intentIdentity, root: root,
+                                                           archive: archive, observed: actual)
+            } catch {
+                updated = intent
+                failures.append(error)
+            }
+            let locations = setAsideLocationsDiagnostic(updated, root: root, observed: actual)
+            throw incompleteACESetAside(error, failures: failures, locations: locations, name: record.name)
+        }
+        // The original journal is the last moved item. A failure retiring the
+        // transaction intent cannot undo the already-synced commit.
+        do { try clearACESetAsideIntent(intentIdentity) }
+        catch {
+            throw incompleteACESetAside(error, failures: [], locations: setAsideLocationsDiagnostic(intent, root: root), name: record.name)
+        }
+        aceRecoveryFailures[record.name] = nil
+        aceJournalOwners[record.name] = nil
+        removedACEJournalsAwaitingSync[record.name] = nil
+        reclassifyACEJournalsAfterSetAside()
+    }
+
+    func removeRestoredACESetAsideArchive(_ intent: ACESetAsideIntent, archive: ModelDirectory) {
+        guard let parent = try? ModelDirectory(archive.url.deletingLastPathComponent()),
+              (try? parent.child(intent.archiveName).identity.sameNode(archive.identity)) == true,
+              (try? archive.entries(expectedPaths: ["README.txt"])) == ["README.txt": intent.readmeIdentity] else { return }
+        if unlinkat(archive.descriptor, "README.txt", 0) == 0 {
+            _ = unlinkat(parent.descriptor, intent.archiveName, AT_REMOVEDIR)
+        }
+    }
+
+    func refreshACESetAsideIdentity(_ record: ModelACERecoveryRecord) {
+        guard let previous = aceRecoveryFailures[record.name],
+              let current = try? stateDirectory.fileIdentity(record.name),
+              record.identity?.sameNode(current) == true else { return }
+        aceRecoveryFailures[record.name] = .init(journal: previous.journal, owner: previous.owner,
+            issue: previous.issue, committed: previous.committed, fileIdentity: current)
+        stateDidChange(urgent: true)
+    }
+
+    func aceSetAsideFailure(_ error: any Error) -> WorkflowIssue {
+        if let issue = error as? WorkflowIssue, issue.arguments?["originalDiagnostic"] != nil { return issue }
+        let original = aceSetAsideDiagnostic(error)
+        var arguments = ["originalDiagnostic": original]
+        if let posix = error as? POSIXError {
+            arguments["domain"] = NSPOSIXErrorDomain
+            arguments["systemCode"] = String(posix.code.rawValue)
+        }
+        if let name = pendingACESetAsideName {
+            let previous = aceRecoveryFailures[name]?.issue.arguments?["originalDiagnostic"]
+            let detail = [original, previous].compactMap { $0 }.joined(separator: "\n")
+            arguments["originalDiagnostic"] = detail
+            return .init(detail, code: "modelManagement.operationFailed", arguments: arguments)
+        }
+        return .init(original, code: "model.library.setAsideFailed", arguments: arguments)
+    }
+
+    func aceSetAsideDiagnostic(_ error: any Error) -> String {
+        if (error as? POSIXError)?.code == .EXDEV {
+            return "EXDEV (\(EXDEV)): \(String(cString: strerror(EXDEV)))"
+        }
+        return error.localizedDescription
+    }
+
     func requireACERecoveryWriteAccess(to directory: ModelDirectory, presentationCode: String) throws {
         try directory.validateLocation()
         guard Darwin.faccessat(directory.descriptor, ".", W_OK | X_OK, 0) == 0 else {
@@ -3813,7 +4661,8 @@ private extension ModelLibrary {
             guard !(try Self.exists(name, in: stateDirectory)) else {
                 let error = ModelLibraryError.integrity("A different preparation journal occupies the retired name.",
                     presentationCode: "model.failure.publicationOwnerChanged")
-                retainACERecoveryFailure(error, journal: .preparation, name: name, owner: nil, recordedID: nil)
+                retainACERecoveryFailure(error, journal: .preparation, name: name, owner: nil, recordedID: nil,
+                                         observedIdentity: try? stateDirectory.fileIdentity(name))
                 throw error
             }
             try stateDirectory.validateLocation()
@@ -4502,6 +5351,53 @@ private extension ModelLibrary {
         try ModelDirectory.requireACEEntryChange(derived.descriptor, permissions: [ACL_DELETE, ACL_DELETE_CHILD], code: code)
         for (path, identity) in files { try derived.requireACELeafRemoval(path, expected: identity) }
         return files
+    }
+}
+
+public extension ModelLibrary {
+    func recoveryRecordRevealURL(_ record: ModelACERecoveryRecord) throws -> URL {
+        try stateDirectory.validateLocation()
+        guard record.stateDirectory == stateDirectory.url else {
+            throw ModelLibraryError.integrity("The recovery record location changed.")
+        }
+        if let (intent, _) = try? readACESetAsideIntent(), intent.name == record.name {
+            let archive = libraryRoot.flatMap { try? setAsideArchive(intent, root: $0) }
+            if let journal = verifiedSetAsideJournalURL(intent, archive: archive) { return journal }
+            if let stage = verifiedSetAsideStageURL(intent, root: libraryRoot, archive: archive) { return stage }
+            if let archive {
+                if (try? archive.fileIdentity("README.txt")) == intent.readmeIdentity {
+                    return archive.url.appendingPathComponent("README.txt")
+                }
+                return archive.url
+            }
+        }
+        if let identity = record.identity, (try? stateDirectory.fileIdentity(record.name)) == identity {
+            return stateDirectory.url.appendingPathComponent(record.name)
+        }
+        return stateDirectory.url
+    }
+
+    func confirmableACESetAside(_ record: ModelACERecoveryRecord) throws -> ModelACESetAsideConfirmation {
+        do { return try planACESetAside(record) }
+        catch { throw aceSetAsideFailure(error) }
+    }
+
+    func setAsideACERecoveryRecord(_ confirmation: ModelACESetAsideConfirmation) throws {
+        do {
+            try requireAdmission()
+            try requireIdleWorker()
+            try Task.checkCancellation()
+            let current = try planACESetAside(confirmation.record)
+            guard let root = libraryRoot, current.stage == confirmation.stage,
+                  current.skippedStage == confirmation.skippedStage, current.pendingIntent == confirmation.pendingIntent,
+                  current.stageObserved == confirmation.stageObserved, current.stageArchived == confirmation.stageArchived,
+                  current.journalArchived == confirmation.journalArchived else {
+                throw ModelLibraryError.integrity("The staging directory changed after confirmation was presented.")
+            }
+            // Keep validation, moves, rollback, and failure publication in one
+            // actor turn. Other model operations cannot enter between renames.
+            try archiveACESetAside(confirmation, root: root)
+        } catch { throw aceSetAsideFailure(error) }
     }
 }
 

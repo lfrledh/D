@@ -263,8 +263,41 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var queueErrorCode: String? = nil
     public var queueErrorArguments: [String: String]? = nil
     public var aceRecoveryIssue: WorkflowIssue? = nil
+    public var aceRecoveryRecord: ModelACERecoveryRecord? = nil
     public var aceRecoveryModelIDs: Set<ModelID> = []
     public var aceFinalizationIssues: [ModelID: WorkflowIssue] = [:]
+}
+
+/// The exact library-wide journal shown by the recovery banner.
+public struct ModelACERecoveryRecord: Sendable, Equatable {
+    let name: String
+    let stateDirectory: URL
+    let identity: ModelFileIdentity?
+    let managedRoot: ModelFileIdentity?
+    public var canSetAside: Bool { identity != nil }
+}
+
+/// Freezes the journal and any eligible staging directory before confirmation.
+public struct ModelACESetAsideConfirmation: Sendable {
+    struct Stage: Codable, Sendable, Equatable {
+        let path: String
+        let identity: ModelFileIdentity
+        let parentIdentity: ModelFileIdentity
+        let files: [String: ModelFileIdentity]
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.path == rhs.path && lhs.identity == rhs.identity &&
+                lhs.parentIdentity.sameNode(rhs.parentIdentity) && lhs.files == rhs.files
+        }
+    }
+
+    let record: ModelACERecoveryRecord
+    let stage: Stage?
+    let skippedStage: String?
+    var pendingIntent: ModelFileIdentity? = nil
+    var journalArchived = false
+    var stageArchived = false
+    var stageObserved: ModelFileIdentity? = nil
 }
 
 public struct ModelCopyProgress: Sendable, Equatable {
