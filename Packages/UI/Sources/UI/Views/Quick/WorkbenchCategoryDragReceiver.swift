@@ -26,6 +26,14 @@ struct WorkbenchSegmentGeometry: Equatable {
     func hoveredItem(at point: CGPoint, available: Set<Int>) -> Int? {
         (0..<count).first { available.contains($0) && Self.shape.path(in: lens(CGFloat($0), engagement: 0)).contains(point) }
     }
+    func releaseTarget(at point: CGPoint, from start: CGPoint, didDrag: Bool,
+                       previewPosition: CGFloat, available: Set<Int>, original: Int) -> Int? {
+        // A tap belongs to the fixed button under the pointer, even as the selection
+        // lens travels across it. A drag continues from the lens the user grabbed.
+        if !didDrag, let item = hoveredItem(at: start, available: available),
+           hoveredItem(at: point, available: available) == item { return item }
+        return target(previewPosition, available: available, original: original)
+    }
     func target(_ position: CGFloat, available: Set<Int>, original: Int) -> Int? {
         let candidates = available.filter { $0 >= 0 && $0 < count }
         return candidates.min { a, b in
@@ -98,6 +106,7 @@ final class WorkbenchCategoryDragView: NSView {
     private var lastPreview: CGFloat?
     private var startPresentation: CGFloat = 0
     private var start: CGPoint?
+    private var didDrag = false
     private var startSelection = 0
     private var startOwner: AnyHashable?
     private var escapeMonitor: Any?
@@ -158,15 +167,17 @@ final class WorkbenchCategoryDragView: NSView {
         mouseMoved(with: event)
         let next = preview(at: convert(event.locationInWindow, from: nil))
         guard next != lastPreview else { return }
+        didDrag = true
         #if DEBUG
         WorkbenchCategoryUpdateProbe.inputTrace()
         #endif
         lastPreview = next; onPreview(next)
     }
     override func mouseUp(with event: NSEvent) {
-        guard start != nil else { return }
+        guard let start else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let target = geometry.target(preview(at: point), available: available, original: startSelection)
+        let target = geometry.releaseTarget(at: point, from: start, didDrag: didDrag,
+                                            previewPosition: preview(at: point), available: available, original: startSelection)
         let accepts = enabled && !isHiddenOrHasHiddenAncestor && owner == startOwner && selection == startSelection
             && geometry.track.insetBy(dx: -12, dy: -12).contains(point) && window?.isKeyWindow == true
         cancel()
@@ -191,7 +202,7 @@ final class WorkbenchCategoryDragView: NSView {
         WorkbenchCategoryUpdateProbe.endTrace()
         #endif
         let wasActive = start != nil
-        start = nil; startOwner = nil; lastPreview = nil
+        start = nil; startOwner = nil; lastPreview = nil; didDrag = false
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }; escapeMonitor = nil
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }; resignObserver = nil
         if notify && wasActive { onPreview(nil) }

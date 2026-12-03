@@ -106,6 +106,21 @@ import Testing
 
     /// Split native host events prove there is no category commit before release.
     /// This remains a component test, not desktop-pointer acceptance.
+    @Test func movingCategoryLensLeavesClicksWithTheButtonUnderThePointer() {
+        let geometry = WorkbenchSegmentGeometry(length: 230, thickness: 28, compactNavigation: true)
+        let available: Set<Int> = [0, 1, 2, 3]
+        let movingPosition: CGFloat = 1.6
+        let video = geometry.lens(2, engagement: 0)
+        let edge = CGPoint(x: video.minX + 1, y: video.midY)
+        #expect(WorkbenchSegmentGeometry.shape.path(in: geometry.lens(movingPosition, engagement: 0)).contains(edge))
+        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
+                                       previewPosition: 1.35, available: available, original: 1) == 2)
+        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: true,
+                                       previewPosition: 1.35, available: available, original: 1) == 1)
+        #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
+                                       previewPosition: 1.35, available: [0, 1, 3], original: 1) == 1)
+    }
+
     @Test func categoryLensDragDefersCommitAndCancelsWithoutTakingFocus() throws {
         let application = NSApplication.shared
         let oldPolicy = application.activationPolicy()
