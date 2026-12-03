@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct WorkbenchReviewStartupTests {
+    @Test func lifecycleFailureDetailsStayAvailableToTheUser() async {
+        let detail = "/Users/r7-log-test/QA-private-file"
+        func failure(_ code: Int) -> NSError {
+            NSError(domain: "D.QA.LogPrivacy", code: code, userInfo: [NSLocalizedDescriptionKey: detail])
+        }
+        let bootstrap = WorkbenchBootstrap(launchContext: .failure(failure(7901)))
+        await bootstrap.start()
+        #expect(bootstrap.startupError?.reason == detail)
+        await WorkbenchBootstrap.finishCleanup(.temporaryChat) { throw failure(7902) }
+        await WorkbenchBootstrap.finishCleanup(.shutdownCache) { throw failure(7903) }
+    }
+
     private let session = "E895CA0A-6B49-4F81-83BA-4123FEA0CD24"
     private var environment: [String: String] {
         ["D_UI_TEST_SESSION": session, "D_DOWNLOAD_REVIEW_ROOT": "/Volumes/Review/" + session,

@@ -4,11 +4,27 @@ import DInference
 import DMLXBackend
 import Foundation
 import Observation
+import OSLog
 import UI
 
 /// One application owns the library and presentation observers, including with no project open.
 @MainActor @Observable
 final class WorkbenchBootstrap {
+    private static let lifecycleLog = Logger(subsystem: "D.Workbench", category: "Lifecycle")
+
+    private static func logFailure(_ phase: String, _ error: any Error) {
+        let system = error as NSError
+        let presentation = WorkflowIssue.presentation(for: error)?.code ?? "none"
+        lifecycleLog.error("phase=\(phase, privacy: .public) domain=\(system.domain, privacy: .public) code=\(system.code) presentation=\(presentation, privacy: .public) detail=\(error.localizedDescription, privacy: .private)")
+    }
+
+    enum CleanupPhase: String { case temporaryChat, shutdownCache }
+
+    static func finishCleanup(_ phase: CleanupPhase, operation: () async throws -> Void) async {
+        do { try await operation() }
+        catch { logFailure(phase.rawValue, error) }
+    }
+
     nonisolated private static func downloadPreparedValidator(_ shared: WorkbenchSession) -> @Sendable (URL) async throws -> ModelReference {
         // The library retains this validator. Capture only the validators, not
         // the session whose inference engine retains the same library.
@@ -330,7 +346,7 @@ final class WorkbenchBootstrap {
             // Ordinary launch remains at the project chooser. A recent project opens only
             // after an explicit selection; Finder open requests above retain their meaning.
         } catch {
-            NSLog("D_STARTUP_REJECTED: %@", error.localizedDescription)
+            Self.logFailure("startup", error)
             startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
         }
     }
@@ -350,7 +366,7 @@ final class WorkbenchBootstrap {
         } catch {
             // Services are already admitted. Never misreport a receipt error as an isolation rejection.
             startupError = .init(error.localizedDescription, code: "app.review.receiptFailed", arguments: WorkflowIssue.causeArguments(for: error))
-            NSLog("D_REVIEW_RECEIPT_FAILED: %@", error.localizedDescription)
+            Self.logFailure("reviewReceipt", error)
         }
     }
 
@@ -438,15 +454,13 @@ final class WorkbenchBootstrap {
             try await library?.shutdown()
             // Every fallible admission/save gate has now accepted Quit. Only here
             // discard temporary conversations; an earlier refusal keeps them intact.
-            do { try await quickModel?.endTemporaryChat() }
-            catch { NSLog("D: temporary chat cleanup incomplete; owned cache preserved: %@", error.localizedDescription) }
+            await Self.finishCleanup(.temporaryChat) { try await quickModel?.endTemporaryChat() }
             await sharedSession?.shutdown()
             // All fallible save gates have accepted Quit; process termination releases the
             // automatic Store's descriptor/lock. Do not close it before another owner can refuse.
             // Compute has drained. Cleanup only owns unpublished
             // temporaries; failure must not return the user to a dead runtime/closed Store.
-            do { try await sharedSession?.cleanup() }
-            catch { NSLog("D: shutdown completed; temporary cleanup pending: %@", error.localizedDescription) }
+            await Self.finishCleanup(.shutdownCache) { try await self.sharedSession?.cleanup() }
             libraryModel?.stop()
             #if DEBUG
             reviewRootAccess?.stopAccessingSecurityScopedResource(); reviewRootAccess = nil
