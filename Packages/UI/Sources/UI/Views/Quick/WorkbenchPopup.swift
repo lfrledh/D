@@ -500,7 +500,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     }
     func update(contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style next: WorkbenchPopupStyle) {
         guard !closed else { return }
-        guard self.contextID == contextID, validContext(), style.owner === next.owner, Self.unique(items) else { cancel(); return }
+        guard self.contextID == contextID, validContext(), style.owner === next.owner, Self.unique(items) else { cancel(restoreFocus: false); return }
         style = next; appearance = NSAppearance(named: next.appearanceName); setAccessibilityLabel(title)
         let fresh = Dictionary(uniqueKeysWithValues: items.map { ($0.id,$0) }); entries.forEach { $0.refresh(fresh[$0.captured.id]) }
         if let invalid = panes.indices.dropFirst().first(where: { panes[$0].parentRow?.entry.eligible != true }) { trim(to: invalid) }
@@ -655,7 +655,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         if let window,Self.opened.object(forKey:window) === self { Self.opened.removeObject(forKey:window) }
         trim(to:0)
         var restored: NSView?
-        if restoreFocus, let window, self.window === window, window.isKeyWindow, window.firstResponder === self {
+        if restoreFocus, validContext(), let window, self.window === window, window.isKeyWindow, window.firstResponder === self {
             restored = previousFocus.restore(in: window)
             if window.firstResponder === self { window.makeFirstResponder(nil) }
         }

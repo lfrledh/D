@@ -174,7 +174,7 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
         view.contextShape = contextShape
         view.contextHorizontalInset = contextHorizontalInset
         if enabled { c.popup?.update(contextID:contextID,title:c.title,items:items,style:style) }
-        else { c.popup?.cancel() }
+        else { c.popup?.cancel(restoreFocus: false) }
     }
     static func dismantleNSView(_ view:WorkbenchMenuAnchorView,coordinator:Coordinator) { coordinator.enabled=false;coordinator.popup?.cancel(restoreFocus:false);coordinator.anchor=nil }
     @MainActor final class Coordinator {

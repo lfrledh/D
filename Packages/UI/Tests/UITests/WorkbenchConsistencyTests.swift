@@ -762,7 +762,7 @@ extension WorkbenchConsistencyTests {
         #expect(commands == 0)
     }
 
-    @Test(arguments: ["valid", "unfocused", "detached", "hidden", "disabled", "foreignWindow", "newFocus"])
+    @Test(arguments: ["valid", "unfocused", "detached", "hidden", "disabled", "foreignWindow", "newFocus", "changedContext"])
     func popupRestoresOnlyValidOwnedFocus(scenario: String) throws {
         let window = ConsistencyFocusWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 300),
                                             styleMask: [.titled], backing: .buffered, defer: false)
@@ -788,10 +788,12 @@ extension WorkbenchConsistencyTests {
         let prior = WorkbenchPopupFocus(in: window)
         try #require(window.makeFirstResponder(opener))
 
+        var originalContext = true
         let popup = try #require(WorkbenchPopupOverlay.present(from: opener, contextID: "focus", title: "Menu",
-            items: [.init(id: "inspect", title: "Inspect", action: {})], style: style(), validContext: { true },
+            items: [.init(id: "inspect", title: "Inspect", action: {})], style: style(), validContext: { originalContext },
             previousFocus: prior))
         switch scenario {
+        case "changedContext": originalContext = false
         case "detached": original.removeFromSuperview()
         case "hidden": original.isHidden = true
         case "disabled": original.isEnabled = false
