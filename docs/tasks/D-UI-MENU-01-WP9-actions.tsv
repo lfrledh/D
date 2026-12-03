@@ -185,22 +185,22 @@
 1.5.07	查看文件位置	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在项目文件窗口读回该素材的唯一文件位置或内部标识。	wp9-native/receipts/asset-panel-result-1796268831276949000.json | wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
 1.5.08	编辑标签	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	本次证据限入口。提交相关编辑后须读取保存记录或还原结果。	wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
 1.5.09	在访达中显示	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
-1.5.10	清理可重建低内存文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	须有本批可清的受管 ACE F32 分层副本、可读重建来源及零占用；SwiftF0 不产生这些文件。	
+1.5.10	清理可重建低内存文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	须有本批可清的受管 ACE F32 分层副本、可读重建来源及零占用；SwiftF0 不产生这些文件。	未取得该动作的直接回执
 1.5.11	从可选列表移除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
 1.5.12	删除模型文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
-1.5.13	取消准备/在途	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需实际执行准备或处于下载、校验、发布的专属任务；一次排队终止不覆盖这些时段。	
-1.5.13	暂停下载/校验/保存	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需在目标下载、校验或发布阶段直接暂停该任务，并读回停止写入。	
+1.5.13	取消准备/在途	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需实际执行准备或处于下载、校验、发布的专属任务；一次排队终止不覆盖这些时段。	未取得该动作的直接回执
+1.5.13	暂停下载/校验/保存	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需在目标下载、校验或发布阶段直接暂停该任务，并读回停止写入。	未取得该动作的直接回执
 1.5.13	继续	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
 1.5.13	查看文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
 1.5.13	查看错误	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/download-qa-14e56fb6/ui/postactions.json
 1.5.13	查看对应模型	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
 1.5.13	重新下载	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
-1.5.13	凭据	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需合法出现来源拒绝访问或凭据文件无效。当前安装冲突具有不同错误码。	
-1.5.13	上移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核上移后顺序。	
-1.5.13	下移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核下移后顺序。	
+1.5.13	凭据	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需合法出现来源拒绝访问或凭据文件无效。当前安装冲突具有不同错误码。	未取得该动作的直接回执
+1.5.13	上移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核上移后顺序。	未取得该动作的直接回执
+1.5.13	下移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核下移后顺序。	未取得该动作的直接回执
 1.5.13	停止并保留暂存文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
 1.5.13	删除任务	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/ui/postactions.json | wp9-native/receipts/queue-recovery-af3d4b4d-badc-46a1-9332-fabf89bf76ac.json
-1.5.13	确认内清理部分文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需可证属于该专属任务的非零残片，确认内勾选并核字节消失；空暂存不构成证明。	
+1.5.13	确认内清理部分文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需可证属于该专属任务的非零残片，确认内勾选并核字节消失；空暂存不构成证明。	未取得该动作的直接回执
 1.6.01	文件导入对话	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Rich Text-1796264238785660000.json | wp9-native/receipts/r4-bar-Rich Text-1796265945658953000.json | b4-final/receipts/r4-bar-Rich Text-1796268639711305000.json
 1.6.02	窗口资源库	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
 1.6.03	结果缩略图右键	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/captures/images/en/quick-thumbnail-context.json | wp9-native/captures/images/zh-Hans/quick-thumbnail-context.json
