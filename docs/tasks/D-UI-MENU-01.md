@@ -347,3 +347,16 @@ WP0 的核对与改动清单已收到并逐项审阅，可以按下面的裁定�
 2. `09` §3 的四类测试，包括新写的“⋯ 与右键一致”测试，替换或修好 GLASS-01 登记的旧右键测试 `contextMenuRoutesControlClickAndPreservesOrdinaryClick`。
 3. 上表 B1–B5，以及主题选择器宽度。
 4. 交付时在回复里直接插图：B1 的 4 个菜单与 B3、B4、B5 各一张，中英文并排；主题选择器宽度的读数对照一张。
+
+<a id="menu-wp9-r3"></a>
+### WP9 · 普通菜单实测（2026-12-03）
+
+B1、B3 的普通 Release 为 `14e56fb6431af1d2d82c3cb5111764684f8a6adc`。菜单行的宽、高和绘制共用实际字体度量，同层根据可见图标预留文字起点。中英最长各十个命令及超过 320 pt 的折行有组件反例。普通窗口中的四个原裁切菜单共核 50 个动作行，弱化文字和省略号以原图校对。[对话资料](../images/menu-r3-wp9/b1-reference.jpg) · [右栏整理](../images/menu-r3-wp9/b1-sidebar-more.jpg) · [资源库素材](../images/menu-r3-wp9/b1-library-item.jpg) · [右栏素材](../images/menu-r3-wp9/b1-sidebar-item.jpg) · [多输入对齐](../images/menu-r3-wp9/b3-input.jpg)
+
+B2 的导入命令为 **Import Assets…**，窗口标题为 **Import Assets**。处理一个已变更文件的 `files.importNew` 保留单数。B5 的窗口与菜单共用 **Creations and References**。[窗口菜单](../images/menu-r3-wp9/b5-window.jpg)
+
+B4 第一版在原生菜单显示箭头，但两个空子菜单仍处于启用状态。普通 Release `cb5774f182ac4e44801af2483e57d18519ed25f1` 已在中英两种语言分别检查。快速生成里的两个子菜单灰显并保留箭头，辅助功能读回禁用；节点工作流中有内容时读回启用。[双语实图](../images/menu-r3-wp9/b4-workflow.jpg)
+
+同一台 Mac、相同栏态和 1280 × 800 pt 窗口下，GLASS r1.8 和 WP9 的主题选择器均为 658 × 28 pt，内容区均为 684 pt。历史 641 pt 的画面多留了 17 pt 的滚动条空间。本次沿用了原设置页布局。[两版本尺寸对照](../images/menu-r3-wp9/theme-selector-width.jpg)
+
+本机原始图与读数在 `D-Development/AgentTrials/D-UI-MENU-01/run-20261203-r4`。未裁的系统菜单、具名测试项目、书签和偏好快照留在该目录。

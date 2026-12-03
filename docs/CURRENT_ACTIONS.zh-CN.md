@@ -1,5 +1,9 @@
 # 当前行动与接手点
 
+## 正在验收的菜单与边栏（2026-12-03）
+
+MENU-01 停点 B 已通过。独立 SwiftPM 宿主中两项按钮测试在鼠标步骤前取不到键盘焦点，已在三个固定版本复核。本批在普通 App 中用 XCUITest 另验键盘操作。[停点 B 裁定](tasks/D-UI-MENU-01.md#menu-stop-b-rulings)
+
 ## 当前交付（2026-12-03）
 
 已接纳的玻璃界面在远端 `main`，提交为 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。施工分支上的菜单 r2 普通 Release 为 `8a19b6c4951209875edc1cf279cc99141180f919`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。可从 `D-Development/AgentTrials/D-UI-MENU-01/run-20261202-r3/candidates/8a19b6c4951209875edc1cf279cc99141180f919/D.app` 试用。桌面“D 最新版”在本次 Finder 实读指向 `CurrentD/Nov26-Final-74599686/D.app`，仍打开旧包；本批保留了这个入口。模型类型筛选已支持窄栏，菜单停在 WP1–WP8 的双语实图审阅，WP9 等用户确认。[普通菜单实图与差异](tasks/D-UI-MENU-01.md#menu-r2-stop-b)
