@@ -1,0 +1,90 @@
+key	zh_now	en_now	zh_new	en_new	reason
+workflow.validation.nodePresentationSizeInvalid	Invalid node presentation size.	Invalid node presentation size.	节点的显示尺寸无效。	The node's display size is invalid.	中文语言包里还是英文
+project.failure.assetLibraryChangedBeforeSave	Asset library changed before saving.	Asset library changed before saving.	保存前，项目资产库已有改动；这次没有保存。	The Project Asset Library changed before saving. Nothing was saved.	中文语言包里还是英文
+project.failure.assetLibraryChangedBeforeUndo	Asset library changed before Undo.	Asset library changed before Undo.	撤销前，项目资产库已有改动；这次没有撤销。	The Project Asset Library changed before Undo. Nothing was undone.	中文语言包里还是英文
+project.failure.collectionAssetVersionUnavailable	Collection asset version is unavailable.	Collection asset version is unavailable.	项目资产库里这份资产的版本不可用。	This asset version in the Project Asset Library is unavailable.	中文语言包里还是英文
+project.failure.assetCollectionMetadataInvalid	Invalid asset collection metadata.	Invalid asset collection metadata.	项目资产库的记录无效。	The Project Asset Library record is invalid.	中文语言包里还是英文
+project.failure.assetCollectionIdentityMismatch	Asset collection identity mismatch.	Asset collection identity mismatch.	项目资产库的记录与当前项目不符。	The Project Asset Library record does not match this project.	中文语言包里还是英文
+project.failure.collectionRequestsInvalid	Invalid collection requests.	Invalid collection requests.	保存到项目资产库的请求无效。	The request to save to the Project Asset Library is invalid.	中文语言包里还是英文
+project.failure.collectionRequestIdentityMismatch	Collection request identity mismatch.	Collection request identity mismatch.	保存到项目资产库的请求与原请求不符。	The request to save to the Project Asset Library does not match the original request.	中文语言包里还是英文
+project.failure.collectionRequestFrozenOriginMismatch	Collection request differs from its frozen origin.	Collection request differs from its frozen origin.	保存到项目资产库的请求与它最初的来源不符。	The request to save to the Project Asset Library differs from its original source.	中文语言包里还是英文
+project.failure.manualCollectionIdentityMismatch	Manual collection identity mismatch.	Manual collection identity mismatch.	手动保存到项目资产库的记录与原记录不符。	The manually saved Project Asset Library record does not match the original.	中文语言包里还是英文
+project.failure.sourceContainerReferencesInvalid	Invalid source container references.	Invalid source container references.	来源容器的引用无效。	The source container has invalid references.	中文语言包里还是英文
+project.failure.sourceContainerTypeMismatch	Source container type differs from its exact saved values.	Source container type differs from its exact saved values.	来源容器的类型与保存时不一致。	The source container type differs from when it was saved.	中文语言包里还是英文
+project.failure.draggedOriginalIdentityChanged	Dragged original identity changed.	Dragged original identity changed.	拖入的原件已被替换。	The dragged original file was replaced.	中文语言包里还是英文
+project.failure.draggedOriginalBytesChangedBeforeRegistration	Dragged original bytes changed before registration.	Dragged original bytes changed before registration.	拖入的原件在加入项目前被修改，没有加入。	The dragged original file changed before it was added. It was not added to the project.	中文语言包里还是英文
+chat.error.artifactSaveBusy	成果正在保存，或项目已离开。	The artifact is being saved, or the project is no longer active.	结果正在保存，或项目已关闭。	The result is being saved, or the project was closed.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.projectChatTooLarge	完整对话及成果超过 16MiB；未更改现有版本，请在新的独立项目中保存。	The complete chat and artifacts exceed 16 MiB. The existing version was not changed; save in a new independent project.	完整对话和结果超过 16 MiB，现有版本未改动。请在新的独立项目中保存。	The full conversation and its results exceed 16 MiB. The existing version was not changed. Save it in a new, separate project.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；数字与单位间加空格
+chat.error.retainTemporary	长期保存入口不可用；成果仍在临时对话。	Long term saving is unavailable. The artifact remains in the temporary conversation.	无法长期保存；结果仍在临时对话中。	Long-term saving is unavailable. The result is still in the temporary conversation.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+consistency.ownedIssue.e32	长期保存入口不可用；成果仍在临时对话。	The persistent save destination is unavailable. The result remains in the temporary conversation.	无法长期保存；结果仍在临时对话中。	Long-term saving is unavailable. The result is still in the temporary conversation.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；与 chat.error.retainTemporary 同文
+chat.error.artifactNotUTF8	成果不是 UTF-8 文字。	The artifact is not UTF-8 text.	这个结果不是 UTF-8 文字。	This result is not UTF-8 text.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.artifactVersionChanged	成果版本或来源已变化；未覆盖已有版本。	The artifact version or source changed. The existing version was not overwritten.	结果的版本或来源已改变，没有覆盖已有版本。	The result's version or source changed. The existing version was not overwritten.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.artifactVersionConflict	此成果版本已有不同内容；请重新打开最新版本。	This artifact version already has different content. Reopen the latest version.	这个结果版本已有不同内容，请重新打开最新版本。	This version of the result already has different content. Reopen the latest version.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.artifactVersionLimit	成果版本已达保存上限。	The artifact version limit has been reached.	这个结果的版本数已达上限。	This result has reached its version limit.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.temporaryBackup	临时对话不进入常规备份，请显式保存成果。	Temporary conversations are not included in regular backups. Save the artifact explicitly.	临时对话不进入常规备份。请保存需要的结果。	Temporary conversations are not included in regular backups. Save the results you need.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.artifactContentMismatch	已保存成果与提交的版本不一致。	The saved artifact did not match the submitted version.	已保存的结果与提交的版本不一致。	The saved result does not match the submitted version.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.artifactOutputMissing	已保存成果缺少已发布的输出资产。	The saved artifact has no published output asset.	已保存的结果缺少它的输出资产。	The saved result is missing its output asset.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.missingAnalysisArtifact	分析成果不存在。	The analysis result no longer exists.	分析结果已不存在。	The analysis result no longer exists.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.analysisTargetChanged	原对话或结果已改变；未打开其他对话的成果。	The original conversation or result has changed. No result from another conversation was opened.	原对话或结果已改变，没有打开其他对话的结果。	The original conversation or result has changed. No result from another conversation was opened.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.error.invalidArtifactVersions	成果版本数量或身份无效。	The artifact versions have an invalid count or identity.	结果的版本数量或标识无效。	The result has an invalid version count or identifier.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；“身份”改“标识”（01 §2.4：不出现代码里的名词）
+chat.error.artifactConversationMismatch	成果不属于本对话或未发布。	The artifact does not belong to this conversation or has not been published.	这个结果不属于本对话，或尚未保存。	This result does not belong to this conversation or has not been saved.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+refinement.chat.materialsAndResults	资产与成果	Assets and results	资产与结果	Assets and results	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.savedAnswers	回答成果	Saved answers	已保存的回答	Saved answers	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.newArtifact	新建可编辑成果	New Editable Artifact	新建可编辑结果	New Editable Result	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+chat.editArtifact	建立可编辑成果…	Create editable artifact…	新建可编辑结果…	Create Editable Result…	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；命令用标题式大写
+metadata.panel.workspace.publishesAsset	在项目中保存新成果	Saves a new project asset	在项目中保存新的资产	Saves a new project asset	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；与英文一致
+chat.toolsPanel.runsOnlyInBundledCPythonWASINoNetworkHostFiles	仅在内置 CPython/WASI 中执行，不能访问网络、宿主文件或凭据，不支持 pip 和原生扩展。选中的文字/CSV 以只读副本提供；guest 时限 30 秒、线性内存 256 MiB。成果由您决定是否保存。	Runs only in bundled CPython/WASI. No network, host files, credentials, pip or native extensions. Selected text/CSV files are copied read-only. 30s guest time, 256 MiB linear memory; results are saved only when you choose.	仅在内置 CPython/WASI 中运行，不能访问网络、本机文件或凭据，不支持 pip 和原生扩展。选中的文字或 CSV 以只读副本提供；每次最多运行 30 秒、使用 256 MiB 内存。结果由你决定是否保存。	Runs only in the bundled CPython/WASI. No network, local files, credentials, pip or native extensions. Selected text or CSV files are provided as read-only copies. Each run is limited to 30 seconds and 256 MiB of memory. Results are saved only when you choose.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）；“宿主”“guest”“线性内存”是内部用语
+chat.toolsPanel.useCsvStatisticsFromPythonSStandardLibraryDResult	可使用标准库 csv/statistics。d_result.publish(name, kind, text) 提交 .txt/.csv/.svg 成果，不会自行写入项目。	Use csv/statistics from Python’s standard library. d_result.publish(name, kind, text) offers a .txt/.csv/.svg artifact; it never writes to your project by itself.	可使用标准库 csv 和 statistics。用 d_result.publish(name, kind, text) 提交 .txt、.csv 或 .svg 结果，不会自行写入项目。	You can use csv and statistics from the Python standard library. d_result.publish(name, kind, text) offers a .txt, .csv or .svg result; it never writes to your project by itself.	术语：“成果 / artifact”统一为“结果 / result”（07 术语表）
+state.notice.recordingUnavailable	"无法开始录音。
+当前项目会话未启用录音能力。"	"Recording cannot start.
+Recording is not enabled for the current project session."	"无法开始录音。
+当前项目没有启用录音。"	"Recording cannot start.
+Recording is not enabled for the current project."	去掉代码用语“会话 / session”（01 §2.4）
+media.audio.unavailable.projectRecordingNotEnabled	音频设备或操作不可用：当前项目会话未启用录音能力	Audio device or operation unavailable: Recording is not enabled for the current project session.	无法使用音频设备：当前项目没有启用录音。	The audio device is unavailable: recording is not enabled for the current project.	去掉代码用语“会话 / session”（01 §2.4）
+project.failure.projectSessionClosed	无法访问或保存项目文件：项目会话已关闭，请重新打开项目。请检查磁盘连接、可用空间和访问权限。	Could not access or save project files: The project session has been closed. Reopen the project. Check the disk connection, available space, and access permissions.	项目已关闭，无法访问或保存它的文件。请重新打开项目。	The project was closed, so its files could not be accessed or saved. Reopen the project.	去掉代码用语“会话 / session”（01 §2.4）；原文两句建议互相矛盾
+chat.error.missingTextSnapshot	无法读取这份文字附件，请重新添加。	This text attachment could not be read. Please add it again.	无法读取这份文字附件，请重新添加。	This text attachment could not be read. Add it again.	英文不写 Please（01 §2.6）
+workflow.management.failed	保存失败，请重试保存。	Saving failed. Please try saving again.	保存失败，请重试。	Saving failed. Try again.	英文不写 Please（01 §2.6）；“请重试保存”重复
+workflow.save.failed	保存失败，请重试保存。	Saving failed. Please try saving again.	保存失败，请重试。	Saving failed. Try again.	英文不写 Please（01 §2.6）；“请重试保存”重复
+workflow.batch.state.savingBlocked	保存失败，请重试保存。	Saving failed. Please try saving again.	保存失败，请重试。	Saving failed. Try again.	英文不写 Please（01 §2.6）；“请重试保存”重复
+tips.pending	购买正在等待确认。完成后会更新状态，请勿重复提交。	The purchase is awaiting approval. Its status will update when it completes. Please do not submit it again.	购买正在等待确认。完成后会更新状态，请勿重复提交。	The purchase is awaiting approval. Its status will update when it completes. Do not submit it again.	英文不写 Please（01 §2.6）
+project.job.recoveredImage	已恢复生成后尚未登记的图片；任务完整结束记录缺失，请检查结果。	A generated image that had not been recorded has been recovered. The task completion record is missing. Please check the result.	已找回一张生成后尚未登记的图像，但这次任务的结束记录缺失。请检查结果。	A generated image that had not been recorded was recovered, but the task completion record is missing. Check the result.	英文不写 Please（01 §2.6）；“图片”按术语表写“图像”
+metadata.panel.applyProperties	应用尺寸与时间条件	Apply Size & Time Conditions	应用尺寸与时间条件	Apply Size and Time Conditions	英文不用 &（02 §2）
+metadata.panel.calls	登记的运行与调用	Recorded Runs & Calls	登记的运行与调用	Recorded Runs and Calls	英文不用 &（02 §2）
+metadata.panel.description	说明与组织	Description & organization	说明与组织	Description and organization	英文不用 &（02 §2）
+metadata.panel.exactVersion	精确模型及版本	Exact Model & Revision	精确模型及版本	Exact Model and Revision	英文不用 &（02 §2）
+metadata.panel.files	文件与导出	Files & Export	文件与导出	Files and Export	英文不用 &（02 §2）
+metadata.panel.raw	原始本地请求与来源（可能包含私有路径或文本）	Local Request & Source (May Contain Private Paths or Text)	原始本地请求与来源（可能包含私有路径或文本）	Local Request and Source (May Contain Private Paths or Text)	英文不用 &（02 §2）
+metadata.panel.rights	作者、许可与拍摄时间	Author, rights & capture time	作者、许可与拍摄时间	Author, rights and capture time	英文不用 &（02 §2）
+metadata.panel.searchResults	搜索结果名称、说明和标签	Search result names, notes & tags	搜索结果名称、说明和标签	Search result names, notes and tags	英文不用 &（02 §2）
+metadata.panel.source	生成与来源	Generation & sources	生成与来源	Generation and sources	英文不用 &（02 §2）
+metadata.panel.sourceFilterHint	模型和直接来源可从对象的“生成与来源”加入条件。保存检索会保存这些条件和明确范围，不修改对象。	Add model and direct-source filters from an item’s “Generation & sources”. Saving filters preserves these conditions and their scope without changing the item.	模型和直接来源可从对象的“生成与来源”加入条件。保存检索会保存这些条件和明确范围，不修改对象。	Add model and direct-source filters from an item’s “Generation and sources”. Saving filters preserves these conditions and their scope without changing the item.	英文不用 &（02 §2）
+metadata.panel.typed	资产属性与范围	Asset properties & scope	资产属性与范围	Asset properties and scope	英文不用 &（02 §2）
+modelManagement.resources	模型与文件	Models & Files	模型与文件	Models and Files	英文不用 &（02 §2）
+metadata.panel.technicalDetails	技术信息与完整身份	Technical information & full identity	技术信息与完整身份	Technical information and full identity	英文不用 &（02 §2）
+semantics.saveFlows	保存所有流程与运行记录	Save All Workflows & Run Records	保存所有流程与运行记录	Save All Workflows and Run Records	英文不用 &（02 §2）
+metadata.panel.workspace.ioPrograms	输入与检查	Inputs & inspection	输入与检查	Inputs and inspection	英文不用 &（02 §2）
+metadata.panel.workspace.conversionPrograms	转换与处理	Transform & process	转换与处理	Transform and process	英文不用 &（02 §2）
+consistency.help.WORKSPACE-ACTIVITY.name	活动与运行历史	Activity & run history	活动与运行历史	Activity and run history	英文不用 &（02 §2）
+metadata.panel.workspace.modelSpecification	精度、组件与来源	Precision, Components & Sources	精度、组件与来源	Precision, Components and Sources	英文不用 &（02 §2）
+metadata.panel.workspace.batches	批次与筛选	Batches & Review	批次与筛选	Batches and Review	英文不用 &（02 §2）
+metadata.panel.workspace.receivers	接收功能与兼容性	Receiving Functions & Compatibility	接收功能与兼容性	Receiving Functions and Compatibility	英文不用 &（02 §2）
+modelManagement.storageTitle	模型存储与下载	Model Storage & Downloads	模型存储与下载	Model Storage and Downloads	英文不用 &（02 §2）
+chat.error.contextTooLarge	完整对话消息超过 1MiB；请显式开启新对话或分叉较短路径。	The complete chat messages exceed 1 MiB. Start a new conversation or fork a shorter path explicitly.	完整对话消息超过 1 MiB；请显式开启新对话或分叉较短路径。	The complete chat messages exceed 1 MiB. Start a new conversation or fork a shorter path explicitly.	数字与单位之间加空格（01 §2.5）
+chat.error.draftTooLarge	草稿超过 1MiB。	The draft exceeds 1 MiB.	草稿超过 1 MiB。	The draft exceeds 1 MiB.	数字与单位之间加空格（01 §2.5）
+chat.error.invalidMessageSize	消息为空或超过 1MiB。	The message is empty or exceeds 1 MiB.	消息为空或超过 1 MiB。	The message is empty or exceeds 1 MiB.	数字与单位之间加空格（01 §2.5）
+chat.error.systemPromptLimit	系统提示超过 64KiB。	The system prompt exceeds 64 KiB.	系统提示超过 64 KiB。	The system prompt exceeds 64 KiB.	数字与单位之间加空格（01 §2.5）
+chat.error.textSourceLimit	TXT/MD 来源必须是不超过 512KiB 的 UTF-8。	A TXT or MD source must be UTF-8 and no larger than 512 KiB.	TXT/MD 来源必须是不超过 512 KiB 的 UTF-8。	A TXT or MD source must be UTF-8 and no larger than 512 KiB.	数字与单位之间加空格（01 §2.5）
+chat.error.importFileLimit	对话导入限 2MiB 普通文件。	Conversation import requires a regular file no larger than 2 MiB.	对话导入限 2 MiB 普通文件。	Conversation import requires a regular file no larger than 2 MiB.	数字与单位之间加空格（01 §2.5）
+chat.error.presetFileLimit	预设文件不能超过 2MiB。	A preset file must be no larger than 2 MiB.	预设文件不能超过 2 MiB。	A preset file must be no larger than 2 MiB.	数字与单位之间加空格（01 §2.5）
+consistency.ownedIssue.e29	对话导入限 2MiB 普通文件。	Conversation import requires a regular file no larger than 2 MiB.	对话导入限 2 MiB 普通文件。	Conversation import requires a regular file no larger than 2 MiB.	数字与单位之间加空格（01 §2.5）
+consistency.ownedIssue.e30	预设文件不能超过 2MiB。	The preset file must be no larger than 2 MiB.	预设文件不能超过 2 MiB。	The preset file must be no larger than 2 MiB.	数字与单位之间加空格（01 §2.5）
+workflow.issue.chatTemplateSize	聊天模板必须是至多 64KiB 的文字。	The chat template must be text no larger than 64 KiB.	聊天模板必须是至多 64 KiB 的文字。	The chat template must be text no larger than 64 KiB.	数字与单位之间加空格（01 §2.5）
+workflow.issue.messageToolsParsingBudget	消息或工具声明超过 1MiB 解析预算。	The messages or tool declarations exceed the 1 MiB parsing budget.	消息或工具声明超过 1 MiB 解析预算。	The messages or tool declarations exceed the 1 MiB parsing budget.	数字与单位之间加空格（01 §2.5）
+workflow.issue.messageToolsArrayRequired	消息和工具必须是对象数组，且不超过 1MiB。	Messages and tools must be arrays of objects no larger than 1 MiB.	消息和工具必须是对象数组，且不超过 1 MiB。	Messages and tools must be arrays of objects no larger than 1 MiB.	数字与单位之间加空格（01 §2.5）
+project.failure.chatRecordSizeLimit	对话记录超过 16MiB，原件未被替换。	The chat record exceeds 16 MiB. The original was not replaced.	对话记录超过 16 MiB，原件未被替换。	The chat record exceeds 16 MiB. The original was not replaced.	数字与单位之间加空格（01 §2.5）
+chat.error.retainUnavailable	长期保存入口不可用。	Long term saving is unavailable.	长期保存入口不可用。	Long-term saving is unavailable.	英文作定语时写 long-term
+chat.error.independentSaveLocation	请选择独立的长期保存位置。	Choose an independent location for long term saving.	请选择独立的长期保存位置。	Choose an independent location for long-term saving.	英文作定语时写 long-term
+chat.error.knowledgeCollectionUnavailable	临时对话不连接长期资料集合，或项目正在关闭。	A temporary conversation cannot connect to a long term knowledge collection, or the project is closing.	临时对话不连接长期资料集合，或项目正在关闭。	A temporary conversation cannot connect to a long-term knowledge collection, or the project is closing.	英文作定语时写 long-term
+chat.error.temporaryMemoryExtraction	临时对话不提取长期记忆。	Temporary conversations do not extract long term memory.	临时对话不提取长期记忆。	Temporary conversations do not extract long-term memory.	英文作定语时写 long-term
+chat.error.temporaryMemoryRead	临时对话不读取长期记忆。	Temporary conversations do not read long term memory.	临时对话不读取长期记忆。	Temporary conversations do not read long-term memory.	英文作定语时写 long-term
+chat.error.temporaryMemoryWrite	临时对话不写入长期记忆。	Temporary conversations do not write long term memory.	临时对话不写入长期记忆。	Temporary conversations do not write long-term memory.	英文作定语时写 long-term
