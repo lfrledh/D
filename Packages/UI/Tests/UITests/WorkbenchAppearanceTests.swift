@@ -14,6 +14,7 @@ import Testing
         for (clarity, expected) in samples {
             #expect(abs(WorkbenchPanelTint.expandedSidebar.opacity(strength: clarity) - expected) < 1e-9)
             #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: clarity) - expected) < 1e-9)
+            #expect(abs(WorkbenchPanelTint.runPlan.opacity(strength: clarity) - expected) < 1e-9)
         }
         #expect(abs(WorkbenchResolvedAppearance.nativeTintOpacity(strength: 0.55) - 0.1575) < 1e-9)
     }
@@ -236,10 +237,12 @@ import Testing
                             try #require(active.count == rest.count)
                             let changed = rest.indices.filter { rest[$0] != active[$0] }
                             #expect(changed.count > 20)
-                            #expect(changed.allSatisfy { pixel in
-                                tolerance.contains(CGPoint(x: (CGFloat(pixel % width) + 0.5) / CGFloat(sizeScale),
-                                                          y: (CGFloat(pixel / width) + 0.5) / CGFloat(sizeScale)))
-                            }, "The app-owned feedback stays within the slot, including with glass enabled")
+                            let outside = changed.filter { pixel in
+                                !tolerance.contains(CGPoint(x: (CGFloat(pixel % width) + 0.5) / CGFloat(sizeScale),
+                                                           y: (CGFloat(pixel / width) + 0.5) / CGFloat(sizeScale)))
+                            }
+                            #expect(outside.isEmpty,
+                                    "Unexpected pixels for \(material)/\(scheme), selection \(selection), \(feedback), slot \(slot), row width \(width): \(outside.prefix(10))")
                         }
                     }
                 }

@@ -755,7 +755,8 @@ public struct WorkflowCanvasView: View {
                 WorkflowWorkspaceRunPlan(controller: controller, draft: draft, close: { workspaceDraft = nil },
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true })
-                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
+                    .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
+                    .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous), tint: .runPlan)
             } else if runSettingsVisible {
                 runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
             }
