@@ -373,7 +373,15 @@ struct ImageReferencePixelsTests {
         for chunks in [[mastering], [light], [p3, mastering], [p3, light], [p3, p3]] {
             let png = try PNGFixture.png(colorChunks: chunks)
             #expect(throws: ImageReferencePixelsError.unsupportedColor) {
-                try ImageReferencePixels.originalImageMetadata(png, mediaType: "image/png")
+                try ImageReferencePixels.inspect(png, mediaType: "image/png", autoFit: false, quick: false)
+            }
+            if chunks == [p3, p3] {
+                #expect(throws: ImageReferencePixelsError.unsupportedColor) {
+                    try ImageReferencePixels.originalImageMetadata(png, mediaType: "image/png")
+                }
+            } else {
+                let metadata = try ImageReferencePixels.originalImageMetadata(png, mediaType: "image/png")
+                #expect(metadata.width == 256 && metadata.colorSpace == nil)
             }
         }
 
@@ -382,6 +390,28 @@ struct ImageReferencePixelsTests {
             metadata: [palette, p3], scanlines: PNGFixture.blankScanlines(width: 32, channels: 1))
         #expect(throws: ImageReferencePixelsError.unsupportedColor) {
             try ImageReferencePixels.decodePNG(lateCICP)
+        }
+    }
+
+    @Test func originalAcceptsLargeIDATWithoutChangingReferenceDecodeBudget() async throws {
+        let rows = PNGFixture.blankScanlines(width: 4096, height: 3072, channels: 3)
+        let idat = try PNGFixture.compress(rows, level: Z_NO_COMPRESSION)
+        #expect(idat.count > 32 * 1024 * 1024)
+        let input = try PNGFixture.png(width: 4096, height: 3072, idat: idat)
+        let metadata = try ImageReferencePixels.originalImageMetadata(input, mediaType: "image/png")
+        #expect(metadata.width == 4096 && metadata.height == 3072)
+        #expect(throws: ImageReferencePixelsError.resourceLimitExceeded) {
+            try ImageReferencePixels.inspect(input, mediaType: "image/png", autoFit: true, quick: false)
+        }
+        try await withFixture { fixture in
+            let source = try await ProjectStore.create(at: fixture.project, name: "Original")
+            let target = try await ProjectStore.create(at: fixture.directory.appendingPathComponent("Copy.dproject"), name: "Copy")
+            let original = try await source.importWorkflowPNG(input, name: "Large original")
+            let copied = try await target.copyWorkflowAsset(original.record.reference, from: source)
+            #expect(copied.sha256 == original.record.reference.sha256)
+            #expect(try await target.workflowData(copied) == input)
+            try await target.close()
+            try await source.close()
         }
     }
 
@@ -553,14 +583,14 @@ enum PNGFixture {
         return output as Data
     }
 
-    static func compress(_ input: Data) throws -> Data {
+    static func compress(_ input: Data, level: Int32 = Z_BEST_SPEED) throws -> Data {
         var capacity = compressBound(uLong(input.count))
         var output = Data(count: Int(capacity))
         let status: Int32 = input.withUnsafeBytes { source in
             output.withUnsafeMutableBytes { target in
                 compress2(target.bindMemory(to: UInt8.self).baseAddress, &capacity,
                           source.bindMemory(to: UInt8.self).baseAddress,
-                          uLong(input.count), Z_BEST_SPEED)
+                          uLong(input.count), level)
             }
         }
         guard status == Z_OK else { throw FixtureError.compression }

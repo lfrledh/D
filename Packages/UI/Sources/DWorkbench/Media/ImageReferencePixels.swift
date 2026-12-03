@@ -132,13 +132,14 @@ public struct ImageReferencePixels: Sendable {
 
     /// Original assets retain their stored dimensions and are admitted without decoding pixels.
     static func originalImageMetadata(_ data: Data, mediaType: String) throws -> MediaMetadata {
-        let (container, _, properties) = try imageSource(data, mediaType: mediaType)
+        let (container, _, properties) = try imageSource(data, mediaType: mediaType, originalAttributes: true)
         return .init(width: container.width, height: container.height,
                      bitDepth: properties[kCGImagePropertyDepth as String] as? Int,
-                     colorSpace: properties[kCGImagePropertyProfileName as String] as? String)
+                     colorSpace: container.preservesColorDescription ? properties[kCGImagePropertyProfileName as String] as? String : nil)
     }
 
-    private static func imageSource(_ data: Data, mediaType: String, collectPNGScanlines: Bool = false)
+    private static func imageSource(_ data: Data, mediaType: String, collectPNGScanlines: Bool = false,
+                                    originalAttributes: Bool = false)
         throws -> (ReferenceImageContainer, CGImageSource, [String: Any]) {
         guard data.count <= maximumInputBytes else { throw ImageReferencePixelsError.inputTooLarge }
         let bytes = Data(data)
@@ -147,7 +148,7 @@ public struct ImageReferencePixels: Sendable {
         let png = actualType == "image/png"
         let type = png ? "public.png" : "public.jpeg"
         let container = try png
-            ? ReferencePNG.validate(bytes, collectScanlines: collectPNGScanlines)
+            ? ReferencePNG.validate(bytes, collectScanlines: collectPNGScanlines, originalAttributes: originalAttributes)
             : ReferenceJPEG.validate(bytes)
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(container.sanitized as CFData, options),
@@ -319,6 +320,7 @@ private struct ReferenceImageContainer {
     let orientation: Int
     let hasColorDescription: Bool
     let sanitized: Data
+    var preservesColorDescription = true
     var pngScanlines: ReferencePNG.Scanlines? = nil
 }
 
@@ -337,7 +339,8 @@ private enum ReferencePNG {
         case displayP3
     }
 
-    static func validate(_ input: Data, collectScanlines: Bool) throws -> ReferenceImageContainer {
+    static func validate(_ input: Data, collectScanlines: Bool, originalAttributes: Bool) throws -> ReferenceImageContainer {
+        let idatLimit = originalAttributes ? maximumInputBytes : maximumIDATBytes
         var offset = signature.count
         var chunkCount = 0
         var width = 0, height = 0, channels = 0
@@ -350,6 +353,8 @@ private enum ReferencePNG {
         var header: Data?, endChunk: Data?, palette: Data?, transparency: Data?
         var srgb: Data?, gamma: Data?, chromaticities: Data?, icc: Data?
         var codingColor: CodingColor?
+        var sawCICP = false
+        var unrepresentedColor = false
         var imageChunks: [Range<Int>] = []
 
         while offset < input.count {
@@ -372,7 +377,7 @@ private enum ReferencePNG {
             offset = raw.upperBound
             switch type {
             case "IDAT":
-                guard idatBytes <= maximumIDATBytes - length else { throw ImageReferencePixelsError.resourceLimitExceeded }
+                guard idatBytes <= idatLimit - length else { throw ImageReferencePixelsError.resourceLimitExceeded }
                 idatBytes += length
             case "IHDR":
                 guard length == 13 else { throw ImageReferencePixelsError.invalid }
@@ -383,8 +388,11 @@ private enum ReferencePNG {
             case "cICP":
                 guard length == 4 else { throw ImageReferencePixelsError.unsupportedColor }
             case "mDCV", "cLLI":
-                // This RGB8 path has no mastering-display or content-light tone mapping.
-                throw ImageReferencePixelsError.unsupportedColor
+                guard originalAttributes, length == (type == "mDCV" ? 24 : 8) else {
+                    throw ImageReferencePixelsError.unsupportedColor
+                }
+                try addMetadata(length, total: &metadataBytes)
+                unrepresentedColor = true
             case "sRGB", "gAMA", "cHRM", "tRNS":
                 guard length <= 256 else { throw ImageReferencePixelsError.invalid }
             default:
@@ -471,13 +479,16 @@ private enum ReferencePNG {
                 try validateICC(payload, monochrome: colorType == 0 || colorType == 4)
                 icc = Data(input[raw])
             case "cICP":
-                guard !finishedIDAT, palette == nil, codingColor == nil else {
+                guard !finishedIDAT, palette == nil, !sawCICP else {
                     throw ImageReferencePixelsError.unsupportedColor
                 }
+                sawCICP = true
                 // PNG 3 §11.3.2.6 and H.273: primaries, transfer, RGB matrix, full range.
                 switch Array(payload) {
                 case [1, 13, 0, 1]: codingColor = .sRGB
                 case [12, 13, 0, 1]: codingColor = .displayP3
+                case _ where originalAttributes && payload[2] == 0 && payload[3] <= 1:
+                    unrepresentedColor = true
                 default: throw ImageReferencePixelsError.unsupportedColor
                 }
             case "acTL", "fcTL", "fdAT":
@@ -497,7 +508,7 @@ private enum ReferencePNG {
         }
 
         guard sawEnd, let header, let endChunk else { throw ImageReferencePixelsError.invalid }
-        if codingColor == nil, srgb != nil {
+        if !sawCICP, srgb != nil {
             guard icc == nil else { throw ImageReferencePixelsError.unsupportedColor }
             if let gamma, try readUInt32(gamma, at: 8) != 45_455 { throw ImageReferencePixelsError.unsupportedColor }
             if let chromaticities, !isCanonicalSRGB(Data(chromaticities[8..<40])) {
@@ -524,6 +535,7 @@ private enum ReferencePNG {
         sanitized.append(endChunk)
         return .init(width: width, height: height, orientation: orientation ?? 1,
             hasColorDescription: !colorChunks.isEmpty, sanitized: sanitized,
+            preservesColorDescription: !unrepresentedColor,
             pngScanlines: collectScanlines
                 ? .init(compressed: idat, width: width, height: height,
                         bitsPerPixel: channels * Int(bitDepth), interlace: interlace)

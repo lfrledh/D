@@ -529,12 +529,21 @@ private struct QuickMaterialAssetChip: View {
                 try Task.checkCancellation()
                 name = metadata.asset.name
                 if isImageReference {
-                    // Fit information uses a property-only read. Opening the
-                    // preview remains an explicit action on this same asset.
-                    let fit = try await store.inspectWorkflowImageReference(reference, autoFit: true, quick: true)
-                    try Task.checkCancellation()
-                    referenceFit = fit
-                } else if reference.kind == .image || reference.kind == .video {
+                    do {
+                        let fit = try await store.inspectWorkflowImageReference(reference, autoFit: true, quick: true)
+                        try Task.checkCancellation()
+                        referenceFit = fit
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        referenceIssue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+                        // Only geometry failures have already passed the container safety checks.
+                        switch error as? ImageReferencePixelsError {
+                        case .tooSmall, .tooNarrow, .unsupportedDimensions: break
+                        default: return
+                        }
+                    }
+                }
+                if reference.kind == .image || reference.kind == .video {
                     let result = try await thumbnails.preview(version: nil, pixels: 48) { [store, reference] in
                         try await store.readOnlyAsset(id: reference.assetID, reference: reference)
                     }
@@ -545,9 +554,7 @@ private struct QuickMaterialAssetChip: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                let diagnostic = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
-                if isImageReference { referenceIssue = diagnostic }
-                else { issue = diagnostic }
+                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
             }
         }
     }
