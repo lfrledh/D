@@ -86,23 +86,28 @@ struct ChatSettingsDisclosureStyle: DisclosureGroupStyle {
 }
 
 /// The existing format editor still owns the draft, validation and Apply action.
-struct ChatFormatPopoverStyle: DisclosureGroupStyle {
+struct ChatFormatPopover<Editor: View>: View {
     let title: String
     let value: String
 
-    func makeBody(configuration: Configuration) -> some View {
+    @ViewBuilder let editor: () -> Editor
+    @State private var isPresented = false
+
+    var body: some View {
         HStack(spacing: WorkbenchDesign.Space.block) {
-            configuration.label
+            Text(title)
             Spacer(minLength: 0)
-            Button { configuration.isExpanded.toggle() } label: {
+            Button { isPresented.toggle() } label: {
                 ChatSettingsMenuLabel(title: value)
             }
             .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             .help(title).accessibilityLabel(title).accessibilityValue(value)
-            .popover(isPresented: configuration.$isExpanded, arrowEdge: .trailing) {
+            .workbenchPopover(isPresented: $isPresented, title: title) {
                 WorkbenchScrollView {
-                    configuration.content.disclosureGroupStyle(.automatic).padding(WorkbenchDesign.Space.contentInset)
-                }.frame(width: 300, height: 360)
+                    editor()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(WorkbenchDesign.Space.contentInset)
+                }
             }
         }
         .frame(minHeight: WorkbenchDesign.Height.row)

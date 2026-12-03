@@ -36,7 +36,8 @@ struct ChatOutputFormatPanel: View {
     }
     private func load() { kind = saved.kind; schemaText = encodedSchema(saved); issue = nil }
     var body: some View {
-        DisclosureGroup(workflowText(language, "chat.outputFormatPanel.responseFormat")) {
+        ChatFormatPopover(title: workflowText(language, "chat.outputFormatPanel.responseFormat"),
+                          value: name(saved.kind)) {
             VStack(alignment: .leading, spacing: 8) {
                 WorkbenchPicker(workflowText(language, "chat.outputFormatPanel.format"), selection: $kind) {
                     WorkbenchChoiceForEach([ChatOutputFormat.Kind.automatic, .plainText, .markdown, .json, .schema], id: \.self) { value in

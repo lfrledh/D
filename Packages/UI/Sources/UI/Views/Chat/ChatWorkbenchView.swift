@@ -2207,8 +2207,6 @@ struct ChatWorkbenchView: View {
                 presetsRow(session)
                 separator
                 ChatOutputFormatPanel(chat: chat, sessionID: session.id)
-                    .disclosureGroupStyle(ChatFormatPopoverStyle(
-                        title: newLabel("outputFormatPanel.responseFormat"), value: outputFormatName(session)))
                     .id(session.id.uuidString + ":output-format")
                 separator
                 DisclosureGroup(newLabel("contextMemory"), isExpanded: $contextExpanded) {
@@ -2310,16 +2308,6 @@ struct ChatWorkbenchView: View {
                 .help(title).accessibilityLabel(title)
         }.frame(minHeight: WorkbenchDesign.Height.row)
             .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
-    }
-
-    private func outputFormatName(_ session: ChatSession) -> String {
-        switch session.outputFormat?.kind ?? .automatic {
-        case .automatic: newLabel("outputFormatPanel.noPreference")
-        case .plainText: newLabel("artifactEditor.plainText")
-        case .markdown: "Markdown"
-        case .json: "JSON"
-        case .schema: newLabel("outputFormatPanel.dStructuredSchema")
-        }
     }
 
     private func nativeEditorHeight(lines: Int, font: NSFont) -> CGFloat {
