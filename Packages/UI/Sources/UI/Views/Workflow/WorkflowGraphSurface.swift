@@ -585,6 +585,7 @@ struct WorkflowGraphSurface: View {
         WorkflowCanvasViewportInput(
             tool: tool,
             onHandPressedChanged: { handPointer.pressed = $0 },
+            onNodePressedChanged: { handPointer.pressedNode = $0 },
             onRequestKeyboardFocus: onRequestKeyboardFocus,
             interactionScope: scope,
             wheelZoom: scrollTracking.wheelZoom,
@@ -1494,8 +1495,8 @@ private struct WorkflowNodeCard: View {
                 .modifier(WorkflowHandPointerStyle(presentation: pointerPresentation, tool: tool))
                 .frame(width: cardWidth * scale)
                 .workbenchPanel(in: shape)
-                .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor,
-                    focusOverride: false))
+                .modifier(WorkflowNodePressFeedback(nodeID: node.id, presentation: pointerPresentation,
+                    shape: shape, ink: palette.foregroundColor))
         }
         .overlay {
             if selected {
@@ -2029,6 +2030,18 @@ final class WorkflowCanvasNodeDragPresentation {
 }
 
 // Observe cursor feedback at the leaf, not while constructing graph/card content.
+private struct WorkflowNodePressFeedback: ViewModifier {
+    let nodeID: UUID
+    let presentation: WorkflowCanvasPointerPresentation
+    let shape: WorkbenchControlShape
+    let ink: Color
+
+    func body(content: Content) -> some View {
+        content.modifier(WorkbenchButtonFeedback(shape: shape, isPressed: presentation.pressedNode == nodeID,
+            ink: ink, focusOverride: false))
+    }
+}
+
 private struct WorkflowHandPointerStyle: ViewModifier {
     let presentation: WorkflowCanvasPointerPresentation
     let tool: WorkflowCanvasTool

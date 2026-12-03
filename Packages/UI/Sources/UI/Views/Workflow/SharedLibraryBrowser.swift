@@ -446,8 +446,9 @@ struct WorkflowLibraryRowFeedback: ViewModifier {
         let shape = WorkbenchControlShape.block
         content
             .background(selected ? palette.ink(WorkbenchDesign.Ink.listSelected) : .clear, in: shape)
-            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor,
-                hoverOpacity: tracksHover ? WorkbenchDesign.Ink.hover : 0, focusOverride: focused))
+            .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor,
+                hoverOpacity: tracksHover ? WorkbenchDesign.Ink.hover : 0, focusOverride: focused,
+                observesPress: tracksHover))
             .overlay(alignment: .leading) {
                 if focused { Capsule().fill(palette.accentColor).frame(width: WorkbenchDesign.Control.focusMarkerWidth, height: WorkbenchDesign.Control.labelIndicatorHeight).allowsHitTesting(false) }
             }

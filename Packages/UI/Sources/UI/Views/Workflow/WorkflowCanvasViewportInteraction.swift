@@ -4,6 +4,7 @@ import Observation
 
 @MainActor @Observable final class WorkflowCanvasPointerPresentation {
     var pressed = false
+    var pressedNode: UUID?
 }
 
 enum WorkflowCanvasTool: String, CaseIterable {
@@ -215,6 +216,7 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
     typealias Coordinator = Void
     var tool: WorkflowCanvasTool = .pointer
     var onHandPressedChanged: (Bool) -> Void = { _ in }
+    var onNodePressedChanged: (UUID?) -> Void = { _ in }
     var onRequestKeyboardFocus: () -> Void = {}
     var interactionScope: WorkflowCanvasScope? = nil
     var wheelZoom: WorkflowCanvasWheelZoom? = nil
@@ -248,6 +250,7 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
         view.wheelZoom = wheelZoom
         view.wheelLayout = wheelLayout
         view.onHandPressedChanged = onHandPressedChanged
+        view.onNodePressedChanged = onNodePressedChanged
         view.onRequestKeyboardFocus = onRequestKeyboardFocus
         view.setTool(tool)
         view.pointerTarget = pointerTarget
@@ -317,6 +320,7 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
             let shift: Bool
             let pointer: (WorkflowCanvasPointerUpdate) -> Void
             let pan: (Bool, CGPoint, CGSize) -> Void
+            let observesNodePress: Bool
             var lastOffset: CGPoint?
             var lastViewport: CGSize?
             var moved = false
@@ -341,11 +345,18 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
         private(set) var tool: WorkflowCanvasTool = .pointer
         private(set) var handPressed = false
         var onHandPressedChanged: (Bool) -> Void = { _ in }
+        private var pressedNode: UUID?
+        var onNodePressedChanged: (UUID?) -> Void = { _ in }
 
         private func setHandPressed(_ pressed: Bool) {
             guard handPressed != pressed else { return }
             handPressed = pressed
             onHandPressedChanged(pressed)
+        }
+        private func setPressedNode(_ node: UUID?) {
+            guard pressedNode != node else { return }
+            pressedNode = node
+            onNodePressedChanged(node)
         }
         func setTool(_ next: WorkflowCanvasTool) {
             guard next != tool else { return }
@@ -402,9 +413,7 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 if canvasHit(event) != nil { wheelZoom?.cancel(); layoutAnchor.cancel() }
                 guard window?.isKeyWindow == true, accepts(event), navigationAllowed(),
                       let clip = enclosingScrollView?.contentView else { return false }
-                let location = clip.convert(event.locationInWindow, from: nil)
-                let point = CGPoint(x: location.x - clip.bounds.minX,
-                    y: clip.isFlipped ? location.y - clip.bounds.minY : clip.bounds.maxY - location.y)
+                let point = viewportPoint(event, in: clip)
                 let target = pointerTarget(point, clip.bounds.origin, clip.bounds.size)
                 guard target != .control else { return false }
                 takeOverNavigation()
@@ -415,7 +424,8 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 pointerSession = PointerSession(target: target, tool: tool,
                     windowStart: event.locationInWindow, point: point, offset: clip.bounds.origin,
                     viewport: clip.bounds.size, shift: event.modifierFlags.contains(.shift),
-                    pointer: onPointer, pan: onPan)
+                    pointer: onPointer, pan: onPan, observesNodePress: !event.modifierFlags.contains(.control))
+                if case .node(let id) = target, !event.modifierFlags.contains(.control) { setPressedNode(id) }
                 setHandPressed(tool == .hand)
                 return true
             }
@@ -425,7 +435,17 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
             session.translation = CGSize(width: event.locationInWindow.x - session.windowStart.x,
                                           height: session.windowStart.y - event.locationInWindow.y)
             if event.type == .leftMouseDragged {
-                guard session.moved || hypot(session.translation.width, session.translation.height) >= 5 else { return true }
+                guard session.moved || hypot(session.translation.width, session.translation.height) >= 5 else {
+                    if session.observesNodePress, case .node(let id) = session.target {
+                        let inside: Bool
+                        if accepts(event), let clip = enclosingScrollView?.contentView {
+                            inside = pointerTarget(viewportPoint(event, in: clip), clip.bounds.origin, clip.bounds.size) == session.target
+                        } else { inside = false }
+                        setPressedNode(inside ? id : nil)
+                    }
+                    return true
+                }
+                setPressedNode(nil)
                 let began = !session.moved
                 session.moved = true
                 pointerSession = session
@@ -444,6 +464,7 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 } else { session.update(began ? .began : .changed) }
             } else if event.type == .leftMouseUp {
                 pointerSession = nil // Consume before controller mutations/revision changes.
+                setPressedNode(nil)
                 if session.target == .blank, session.tool == .hand {
                     if session.moved { finishPan(session) } else { session.update(.clicked) }
                 } else { session.update(session.moved ? .ended : .clicked) }
@@ -452,12 +473,19 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
             return true
         }
 
+        private func viewportPoint(_ event: NSEvent, in clip: NSClipView) -> CGPoint {
+            let location = clip.convert(event.locationInWindow, from: nil)
+            return CGPoint(x: location.x - clip.bounds.minX,
+                           y: clip.isFlipped ? location.y - clip.bounds.minY : clip.bounds.maxY - location.y)
+        }
+
         private func finishPan(_ session: PointerSession) {
             session.pan(false, session.lastOffset ?? session.offset, session.lastViewport ?? session.viewport)
         }
 
         func cancelPointer() {
             wheelZoom?.cancel()
+            setPressedNode(nil)
             guard let session = pointerSession else { return }
             pointerSession = nil
             if session.moved {

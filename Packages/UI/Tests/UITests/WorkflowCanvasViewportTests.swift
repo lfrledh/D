@@ -1,10 +1,94 @@
 import AppKit
 import DWorkbench
+import SwiftUI
 import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor
 struct WorkflowCanvasViewportTests {
+    @Test func passiveRowPressUsesThePlateAndNeverRecognizes() throws {
+        let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 216, height: 52),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let plate = CursorFixtureDocument(frame: CGRect(origin: .zero, size: .init(width: 216, height: 52)))
+        window.contentView = plate
+        defer { window.close() }
+        let bounds = WorkbenchPressBounds()
+        bounds.view = plate
+        let observer = WorkbenchPressObserver(target: nil, action: nil)
+        let click = NSClickGestureRecognizer(target: nil, action: nil)
+        plate.addGestureRecognizer(observer)
+        observer.contains = { bounds.contains($0, shape: WorkbenchControlShape.block) }
+        var changes: [Bool] = []
+        observer.onPress = { changes.append($0) }
+        func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat,
+                   modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: plate.convert(CGPoint(x: x, y: y), to: nil),
+                modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 21, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
+        }
+        #expect(!observer.canPrevent(click) && !observer.canBePrevented(by: click))
+        #expect(!observer.delaysPrimaryMouseButtonEvents && !observer.delaysSecondaryMouseButtonEvents)
+        try observer.mouseDown(with: event(.leftMouseDown, 0.5, 0.5))
+        #expect(changes.isEmpty)
+        observer.reset()
+        try observer.mouseDown(with: event(.leftMouseDown, 2, 26, modifiers: [.control]))
+        #expect(changes.isEmpty)
+        observer.reset()
+        try observer.mouseDown(with: event(.leftMouseDown, 2, 26))
+        #expect(changes == [true] && observer.state == .possible)
+        try observer.mouseDragged(with: event(.leftMouseDragged, -1, 26))
+        try observer.mouseDragged(with: event(.leftMouseDragged, 2, 26))
+        try observer.mouseUp(with: event(.leftMouseUp, 2, 26))
+        #expect(changes == [true, false, true, false] && observer.state == .failed)
+        observer.reset()
+        try observer.mouseDown(with: event(.leftMouseDown, 2, 26))
+        try observer.mouseDragged(with: event(.leftMouseDragged, 10, 26))
+        try observer.mouseUp(with: event(.leftMouseUp, 10, 26))
+        #expect(changes.suffix(2) == [true, false])
+    }
+
+    @Test func nodePressFollowsOwnedPointerWithoutTakingSeparateFocus() throws {
+        let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let scroll = NSScrollView(frame: .init(x: 0, y: 0, width: 640, height: 480))
+        let document = CursorFixtureDocument(frame: .init(x: 0, y: 0, width: 900, height: 700))
+        scroll.documentView = document; window.contentView = scroll
+        let probe = WorkflowCanvasViewportInput.ProbeView(frame: document.bounds)
+        document.addSubview(probe)
+        defer { probe.stopMonitoring(); window.close() }
+        scroll.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        let rect = CGRect(x: 100, y: 100, width: 240, height: 72)
+        let id = UUID()
+        probe.navigationAllowed = { true }
+        probe.pointerTarget = { point, _, _ in
+            WorkflowConnectionGeometry.nodePlate(rect).contains(point) ? .node(id) : .blank
+        }
+        var nodePresses: [UUID?] = []
+        var focusRequests = 0
+        var phases: [WorkflowCanvasPointerUpdate.Phase] = []
+        probe.onNodePressedChanged = { nodePresses.append($0) }
+        probe.onRequestKeyboardFocus = { focusRequests += 1 }
+        probe.onPointer = { phases.append($0.phase) }
+        func deliver(_ kind: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+            let point = clip.convert(CGPoint(x: clip.bounds.minX + x,
+                y: clip.isFlipped ? clip.bounds.minY + y : clip.bounds.maxY - y), to: nil)
+            #expect(probe.routePointer(CursorFixtureEvent(type: kind, owner: window, point: point)))
+        }
+        deliver(.leftMouseDown, 101, 101)
+        deliver(.leftMouseUp, 101, 101)
+        #expect(nodePresses.isEmpty)
+        deliver(.leftMouseDown, 102, rect.midY)
+        deliver(.leftMouseDragged, 99, rect.midY)
+        deliver(.leftMouseDragged, 102, rect.midY)
+        deliver(.leftMouseUp, 102, rect.midY)
+        #expect(nodePresses == [id, nil, id, nil])
+        #expect(focusRequests == 2)
+        #expect(phases.count == 2, "Subthreshold feedback must not add a drag or activation")
+    }
+
     @Test(arguments: [false, true])
     func newPressRecoversNodeDragWhoseReleaseWasLost(overControl: Bool) throws {
         let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 480),

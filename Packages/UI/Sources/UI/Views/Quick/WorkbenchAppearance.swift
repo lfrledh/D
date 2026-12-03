@@ -779,6 +779,135 @@ private struct WorkbenchShapeHover<S: Shape>: ViewModifier {
     }
 }
 
+/// This recognizer reports paint state only. It never recognizes a gesture or
+/// delays pointer delivery to the existing button, tap, menu or drag owner.
+final class WorkbenchPressObserver: NSGestureRecognizer {
+    var contains: (NSEvent) -> Bool = { _ in false }
+    var onPress: (Bool) -> Void = { _ in }
+    private var origin: CGPoint?
+    private var pressed = false
+
+    override func canPrevent(_ preventedGestureRecognizer: NSGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: NSGestureRecognizer) -> Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        guard !event.modifierFlags.contains(.control), contains(event) else { finish(); return }
+        origin = event.locationInWindow
+        setPressed(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        guard let origin else { return }
+        let point = event.locationInWindow
+        // An existing drag owner can enter a native tracking loop before mouse-up.
+        guard hypot(point.x - origin.x, point.y - origin.y) < 5 else { finish(); return }
+        setPressed(contains(event))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        finish()
+    }
+
+    override func mouseCancelled(with event: NSEvent) {
+        super.mouseCancelled(with: event)
+        finish()
+    }
+
+    override func reset() {
+        super.reset()
+        origin = nil
+        setPressed(false)
+    }
+
+    private func finish() {
+        origin = nil
+        setPressed(false)
+        state = .failed
+    }
+
+    private func setPressed(_ value: Bool) {
+        guard pressed != value else { return }
+        pressed = value
+        onPress(value)
+    }
+}
+
+private struct WorkbenchPassivePress: NSGestureRecognizerRepresentable {
+    let contains: (NSEvent) -> Bool
+    let onPress: (Bool) -> Void
+
+    func makeNSGestureRecognizer(context: Context) -> WorkbenchPressObserver {
+        let observer = WorkbenchPressObserver(target: nil, action: nil)
+        observer.delaysPrimaryMouseButtonEvents = false
+        observer.delaysSecondaryMouseButtonEvents = false
+        observer.delaysOtherMouseButtonEvents = false
+        updateNSGestureRecognizer(observer, context: context)
+        return observer
+    }
+
+    func updateNSGestureRecognizer(_ observer: WorkbenchPressObserver, context: Context) {
+        observer.contains = contains
+        observer.onPress = onPress
+    }
+}
+
+@MainActor final class WorkbenchPressBounds {
+    weak var view: NSView?
+
+    func contains<S: Shape>(_ event: NSEvent, shape: S) -> Bool {
+        guard let view, let window = view.window, event.window === window,
+              !view.isHiddenOrHasHiddenAncestor else { return false }
+        let point = view.convert(event.locationInWindow, from: nil)
+        return view.visibleRect.contains(point) && shape.path(in: view.bounds).contains(point)
+    }
+}
+
+private struct WorkbenchPressBoundsView: NSViewRepresentable {
+    let bounds: WorkbenchPressBounds
+
+    func makeNSView(context: Context) -> Marker {
+        let view = Marker()
+        bounds.view = view
+        return view
+    }
+
+    func updateNSView(_ view: Marker, context: Context) {}
+
+    final class Marker: NSView {
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+struct WorkbenchGestureFeedback<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var ink: Color = .primary
+    var hoverOpacity = WorkbenchDesign.Ink.hover
+    var focusOverride: Bool? = nil
+    var observesPress = true
+    @Environment(\.isEnabled) private var enabled
+    @State private var bounds = WorkbenchPressBounds()
+    @State private var pressed = false
+
+    func body(content: Content) -> some View {
+        let styled = content.modifier(WorkbenchButtonFeedback(shape: shape, isPressed: pressed, ink: ink,
+            hoverOpacity: hoverOpacity, focusOverride: focusOverride))
+        if observesPress {
+            styled
+                .background(WorkbenchPressBoundsView(bounds: bounds).accessibilityHidden(true))
+                .gesture(WorkbenchPassivePress(contains: { enabled && bounds.contains($0, shape: shape) },
+                                               onPress: { pressed = $0 }))
+                .onChange(of: enabled) { _, value in if !value { pressed = false } }
+                .onDisappear { pressed = false }
+        } else {
+            styled
+        }
+    }
+}
+
 /// Keep the native field, marked text, selection and Undo. The quiet input plate
 /// sits inside the owning surface and does not add another glass effect.
 struct WorkbenchGlassTextFieldStyle: TextFieldStyle {
@@ -825,7 +954,7 @@ struct WorkbenchItemFeedback: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: shape)
-            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, hoverOpacity: 0.05, focusOverride: focused))
+            .modifier(WorkbenchGestureFeedback(shape: shape, hoverOpacity: 0.05, focusOverride: focused))
             .overlay(alignment: .leading) {
                 if focused { Capsule().fill(Color.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
             }

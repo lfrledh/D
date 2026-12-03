@@ -502,7 +502,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
             .clipShape(shape)
             .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection * scale) } }
-            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor))
+            .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor))
             .onTapGesture(count: 2) { open(item) }
             .onTapGesture { currentItem = item.id; if !unavailable { toggle(item) } }
             .onDrag { provider([item]) } preview: { dragPreview([item]) }
@@ -589,7 +589,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
         }.padding(4 * scale)
             .background(currentItem == item.id ? Color.accentColor.opacity(0.08) : .clear, in: shape)
-            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor))
+            .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor))
             .onTapGesture(count: 2) { open(item) }.onTapGesture { currentItem = item.id }
             .focusable().focusEffectDisabled().onKeyPress(.space) { open(item); return .handled }
             .accessibilityIdentifier("container-item-" + item.id)
