@@ -17,6 +17,8 @@ import Testing
             #expect(abs(WorkbenchPanelTint.runPlan.opacity(strength: clarity) - expected) < 1e-9)
         }
         #expect(abs(WorkbenchResolvedAppearance.nativeTintOpacity(strength: 0.55) - 0.1575) < 1e-9)
+        #expect(WorkbenchChildPanelSize.alert.tint == .standard)
+        #expect(WorkbenchChildPanelSize.settings.tint == .childPanel)
     }
 
     @Test func finiteKeyboardBindingsRejectConflictsReservedKeysAndRoundTrip() throws {
