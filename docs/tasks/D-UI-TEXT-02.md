@@ -153,3 +153,5 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 同一普通候选的中文工作流里，音高节点副标题实际显示了 `modelNode.owned.c135`。无障碍读回也含该键。图名和合成内容保持原样。此处由 `WorkflowGraphSurface.swift` 的 `WorkflowNodeCard.subtitle` 直接拼入 `modelDescriptor.title`，与本批指定的 `ProjectSession.swift` 显示入口分开。两份语言包已有对应标题。修复需要允许节点卡在展示时解析已有键，并在中英文核对卡片和辅助说明。原图在本轮 `evidence/child/after-792f96a36835b908ad46d7e2e3fea1ea53fa7a29/20261203T194447470239Z/light/prepare/scene-before-input.png`。
 
 英文全新单次生成的任务框实际预填了中文“请写一个简短的创作提案。”，来源是 `WorkflowLanguageOperations.swift` 的 task 默认值。第一次输入验收只核对子串，把英文追加在该句后，已保留这次原始记录。该默认值超出本批 97 行改写范围，归 R010。原始界面读数在 `normal/en/j2-single-function-en/last-ax.txt`。
+
+两次 J5 真实运行中，普通窗口底部清楚显示 “Verifying model integrity” 和“正在校验模型完整性”。同一画面左上方的步骤标签被侧栏遮住；该标签虽能通过辅助功能读取，无法作为文字在画面中可见的证据。任务状态、步骤状态和运行阶段的逐项来源及截图坐标分别见本轮 `workers/text-native/status-source.tsv`、`workers/text-native/j5-live-pixel-review.json`。
