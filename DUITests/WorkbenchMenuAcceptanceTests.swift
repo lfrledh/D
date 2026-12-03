@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+import Darwin
 import XCTest
 
 /// Runs against a preopened, named QA project in the ordinary signed app.
@@ -21,13 +21,22 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         return (app, pid)
     }
 
-    private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+    private struct NativeShortcutSnapshot: Decodable {
+        let pid: Int32
+        let source: String
+        let language: String
+        let menus: [String: [Row]]
+
+        struct Row: Decodable {
+            let title: String
+            let key: String
+            let glyph: Int
+            let modifiers: Int
+        }
     }
 
-    private func children(_ element: AXUIElement) -> [AXUIElement] {
-        attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    private func title(of element: XCUIElement) -> String {
+        element.title.isEmpty ? element.label : element.title
     }
 
     func testMenuBarOrderAndShortcuts() throws {
@@ -50,40 +59,166 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
             }
             return title
         }
-        let root = AXUIElementCreateApplication(pid)
-        let barValue = try XCTUnwrap(attribute(root, kAXMenuBarAttribute))
-        let bar = barValue as! AXUIElement
-        let roots = children(bar).filter { attribute($0,kAXRoleAttribute) as? String == "AXMenuBarItem" && (attribute($0,kAXTitleAttribute) as? String)?.isEmpty == false }
-        let names = roots.map { attribute($0, kAXTitleAttribute) as? String ?? "" }
+        let menuBar = app.menuBars.firstMatch
+        XCTAssertTrue(menuBar.waitForExistence(timeout: 4))
+        let headers = menuBar.menuBarItems.allElementsBoundByIndex
+        let names = headers.map(title(of:))
         let start = try XCTUnwrap(names.firstIndex(of: "D"))
         let expectedNames = en
             ? ["D", "File", "Edit", "View", "Create", "Workflow", "Window", "Help"]
             : ["D", "文件", "编辑", "显示", "创作", "工作流", "窗口", "帮助"]
         XCTAssertEqual(Array(names[start...]), expectedNames)
-        var seen: [String:String] = [:]
-        for (entry, expected) in zip(roots[start...], lists) {
-            XCTAssertEqual(AXUIElementPerformAction(entry, kAXPressAction as CFString), .success)
+
+        // XCTest owns the interaction. The native snapshot supplies shortcut attributes that
+        // XCUIElement does not expose. It must belong to this exact ordinary app and launch.
+        let snapshotPath = try XCTUnwrap(options["D_MENU_SHORTCUT_SNAPSHOT"])
+        let data = try Data(contentsOf: URL(fileURLWithPath: snapshotPath))
+        let native = try JSONDecoder().decode(NativeShortcutSnapshot.self, from: data)
+        let appPath = try XCTUnwrap(options["D_MENU_APP"])
+        let source = try XCTUnwrap(Bundle(path: appPath)?.object(forInfoDictionaryKey: "DSourceCommit") as? String)
+        XCTAssertEqual(native.pid, pid)
+        XCTAssertEqual(native.source, source)
+        XCTAssertEqual(native.language, options["D_MENU_LANGUAGE"])
+        let owned = Set(lists.flatMap { $0 })
+        var seen: [String: String] = [:]
+        for ((header, name), expected) in zip(zip(headers.dropFirst(start), expectedNames), lists) {
+            header.click()
             defer { app.typeKey(.escape, modifierFlags: []) }
-            let menu = try XCTUnwrap(children(entry).first)
-            let rows = children(menu)
-            let titles = rows.compactMap { attribute($0,kAXTitleAttribute) as? String }.map(normalized)
-            let owned = Set(lists.flatMap { $0 })
-            XCTAssertEqual(titles.filter(owned.contains), expected)
-            for row in rows {
-                guard let title = attribute(row,kAXTitleAttribute) as? String, owned.contains(normalized(title)) else { continue }
-                let key = attribute(row,kAXMenuItemCmdCharAttribute) as? String ?? ""
-                let glyph = (attribute(row,kAXMenuItemCmdGlyphAttribute) as? NSNumber)?.intValue ?? 0
-                guard !key.isEmpty || glyph != 0 else { continue }
-                let mods = (attribute(row,kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue ?? 0
-                let shortcut = "\(mods):" + (key.isEmpty ? "glyph\(glyph)" : key.lowercased())
-                XCTAssertNil(seen.updateValue(title, forKey: shortcut), "Duplicate shortcut \(shortcut) for \(title)")
+            let menu = header.menus.firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 3), name)
+            let rows = menu.children(matching: .menuItem).allElementsBoundByIndex
+            let actual = rows.map { normalized(title(of: $0)) }.filter(owned.contains)
+            XCTAssertEqual(actual, expected, name)
+            let observed = try XCTUnwrap(native.menus[name]).filter { owned.contains(normalized($0.title)) }
+            XCTAssertEqual(observed.map { normalized($0.title) }, actual, name)
+            for row in observed where !row.key.isEmpty || row.glyph != 0 {
+                let key = row.key.isEmpty ? "glyph\(row.glyph)" : row.key.lowercased()
+                let shortcut = "\(row.modifiers):" + key
+                XCTAssertNil(seen.updateValue(row.title, forKey: shortcut), "Duplicate shortcut \(shortcut) for \(row.title)")
             }
         }
         XCTAssertGreaterThanOrEqual(seen.count, 8)
     }
 
+    private func readNativeQualification(_ request: [String: Any], pid: pid_t) throws -> [String: Any] {
+        let directory = URL(fileURLWithPath: try XCTUnwrap(options["D_MENU_HIT_DIR"]), isDirectory: true)
+        let nonce = UUID().uuidString
+        var payload = request
+        payload["nonce"] = nonce
+        payload["secret"] = try XCTUnwrap(options["D_MENU_HIT_SECRET"])
+        let answer = directory.appendingPathComponent("reply-" + nonce + ".json")
+        let runnerID = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let session = try XCTUnwrap(options["D_MENU_HIT_RUN"])
+        let runID = try XCTUnwrap(UUID(uuidString: session))
+        let caches = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        let local = caches.appendingPathComponent("DMenuWitness-" + runID.uuidString, isDirectory: true)
+        let candidatePath = try XCTUnwrap(options["D_MENU_APP"])
+        let source = try XCTUnwrap(Bundle(path: candidatePath)?.object(forInfoDictionaryKey: "DSourceCommit") as? String)
+        guard runnerID == "first-test.DUITests.xctrunner", local.standardizedFileURL.path == local.resolvingSymlinksInPath().path else {
+            throw NSError(domain: "DMenuNativeQualification", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected test runner cache"])
+        }
+        // Each request is created only by this runner. Outside the sandbox it reads only the observer's reply.
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let requestURL = local.appendingPathComponent("request.json")
+        defer {
+            _ = Darwin.unlink(requestURL.path)
+            _ = Darwin.rmdir(local.path)
+        }
+        payload["pid"] = pid
+        payload["runnerPID"] = ProcessInfo.processInfo.processIdentifier
+        payload["source"] = source
+        payload["runID"] = runID.uuidString
+        try JSONSerialization.data(withJSONObject: payload).write(to: requestURL, options: .atomic)
+        let sent = XCTAttachment(string: "cache request " + nonce + ", source " + source + ", QA PID " + String(pid) + ", runner PID " + String(ProcessInfo.processInfo.processIdentifier))
+        sent.name = "Runner cached request " + String(nonce.prefix(8))
+        sent.lifetime = .keepAlways
+        add(sent)
+        let deadline = Date().addingTimeInterval(16)
+        repeat {
+            let replyBytes: Data?
+            do {
+                replyBytes = try Data(contentsOf: answer)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                replyBytes = nil
+            }
+            if let bytes = replyBytes {
+                let result = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+                let observed = try XCTUnwrap(result["uptime"] as? TimeInterval)
+                let attachment = XCTAttachment(data: bytes, uniformTypeIdentifier: "public.json")
+                attachment.name = "Native QA " + String(nonce.prefix(8))
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                let age = ProcessInfo.processInfo.systemUptime - observed
+                guard result["runID"] as? String == runID.uuidString,
+                      result["runnerPID"] as? Int32 == ProcessInfo.processInfo.processIdentifier,
+                      result["nonce"] as? String == nonce, result["pid"] as? Int32 == pid,
+                      result["source"] as? String == source, (0..<1).contains(age),
+                      result["ok"] as? Bool == true else {
+                    throw NSError(domain: "DMenuNativeQualification", code: 2, userInfo: [
+                        NSLocalizedDescriptionKey: result["reason"] as? String ?? "Stale or unqualified QA input point"
+                    ])
+                }
+                return result
+            }
+            Thread.sleep(forTimeInterval: 0.015)
+        } while Date() < deadline
+        throw NSError(domain: "DMenuNativeQualification", code: 1, userInfo: [NSLocalizedDescriptionKey: "No current system AX readback"])
+    }
+
+    private func qualifiedPoint(in window: XCUIElement, for element: XCUIElement, offsets: [CGVector], pid: pid_t) throws -> XCUICoordinate {
+        let frame = element.frame
+        let windowFrame = window.frame
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        let points = offsets.map { CGPoint(x: frame.minX + frame.width * $0.dx, y: frame.minY + frame.height * $0.dy) }
+            .filter { frame.contains($0) && windowFrame.contains($0) }
+        XCTAssertFalse(points.isEmpty, element.identifier)
+        let coordinates = points.map { origin.withOffset(CGVector(dx: $0.x - windowFrame.minX, dy: $0.y - windowFrame.minY)) }
+        let reply = try readNativeQualification(["op": "point", "id": element.identifier, "points": points.map { [$0.x, $0.y] }], pid: pid)
+        let index = try XCTUnwrap(reply["index"] as? Int)
+        return try XCTUnwrap(coordinates.indices.contains(index) ? coordinates[index] : nil)
+    }
+
+    func testWorkflowZoomKeyboardNavigationAndReturnToTrigger() throws {
+        let (app, pid) = try candidate()
+        let trigger = app.buttons["workflow-canvas-reset-zoom"]
+        let menu = app.descendants(matching: .any)["workbench-menu-surface"]
+        XCTAssertTrue(trigger.waitForExistence(timeout: 4))
+        func key(_ key: XCUIKeyboardKey) { app.typeKey(key, modifierFlags: []) }
+        func requireZoom(_ value: String) {
+            let change = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: trigger)
+            XCTAssertEqual(XCTWaiter.wait(for: [change], timeout: 3), .completed)
+        }
+        try qualifiedPoint(in: app.windows["workbench"], for: trigger, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        key(.home); key(.downArrow); key(.downArrow); key(.return)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+        requireZoom("100%")
+        try qualifiedPoint(in: app.windows["workbench"], for: trigger, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        key(.end); key(.home); key(.downArrow); key(.return)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+        requireZoom("83%")
+        try qualifiedPoint(in: app.windows["workbench"], for: trigger, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        key(.home); key(.return)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+        requireZoom("100%")
+        // Escape restores a valid previous responder before falling back to the trigger.
+        // Establish an identifiable original responder and verify the focus itself.
+        let search = app.textFields.matching(identifier: "shared-library-search").firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 3))
+        try qualifiedPoint(in: app.windows["workbench"], for: search, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
+        try qualifiedPoint(in: app.windows["workbench"], for: trigger, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        key(.end); key(.escape)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
+        _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
+
+    }
+
     func testMoreAndContextMenuMatchOnSameObject() throws {
-        let (app, _) = try candidate()
+        let (app, pid) = try candidate()
         let triggerID = try XCTUnwrap(options["D_MENU_MORE"])
         let targetID = try XCTUnwrap(options["D_MENU_TARGET"])
         let all = app.descendants(matching: .any)
@@ -101,12 +236,38 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
             XCTAssertFalse(values.isEmpty)
             return values
         }
-        button.click()
+        let window = app.windows["workbench"]
+        XCTAssertTrue(window.exists)
+        let centers = [CGVector(dx: 0.5, dy: 0.5), .init(dx: 0.42, dy: 0.45), .init(dx: 0.60, dy: 0.55)]
+        if options["D_MENU_USE_SYSTEM_BUTTON"] == "1" {
+            let identifiers = [triggerID, targetID].map { String($0.suffix(36)).lowercased() }
+            XCTAssertNotNil(UUID(uuidString: identifiers[0]))
+            XCTAssertEqual(identifiers[0], identifiers[1])
+            XCTAssertEqual(all.matching(identifier: triggerID).count, 1)
+            XCTAssertTrue(triggerID.hasPrefix("chat-session-actions-") || triggerID.hasPrefix("chat-message-actions-"))
+            XCTAssertTrue(button.isHittable)
+            let box = button.frame
+            _ = try readNativeQualification(["op": "element", "id": triggerID, "isHittable": button.isHittable,
+                                             "frame": [box.minX, box.minY, box.width, box.height]], pid: pid)
+            button.click()
+        } else {
+            try qualifiedPoint(in: window, for: button, offsets: centers, pid: pid).click()
+        }
         let more = try rows()
         app.typeKey(.escape, modifierFlags: [])
+        let pane = all.matching(identifier: "workbench-menu-surface").firstMatch
+        XCTAssertTrue(pane.waitForNonExistence(timeout: 3))
         let dx = CGFloat(Double(options["D_MENU_DX"] ?? "") ?? 0.5)
         let dy = CGFloat(Double(options["D_MENU_DY"] ?? "") ?? 0.5)
-        target.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).rightClick()
+        var positions = [CGVector(dx: dx, dy: dy)]
+        if targetID.hasPrefix("glass-chat-message-") {
+            let frame = target.frame
+            positions += [CGPoint(x: frame.width / 3, y: 5), .init(x: frame.width - 10, y: 10), .init(x: 5, y: frame.height * 0.5)]
+                .map { CGVector(dx: $0.x / frame.width, dy: $0.y / frame.height) }
+        } else {
+            positions += [.init(dx: dx * 0.85, dy: dy), .init(dx: dx * 0.72, dy: dy)]
+        }
+        try qualifiedPoint(in: window, for: target, offsets: positions, pid: pid).rightClick()
         let contextual = try rows()
         defer { app.typeKey(.escape, modifierFlags: []) }
         XCTAssertEqual(more, contextual, targetID)
