@@ -203,18 +203,44 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         key(.home); key(.return)
         XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
         requireZoom("100%")
-        // Escape restores a valid previous responder before falling back to the trigger.
-        // Establish an identifiable original responder and verify the focus itself.
+    }
+
+    func testWorkflowZoomEscapeRestoresSearchFocusAndSelection() throws {
+        let (app, pid) = try candidate()
+        let window = app.windows["workbench"]
+        let trigger = app.buttons["workflow-canvas-reset-zoom"]
+        let menu = app.descendants(matching: .any)["workbench-menu-surface"]
         let search = app.textFields.matching(identifier: "shared-library-search").firstMatch
+        let center = [CGVector(dx: 0.5, dy: 0.5)]
+        XCTAssertTrue(trigger.waitForExistence(timeout: 4))
         XCTAssertTrue(search.waitForExistence(timeout: 3))
-        try qualifiedPoint(in: app.windows["workbench"], for: search, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        let original = try XCTUnwrap(search.value as? String)
+        let searchPoint = try qualifiedPoint(in: window, for: search, offsets: center, pid: pid)
+        searchPoint.click()
         _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
-        try qualifiedPoint(in: app.windows["workbench"], for: trigger, offsets: [.init(dx: 0.5, dy: 0.5)], pid: pid).click()
+        defer {
+            if menu.exists { app.typeKey(.escape, modifierFlags: []) }
+            searchPoint.click()
+            app.typeKey("a", modifierFlags: .command)
+            if original.isEmpty { app.typeKey(.delete, modifierFlags: []) }
+            else { app.typeText(original) }
+        }
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("abcDEFghi")
+        XCTAssertEqual(search.value as? String, "abcDEFghi")
+        app.typeKey(.leftArrow, modifierFlags: .command)
+        for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: []) }
+        for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: .shift) }
+
+        try qualifiedPoint(in: window, for: trigger, offsets: center, pid: pid).click()
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
-        key(.end); key(.escape)
+        app.typeKey(.end, modifierFlags: [])
+        app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
         _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
-
+        // The next keystroke must replace exactly the pre-click selection, without refocusing.
+        app.typeText("X")
+        XCTAssertEqual(search.value as? String, "abcXghi")
     }
 
     func testMoreAndContextMenuMatchOnSameObject() throws {

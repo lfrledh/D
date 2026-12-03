@@ -82,8 +82,7 @@ extension EnvironmentValues {
     var workbenchMenuContext: String { get { self[WorkbenchMenuContextKey.self] } set { self[WorkbenchMenuContextKey.self] = newValue } }
 }
 @MainActor @Observable private final class WorkbenchMenuHandle {
-    weak var anchor: NSView?
-    var open: (() -> Void)?
+    var open: ((NSEvent?, Bool) -> Void)?
 }
 @MainActor struct WorkbenchMenu<Label: View>: View {
     let title: String
@@ -99,12 +98,15 @@ extension EnvironmentValues {
         self.title = title; self.onPresentationChange = onPresentationChange; self.onFocusChange = onFocusChange; items = content(); self.label = label()
     }
     var body: some View {
-        Button { handle.open?() } label: { label }
+        Button {
+            let event = NSApp.currentEvent
+            handle.open?(event, keyboardFocusable && focused && event?.type == .keyDown)
+        } label: { label }
             .modifier(WorkbenchMenuTabFocus(enabled: keyboardFocusable))
             .focused($focused)
             .onKeyPress(phases: .down) { press in
                 guard keyboardFocusable, focused, press.modifiers.isEmpty, press.key == .space || press.key == .return else { return .ignored }
-                handle.open?(); return .handled
+                handle.open?(nil, true); return .handled
             }
             .onChange(of: focused) { _, value in onFocusChange(value) }
             .background(WorkbenchMenuAnchor(title: title, items: items.normalizedItems, handle: handle, restoreTrigger: { focused = true }, onPresentationChange: onPresentationChange).allowsHitTesting(false))
@@ -166,7 +168,9 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
         let c=context.coordinator
         c.contextID=contextID;c.enabled=enabled;c.style=style;c.items=items;c.title=title.isEmpty ? consistencyText(language,"menu.title") : title
         c.prepareContext = prepareContext
-        c.anchor=view; c.restoreTrigger = restoreTrigger; c.onPresentationChange = onPresentationChange; view.contextClick = contextClick; view.openContext = { [weak c] in c?.open() }; handle.anchor=view; handle.open={ [weak c] in c?.open() }
+        c.anchor = view; c.restoreTrigger = restoreTrigger; c.onPresentationChange = onPresentationChange
+        view.contextClick = contextClick; view.openContext = { [weak c] event in c?.open(event: event) }
+        handle.open = { [weak c] event, keyboardTrigger in c?.open(event: event, keyboardTrigger: keyboardTrigger) }
         view.contextShape = contextShape
         view.contextHorizontalInset = contextHorizontalInset
         if enabled { c.popup?.update(contextID:contextID,title:c.title,items:items,style:style) }
@@ -184,15 +188,21 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
         var onPresentationChange: (Bool) -> Void = { _ in }
         weak var anchor:NSView?
         weak var popup:WorkbenchPopupOverlay?
-        func open() {
-            guard enabled,let anchor,let style else { return }
+        func open(event: NSEvent?, keyboardTrigger: Bool = false) {
+            guard enabled, let anchor, let window = anchor.window, let style else { return }
             if let popup { popup.cancel();return }
+            let previousFocus = WorkbenchPopupOverlay.focusBeforeOpening(from: anchor, in: window, event: event)
             let items = prepareContext?() ?? self.items
-            let captured=contextID, owner=style.owner
-            popup=WorkbenchPopupOverlay.present(from:anchor,contextID:captured,title:title,items:items,style:style,validContext:{ [weak self, weak anchor] in
-                guard let self,let anchor else { return false }
-                return self.enabled && anchor.window != nil && !anchor.isHiddenOrHasHiddenAncestor && self.contextID == captured && self.style?.owner === owner
-            },restoreTrigger: { [weak self] in self?.restoreTrigger() },didClose:{ [weak self] in self?.popup=nil; self?.onPresentationChange(false) })
+            let captured = contextID, owner = style.owner
+            let restoreKeyboardTrigger: (() -> Void)? = keyboardTrigger ? { [weak self] in self?.restoreTrigger() } : nil
+            popup = WorkbenchPopupOverlay.present(from: anchor, contextID: captured, title: title, items: items,
+                style: style, validContext: { [weak self, weak anchor, weak window] in
+                guard let self, let anchor, let window else { return false }
+                return self.enabled && anchor.window === window && !anchor.isHiddenOrHasHiddenAncestor && self.contextID == captured && self.style?.owner === owner
+            }, previousFocus: previousFocus, restoreKeyboardTrigger: restoreKeyboardTrigger, didClose: { [weak self] in
+                self?.popup = nil
+                self?.onPresentationChange(false)
+            })
             if popup != nil { onPresentationChange(true) }
         }
     }
@@ -244,7 +254,13 @@ struct WorkbenchPicker<Value:Hashable>:View {
     var contextClick = false
     var contextShape: WorkbenchControlShape?
     var contextHorizontalInset: CGFloat = 0
-    var openContext: (() -> Void)?
+    var openContext: ((NSEvent) -> Void)?
+    private var pointerFocus: WorkbenchMenuPointerFocus?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        pointerFocus = window.map { WorkbenchMenuPointerFocus.observe($0) }
+    }
     override func hitTest(_ point: NSPoint) -> NSView? {
         hitTest(point, event: NSApp.currentEvent)
     }
@@ -256,9 +272,9 @@ struct WorkbenchPicker<Value:Hashable>:View {
         let rect = bounds.insetBy(dx: contextHorizontalInset, dy: 0)
         return (contextShape?.path(in: rect).contains(local) ?? rect.contains(local)) ? self : nil
     }
-    override func mouseDown(with event: NSEvent) { if event.modifierFlags.contains(.control) { openContext?() } }
+    override func mouseDown(with event: NSEvent) { if event.modifierFlags.contains(.control) { openContext?(event) } }
     override func mouseUp(with event: NSEvent) {}
-    override func rightMouseDown(with event: NSEvent) { openContext?() }
+    override func rightMouseDown(with event: NSEvent) { openContext?(event) }
     override func rightMouseUp(with event: NSEvent) {}
 }
 @MainActor private struct WorkbenchContextMenuModifier: ViewModifier {

@@ -300,6 +300,123 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         if let index, let row = rows[index] { document.scrollToVisible(row.frame); NSAccessibility.post(element: row, notification: .focusedUIElementChanged) }
     }
 }
+@MainActor final class WorkbenchPopupFocus {
+    fileprivate private(set) weak var window: NSWindow?
+    private weak var view: NSView?
+    private var fieldEditor = false
+    private var selection: [NSValue] = []
+
+    init(in window: NSWindow, capture: Bool = true) {
+        self.window = window
+        guard capture, window.isKeyWindow, let responder = window.firstResponder as? NSView,
+              responder.window === window else { return }
+        if let editor = responder as? NSTextView {
+            fieldEditor = editor.isFieldEditor
+            selection = editor.selectedRanges
+            // A window's field editor can be detached or lent to another control.
+            view = fieldEditor ? Self.editorOwner(of: editor) : editor
+        } else {
+            view = responder
+        }
+    }
+
+    fileprivate static func editorOwner(of editor: NSTextView) -> NSControl? {
+        if let owner = editor.delegate as? NSControl, owner.currentEditor() === editor { return owner }
+        var ancestor = editor.superview
+        while let candidate = ancestor {
+            if let control = candidate as? NSControl, control.currentEditor() === editor { return control }
+            ancestor = candidate.superview
+        }
+        return nil
+    }
+
+    fileprivate func restore(in window: NSWindow) -> NSView? {
+        guard self.window === window, window.isKeyWindow, let view, view.window === window,
+              !view.isHiddenOrHasHiddenAncestor, view.acceptsFirstResponder,
+              (view as? NSControl)?.isEnabled != false else { return nil }
+        if let field = view as? NSTextField, !field.isEditable && !field.isSelectable { return nil }
+        guard window.makeFirstResponder(view) else { return nil }
+
+        if fieldEditor, window.firstResponder === view, (view as? NSControl)?.currentEditor() == nil {
+            (view as? NSTextField)?.selectText(nil)
+        }
+        let editor = fieldEditor ? (view as? NSControl)?.currentEditor() as? NSTextView : view as? NSTextView
+        if let editor, editor.window === window, window.firstResponder === editor {
+            let length = (editor.string as NSString).length
+            if !selection.isEmpty, selection.allSatisfy({ value in
+                let range = value.rangeValue
+                return range.location <= length && range.length <= length - range.location
+            }) {
+                editor.selectedRanges = selection
+            }
+            return editor
+        }
+        return window.firstResponder === view ? view : nil
+    }
+}
+
+/// One application-local observer, enabled lazily and scoped to windows with menu anchors.
+/// Each window's anchors share a registration, and the monitor leaves dispatch untouched.
+@MainActor final class WorkbenchMenuPointerFocus {
+    private static let windows = NSMapTable<NSWindow, WorkbenchMenuPointerFocus>.weakToWeakObjects()
+    private static weak var active: WorkbenchMenuPointerFocus?
+    private static let monitor = NSEvent.addLocalMonitorForEvents(matching: [
+        .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .keyDown
+    ]) { event in
+        MainActor.assumeIsolated { observe(event) }
+        return event
+    }
+
+    private struct Press {
+        let down: NSEvent
+        let focus: WorkbenchPopupFocus
+        var up: NSEvent?
+    }
+    private var press: Press?
+
+    static func observe(_ window: NSWindow) -> WorkbenchMenuPointerFocus {
+        _ = monitor
+        if let existing = windows.object(forKey: window) { return existing }
+        let registration = WorkbenchMenuPointerFocus()
+        windows.setObject(registration, forKey: window)
+        return registration
+    }
+
+    private static func observe(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseUp, .rightMouseUp:
+            guard let window = event.window, let active, let press = active.press,
+                  press.up == nil, press.focus.window === window, press.down.buttonNumber == event.buttonNumber else {
+                active?.press = nil
+                return
+            }
+            active.press?.up = event
+        default:
+            active?.press = nil
+            active = nil
+            guard event.type == .leftMouseDown || event.type == .rightMouseDown,
+                  let window = event.window, let registration = windows.object(forKey: window) else { return }
+            registration.press = Press(down: event, focus: WorkbenchPopupOverlay.currentFocus(in: window))
+            active = registration
+        }
+    }
+
+    fileprivate static func consume(from trigger: NSView, in window: NSWindow, event: NSEvent) -> WorkbenchPopupFocus? {
+        guard event.window === window, let active, let press = active.press, press.focus.window === window,
+              trigger.visibleRect.contains(trigger.convert(press.down.locationInWindow, from: nil)) else { return nil }
+        let phase = press.up ?? press.down
+        let sameEvent = phase.type == event.type && phase.eventNumber == event.eventNumber && phase.timestamp == event.timestamp
+        // A native tracking loop may take mouse-up without sending it to the local monitor.
+        let downNumber = press.down.cgEvent?.getIntegerValueField(.mouseEventNumber)
+        let trackingMouseUp = press.up == nil && event.type == .leftMouseUp && press.down.type == .leftMouseDown
+            && event.timestamp >= press.down.timestamp && downNumber != nil && downNumber != 0
+            && event.cgEvent?.getIntegerValueField(.mouseEventNumber) == downNumber
+        guard sameEvent || trackingMouseUp else { return nil }
+        active.press = nil
+        return press.focus
+    }
+}
+
 @MainActor final class WorkbenchPopupOverlay: NSView {
     private static let opened = NSMapTable<NSWindow, WorkbenchPopupOverlay>.weakToWeakObjects()
     static func isPresented(on window: NSWindow) -> Bool {
@@ -310,10 +427,9 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     private let entries: [WorkbenchPopupEntry]
     private let validContext: () -> Bool
     private let didClose: () -> Void
-    private let restoreTrigger: () -> Void
+    private let previousFocus: WorkbenchPopupFocus
+    private let restoreKeyboardTrigger: (() -> Void)?
     private weak var trigger: NSView?
-    private weak var previousResponder: NSResponder?
-    private weak var previousEditorDelegate: AnyObject?
     private weak var presentationWindow: NSWindow?
     private var style: WorkbenchPopupStyle
     private var panes: [WorkbenchPopupPane] = []
@@ -326,9 +442,10 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override var isOpaque: Bool { false }
-    private init(trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, restoreTrigger: @escaping () -> Void, didClose: @escaping () -> Void) {
+    private init(trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, previousFocus: WorkbenchPopupFocus, restoreKeyboardTrigger: (() -> Void)?, didClose: @escaping () -> Void) {
         self.trigger = trigger; self.contextID = contextID; entries = items.map(WorkbenchPopupEntry.init)
-        self.style = style; self.validContext = validContext; self.didClose = didClose; self.restoreTrigger = restoreTrigger
+        self.style = style; self.validContext = validContext; self.didClose = didClose
+        self.previousFocus = previousFocus; self.restoreKeyboardTrigger = restoreKeyboardTrigger
         super.init(frame: .zero)
         // This sibling leaves the SwiftUI environment; carry its source appearance
         // with the text palette, without changing the window or other content.
@@ -340,15 +457,34 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     }
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     private static func unique(_ items: [WorkbenchPopupItem]) -> Bool { Set(items.map(\.id)).count == items.count && items.allSatisfy { unique($0.children) } }
-    static func present(from trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, restoreTrigger: @escaping () -> Void = {}, didClose: @escaping () -> Void = {}) -> WorkbenchPopupOverlay? {
+    fileprivate static func currentFocus(in window: NSWindow) -> WorkbenchPopupFocus {
+        if let popup = window.firstResponder as? WorkbenchPopupOverlay,
+           popup.presentationWindow === window { return popup.previousFocus }
+        return WorkbenchPopupFocus(in: window)
+    }
+
+    static func focusBeforeOpening(from trigger: NSView, in window: NSWindow, event: NSEvent?) -> WorkbenchPopupFocus {
+        guard let event, event.window === window else { return currentFocus(in: window) }
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
+            // An unmatched pointer action cannot safely use focus read during mouse-up.
+            return WorkbenchMenuPointerFocus.consume(from: trigger, in: window, event: event)
+                ?? WorkbenchPopupFocus(in: window, capture: false)
+        default:
+            return currentFocus(in: window)
+        }
+    }
+
+    static func present(from trigger: NSView, contextID: AnyHashable, title: String, items: [WorkbenchPopupItem], style: WorkbenchPopupStyle, validContext: @escaping () -> Bool, previousFocus: WorkbenchPopupFocus? = nil, restoreKeyboardTrigger: (() -> Void)? = nil, didClose: @escaping () -> Void = {}) -> WorkbenchPopupOverlay? {
         guard validContext(), unique(items), !items.isEmpty, let window = trigger.window,
               let content = window.contentView, let container = content.superview,
               !trigger.isHiddenOrHasHiddenAncestor else { return nil }
         if let owner = style.owner { guard owner.root?.window === window else { return nil } }
+        let focus = previousFocus ?? focusBeforeOpening(from: trigger, in: window, event: NSApp.currentEvent)
+        guard focus.window === window else { return nil }
         opened.object(forKey: window)?.cancel(restoreFocus: false)
-        let popup = WorkbenchPopupOverlay(trigger: trigger, contextID: contextID, title: title, items: items, style: style, validContext: validContext, restoreTrigger: restoreTrigger, didClose: didClose)
-        popup.presentationWindow = window; popup.previousResponder = window.firstResponder
-        popup.previousEditorDelegate = (window.firstResponder as? NSTextView)?.delegate
+        let popup = WorkbenchPopupOverlay(trigger: trigger, contextID: contextID, title: title, items: items, style: style, validContext: validContext, previousFocus: focus, restoreKeyboardTrigger: restoreKeyboardTrigger, didClose: didClose)
+        popup.presentationWindow = window
         // NSHostingView owns its generated rendering children. Keep AppKit's
         // popup outside that managed subtree, in the same window above content.
         popup.frame = content.convert(content.bounds, to: container)
@@ -473,10 +609,17 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         case 48:
             let window = presentationWindow
             cancel()
-            let origin = window?.firstResponder as? NSView
-            if let window, let origin, origin.window === window {
-                if event.modifierFlags.contains(.shift) { window.selectKeyView(preceding: origin) }
+            guard let window, window.isKeyWindow, !Self.isPresented(on: window) else { return }
+            let backwards = event.modifierFlags.contains(.shift)
+            if let view = window.firstResponder as? NSView, view.window === window {
+                let editor = view as? NSTextView
+                let field: NSView? = editor.flatMap { $0.isFieldEditor ? WorkbenchPopupFocus.editorOwner(of: $0) : nil }
+                let origin = field ?? view
+                if backwards { window.selectKeyView(preceding: origin) }
                 else { window.selectKeyView(following: origin) }
+            } else if window.firstResponder === window {
+                if backwards { window.selectPreviousKeyView(nil) }
+                else { window.selectNextKeyView(nil) }
             }
         case 125:move(1)
         case 126:move(-1)
@@ -508,12 +651,16 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         guard !closed else { return };closed=true;NotificationCenter.default.removeObserver(self)
         let window=presentationWindow
         if let window,Self.opened.object(forKey:window) === self { Self.opened.removeObject(forKey:window) }
-        trim(to:0);removeFromSuperview()
-        if restoreFocus,window?.isKeyWindow == true {
-            let old=previousResponder as? NSView
-            let editorValid=(old as? NSTextView).map { !$0.isFieldEditor || $0.delegate === previousEditorDelegate } ?? true
-            if let old,editorValid,old.window === window,!old.isHiddenOrHasHiddenAncestor,(old as? NSControl)?.isEnabled != false,window?.makeFirstResponder(old) == true {}
-            else if let trigger,trigger.window === window,!trigger.isHiddenOrHasHiddenAncestor { restoreTrigger() }
+        trim(to:0)
+        var restored: NSView?
+        if restoreFocus, let window, self.window === window, window.isKeyWindow, window.firstResponder === self {
+            restored = previousFocus.restore(in: window)
+            if window.firstResponder === self { window.makeFirstResponder(nil) }
+        }
+        removeFromSuperview()
+        if let restoreKeyboardTrigger, let restored, let window, window.isKeyWindow,
+           window.firstResponder === restored, let trigger, trigger.window === window, validContext() {
+            restoreKeyboardTrigger()
         }
         didClose()
     }

@@ -761,6 +761,59 @@ extension WorkbenchConsistencyTests {
         }
         #expect(commands == 0)
     }
+
+    @Test(arguments: ["valid", "unfocused", "detached", "hidden", "disabled", "foreignWindow", "newFocus"])
+    func popupRestoresOnlyValidOwnedFocus(scenario: String) throws {
+        let window = ConsistencyFocusWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 300),
+                                            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let other = self.window()
+        defer { window.close(); other.close() }
+        let root = try #require(window.contentView)
+        let original = NSTextField(string: "original")
+        original.frame = .init(x: 20, y: 20, width: 120, height: 24)
+        let opener = ConsistencyMouseTarget()
+        let later = ConsistencyMouseTarget()
+        [original, opener, later].forEach { root.addSubview($0) }
+        let selection = NSRange(location: 1, length: 3)
+        if scenario == "unfocused" {
+            try #require(window.makeFirstResponder(nil))
+            #expect(window.firstResponder === window)
+        } else {
+            original.selectText(nil)
+            let editor = try #require(original.currentEditor() as? NSTextView)
+            try #require(window.firstResponder === editor)
+            editor.setSelectedRange(selection)
+        }
+        let prior = WorkbenchPopupFocus(in: window)
+        try #require(window.makeFirstResponder(opener))
+
+        let popup = try #require(WorkbenchPopupOverlay.present(from: opener, contextID: "focus", title: "Menu",
+            items: [.init(id: "inspect", title: "Inspect", action: {})], style: style(), validContext: { true },
+            previousFocus: prior))
+        switch scenario {
+        case "detached": original.removeFromSuperview()
+        case "hidden": original.isHidden = true
+        case "disabled": original.isEnabled = false
+        case "foreignWindow":
+            original.removeFromSuperview()
+            other.contentView?.addSubview(original)
+        case "newFocus": try #require(window.makeFirstResponder(later))
+        default: break
+        }
+        popup.keyDown(with: try key(53))
+        #expect(popup.superview == nil)
+        if scenario == "valid" {
+            let editor = try #require(original.currentEditor() as? NSTextView)
+            #expect(window.firstResponder === editor)
+            #expect(editor.selectedRange() == selection)
+        } else if scenario == "newFocus" {
+            #expect(window.firstResponder === later)
+        } else {
+            #expect(window.firstResponder === window)
+        }
+    }
+
     @Test(arguments:[false,true])
     func tabClosesPopupAndAdvancesTheOriginalKeyViewChain(backwards:Bool) throws {
         let w=ConsistencyFocusWindow(contentRect:.init(x:0,y:0,width:500,height:300),styleMask:[.titled],backing:.buffered,defer:false);w.isReleasedWhenClosed=false;w.autorecalculatesKeyViewLoop=false;defer{w.close()}
