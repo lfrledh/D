@@ -508,7 +508,7 @@ private struct WorkbenchSidebarMaterial: View {
         let heightDelay = expanded ? 0 : WorkbenchDesign.Motion.dropletHeightDelayOnClose
         Color.clear
             .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous),
-                            expandedSidebar: expanded)
+                            tint: expanded ? .expandedSidebar : .standard)
             .modifier(WorkbenchPlateDimension(progress: expanded ? 1 : 0, end: expandedWidth, horizontal: true)
                 .animation(motion ? WorkbenchDesign.Motion.droplet.delay(widthDelay) : nil))
             .modifier(WorkbenchPlateDimension(progress: expanded ? 1 : 0, end: expandedHeight, horizontal: false)

@@ -476,7 +476,7 @@ private struct WorkbenchChildSurface: View {
         .groupBoxStyle(WorkbenchSheetGroupStyle())
         .toggleStyle(.switch)
         .workbenchTheme(paintsCanvas: false)
-        .workbenchPanel(in: shape)
+        .workbenchPanel(in: shape, tint: .childPanel)
         .onExitCommand { gate.requestClose() }
         .overlay {
             if gate.asksToClose {

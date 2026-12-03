@@ -120,7 +120,6 @@ struct WorkbenchResolvedAppearance {
     let strength: Double
     let legacyBlend: Double?
     let readability: WorkbenchReadabilitySettings
-    var nativeTintOpacity: Double { Self.nativeTintOpacity(strength: strength) }
     static func nativeTintOpacity(strength: Double) -> Double { (1 - min(1, max(0, strength))) * 0.35 }
 
     static func sidebarTintOpacity(strength: Double) -> Double {
@@ -301,9 +300,20 @@ private extension Color {
     }
 }
 
+enum WorkbenchPanelTint {
+    case standard, expandedSidebar, childPanel
+
+    func opacity(strength: Double) -> Double {
+        switch self {
+        case .standard: WorkbenchResolvedAppearance.nativeTintOpacity(strength: strength)
+        case .expandedSidebar, .childPanel: WorkbenchResolvedAppearance.sidebarTintOpacity(strength: strength)
+        }
+    }
+}
+
 private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
     let shape: S
-    let expandedSidebar: Bool
+    let tintRole: WorkbenchPanelTint
     @State private var group = UUID().uuidString
     @Environment(\.workbenchSurfaceGroup) private var inheritedGroup
     @Environment(\.workbenchSurfaceRole) private var role
@@ -319,9 +329,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
         let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: colorScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
         let palette = resolved.palette, effects = resolved.effects, native = resolved.nativeGlass
-        let tint = expandedSidebar
-            ? WorkbenchResolvedAppearance.sidebarTintOpacity(strength: resolved.strength)
-            : resolved.nativeTintOpacity
+        let tint = tintRole.opacity(strength: resolved.strength)
         content
             .environment(\.workbenchSurfaceGroup, inheritedGroup ?? group)
             .foregroundStyle(palette.foregroundColor)
@@ -397,8 +405,8 @@ extension View {
         workbenchPanel(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
-    func workbenchPanel<S: InsettableShape>(in shape: S, expandedSidebar: Bool = false) -> some View {
-        modifier(WorkbenchPanelModifier(shape: shape, expandedSidebar: expandedSidebar))
+    func workbenchPanel<S: InsettableShape>(in shape: S, tint: WorkbenchPanelTint = .standard) -> some View {
+        modifier(WorkbenchPanelModifier(shape: shape, tintRole: tint))
     }
 
     func workbenchMotion<Value: Equatable>(value: Value) -> some View {

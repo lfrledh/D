@@ -12,7 +12,8 @@ import Testing
         let samples = [(-0.1, 0.85), (0, 0.85), (0.275, 0.775), (0.55, 0.70),
                        (0.775, (0.70 + minimum) / 2), (1, minimum), (1.1, minimum)]
         for (clarity, expected) in samples {
-            #expect(abs(WorkbenchResolvedAppearance.sidebarTintOpacity(strength: clarity) - expected) < 1e-9)
+            #expect(abs(WorkbenchPanelTint.expandedSidebar.opacity(strength: clarity) - expected) < 1e-9)
+            #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: clarity) - expected) < 1e-9)
         }
         #expect(abs(WorkbenchResolvedAppearance.nativeTintOpacity(strength: 0.55) - 0.1575) < 1e-9)
     }
