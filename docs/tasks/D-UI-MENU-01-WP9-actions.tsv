@@ -1,0 +1,210 @@
+规格行	动作	14e56fb6 实测	cb5774f1 实测	最强证据	该证据源码	剩余条件或下一动作	证据根下的相对回执
+1.1.01	新建项目	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-followup-file-1796268561476009000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.1.01	打开项目	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-followup-file-1796268566441885000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.1.01	最近项目	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-followup-file-1796268568423477000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.1.01	保存更改	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.01	项目文件与备份	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.01	快速生成保存到	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.01	导入资产	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.1.01	导出所选资产	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.1.01	关闭窗口	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在可写的专属项目和目标目录执行“关闭窗口”，核实际项目、文件或选择结果。	wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.02	创作与资料	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.03	撤销	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具备可选节点/草稿的专属工作流执行“撤销”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.03	重做	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具备可选节点/草稿的专属工作流执行“重做”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.03	选择全部节点	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.03	清除选择	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.04	组合为自定义节点	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	在具备可选节点/草稿的专属工作流执行“组合为自定义节点”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	快速生成	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.05	节点工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.05	显示与隐藏左栏	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.05	显示与隐藏右栏	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.05	放大	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	缩小	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	实际大小	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	显示全部节点	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在对应普通应用菜单执行“显示全部节点”，核显示、窗口或执行状态。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	类型图例	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.05	系统全屏	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在对应普通应用菜单执行“系统全屏”，核显示、窗口或执行状态。	wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json
+1.1.06	开始生成	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在对应普通应用菜单执行“开始生成”，核显示、窗口或执行状态。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.06	运行设置	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.06	暂停	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	须有正处于可暂停阶段的专属运行。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.06	继续	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	须有可继续的专属运行或待确认节点。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.06	停止	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	须有正在执行的专属运行并核释放。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.06	重试保存	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	须有可重试保存的专属失败，普通成功保存不覆盖。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	切换工作流	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	在具备可选节点/草稿的专属工作流执行“切换工作流”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	新建工作流	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具备可选节点/草稿的专属工作流执行“新建工作流”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	从模板新建	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具备可选节点/草稿的专属工作流执行“从模板新建”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	设置输入与输出	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	设置导出文件夹	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.07	将当前文稿添加到工作流	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	在具备可选节点/草稿的专属工作流执行“将当前文稿添加到工作流”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.08	保存更改	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.09	管理自定义节点	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具备可选节点/草稿的专属工作流执行“管理自定义节点”，核新目标或已保存数据。	wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.1.10	显示工作台	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.11	下载	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	仍需读到下载管理器专属任务搜索及下载入口。	wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-resource-steps-1796268873396993000.json
+1.1.12	模型库	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.13	支持开发者	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.14	功能指南	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.15	第三方声明	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.1.16	类型图例	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Workflow Studio-1796264161087994000.json
+1.2.01	更换模型	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.2.01	带设置到工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.2.01	以前的创作	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json
+1.2.02	详情	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/actions-Music Studio-en-1796261822717293000.json | wp9-native/receipts/actions-Visual Studio-en-1796261855227565000.json
+1.2.03	音频带设置到工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json
+1.2.04	生成详情	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/actions-Music Studio-en-1796261822717293000.json | wp9-native/receipts/actions-Visual Studio-en-1796261855227565000.json
+1.2.04	按原设置重新生成	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	在具名可重试的失败结果上读到该结果原设置和独立新尝试。已有成功结果菜单的禁用状态仅覆盖该样本。	wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.2.04	保存到项目资产库	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.2.04	带结果到工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.2.04	导出	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json | b4-final/receipts/r4-bar-Visual Studio-1796268540184170000.json
+1.2.05	详情中按原设置重新生成	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在具名可重试的失败结果上读到该结果原设置和独立新尝试。已有成功结果菜单的禁用状态仅覆盖该样本。	wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json
+1.2.06	打开资源库	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-bar-Music Studio-1796265867900399000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.3.01	收藏	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.01	引用消息片段	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	本次证据限入口。提交相关编辑后须读取保存记录或还原结果。	wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.01	从这里新建对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/assistant-fork-verified.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.02	不供模型参考及恢复	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.03	重新生成	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有可重生成的历史回答和对应准确模型；核新尝试及原回答保留。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.03	比较回答	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.03	编辑回答	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	本次证据限入口。提交相关编辑后须读取保存记录或还原结果。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.03	候选回答	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/music-action-1796265120740131000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.03	文本版本	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/music-action-1796265120740131000.json | wp9-native/receipts/returned-text-version-1796266353739368000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.04	按原设置重新生成	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有原参数和种子均完整的回答，重现后比对冻结输入及新尝试。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.05	保存为可编辑资产	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在含对应消息/对话状态的专属项目中执行“保存为可编辑资产”，读回其实际菜单目标和后置状态。	wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.06	保存为资产	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/answer-output-verified.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.07	带回答到工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/answer-output-verified.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.08	朗读	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/chat-run-en-1796260671855174000.json | wp9-native/chat-run-zh-Hans-1796260414465353000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.09	暂停朗读	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.09	继续朗读	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.09	停止朗读	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.10	采用部分回答	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有可采用、尚未采用的部分回答，采用后读回对应版本。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.11	保存结构化字段	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有真实结构化输出的回答，核字段选择及后续保存。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.12	查看来源	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.13	查看原始输出	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.13	复制原始输出	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.14	消息详情	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.15	收藏	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.15	引用消息片段	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	本次证据限入口。提交相关编辑后须读取保存记录或还原结果。	wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.15	从这里新建对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.16	不供模型参考及恢复	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.17	生成回复	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须选有模型条件的用户消息，核新请求及对应回答。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.17	编辑	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在含对应消息/对话状态的专属项目中执行“编辑”，读回其实际菜单目标和后置状态。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.18	详情	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Rich Text-en-1796261724793031000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.19	新对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.20	重命名	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.20	置顶	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.20	编辑标签	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在含对应消息/对话状态的专属项目中执行“编辑标签”，读回其实际菜单目标和后置状态。	wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.20	复制当前分支	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.20	备份此对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json
+1.3.20	归档	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/chat-run-en-1796260671855174000.json | wp9-native/chat-run-zh-Hans-1796260414465353000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.20	移到已删除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/chat-run-en-1796260671855174000.json | wp9-native/chat-run-zh-Hans-1796260414465353000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.21	从归档恢复	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/chat-run-en-1796260671855174000.json | wp9-native/chat-run-zh-Hans-1796260414465353000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.21	从已删除恢复	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/chat-run-en-1796260671855174000.json | wp9-native/chat-run-zh-Hans-1796260414465353000.json | wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.22	对话整理	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json
+1.3.23	导出 Markdown	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.23	导出纯文本	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.23	导出 HTML	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.24	只看收藏	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.24	按标签筛选	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.24	显示已归档	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.24	显示已删除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.25	标题菜单导入对话	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在含对应消息/对话状态的专属项目中执行“标题菜单导入对话”，读回其实际菜单目标和后置状态。	wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json
+1.3.25	文件菜单导入对话	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Rich Text-1796264238785660000.json | wp9-native/receipts/r4-bar-Rich Text-1796265945658953000.json | b4-final/receipts/r4-bar-Rich Text-1796268639711305000.json
+1.3.26	新建与结束临时对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json
+1.3.26	切换为单次生成与切回对话	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json
+1.3.27	管理对话预设	已尝试，目标结果未证实	已触发，限入口或系统面板	已触发，限入口或系统面板	cb5774f1		wp9-native/receipts/section-1.3-en-1796261933476830000.json | wp9-native/receipts/section-1.3-en-1796265170370678000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	新建预设	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	需通过管理界面的新建按钮保存具名记录。	wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	编辑预设	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	需直接改名、保存并核对原标识及新名称。	wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	导入预设	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	导出预设	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	复制预设	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.27	删除预设	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/r4-isolated-preset-1796269292974000000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.28	附件与资料	未取得直接回执	已触发，有结果读回	已触发，有结果读回	cb5774f1		b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.29	带结果到工作流	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	需先在菜单滚动视口里实际点到“保存为可编辑资产”，保存该身份，再从结果栏确认写入对应工作流节点。	wp9-native/receipts/extra-chat-en-1796262397149480000.json | wp9-native/receipts/extra-chat-en-1796265004829070000.json | b4-final/receipts/extra-chat-en-1796268765224584000.json
+1.3.30	选择片段引用	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/section1.3.references-1796263231590290000.json
+1.3.30	查看原件	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/section1.3.references-1796263231590290000.json
+1.3.30	复制到个人资料库	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section1.3.references-1796263231590290000.json
+1.3.31	从个人资料库移除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/reference-personal-1796265736218266000.json | wp9-native/receipts/section1.3.references-1796263231590290000.json
+1.3.31	从本项目资料移除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section1.3.references-1796263231590290000.json
+1.4.01	显示属性	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.01	查看结果	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.01	添加预览容器	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.01	设为运行终点	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	在专属节点项目选相应节点/工作流，从指定入口执行“设为运行终点”，核选择、面板或图记录。	wp9-node-actions/nodes-1796264261123914000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.01	加入及移出当前选择	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.01	删除节点	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	在专属节点项目选相应节点/工作流，从指定入口执行“删除节点”，核选择、面板或图记录。	wp9-node-actions/nodes-1796264261123914000/receipts/actions.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.02	运行至此节点	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.02	仅运行此节点	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.02	从此节点开始	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.02	运行此节点之后	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.03	查看计划并运行	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.04	带设置到快速生成	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在专属节点项目选相应节点/工作流，从指定入口执行“带设置到快速生成”，核选择、面板或图记录。	wp9-node-actions/nodes-1796264261123914000/receipts/actions.json
+1.4.05	创建副本	已触发，有结果读回	已触发，有结果读回	已触发，有结果读回	两版均有		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.06	删除节点	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	在派生工作流中先建立可识别的测试节点副本，核动作及原节点保留。	wp9-node-actions/nodes-1796264261123914000/receipts/actions.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.07	技术信息	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/nodes-1796264261123914000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.08	反选	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.08	将当前批次保存到资产库	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/reject-1796264594796360000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.08	设置	已尝试，目标结果未证实	已触发，限入口或系统面板	已触发，限入口或系统面板	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/reject-1796264594796360000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.08	在项目资产库中显示	已尝试，目标结果未证实	已触发，限入口或系统面板	已触发，限入口或系统面板	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.08	定位来源	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有真实记录了来源调用的候选，定位后核调用身份。	wp9-node-actions/filter-1796264522213417000/receipts/actions.json
+1.4.08	全部不采用，结束此分支	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须在专属派生项目中有正在等待筛选的分支，确认全部拒绝后核状态。	wp9-node-actions/reject-1796264594796360000/receipts/actions.json
+1.4.09	候选详情	已尝试，目标结果未证实	已触发，限入口或系统面板	已触发，限入口或系统面板	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/reject-1796264594796360000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.10	查看自定义节点内部	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/nested-1796264479489386000/receipts/actions.json | wp9-node-actions/tools-1796264640040992000/receipts/actions.json
+1.4.11	全选	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.11	清空选择	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.11	保存所选到项目资产库	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.12	使用已选并继续	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须由等待人工选择的执行真实采用候选并继续，核后续执行记录。	wp9-node-actions/filter-1796264522213417000/receipts/actions.json
+1.4.13	切换工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	新建工作流	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	从模板新建	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	保存更改	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	设置输入与输出	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	设置导出文件夹	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.13	将当前文稿添加到工作流	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	在专属节点项目选相应节点/工作流，从指定入口执行“将当前文稿添加到工作流”，核选择、面板或图记录。	wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.14	重试保存	已读回禁用或不适用	未取得直接回执	已读回禁用或不适用	14e56fb6	须有本批专属真实保存失败及已生成的原结果；重试保存后核原结果、无重复推理。	wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.15	管理自定义节点	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-node-actions/navigation-1796264381032910000/receipts/actions.json
+1.4.16	筛选标签	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	先在独立沙盒读回新标签名输入和创建后的唯一记录，再执行对该记录的筛选标签并核共享存储。	tests/final-remaining-commands.log
+1.4.16	清除筛选	未取得直接回执	已尝试，目标结果未证实	已尝试，目标结果未证实	cb5774f1	先在独立沙盒读回新标签名输入和创建后的唯一记录，再执行对该记录的清除筛选并核共享存储。	tests/final-remaining-commands.log | wp9-node-actions/filter-1796266368690403000/receipts/actions.json
+1.4.17	删除标签	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	先在独立沙盒读回新标签名输入和创建后的唯一记录，再执行对该记录的删除标签并核共享存储。	tests/final-remaining-commands.log
+1.4.18	处理待确认内容	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	须有呼叫仍在等待人工确认的具名执行。	wp9-node-actions/filter-1796264522213417000/receipts/actions.json | wp9-node-actions/reject-1796264594796360000/receipts/actions.json
+1.4.19	放大	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Workflow Studio-en-1796261887290876000.json
+1.4.19	缩小	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/actions-Workflow Studio-en-1796261887290876000.json
+1.4.19	显示全部节点	未取得直接回执	已尝试，目标结果未证实	已尝试，目标结果未证实	cb5774f1	需在当前专属图中确认操作使同一图实际重新取景。	wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.19	实际大小	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/actions-Workflow Studio-en-1796261887290876000.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.4.19	精细缩放	已尝试，目标结果未证实	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/actions-Workflow Studio-en-1796261887290876000.json | wp9-node-actions/visible-1796268664974338000/receipts/actions.json
+1.5.01	导入资产	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	需从资料库导入菜单保存实际文件并核摘要。	wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json | b4-final/receipts/r4-resource-steps-1796268873396993000.json
+1.5.02	保存筛选条件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json | wp9-native/receipts/section1.5-isolated-shared-metadata-1796265764308337000.json | wp9-native/receipts/section1.5-isolated-shared-metadata.json
+1.5.02	高级条件	已尝试，目标结果未证实	已触发，限入口或系统面板	已触发，限入口或系统面板	cb5774f1		wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json | b4-final/receipts/r4-resource-steps-1796268873396993000.json
+1.5.02	已保存的筛选条件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json | wp9-native/receipts/section1.5-isolated-shared-metadata-1796265764308337000.json
+1.5.03	整理资源库	已尝试，目标结果未证实	已尝试，目标结果未证实	已尝试，目标结果未证实	两版均有	需从资料库更多菜单读取整理面板的标签、分类和智能筛选页。	wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json | b4-final/receipts/r4-resource-steps-1796268873396993000.json
+1.5.04	撤销整理	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section1.5-isolated-shared-metadata-1796265764308337000.json
+1.5.04	重做整理	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section1.5-isolated-shared-metadata-1796265764308337000.json
+1.5.04	撤销保存到资产库的变更	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.04	重做保存到资产库的变更	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.05	保存到资产库或移除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.05	在 D 内只读查看	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-panel-result-1796268831276949000.json | wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.05	详情、名称与标签	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.05	用外部应用打开独立副本	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json
+1.5.06	添加到画布	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.07	查看文件位置	已尝试，目标结果未证实	未取得直接回执	已尝试，目标结果未证实	14e56fb6	在项目文件窗口读回该素材的唯一文件位置或内部标识。	wp9-native/receipts/asset-panel-result-1796268831276949000.json | wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.08	编辑标签	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6	本次证据限入口。提交相关编辑后须读取保存记录或还原结果。	wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json
+1.5.09	在访达中显示	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
+1.5.10	清理可重建低内存文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	须有本批可清的受管 ACE F32 分层副本、可读重建来源及零占用；SwiftF0 不产生这些文件。	
+1.5.11	从可选列表移除	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
+1.5.12	删除模型文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/model-actions-a3b01361-f208-437f-8d24-21631830bb97.json | wp9-native/download-qa-14e56fb6/model-actions-a3b01361-f208-437f-8d24-21631830bb97/model-actions.json
+1.5.13	取消准备/在途	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需实际执行准备或处于下载、校验、发布的专属任务；一次排队终止不覆盖这些时段。	
+1.5.13	暂停下载/校验/保存	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需在目标下载、校验或发布阶段直接暂停该任务，并读回停止写入。	
+1.5.13	继续	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
+1.5.13	查看文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
+1.5.13	查看错误	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/download-qa-14e56fb6/ui/postactions.json
+1.5.13	查看对应模型	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
+1.5.13	重新下载	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
+1.5.13	凭据	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需合法出现来源拒绝访问或凭据文件无效。当前安装冲突具有不同错误码。	
+1.5.13	上移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核上移后顺序。	
+1.5.13	下移	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需要同一专属队列内至少两项不同、尚未首次尝试的任务，核下移后顺序。	
+1.5.13	停止并保留暂存文件	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283/actions.json
+1.5.13	删除任务	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/queue-extra-7aa0e1cd-fc1a-42f2-94cb-05275f8ab283.json | wp9-native/download-qa-14e56fb6/ui/postactions.json | wp9-native/receipts/queue-recovery-af3d4b4d-badc-46a1-9332-fabf89bf76ac.json
+1.5.13	确认内清理部分文件	未取得直接回执	未取得直接回执	未取得直接回执	无直接回执	需可证属于该专属任务的非零残片，确认内勾选并核字节消失；空暂存不构成证明。	
+1.6.01	文件导入对话	已触发，限入口或系统面板	已触发，有结果读回	已触发，有结果读回	cb5774f1		wp9-native/receipts/r4-bar-Rich Text-1796264238785660000.json | wp9-native/receipts/r4-bar-Rich Text-1796265945658953000.json | b4-final/receipts/r4-bar-Rich Text-1796268639711305000.json
+1.6.02	窗口资源库	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/receipts/r4-view-readback-1796265799909251000.json | wp9-native/receipts/r4-bar-Visual Studio-1796263312584835000.json
+1.6.03	结果缩略图右键	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/captures/images/en/quick-thumbnail-context.json | wp9-native/captures/images/zh-Hans/quick-thumbnail-context.json
+1.6.04	历史行右键	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/captures/images/en/quick-history-context.json | wp9-native/captures/images/zh-Hans/quick-history-context.json
+1.6.05	多选节点右键	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/captures/native/wp56/en-light-canvas-multiselect.json | wp9-native/captures/native/wp56/zh-light-canvas-multiselect.json
+1.6.06	画布空白处右键	已触发，限入口或系统面板	未取得直接回执	已触发，限入口或系统面板	14e56fb6		wp9-native/captures/native/wp56/en-light-canvas-blank.json | wp9-native/captures/native/wp56/zh-light-canvas-blank.json
+1.6.07	资产菜单导出	已触发，有结果读回	未取得直接回执	已触发，有结果读回	14e56fb6		wp9-native/receipts/asset-scope-result-1796266509168854000.json | wp9-native/receipts/section-1.5-1796262281889648000.json | wp9-native/receipts/section-1.5-1796265522216410000.json

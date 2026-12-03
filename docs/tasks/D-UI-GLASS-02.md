@@ -104,3 +104,9 @@ DIAG-02 的 M0 是默认通透度的历史基准。深色的峰值与左右外�
 [快速生成·图像](../images/glass-02/workspace-s0.55-light.jpg) | [对话](../images/glass-02/workspace-zh-light-chat.jpg) | [节点工作流](../images/glass-02/workspace-zh-light-workflow.jpg) | [三档左栏](../images/glass-02/left-three.jpg)
 
 [红蓝差异图](../images/glass-02/color-differences.jpg) | [减少透明度](../images/glass-02/system-reduceTransparency.jpg) | [增强对比度](../images/glass-02/system-increaseContrast.jpg)
+
+### 外观测试及宿主限制
+
+新着色公式的三个指定点、两个中间值、两端夹取及其他玻璃的原公式均通过。两套原有外观组件连同新方法共 76 个方法，最终 73 个取得通过。首次缺少合成 WAV 与 MP4，按原 SHA-256 补齐后，四种 Quick 媒体参数的同一方法通过。
+
+剩余三个方法各有实证。两项按钮／拖动测试的独立 SwiftPM 窗口没成为键盘活动窗口，保留停点 B 已登记的失败。第三项检查分类标签的悬停墨色：对离屏渲染器显式提供实色时，选中标签在深、浅主题分别改变 397、361 个像素，全部位于原断言的文字范围内；新配置默认原生玻璃时两者均为 0。非紧凑组件的原生窗口对照也未取得活动测试窗口。普通 App 的紧凑分类栏属于另一条显示路径；中立静帧已取得，但图像按钮中心的系统命中只读到工作台分组，未取得可归属于该按钮的悬停前后图。原断言保留。下一步需要可取得窗口合成结果的实际宿主来复核非紧凑控件。组件与原生证据分别在 `logs/release-appearance-tests.log`、`appearance-media-6yRs1e/`、`appearance-qualify-hover-vklp56/` 与 `quick-hover-ovw4pqee/`。

@@ -4,7 +4,7 @@
 
 MENU-01 r3 的菜单修正和 GLASS-02 r1 的边栏着色已进入同一普通 Release。产品源码为 `cddaaf775339e02abc52c1ce75572f3ea0d87c15`，资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用入口为 `D-Development/AgentTrials/D-UI-GLASS-02/run-20261203-r4/candidates/cddaaf775339e02abc52c1ce75572f3ea0d87c15/D.app`。WP9 普通对照保存在 `D-Development/AgentTrials/D-UI-MENU-01/run-20261203-r4/candidates/cb5774f182ac4e44801af2483e57d18519ed25f1/D.app`。本批由用户验收后再接纳到 main。
 
-菜单可见区已覆盖两种语言，四类样例均在普通 App 中实际比较了“更多”和右键。侧栏取实测着色下限 0.70，默认通透度下的最强染色由深浅各 16 降为 8 和 5；导航、全局胶囊、输入框及收起开关的固定点差值均为 0。两项 SwiftPM 宿主键盘焦点失败的历史与本轮实跑分别登记。逐项菜单动作、真实截图、普通 App 读数与测试边界见[菜单验收](tasks/D-UI-MENU-01.md#menu-wp9-r3)和[边栏验收](tasks/D-UI-GLASS-02.md#记录)。
+菜单可见区已覆盖两种语言，四类样例均在普通 App 中实际比较了“更多”和右键。侧栏取实测着色下限 0.70，默认通透度下的最强染色由深浅各 16 降为 8 和 5；导航、全局胶囊、输入框及收起开关的固定点差值均为 0。菜单的键盘缩放已读到 100% → 83% → 100%；Escape 收起菜单后焦点落到未识别的 AXGroup，原搜索框焦点恢复仍开放。三个外观组件方法未通过，包括已登记的两个宿主焦点问题和一个原生玻璃上离屏读不到选中标签悬停像素的问题。逐项菜单动作、真实截图、普通 App 读数与测试边界见[菜单验收](tasks/D-UI-MENU-01.md#menu-wp9-r3)和[边栏验收](tasks/D-UI-GLASS-02.md#记录)。
 
 已接纳的 GLASS-01 在远端 main `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。上一批 MENU-01 r2 与 DIAG-02 的依据保存在[停点 B](tasks/D-UI-MENU-01.md#menu-r2-stop-b)和[颜色对照](tasks/D-UI-GLASS-DIAG-02.md#r3-光学验证与默认材质交付2026-12-03)。
 

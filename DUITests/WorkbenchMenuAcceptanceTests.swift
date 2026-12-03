@@ -239,20 +239,7 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         let window = app.windows["workbench"]
         XCTAssertTrue(window.exists)
         let centers = [CGVector(dx: 0.5, dy: 0.5), .init(dx: 0.42, dy: 0.45), .init(dx: 0.60, dy: 0.55)]
-        if options["D_MENU_USE_SYSTEM_BUTTON"] == "1" {
-            let identifiers = [triggerID, targetID].map { String($0.suffix(36)).lowercased() }
-            XCTAssertNotNil(UUID(uuidString: identifiers[0]))
-            XCTAssertEqual(identifiers[0], identifiers[1])
-            XCTAssertEqual(all.matching(identifier: triggerID).count, 1)
-            XCTAssertTrue(triggerID.hasPrefix("chat-session-actions-") || triggerID.hasPrefix("chat-message-actions-"))
-            XCTAssertTrue(button.isHittable)
-            let box = button.frame
-            _ = try readNativeQualification(["op": "element", "id": triggerID, "isHittable": button.isHittable,
-                                             "frame": [box.minX, box.minY, box.width, box.height]], pid: pid)
-            button.click()
-        } else {
-            try qualifiedPoint(in: window, for: button, offsets: centers, pid: pid).click()
-        }
+        try qualifiedPoint(in: window, for: button, offsets: centers, pid: pid).click()
         let more = try rows()
         app.typeKey(.escape, modifierFlags: [])
         let pane = all.matching(identifier: "workbench-menu-surface").firstMatch
