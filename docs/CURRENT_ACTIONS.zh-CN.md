@@ -2,7 +2,7 @@
 
 ## 当前施工线 · 顶栏、子窗口玻璃与文字校对第一期（2026-12-03）
 
-本轮普通 Release 为 `d192d4b8787b1be3e759a124245692076e47c1f0`，随包引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。应用位于 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/candidates/d192d4b8787b1be3e759a124245692076e47c1f0/D.app`。上一批 MENU-01 和 GLASS-02 已获用户接纳，main 已快进至 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。本轮产品在施工分支供审阅，用户确认后再接纳到 main。当前普通 App 的实际见证按任务分别登记。[顶栏与点击](tasks/D-UI-HIT-01.md#记录) · [子窗口玻璃](tasks/D-UI-GLASS-03.md#记录) · [文字校对](tasks/D-UI-TEXT-01.md#记录)
+本轮普通 Release 为 `13d49e357c6af09dd4f36e0334f4ddf43879f2e0`，随包引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。应用位于 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/candidates/13d49e357c6af09dd4f36e0334f4ddf43879f2e0/D.app`。上一批 MENU-01 和 GLASS-02 已获用户接纳，main 已快进至 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。本轮产品在施工分支供审阅，用户确认后再接纳到 main。当前普通 App 的实际见证按任务分别登记。[顶栏与点击](tasks/D-UI-HIT-01.md#记录) · [子窗口玻璃](tasks/D-UI-GLASS-03.md#记录) · [文字校对](tasks/D-UI-TEXT-01.md#记录)
 
 ## 前一批已接纳候选 · 菜单与左右边栏
 
