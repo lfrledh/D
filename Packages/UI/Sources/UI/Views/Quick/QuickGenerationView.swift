@@ -202,7 +202,7 @@ struct QuickGenerationView: View {
                         WorkbenchModelBlockLabel(symbol: modelBlockSymbol, title: title) {
                             Text(workflowText(language, "quick.action.chooseModel"))
                         }
-                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).accessibilityIdentifier("quick-model-block")
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover)).accessibilityIdentifier("quick-model-block")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -278,8 +278,8 @@ struct QuickGenerationView: View {
                         if !pastRuns.isEmpty {
                             Button { history.toggle() } label: {
                                 Label(refinementText("pastCreations"), systemImage: history ? "chevron.up" : "chevron.down")
-                                    .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl).background(palette.ink(WorkbenchDesign.Ink.track), in: Capsule())
-                            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                                    .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl).background(palette.ink(WorkbenchDesign.Ink.track), in: WorkbenchControlShape.capsule)
+                            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                             if history { ForEach(pastRuns) { run in runCard(run, single: true) } }
                         }
                         if quick.visibleRuns.isEmpty {
@@ -440,9 +440,8 @@ struct QuickGenerationView: View {
                         size: stopping ? WorkbenchDesign.Icon.small : retry ? WorkbenchDesign.Icon.compactAction : WorkbenchDesign.Icon.tool, shortcut: !stopping && !retry)
                 }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Control.rowControl)
                     .foregroundStyle(stopping ? palette.foregroundColor : palette.canvasColor)
-                    .background(stopping ? palette.ink(WorkbenchDesign.Ink.iconHover) : palette.accentColor, in: Capsule())
-                    .contentShape(Capsule())
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).disabled(!stopping && !retry && !quick.canStart)
+                    .background(stopping ? palette.ink(WorkbenchDesign.Ink.iconHover) : palette.accentColor, in: WorkbenchControlShape.capsule)
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).disabled(!stopping && !retry && !quick.canStart)
                 .opacity(!stopping && !retry && !quick.canStart ? WorkbenchDesign.Ink.disabled : 1)
                 .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
                 .help(visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
@@ -468,10 +467,10 @@ struct QuickGenerationView: View {
                 ForEach(refs, id: \.self) { reference in
                     Button { selectedResults[quick.category] = reference } label: {
                         QuickResultThumbnail(store: quick.store, reference: reference)
-                            .clipShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)).overlay { selectionRing(reference) }
-                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                            .clipShape(WorkbenchControlShape.block).overlay { selectionRing(reference) }
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .accessibilityIdentifier("quick-result-\(reference.assetID.uuidString)-\(reference.version.uuidString)")
-                        .workbenchContextMenu(beforeOpen: { selectedResults[quick.category] = reference }) {
+                        .workbenchContextMenu(shape: .block, beforeOpen: { selectedResults[quick.category] = reference }) {
                             if let run = run(containing: reference) { resultMenu(reference, run: run) }
                         }
                         .environment(\.workbenchMenuContext, "quick-result:\(ObjectIdentifier(quick.store)):\(quick.category):\(reference.assetID):\(reference.version)")
@@ -485,9 +484,10 @@ struct QuickGenerationView: View {
                             QuickAudioCandidate(store: quick.store, reference: reference, attempt: run(containing: reference)?.attemptIndex)
                                 .overlay { selectionRing(reference) }
                         } else { QuickInputAssetName(store: quick.store, reference: reference) }
-                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: quick.category == .audio ? .block : .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .accessibilityIdentifier("quick-result-\(reference.assetID.uuidString)-\(reference.version.uuidString)")
-                        .workbenchContextMenu(beforeOpen: { selectedResults[quick.category] = reference }) {
+                        .workbenchContextMenu(shape: quick.category == .audio ? .block : .capsule,
+                                              beforeOpen: { selectedResults[quick.category] = reference }) {
                             if let run = run(containing: reference) { resultMenu(reference, run: run) }
                         }
                         .environment(\.workbenchMenuContext, "quick-result:\(ObjectIdentifier(quick.store)):\(quick.category):\(reference.assetID):\(reference.version)")
@@ -556,11 +556,11 @@ struct QuickGenerationView: View {
                 }
                 Spacer()
                 Image(systemName: "info.circle").font(.system(size: WorkbenchDesign.Icon.compactAction)).frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
-            }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).padding(.vertical, WorkbenchDesign.Space.block).contentShape(Rectangle())
+            }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).padding(.vertical, WorkbenchDesign.Space.block)
         }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: WorkbenchDesign.Radius.block))
         .accessibilityIdentifier("quick-history-row-\(run.id.uuidString)")
         .accessibilityAddTraits(selectedHistoryRunID == run.id ? .isSelected : [])
-        .workbenchContextMenu(beforeOpen: { if current() { selectedHistoryRunID = run.id } }) {
+        .workbenchContextMenu(shape: .block, beforeOpen: { if current() { selectedHistoryRunID = run.id } }) {
             WorkbenchMenuAction(CommonText.details.text(language)) { detailRun = run }.validation(current)
             WorkbenchMenuDivider()
             retryMenuAction(run).validation(current)
@@ -1111,7 +1111,7 @@ struct QuickCountRow: View {
         let enabled = (1...8).contains(next)
         return Button { if enabled { setCount(next) } } label: {
             Image(systemName: symbol).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-        }.buttonStyle(WorkbenchChromeButtonStyle()).disabled(!enabled)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).disabled(!enabled)
             .opacity(enabled ? 1 : WorkbenchDesign.Ink.disabled)
             .help(title + " " + (offset > 0 ? "+" : "−") + "1 (1–8)")
     }

@@ -333,7 +333,7 @@ struct WorkflowHumanTaskForm: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                 .accessibilityIdentifier("workflow-human-task-choice-\(item.id)")
             }
         }

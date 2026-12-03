@@ -39,10 +39,11 @@ struct ChatChromeIconStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let ink = preferences.resolvedAppearance.palette(for: scheme).foregroundColor
+        let shape = WorkbenchControlShape.circle
         configuration.label.frame(width: diameter, height: diameter)
             .foregroundStyle(ink)
-            .background(ink.opacity(fill), in: Circle())
-            .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed,
+            .background(ink.opacity(fill), in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
                 ink: ink, hoverOpacity: WorkbenchDesign.Ink.iconHover))
             .opacity(isEnabled ? 1 : WorkbenchDesign.Ink.disabled)
     }
@@ -73,7 +74,6 @@ struct ChatSettingsDisclosureStyle: DisclosureGroupStyle {
                 }
                 .frame(minHeight: WorkbenchDesign.Height.row)
                 .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
-                .contentShape(Rectangle())
             }.buttonStyle(ChatRowButtonStyle())
                 .accessibilityValue(workflowText(language, configuration.isExpanded
                     ? "metadata.panel.workspace.treeExpanded" : "metadata.panel.workspace.treeCollapsed"))
@@ -97,7 +97,7 @@ struct ChatFormatPopoverStyle: DisclosureGroupStyle {
             Button { configuration.isExpanded.toggle() } label: {
                 ChatSettingsMenuLabel(title: value)
             }
-            .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             .help(title).accessibilityLabel(title).accessibilityValue(value)
             .popover(isPresented: configuration.$isExpanded, arrowEdge: .trailing) {
                 WorkbenchScrollView {
@@ -120,7 +120,6 @@ struct ChatSettingsMenuLabel: View {
         }
         .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.block)
         .frame(height: WorkbenchDesign.Height.control)
-        .contentShape(Capsule())
     }
 }
 
@@ -130,7 +129,7 @@ struct ChatRowButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(WorkbenchButtonFeedback(
-            shape: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous),
+            shape: WorkbenchControlShape.block,
             isPressed: configuration.isPressed, ink: preferences.resolvedAppearance.palette(for: scheme).foregroundColor))
     }
 }
@@ -145,20 +144,13 @@ struct ChatMenuScope: ViewModifier {
 }
 
 struct ChatMessageIconStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
-        ChatMessageIconBody(configuration: configuration)
-    }
-    private struct ChatMessageIconBody: View {
-        let configuration: Configuration
-        @State private var hovered = false
-        @Environment(\.isEnabled) private var enabled
-        @Environment(\.isFocused) private var focused
-        var body: some View {
-            configuration.label.contentShape(Circle())
-                .background(.primary.opacity(configuration.isPressed ? 0.12 : (hovered || focused) && enabled ? WorkbenchDesign.Ink.iconHover : 0), in: Circle())
-                .opacity(enabled ? 1 : 0.4)
-                .onHover { hovered = $0 }
-        }
+        configuration.label
+            .modifier(WorkbenchButtonFeedback(shape: WorkbenchControlShape.circle, isPressed: configuration.isPressed,
+                hoverOpacity: WorkbenchDesign.Ink.iconHover, pressedOpacity: 0.12))
+            .opacity(enabled ? 1 : 0.4)
     }
 }
 

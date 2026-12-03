@@ -138,7 +138,6 @@ struct QuickResultToolbar: View {
         Image(systemName: symbol)
             .font(.system(size: WorkbenchDesign.Icon.action, weight: .regular))
             .frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-            .contentShape(.interaction, Circle())
     }
 
     private func audioText(_ key: String) -> String { workflowText(language, "quick.audio." + key) }
@@ -156,7 +155,7 @@ private struct QuickResultIconStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed,
+            .modifier(WorkbenchButtonFeedback(shape: WorkbenchControlShape.circle, isPressed: configuration.isPressed,
                 ink: preferences.resolvedAppearance.palette(for: scheme).foregroundColor,
                 hoverOpacity: WorkbenchDesign.Ink.iconHover))
     }

@@ -729,8 +729,8 @@ public struct WorkflowCanvasView: View {
                     Image(systemName: "arrow.up.backward").font(.system(size: WorkbenchDesign.Icon.compactAction))
                     Text(text("workflow.language.control.back", "返回上一级"))
                 }.padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
-                    .background(palette.ink(WorkbenchDesign.Ink.selected), in: Capsule())
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
+                    .background(palette.ink(WorkbenchDesign.Ink.selected), in: WorkbenchControlShape.capsule)
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).fixedSize()
             BreadcrumbLimit {
                 Text(bodyBreadcrumb).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                     .lineLimit(1).help(bodyBreadcrumb)
@@ -946,7 +946,7 @@ public struct WorkflowCanvasView: View {
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandNodes")).accessibilityLabel(layoutText(languageStore, "expandNodes"))
                 .accessibilityIdentifier("workflow-expand-nodes")
         }
-        }.buttonStyle(WorkbenchChromeButtonStyle())
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
     }
     private var resourceActions: some View {
         HStack(spacing: WorkbenchDesign.Space.segmentGap) {
@@ -959,7 +959,7 @@ public struct WorkflowCanvasView: View {
             } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control) }
                 .disabled(onExpandLibrary == nil).help(layoutText(languageStore, "expandAssets")).accessibilityLabel(layoutText(languageStore, "expandAssets"))
                 .accessibilityIdentifier("workflow-expand-assets")
-        }.buttonStyle(WorkbenchChromeButtonStyle())
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
     }
     private func revealLibrary(_ context: WorkflowLibraryContext) {
         if resourceContext == nil { returnResourceCategory = resourceCategory }
@@ -981,7 +981,7 @@ public struct WorkflowCanvasView: View {
                         Image(systemName: "xmark.circle.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
                             .frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
                     }
-                    .buttonStyle(WorkbenchChromeButtonStyle())
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
                     .help(workspaceText(languageStore, "removeRelated"))
                     .accessibilityLabel(workspaceText(languageStore, "removeRelated"))
                     .accessibilityIdentifier("workflow-library-clear-location")
@@ -1181,9 +1181,9 @@ public struct WorkflowCanvasView: View {
                                 VStack(alignment: .leading) { Text(WorkflowHumanPresentation.name(record.step.node, in: WorkflowHumanPresentation.nodes(in: run), language: languageStore)); Text(WorkflowHumanPresentation.call(record, in: WorkflowWorkspacePanels.records(in: run), language: languageStore)).font(.caption2) }
                                 Spacer()
                                 WorkflowStatusBadge(status: record.step.status, comparison: .matching)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.buttonStyle(.plain).padding(8)
-                            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                .background(.primary.opacity(0.035), in: WorkbenchControlShape.rounded(8))
+                        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover))
                     }
                 } else {
                     Text(text("workspace.chooseRun", "选择运行记录")).foregroundStyle(.secondary)
@@ -1426,7 +1426,7 @@ public struct WorkflowCanvasView: View {
             Button { openRecords() } label: {
                 Text(dockText("records") + (pendingCalls.isEmpty ? "" : " · \(pendingCalls.count)"))
                     .lineLimit(1).padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).fixedSize()
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).fixedSize()
                 .accessibilityIdentifier("workflow-records")
         }.font(.system(size: WorkbenchDesign.Font.body))
             .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
@@ -1465,13 +1465,15 @@ public struct WorkflowCanvasView: View {
                         Text(dockText("run"))
                     }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
                 }.disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .help(runHelpReason ?? dockText("run")).accessibilityIdentifier("workflow-run")
                 Rectangle().fill(palette.ink(WorkbenchDesign.Ink.listSelected)).frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Workflow.runDividerHeight).accessibilityHidden(true)
                 Button {
                     toggleRunSettings()
                 } label: { Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron)).frame(width: WorkbenchDesign.Workflow.runDisclosureWidth, height: WorkbenchDesign.Workflow.runControlHeight) }
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .accessibilityLabel(dockText("settings")).accessibilityIdentifier("workflow-run-settings")
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+            }
                 .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
         }
     }
@@ -1557,7 +1559,7 @@ public struct WorkflowCanvasView: View {
                                             Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).font(.caption)
                                         }
                                     }.frame(maxWidth: .infinity, alignment: .leading)
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                                 HStack {
                                     Button(CommonText.showInProjectAssetLibrary.text(languageStore), systemImage: "tray.full") {
                                         revealLibrary(.init(controller: controller, source: .run(run.id), name: WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)))
@@ -1588,7 +1590,7 @@ public struct WorkflowCanvasView: View {
                 Image(systemName: "hand.draw").font(.system(size: WorkbenchDesign.Icon.largeAction))
                     .foregroundStyle(canvasTool == .hand ? palette.accentColor : palette.foregroundColor)
                     .frame(width: WorkbenchDesign.Workflow.handControl, height: WorkbenchDesign.Workflow.handControl)
-            }.buttonStyle(WorkbenchChromeButtonStyle()).workbenchPanel(in: Circle())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).workbenchPanel(in: WorkbenchControlShape.circle)
                 .help(text("refinement.workflow.hand", "手形"))
                 .disabled(viewportInteractionLocked).accessibilityLabel(text("refinement.workflow.hand", "手形"))
                 .accessibilityAddTraits(canvasTool == .hand ? .isSelected : [])
@@ -2073,7 +2075,7 @@ private struct WorkflowNodeInspector: View {
 
     private func inspectorMenuButton(_ rows: WorkbenchMenuRows) -> some View {
         WorkbenchMenu { rows } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
-            .buttonStyle(WorkbenchChromeButtonStyle())
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
             .accessibilityLabel(workflowText(languageStore, "container.more"))
             .accessibilityIdentifier("workflow-inspector-node-menu")
     }
@@ -3006,7 +3008,8 @@ struct WorkflowAssetPreview: View {
                             } else { inspectImage=image }
                         } label: {
                             Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 180)
-                        }.buttonStyle(.plain).help(metadataText(languageStore, "inspectImage"))
+                        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
+                            .help(metadataText(languageStore, "inspectImage"))
                     } else {
                         previewError(workflowText(
                             languageStore,
@@ -3084,15 +3087,14 @@ struct WorkflowCandidatePreview: View {
                               systemImage: "checkmark.circle.fill")
                     }
                 }
-                }.buttonStyle(.plain).disabled(onSelect == nil)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover)).disabled(onSelect == nil)
                 if let error = candidate.error {
                     Label(ChatErrorText.display(error, code: candidate.errorCode, arguments: candidate.errorArguments ?? [:], language: languageStore), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
             }
             .padding(7)
             .background(selected ? Color.accentColor.opacity(0.14) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(.interaction, RoundedRectangle(cornerRadius: 8))
+                        in: WorkbenchControlShape.rounded(8))
     }
 }
 
@@ -3716,15 +3718,15 @@ struct WorkbenchWorkflowNavigation: View {
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.system(size: WorkbenchDesign.Icon.chevron))
                 }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.control)
-                    .background(ink.opacity(WorkbenchDesign.Ink.hover), in: Capsule())
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                    .background(ink.opacity(WorkbenchDesign.Ink.hover), in: WorkbenchControlShape.capsule)
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 .accessibilityIdentifier("workflow-management-menu").accessibilityValue(status)
                 .help([name, status, originDescription].compactMap { $0 }.joined(separator: " · "))
             if state == "failed", let retry = commands.retrySave {
                 Button(action: retry.action) {
                     Image(systemName: "arrow.clockwise").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-                        .background(ink.opacity(WorkbenchDesign.Ink.focusedChannel), in: Circle())
-                }.buttonStyle(WorkbenchChromeButtonStyle()).disabled(!retry.isEnabled)
+                        .background(ink.opacity(WorkbenchDesign.Ink.focusedChannel), in: WorkbenchControlShape.circle)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).disabled(!retry.isEnabled)
                     .accessibilityLabel(retry.title).help(retry.title).accessibilityIdentifier("workflow-save-retry")
             }
         }.frame(width: WorkbenchDesign.Shell.navContextWidth, height: WorkbenchDesign.Height.control)

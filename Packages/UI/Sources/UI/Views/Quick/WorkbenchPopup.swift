@@ -74,6 +74,10 @@ import SwiftUI
     var secondary = NSColor.secondaryLabelColor
     var pointSize: CGFloat = WorkbenchDesign.Font.body
     private var tracking: NSTrackingArea?
+    private var pointerInside = false
+    private var trackingPointer = false
+    private let shape = WorkbenchControlShape.block
+    private var rowPath: Path { shape.path(in: bounds) }
     init(entry: WorkbenchPopupEntry, depth: Int, index: Int) {
         self.entry = entry; self.depth = depth; self.index = index
         super.init(frame: .zero)
@@ -83,6 +87,10 @@ import SwiftUI
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard rowPath.contains(convert(point, from: superview)) else { return nil }
+        return super.hitTest(point)
+    }
     func refresh() {
         title = entry.display.title; isEnabled = entry.eligible
         toolTip = [entry.display.title, entry.display.help].compactMap { $0 }.joined(separator: "\n")
@@ -92,11 +100,31 @@ import SwiftUI
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
         addTrackingArea(area); tracking = area
     }
-    override func mouseEntered(with event: NSEvent) { popup?.hover(depth: depth, index: index) }
-    @objc private func pressed() { popup?.activate(depth: depth, index: index) }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        let inside = rowPath.contains(convert(event.locationInWindow, from: nil))
+        guard inside != pointerInside else { return }
+        pointerInside = inside
+        if inside { popup?.hover(depth: depth, index: index) }
+    }
+    override func mouseExited(with event: NSEvent) { pointerInside = false }
+    override func highlight(_ flag: Bool) {
+        super.highlight(flag)
+        needsDisplay = true
+    }
+    override func mouseDown(with event: NSEvent) {
+        trackingPointer = true
+        defer { trackingPointer = false }
+        super.mouseDown(with: event)
+    }
+    @objc private func pressed() {
+        if trackingPointer, let event = NSApp.currentEvent, event.type == .leftMouseUp, event.window === window,
+           !rowPath.contains(convert(event.locationInWindow, from: nil)) { return }
+        popup?.activate(depth: depth, index: index)
+    }
     var reservesIcon = false
     private var labelStart: CGFloat { reservesIcon ? WorkbenchDesign.Menu.leadingLabelWithIcon : WorkbenchDesign.Menu.rowInset }
     private var titleAttributes: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: pointSize)] }
@@ -135,10 +163,24 @@ import SwiftUI
     }
     override func draw(_ dirtyRect: NSRect) {
         let alpha: CGFloat = entry.eligible ? 1 : WorkbenchDesign.Ink.disabled
-        if (menuHighlighted && entry.eligible) || entry.display.checked {
-            let fill = entry.display.checked ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.menuHover
-            foreground.withAlphaComponent(fill * alpha).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: WorkbenchDesign.Radius.block, yRadius: WorkbenchDesign.Radius.block).fill()
+        if let context = NSGraphicsContext.current?.cgContext {
+            let path = rowPath.cgPath
+            if entry.display.checked {
+                context.setFillColor(foreground.withAlphaComponent(WorkbenchDesign.Ink.listSelected * alpha).cgColor)
+                context.addPath(path); context.fillPath()
+            }
+            if entry.eligible && (menuHighlighted || isHighlighted) {
+                let fill = isHighlighted ? WorkbenchDesign.Ink.buttonPressed : WorkbenchDesign.Ink.menuHover
+                context.setFillColor(foreground.withAlphaComponent(fill).cgColor)
+                context.addPath(path); context.fillPath()
+                if menuHighlighted {
+                    let lineWidth = WorkbenchDesign.Stroke.hairline
+                    context.setStrokeColor(foreground.withAlphaComponent(WorkbenchDesign.Ink.buttonPressed).cgColor)
+                    context.setLineWidth(lineWidth)
+                    context.addPath(shape.inset(by: lineWidth / 2).path(in: bounds).cgPath)
+                    context.strokePath()
+                }
+            }
         }
         let ink = (entry.display.role == .destructive ? NSColor.systemRed : foreground).withAlphaComponent(alpha)
         let quiet = secondary.withAlphaComponent(alpha)

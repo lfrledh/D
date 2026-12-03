@@ -144,6 +144,8 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
     var restoreTrigger: () -> Void = {}
     var onPresentationChange: (Bool) -> Void = { _ in }
     var contextClick = false
+    var contextShape: WorkbenchControlShape? = nil
+    var contextHorizontalInset: CGFloat = 0
     var prepareContext: (() -> [WorkbenchPopupItem])?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.workbenchMenuContext) private var contextID
@@ -165,6 +167,8 @@ struct WorkbenchSelectionMenu<Value: Hashable>: View {
         c.contextID=contextID;c.enabled=enabled;c.style=style;c.items=items;c.title=title.isEmpty ? consistencyText(language,"menu.title") : title
         c.prepareContext = prepareContext
         c.anchor=view; c.restoreTrigger = restoreTrigger; c.onPresentationChange = onPresentationChange; view.contextClick = contextClick; view.openContext = { [weak c] in c?.open() }; handle.anchor=view; handle.open={ [weak c] in c?.open() }
+        view.contextShape = contextShape
+        view.contextHorizontalInset = contextHorizontalInset
         if enabled { c.popup?.update(contextID:contextID,title:c.title,items:items,style:style) }
         else { c.popup?.cancel() }
     }
@@ -238,6 +242,8 @@ struct WorkbenchPicker<Value:Hashable>:View {
 
 @MainActor final class WorkbenchMenuAnchorView: NSView {
     var contextClick = false
+    var contextShape: WorkbenchControlShape?
+    var contextHorizontalInset: CGFloat = 0
     var openContext: (() -> Void)?
     override func hitTest(_ point: NSPoint) -> NSView? {
         hitTest(point, event: NSApp.currentEvent)
@@ -245,9 +251,10 @@ struct WorkbenchPicker<Value:Hashable>:View {
     func hitTest(_ point: NSPoint, event: NSEvent?) -> NSView? {
         guard contextClick, let event,
               (event.type == .rightMouseDown || event.type == .rightMouseUp ||
-               (event.modifierFlags.contains(.control) && (event.type == .leftMouseDown || event.type == .leftMouseUp))),
-              bounds.contains(convert(point, from: superview)) else { return nil }
-        return self
+               (event.modifierFlags.contains(.control) && (event.type == .leftMouseDown || event.type == .leftMouseUp))) else { return nil }
+        let local = convert(point, from: superview)
+        let rect = bounds.insetBy(dx: contextHorizontalInset, dy: 0)
+        return (contextShape?.path(in: rect).contains(local) ?? rect.contains(local)) ? self : nil
     }
     override func mouseDown(with event: NSEvent) { if event.modifierFlags.contains(.control) { openContext?() } }
     override func mouseUp(with event: NSEvent) {}
@@ -258,17 +265,21 @@ struct WorkbenchPicker<Value:Hashable>:View {
     let rows: () -> WorkbenchMenuRows
     var beforeOpen: () -> Void
     var onPresentationChange: (Bool) -> Void = { _ in }
+    var shape: WorkbenchControlShape?
+    var horizontalInset: CGFloat
     @State private var handle = WorkbenchMenuHandle()
     func body(content: Content) -> some View {
         content.overlay(WorkbenchMenuAnchor(title: "", items: rows().normalizedItems, handle: handle,
-            onPresentationChange: onPresentationChange, contextClick: true, prepareContext: {
+            onPresentationChange: onPresentationChange, contextClick: true, contextShape: shape,
+            contextHorizontalInset: horizontalInset, prepareContext: {
                 beforeOpen()
                 return rows().normalizedItems
             }))
     }
 }
 extension View {
-    @MainActor func workbenchContextMenu(beforeOpen: @escaping () -> Void = {}, onPresentationChange: @escaping (Bool) -> Void = { _ in }, @WorkbenchMenuBuilder content: @escaping () -> WorkbenchMenuRows) -> some View {
-        modifier(WorkbenchContextMenuModifier(rows: content, beforeOpen: beforeOpen, onPresentationChange: onPresentationChange))
+    @MainActor func workbenchContextMenu(shape: WorkbenchControlShape? = nil, horizontalInset: CGFloat = 0, beforeOpen: @escaping () -> Void = {}, onPresentationChange: @escaping (Bool) -> Void = { _ in }, @WorkbenchMenuBuilder content: @escaping () -> WorkbenchMenuRows) -> some View {
+        modifier(WorkbenchContextMenuModifier(rows: content, beforeOpen: beforeOpen, onPresentationChange: onPresentationChange,
+            shape: shape, horizontalInset: horizontalInset))
     }
 }

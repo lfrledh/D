@@ -453,7 +453,7 @@ private struct WorkbenchChildSurface: View {
                     Text(title).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).lineLimit(2)
                     Spacer(minLength: WorkbenchDesign.Sheet.contentInset)
                     Button { gate.requestClose() } label: {
-                        Image(systemName: "xmark").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control).contentShape(Rectangle())
+                        Image(systemName: "xmark").frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
                     }
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control))
                     .accessibilityLabel(title.isEmpty ? CommonText.closePanel.text(language) : t("closeNamed").replacingOccurrences(of: "{name}", with: title))

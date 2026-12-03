@@ -610,7 +610,7 @@ private struct WorkflowEnumerationDatumEditor: View {
                     } label: {
                         Label(choice, systemImage: state.selected == choice ? "checkmark.circle.fill" : "circle")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                     Spacer()
                     if allowsOptionsEditing {
                         Button(role: .destructive) {

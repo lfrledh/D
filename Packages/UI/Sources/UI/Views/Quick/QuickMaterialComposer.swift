@@ -152,9 +152,9 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 Image(systemName: "plus")
                     .font(.system(size: WorkbenchDesign.Icon.action))
                     .frame(width: WorkbenchDesign.Height.composerControl, height: WorkbenchDesign.Height.composerControl)
-                    .background(palette.ink(WorkbenchDesign.Ink.block), in: Circle())
+                    .background(palette.ink(WorkbenchDesign.Ink.block), in: WorkbenchControlShape.circle)
             }
-            .buttonStyle(WorkbenchChromeButtonStyle())
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
             .disabled(!editable)
             .opacity(editable ? 1 : WorkbenchDesign.Ink.disabled)
             .help(title)
@@ -231,10 +231,10 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 .padding(.horizontal, WorkbenchDesign.Space.labelInset)
                 .frame(height: WorkbenchDesign.Height.composerControl)
                 .overlay {
-                    Capsule().strokeBorder(palette.ink(WorkbenchDesign.Ink.dropGuide), style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
+                    WorkbenchControlShape.capsule.strokeBorder(palette.ink(WorkbenchDesign.Ink.dropGuide), style: StrokeStyle(lineWidth: WorkbenchDesign.Stroke.hairline, dash: [WorkbenchDesign.Stroke.dashLength, WorkbenchDesign.Stroke.dashLength]))
                 }
             }
-            .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             .disabled(!editable)
             .accessibilityLabel(title)
             .help(title)
@@ -468,7 +468,7 @@ private struct QuickMaterialAssetChip: View {
                 Image(systemName: "xmark").font(.system(size: WorkbenchDesign.Icon.remove))
                     .frame(width: WorkbenchDesign.Control.compactSide, height: WorkbenchDesign.Control.compactSide)
             }
-            .buttonStyle(WorkbenchChromeButtonStyle())
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
             .disabled(!editable)
             .help(removeTitle)
             .accessibilityLabel(removeTitle)
@@ -550,7 +550,7 @@ private struct QuickMaterialAssetChip: View {
                 }
             }
         }
-        .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
         .help(help)
         .accessibilityLabel(title)
         .accessibilityHint(portTitle)

@@ -46,14 +46,14 @@ final class WorkflowPortDragView: NSView {
     private var resignObserver: NSObjectProtocol?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
+    private func containsPort(_ point: CGPoint) -> Bool {
+        visibleAt(CGPoint(x: point.x - bounds.midX, y: point.y - bounds.midY))
+            && Ellipse().path(in: bounds).contains(point)
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard enabled, !isHiddenOrHasHiddenAncestor else { return nil }
-        let local = convert(point, from: superview)
-        guard visibleAt(CGPoint(x: local.x - bounds.midX, y: local.y - bounds.midY)) else { return nil }
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
-        return pow((local.x - bounds.midX) / (bounds.width / 2), 2)
-            + pow((local.y - bounds.midY) / (bounds.height / 2), 2) <= 1 ? self : nil
+        return containsPort(convert(point, from: superview)) ? self : nil
     }
     override func mouseDown(with event: NSEvent) {
         guard enabled, event.buttonNumber == 0, let window, window.isKeyWindow else { return }
@@ -82,7 +82,7 @@ final class WorkflowPortDragView: NSView {
         guard start != nil else { return }
         let wasDragging = dragging
         let destination = target(at: event.locationInWindow)
-        let click = enabled && bounds.contains(convert(event.locationInWindow, from: nil))
+        let click = enabled && containsPort(convert(event.locationInWindow, from: nil))
             && window?.isKeyWindow == true
         cancel(notify: false) // Consume the gesture before any controller mutation.
         if wasDragging { onEnd(destination) } else if click { onClick() }
@@ -125,6 +125,6 @@ final class WorkflowNodePlateView: NSView {
     override var isOpaque: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHiddenOrHasHiddenAncestor else { return nil }
-        return RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous).path(in: bounds).cgPath.contains(convert(point, from: superview)) ? self : nil
+        return WorkflowConnectionGeometry.plateShape(scale: scale).path(in: bounds).contains(convert(point, from: superview)) ? self : nil
     }
 }

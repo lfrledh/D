@@ -458,7 +458,7 @@ private struct WorkbenchGlassButtonBody: View {
         let destructive = configuration.role == .destructive
         let fill = prominent ? (destructive ? Color.red : palette.accentColor) : palette.ink(sheet == nil ? WorkbenchDesign.Ink.subtleButton : WorkbenchDesign.Ink.sheetButton)
         let ink = prominent ? palette.canvasColor : destructive ? .red : palette.foregroundColor
-        let shape = RoundedRectangle(cornerRadius: sheet == nil ? WorkbenchSurfaceMetrics.actionRadius : WorkbenchDesign.Radius.sheetBlock, style: .continuous)
+        let shape = WorkbenchControlShape.rounded(sheet == nil ? WorkbenchSurfaceMetrics.actionRadius : WorkbenchDesign.Radius.sheetBlock)
         configuration.label
             .padding(.horizontal, compact && sheet == nil ? 0 : WorkbenchDesign.Space.contentInset)
             .frame(minHeight: compact || sheet != nil ? WorkbenchDesign.Height.control : actionHeight)
@@ -542,17 +542,19 @@ struct WorkbenchGlassSegments<Value: Hashable>: View {
                         .disabled(unavailable.contains(choice.0))
                         .focusable().focusEffectDisabled()
                         .focused($focus, equals: choice.0)
-                        .onHover { inside in if inside && enabled { hovered = i } else if hovered == i { hovered = nil } }
                         .accessibilityAddTraits(selection == choice.0 ? .isSelected : [])
                         .accessibilityIdentifier(identifiers.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? "")
                         .workbenchHelp(featureIDs.flatMap { $0.indices.contains(i) ? $0[i] : nil })
                 }
                 if !choices.isEmpty {
                     WorkbenchCategoryLensTrack(selection: preview ?? CGFloat(max(0, index)), titles: choices.map(\.1),
-                        engagement: preview != nil || pressed == index ? 1 : 0, hovered: hovered, pressed: pressed,
+                        engagement: preview != nil || pressed == index ? 1 : 0, hovered: hovered,
+                        pressed: preview.flatMap { geometry.target($0, available: indices, original: index) } ?? pressed,
+                        focused: choices.firstIndex { $0.0 == focus },
                         dragReceiver: WorkbenchCategoryDragReceiver(selection: index, owner: owner ?? AnyHashable(ObjectIdentifier(identity)),
                             enabled: enabled && visible, onPreview: { preview = $0 }, onCommit: select,
                             onFinish: { focus = selection },
+                            onHover: { if hovered != $0 { hovered = $0 } },
                             geometry: geometry, options: choices.map { AnyHashable($0.0) }, available: indices),
                         geometry: geometry, available: indices, showsSelection: index >= 0,
                         selectionOpacity: inSheet ? WorkbenchDesign.Ink.sheetSelection : WorkbenchDesign.Ink.selected)
@@ -648,9 +650,11 @@ private struct WorkbenchSpecifiedPresentation: ViewModifier {
 
 struct WorkbenchGlassMenuStyle: MenuStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Menu(configuration).menuStyle(.borderlessButton)
+        let shape = WorkbenchControlShape.rounded(WorkbenchSurfaceMetrics.actionRadius)
+        return Menu(configuration).menuStyle(.borderlessButton)
             .padding(.horizontal, 12).frame(minHeight: 32)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: WorkbenchSurfaceMetrics.actionRadius))
+            .background(.primary.opacity(0.06), in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false))
     }
 }
 struct WorkbenchPrimaryButtonStyle: ButtonStyle {
@@ -666,11 +670,11 @@ struct ChatComposerButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: preferences.preferredColorScheme ?? scheme)
+        let shape = WorkbenchControlShape.circle
         configuration.label.frame(width: WorkbenchDesign.Control.rowControl, height: WorkbenchDesign.Control.rowControl)
             .foregroundStyle(palette.canvasColor)
-            .background(palette.accentColor, in: Circle())
-            .contentShape(Circle())
-            .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed, ink: palette.canvasColor))
+            .background(palette.accentColor, in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, ink: palette.canvasColor))
             .opacity(isEnabled ? 1 : 0.45)
     }
 }
@@ -683,14 +687,15 @@ struct WorkbenchIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = WorkbenchControlShape.circle
         Group {
             if panel {
                 configuration.label.font(.system(size: 16)).frame(width: diameter, height: diameter)
-                    .workbenchPanel(in: Circle())
-                    .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed))
+                    .workbenchPanel(in: shape)
+                    .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed))
             } else {
                 configuration.label.font(.system(size: 16)).frame(width: diameter, height: diameter)
-                    .modifier(WorkbenchButtonFeedback(shape: Circle(), isPressed: configuration.isPressed, hoverOpacity: WorkbenchDesign.Ink.iconHover))
+                    .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed, hoverOpacity: WorkbenchDesign.Ink.iconHover))
             }
         }.opacity(isEnabled ? 1 : 0.45)
     }
@@ -706,7 +711,8 @@ struct WorkbenchCategoryButtonStyle: ButtonStyle {
         configuration.label
             .font(.body)
             .frame(maxWidth: .infinity).frame(height: height)
-            .contentShape(.interaction, Capsule())
+            .contentShape(.interaction, WorkbenchSegmentGeometry.shape)
+            .contentShape(.focusEffect, WorkbenchSegmentGeometry.shape)
             .onChange(of: configuration.isPressed) { _, pressed in onPressChanged(isEnabled && pressed) }
             .opacity(isEnabled ? 1 : 0.45)
     }
@@ -716,10 +722,10 @@ struct WorkbenchRowButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 8
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: cornerRadius))
-            .modifier(WorkbenchButtonFeedback(shape: RoundedRectangle(cornerRadius: cornerRadius),
-                isPressed: configuration.isPressed))
+        let shape = WorkbenchControlShape.rounded(cornerRadius)
+        return configuration.label
+            .background(.primary.opacity(0.035), in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed))
             .opacity(isEnabled ? 1 : 0.45)
     }
 }
@@ -729,28 +735,49 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     let isPressed: Bool
     var ink: Color = .primary
     var hoverOpacity = WorkbenchDesign.Ink.hover
+    var pressedOpacity = WorkbenchDesign.Ink.buttonPressed
+    var focusOverride: Bool? = nil
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.isFocused) private var focused
-    @State private var hovered = false
+    @State private var hovering = false
 
     func body(content: Content) -> some View {
+        let showsFocus = isEnabled && (focusOverride ?? focused)
         let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
-                shape.fill(ink.opacity(isEnabled ? (isPressed ? WorkbenchDesign.Ink.buttonPressed : (hovered || focused) ? hoverOpacity : 0) : 0))
-                    .allowsHitTesting(false)
+                shape.fill(ink.opacity(isEnabled ? (isPressed ? pressedOpacity : hovering ? hoverOpacity : 0) : 0))
+                    .animation(motion ? .spring(response: WorkbenchDesign.Motion.pressResponse, dampingFraction: WorkbenchDesign.Motion.pressDamping) : nil, value: isPressed)
+                    .overlay {
+                        if showsFocus { shape.strokeBorder(ink.opacity(WorkbenchDesign.Ink.buttonPressed), lineWidth: WorkbenchDesign.Stroke.hairline) }
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
-            .scaleEffect(isPressed && motion ? WorkbenchDesign.Motion.pressScale : 1)
-            .animation(motion ? .spring(response: WorkbenchDesign.Motion.pressResponse, dampingFraction: WorkbenchDesign.Motion.pressDamping) : nil, value: isPressed)
             .contentShape(.interaction, shape)
-            .onHover { hovered = $0 }
-            .workbenchMotion(value: hovered)
-
+            .contentShape(.focusEffect, shape)
+            .modifier(WorkbenchShapeHover(shape: shape) { hovering = $0 })
+            .workbenchMotion(value: hovering)
     }
 }
 
+private struct WorkbenchShapeHover<S: Shape>: ViewModifier {
+    let shape: S
+    let update: (Bool) -> Void
+    @State private var size: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point): update(shape.path(in: CGRect(origin: .zero, size: size)).contains(point))
+                case .ended: update(false)
+                }
+            }
+    }
+}
 
 /// Keep the native field, marked text, selection and Undo. The quiet input plate
 /// sits inside the owning surface and does not add another glass effect.
@@ -794,15 +821,13 @@ extension View {
 struct WorkbenchItemFeedback: ViewModifier {
     let selected: Bool
     let focused: Bool
-    var radius: CGFloat = 10
-    @State private var hovering = false
+    let shape: WorkbenchControlShape
     func body(content: Content) -> some View {
         content
-            .background(selected ? Color.accentColor.opacity(0.14) : hovering ? Color.primary.opacity(0.05) : .clear,
-                        in: RoundedRectangle(cornerRadius: radius))
+            .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, hoverOpacity: 0.05, focusOverride: focused))
             .overlay(alignment: .leading) {
                 if focused { Capsule().fill(Color.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
             }
-            .onHover { hovering = $0 }
     }
 }

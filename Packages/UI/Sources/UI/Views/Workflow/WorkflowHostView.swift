@@ -105,7 +105,7 @@ struct WorkflowHostView: View {
                     } label: {
                         Text(languageStore?.text("workflow.recording.finish", fallback: "结束录音／取消许可等待") ?? "结束录音")
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
-                    }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .accessibilityIdentifier("workflow-record-finish")
                 }.padding(WorkbenchDesign.Space.compactInset).frame(height: WorkbenchDesign.Height.bar).workbenchPanel(in: Capsule())
             }

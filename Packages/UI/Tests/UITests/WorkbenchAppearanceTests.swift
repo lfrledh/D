@@ -202,25 +202,78 @@ import Testing
         #expect(interior.contains { bent[$0] != moved[$0] }, "Refraction must follow changed source content")
     }
 
-    @Test func categoryHoverChangesInkWithoutPaintingAnotherPlate() throws {
-        func pixels(selection: CGFloat, hovered: Int?, scheme: ColorScheme) throws -> [NSColor] {
+    @Test func categoryFeedbackUsesTheUnengagedSlotInBothRenderingBranches() throws {
+        let sizeScale = 2
+        func pixels(geometry: WorkbenchSegmentGeometry, selection: CGFloat, feedback: String?,
+                    material: WorkbenchLocalAppearance.Material, scheme: ColorScheme) throws -> [NSColor] {
+            var appearance = WorkbenchAppearance()
+            appearance.local = WorkbenchLocalAppearance(material: material)
+            var preferences = ChatDisplayPreferences()
+            preferences.appearance = appearance
             let renderer = ImageRenderer(content: WorkbenchCategoryLensTrack(selection: selection,
-                titles: ["文本", "图像", "视频", "音频"], hovered: hovered)
+                titles: ["文本", "图像", "视频", "音频"], hovered: feedback == "hover" ? 1 : nil,
+                pressed: feedback == "press" ? 1 : nil, focused: feedback == "focus" ? 1 : nil,
+                geometry: geometry)
+                .environment(\.chatDisplayPreferences, preferences)
                 .environment(\.colorScheme, scheme))
-            renderer.scale = 1
+            renderer.scale = CGFloat(sizeScale)
             let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-            return try (0..<52).flatMap { y in try (0..<264).map { x in try #require(bitmap.colorAt(x: x, y: y)) } }
-        }
-        for scheme: ColorScheme in [.light, .dark] {
-            for selection: CGFloat in [0, 1] {
-                let rest = try pixels(selection: selection, hovered: nil, scheme: scheme)
-                let hover = try pixels(selection: selection, hovered: 1, scheme: scheme)
-                let changed = rest.indices.filter { rest[$0] != hover[$0] }
-                #expect(!changed.isEmpty, "Both the normal and magnified label need visible ink feedback")
-                #expect(changed.allSatisfy { (76...122).contains($0 % 264) && (13...39).contains($0 / 264) },
-                    "Hover may change text pixels only, not a second capsule's padding or rim")
+            return try (0..<bitmap.pixelsHigh).flatMap { y in
+                try (0..<bitmap.pixelsWide).map { x in try #require(bitmap.colorAt(x: x, y: y)) }
             }
         }
+        for geometry in [WorkbenchSegmentGeometry(), .init(length: 232, thickness: 28, compactNavigation: true)] {
+            let width = Int(geometry.slotSize.width) * sizeScale
+            let slot = geometry.lens(1, engagement: 0)
+            let tolerance = WorkbenchSegmentGeometry.shape.inset(by: -1).path(in: slot)
+            for material: WorkbenchLocalAppearance.Material in [.solid, .glass] {
+                for scheme: ColorScheme in [.light, .dark] {
+                    for selection: CGFloat in [0, 1] {
+                        let rest = try pixels(geometry: geometry, selection: selection, feedback: nil, material: material, scheme: scheme)
+                        for feedback in ["hover", "press", "focus"] {
+                            let active = try pixels(geometry: geometry, selection: selection, feedback: feedback, material: material, scheme: scheme)
+                            try #require(active.count == rest.count)
+                            let changed = rest.indices.filter { rest[$0] != active[$0] }
+                            #expect(changed.count > 20)
+                            #expect(changed.allSatisfy { pixel in
+                                tolerance.contains(CGPoint(x: (CGFloat(pixel % width) + 0.5) / CGFloat(sizeScale),
+                                                          y: (CGFloat(pixel / width) + 0.5) / CGFloat(sizeScale)))
+                            }, "The app-owned feedback stays within the slot, including with glass enabled")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func modelBlockPressAndFocusStayInsideTheVisiblePlate() throws {
+        let shape = WorkbenchControlShape.block
+        let rect = CGRect(x: 0, y: 0, width: 216, height: WorkbenchDesign.Height.modelBlock)
+        let roundedPlate = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous)
+        #expect(shape.path(in: rect) == roundedPlate.path(in: rect))
+        let nearUpperCorner = CGPoint(x: 9, y: 2)
+        #expect(shape.path(in: rect).contains(nearUpperCorner))
+        #expect(!WorkbenchControlShape.capsule.path(in: rect).contains(nearUpperCorner))
+        #expect(!shape.path(in: rect).contains(CGPoint(x: 0.5, y: 0.5)))
+
+        func snapshot(pressed: Bool, focused: Bool) throws -> NSBitmapImageRep {
+            let label = WorkbenchModelBlockLabel(symbol: "cube", title: "Model") { Text("Choose") }
+                .frame(width: rect.width)
+                .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: pressed, focusOverride: focused))
+            let renderer = ImageRenderer(content: label)
+            renderer.scale = 2
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+        let rest = try snapshot(pressed: false, focused: false)
+        let pressed = try snapshot(pressed: true, focused: false)
+        let focused = try snapshot(pressed: false, focused: true)
+        #expect(rest.pixelsHigh == Int(rect.height * 2))
+        #expect(pressed.pixelsWide == rest.pixelsWide && pressed.pixelsHigh == rest.pixelsHigh)
+        #expect(pressed.colorAt(x: 18, y: 4) != rest.colorAt(x: 18, y: 4))
+        #expect(pressed.colorAt(x: 1, y: 1) == rest.colorAt(x: 1, y: 1))
+        let middle = rest.pixelsWide / 2
+        #expect(focused.colorAt(x: middle, y: 1) != rest.colorAt(x: middle, y: 1))
+        #expect(focused.colorAt(x: middle, y: 8) == rest.colorAt(x: middle, y: 8))
     }
 
     /// Explicit solid panels have measurable native paint. Screen-composited system glass

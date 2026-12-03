@@ -161,9 +161,9 @@ public struct ModelLibraryView: View {
                             ForEach(ModelDownloadListFilter.values, id: \.self) { key in
                                 Button { model.taskFilter = key } label: {
                                     HStack { Text(filterTitle(key)); Spacer(); Text(String((model.snapshot?.downloads ?? []).filter { ModelDownloadListFilter.includes($0, filter: key) }.count)).monospacedDigit() }
-                                        .padding(10).contentShape(RoundedRectangle(cornerRadius: 10))
-                                        .background(model.taskFilter == key ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                                }.buttonStyle(.plain)
+                                        .padding(10)
+                                        .background(model.taskFilter == key ? Color.accentColor.opacity(0.14) : .clear, in: WorkbenchControlShape.block)
+                                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                             }
                             Spacer()
                         }.padding(8).frame(width: 134)
@@ -229,14 +229,13 @@ public struct ModelLibraryView: View {
                             taskPrimary(task)
                             VStack(spacing: 8) {
                                 taskMenu(task)
-                                Button { model.selectedTask = task.id; expandedTask = expandedTask == task.id ? nil : task.id } label: { Image(systemName: "info.circle").frame(width: 28, height: 28).contentShape(Rectangle()) }
-                                    .buttonStyle(.plain).help(CommonText.details.text(language))
+                                Button { model.selectedTask = task.id; expandedTask = expandedTask == task.id ? nil : task.id } label: { Image(systemName: "info.circle").frame(width: 28, height: 28) }
+                                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(CommonText.details.text(language))
                             }
                         }.frame(minHeight: 64)
                         if expandedTask == task.id { Divider(); downloadDetail(task).padding(.vertical, 8) }
                     }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(WorkbenchItemFeedback(selected: model.selectedTask == task.id, focused: focusedTask == task.id))
-                        .contentShape(RoundedRectangle(cornerRadius: 10))
+                        .modifier(WorkbenchItemFeedback(selected: model.selectedTask == task.id, focused: focusedTask == task.id, shape: .block))
                         .onTapGesture { model.selectedTask = task.id; focusedTask = task.id }
                         .focusable().focused($focusedTask, equals: task.id).focusEffectDisabled()
                         .onMoveCommand { direction in
@@ -258,7 +257,7 @@ public struct ModelLibraryView: View {
 
     private var refreshButton: some View {
         Button { Task { await model.refresh(checkFiles: true) } } label: {
-            Image(systemName: "arrow.clockwise").frame(width: 28, height: 28).contentShape(Rectangle())
+            Image(systemName: "arrow.clockwise").frame(width: 28, height: 28)
         }
         .disabled(model.isCheckingFiles)
         .accessibilityLabel(text("refreshAvailability"))
@@ -626,7 +625,7 @@ public struct ModelLibraryView: View {
         }.disabled(model.pendingActions[task.resourceID.modelID] != nil || task.preparationRunning == true)
             .accessibilityIdentifier("model-manager-download-actions-" + task.state.rawValue + "-" + task.id.uuidString)
             .environment(\.workbenchMenuContext, "download:\(task.id):\(task.generation):\(task.state)")
-            .buttonStyle(.plain)
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
     }
     private func canCleanPartial(_ task: ModelDownloadTask) -> Bool {
         guard task.state != .completed, let resource = model.currentDownloadResource(for: task) else { return false }

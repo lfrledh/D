@@ -229,7 +229,7 @@ private struct SettingsNavigationButtonStyle: ButtonStyle {
     let ink: Color
     let opacity: Double
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.sheetRow, style: .continuous)
+        let shape = WorkbenchControlShape.rounded(WorkbenchDesign.Radius.sheetRow)
         configuration.label
             .padding(.horizontal, WorkbenchDesign.Sheet.navLabelInset)
             .frame(maxWidth: .infinity, minHeight: WorkbenchDesign.Sheet.navRowHeight)

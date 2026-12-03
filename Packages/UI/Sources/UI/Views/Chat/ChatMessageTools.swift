@@ -304,7 +304,8 @@ struct ChatMessageNoticeView: View {
                 } else { Text(summary).lineLimit(2).foregroundStyle(.secondary) }
                 if attempt != nil {
                     Button(CommonText.details.text(language), action: openDetails)
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                        .foregroundStyle(.secondary)
                 }
             }.font(.system(size: 12)).textSelection(.enabled)
         }

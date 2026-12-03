@@ -74,10 +74,11 @@ struct WorkflowDockButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let shape = WorkbenchControlShape.capsule
         configuration.label.font(.system(size: WorkbenchDesign.Font.body))
             .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Control.rowControl)
-            .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
-            .modifier(WorkbenchButtonFeedback(shape: Capsule(), isPressed: configuration.isPressed,
+            .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
                                              ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
     }
 }
@@ -97,11 +98,11 @@ struct WorkflowCanvasCornerZoom: View {
             Text("\(Int((zoom * 100).rounded()))%")
                 .font(.system(size: WorkbenchDesign.Font.caption).monospacedDigit())
                 .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Height.bar)
-        }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).workbenchPanel(in: Capsule()).disabled(locked)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).workbenchPanel(in: WorkbenchControlShape.capsule).disabled(locked)
             .accessibilityIdentifier("workflow-canvas-reset-zoom")
             .accessibilityLabel(text("fineZoom")).accessibilityValue("\(Int((zoom * 100).rounded()))%")
             .help(text("fineZoom"))
-            .workbenchContextMenu { actions }
+            .workbenchContextMenu(shape: .capsule) { actions }
             .workbenchPopover(isPresented: $precisionVisible, title: workflowText(language, "childPanel.name.zoom")) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%")

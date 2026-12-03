@@ -353,15 +353,50 @@ struct WorkbenchNavigationShell<Modes: View, Context: View>: View {
     }
 }
 
+struct WorkbenchControlShape: InsettableShape, Equatable {
+    private enum Outline: Equatable { case circle, capsule, rounded(CGFloat) }
+    private let outline: Outline
+    private var inset: CGFloat = 0
+
+    private init(_ outline: Outline) { self.outline = outline }
+    static let circle = Self(.circle)
+    static let capsule = Self(.capsule)
+    static let block = Self.rounded(WorkbenchDesign.Radius.block)
+    static let rectangle = Self.rounded(0)
+    static func rounded(_ radius: CGFloat) -> Self { Self(.rounded(radius)) }
+
+    func path(in rect: CGRect) -> Path {
+        switch outline {
+        case .circle: Circle().inset(by: inset).path(in: rect)
+        case .capsule: Capsule().inset(by: inset).path(in: rect)
+        case .rounded(let radius):
+            RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: inset).path(in: rect)
+        }
+    }
+
+    func inset(by amount: CGFloat) -> Self {
+        var shape = self
+        shape.inset += amount
+        return shape
+    }
+}
+
 struct WorkbenchChromeButtonStyle: ButtonStyle {
-    var shapeIsCircle = true
+    let shape: WorkbenchControlShape
+    var hoverOpacity = WorkbenchDesign.Ink.iconHover
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
         let ink = preferences.resolvedAppearance.palette(for: scheme).foregroundColor
-        configuration.label.modifier(WorkbenchButtonFeedback(shape: Capsule(), isPressed: configuration.isPressed,
-            ink: ink, hoverOpacity: shapeIsCircle ? WorkbenchDesign.Ink.iconHover : WorkbenchDesign.Ink.hover))
+        configuration.label.modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
+            ink: ink, hoverOpacity: hoverOpacity))
     }
+}
+
+// The preparation cell in UI/State still uses the original capsule-only API.
+extension WorkbenchChromeButtonStyle {
+    @available(*, deprecated, message: "Pass the shape used for the control's plate.")
+    init() { self.init(shape: .capsule) }
 }
 
 struct WorkbenchMeasuredID: ViewModifier {

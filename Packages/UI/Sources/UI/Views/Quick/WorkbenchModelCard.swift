@@ -58,7 +58,7 @@ struct WorkbenchModelCard: View {
                             WorkbenchModelStatusText(identity: modelID, project: statusProject, fallback: status, prefix: prefix)
                         } else { Text(prefix + status) }
                     }
-                }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .help(function + " · " + prefix + status)
                     .accessibilityIdentifier("quick-model-block")
             } else { originalCard }
@@ -162,6 +162,6 @@ struct WorkbenchModelBlockLabel<Subtitle: View>: View {
             }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.up.chevron.down").font(.system(size: WorkbenchDesign.Icon.small))
         }.padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(maxWidth: .infinity).frame(height: WorkbenchDesign.Height.modelBlock)
-            .background(palette.ink(WorkbenchDesign.Ink.block), in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+            .background(palette.ink(WorkbenchDesign.Ink.block), in: WorkbenchControlShape.block)
     }
 }

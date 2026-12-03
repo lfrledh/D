@@ -374,7 +374,7 @@ public struct DualWorkbenchView: View {
                     captureChatReading(); owner.selectTextPresentation(presentation == .chat ? .single : .chat)
                 })
         } label: {
-            Image(systemName: "ellipsis").frame(width: 28, height: 28).contentShape(Circle())
+            Image(systemName: "ellipsis").frame(width: 28, height: 28)
         }.buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control, panel: false))
             .accessibilityLabel(workflowText(language, "quick.textWorkspace.more"))
             .accessibilityIdentifier("quick-text-internal-menu")
@@ -527,10 +527,10 @@ public struct DualWorkbenchView: View {
                 Button { navigate(to: mode) } label: {
                     Image(systemName: mode == .quick ? "bolt" : "flowchart").font(.system(size: WorkbenchDesign.Icon.action))
                         .foregroundStyle(shellPalette.ink(entry == mode ? 1 : WorkbenchDesign.Ink.toolbarResting)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
-                        .background { if entry == mode { Circle().fill(shellPalette.ink(WorkbenchDesign.Ink.selected))
+                        .background { if entry == mode { WorkbenchControlShape.circle.fill(shellPalette.ink(WorkbenchDesign.Ink.selected))
                             .matchedGeometryEffect(id: "mode", in: modeIndicator) } }
                 }
-                .buttonStyle(WorkbenchChromeButtonStyle()).help(title).accessibilityLabel(title)
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(title).accessibilityLabel(title)
                 .accessibilityAddTraits(entry == mode ? .isSelected : [])
                 .accessibilityIdentifier("workbench-entry-" + mode.rawValue)
             }

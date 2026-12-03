@@ -38,7 +38,7 @@ public struct ModelNodeList: View {
                         Button { onSelect(entry.id) } label: {
                             ModelNodeListRow(node: entry, isSelected: entry.id == selectedID)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .accessibilityIdentifier("model-node-list-\(entry.id)")
                         .accessibilityLabel(ModelNodeUILocalization.display(entry, language: legacyLanguage).title + ", " + ModelNodeUILocalization.availability(entry.availability, language: legacyLanguage))
                         .accessibilityAddTraits(entry.id == selectedID ? .isSelected : [])
@@ -342,8 +342,7 @@ private struct ModelNodeListRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(isSelected ? Color.accentColor.opacity(0.16) : .clear,
-                    in: RoundedRectangle(cornerRadius: 10))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
+                    in: WorkbenchControlShape.block)
     }
 }
 

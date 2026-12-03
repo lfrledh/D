@@ -43,7 +43,7 @@ struct WorkflowLanguageResultView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(response?.finalText?.isEmpty == false ? response!.finalText! : content.rawText, forType: .string)
                     } label: { Image(systemName: "doc.on.doc").font(.system(size: 16)).frame(width: 28, height: 28) }
-                    .buttonStyle(.plain).help(CommonText.copy.text(language))
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(CommonText.copy.text(language))
                     .accessibilityLabel(CommonText.copy.text(language))
                     DisclosureGroup(workflowText(language, "partial.details")) {
                         Text(content.rawText).textSelection(.enabled)

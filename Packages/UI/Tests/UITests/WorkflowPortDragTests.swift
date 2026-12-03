@@ -102,6 +102,13 @@ struct WorkflowPortDragTests {
         try send(.leftMouseDragged, to: input, at: CGPoint(x: 11, y: 11))
         try send(.leftMouseUp, to: input, at: CGPoint(x: 11, y: 11))
         #expect(ends.last! == nil)
+        let center = CGPoint(x: 11, y: 11)
+        try send(.leftMouseDown, to: output, at: center)
+        try send(.leftMouseUp, to: output, at: CGPoint(x: 1, y: 1))
+        #expect(clicks == 0, "The square corner cannot complete an elliptical port click")
+        try send(.leftMouseDown, to: output, at: center)
+        try send(.leftMouseUp, to: output, at: center)
+        #expect(clicks == 1)
         #expect(WorkflowCanvasConnectionPolicy.directedPorts(a, a) == nil)
         #expect(window.firstResponder === editor && editor.string == "preserve draft")
     }

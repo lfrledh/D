@@ -35,7 +35,7 @@ struct TipPanel: View {
                             HStack {
                                 Image(systemName: owner.selectedID == product.id ? "checkmark.circle.fill" : "circle")
                                 Text(product.displayName); Spacer(); Text(product.displayPrice)
-                            }.padding(10).contentShape(Rectangle())
+                            }.padding(10)
                         }.buttonStyle(WorkbenchRowButtonStyle(cornerRadius: 10))
                             .accessibilityIdentifier("tip-product-" + product.id)
                             .accessibilityAddTraits(owner.selectedID == product.id ? .isSelected : [])

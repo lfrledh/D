@@ -58,7 +58,7 @@ struct QuickAudioSettings: View {
                     .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.contentInset)
                     .frame(minHeight: WorkbenchDesign.Height.row)
                 }
-                .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if advanced {
                     separator
                     parameter("seed", draft: draft, title: "seed")
@@ -121,12 +121,12 @@ struct QuickAudioSettings: View {
                 .frame(height: WorkbenchDesign.Height.tab)
                 .background {
                     if selected == value {
-                        Capsule().fill(palette.ink(WorkbenchDesign.Ink.selected))
+                        WorkbenchControlShape.capsule.fill(palette.ink(WorkbenchDesign.Ink.selected))
                             .matchedGeometryEffect(id: "audio-vocal", in: vocalSelection)
                     }
                 }
         }
-        .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
         .help(label)
         .accessibilityAddTraits(selected == value ? .isSelected : [])
     }
@@ -173,7 +173,7 @@ struct QuickAudioSettings: View {
                         .padding(.leading, WorkbenchDesign.Space.labelInset).padding(.trailing, WorkbenchDesign.Space.block)
                         .frame(height: WorkbenchDesign.Height.control)
                     }
-                    .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .accessibilityLabel(label)
                     .accessibilityValue(WorkflowCanvasPresentation.choiceTitle(fieldID: id, value: string.wrappedValue, language: language))
                     .help(label)
@@ -247,9 +247,9 @@ struct QuickAudioPromptFields: View {
                             quick.setParameter("vocal", value: .text("lyrics"), draftID: draft.id)
                         } label: {
                             Text(title).padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.composerControl)
-                                .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
+                                .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: WorkbenchControlShape.capsule)
                         }
-                        .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         .help(title)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -322,9 +322,9 @@ struct QuickAudioWorkflowRecovery: View {
                         .font(audioFont(WorkbenchDesign.Font.body, preferences: preferences))
                         .lineLimit(1)
                         .padding(.horizontal, WorkbenchDesign.Space.contentInset).frame(height: WorkbenchDesign.Height.control)
-                        .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: Capsule())
+                        .background(palette.ink(WorkbenchDesign.Ink.listSelected), in: WorkbenchControlShape.capsule)
                 }
-                .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 .help(action)
                 .layoutPriority(1)
             }
@@ -423,8 +423,7 @@ struct QuickAudioCandidate: View {
         .padding(.leading, WorkbenchDesign.Space.block).padding(.trailing, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.ink(WorkbenchDesign.Ink.block),
-            in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
-        .contentShape(.interaction, RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
+            in: WorkbenchControlShape.block)
         .task(id: identity) {
             let manifest = await store.snapshot()
             guard !Task.isCancelled, manifest.id == reference.projectID,
@@ -481,9 +480,9 @@ struct QuickAudioPlayer: View {
                             Image(systemName: playing ? "pause.fill" : "play.fill")
                                 .font(.system(size: WorkbenchDesign.Icon.largeAction)).foregroundStyle(palette.canvasColor)
                                 .frame(width: WorkbenchDesign.Audio.playControl, height: WorkbenchDesign.Audio.playControl)
-                                .background(palette.foregroundColor, in: Circle())
+                                .background(palette.foregroundColor, in: WorkbenchControlShape.circle)
                         }
-                        .buttonStyle(WorkbenchChromeButtonStyle())
+                        .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle))
                         .help(action).accessibilityLabel(action).accessibilityIdentifier("quick-audio-play")
                         .workbenchMeasureLayout("quick-audio-play")
                         Spacer()

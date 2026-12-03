@@ -718,7 +718,7 @@ extension WorkbenchConsistencyTests {
         let target = ConsistencyMouseTarget()
         var commands = 0
         let host = NSHostingView(rootView: ConsistencyMouseTargetHost(target: target)
-            .workbenchContextMenu { WorkbenchMenuAction("Inspect", id: "inspect") { commands += 1 } }
+            .workbenchContextMenu(shape: .block) { WorkbenchMenuAction("Inspect", id: "inspect") { commands += 1 } }
             .environment(\.workbenchMenuContext, "mouse-fixture"))
         window.contentView = host
         try await settle(host)
@@ -734,6 +734,8 @@ extension WorkbenchConsistencyTests {
         // click through NSApplication's live tracking loop. OS event dispatch is covered in XCUITest.
         let down = try event(.leftMouseDown), up = try event(.leftMouseUp)
         if control {
+            let corner = anchor.convert(CGPoint(x: anchor.bounds.minX + 0.5, y: anchor.bounds.minY + 0.5), to: anchor.superview)
+            #expect(anchor.hitTest(corner, event: down) == nil)
             let receiver = try #require(anchor.hitTest(point, event: down))
             #expect(receiver === anchor)
             receiver.mouseDown(with: down)
@@ -742,7 +744,11 @@ extension WorkbenchConsistencyTests {
             let parent = try #require(host.superview)
             let popup = try #require(views(parent).compactMap { $0 as? WorkbenchPopupOverlay }.first)
             defer { popup.cancel(restoreFocus: false) }
-            #expect(try button("inspect", in: popup).isEnabled)
+            let row = try button("inspect", in: popup)
+            #expect(row.isEnabled)
+            let rowCenter = row.convert(CGPoint(x: row.bounds.midX, y: row.bounds.midY), to: row.superview)
+            let rowCorner = row.convert(CGPoint(x: row.bounds.minX + 0.5, y: row.bounds.minY + 0.5), to: row.superview)
+            #expect(row.hitTest(rowCenter) != nil && row.hitTest(rowCorner) == nil)
             #expect(target.downs == 0 && target.ups == 0)
         } else {
             #expect(anchor.hitTest(point, event: down) == nil && anchor.hitTest(point, event: up) == nil)

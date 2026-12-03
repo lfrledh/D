@@ -1111,15 +1111,17 @@ private struct WorkflowNodeInspectButtonStyle: ButtonStyle {
     var scale: CGFloat = 1
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let shape = WorkbenchControlShape.rounded(5 * scale)
+        return configuration.label
             .frame(width: 22 * scale, height: 22 * scale)
             .foregroundStyle(inspecting || configuration.isPressed ? Color.accentColor : Color.primary)
             .background {
-                RoundedRectangle(cornerRadius: 5 * scale)
+                shape
                     .fill(Color.accentColor.opacity(configuration.isPressed ? 0.32 : inspecting ? 0.16 : 0))
             }
-            .background { Color.clear.workbenchPanel(cornerRadius: 5 * scale) }
-            .contentShape(RoundedRectangle(cornerRadius: 5 * scale))
+            .background { Color.clear.workbenchPanel(in: shape) }
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: configuration.isPressed,
+                ink: .accentColor, pressedOpacity: 0))
     }
 }
 
@@ -1417,7 +1419,7 @@ private struct WorkflowNodeCard: View {
                 if isContainer {
                     Button { if scope.isCurrent(in: controller) { controller.toggleCollapsed(node.id) } } label: {
                         Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 12 * scale)).frame(width: 28 * scale, height: 28 * scale)
-                    }.buttonStyle(.plain).workflowNodeControl(node.id)
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).workflowNodeControl(node.id)
                         .accessibilityLabel(workflowText(languageStore, collapsed ? "container.expand" : "container.collapse"))
                 } else { Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9 * scale)).allowsHitTesting(false) }
                 VStack(alignment: .leading, spacing: scale) {
@@ -1487,10 +1489,13 @@ private struct WorkflowNodeCard: View {
         // Only the plate paints; this transparent margin is not another panel.
         .padding(.horizontal, 11 * scale)
         .background {
+            let shape = WorkflowConnectionGeometry.plateShape(scale: scale)
             WorkflowNodePlateReceiver(nodeID: node.id, scale: scale)
                 .modifier(WorkflowHandPointerStyle(presentation: pointerPresentation, tool: tool))
-                .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous))
                 .frame(width: cardWidth * scale)
+                .workbenchPanel(in: shape)
+                .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor,
+                    focusOverride: false))
         }
         .overlay {
             if selected {
@@ -1522,7 +1527,6 @@ private struct WorkflowNodeCard: View {
                     })
             }
         }
-        .contentShape(RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel * scale, style: .continuous))
         .background {
             Color.clear.frame(width: cardWidth * scale)
                 .anchorPreference(key: WorkflowNodeToolbarAnchor.self, value: .bounds) { bounds in
@@ -1533,10 +1537,13 @@ private struct WorkflowNodeCard: View {
             soleSelection && isContainer
                 ? WorkflowFilterInspectorProjection(nodeID: node.id, graphID: graph.id, projectID: scope.projectID,
                     instanceID: scope.instanceID, presentation: containerPresentation) : nil)
+        // The padded drop surface still covers the port margins.
+        .contentShape(WorkflowConnectionGeometry.plateShape(scale: scale))
         .dropDestination(for: WorkflowCanvasTransfer.self) { (items: [WorkflowCanvasTransfer], _: CGPoint) -> Bool in
             acceptAsset(items)
         }
-        .workbenchContextMenu(beforeOpen: selectForMenu) {
+        .workbenchContextMenu(shape: WorkflowConnectionGeometry.plateShape(scale: scale),
+                              horizontalInset: 11 * scale, beforeOpen: selectForMenu) {
             if controller.selectedNodeIDs.count > 1, controller.selectedNodeIDs.contains(node.id), let selectionMenu {
                 selectionMenu()
             } else { menu }
@@ -1560,7 +1567,7 @@ private struct WorkflowNodeCard: View {
             WorkbenchMenu { menu } label: {
                 Image(systemName: "ellipsis").font(.system(size: WorkbenchDesign.Icon.tool)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
             }
-            .buttonStyle(WorkbenchChromeButtonStyle()).help(workflowText(languageStore, "container.more"))
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(workflowText(languageStore, "container.more"))
             .accessibilityLabel(workflowText(languageStore, "container.more"))
             .accessibilityIdentifier("workflow-node-menu-" + node.id.uuidString)
         }
@@ -1576,7 +1583,7 @@ private struct WorkflowNodeCard: View {
             } label: {
                 Image(systemName: symbol).font(.system(size: size)).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
             }
-            .buttonStyle(WorkbenchChromeButtonStyle()).disabled(!command.enabled)
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).disabled(!command.enabled)
             .opacity(command.enabled ? 1 : WorkbenchDesign.Ink.disabled)
             .accessibilityLabel(command.title)
             .help(!command.enabled ? canvasHelpReason(controller, readOnly: readOnly, language: languageStore) ?? command.help ?? command.title : command.title)
@@ -2148,8 +2155,11 @@ struct WorkflowPortAnchorPreferenceKey: PreferenceKey {
 }
 
 enum WorkflowConnectionGeometry {
+    static func plateShape(scale: CGFloat = 1) -> WorkbenchControlShape {
+        .rounded(WorkbenchDesign.Radius.panel * scale)
+    }
     static func nodePlate(_ rect: CGRect) -> Path {
-        RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous).path(in: rect)
+        plateShape().path(in: rect)
     }
     static func nodeFrames(geometry: WorkflowGraphGeometry, sizes: [UUID: CGSize],
                            moving: Set<UUID> = [], offset: CGSize = .zero) -> [UUID: CGRect] {

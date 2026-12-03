@@ -79,8 +79,9 @@ final class WorkflowConnectionHitView: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     private var cutRect: CGRect { CGRect(x: midpoint.x - 11, y: midpoint.y - 11, width: 22, height: 22) }
+    private var cutPath: NSBezierPath { NSBezierPath(ovalIn: cutRect) }
     private func containsCut(_ point: CGPoint) -> Bool {
-        hovering && canDisconnect && cutAvailable && hypot(point.x - midpoint.x, point.y - midpoint.y) <= 11
+        hovering && canDisconnect && cutAvailable && cutPath.contains(point)
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHiddenOrHasHiddenAncestor else { return nil }
@@ -114,7 +115,7 @@ final class WorkflowConnectionHitView: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard hovering && canDisconnect && cutAvailable else { return }
-        let circle = NSBezierPath(ovalIn: cutRect)
+        let circle = cutPath
         (pressedAction?.cut == true ? NSColor.selectedControlColor : NSColor.windowBackgroundColor).setFill()
         circle.fill()
         NSColor.secondaryLabelColor.withAlphaComponent(0.5).setStroke(); circle.lineWidth = 1; circle.stroke()

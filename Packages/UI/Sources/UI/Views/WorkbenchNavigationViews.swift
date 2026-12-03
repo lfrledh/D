@@ -104,10 +104,9 @@ public struct ProjectChooserView: View {
                                             .accessibilityHidden(true)
                                     }
                                     .padding(12)
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
-                                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                                .buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(12), hoverOpacity: WorkbenchDesign.Ink.hover))
+                                .background(Color.primary.opacity(0.045), in: WorkbenchControlShape.rounded(12))
                                 .accessibilityIdentifier("recent-project-\(project.id)")
                                 .navigationMeasured("recent-project-\(project.id)", probe: layoutProbe)
                             }
@@ -238,12 +237,11 @@ public struct ModalityDocumentList: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 9)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(8), hoverOpacity: WorkbenchDesign.Ink.hover))
                             .background(
                                 document.id == selectedDocumentID ? Color.accentColor.opacity(0.14) : .clear,
-                                in: RoundedRectangle(cornerRadius: 8)
+                                in: WorkbenchControlShape.rounded(8)
                             )
                             .accessibilityIdentifier("document-\(document.id.uuidString)")
                             .accessibilityAddTraits(document.id == selectedDocumentID ? .isSelected : [])
@@ -258,7 +256,6 @@ public struct ModalityDocumentList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .contentShape(Rectangle())
             }
             .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
             .accessibilityIdentifier(newDocumentIdentifier)

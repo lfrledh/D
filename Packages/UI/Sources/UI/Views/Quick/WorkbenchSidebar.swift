@@ -162,7 +162,7 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                         .overlay(alignment: .bottom) {
                             if selection == item.0 { Rectangle().fill(Color.accentColor).frame(height: 2) }
                         }
-                }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false)).focused($focused, equals: item.0)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).focused($focused, equals: item.0)
                     .workbenchHelp(featureID(item.0)).accessibilityLabel(item.1)
                     .accessibilityAddTraits(selection == item.0 ? .isSelected : [])
                     .onKeyPress(.leftArrow) { move(-1); return .handled }
@@ -202,16 +202,15 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                     .frame(width: squareIcon ? WorkbenchDesign.Height.tab : nil)
                     .frame(maxWidth: equalWidth ? .infinity : nil)
                     .frame(height: WorkbenchDesign.Height.tab)
-                    .contentShape(Capsule())
                     .anchorPreference(key: CompactTabBounds<Tab>.self, value: .bounds) { compact ? [item.0: $0] : [:] }
                     .background {
                         if selected && !compact {
-                            Capsule().fill(palette.ink(WorkbenchDesign.Ink.selected))
+                            WorkbenchControlShape.capsule.fill(palette.ink(WorkbenchDesign.Ink.selected))
                                 .matchedGeometryEffect(id: variant, in: highlight)
                         }
                     }
                 }
-                .buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: squareIcon ? .circle : .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 .focused($focused, equals: item.0)
                 .workbenchHelp(featureID(item.0)).help(item.1).accessibilityLabel(item.1)
                 .modifier(WorkbenchMeasuredID(id: measurementScope.map { $0 + "-tab-" + String(describing: item.0) }))
@@ -254,15 +253,13 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 }
                 guard let bounds = rects[selection], let selected = choices.first(where: { $0.0 == selection }) else { return }
                 let title = context.resolve(Text(selected.1).font(.system(size: WorkbenchDesign.Font.body, weight: .semibold)))
-                let titleSize = title.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: WorkbenchDesign.Height.tab))
-                let naturalWidth = 2 * TabMetrics.minimumInset + TabMetrics.iconSide + TabMetrics.labelGap + titleSize.width
                 let scale = bounds.height / WorkbenchDesign.Height.tab
-                let width = naturalWidth * scale
-                let travel = max(0, size.width - 2 * TabMetrics.trackInset - naturalWidth)
-                let origin = TabMetrics.trackInset + travel * fraction + (naturalWidth - width) / 2
-                let badge = CGRect(x: origin, y: (size.height - bounds.height) / 2,
-                                   width: width, height: bounds.height)
-                let capsule = Capsule().path(in: badge)
+                let travel = max(0, size.width - 2 * TabMetrics.trackInset - bounds.width)
+                let settled = CGFloat(index) / CGFloat(max(1, choices.count - 1))
+                let origin = min(max(bounds.minX + travel * (fraction - settled), TabMetrics.trackInset),
+                    max(TabMetrics.trackInset, size.width - TabMetrics.trackInset - bounds.width))
+                let badge = CGRect(x: origin, y: bounds.minY, width: bounds.width, height: bounds.height)
+                let capsule = WorkbenchControlShape.capsule.path(in: badge)
                 var icons = context
                 var outside = Path(track)
                 outside.addPath(capsule)
@@ -454,7 +451,7 @@ struct WorkbenchSidebar<Content: View>: View {
                 Button(action: toggle) {
                     Image(systemName: leading ? "sidebar.left" : "sidebar.right")
                         .frame(width: toggleSize, height: toggleSize)
-                        .background(palette.ink(expanded ? WorkbenchDesign.Ink.toggle : 0), in: Circle())
+                        .background(palette.ink(expanded ? WorkbenchDesign.Ink.toggle : 0), in: WorkbenchControlShape.circle)
                 }
                 .buttonStyle(WorkbenchIconButtonStyle(diameter: toggleSize))
                 .accessibilityLabel(label)
@@ -548,6 +545,7 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
     nonisolated var engagement: CGFloat = 0
     var hovered: Int? = nil
     var pressed: Int? = nil
+    var focused: Int? = nil
     var dragReceiver: WorkbenchCategoryDragReceiver? = nil
     var geometry = WorkbenchSegmentGeometry()
     var available: Set<Int> = [0, 1, 2, 3]
@@ -576,15 +574,11 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
         let native = decorated && preferences.resolvedAppearance.local?.material == .glass
         let rect = geometry.lens(selection, engagement: engagement)
         let ink = preferences.resolvedAppearance.palette(for: scheme).foregroundColor
+        let shape = WorkbenchSegmentGeometry.shape
         ZStack(alignment: .topLeading) {
             if geometry.compactNavigation {
-                if let hovered, hovered != Int(selection.rounded()) {
-                    let item = geometry.lens(CGFloat(hovered), engagement: 0)
-                    Capsule().fill(ink.opacity(WorkbenchDesign.Ink.hover)).frame(width: item.width, height: item.height)
-                        .offset(x: item.minX, y: item.minY)
-                }
                 if showsSelection {
-                    Capsule().fill(ink.opacity(selectionOpacity)).frame(width: rect.width, height: rect.height)
+                    shape.fill(ink.opacity(selectionOpacity)).frame(width: rect.width, height: rect.height)
                         .offset(x: rect.minX, y: rect.minY)
                 }
                 ForEach(titles.indices, id: \.self) { index in
@@ -599,7 +593,7 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
             .mask {
                 if native && showsSelection {
                     Rectangle().overlay(alignment: .topLeading) {
-                        Capsule().frame(width: rect.width, height: rect.height)
+                        shape.frame(width: rect.width, height: rect.height)
                             .offset(x: rect.minX, y: rect.minY).blendMode(.destinationOut)
                     }.compositingGroup()
                 } else { Rectangle() }
@@ -610,19 +604,29 @@ struct WorkbenchCategoryLensTrack: View, Animatable {
                 if showsSelection {
                 if native {
                     labels.offset(x: -rect.minX, y: -rect.minY)
-                        .frame(width: rect.width, height: rect.height, alignment: .topLeading).clipShape(Capsule())
-                        .glassEffect(.regular, in: Capsule()).offset(x: rect.minX, y: rect.minY)
+                        .frame(width: rect.width, height: rect.height, alignment: .topLeading).clipShape(shape)
+                        .glassEffect(.regular, in: shape).offset(x: rect.minX, y: rect.minY)
                 } else {
-                    Capsule().strokeBorder(ink.opacity(decorated ? 0.22 : 1), lineWidth: decorated ? 0.6 : 1.5)
+                    shape.strokeBorder(ink.opacity(decorated ? 0.22 : 1), lineWidth: decorated ? 0.6 : 1.5)
                         .frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
                 }
             }
             }
             }
+            ForEach(titles.indices, id: \.self) { index in
+                if available.contains(index), index == pressed || index == hovered || index == focused {
+                    let item = geometry.lens(CGFloat(index), engagement: 0)
+                    shape.fill(ink.opacity(index == pressed ? WorkbenchDesign.Ink.buttonPressed : index == hovered ? WorkbenchDesign.Ink.hover : 0))
+                        .overlay {
+                            if index == focused { shape.strokeBorder(ink.opacity(WorkbenchDesign.Ink.buttonPressed), lineWidth: WorkbenchDesign.Stroke.hairline) }
+                        }
+                        .frame(width: item.width, height: item.height).offset(x: item.minX, y: item.minY)
+                }
+            }
         }.frame(width: geometry.slotSize.width, height: geometry.slotSize.height, alignment: .topLeading)
             .allowsHitTesting(false).accessibilityHidden(true)
             .overlay {
-                if showsSelection, var receiver = dragReceiver {
+                if var receiver = dragReceiver {
                     // Use the actual interpolated presentation when re-grabbed.
                     let _ = receiver.presentation = rect
                     let _ = receiver.presentationSelection = selection

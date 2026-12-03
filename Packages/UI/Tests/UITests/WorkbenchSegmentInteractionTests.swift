@@ -48,8 +48,10 @@ import UniformTypeIdentifiers
         #expect(!receiver.mouseDownCanMoveWindow && receiver.acceptsFirstMouse(for: nil))
         let owner = NSObject(); receiver.owner = AnyHashable(ObjectIdentifier(owner))
         var values: [CGFloat?] = [], commits: [Int] = []
+        var hovered: Int?
         var finishes = 0; receiver.onFinish = { finishes += 1 }
         receiver.onPreview = { values.append($0) }; receiver.onCommit = { commits.append($0) }
+        receiver.onHover = { hovered = $0 }
         let start = CGPoint(x: receiver.presentation.midX, y: receiver.presentation.midY)
         func point(_ i: CGFloat) -> CGPoint {
             direction == .horizontal ? .init(x: start.x + i * 66, y: start.y) : .init(x: start.x, y: start.y + i * 66)
@@ -59,9 +61,15 @@ import UniformTypeIdentifiers
             switch type {
             case .leftMouseDown: receiver.mouseDown(with: event)
             case .leftMouseDragged: receiver.mouseDragged(with: event)
+            case .mouseMoved: receiver.mouseMoved(with: event)
             default: receiver.mouseUp(with: event)
             }
         }
+        let corner = CGPoint(x: receiver.presentation.minX + 1, y: receiver.presentation.minY + 1)
+        try send(.mouseMoved, corner); #expect(hovered == nil)
+        try send(.leftMouseDown, corner); #expect(values.isEmpty)
+        try send(.mouseMoved, start); #expect(hovered == 0)
+        try send(.mouseMoved, point(1)); #expect(hovered == 1 && commits.isEmpty)
         try send(.leftMouseDown, start)
         for i in [CGFloat(1), 2, 3, 0] { try send(.leftMouseDragged, point(i)); #expect(commits.isEmpty) }
         try send(.leftMouseUp, start); #expect(commits.isEmpty && finishes == 1)
@@ -92,6 +100,19 @@ import UniformTypeIdentifiers
         let grabbed = CGPoint(x: receiver.presentation.midX, y: receiver.presentation.midY)
         try send(.leftMouseDown, grabbed); #expect(values.last! == 1.5)
         receiver.cancel(); #expect(values.last! == nil)
+    }
+
+    @Test func compactTrackingUsesCapsulesWithInactiveGaps() {
+        let geometry = WorkbenchSegmentGeometry(length: 232, thickness: 28, compactNavigation: true)
+        let first = geometry.lens(0, engagement: 0)
+        let second = geometry.lens(1, engagement: 0)
+        let center = CGPoint(x: second.midX, y: second.midY)
+        #expect(geometry.hoveredItem(at: center, available: [0, 1]) == 1)
+        #expect(geometry.hoveredItem(at: center, available: [0]) == nil)
+        #expect(geometry.hoveredItem(at: CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY),
+                                     available: [0, 1]) == nil)
+        #expect(geometry.hoveredItem(at: CGPoint(x: second.minX + 1, y: second.minY + 1),
+                                     available: [0, 1]) == nil)
     }
 
     @Test func importCommandRejectsChangedTargetAndKeepsCancellationSideEffectFree() async throws {

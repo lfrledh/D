@@ -101,8 +101,8 @@ struct SharedModelVariantCard: View {
             if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
             if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, radius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12)).onTapGesture(perform: choose)
+            .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
+            .onTapGesture(perform: choose)
             .accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     @Environment(\.chatDisplayPreferences) private var displayPreferences
@@ -121,9 +121,9 @@ struct SharedModelVariantCard: View {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
                         Text(readiness).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block).contentShape(Rectangle())
+                        .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle())
-                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
+                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused, tracksHover: false))
             }
             ForEach(shown, id: \.id) { definition in
                 let title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
@@ -133,12 +133,12 @@ struct SharedModelVariantCard: View {
                         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                             Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
                             Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
                 }.padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
-                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused))
+                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused, tracksHover: false))
                     .onDrag { drag(definition.id) }
             }
             if functions.count > 3 {

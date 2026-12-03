@@ -15,9 +15,9 @@ struct WorkflowOperationTreeDisclosureStyle: DisclosureGroupStyle {
                         .font(.caption.weight(.semibold)).frame(width: 12)
                         .accessibilityHidden(true)
                     configuration.label
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
             .accessibilityValue(configuration.isExpanded
                 ? workspaceText(language, "treeExpanded")
                 : workspaceText(language, "treeCollapsed"))

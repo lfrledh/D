@@ -430,28 +430,27 @@ extension EnvironmentValues {
 struct WorkflowLibraryRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(WorkbenchButtonFeedback(
-            shape: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block),
-            isPressed: configuration.isPressed, hoverOpacity: 0))
+            shape: WorkbenchControlShape.block,
+            isPressed: configuration.isPressed))
     }
 }
 
 struct WorkflowLibraryRowFeedback: ViewModifier {
     let selected: Bool
     let focused: Bool
+    var tracksHover = true
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
-
     func body(content: Content) -> some View {
         let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let shape = WorkbenchControlShape.block
         content
-            .background(selected ? palette.ink(WorkbenchDesign.Ink.listSelected) :
-                        hovering ? palette.ink(WorkbenchDesign.Ink.hover) : .clear,
-                        in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
+            .background(selected ? palette.ink(WorkbenchDesign.Ink.listSelected) : .clear, in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor,
+                hoverOpacity: tracksHover ? WorkbenchDesign.Ink.hover : 0, focusOverride: focused))
             .overlay(alignment: .leading) {
                 if focused { Capsule().fill(palette.accentColor).frame(width: WorkbenchDesign.Control.focusMarkerWidth, height: WorkbenchDesign.Control.labelIndicatorHeight).allowsHitTesting(false) }
             }
-            .onHover { hovering = $0 }
     }
 }
 
@@ -655,7 +654,7 @@ public struct SharedLibraryBrowser: View {
 
     public var body: some View {
         Group {
-        if headerOnly { searchMore.buttonStyle(WorkbenchChromeButtonStyle()) }
+        if headerOnly { searchMore.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)) }
         else {
         VStack(spacing: 0) {
             if !compact { header }
@@ -871,7 +870,7 @@ public struct SharedLibraryBrowser: View {
         let kind = entry.item.contentKind
         let media = kind == .image || kind == .images || kind == .video
         let symbol = kind == .audio ? "waveform" : (kind == .text || kind == .document ? "text.alignleft" : "doc")
-        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block)
+        let shape = WorkbenchControlShape.block
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
             Color.clear.aspectRatio(1, contentMode: .fit)
                 .background(sidebarPalette.ink(WorkbenchDesign.Ink.block))
@@ -915,7 +914,6 @@ public struct SharedLibraryBrowser: View {
             assignedTagButtons(entry)
         }
         .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
-        .contentShape(Rectangle())
         .onTapGesture(count: 2) { if canPreview(entry) { dispatch(.preview, key: entry.id) } }
         .onTapGesture { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id }
         .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
@@ -931,7 +929,7 @@ public struct SharedLibraryBrowser: View {
             return .handled
         }
         .help(workflowText(language, "canvas.assets.hint"))
-        .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { actions }
+        .workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { actions }
         .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(entry.item.title)
@@ -956,7 +954,7 @@ public struct SharedLibraryBrowser: View {
                             Button {
                                 if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
                             } label: { Image(systemName: selectedKeys.contains(entry.id) ? "checkmark.circle.fill" : "circle").frame(width: 28, height: 28) }
-                                .buttonStyle(.plain).accessibilityLabel(workflowText(language, "container.select"))
+                                .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(workflowText(language, "container.select"))
                             Spacer()
                         }
                         if let readPreview {
@@ -966,12 +964,11 @@ public struct SharedLibraryBrowser: View {
                         Text(entry.item.title).font(.callout.weight(.medium)).lineLimit(2)
                         Text(readinessName(entry.item.readiness)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, radius: 12))
-                        .contentShape(RoundedRectangle(cornerRadius: 12))
+                        .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, shape: .rounded(12)))
                         .onTapGesture(count: 2) { dispatch(.preview, key: entry.id) }
                         .onTapGesture { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id }
                         .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled().onKeyPress(.space) { dispatch(.preview, key: entry.id); return .handled }
-                        .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                        .workbenchContextMenu(shape: .rounded(12), beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                         .accessibilityElement(children: .combine).accessibilityIdentifier("shared-library-entry-" + entry.id)
                 }
             }
@@ -1000,7 +997,7 @@ public struct SharedLibraryBrowser: View {
             Button {
                 if !state.collapsedModelFamilies.insert(group.id).inserted { state.collapsedModelFamilies.remove(group.id) }
             } label: {
-                HStack { Text(group.title + " (" + String(leaves.count) + ")").font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .headline); Spacer(); Image(systemName: open ? "chevron.down" : "chevron.right") }.contentShape(Rectangle())
+                HStack { Text(group.title + " (" + String(leaves.count) + ")").font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .headline); Spacer(); Image(systemName: open ? "chevron.down" : "chevron.right") }
             }.buttonStyle(WorkbenchGlassButtonStyle())
             if open && canvasNodeList {
                 ForEach(leaves) { entry in modelCard(entry) }
@@ -1054,7 +1051,7 @@ public struct SharedLibraryBrowser: View {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
                         Text(entry.item.title).font(sidebarFont(WorkbenchDesign.Font.body))
                         Text(entry.item.detail).lineLimit(2).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(canInsert && issue != nil).help(canInsert ? issue ?? title : CommonText.details.text(language))
                 Button {
                     if !selectedKeys.insert(entry.id).inserted { selectedKeys.remove(entry.id) }
@@ -1065,9 +1062,9 @@ public struct SharedLibraryBrowser: View {
                 Button { focusedKey = entry.id; compactDetailKey = entry.id } label: { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Control.compactSide)).accessibilityLabel(CommonText.details.text(language)).help(CommonText.details.text(language))
             }.padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.block)
-                .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
+                .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, tracksHover: false))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
-                .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
+                .workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
                 .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .accessibilityIdentifier("shared-library-entry-" + entry.id)
             assignedTagButtons(entry)
@@ -1090,7 +1087,8 @@ public struct SharedLibraryBrowser: View {
                         Image(systemName: "chevron.right").font(.caption2)
                         Button(item.title) { state.operationPath = Array(ancestors.prefix(index + 1).map(\.id)) }
                     }
-                }.buttonStyle(.plain).font(.caption).padding(.vertical, 3)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                    .font(.caption).padding(.vertical, 3)
             }.scrollIndicators(.hidden)
             ForEach(children) { item in
                 if let entry = item.entry {
@@ -1099,9 +1097,8 @@ public struct SharedLibraryBrowser: View {
                 else {
                     Button { state.operationPath = ancestors.map(\.id) + [item.id] } label: {
                         HStack { Text(item.title); Spacer(); Image(systemName: "chevron.right") }
-                            .padding(10).frame(maxWidth: .infinity).contentShape(Rectangle())
-                            .modifier(WorkbenchItemFeedback(selected: false, focused: false))
-                    }.buttonStyle(.plain)
+                            .padding(10).frame(maxWidth: .infinity)
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: 0.05))
                 }
             }
         }
@@ -1153,8 +1150,8 @@ public struct SharedLibraryBrowser: View {
             Label(title, systemImage: icon).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(5)
                 .background(scope == value ? Color.accentColor.opacity(0.16) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6))
-        }.buttonStyle(.plain)
+                            in: WorkbenchControlShape.rounded(6))
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rounded(6), hoverOpacity: WorkbenchDesign.Ink.hover))
     }
 
     private var results: some View {
@@ -1247,8 +1244,8 @@ public struct SharedLibraryBrowser: View {
                     .accessibilityIdentifier("shared-library-search").workbenchHelp("LIB-SEARCH")
                 filterMenu
                 if onCollect == nil { tagSearchControl }
-                Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityLabel(word("searchNow", "搜索"))
+                Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6) }
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(word("searchNow", "搜索"))
                 if onCollect == nil { searchMore }
             }.padding(.horizontal, WorkbenchDesign.Space.captionInset).padding(.vertical, canvasNodeList ? 0 : WorkbenchDesign.Space.captionInset).workbenchInputSurface()
     }
@@ -1315,8 +1312,9 @@ public struct SharedLibraryBrowser: View {
     private var tagSearchControl: some View {
         Button { showTags.toggle() } label: {
             HStack(spacing: 3) { Image(systemName: "tag"); if onCollect != nil { Text(workflowText(language, "container.library.tags")); Image(systemName: "chevron.down").font(.caption2) } }
-                .padding(6).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(word("conditions", "条件"))
+                .padding(6)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: onCollect == nil ? .circle : .capsule))
+            .accessibilityLabel(word("conditions", "条件"))
             .workbenchPopover(isPresented: $showTags, title: workflowText(language, "childPanel.name.tags"), arrowEdge: .bottom) { queryTagPopover }
     }
     private var searchFooter: some View {
@@ -1457,8 +1455,7 @@ public struct SharedLibraryBrowser: View {
             }
         }
         .padding(6)
-        .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id))
-        .contentShape(Rectangle())
+        .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, shape: .block))
         .onTapGesture {
             focusedKey = entry.id
             if compact { entryKeyboardFocus = entry.id }
@@ -1466,7 +1463,7 @@ public struct SharedLibraryBrowser: View {
         }
         .accessibilityIdentifier("shared-library-entry-" + entry.id)
         VStack(alignment: .leading, spacing: 4) {
-            row.workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+            row.workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .onTapGesture(count:2) { if entry.item.kind == .asset,canPreview(entry) { dispatch(.preview,key:entry.id) } }
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .onKeyPress(.space) { guard entry.item.kind == .asset,canPreview(entry) else { return .ignored }; dispatch(.preview,key:entry.id);return .handled }

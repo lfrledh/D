@@ -203,7 +203,7 @@ struct ContainerProjectionIdentity: Equatable {
     var enlargeControl: some View {
         Button { presentation.expanded = true } label: {
             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
-        }.buttonStyle(.plain).accessibilityLabel(t("enlarge")).help(t("enlarge.help")).workflowNodeControl(node.id)
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(t("enlarge")).help(t("enlarge.help")).workflowNodeControl(node.id)
     }
     // The two container nodes that accept a collection rule also own the Candidates submenu.
     // Static source containers keep their existing actions directly in the node menu.
@@ -311,7 +311,7 @@ struct ContainerProjectionIdentity: Equatable {
                     HStack {
                         Text(displayTitle).font(.headline); Spacer()
                         WorkbenchMenu { candidateActions } label: { Image(systemName: "ellipsis").frame(width: 28, height: 28) }
-                            .buttonStyle(.plain).accessibilityLabel(t("more"))
+                            .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(t("more"))
                     }.padding([.top, .horizontal], 12)
                 }
                 content
@@ -337,7 +337,7 @@ struct ContainerProjectionIdentity: Equatable {
                         }
                     } label: {
                         Text(batchTitle(selectedScope))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 }
                 Spacer(minLength: 0)
                 Text(arrivalSummary).monospacedDigit().lineLimit(2)
@@ -345,7 +345,8 @@ struct ContainerProjectionIdentity: Equatable {
             }
             if let otherWaitingCall {
                 Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.secondary)
-                Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.font(.caption).buttonStyle(.plain)
+                Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.font(.caption)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             }
             if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.secondary) }
             if controller.collectionRequests.contains(where: { !$0.completed && $0.error != nil }) {
@@ -390,9 +391,9 @@ struct ContainerProjectionIdentity: Equatable {
                         Text(primaryTitle).font(cardCaption(.semibold))
                             .padding(.horizontal, WorkbenchDesign.Space.labelInset * scale).frame(height: WorkbenchDesign.Height.control * scale)
                             .foregroundStyle(palette.canvasColor)
-                            .background(palette.accentColor, in: Capsule())
+                            .background(palette.accentColor, in: WorkbenchControlShape.capsule)
                     }
-                    .buttonStyle(WorkbenchChromeButtonStyle()).disabled(continueDisabled).help(continueHelp)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).disabled(continueDisabled).help(continueHelp)
                 }.padding(.leading, WorkbenchDesign.Space.iconLabelGap * scale).frame(height: WorkbenchDesign.Control.rowControl * scale)
             } else {
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
@@ -400,7 +401,7 @@ struct ContainerProjectionIdentity: Equatable {
                     Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
                     Spacer(minLength: 0)
                     Text(t("selected") + " \(chosen.count)").monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
-                }.buttonStyle(.plain)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
                     Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.disabled(chosen.isEmpty)
@@ -482,7 +483,7 @@ struct ContainerProjectionIdentity: Equatable {
         return t(otherWaitingCall == nil ? "useContinue" : "confirm", ["count": String(chosen.count)])
     }
     private func square(_ item: ContainerItem) -> some View {
-        let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale, style: .continuous)
+        let shape = WorkbenchControlShape.rounded(WorkbenchDesign.Radius.block * scale)
         let unavailable = item.value == nil || item.failure != nil || !mutable
             || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true
         return shape.fill(palette.ink(WorkbenchDesign.Ink.block)).aspectRatio(1, contentMode: .fit)
@@ -501,7 +502,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
             .clipShape(shape)
             .overlay { if selected(item) { shape.strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection * scale) } }
-            .contentShape(shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor))
             .onTapGesture(count: 2) { open(item) }
             .onTapGesture { currentItem = item.id; if !unavailable { toggle(item) } }
             .onDrag { provider([item]) } preview: { dragPreview([item]) }
@@ -531,11 +532,12 @@ struct ContainerProjectionIdentity: Equatable {
     }
 
     private func row(_ item: ContainerItem) -> some View {
-        HStack(alignment: .top, spacing: 6 * scale) {
+        let shape = WorkbenchControlShape.rounded(6 * scale)
+        return HStack(alignment: .top, spacing: 6 * scale) {
             Button { toggle(item) } label: {
                 Image(systemName: selected(item) ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                    .font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
                 .accessibilityRepresentation {
                     Toggle(name(item), isOn: Binding(
                         get: { selected(item) },
@@ -559,7 +561,7 @@ struct ContainerProjectionIdentity: Equatable {
                         if reference.kind == .audio { audioControls(reference) }
                         else if reference.kind == .video {
                             Button { open(item) } label: { Label(workspaceText(language, "play"), systemImage: "play.fill") }
-                                .buttonStyle(.plain)
+                                .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         }
                         }
                     } else if case .data(.text(let text)) = value {
@@ -583,10 +585,11 @@ struct ContainerProjectionIdentity: Equatable {
                     .contentShape(Rectangle()).onDrag { provider([item]) } preview: { dragPreview([item]) }
                     .help(t("dragAsset")).accessibilityLabel(t("dragAsset"))
             Button { open(item) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale) }
-                .buttonStyle(.plain).accessibilityLabel(t("viewFullContent")).help(t("viewFullContent.help")).disabled(item.value == nil)
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(t("viewFullContent")).help(t("viewFullContent.help")).disabled(item.value == nil)
             }
-        }.padding(4 * scale).contentShape(Rectangle())
-            .background(currentItem == item.id ? Color.accentColor.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6 * scale))
+        }.padding(4 * scale)
+            .background(currentItem == item.id ? Color.accentColor.opacity(0.08) : .clear, in: shape)
+            .modifier(WorkbenchButtonFeedback(shape: shape, isPressed: false, ink: palette.foregroundColor))
             .onTapGesture(count: 2) { open(item) }.onTapGesture { currentItem = item.id }
             .focusable().focusEffectDisabled().onKeyPress(.space) { open(item); return .handled }
             .accessibilityIdentifier("container-item-" + item.id)
@@ -598,7 +601,7 @@ struct ContainerProjectionIdentity: Equatable {
             Button {
                 Task { do { try await playback.toggle(reference, controller: controller) } catch { self.error = .init(presenting: error, fallbackCode: "container.issue.actionFailed") } }
             } label: { Image(systemName: isPlaying ? "pause.fill" : "play.fill").frame(width: 28 * scale, height: 28 * scale) }
-                .buttonStyle(.plain).accessibilityLabel(workspaceText(language, isPlaying ? "pause" : "play"))
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(workspaceText(language, isPlaying ? "pause" : "play"))
             if playback.reference == reference, let format = playback.format {
                 Slider(value: Binding(get: { Double(playback.transport.positionFrame) }, set: { value in
                     do { try playback.transport.seek(toFrame: Int64(value)) } catch { self.error = .init(presenting: error, fallbackCode: "container.issue.actionFailed") }

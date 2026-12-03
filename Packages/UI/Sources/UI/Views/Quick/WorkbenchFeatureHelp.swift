@@ -123,9 +123,10 @@ struct WorkbenchFeatureGuide: View {
                                     if !entries.isEmpty {
                                         Text(consistencyText(language, "help.category." + category)).font(.headline)
                                         ForEach(entries) { feature in
-                                            Button(WorkbenchFeatures.text(feature.name_key, language: language)) { selected = feature.id }
-                                                .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
-                                                .padding(.vertical, 4)
+                                            Button { selected = feature.id } label: {
+                                                Text(WorkbenchFeatures.text(feature.name_key, language: language))
+                                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                                            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                                                 .help(WorkbenchFeatures.purpose(feature.id, language: language))
                                                 .accessibilityIdentifier("feature-guide-" + feature.id)
                                         }

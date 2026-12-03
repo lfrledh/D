@@ -3,6 +3,7 @@ import SwiftUI
 
 /// One geometry owns the track, painted lens, hit region and release candidates.
 struct WorkbenchSegmentGeometry: Equatable {
+    static let shape = WorkbenchControlShape.capsule
     enum Direction: Hashable { case horizontal, vertical }
     var direction: Direction = .horizontal
     var count = 4
@@ -21,6 +22,9 @@ struct WorkbenchSegmentGeometry: Equatable {
         let along = position * stride
         return direction == .horizontal ? .init(x: along, y: (thickness + 2 * crossInset - cross) / 2, width: itemLength, height: cross)
             : .init(x: (thickness + 2 * crossInset - cross) / 2, y: along, width: cross, height: itemLength)
+    }
+    func hoveredItem(at point: CGPoint, available: Set<Int>) -> Int? {
+        (0..<count).first { available.contains($0) && Self.shape.path(in: lens(CGFloat($0), engagement: 0)).contains(point) }
     }
     func target(_ position: CGFloat, available: Set<Int>, original: Int) -> Int? {
         let candidates = available.filter { $0 >= 0 && $0 < count }
@@ -43,6 +47,7 @@ struct WorkbenchCategoryDragReceiver: NSViewRepresentable {
     let onPreview: (CGFloat?) -> Void
     let onCommit: (Int) -> Void
     var onFinish: () -> Void = {}
+    var onHover: (Int?) -> Void = { _ in }
     var geometry = WorkbenchSegmentGeometry()
     var options: [AnyHashable] = (0..<4).map { AnyHashable($0) }
     var available: Set<Int> = [0, 1, 2, 3]
@@ -64,7 +69,7 @@ struct WorkbenchCategoryDragReceiver: NSViewRepresentable {
         }
         view.geometry = geometry; view.options = options; view.available = available
         view.selection = selection; view.owner = owner; view.enabled = accepts
-        view.onPreview = onPreview; view.onCommit = onCommit; view.onFinish = onFinish
+        view.onPreview = onPreview; view.onCommit = onCommit; view.onFinish = onFinish; view.onHover = onHover
         view.presentation = presentation; view.presentationSelection = presentationSelection
         #if DEBUG
         WorkbenchCategoryUpdateProbe.presentationTrace()
@@ -84,6 +89,7 @@ final class WorkbenchCategoryDragView: NSView {
     var onPreview: (CGFloat?) -> Void = { _ in }
     var onCommit: (Int) -> Void = { _ in }
     var onFinish: () -> Void = {}
+    var onHover: (Int?) -> Void = { _ in }
     var geometry = WorkbenchSegmentGeometry() { didSet { if oldValue != geometry { cancel() } } }
     var options: [AnyHashable] = (0..<4).map { AnyHashable($0) } { didSet { if oldValue != options { cancel() } } }
     var available: Set<Int> = [0, 1, 2, 3] { didSet { if oldValue != available { cancel() } } }
@@ -96,6 +102,7 @@ final class WorkbenchCategoryDragView: NSView {
     private var startOwner: AnyHashable?
     private var escapeMonitor: Any?
     private var resignObserver: NSObjectProtocol?
+    private var hoverTracking: NSTrackingArea?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -104,16 +111,30 @@ final class WorkbenchCategoryDragView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard enabled, available.contains(selection), geometry.count > 0, !isHiddenOrHasHiddenAncestor else { return nil }
         let local = convert(point, from: superview)
-        return NSBezierPath(roundedRect: presentation, xRadius: min(presentation.width, presentation.height) / 2,
-            yRadius: min(presentation.width, presentation.height) / 2).contains(local) ? self : nil
+        return WorkbenchSegmentGeometry.shape.path(in: presentation).contains(local) ? self : nil
     }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        guard hoverTracking == nil else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited], owner: self)
+        addTrackingArea(area)
+        hoverTracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        onHover(enabled && !isHiddenOrHasHiddenAncestor ? geometry.hoveredItem(at: point, available: available) : nil)
+    }
+    override func mouseExited(with event: NSEvent) { onHover(nil) }
     override func mouseDown(with event: NSEvent) {
         guard enabled, available.contains(selection), geometry.itemLength > 0, !isHiddenOrHasHiddenAncestor, event.buttonNumber == 0, let window, window.isKeyWindow else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard WorkbenchSegmentGeometry.shape.path(in: presentation).contains(point) else { return }
         cancel(notify: false)
         #if DEBUG
         WorkbenchCategoryUpdateProbe.beginTrace()
         #endif
-        start = convert(event.locationInWindow, from: nil)
+        start = point
         startSelection = selection; startOwner = owner; startPresentation = presentationSelection
         lastPreview = startPresentation
         onPreview(startPresentation)
@@ -134,6 +155,7 @@ final class WorkbenchCategoryDragView: NSView {
     }
     override func mouseDragged(with event: NSEvent) {
         guard start != nil, enabled, !isHiddenOrHasHiddenAncestor, owner == startOwner, selection == startSelection else { cancel(); return }
+        mouseMoved(with: event)
         let next = preview(at: convert(event.locationInWindow, from: nil))
         guard next != lastPreview else { return }
         #if DEBUG
@@ -148,6 +170,7 @@ final class WorkbenchCategoryDragView: NSView {
         let accepts = enabled && !isHiddenOrHasHiddenAncestor && owner == startOwner && selection == startSelection
             && geometry.track.insetBy(dx: -12, dy: -12).contains(point) && window?.isKeyWindow == true
         cancel()
+        mouseMoved(with: event)
         if accepts, let target {
             if target != selection {
             #if DEBUG

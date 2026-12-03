@@ -961,7 +961,7 @@ struct ChatWorkbenchView: View {
                         let change = label("changeModel", "更换模型")
                         Button(action: onChooseModel) {
                             WorkbenchModelBlockLabel(symbol: "text.bubble", title: title) { Text(change) }
-                        }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+                        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                             .disabled(!chat.isLoaded || session?.contextChoices?.deletedAt != nil)
                             .help(change).accessibilityLabel(change)
                     }
@@ -1094,7 +1094,6 @@ struct ChatWorkbenchView: View {
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
-                                    .contentShape(Rectangle())
                             }.buttonStyle(ChatRowButtonStyle())
                                 .accessibilityLabel(newLabel("searchResult") + searchExcerpt(hit))
                                 .accessibilityIdentifier("chat-search-hit-\(hit.sessionID.uuidString)-\(hit.messageID?.uuidString ?? "title")-\(index)")
@@ -1143,7 +1142,6 @@ struct ChatWorkbenchView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, WorkbenchDesign.Space.block).padding(.leading, WorkbenchDesign.Space.contentInset)
-                    .contentShape(Rectangle())
             }.buttonStyle(ChatRowButtonStyle()).help(item.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("chat-session-select-\(item.id.uuidString)")
@@ -1158,7 +1156,7 @@ struct ChatWorkbenchView: View {
         }.padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
             .background(palette.ink(selected ? WorkbenchDesign.Ink.listSelected : 0),
                 in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block, style: .continuous))
-            .workbenchContextMenu(beforeOpen: { selectRow(closePanel: false) }) {
+            .workbenchContextMenu(shape: .block, beforeOpen: { selectRow(closePanel: false) }) {
                 if chat.state.selectedSessionID == item.id {
                     WorkbenchMenuRows(items: sessionMenuItems(item).map(ChatActionMenu.convert))
                 }
@@ -2298,7 +2296,7 @@ struct ChatWorkbenchView: View {
                 WorkbenchMenuAction(newLabel("manageCommonPresets")) { openSettings?("defaults") }.disabled(openSettings == nil)
             } label: {
                 ChatSettingsMenuLabel(title: newLabel("applyPreset"))
-            }.buttonStyle(WorkbenchChromeButtonStyle(shapeIsCircle: false))
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 .help(title).accessibilityLabel(title)
         }.frame(minHeight: WorkbenchDesign.Height.row)
             .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
