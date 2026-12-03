@@ -78,3 +78,21 @@ GLASS-02 只加重了左右两个边栏的着色。用户试用时看到，从�
 （普查表、读数与截图写在这里。）
 
 本批接纳前轮交付后，main 读回为 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。GLASS-03 的改前普通候选以 HIT-01 同线交付为准。
+
+### 改前玻璃表面普查
+
+基线候选为普通 Release `2daccf7daeddd72587d63e8683dce057afcfd9ee`。以下位置按该提交计行。G 表示原生玻璃着色量 `0.35 × (1 − 通透度)`，S 表示已有边栏曲线，通透度 0 / 0.55 / 1 的着色量分别为 0.85 / 0.70 / 0.70。纯色材质和系统辅助显示设置另测。
+
+| 表面及典型尺寸（pt） | 源文件与原调用行 | 改前着色 |
+|---|---|---|
+| 左右栏、收栏玻璃与标签轨道；展开默认 256 或 288、收起 36，轨道高 28 | WorkbenchSidebar 510、696 | 展开 S，收起及一般轨道 G |
+| 导航分段、顶部胶囊、侧栏开关、作品工具条；图标常用 28、控件以本身轮廓计算 | DualWorkbenchView 693，WorkbenchDesignTokens 351，WorkbenchAppearance 532、694，ChatMessageChrome 24，QuickResultToolbar 108 | G |
+| 聊天输入框、标题、工具/操作胶囊；气泡和编辑器依内容高度 | ChatWorkbenchView 2105、2383、2428、2500，ChatMessageTools 193 | G |
+| Quick 输入、材料、参数与音频卡片；按中间列与内容排版 | QuickMaterialComposer 107，QuickGenerationView 692、781，QuickAudioViews 333、515 | G |
+| 同窗子面板与提示框；设置及预设 920×660，典型资源/模型/下载/元数据 840×560，应用提示 560×300，未保存内层宽 520 | WorkbenchChildPanel 479、496 | 主框 G，内层 G |
+| 节点卡片、属性输入、画布浮层、运行条与预览；节点随画布缩放，运行条高 44，1280×800 预览 440×420 | WorkflowCanvasView 739、751、758、760、1433、1593、2800，WorkflowDockPresentation 101，WorkflowGraphSurface 492、498、1123、1497、1575，WorkflowHostView 110、259 | G |
+| 聊天外观与记忆设置、模型/资源库、工作流资源选择与拖放；尺寸随父组件 | ChatDisplayPreferencesPanel 163、167、170、183，ChatMemoryPanel 79、117，ChatSettingsPanels 39，ModelNodeViews 369，SharedLibraryBrowser 2229，WorkflowLibraries 109、258，WorkflowLibrarySurfaceDrop 181、228，WorkbenchAppearance 237（转发） | G |
+| D 菜单；行随实际文本，面板宽 200–320 | WorkbenchPopup 的 NSGlassEffectView 附于打开它的 App 窗口 | G |
+| 系统回答格式弹层；内容 300×360 | ChatMessageChrome 的系统 popover；ChatWorkbenchView 的“回答格式”按钮 | 系统材质 |
+
+完整的可定位行号保存在本机本批证据目录 `glass/surface-source.tsv`。上述尺寸用于识别表面，逐色采样以每次测得的原生窗口和控件边界为准。
