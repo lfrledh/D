@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前施工线 · 1.0 核心流程与发行准备（2026-12-03）
+## 当前施工线 · D-REL-01 r7
+
+普通候选和 Archive 已生成。产品源码为 `792f96a36835b908ad46d7e2e3fea1ea53fa7a29`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用从[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r7/candidates/792f96a36835b908ad46d7e2e3fea1ea53fa7a29/D.app) 启动。r6 候选和 r5 回退保留；r6 与 r7 一起等待用户审计后接纳到 main。
+
+本轮已应用 97 行双语改写、接入 SwiftF0 显示名、修复左 ⌘ 输入残留，增加 ACE 恢复记录的安全搁置入口，并在启动和退出错误日志中隐去路径。旧工作区共享部件已移出原外壳；删层仍须满足全量测试要求。每项普通操作、失败和剩余条件分别见[修复](tasks/D-FIX-01.md)、[本轮三项小修](tasks/D-FIX-02.md)、[旧工作区](tasks/D-LEGACY-01.md)和[走查记录](tasks/D-REL-01.md)。本地证据根为 `D-Development/AgentTrials/D-REL-01/run-20261204-r7`。
+
+## r6 交付时的记录 · 1.0 核心流程与发行准备（2026-12-03）
 
 本轮普通候选的生产源码为 `7935265ffaf21fca0b9cfe6596fabac8083c829c`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。[普通 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261203-r6/candidates/7935265ffaf21fca0b9cfe6596fabac8083c829c/D.app) 与同目录 D.xcarchive 已核对。试用请直接打开此包；桌面“D 最新版”在本次核对时指向早先的 Dec1-Final-66301163。上一批普通候选 `9aafa0698444a91107377b2f0dcb144581cecfe5` 仍可回退。
 
