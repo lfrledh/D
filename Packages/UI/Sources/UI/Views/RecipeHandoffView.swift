@@ -125,7 +125,7 @@ private struct RecipeHandoffView: View {
         guard !busy, let data = prepared else { return }
         busy = true; defer { busy = false }
         let panel = NSSavePanel(); panel.title = workflowText(legacyLanguage, "consistency.legacy.RecipeHandoffView.214")
-        panel.nameFieldStringValue = "D-recipe-\(UUID().uuidString.prefix(8)).png"
+        panel.nameFieldStringValue = workflowText(legacyLanguage, "image.recipe.exportName", arguments: ["id": String(UUID().uuidString.prefix(8))]) + ".png"
         panel.allowedContentTypes = [.png]
         guard await panel.begin() == .OK, let url = panel.url else { return }
         let scope = url.startAccessingSecurityScopedResource()

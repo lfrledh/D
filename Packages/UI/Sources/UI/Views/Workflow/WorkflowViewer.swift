@@ -426,7 +426,8 @@ extension EnvironmentValues {
                                     Text(session.controller?.registry.definition(for:record.step.node,tools:session.controller?.tools ?? [])?.fields.first { $0.id == key }.map { WorkflowCanvasPresentation.fieldTitle(operationID:record.step.node.operationID,field:$0,language:language) } ?? key)
                                     Spacer()
                                     if key == "modelID" {
-                                        Text(session.controller?.modelChoices.first { $0.id == record.step.node.parameters[key]?.string }?.displayName ?? text("modelNameUnrecorded"))
+                                        Text(session.controller?.modelChoices.first { $0.id == record.step.node.parameters[key]?.string }
+                                            .map { ModelNodeUILocalization.choiceName($0, language: language) } ?? text("modelNameUnrecorded"))
                                             .textSelection(.enabled)
                                     } else { Text(scalarText(record.step.node.parameters[key]!)).textSelection(.enabled) }
                                 }.font(.caption)
@@ -447,7 +448,7 @@ extension EnvironmentValues {
     }
     @ViewBuilder private var content:some View {
         if let image=session.image {
-            WorkbenchGlassSegments(title:text("imageZoom"),selection:$zoom,choices:[(.fit,text("fit")),(.actual,"1:1"),(.double,"200%"),(.quadruple,"400%")],owner:AnyHashable(session.generation))
+            WorkbenchGlassSegments(title:text("imageZoom"),selection:$zoom,choices:[(.fit,text("fit")),(.actual,"1:1"),(.double,WorkbenchDisplayFormat.percent(200, language: language)),(.quadruple,WorkbenchDisplayFormat.percent(400, language: language))],owner:AnyHashable(session.generation))
             PixelCanvas(image:image,zoom:zoom)
         } else if let value=session.text { textContent(value) }
         else if let url=session.mediaURL { VideoPreview(url:url,identity:session.generation,session:session.video) }
@@ -456,7 +457,10 @@ extension EnvironmentValues {
                 HStack {
                     Button(text("play"),systemImage:"play.fill") { session.audioAction { try session.audio.play() } }
                     Button(text("pause"),systemImage:"pause.fill") { session.audio.pause() }
-                    Text(String(format:"%.1f / %.1f s",Double(session.audio.positionFrame)/format.sampleRate,Double(format.frameCount)/format.sampleRate)).monospacedDigit()
+                    Text(workflowText(language, "workflow.viewer.playbackTime", arguments: [
+                        "position": String(format: "%.1f", Double(session.audio.positionFrame) / format.sampleRate),
+                        "duration": String(format: "%.1f", Double(format.frameCount) / format.sampleRate)
+                    ])).monospacedDigit()
                 }
                 Slider(value:Binding(get:{Double(session.audio.positionFrame)},set:{ value in session.audioAction { try session.audio.seek(toFrame:Int64(value)) } }),in:0...Double(max(1,format.frameCount-1)))
                     .accessibilityLabel(text("seek"))

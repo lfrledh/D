@@ -4,6 +4,11 @@ import Foundation
 /// Display copies only. Canonical matching prevents translating a user's renamed
 /// descriptor merely because it happens to reuse a built-in identity.
 @MainActor enum ModelNodeUILocalization {
+    static func choiceName(_ choice: WorkflowModelChoice, language: UILanguageStore?) -> String {
+        guard let key = choice.displayNameKey else { return choice.displayName }
+        return workflowText(language, key, fallback: choice.displayName)
+    }
+
     static let registryBackedIDs: Set<String> = [
         "Qwen/Qwen3.5-9B", "Qwen/Qwen3.8-27B", "mlx-community/Qwen3.5-9B-4bit", "mlx-community/Qwen3.8-27B-4bit",
         "flux2-klein-4b-bf16", "flux2-dev-bf16", "ace-step-1.5-xl-sft-f32-no-lm",

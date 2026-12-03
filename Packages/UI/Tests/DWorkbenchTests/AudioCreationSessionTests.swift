@@ -144,7 +144,13 @@ struct AudioCreationSessionTests {
             frameCount: 121 * 44_100, bitDepth: 32, floatingPoint: true)
         for operation in [AudioOperation.variation, .inpaint] {
             draft.operation = operation
-            #expect(throws: InferenceFailure.self) { try draft.validateDuration(capability: capability, sourceFormat: longSource) }
+            do {
+                try draft.validateDuration(capability: capability, sourceFormat: longSource)
+                Issue.record("Expected the source duration to exceed the selected profile's limit")
+            } catch let failure as InferenceFailure {
+                let issue = WorkflowIssue.presentation(for: failure)
+                #expect(issue?.code == "audio.creation.durationOutOfRange" && issue?.arguments == ["maximum": "120.0"])
+            }
         }
         #expect(await subject.cancelAndCloseProject())
     }

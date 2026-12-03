@@ -12,6 +12,19 @@ private actor FilePresentationNoInferenceEngine: InferenceEngine {
 
 @Suite("Project file status presentation")
 struct ProjectFilesPresentationTests {
+    @Test(arguments: [AssetRelocationResult.Outcome.ambiguous, .cancelled])
+    @MainActor func technicalDisclosureRetainsResultDiagnostic(_ outcome: AssetRelocationResult.Outcome) {
+        let failure = AssetFileOperationFailure(.checkFailed, diagnostic: "Fixture diagnostic")
+        let result = AssetRelocationResult(id: UUID(), matched: false, message: "Other raw status", outcome: outcome,
+            sourcePath: "/fixture/source.txt", failure: failure)
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let presentation = ProjectFilesMessage.result(result)
+        #expect(presentation.diagnostic == nil)
+        #expect(!presentation.text(language).contains(failure.diagnostic))
+        #expect(presentation.resultDetails(result, language: language).components(separatedBy: "\n") ==
+            [result.id.uuidString, failure.diagnostic, "/fixture/source.txt"])
+    }
+
     @Test @MainActor func wrappedFileFailureKeepsStageAndActualUnderlyingCause() throws {
         let failure = AssetFileOperationFailure(.checkFailed, stage: .writtenCommit,
             destination: URL(fileURLWithPath: "/fixture/published.png"), diagnostic: "private original",
@@ -47,16 +60,23 @@ struct ProjectFilesPresentationTests {
             let mismatch = ProjectFilesMessage.failure(AssetFileOperationFailure(.contentMismatch, diagnostic: "arbitrary diagnostic"), operation: .relink)
             #expect(mismatch.key == "files.error.relinkMismatch")
             #expect(ProjectFilesMessage.failure(ProjectStoreError.externalModification).key == "files.error.projectChanged")
-            let use = AssetKnownUse(id: "fixed", kind: .graph, title: "原名 Original", detail: "raw Branch then and UUID", graphID: nil, nodeID: nil, assetID: nil,
-                displayName: "原名 Original", path: [.branchTrue, .mapBody, .node("用户名称 User", UUID())])
+            let nodeID = UUID()
+            let use = AssetKnownUse(id: "legacy-id-with-label", kind: .graph, title: "原名 Original", detail: "raw Branch then and UUID", graphID: nil, nodeID: nil, assetID: nil,
+                displayName: "原名 Original", path: [.branchTrue, .mapBody, .node("用户名称 User", nodeID)], referenceID: "graph:fixed")
             #expect(ProjectFilesMessage.useTitle(use, language: language) == "原名 Original")
             let summary = ProjectFilesMessage.useSummary(use, language: language)
             #expect(summary.contains("用户名称 User"))
             #expect(!summary.contains("Branch then") && !summary.contains("UUID"))
             #expect(!summary.contains(workflowText(language, "files.use.mapBody")))
             #expect(ProjectFilesMessage.usePath(use, language: language).contains(workflowText(language, "files.use.mapBody")))
+            let details = ProjectFilesMessage.useDetails(use, language: language)
+            #expect(details.contains("graph:fixed") && details.contains("原名 Original"))
+            #expect(details.contains((locale == "en" ? "Node" : "节点") + " 用户名称 User (" + nodeID.uuidString + ")"))
+            #expect(!details.contains(use.id) && !details.contains(use.detail))
             let unnamed = AssetKnownUse(id: "asset:fixed", kind: .derivedAsset, title: UUID().uuidString, detail: "raw", graphID: nil, nodeID: nil, assetID: nil)
             #expect(ProjectFilesMessage.useTitle(unnamed, language: language) == workflowText(language, "files.use.derived"))
+            #expect(ProjectFilesMessage.useDetails(unnamed, language: language).components(separatedBy: "\n") ==
+                [unnamed.id, workflowText(language, "files.use.derived")])
             let result = AssetRelocationResult(id: UUID(), matched: false, message: "private diagnostic", outcome: .noMatch, assetName: "Same.txt")
             #expect(!ProjectFilesMessage.result(result).text(language).contains("private diagnostic"))
             #expect(workflowText(language, "files.move.help").contains(locale == "en" ? "will not be deleted" : "不会删除"))

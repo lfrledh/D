@@ -121,16 +121,16 @@ struct ProjectFilesMessage {
         }
     }
 
+    func resultDetails(_ value: AssetRelocationResult, language: UILanguageStore?) -> String {
+        [value.id.uuidString, diagnostic ?? value.failure?.diagnostic ?? text(language), value.sourcePath]
+            .compactMap { $0 }.joined(separator: "\n")
+    }
+
     static func useTitle(_ value: AssetKnownUse, language: UILanguageStore?) -> String {
-        value.displayName ?? (value.kind == .derivedAsset ? workflowText(language, "files.use.derived") : value.title)
+        value.displayName ?? (value.kind == .graph ? value.title : workflowText(language, useKindKey(value)))
     }
     static func useSummary(_ value: AssetKnownUse, language: UILanguageStore?) -> String {
-        let key = switch value.kind {
-        case .graph: value.toolVersion == nil ? "files.use.graph" : "files.use.tool"
-        case .run: "files.use.run"
-        case .derivedAsset: "files.use.derived"
-        }
-        var parts = [workflowText(language, key)]
+        var parts = [workflowText(language, useKindKey(value))]
         if let date = value.createdAt { parts.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if let name = value.path.reversed().compactMap({ part -> String? in
             if case .node(let name, _) = part { return name }; return nil
@@ -140,10 +140,21 @@ struct ProjectFilesMessage {
         }
         return parts.joined(separator: " / ")
     }
+    private static func useKindKey(_ value: AssetKnownUse) -> String {
+        switch value.kind {
+        case .graph: value.toolVersion == nil ? "files.use.graph" : "files.use.tool"
+        case .run: "files.use.run"
+        case .derivedAsset: "files.use.derived"
+        }
+    }
+
     static func usePath(_ value: AssetKnownUse, language: UILanguageStore?) -> String {
         value.path.map { part in
             switch part {
-            case .graph(let name, _), .node(let name, _): return name
+            case .graph(let name, let id):
+                return workflowText(language, "files.use.workflowReference", arguments: ["name": name, "id": id.uuidString])
+            case .node(let name, let id):
+                return workflowText(language, "files.use.nodeReference", arguments: ["name": name, "id": id.uuidString])
             case .branchTrue: return workflowText(language, "files.use.branchTrue")
             case .branchFalse: return workflowText(language, "files.use.branchFalse")
             case .mapBody: return workflowText(language, "files.use.mapBody")
@@ -152,6 +163,25 @@ struct ProjectFilesMessage {
         }.joined(separator: " / ")
     }
 
+    static func useDetails(_ value: AssetKnownUse, language: UILanguageStore?) -> String {
+        var parts = [value.referenceID ?? value.id]
+        if let title = value.displayName ?? (value.kind == .graph ? value.title : nil) { parts.append(title) }
+        parts.append(workflowText(language, useKindKey(value)))
+        let path = usePath(value, language: language)
+        if !path.isEmpty { parts.append(path) }
+        if value.kind == .run, !value.path.contains(where: { part in
+            if case .node = part { return true }
+            return false
+        }) {
+            parts.append(workflowText(language, "files.use.stepOrRecoveryRecord"))
+        }
+        if value.additionalNodeCount > 0 {
+            parts.append(workflowText(language, "files.use.additional", arguments: ["count": String(value.additionalNodeCount)]))
+        }
+        if let date = value.createdAt { parts.append(date.formatted()) }
+        if let operationID = value.operationID { parts.append(operationID) }
+        return parts.joined(separator: "\n")
+    }
 }
 
 enum ProjectFilesViewError: Error {

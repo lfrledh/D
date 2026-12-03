@@ -267,7 +267,9 @@ struct ChatArtifactEditor: View {
             HStack {
                 Text(workflowText(language, state.draft.kind == .csv ? "chat.artifactEditor.csvContent" : [.code, .html, .svg, .mermaid].contains(state.draft.kind) ? "chat.artifactEditor.code" : "chat.artifactEditor.source"))
                 Spacer()
-                Text("\(state.draft.text.utf8.count) / \(ChatArtifactContent.maximumSourceBytes) UTF-8")
+                Text(workflowText(language, "chat.artifact.sourceByteCount", arguments: [
+                            "used": String(state.draft.text.utf8.count), "limit": String(ChatArtifactContent.maximumSourceBytes)
+                        ]))
                     .font(.caption).foregroundStyle(.secondary)
             }
             TextSourcesQuestionEditor(value: state.draft.text, editEpoch: 0, isEditable: true,

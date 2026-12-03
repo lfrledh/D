@@ -112,7 +112,7 @@ import SwiftUI
         HStack(alignment: .top) {
             let reason = controller.batchContinuationIssue(run.id)
             Toggle(isOn: Binding(get: { selected.contains(run.id) }, set: { if $0 { selected.insert(run.id) } else { selected.remove(run.id) } })) {
-                Text("#\(attempt.ordinal)").monospacedDigit()
+                Text(workflowText(language, "workflow.batch.attemptOrdinal", arguments: ["ordinal": String(attempt.ordinal)])).monospacedDigit()
             }.disabled(reason != nil || controller.isRunning).help(reason.map { workflowText(language, $0.code ?? "workflow.batch.issue.unsettled", fallback: $0.reason) } ?? "")
             VStack(alignment: .leading) {
                 Text(WorkflowHumanPresentation.runStatus(run, language: language))

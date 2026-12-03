@@ -7,8 +7,10 @@ public struct WorkflowModelChoice: Identifiable, Sendable, Equatable {
     public let id: String
     public let kind: WorkflowModelKind
     public let displayName: String
-    public init(id: String, kind: WorkflowModelKind, displayName: String) {
+    public let displayNameKey: String?
+    public init(id: String, kind: WorkflowModelKind, displayName: String, displayNameKey: String? = nil) {
         self.id = id; self.kind = kind; self.displayName = displayName
+        self.displayNameKey = displayNameKey
     }
 }
 

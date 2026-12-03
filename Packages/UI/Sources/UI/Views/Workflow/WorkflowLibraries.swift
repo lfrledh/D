@@ -48,7 +48,7 @@ struct WorkflowLibraryEntry: Identifiable {
                     if let size = sizes[profile.id] { facts.append(size) }
                 }
                 return WorkflowLibraryEntry(id: definition.id + "/" + model.id, operation: definition, model: model,
-                    title: model.displayName, detail: title, tagKey: key, systemTags: facts)
+                    title: ModelNodeUILocalization.choiceName(model, language: language), detail: title, tagKey: key, systemTags: facts)
             }
             return [base] + models
         }

@@ -4103,19 +4103,19 @@ extension ProjectStore {
 
     /// A reading export, not an executable asset or a replacement for the private conversation tree.
     public func exportChatHTML(_ session: ChatSession, leafID: UUID, labels: ChatInterchange.ExportLabels = .english, exportID: UUID,
-                               directory: URL) throws -> WorkflowExportReceipt {
+                               directory: URL, name: String = "D-chat-html") throws -> WorkflowExportReceipt {
         try checkLocation()
         let text = try ChatInterchange.exportHTML(session: session, leafID: leafID, labels: labels)
         return try publishWorkflowExport(files: [("conversation.html", Data(text.utf8))],
-            name: "D-chat-html", exportID: exportID, directory: directory)
+            name: name, exportID: exportID, directory: directory)
     }
 
     /// Presets are settings data, not generated artwork. Reuse the scoped atomic publisher.
     public func exportChatPresets(_ presets: [ChatPromptPreset], exportID: UUID,
-                                  directory: URL) throws -> WorkflowExportReceipt {
+                                  directory: URL, name: String = "D-chat-presets") throws -> WorkflowExportReceipt {
         try checkLocation()
         let bytes = try ChatPresetFile.encode(presets)
-        return try publishWorkflowExport(files: [("presets.json", bytes)], name: "D-chat-presets",
+        return try publishWorkflowExport(files: [("presets.json", bytes)], name: name,
                                          exportID: exportID, directory: directory)
     }
 
@@ -4787,7 +4787,8 @@ extension ProjectStore {
                                 title: tool.map { "工具 · \($0.name) · v\($0.version)" } ?? root.name,
                                 detail: (tool == nil ? "当前流程 · " : "工具定义 · ") + nodePath.joined(separator: " / "),
                                 graphID: tool == nil ? root.id : nil, nodeID: tool == nil ? targetNodeID : nil, assetID: nil,
-                                displayName: tool?.name ?? root.name, path: visiblePath, toolVersion: tool?.version))
+                                displayName: tool?.name ?? root.name, path: visiblePath, toolVersion: tool?.version,
+                                referenceID: owner))
                         }
                     }
                     func nested(_ body: WorkflowGraph, _ label: String, _ part: AssetKnownUse.PathPart) throws {
@@ -4812,7 +4813,7 @@ extension ProjectStore {
                     title: childAsset?.name ?? child.uuidString,
                     detail: "派生素材 · \(derived.operationID)", graphID: nil, nodeID: nil,
                     assetID: childAsset.flatMap { WorkflowMediaFormat.descriptor($0.mediaType) == nil ? nil : child },
-                    displayName: childAsset?.name))
+                    displayName: childAsset?.name, operationID: derived.operationID))
             }
             for run in archive.runs {
                 if try WorkflowCheckpointValidation.assetReferences(in: run).contains(reference) {
@@ -4825,7 +4826,8 @@ extension ProjectStore {
                         title: "运行 \(run.id.uuidString)",
                         detail: "历史流程 · \(run.graph.name) (\(run.graph.id)) · \(location)\(additional) · 运行证据 · \(run.createdAt.formatted())",
                         graphID: nil, nodeID: nil, assetID: nil, displayName: run.graph.name,
-                        path: historyDisplayPaths.first ?? [], createdAt: run.createdAt, additionalNodeCount: max(0, historyNodePaths.count - 1)))
+                        path: historyDisplayPaths.first ?? [.graph(run.graph.name, run.graph.id)],
+                        createdAt: run.createdAt, additionalNodeCount: max(0, historyNodePaths.count - 1)))
                 }
             }
         }

@@ -335,7 +335,8 @@ public struct ProjectDocumentsView: View {
                 modelStatus: session.audioModelStatusCode.map { workflowText(legacyLanguage, $0) } ?? session.audioModelStatus, canGenerate: session.canGenerateAudioCreation,
                 isBusy: session.isBusy || session.isRegisteringAudioModel,
                 progress: jobID.flatMap { session.progress[$0] },
-                status: jobID.flatMap { session.phaseCodes[$0].map { workspaceText(legacyLanguage, "phase." + $0) } ?? session.phases[$0] } ?? session.audioCreationSaveStatus,
+                status: jobID.flatMap { session.phaseCodes[$0].map { workspaceText(legacyLanguage, "phase." + $0) } ?? session.phases[$0] }
+                    ?? workflowText(legacyLanguage, session.audioCreationSettingsSaved ? "audio.creation.settingsSaved" : "audio.creation.settingsUnsaved"),
                 transport: session.audioCreationTransport,
                 actions: model.audioCreationActions(contextID: context, documentID: document.id))
                 .presenting(presentation, rangeState: audioRangeState, contextID: context)

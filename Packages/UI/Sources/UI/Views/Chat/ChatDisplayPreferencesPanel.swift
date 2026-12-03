@@ -347,27 +347,29 @@ struct ChatDisplayPreferencesPanel: View {
             Section(label("effects")) {
                 if state.preferences.appearance?.local == nil {
                 VStack(alignment: .leading) {
-                    Text("\(label("backgroundTransparency")): \(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100))%")
+                    let value = WorkbenchDisplayFormat.percent(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100), language: language)
+                    Text(WorkbenchDisplayFormat.labelValue(label("backgroundTransparency"), value, language: language))
                     WorkbenchValueSlider(value: state.preferences.resolvedAppearance.backgroundTransparency,
                         label: label("backgroundTransparency"), preview: { blendDraft = $0 },
                         commit: { value in change { preferences in
                             var appearance = preferences.resolvedAppearance; appearance.backgroundTransparency = value; preferences.appearance = appearance
                         } }).frame(height: 24)
                         .accessibilityLabel(label("backgroundTransparency"))
-                        .accessibilityValue("\(Int(state.preferences.resolvedAppearance.backgroundTransparency * 100))%")
+                        .accessibilityValue(value)
                         .accessibilityIdentifier("workbench-background-transparency")
                         .help(label("backgroundBlendHint"))
                 }
                 }
                 VStack(alignment: .leading) {
-                    Text("\(label("motion")): \(Int(state.preferences.resolvedAppearance.motion * 100))%")
+                    let value = WorkbenchDisplayFormat.percent(Int(state.preferences.resolvedAppearance.motion * 100), language: language)
+                    Text(WorkbenchDisplayFormat.labelValue(label("motion"), value, language: language))
                     WorkbenchValueSlider(value: state.preferences.resolvedAppearance.motion,
                         label: label("motion"), preview: { motionDraft = $0 },
                         commit: { value in change { preferences in
                             var appearance = preferences.resolvedAppearance; appearance.motion = value; preferences.appearance = appearance
                         } }).frame(height: 24)
                         .accessibilityLabel(label("motion"))
-                        .accessibilityValue("\(Int(state.preferences.resolvedAppearance.motion * 100))%")
+                        .accessibilityValue(value)
                         .accessibilityIdentifier("workbench-motion").workbenchHelp("SETTINGS-MOTION")
                 }
                 Toggle(label("lightweight"), isOn: Binding(
@@ -385,13 +387,15 @@ struct ChatDisplayPreferencesPanel: View {
             Section(consistencyText(language, "copy.textDisplay")) {
             Stepper(value: Binding(get: { state.preferences.textPointSize },
                                    set: { value in change { $0.textPointSize = value } }), in: 12...28) {
-                Text("\(label("textSize")): \(state.preferences.textPointSize) pt")
+                Text(WorkbenchDisplayFormat.labelValue(label("textSize"),
+                    WorkbenchDisplayFormat.points(state.preferences.textPointSize, language: language), language: language))
             }
             .accessibilityIdentifier("chat-display-text-size")
 
             Stepper(value: Binding(get: { state.preferences.transcriptWidth },
                                    set: { value in change { $0.transcriptWidth = value } }), in: 480...1100, step: 20) {
-                Text("\(label("transcriptWidth")): \(state.preferences.transcriptWidth) pt")
+                Text(WorkbenchDisplayFormat.labelValue(label("transcriptWidth"),
+                    WorkbenchDisplayFormat.points(state.preferences.transcriptWidth, language: language), language: language))
             }
             .accessibilityIdentifier("chat-display-transcript-width")
 

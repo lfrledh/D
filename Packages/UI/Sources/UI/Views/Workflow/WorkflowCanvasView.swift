@@ -2453,7 +2453,7 @@ private struct WorkflowFixedToolSheet: View {
                     .font(.title2.weight(.semibold))
                 Spacer()
             }
-            Text("v\(reference.version)").font(.caption)
+            Text(workflowText(language, "common.format.version", arguments: ["version": String(reference.version)])).font(.caption)
             WorkflowTechnicalDetails(value: reference.id.uuidString + "\n" + reference.digest)
             if let tool {
                 Text(tool.name).font(.headline)
@@ -2567,7 +2567,7 @@ private struct WorkflowFieldEditor: View {
             Text(title).font(.callout.weight(.medium))
             if field.id == "modelID" {
                 HStack {
-                    Text(modelChoices.first(where: { $0.id == value.string })?.displayName
+                    Text(modelChoices.first(where: { $0.id == value.string }).map { ModelNodeUILocalization.choiceName($0, language: languageStore) }
                          ?? consistencyText(languageStore, "copy.noModel"))
                         .font(.system(size: 13, weight: .medium))
                         .textSelection(.enabled)

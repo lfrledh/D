@@ -227,9 +227,10 @@ extension WorkflowLifecycleTests {
         let first = try #require(c.tools.first)
         c.addTool(first); let instance = try #require(c.graph?.nodes.last)
         let reference = WorkflowToolReference(id: first.id, version: first.version, digest: try WorkflowPlanCompiler.digest(first))
+        c.creationText = { key, fallback in key == "workflow.language.tools.copySuffix" ? "· 编辑副本" : fallback }
         c.openToolCopy(reference)
         let copy = try #require(c.graph)
-        #expect(copy.toolSource == reference)
+        #expect(copy.toolSource == reference && copy.name == "Named tool · 编辑副本")
         c.beforeHistorySave = { throw WorkflowIssue("publication failure") }
         await #expect(throws: (any Error).self) {
             try await c.publishGraphTool(name: "Named tool", registration: registration, expectedGraphID: copy.id, expectedRevision: copy.revision)
@@ -2236,6 +2237,7 @@ extension WorkflowLifecycleTests {
     @Test func runningOriginalForksOnlyForRealEditsAndHistoryNeverChangesIt() async throws {
         let (_, store, engine, c) = try await fixture()
         c.addExample("text"); let original = try #require(c.graph)
+        c.creationText = { key, fallback in key == "workflow.graph.editableCopyTitle" ? "{title} · Editable copy" : fallback }
         let gate = WorkflowSubmitGate(); await engine.suspend(using: gate)
         let execution = Task { await c.run(target: original.nodes[1].id, only: false) }
         try await waitForRepairGate(gate)
@@ -2247,6 +2249,7 @@ extension WorkflowLifecycleTests {
         c.setParameter(nodeID: original.nodes[0].id, key: "text", value: .text("copy edit"))
         let copy = try #require(c.graph)
         #expect(copy.id != protected.id && c.graphs.count == 2)
+        #expect(copy.name == protected.name + " · Editable copy")
         #expect(c.graphs.first { $0.id == protected.id } == protected)
         c.undo(); #expect(c.graphs == [protected] && c.graph?.id == protected.id)
         #expect(!c.canUndo && c.canRedo)

@@ -145,6 +145,9 @@ public struct AssetKnownUse: Sendable, Identifiable {
     public var createdAt: Date? = nil
     public var additionalNodeCount: Int = 0
     public var toolVersion: Int? = nil
+    /// Owner identity without the legacy display labels embedded in `id`.
+    public var referenceID: String? = nil
+    public var operationID: String? = nil
 }
 public struct AssetLibraryAvailability: Sendable, Identifiable {
     public var id: UUID { libraryID }

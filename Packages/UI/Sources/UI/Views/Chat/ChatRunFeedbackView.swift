@@ -15,8 +15,8 @@ struct ChatRunFeedbackView: View {
                     if let feedback = reading.feedback {
                         row("chat.runFeedbackView.promptTokens", feedback.promptTokens.map(String.init))
                         row("chat.runFeedbackView.generationTokens", feedback.generationTokens.map(String.init))
-                        row("chat.runFeedbackView.applicationElapsed", feedback.applicationSeconds.map { String(format: "%.3f s", $0) })
-                        row("chat.runFeedbackView.backendElapsed", feedback.generationSeconds.map { String(format: "%.3f s", $0) })
+                        row("chat.runFeedbackView.applicationElapsed", feedback.applicationSeconds.map { WorkbenchDisplayFormat.seconds($0, decimals: 3, language: language) })
+                        row("chat.runFeedbackView.backendElapsed", feedback.generationSeconds.map { WorkbenchDisplayFormat.seconds($0, decimals: 3, language: language) })
                         row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy.map { workflowText(language, "workflow.loading." + $0) })
                     } else { Text(reading.issue.map { workbenchIssueSummary($0, language: language) } ?? workflowText(language, "chat.runFeedbackView.reading")) }
                 }.font(.caption).textSelection(.enabled)

@@ -185,7 +185,9 @@ struct ChatToolsPanel: View {
                 })).toggleStyle(.checkbox)
             }
             ForEach(Array(selectedPythonInputs.enumerated()), id: \.element.id) { index, item in
-                Text("/inputs/input-\(index + 1).csv ← \(item.name)").font(.caption.monospaced()).textSelection(.enabled)
+                Text(workflowText(copyLanguage, "chat.toolsPanel.inputMapping", arguments: [
+                    "path": "/inputs/input-\(index + 1).csv", "name": item.name
+                ])).font(.caption.monospaced()).textSelection(.enabled)
             }
             TextSourcesQuestionEditor(value: pythonCode, editEpoch: 0, isEditable: !chat.isToolRunning,
                 accessibilityIdentifier: "chat-python-code", onEdit: { pythonCode = $0 }).frame(height: 180).workbenchInputSurface()

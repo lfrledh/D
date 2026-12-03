@@ -195,7 +195,7 @@ public struct PitchAnalysisView: View {
     }
 
     private func frameRow(index: Int, frame: PitchFrame) -> some View {
-        let pitch = frame.pitchHz.map { $0.formatted(.number.precision(.fractionLength(2))) + " Hz" } ?? consistencyText(consistencyLanguage, "remaining.notReliablyDetected")
+        let pitch = frame.pitchHz.map { workflowText(consistencyLanguage, "common.format.hertz", arguments: ["value": $0.formatted(.number.precision(.fractionLength(2)))]) } ?? consistencyText(consistencyLanguage, "remaining.notReliablyDetected")
         return Text(consistencyText(consistencyLanguage, "remaining.frameScore", arguments: ["v0": String(describing: index + 1), "v1": String(describing: pitch), "v2": String(describing: frame.confidence.formatted(.number.precision(.fractionLength(2))))]))
             .font(.body.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
     }

@@ -17,6 +17,52 @@ private actor LocalizationNoInferenceEngine: InferenceEngine {
 
 @Suite(.serialized) @MainActor
 struct WorkflowLocalizationTests {
+    @Test func nodeCopyUsesCurrentLanguageAndRetainsSavedTitles() async throws {
+        let approvedRoot = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: approvedRoot, isDirectory: true)
+            .appendingPathComponent("localized-copy-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let projectURL = root.appendingPathComponent("Copy.dproject")
+        let store = try await ProjectStore.create(at: projectURL, name: "Copy fixture")
+        let engine = LocalizationNoInferenceEngine()
+        let runtime = WorkbenchSession(engine: engine, backendID: "never",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let controller = WorkflowController(services: WorkflowServices(store: store, session: runtime,
+            resolveText: { throw WorkflowIssue("Copy fixture does not resolve a model") },
+            resolveImage: { throw WorkflowIssue("Copy fixture does not resolve a model") }))
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        controller.creationText = { key, fallback in language.text(key, fallback: fallback) }
+        await controller.load()
+        controller.addNode(operationID: "d.image.resize")
+        let graphID = try #require(controller.graph?.id)
+        var original = try #require(controller.selectedNode)
+        original.title = "Resize"
+        controller.updateNode(original, in: graphID)
+
+        var expected = [original]
+        for (locale, title) in [("en", "Resize copy"), ("zh-Hans", "Resize 副本")] {
+            try language.select(locale)
+            controller.selectedNodeID = original.id
+            controller.copySelected()
+            let copy = try #require(controller.selectedNode)
+            #expect(copy.id != original.id && copy.title == title)
+            var payload = copy
+            payload.id = original.id; payload.title = original.title
+            #expect(payload == original)
+            expected.append(copy)
+        }
+        try language.select("en")
+        #expect(controller.graph?.nodes == expected)
+        try await controller.saveExplicitEdits()
+        try await controller.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: projectURL)
+        let saved = try await reopened.workflowState().archive
+        #expect(saved?.graphs.first { $0.id == graphID }?.nodes == expected)
+        #expect(await engine.calls == 0)
+        try await reopened.close()
+    }
+
     @Test(arguments: ["zh-Hans", "en"])
     func fixedInterfaceSchemaKeepsUserNamesAndUsesLocalizedTypes(locale: String) throws {
         let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
@@ -64,6 +110,13 @@ struct WorkflowLocalizationTests {
                 #expect(WorkflowCanvasPresentation.choiceTitle(fieldID: "userChoice", value: value, language: store) == value)
             }
             #expect(WorkflowCanvasPresentation.choiceTitle(fieldID: "loadingStrategy", value: "future", language: store) == "future")
+            let identity = "image:fixture"
+            let fallback = WorkflowModelChoice(id: identity, kind: .image, displayName: "FLUX.2 Klein · 已登记版本",
+                displayNameKey: "workflow.model.registeredKleinName")
+            let authorName = WorkflowModelChoice(id: identity, kind: .image, displayName: "用户命名 Original")
+            #expect(ModelNodeUILocalization.choiceName(fallback, language: store) ==
+                (locale == "en" ? "FLUX.2 Klein · Registered version" : fallback.displayName))
+            #expect(ModelNodeUILocalization.choiceName(authorName, language: store) == authorName.displayName)
         }
     }
     @Test func scopePresentationFreezesGraphIdentityAtOpen() {

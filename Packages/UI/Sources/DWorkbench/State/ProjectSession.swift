@@ -1859,7 +1859,8 @@ public final class ProjectSession {
             for choice in explicitModelChoices where !choices.contains(where: { $0.id == choice.id }) { choices.append(choice) }
             if let revision = selectedModelRevision, !revision.isEmpty,
                !choices.contains(where: { $0.id == "image:" + revision }) {
-                choices.append(.init(id: "image:" + revision, kind: .image, displayName: "FLUX.2 Klein · 已登记版本"))
+                choices.append(.init(id: "image:" + revision, kind: .image, displayName: "FLUX.2 Klein · 已登记版本",
+                    displayNameKey: "workflow.model.registeredKleinName"))
             }
             if let ref = session?.pitchModel {
                 choices.append(.init(id: "pitch:" + (ref.revision ?? ref.directory.lastPathComponent), kind: .pitch,
@@ -1869,7 +1870,8 @@ public final class ProjectSession {
                 let videoName = session?.videoAdapters.first { choice.id == "video:" + $0.modelIdentity }
                     .map { WorkflowVideoRecipe(profile: $0.profile).displayName }
                 let name = videoName ?? ModelNodeCatalog.entries.first { choice.id == choice.kind.rawValue + ":" + $0.revision }?.title
-                return .init(id: choice.id, kind: choice.kind, displayName: name ?? choice.displayName)
+                guard let name else { return choice }
+                return .init(id: choice.id, kind: choice.kind, displayName: name)
             }
             if explicitModelChoices != choices { explicitModelChoices = choices }
             if workflow?.modelChoices != choices { workflow?.modelChoices = choices }
@@ -3313,9 +3315,8 @@ public final class ProjectSession {
             && !isBusy && !isChangingProject && !closePending && !isRegisteringAudioModel && pendingSaves.isEmpty
             && !showingAllArtworks && audioCreationConfigurationError == nil
     }
-    public var audioCreationSaveStatus: String {
-        audioCreationDraft?.revision == audioCreationPersistedRevision ? "创作条件已保存" : "创作条件尚未保存"
-    }
+    public var audioCreationSettingsSaved: Bool { audioCreationDraft?.revision == audioCreationPersistedRevision }
+    public var audioCreationSaveStatus: String { audioCreationSettingsSaved ? "创作条件已保存" : "创作条件尚未保存" }
 
     public func updateAudioCreationDraft(_ value: AudioCreationDraft, contextID: UUID, documentID: UUID) {
         guard contextID == audioCreationContextID, documentID == activeDocumentID,

@@ -99,7 +99,16 @@ public struct AudioCreationDraft: Codable, Sendable, Equatable {
             }
             seconds = Double(format.frameCount) / format.sampleRate
         }
-        try capability.validateDuration(seconds)
+        do {
+            try capability.validateDuration(seconds)
+        } catch InferenceFailure.invalidRequest(let reason, _, _) {
+            let maximum = capability.maximumDurationSeconds
+            if !maximum.isFinite || maximum <= 0 {
+                throw InferenceFailure.invalidRequest(reason, presentationCode: "audio.creation.durationRangeUnavailable")
+            }
+            throw InferenceFailure.invalidRequest(reason, presentationCode: "audio.creation.durationOutOfRange",
+                arguments: ["maximum": String(maximum)])
+        }
     }
 
     public func makeRequest(source: AudioSourceReference?) throws -> AudioRequest {

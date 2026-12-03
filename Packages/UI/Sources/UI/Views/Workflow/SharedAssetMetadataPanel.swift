@@ -66,18 +66,29 @@ struct SharedAssetMetadataPanel: View {
                     if snapshot.asset.workflowContentKind == .image || snapshot.asset.workflowContentKind == .video {
                     dimension(t("width"), value: snapshot.asset.metadata.width, width: true)
                     dimension(t("height"), value: snapshot.asset.metadata.height, width: false)
-                    row(t("depth"), snapshot.asset.metadata.bitDepth.map { "\($0) bit" } ?? unknown)
+                    row(t("depth"), snapshot.asset.metadata.bitDepth.map {
+                        workflowText(language, "common.format.bits", fallback: "{value} bit", arguments: ["value": String($0)])
+                    } ?? unknown)
                     row(t("color"), snapshot.asset.metadata.colorSpace ?? unknown)
                     }
                     row(t("registered"), snapshot.asset.createdAt.formatted(date: .abbreviated, time: .standard))
                     if let audio = snapshot.asset.metadata.audio?.format {
-                        row(t("audio"), "\(audio.sampleRate) Hz · \(audio.channelCount) ch · \(audio.bitDepth) bit")
-                        if audio.sampleRate > 0 { row(t("duration"), String(format: "%.3f s", Double(audio.frameCount) / audio.sampleRate)) }
+                        row(t("audio"), workflowText(language, "metadata.panel.audioFormatValue",
+                            fallback: "{sampleRate} Hz · {channelCount} ch · {bitDepth} bit", arguments: [
+                                "sampleRate": String(audio.sampleRate), "channelCount": String(audio.channelCount),
+                                "bitDepth": String(audio.bitDepth)
+                            ]))
+                        if audio.sampleRate > 0 { row(t("duration"), WorkbenchDisplayFormat.seconds(Double(audio.frameCount) / audio.sampleRate, decimals: 3, language: language)) }
                     }
                     if let video = snapshot.asset.metadata.video {
-                        row(t("video"), "\(video.width) × \(video.height) px · \(video.codec)")
-                        row(t("fps"), "\(video.frameRate.numerator)/\(video.frameRate.denominator) fps")
-                        if video.durationDenominator > 0 { row(t("duration"), String(format: "%.3f s", Double(video.durationNumerator) / Double(video.durationDenominator))) }
+                        row(t("video"), workflowText(language, "metadata.panel.videoFormatValue",
+                            fallback: "{width} × {height} px · {codec}", arguments: [
+                                "width": String(video.width), "height": String(video.height), "codec": video.codec
+                            ]))
+                        row(t("fps"), workflowText(language, "metadata.panel.frameRateValue", arguments: [
+                            "numerator": String(video.frameRate.numerator), "denominator": String(video.frameRate.denominator)
+                        ]))
+                        if video.durationDenominator > 0 { row(t("duration"), WorkbenchDisplayFormat.seconds(Double(video.durationNumerator) / Double(video.durationDenominator), decimals: 3, language: language)) }
                     }
                     Text(t("unknownRule")).font(.caption2).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -114,7 +125,9 @@ struct SharedAssetMetadataPanel: View {
                     if let occurrences = snapshot.occurrences, !occurrences.isEmpty {
                         DisclosureGroup(t("calls")) {
                             ForEach(Array(occurrences.enumerated()), id: \.offset) { _, value in
-                                Text("Run \(value.runID)\nNode \(value.nodeID)\nCall \(value.stepID)").font(.caption2.monospaced()).textSelection(.enabled)
+                                Text(workflowText(language, "metadata.panel.occurrenceIdentifiers", arguments: [
+                                    "run": value.runID.uuidString, "node": value.nodeID.uuidString, "call": value.stepID.uuidString
+                                ])).font(.caption2.monospaced()).textSelection(.enabled)
                             }
                         }
                     }
@@ -158,10 +171,10 @@ struct SharedAssetMetadataPanel: View {
     }
     private func dimension(_ title: String, value: Int?, width: Bool) -> some View {
         HStack {
-            row(title, value.map { "\($0) px" } ?? ([WorkflowDataKind.image, .video].contains(snapshot.asset.workflowContentKind ?? .text) ? unknown : t("notApplicable")))
+            row(title, value.map { workflowText(language, "common.format.pixels", arguments: ["value": String($0)]) } ?? ([WorkflowDataKind.image, .video].contains(snapshot.asset.workflowContentKind ?? .text) ? unknown : t("notApplicable")))
             Spacer(minLength: 0)
             if let value, value > 0, let onQuery {
-                Button("≥ \(value)", systemImage: "line.3.horizontal.decrease.circle") {
+                Button(workflowText(language, "metadata.panel.minimumDimension", arguments: ["value": String(value)]), systemImage: "line.3.horizontal.decrease.circle") {
                     onQuery(width ? .init(width: .init(minimum: value)) : .init(height: .init(minimum: value)))
                 }.help(t("propertyFilter"))
             }

@@ -151,7 +151,7 @@ struct WorkflowLibraryPreview: View {
             if let image = preview?.image {
                 Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: imageMode)
                 if let seconds = preview?.duration {
-                    Text(String(format: "%.1f s", seconds)).font(.caption.monospacedDigit()).padding(4)
+                    Text(WorkbenchDisplayFormat.seconds(seconds, decimals: 1, language: language)).font(.caption.monospacedDigit()).padding(4)
                         .background(.black.opacity(0.65), in: Capsule()).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
@@ -167,7 +167,7 @@ struct WorkflowLibraryPreview: View {
                             }, with: .color(.accentColor), lineWidth: max(1, width * 0.5))
                         }
                     }
-                    if let duration = preview?.duration { Text(String(format: "%.1f s", duration)).font(.caption.monospacedDigit()) }
+                    if let duration = preview?.duration { Text(WorkbenchDisplayFormat.seconds(duration, decimals: 1, language: language)).font(.caption.monospacedDigit()) }
                 }
             } else if let excerpt = preview?.excerpt { Text(excerpt).font(.caption).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
             else if failure != nil {

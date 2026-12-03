@@ -69,7 +69,7 @@ struct WorkflowDependencySummary: View {
                     Text(row.title)
                     if row.requiresModel {
                         let model = controller.modelChoices.first(where: { $0.id == row.modelID })
-                        Text(model?.displayName ?? row.modelID.flatMap { $0.isEmpty ? nil : $0 }
+                        Text(model.map { ModelNodeUILocalization.choiceName($0, language: language) } ?? row.modelID.flatMap { $0.isEmpty ? nil : $0 }
                             ?? workspaceText(language, "modelAtSubmit"))
                     }
                     if row.effect == .human { Text(workspaceText(language, "needsReview")) }

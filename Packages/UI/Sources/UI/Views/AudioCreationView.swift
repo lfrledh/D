@@ -464,7 +464,7 @@ public struct AudioCreationView: View {
     private var durationConfigurationError: String? {
         if let capability = executionCapability {
             do { try draft.validateDuration(capability: capability, sourceFormat: source?.metadata.audio?.format) }
-            catch { return error.localizedDescription }
+            catch { return workbenchIssueSummary(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed"), language: language) }
         }
         return nil
     }

@@ -137,7 +137,8 @@ struct ChatAssistancePanel: View {
                             }
                         }
                         DisclosureGroup(CommonText.technicalInformation.text(copyLanguage)) {
-                            Text("ID: " + execution.id.uuidString).font(.caption).textSelection(.enabled)
+                            Text(workflowText(copyLanguage, "chat.assistancePanel.executionIdentifier", arguments: ["id": execution.id.uuidString]))
+                                .font(.caption).textSelection(.enabled)
                             Text(workflowText(copyLanguage, "chat.assistancePanel.source") + execution.record.source.sha256).font(.caption).textSelection(.enabled)
                         }
                     }

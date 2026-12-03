@@ -14,7 +14,7 @@ struct WorkbenchModelCard: View {
         guard let choice = selectedChoice(definition: definition, modelID: modelID, choices: choices) else { return nil }
         return SharedLibraryProjection.descriptor(for: choice).map {
             ModelNodeUILocalization.display($0, language: language).title
-        } ?? choice.displayName
+        } ?? ModelNodeUILocalization.choiceName(choice, language: language)
     }
     let definition: WorkflowOperationDefinition
     let modelID: String?
@@ -37,7 +37,8 @@ struct WorkbenchModelCard: View {
     private var descriptor: ModelNodeDescriptor? { choice.flatMap(SharedLibraryProjection.descriptor(for:)).map { ModelNodeUILocalization.display($0, language: language) } }
     private var name: String {
         guard definition.modelKind != nil else { return consistencyText(language, "copy.noModelNeeded") }
-        return descriptor?.title ?? choice?.displayName ?? consistencyText(language, modelID?.isEmpty == false ? "copy.boundModelUnavailable" : "copy.noModel")
+        return descriptor?.title ?? choice.map { ModelNodeUILocalization.choiceName($0, language: language) }
+            ?? consistencyText(language, modelID?.isEmpty == false ? "copy.boundModelUnavailable" : "copy.noModel")
     }
     var body: some View {
         Group {

@@ -76,7 +76,7 @@ import Foundation
         for choice in models where identities.insert(choice.id).inserted {
             guard let definition = registry.operation(operation(choice))?.definition else { continue }
             let descriptor = descriptor(for: choice)
-            result.append(.init(item: .init(key: modelKey(choice), title: descriptor.map { ModelNodeUILocalization.owned($0.title, language: language) } ?? choice.displayName,
+            result.append(.init(item: .init(key: modelKey(choice), title: descriptor.map { ModelNodeUILocalization.owned($0.title, language: language) } ?? ModelNodeUILocalization.choiceName(choice, language: language),
                 detail: WorkflowCanvasPresentation.operationTitle(definition, language: language), kind: .model, role: "primary-model",
                 inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[choice.id] ?? .unknown, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: descriptor.map { [$0.modelIdentity] } ?? [])),
                 selection: .operation(id: definition.id, modelID: choice.id),

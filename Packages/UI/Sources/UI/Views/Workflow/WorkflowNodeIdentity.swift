@@ -31,7 +31,7 @@ struct WorkflowNodeIdentity: Equatable {
             let modelID = node.parameters["modelID"]?.string ?? ""
             let model = modelChoices.first { $0.id == modelID && $0.kind == modelKind }
                 ?? WorkflowModelRoutes.draftChoice(operationID: node.operationID, modelID: modelID)
-            let state = model?.displayName ?? workflowText(language,
+            let state = model.map { ModelNodeUILocalization.choiceName($0, language: language) } ?? workflowText(language,
                 modelID.isEmpty ? "canvas.identity.chooseModel" : "canvas.identity.unknownModel",
                 fallback: modelID.isEmpty ? "选择模型" : "未识别的模型")
             detail += " · " + state

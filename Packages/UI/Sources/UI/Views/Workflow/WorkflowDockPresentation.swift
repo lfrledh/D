@@ -94,18 +94,19 @@ struct WorkflowCanvasCornerZoom: View {
     @Environment(\.dLanguageStore) private var language
     private func text(_ key: String) -> String { workflowText(language, "workflow.dock." + key) }
     var body: some View {
+        let currentZoom = WorkbenchDisplayFormat.percent(Int((zoom * 100).rounded()), language: language)
         WorkbenchMenu(text("fineZoom"), keyboardFocusable: true) { actions } label: {
-            Text("\(Int((zoom * 100).rounded()))%")
+            Text(currentZoom)
                 .font(.system(size: WorkbenchDesign.Font.caption).monospacedDigit())
                 .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Height.bar)
         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).workbenchPanel(in: WorkbenchControlShape.capsule).disabled(locked)
             .accessibilityIdentifier("workflow-canvas-reset-zoom")
-            .accessibilityLabel(text("fineZoom")).accessibilityValue("\(Int((zoom * 100).rounded()))%")
+            .accessibilityLabel(text("fineZoom")).accessibilityValue(currentZoom)
             .help(text("fineZoom"))
             .workbenchContextMenu(shape: .capsule) { actions }
             .workbenchPopover(isPresented: $precisionVisible, title: workflowText(language, "childPanel.name.zoom")) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(text("fineZoom") + " · \(Int((zoom * 100).rounded()))%")
+                    Text(text("fineZoom") + " · " + currentZoom)
                     Slider(value: $zoom, in: WorkflowCanvasLayoutPolicy.sliderZoomRange(current: zoom))
                         .accessibilityLabel(text("fineZoom")).disabled(locked)
                 }.padding(14).frame(width: 240)

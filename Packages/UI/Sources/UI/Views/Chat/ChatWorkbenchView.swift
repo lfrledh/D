@@ -1184,7 +1184,8 @@ struct ChatWorkbenchView: View {
                 Text(newLabel("archivedReadOnly")).help(newLabel("archivedReadOnly"))
             } else if let node = session?.configuration {
                 let id = node.parameters["modelID"]?.string ?? ""
-                let name = model.projectSession.explicitModelChoices.first { $0.id == id }?.displayName
+                let name = model.projectSession.explicitModelChoices.first { $0.id == id }
+                    .map { ModelNodeUILocalization.choiceName($0, language: language) }
                     ?? (id.isEmpty ? label("chooseModel", "选择模型") : id)
                 WorkbenchModelStatusText(identity: id, project: model.projectSession, fallback: readiness(id),
                     prefix: name + " · ").help(name + " · " + readiness(id))
@@ -1738,8 +1739,9 @@ struct ChatWorkbenchView: View {
                     present(.artifact(.init(sessionID: session.id, title: newLabel("untitledArtifact"), kind: .markdown, text: "")))
                 }
                 ForEach(session.artifacts ?? [], id: \.output) { value in
+                    let displayTitle = workflowText(language, "chat.artifact.versionTitle", arguments: ["title": value.title, "version": String(value.revision)])
                     HStack {
-                        Button("\(value.title) · v\(value.revision)") { present(.artifact(value)) }
+                        Button(displayTitle) { present(.artifact(value)) }
                         if let output = value.output {
                             Button(CommonText.useResultInWorkflow.text(language)) { onSavedAsset(output) }
                         }
@@ -1835,7 +1837,7 @@ struct ChatWorkbenchView: View {
     }
 
     private func requestSectionTitle(_ section: ChatRequestInspection.Section) -> String {
-        return newLabel("requestSection." + section.id, english: section.title)
+        workflowText(language, "chat.requestSection.\(section.id)", fallback: section.title)
     }
     @ViewBuilder private func requestFields(_ section: ChatRequestInspection.Section, attempt: ChatAttempt) -> some View {
         if section.id == "input" {
@@ -1852,12 +1854,20 @@ struct ChatWorkbenchView: View {
         }
     }
     private func requestField(_ field: ChatRequestInspection.Field, section: String, attempt: UUID) -> some View {
+        let title = field.labelText.map { requestDisplayText($0) }
+            ?? workflowText(language, "chat.requestField.\(section).\(field.id)", fallback: field.label)
+        let value = field.valueParts.map { requestDisplayText($0) }.joined(separator: "\n")
         return VStack(alignment: .leading, spacing: 2) {
-            Text(newLabel("requestField." + section + "." + field.id, english: field.label))
+            Text(title)
                 .font(.caption).foregroundStyle(.secondary)
-            Text(field.value.isEmpty ? newLabel("notSpecified") : field.value)
+            Text(value.isEmpty ? newLabel("notSpecified") : value)
                 .font(.caption.monospaced()).textSelection(.enabled)
         }.chatMeasured("request-field-\(section)-\(field.id)-\(attempt.uuidString)", probe: layoutProbe)
+    }
+
+    private func requestDisplayText(_ text: ChatRequestInspection.DisplayText) -> String {
+        guard let key = text.key else { return text.source }
+        return workflowText(language, key, fallback: text.source, arguments: text.arguments)
     }
 
     private func sessionMenuItems(_ item: ChatSession) -> [ChatActionMenuItem] {
@@ -2965,7 +2975,8 @@ struct ChatWorkbenchView: View {
             guard await panel.begin() == .OK, let directory = panel.url, owner === chat, store === chat.store else { return }
             let scoped = directory.startAccessingSecurityScopedResource()
             defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
-            _ = try await store.exportChatPresets(presets, exportID: UUID(), directory: directory)
+            _ = try await store.exportChatPresets(presets, exportID: UUID(), directory: directory,
+                name: workflowText(language, "chat.export.presetsPackageName"))
             report(nil, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }
@@ -2981,7 +2992,7 @@ struct ChatWorkbenchView: View {
         filePanelBusy = true; defer { filePanelBusy = false }
         let owner = chat
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "D-chat.dbackup"
+        panel.nameFieldStringValue = workflowText(language, "chat.sessionPackage.defaultName") + ".dbackup"
         panel.title = workflowText(language, "chat.sessionPackageTitle")
         panel.message = ["chat.sessionPackageSummary", "chat.sessionPackagePrivacy"].map { workflowText(language, $0) }.joined(separator: "\n")
         let memoryNote = workflowText(language, "chat.sessionPackageMemory")
@@ -3007,6 +3018,8 @@ struct ChatWorkbenchView: View {
         let snapshot = chat.state.sessions.first(where: { $0.id == sessionID })
         let labels = exportLabels
         let assetName = workflowText(language, markdown ? "chat.exportAsset.markdown" : "chat.exportAsset.plain")
+        let packageName = workflowText(language, html ? "chat.export.htmlPackageName"
+            : markdown ? "chat.export.markdownPackageName" : "chat.export.textPackageName")
         let value: String
         do {
             if html {
@@ -3024,14 +3037,14 @@ struct ChatWorkbenchView: View {
         do {
             let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
             if html, let snapshot, let leaf = snapshot.selectedLeafID {
-                _ = try await store.exportChatHTML(snapshot, leafID: leaf, labels: labels, exportID: UUID(), directory: directory)
+                _ = try await store.exportChatHTML(snapshot, leafID: leaf, labels: labels, exportID: UUID(), directory: directory, name: packageName)
                 report(nil, for: sessionID); return
             }
             let reference = try await store.publishWorkflowAsset(data: Data(value.utf8), mediaType: html ? "text/html" : markdown ? "text/markdown" : "text/plain",
                 name: assetName, operationID: "d.chat.export-path",
                 details: ["chatSessionID": sessionID.uuidString, "format": html ? "html" : markdown ? "markdown" : "plain"]).record.reference
             onAssetsChanged()
-            _ = try await store.exportWorkflowAssets([reference], name: html ? "D-chat-html" : markdown ? "D-chat-markdown" : "D-chat-text",
+            _ = try await store.exportWorkflowAssets([reference], name: packageName,
                                                       exportID: UUID(), directory: directory)
             report(nil, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }

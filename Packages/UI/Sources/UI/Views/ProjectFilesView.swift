@@ -250,13 +250,14 @@ struct ProjectFilesView: View {
             if !results.isEmpty {
                 Text(word("results")).font(.headline)
                 ForEach(results) { result in VStack(alignment: .leading, spacing: 3) {
+                    let presentation = ProjectFilesMessage.result(result)
                     Text(result.assetName ?? result.id.uuidString).font(.subheadline.bold())
-                    Text(ProjectFilesMessage.result(result).text(language))
+                    Text(presentation.text(language))
                     if results.filter({ $0.assetName == result.assetName }).count > 1 {
                         Text(result.sourcePath ?? String(result.id.uuidString.prefix(8))).font(.caption).foregroundStyle(.secondary)
                     }
                     DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        Text(result.id.uuidString + "\n" + (ProjectFilesMessage.result(result).diagnostic ?? result.message) + (result.sourcePath.map { "\n" + $0 } ?? "")).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(presentation.resultDetails(result, language: language)).font(.caption.monospaced()).textSelection(.enabled)
                     }
                 } }
             }
@@ -335,7 +336,7 @@ struct ProjectFilesView: View {
                         Text(ProjectFilesMessage.useSummary(use, language: language)).font(.caption2).foregroundStyle(.secondary)
                     }
                     DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                        Text(ProjectFilesMessage.usePath(use, language: language) + "\n" + use.id + "\n" + use.title + "\n" + use.detail).font(.caption.monospaced()).textSelection(.enabled)
+                        Text(ProjectFilesMessage.useDetails(use, language: language)).font(.caption.monospaced()).textSelection(.enabled)
                     }
                     Spacer()
                     if let graphID = use.graphID, let nodeID = use.nodeID {
@@ -540,7 +541,7 @@ struct ProjectFilesView: View {
         Task {
             guard !busy, isActive() else { return }
             let panel = NSSavePanel(); panel.title = word("backup")
-            panel.nameFieldStringValue = "D-Backup.dbackup"
+            panel.nameFieldStringValue = workflowText(language, "files.backup.defaultName") + ".dbackup"
             panel.canCreateDirectories = true
             guard await panel.begin() == .OK, let url = panel.url, !busy, isActive() else { return }
             guard !FileManager.default.fileExists(atPath: url.path) else { message = .key("files.exists"); return }
@@ -584,7 +585,7 @@ struct ProjectFilesView: View {
             guard await source.begin() == .OK, let backup = source.url else { return }
             let destination = NSSavePanel(); destination.title = word("restoreDestination")
             destination.message = word("restoreDestination.help")
-            destination.nameFieldStringValue = "Restored.dproject"
+            destination.nameFieldStringValue = workflowText(language, "files.restore.defaultName") + "." + ProjectDocumentType.filenameExtension
             destination.allowedContentTypes = ProjectDocumentType.allowedContentTypes
             guard await destination.begin() == .OK, let target = destination.url else { return }
             guard !FileManager.default.fileExists(atPath: target.path) else { message = .key("files.exists"); return }

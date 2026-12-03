@@ -122,7 +122,9 @@ struct ChatPresetsManagementPanel: View {
             guard await panel.begin() == .OK, let url = panel.url, isAvailable() else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            _ = try await chat.store.exportChatPresets(values, exportID: UUID(), directory: url); issue = nil; issueCode = nil
+            _ = try await chat.store.exportChatPresets(values, exportID: UUID(), directory: url,
+                name: workflowText(language, "chat.export.presetsPackageName"))
+            issue = nil; issueCode = nil
         } catch { issue = error.localizedDescription; issueCode = ChatToolIssue.code(error); issueArguments = ChatToolIssue.arguments(error) ?? [:] }
     }
 }

@@ -3,10 +3,34 @@ import Foundation
 
 /// An inspection of the frozen attempt, independent of current controller state.
 public struct ChatRequestInspection: Sendable {
+    public struct DisplayText: Equatable, Sendable {
+        public let source: String
+        public let key: String?
+        public let arguments: [String: String]
+
+        init(_ source: String, key: String? = nil, arguments: [String: String] = [:]) {
+            self.source = source; self.key = key; self.arguments = arguments
+        }
+    }
+
     public struct Field: Identifiable, Equatable, Sendable {
         public let id: String
         public let label: String
-        public let value: String
+        public let labelText: DisplayText?
+        public let valueParts: [DisplayText]
+        public var value: String { valueParts.map(\.source).joined(separator: "\n") }
+
+        init(id: String, label: String, value: String) {
+            self.init(id: id, label: label, parts: [.init(value)])
+        }
+
+        init(id: String, label: String, display: DisplayText) {
+            self.init(id: id, label: label, parts: [display])
+        }
+
+        init(id: String, label: String, labelText: DisplayText? = nil, parts: [DisplayText]) {
+            self.id = id; self.label = label; self.labelText = labelText; self.valueParts = parts
+        }
     }
     public struct Section: Identifiable, Equatable, Sendable {
         public let id: String
@@ -42,38 +66,47 @@ public struct ChatRequestInspection: Sendable {
         var inputFields: [Field] = [
             field("system", "System rules (frozen)", Self.localText(attempt.systemPrompt)),
             field("format", "Requested response format (advisory, validated after generation)", attempt.outputFormat?.kind.rawValue ?? "automatic"),
-            field("messages", "Stored ordered message source",
-                  attempt.messagesJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "No ordered message snapshot recorded" : "See ordered messages below; raw JSON withheld"),
-            field("displayLimit", "Local display protection",
-                  "Recognized credential assignments and token patterns are redacted locally; arbitrary secrets may still be visible. Use the redacted export for sharing")
+            .init(id: "messages", label: "Stored ordered message source",
+                  display: attempt.messagesJSON.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? Self.noMessageSnapshot
+                    : .init("See ordered messages below; raw JSON withheld", key: "chat.requestValue.messageSourceBelow")),
+            .init(id: "displayLimit", label: "Local display protection",
+                  display: .init("Recognized credential assignments and token patterns are redacted locally; arbitrary secrets may still be visible. Use the redacted export for sharing",
+                      key: "chat.requestValue.displayProtection"))
         ]
         let media = Self.mediaReferences(attempt.inputs)
         for key in attempt.inputs.keys.sorted() {
             guard let value = attempt.inputs[key] else { continue }
+            let id = "input.\(key)"
+            let label = Self.safeIdentifier(key)
             let refs = value.datum?.assetReferences ?? []
-            inputFields.append(field("input.\(key)", Self.safeIdentifier(key),
-                                     refs.isEmpty ? "[structured input]" : refs.map {
-                "\($0.kind.rawValue) \($0.assetID.uuidString) v\($0.version.uuidString) sha256:\(Self.localText($0.sha256))"
-            }.joined(separator: "\n")))
+            if refs.isEmpty {
+                inputFields.append(.init(id: id, label: label,
+                    display: .init("[structured input]", key: "chat.requestValue.structuredInput")))
+            } else {
+                inputFields.append(field(id, label, refs.map {
+                    "\($0.kind.rawValue) \($0.assetID.uuidString) v\($0.version.uuidString) sha256:\(Self.localText($0.sha256))"
+                }.joined(separator: "\n")))
+            }
         }
         let messageFields = Self.messageFields(attempt.messagesJSON, media: media)
         self.sections = [
             .init(id: "source", title: "Source and identity", fields: sources),
             .init(id: "input", title: "System rules and output format", fields: inputFields),
-            .init(id: "messages", title: "Ordered messages", fields: messageFields),
+            .init(id: "messages", title: "Ordered messages", fields: messageFields.fields),
             .init(id: "memory", title: "Frozen memory and summary sources", fields: Self.memoryFields(attempt.memoryUses)),
             .init(id: "media", title: "Media processing", fields: Self.mediaFields(node: node, media: media)),
             .init(id: "tools", title: "Tool declarations", fields: Self.toolFields(node.parameters["toolsJSON"]?.string ?? "")),
-            .init(id: "template", title: "Model chat template", fields: [field("selection", "Selection",
-                (node.parameters["chatTemplateOverride"]?.string ?? "").isEmpty
-                    ? "Model default; expanded historical template not recorded"
-                    : "Frozen custom override; expanded rendering not recorded")]),
+            .init(id: "template", title: "Model chat template", fields: [.init(id: "selection", label: "Selection",
+                display: (node.parameters["chatTemplateOverride"]?.string ?? "").isEmpty
+                    ? .init("Model default; expanded historical template not recorded", key: "chat.requestValue.defaultTemplate")
+                    : .init("Frozen custom override; expanded rendering not recorded", key: "chat.requestValue.customTemplate"))]),
             .init(id: "parameters", title: "Model parameters", fields: parameterFields),
-            .init(id: "seed", title: "Seed", fields: [field("seed", "Frozen seed",
-                node.parameters["seed"].map { Self.localText(Self.localValue($0)) } ?? "[not specified]")]),
+            .init(id: "seed", title: "Seed", fields: [.init(id: "seed", label: "Frozen seed",
+                display: node.parameters["seed"].map { .init(Self.localText(Self.localValue($0))) }
+                    ?? .init("[not specified]", key: "chat.requestValue.seedUnspecified"))]),
             .init(id: "response", title: "Response and usage", fields: Self.responseFields(attempt: attempt, media: media,
-                messagesDecoded: messageFields.first?.value.hasPrefix("Decoded ") == true))
+                messagesDecoded: messageFields.decoded))
         ]
 
         struct SafeAsset: Encodable {
@@ -125,11 +158,15 @@ public struct ChatRequestInspection: Sendable {
          "video": inputs["video"]?.datum?.assetReferences ?? []]
     }
 
-    private static func messageFields(_ json: String, media: [String: [WorkflowAssetReference]]) -> [Field] {
-        func field(_ id: String, _ label: String, _ value: String) -> Field { .init(id: id, label: label, value: value) }
+    private static let noMessageSnapshot = DisplayText("No ordered message snapshot recorded", key: "chat.requestValue.noMessageSnapshot")
+    private static let noneRecorded = DisplayText("None recorded", key: "chat.requestValue.noneRecorded")
+    private static let notRecorded = DisplayText("Not recorded", key: "chat.requestValue.notRecorded")
+    private static let notRecordedInAttempt = DisplayText("Not recorded in this attempt", key: "chat.requestValue.notRecordedInAttempt")
+
+    private static func messageFields(_ json: String, media: [String: [WorkflowAssetReference]]) -> (fields: [Field], decoded: Bool) {
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return [field("parse", "Parse status", "No ordered message snapshot recorded"),
-                    field("raw", "Stored source", "[empty]")]
+            return ([.init(id: "parse", label: "Parse status", display: noMessageSnapshot),
+                     .init(id: "raw", label: "Stored source", display: .init("[empty]", key: "chat.requestValue.emptySource"))], false)
         }
         do {
             // The production form checks unknown keys, part shape, and that every
@@ -148,34 +185,54 @@ public struct ChatRequestInspection: Sendable {
             guard let messages = try WorkflowLanguageMessageForm.messages(json, images: images, videos: videos) else {
                 throw InspectionParseError.missingSnapshot
             }
-            var result = [field("parse", "Parse status", "Decoded \(messages.count) stored messages")]
+            var result: [Field] = [.init(id: "parse", label: "Parse status", display:
+                .init("Decoded \(messages.count) stored messages", key: "chat.requestValue.messagesDecoded", arguments: ["count": String(messages.count)]))]
             for (index, message) in messages.enumerated() {
-                var lines: [String] = []
+                var lines: [DisplayText] = []
                 for (partIndex, part) in message.parts.enumerated() {
                     switch part {
                     case .text(let text):
-                        lines.append("Part \(partIndex + 1) · text: \(localText(text))")
+                        let text = localText(text)
+                        lines.append(.init("Part \(partIndex + 1) · text: \(text)", key: "chat.requestValue.textPart",
+                            arguments: ["part": String(partIndex + 1), "text": text]))
                     case .image(let image):
                         guard let mediaIndex = images.firstIndex(of: image),
                               let ref = media["image"]?[mediaIndex] else { throw InspectionParseError.invalidPart }
-                        lines.append("Part \(partIndex + 1) · image [\(mediaIndex)] · asset \(ref.assetID.uuidString) v\(ref.version.uuidString)")
+                        lines.append(.init("Part \(partIndex + 1) · image [\(mediaIndex)] · asset \(ref.assetID.uuidString) v\(ref.version.uuidString)",
+                            key: "chat.requestValue.imagePart", arguments: ["part": String(partIndex + 1), "index": String(mediaIndex),
+                                "id": ref.assetID.uuidString, "version": ref.version.uuidString]))
                     case .video(let video):
                         guard let mediaIndex = videos.firstIndex(of: video),
                               let ref = media["video"]?[mediaIndex] else { throw InspectionParseError.invalidPart }
-                        lines.append("Part \(partIndex + 1) · video [\(mediaIndex)] · asset \(ref.assetID.uuidString) v\(ref.version.uuidString)")
+                        lines.append(.init("Part \(partIndex + 1) · video [\(mediaIndex)] · asset \(ref.assetID.uuidString) v\(ref.version.uuidString)",
+                            key: "chat.requestValue.videoPart", arguments: ["part": String(partIndex + 1), "index": String(mediaIndex),
+                                "id": ref.assetID.uuidString, "version": ref.version.uuidString]))
                     }
                 }
-                if message.reasoningContent != nil { lines.append("Stored reasoning content: \(localText(message.reasoningContent!))") }
-                if let callID = message.toolCallID { lines.append("Tool result for call: \(safeIdentifier(callID))") }
-                for (callIndex, call) in (message.toolCalls ?? []).enumerated() {
-                    lines.append("Tool call \(callIndex + 1): \(safeIdentifier(call.name)); arguments withheld (\(call.arguments.count) fields); execution not recorded here")
+                if let reasoning = message.reasoningContent {
+                    let text = localText(reasoning)
+                    lines.append(.init("Stored reasoning content: \(text)", key: "chat.requestValue.reasoningPart", arguments: ["text": text]))
                 }
-                result.append(field("message.\(index)", "\(index + 1). \(message.role.rawValue)", lines.joined(separator: "\n")))
+                if let callID = message.toolCallID {
+                    let id = safeIdentifier(callID)
+                    lines.append(.init("Tool result for call: \(id)", key: "chat.requestValue.toolResult", arguments: ["id": id]))
+                }
+                for (callIndex, call) in (message.toolCalls ?? []).enumerated() {
+                    let name = safeIdentifier(call.name)
+                    lines.append(.init("Tool call \(callIndex + 1): \(name); arguments withheld (\(call.arguments.count) fields); execution not recorded here",
+                        key: "chat.requestValue.toolCall", arguments: ["index": String(callIndex + 1), "name": name, "count": String(call.arguments.count)]))
+                }
+                let label = "\(index + 1). \(message.role.rawValue)"
+                result.append(.init(id: "message.\(index)", label: label,
+                    labelText: .init(label, key: "chat.requestField.messages.ordinalRole", arguments: ["index": String(index + 1), "role": message.role.rawValue]),
+                    parts: lines))
             }
-            return result
+            return (result, true)
         } catch {
-            return [field("parse", "Parse status", "Stored message source could not be decoded; no messages inferred"),
-                    field("raw", "Stored source", "[withheld: invalid stored message JSON]")]
+            return ([.init(id: "parse", label: "Parse status", display:
+                         .init("Stored message source could not be decoded; no messages inferred", key: "chat.requestValue.messageDecodeFailed")),
+                     .init(id: "raw", label: "Stored source", display:
+                         .init("[withheld: invalid stored message JSON]", key: "chat.requestValue.invalidMessageJSON"))], false)
         }
     }
 
@@ -183,68 +240,90 @@ public struct ChatRequestInspection: Sendable {
 
     private static func memoryFields(_ uses: [ChatMemoryUse]?) -> [Field] {
         var fields: [Field] = [
-            .init(id: "summary", label: "Summary identity/revision", value: "Not recorded in this attempt; any summary text is part of the frozen messages")
+            .init(id: "summary", label: "Summary identity/revision", display:
+                .init("Not recorded in this attempt; any summary text is part of the frozen messages", key: "chat.requestValue.summaryNotRecorded"))
         ]
         guard let uses, !uses.isEmpty else {
-            fields.append(.init(id: "uses", label: "Memory uses", value: "None recorded"))
+            fields.append(.init(id: "uses", label: "Memory uses", display: noneRecorded))
             return fields
         }
         fields += uses.enumerated().map { index, use in
-            .init(id: "use.\(index)", label: "Memory use \(index + 1)",
-                  value: "\(memoryScope(use.scope)) · \(use.id.uuidString) · revision \(use.revision)")
+            let label = "Memory use \(index + 1)"
+            var arguments = ["id": use.id.uuidString, "revision": String(use.revision)]
+            let value: DisplayText
+            switch use.scope {
+            case .personal:
+                value = .init("personal · \(use.id.uuidString) · revision \(use.revision)", key: "chat.requestValue.personalMemoryUse", arguments: arguments)
+            case .project(let id):
+                arguments["project"] = id.uuidString
+                value = .init("project \(id.uuidString) · \(use.id.uuidString) · revision \(use.revision)", key: "chat.requestValue.projectMemoryUse", arguments: arguments)
+            }
+            return .init(id: "use.\(index)", label: label,
+                labelText: .init(label, key: "chat.requestField.memory.ordinal", arguments: ["index": String(index + 1)]), parts: [value])
         }
         return fields
-    }
-
-    private static func memoryScope(_ scope: ChatMemoryScope) -> String {
-        switch scope {
-        case .personal: "personal"
-        case .project(let id): "project \(id.uuidString)"
-        }
     }
 
     private static func mediaFields(node: WorkflowNode, media: [String: [WorkflowAssetReference]]) -> [Field] {
         var fields: [Field] = []
         for kind in ["image", "video"] {
             let refs = media[kind] ?? []
-            fields.append(.init(id: kind, label: "\(kind.capitalized) inputs", value: "\(refs.count) frozen asset reference(s)"))
+            fields.append(.init(id: kind, label: "\(kind.capitalized) inputs",
+                display: .init("\(refs.count) frozen asset reference(s)", key: "chat.requestValue.frozenReferences", arguments: ["count": String(refs.count)])))
         }
         for key in ["minimumPixels", "maximumPixels", "maximumVideoFrames"] {
-            fields.append(.init(id: key, label: key, value: node.parameters[key].map { localText(localValue($0)) } ?? "Not recorded"))
+            fields.append(.init(id: key, label: key,
+                display: node.parameters[key].map { .init(localText(localValue($0))) } ?? notRecorded))
         }
-        fields.append(.init(id: "processing", label: "Actual decoded pixels/frames", value: "Not recorded in this attempt"))
+        fields.append(.init(id: "processing", label: "Actual decoded pixels/frames", display: notRecordedInAttempt))
         return fields
     }
 
     private static func toolFields(_ json: String) -> [Field] {
         guard !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return [.init(id: "status", label: "Stored declarations", value: "None recorded")]
+            return [.init(id: "status", label: "Stored declarations", display: noneRecorded)]
         }
         do {
             let tools = try WorkflowLanguageMessageForm.tools(json) ?? []
-            return [.init(id: "status", label: "Stored declarations", value: "\(tools.count) typed declaration(s); declaration does not prove execution")]
-                + tools.enumerated().map { index, tool in
-                    .init(id: "tool.\(index)", label: "Tool \(index + 1)", value: safeIdentifier(tool.name))
-                }
+            let declarations = Field(id: "status", label: "Stored declarations", display:
+                .init("\(tools.count) typed declaration(s); declaration does not prove execution", key: "chat.requestValue.declarations", arguments: ["count": String(tools.count)]))
+            let fields = tools.enumerated().map { index, tool -> Field in
+                let label = "Tool \(index + 1)"
+                return .init(id: "tool.\(index)", label: label,
+                    labelText: .init(label, key: "chat.requestField.tools.ordinal", arguments: ["index": String(index + 1)]),
+                    parts: [.init(safeIdentifier(tool.name))])
+            }
+            return [declarations] + fields
         } catch {
-            return [.init(id: "status", label: "Parse status", value: "Stored tool declarations could not be decoded"),
-                    .init(id: "raw", label: "Stored source", value: "[withheld: invalid stored tool JSON]")]
+            return [.init(id: "status", label: "Parse status",
+                         labelText: .init("Parse status", key: "chat.requestField.messages.parse"),
+                         parts: [.init("Stored tool declarations could not be decoded", key: "chat.requestValue.toolDecodeFailed")]),
+                    .init(id: "raw", label: "Stored source", display:
+                        .init("[withheld: invalid stored tool JSON]", key: "chat.requestValue.invalidToolJSON"))]
         }
     }
 
     private static func responseFields(attempt: ChatAttempt, media: [String: [WorkflowAssetReference]], messagesDecoded: Bool) -> [Field] {
         var fields: [Field] = [
-            .init(id: "actualTokens", label: "Actual token usage", value: "Not recorded in this attempt")
+            .init(id: "actualTokens", label: "Actual token usage", display: notRecordedInAttempt)
         ]
         if messagesDecoded {
             let images = media["image"]?.count ?? 0, videos = media["video"]?.count ?? 0
             let estimate = (attempt.messagesJSON.utf8.count + 2) / 3 + images * 1024 + videos * 4096
-            fields.append(.init(id: "estimatedTokens", label: "Conservative input budget estimate (not tokenizer usage)", value: "Approximately \(estimate) tokens; frozen message byte count and media allowances"))
+            let label = "Conservative input budget estimate (not tokenizer usage)"
+            fields.append(.init(id: "estimatedTokens", label: label, labelText: .init(label, key: "chat.requestField.response.conservativeEstimate"),
+                parts: [.init("Approximately \(estimate) tokens; frozen message byte count and media allowances",
+                    key: "chat.requestValue.inputBudgetEstimate", arguments: ["count": String(estimate)])]))
         } else {
-            fields.append(.init(id: "estimatedTokens", label: "Input budget estimate", value: "Unavailable: no valid stored message snapshot"))
+            fields.append(.init(id: "estimatedTokens", label: "Input budget estimate", display:
+                .init("Unavailable: no valid stored message snapshot", key: "chat.requestValue.inputBudgetUnavailable")))
         }
-        fields.append(.init(id: "finish", label: "Finish reason", value: attempt.response?.finishReason.rawValue ?? "Not recorded"))
-        fields.append(.init(id: "responseToolCalls", label: "Response tool calls", value: attempt.response.map { "\($0.toolCalls.count) typed call(s); execution not recorded here" } ?? "Not recorded"))
+        fields.append(.init(id: "finish", label: "Finish reason",
+            display: attempt.response.map { .init($0.finishReason.rawValue) } ?? notRecorded))
+        fields.append(.init(id: "responseToolCalls", label: "Response tool calls", display: attempt.response.map {
+            .init("\($0.toolCalls.count) typed call(s); execution not recorded here", key: "chat.requestValue.responseToolCalls",
+                arguments: ["count": String($0.toolCalls.count)])
+        } ?? notRecorded))
         return fields
     }
 

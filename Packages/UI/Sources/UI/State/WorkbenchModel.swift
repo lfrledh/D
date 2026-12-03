@@ -873,7 +873,7 @@ public final class WorkbenchModel {
         defer { isChoosingLocation = false }
         let panel = NSSavePanel()
         panel.title = nativeText("pngExport.title")
-        panel.nameFieldStringValue = "D-\(id.uuidString.prefix(8)).png"
+        panel.nameFieldStringValue = workflowText(language, "workbench.pngExport.defaultName", arguments: ["id": String(id.uuidString.prefix(8))]) + ".png"
         panel.allowedContentTypes = [.png]
         guard await panel.begin() == .OK, let url = panel.url else { return }
         await projectSession.export(assetID: id, to: url)

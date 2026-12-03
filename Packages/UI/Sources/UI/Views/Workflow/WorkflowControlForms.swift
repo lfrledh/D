@@ -592,7 +592,7 @@ struct WorkflowControlEditor: View {
         VStack(alignment: .leading, spacing: 7) {
             if let tool = tools.first(where: { $0.id == reference.id && $0.version == reference.version }),
                (try? WorkflowPlanCompiler.digest(tool)) == reference.digest {
-                Text(tool.name + " v\(tool.version)")
+                Text(toolVersionTitle(tool))
             } else {
                 Text(text("workflow.language.control.missingTool", "Missing or changed fixed tool"))
                     .foregroundStyle(.red)
@@ -613,10 +613,16 @@ struct WorkflowControlEditor: View {
             } else {
                 WorkbenchMenuForEach(tools.map { (key: $0.id.uuidString + ":" + String($0.version), value: $0) }, id: \.key) { entry in
                     let tool = entry.value
-                    WorkbenchMenuAction(tool.name + " v\(tool.version)") { select(tool) }
+                    WorkbenchMenuAction(toolVersionTitle(tool)) { select(tool) }
                 }
             }
         }
+    }
+
+    private func toolVersionTitle(_ tool: WorkflowToolDefinition) -> String {
+        let version = workflowText(languageStore, "common.format.version", fallback: "v{version}",
+            arguments: ["version": String(tool.version)])
+        return tool.name + " " + version
     }
 
     private func select(_ tool: WorkflowToolDefinition) {

@@ -591,7 +591,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             undoStack.append(before); if undoStack.count > 100 { undoStack.removeFirst() }; redoStack = []
             if forksOriginal {
                 replacement.id = UUID(); replacement.revision = UUID()
-                replacement.name += " · 编辑副本"
+                replacement.name = creationText("workflow.graph.editableCopyTitle", "{title} · 编辑副本")
+                    .replacingOccurrences(of: "{title}", with: replacement.name)
                 editingCopies[originalID] = replacement.id
                 graphs.append(replacement)
             } else { graphs[index] = replacement }
@@ -763,11 +764,12 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             }
         } catch { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
-    public func openToolCopy(_ reference: WorkflowToolReference, suffix: String = "· Editable copy") {
+    public func openToolCopy(_ reference: WorkflowToolReference, suffix: String? = nil) {
         guard canEditCanvas, !isRunning, !toolPublicationBusy,
               let tool = tools.first(where: { $0.id == reference.id && $0.version == reference.version }) else { return }
         do {
             guard try WorkflowPlanCompiler.digest(tool) == reference.digest else { throw WorkflowIssue("工具内容与引用不一致。", code: "workflow.issue.toolReferenceMismatch") }
+            let suffix = suffix ?? creationText("workflow.language.tools.copySuffix", "· Editable copy")
             var draft = WorkflowToolEditing.editableCopy(of: tool, suffix: suffix); draft.toolSource = reference
             undoStack.append(editSnapshot); redoStack = []; graphs.append(draft); selectedGraphID = draft.id; selectedNodeID = draft.nodes.first?.id
         } catch { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
@@ -1062,7 +1064,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return true
     }
     public func copySelected() {
-        guard canEditCanvas, var node = selectedNode else { return }; node.id = UUID(); node.title += " 副本"
+        guard canEditCanvas, var node = selectedNode else { return }
+        node.id = UUID()
+        node.title = creationText("workflow.node.copyTitle", "{title} copy")
+            .replacingOccurrences(of: "{title}", with: node.title)
         if edit({ g in g.nodes.append(node); g.layout.append(.init(nodeID: node.id, x: 100, y: 100)) }) { selectedNodeID = node.id }
     }
     public func resizeContainer(id: UUID, width: Double, height: Double, target: WorkflowCanvasInsertionTarget) {

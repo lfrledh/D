@@ -175,7 +175,7 @@ public struct ModelLibraryView: View {
                 HStack(spacing: 8) {
                     Text(text("queue." + (model.snapshot?.queueState.rawValue ?? "waitingForResume"))).lineLimit(2)
                     Spacer(minLength: 4)
-                    if let speed = rate.bytesPerSecond, speed > 0 { Text(ModelLibraryModel.formatBytes(UInt64(speed)) + "/s").monospacedDigit() }
+                    if let speed = rate.bytesPerSecond, speed > 0 { Text(downloadRateText(speed)).monospacedDigit() }
                     Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
                         Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
                     }.disabled(model.rootURL == nil || model.queueCommandPending)
@@ -192,6 +192,10 @@ public struct ModelLibraryView: View {
         return true
     }
     private func filterTitle(_ key: String) -> String { text("filter." + key, key) }
+    private func downloadRateText(_ speed: Double) -> String {
+        workflowText(language, "modelManagement.download.rate", arguments: ["bytes": ModelLibraryModel.formatBytes(UInt64(speed))])
+    }
+
     private var downloadRows: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
@@ -215,7 +219,7 @@ public struct ModelLibraryView: View {
                                     HStack {
                                         Text(ModelLibraryModel.formatBytes(resource.record.downloadedBytes) + " / " + ModelLibraryModel.formatBytes(resource.record.totalBytes))
                                         if rate.identity?.task == task.id, let speed = rate.bytesPerSecond, speed > 0 {
-                                            Text(ModelLibraryModel.formatBytes(UInt64(speed)) + "/s")
+                                            Text(downloadRateText(speed))
                                             let seconds = Double(resource.record.totalBytes > resource.record.downloadedBytes ? resource.record.totalBytes - resource.record.downloadedBytes : 0) / speed
                                             if seconds.isFinite, seconds > 0 { Text(workflowText(language, "modelManagement.remaining", arguments: ["seconds": String(Int(ceil(seconds)))])) }
                                         }

@@ -68,7 +68,8 @@ struct QuickResultToolbar: View {
         return group("quick-artwork-zoom", label: consistencyText(language, "remaining.zoom")) {
             iconButton(workflowText(language, "refinement.quick.media.zoomOut"), symbol: "minus",
                        id: "quick-media-zoom-out", shortcut: "⌘−") { adjustZoom(zoom, by: 1 / QuickMediaZoom.step) }
-            fixedNumber("\(percentage)%", template: "1200%",
+            fixedNumber(WorkbenchDisplayFormat.percent(percentage, language: language),
+                        template: WorkbenchDisplayFormat.percent(1200, language: language),
                         size: WorkbenchDesign.Font.caption, inset: WorkbenchDesign.Space.segmentGap, color: palette.secondaryColor)
             iconButton(workflowText(language, "refinement.quick.media.zoomIn"), symbol: "plus",
                        id: "quick-media-zoom-in", shortcut: "⌘+") { adjustZoom(zoom, by: QuickMediaZoom.step) }
