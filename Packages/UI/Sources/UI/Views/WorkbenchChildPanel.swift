@@ -388,19 +388,15 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
 @MainActor final class WorkbenchChildPanelHandle {
     private let overlay: WorkbenchChildOverlay
     private let content: AnyView
-    private let preferences: ChatDisplayPreferencesState
-    private let language: UILanguageStore?
     private var title: String
-    private var visualContext: WorkbenchVisualContext
+    private let visualContext: WorkbenchVisualContext
     private var observer: NSObjectProtocol?
     var didClose: (() -> Void)?
     var isVisible: Bool { overlay.superview != nil }
     init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .init(width: 800, height: 640)) {
         guard let root = owner.contentView, let parent = root.superview else { return nil }
-        self.content = content; self.title = title; self.preferences = preferences; self.language = language
-        var visual = WorkbenchVisualContext()
-        visual.state = preferences; visual.language = language
-        visual.background = WorkbenchBackgroundOwner.attachedCanvas(in: owner)
+        self.content = content; self.title = title
+        let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
         overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader, tint: size.tint).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
@@ -629,23 +625,14 @@ private struct ChildPresentation: NSViewRepresentable {
             guard nextID != nil, let nextContent else { return }
             let gate = overlay?.gate ?? WorkbenchChildCloseGate()
             gate.commit = close
-            // Outer sheets can sit outside workbenchCanvas's environment. Resolve
-            // from this marker's captured window, never the key window. Retain only
-            // a weak owner while mounted; ordinary updates reuse it without walking
-            // the canvas tree or replacing the child/editor identity.
-            if let inherited = environment.workbenchBackground, inherited.root?.window === window {
-                presentedBackground = inherited
-            } else if presentedBackground?.root?.window !== window {
-                presentedBackground = WorkbenchBackgroundOwner.attachedCanvas(in: window)
-            }
-            var childEnvironment = environment
-            childEnvironment.workbenchBackground = presentedBackground
+            let visual = WorkbenchVisualContext.child(in: window, cached: presentedBackground, environment: environment)
+            presentedBackground = visual.background
             let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader, tint: nextSize.tint,
                 onSettingsLayout: { [weak self, weak gate] value in
                     guard let current = self?.overlay, current.gate === gate else { return }
                     current.contentIsSettings = value
                 })
-                .environment(\.self, childEnvironment))
+                .modifier(WorkbenchVisualBridge(context: visual)))
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
                 let panel = WorkbenchChildOverlay(content: surface, gate: gate, size: nextSize)

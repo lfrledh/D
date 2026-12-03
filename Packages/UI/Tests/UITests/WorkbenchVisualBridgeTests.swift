@@ -74,6 +74,51 @@ import Testing
         #expect(editor.string == "Keep this draft" && editor.selectedRange() == .init(location: 2, length: 3))
     }
 
+    @Test func outerChildGetsLiveAppearanceFromItsOwningCanvas() async throws {
+        let (first, canvas) = window(), (foreign, _) = window()
+        let state = ChatDisplayPreferencesState(), record = VisualRecord()
+        var solid = state.preferences, appearance = solid.resolvedAppearance
+        solid.theme = .light
+        appearance.local = .init()
+        appearance.local?.material = .solid
+        appearance.light.panel = "#FFF1DB"
+        solid.appearance = appearance
+        try #require(state.update(solid))
+        canvas.presentationState = state
+
+        // Matches the outer settings/library modifier: the window's canvas owns
+        // the state. No preferences or appearance are injected into the marker.
+        let view = Color.clear.workbenchSheet(isPresented: .constant(true), title: "Outer child") {
+            VisualEditor(record: record)
+        }
+        let host = NSHostingView(rootView: view)
+        host.frame = .init(x: 0, y: 0, width: 400, height: 400)
+        first.contentView?.addSubview(host)
+        defer { first.close(); foreign.close() }
+        foreign.makeKeyAndOrderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        for _ in 0..<10 { await Task.yield() }
+        let overlay = try #require(WorkbenchChildPanels.frontmostSurface(on: first))
+        overlay.layoutSubtreeIfNeeded()
+        settle()
+        #expect(record.firstBackground === canvas)
+        #expect(record.firstPreferences == solid)
+        let editor = try #require(record.editor)
+        editor.string = "Keep my edits"
+        editor.setSelectedRange(.init(location: 2, length: 3))
+        let undo = editor.undoManager
+        var glass = solid
+        glass.appearance?.local?.material = .glass
+        glass.appearance?.dark.panel = "#432543"
+        glass.theme = .dark
+        try #require(state.update(glass))
+        settle()
+        #expect(record.preferences == glass)
+        #expect(record.background === canvas && record.editor === editor)
+        #expect(editor.string == "Keep my edits" && editor.selectedRange() == .init(location: 2, length: 3))
+        #expect(editor.undoManager === undo)
+    }
+
     @Test func persistedGlassReachesFirstChildAndRetainedRenderWithoutPreferenceWrite() throws {
         let suite = "D.VisualBridge.Cold.\(UUID().uuidString)"
         let settings = try #require(UserDefaults(suiteName: suite))

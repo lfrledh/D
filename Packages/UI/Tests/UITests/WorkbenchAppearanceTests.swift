@@ -32,11 +32,12 @@ import Testing
             return .init(preferences: preferences, scheme: .light, reduceMotion: false,
                          reduceTransparency: reduced, increasedContrast: contrast)
         }
-        let previous = WorkbenchPanelTint.standard.opacity(strength: 0.55)
-        for owner in [nil, selection(.solid), selection(.glass, reduced: true), selection(.glass, contrast: true)] {
-            #expect(WorkbenchPanelTint.childOpacity(renderingStrength: 0.55, selection: owner) == previous)
+        for resolved in [selection(.solid), selection(.glass, reduced: true), selection(.glass, contrast: true)] {
+            #expect(!resolved.nativeGlass)
         }
-        #expect(abs(WorkbenchPanelTint.childOpacity(renderingStrength: 0.55, selection: selection(.glass)) - 0.775) < 1e-9)
+        let glass = selection(.glass)
+        #expect(glass.nativeGlass)
+        #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: glass.strength) - 0.775) < 1e-9)
     }
 
     @Test func finiteKeyboardBindingsRejectConflictsReservedKeysAndRoundTrip() throws {

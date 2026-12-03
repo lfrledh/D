@@ -199,12 +199,13 @@ private struct WorkflowModelPreparationCellView: View {
             Group {
                 if nodeID != nil {
                     let palette = preferences.resolvedAppearance.palette(for: scheme)
+                    let style = WorkbenchChromeButtonStyle(shape: .capsule)
                     Button(action: onPrepare) {
                         Text(title)
                             .font(.system(size: WorkbenchDesign.Font.caption * scale * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body))
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset * scale).frame(height: WorkbenchDesign.Height.control * scale)
-                            .background(palette.ink(WorkbenchDesign.Ink.iconHover), in: Capsule())
-                    }.buttonStyle(WorkbenchChromeButtonStyle())
+                            .background(palette.ink(WorkbenchDesign.Ink.iconHover), in: style.shape)
+                    }.buttonStyle(style)
                 } else {
                     Button(title, action: onPrepare).buttonStyle(WorkbenchGlassButtonStyle())
                 }

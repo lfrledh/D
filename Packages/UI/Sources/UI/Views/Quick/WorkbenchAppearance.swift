@@ -173,6 +173,31 @@ struct WorkbenchVisualContext {
         language = environment.dLanguageStore; fallback = environment.chatDisplayPreferences
         scheme = environment.colorScheme; inherited = environment
     }
+
+    /// Resolve the panel against its captured window. An outer sheet can inherit
+    /// the default preferences, or a retained view can carry a different owner.
+    @MainActor static func child(in window: NSWindow, cached: WorkbenchBackgroundOwner? = nil,
+                                 environment: EnvironmentValues? = nil,
+                                 fallbackState: ChatDisplayPreferencesState? = nil,
+                                 fallbackLanguage: UILanguageStore? = nil) -> Self {
+        var context = Self()
+        context.inherited = environment
+        let canvas: WorkbenchBackgroundOwner?
+        if let cached, cached.root?.window === window, cached.root?.stylesWindowTitlebar == true {
+            canvas = cached
+        } else {
+            canvas = WorkbenchBackgroundOwner.attachedCanvas(in: window)
+        }
+        context.background = canvas
+        context.state = canvas?.presentationState ?? fallbackState
+        context.language = canvas?.presentationLanguage ?? fallbackLanguage
+        if canvas == nil, let environment, environment.workbenchBackground == nil {
+            context.state = context.state ?? environment.workbenchAppearanceState
+            context.language = context.language ?? environment.dLanguageStore
+            context.fallback = environment.chatDisplayPreferences
+        }
+        return context
+    }
 }
 
 struct WorkbenchVisualBridge: ViewModifier {
@@ -311,10 +336,6 @@ enum WorkbenchPanelTint {
         }
     }
 
-    static func childOpacity(renderingStrength: Double, selection: WorkbenchResolvedAppearance?) -> Double {
-        guard let selection, selection.nativeGlass else { return standard.opacity(strength: renderingStrength) }
-        return childPanel.opacity(strength: selection.strength)
-    }
 }
 
 private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
@@ -324,7 +345,6 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.workbenchSurfaceGroup) private var inheritedGroup
     @Environment(\.workbenchSurfaceRole) private var role
     @Environment(\.workbenchBackground) private var background
-    @Environment(\.workbenchAppearanceState) private var presentationState
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -336,7 +356,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
         let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: colorScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
         let palette = resolved.palette, effects = resolved.effects, native = resolved.nativeGlass
-        let tint = tintOpacity(for: resolved)
+        let tint = tintRole.opacity(strength: resolved.strength)
         content
             .environment(\.workbenchSurfaceGroup, inheritedGroup ?? group)
             .foregroundStyle(palette.foregroundColor)
@@ -382,16 +402,6 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
             .animation(effects.duration.map { .easeInOut(duration: $0) }, value: palette)
     }
 
-    private func tintOpacity(for rendering: WorkbenchResolvedAppearance) -> Double {
-        guard case .childPanel = tintRole else { return tintRole.opacity(strength: rendering.strength) }
-        // A sheet presented outside the canvas can inherit its default environment.
-        // Apply the stronger tint only to glass selected by this window's existing owner.
-        let selection = (background?.presentationState ?? presentationState).map { owner in
-            WorkbenchResolvedAppearance(preferences: owner.preferences, scheme: colorScheme, reduceMotion: reduceMotion,
-                reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
-        }
-        return WorkbenchPanelTint.childOpacity(renderingStrength: rendering.strength, selection: selection)
-    }
 }
 
 private struct WorkbenchMotionModifier<Value: Equatable>: ViewModifier {
