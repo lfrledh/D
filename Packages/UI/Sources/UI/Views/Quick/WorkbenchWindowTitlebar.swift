@@ -23,6 +23,8 @@ import SwiftUI
     private var appliedBackground: NSColor?
     private var geometry: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
+    private var movementMonitor: Any?
+    private var movementWindow: NSWindow?
     private var restored = false
     private var updating = false
     private var transitioning = false
@@ -50,6 +52,10 @@ import SwiftUI
         separator = window.titlebarSeparatorStyle; opaque = window.isOpaque; background = window.backgroundColor
         isFullScreen = window.styleMask.contains(.fullScreen)
         applyChrome()
+        movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            self?.routeWindowMovement(event)
+            return event
+        }
         geometry = window.observe(\.contentLayoutRect, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.refreshGeometry() }
         }
@@ -173,20 +179,69 @@ import SwiftUI
         }
         placements = []
     }
+    // AppKit can start a title-bar drag before delivering mouseDragged to the
+    // content view, including to a native view with mouseDownCanMoveWindow=false.
+    private func routeWindowMovement(_ event: NSEvent) {
+        if event.type == .leftMouseUp {
+            endMovementOverride()
+            return
+        }
+        endMovementOverride()
+        guard let window, event.window === window, window.isMovable, !isFullScreen,
+              let content = window.contentView, let parent = content.superview else { return }
+        let position = event.locationInWindow
+        let top = content.convert(content.bounds, to: nil).maxY
+        guard position.y >= top - WorkbenchDesign.Height.bar - WorkbenchDesign.Space.block,
+              let hit = content.hitTest(parent.convert(position, from: nil)),
+              !(hit is WorkbenchWindowDragRegion.View), !(hit is WorkbenchWindowControlHost) else { return }
+        movementWindow = window
+        window.isMovable = false
+    }
+
+    private func endMovementOverride() {
+        movementWindow?.isMovable = true
+        movementWindow = nil
+    }
+
     func drag(with event: NSEvent) {
         guard let window, !isFullScreen, !transitioning, event.window === window, window.attachedSheet == nil, !WorkbenchChildPanels.isPresented(on: window) else { return }
         if event.clickCount == 2 {
-            // The native parent remains in the window. Delegate this event rather
-            // than hard-coding Zoom or changing the user's double-click setting.
-            placements.first?.parent.mouseDown(with: event)
+            // Replaying mouseDown on the native button parent can re-enter this
+            // drag region. Ask the window to perform the configured action once.
+            let defaults = UserDefaults.standard
+            switch defaults.string(forKey: "AppleActionOnDoubleClick")?.lowercased() {
+            case "none": break
+            case "minimize", "miniaturize": window.performMiniaturize(nil)
+            case "fill": fillOrRestore(window)
+            case .none where defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"): window.performMiniaturize(nil)
+            default: window.performZoom(nil)
+            }
         } else { window.performDrag(with: event) }
     }
+    private var frameBeforeFill: NSRect?
+
+    private func fillOrRestore(_ window: NSWindow) {
+        guard let screen = window.screen else { return }
+        let visible = screen.visibleFrame
+        let proposed = NSRect(origin: visible.origin, size: NSSize(width: min(visible.width, window.maxSize.width), height: min(visible.height, window.maxSize.height)))
+        if window.frame.equalTo(proposed), let original = frameBeforeFill {
+            frameBeforeFill = nil
+            window.setFrame(window.constrainFrameRect(original, to: screen), display: true, animate: true)
+        } else {
+            frameBeforeFill = window.frame
+            window.setFrame(proposed, display: true, animate: true)
+        }
+    }
+
     func detach(_ host: WorkbenchWindowControlHost) {
         guard controls === host else { return }
         restoreButtons(); host.cancelReport(); host.chrome = nil; controls = nil
     }
     func restore() {
         guard !restored else { return }; restored = true
+        if let movementMonitor { NSEvent.removeMonitor(movementMonitor) }
+        movementMonitor = nil
+        endMovementOverride()
         geometry?.invalidate(); geometry = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
         restoreButtons(); controls?.cancelReport(); controls?.chrome = nil; controls = nil
