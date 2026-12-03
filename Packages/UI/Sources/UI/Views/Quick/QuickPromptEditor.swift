@@ -17,7 +17,7 @@ struct QuickPromptEditor: View {
         let font = NSFont.systemFont(ofSize: size)
         let line = ceil(NSLayoutManager().defaultLineHeight(for: font))
         let minimum = max(WorkbenchDesign.Material.promptMinimumHeight, line + WorkbenchDesign.Space.contentInset)
-        TextSourcesQuestionEditor(value: value, editEpoch: 0, isEditable: true,
+        NativeTextEditor(value: value, editEpoch: 0, isEditable: true,
             accessibilityIdentifier: id, accessibilityLabel: label, onEdit: onEdit, pointSize: size,
             sendsOnReturn: false, onSubmit: onSubmit, contentHeight: minimum...(minimum + CGFloat(maxLines - 1) * line),
             placeholder: placeholder)

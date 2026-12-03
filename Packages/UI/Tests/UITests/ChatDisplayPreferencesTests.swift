@@ -9,7 +9,7 @@ import Testing
 @Suite("Chat display preferences")
 @MainActor struct ChatDisplayPreferencesTests {
     @Test func queuedWhitespaceFocusRespectsLatestDisabledState() async throws {
-        let editor = NSTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 100),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = editor
@@ -29,7 +29,7 @@ import Testing
     @Test func composerMeasuresOnlyActualLines() {
         let font = NSFont.systemFont(ofSize: 14)
         func height(_ text: String) -> CGFloat {
-            TextSourcesQuestionEditor.fittedHeight(text: text, font: font, width: 400, range: 0...180)
+            NativeTextEditor.fittedHeight(text: text, font: font, width: 400, range: 0...180)
         }
         #expect(height("") == height("A short idea"))
         #expect(height("A short idea") < 36)
@@ -38,7 +38,7 @@ import Testing
     }
 
     @Test func unmarkWithoutSyntheticChangeNotificationKeepsNativeTextOnEcho() {
-        let editor = NSTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
         editor.delegate = coordinator
         var accepted = "original ", edits: [String] = []
         let publish: (String) -> Void = { accepted = $0; edits.append($0) }
@@ -56,7 +56,7 @@ import Testing
     }
 
     @Test func nativeInputReceivesReadableAccessibilityName() throws {
-        let editor = TextSourcesQuestionEditor(value: "original", editEpoch: 0, isEditable: true,
+        let editor = NativeTextEditor(value: "original", editEpoch: 0, isEditable: true,
             accessibilityIdentifier: "fixture-chat-draft", accessibilityLabel: "Message draft", onEdit: { _ in })
         let host = NSHostingView(rootView: editor)
         host.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
@@ -72,8 +72,8 @@ import Testing
     }
 
     @Test func composerMeasuresContentWithinBoundWithoutReplacingNativeInput() throws {
-        func make(_ value: String, _ color: NSColor) -> TextSourcesQuestionEditor {
-            TextSourcesQuestionEditor(value: value, editEpoch: 0, isEditable: true,
+        func make(_ value: String, _ color: NSColor) -> NativeTextEditor {
+            NativeTextEditor(value: value, editEpoch: 0, isEditable: true,
                 onEdit: { _ in }, pointSize: 15, onFileDrop: { _ in }, contentHeight: 52...180,
                 transparentBackground: true, foregroundColor: color, placeholder: "Write a message…")
         }
@@ -118,7 +118,7 @@ import Testing
     }
 
     @Test func preferencesDuringCompositionApplyAfterConfirmationWithoutReplacingOwnerOrText() {
-        let editor = NSTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
         editor.delegate = coordinator
         var submitted = 0, wrongOwner = 0, edited = ""
         coordinator.update(editor, value: "original", isEditable: true, onEdit: { edited = $0 },
@@ -140,7 +140,7 @@ import Testing
     }
 
     @Test func sendShortcutAlwaysDefersMarkedTextAndModifiedNewlines() {
-        typealias C = TextSourcesQuestionEditor.Coordinator
+        typealias C = NativeTextEditor.Coordinator
         #expect(!C.shouldSubmit(markedText: true, sendsOnReturn: true, modifiers: []))
         #expect(!C.shouldSubmit(markedText: true, sendsOnReturn: false, modifiers: .command))
         #expect(C.shouldSubmit(markedText: false, sendsOnReturn: true, modifiers: []))

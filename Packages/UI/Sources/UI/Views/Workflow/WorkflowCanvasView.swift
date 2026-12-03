@@ -3142,7 +3142,7 @@ struct WorkflowWaitingDecision: View {
             Text(workflowText(languageStore, "workflow.decision.title"))
                 .font(.headline)
             if interaction == .textReview {
-                TextSourcesQuestionEditor(value: draft, editEpoch: 0,
+                NativeTextEditor(value: draft, editEpoch: 0,
                     isEditable: !readOnly && textReady,
                     accessibilityIdentifier: "workflow-review-text", onEdit: { value in
                         guard !readOnly && textReady else { return }

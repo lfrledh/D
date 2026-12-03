@@ -88,7 +88,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         var total: CGFloat = 0
         let measureTime = clock.measure {
             for _ in 0..<100 {
-                total += TextSourcesQuestionEditor.fittedHeight(text: text, font: .systemFont(ofSize: 17),
+                total += NativeTextEditor.fittedHeight(text: text, font: .systemFont(ofSize: 17),
                     width: 560, range: 30...160)
             }
         }
@@ -100,7 +100,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
     }
 
     @Test func nativeHeightCacheTracksEditsCompositionAndCappedParagraphTail() {
-        let editor = NSTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
         editor.delegate = coordinator
         let text = String(repeating: "中文 input 👩🏽‍🎨 paragraph ", count: 500)
         coordinator.update(editor, value: text, isEditable: true, onEdit: { _ in }, pointSize: 17)
@@ -110,7 +110,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         print("R15_TEXT cached100=\(elapsed) measurements=\(coordinator.heightMeasurements)")
         func accurate(_ width: CGFloat = 560, _ range: ClosedRange<CGFloat> = 30...160) {
             #expect(coordinator.fittedHeight(editor, width: width, range: range) ==
-                TextSourcesQuestionEditor.fittedHeight(text: editor.string, font: editor.font!, width: width, range: range))
+                NativeTextEditor.fittedHeight(text: editor.string, font: editor.font!, width: width, range: range))
         }
         editor.string = "短"; accurate()
         editor.string = String(repeating: "long line\n", count: 400); accurate()
@@ -233,7 +233,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             WorkbenchSidebar(leading: true, expanded: open, title: "Fixture", identifier: "fixture-toggle",
                 hostIdentifier: "fixture-host", toggle: {}) {
                     let _ = { builds += 1 }()
-                    TextSourcesQuestionEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
+                    NativeTextEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
                 }
         }
         let host = NSHostingView(rootView: pane(open: true))
@@ -264,7 +264,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         func pane(open: Bool, enabled: Bool = true) -> some View {
             WorkbenchSidebar(leading: true, expanded: open, title: "Fixture", identifier: "fixture-toggle",
                 hostIdentifier: "fixture-host", toggle: {}) {
-                    TextSourcesQuestionEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
+                    NativeTextEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
                 }.disabled(!enabled)
         }
         let host = NSHostingView(rootView: pane(open: true))
@@ -487,7 +487,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
             #expect(descendants(host).compactMap { $0 as? FileDropTextView }.first === editor)
             let font = try #require(editor.font)
-            let tenLines = TextSourcesQuestionEditor.fittedHeight(text: String(repeating: "M\n", count: 9) + "M",
+            let tenLines = NativeTextEditor.fittedHeight(text: String(repeating: "M\n", count: 9) + "M",
                 font: font, width: 320, range: 0...CGFloat.greatestFiniteMagnitude)
             #expect(scroll.frame.height > 100 && scroll.frame.height <= tenLines)
             let composer = try #require(rectangles["composer"])
@@ -1499,7 +1499,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
 
     @Test func paneResizeKeepsNativeEditorAndExplicitHidingReleasesInput() async throws {
         func pane(_ visible: Bool) -> some View {
-            RetainedContentHost(content: TextSourcesQuestionEditor(value: "", editEpoch: 0,
+            RetainedContentHost(content: NativeTextEditor(value: "", editEpoch: 0,
                 isEditable: true, accessibilityIdentifier: "pane-editor", onEdit: { _ in }),
                 visible: visible, identifier: "pane-host")
         }

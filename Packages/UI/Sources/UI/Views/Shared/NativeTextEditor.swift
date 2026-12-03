@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Keeps unfinished input-method text out of SwiftUI's authoritative-value
-/// writeback. The containing TextSourcesView has the target document's identity.
-struct TextSourcesQuestionEditor: NSViewRepresentable {
+/// writeback. The caller owns the authoritative value.
+struct NativeTextEditor: NSViewRepresentable {
     let value: String
     let editEpoch: UInt64
     let isEditable: Bool
@@ -181,7 +181,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
                     if newline.location != NSNotFound {
                         let end = NSMaxRange(newline)
                         heightMeasurements += 1
-                        let prefixHeight = TextSourcesQuestionEditor.fittedHeight(text: text.substring(to: end),
+                        let prefixHeight = NativeTextEditor.fittedHeight(text: text.substring(to: end),
                             font: key.font, width: width, range: 0...(range.upperBound + key.font.pointSize * 2))
                         if end == text.length { measuredWholePrefix = prefixHeight }
                         if prefixHeight > range.upperBound + key.font.pointSize {
@@ -191,7 +191,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
                     if cappedPrefix != nil { height = range.upperBound }
                     else if let measuredWholePrefix { height = min(range.upperBound, max(range.lowerBound, measuredWholePrefix)) }
                     else {
-                        height = TextSourcesQuestionEditor.fittedHeight(text: editor.string, font: key.font, width: width, range: range)
+                        height = NativeTextEditor.fittedHeight(text: editor.string, font: key.font, width: width, range: range)
                         heightMeasurements += 1
                     }
                 }
@@ -349,7 +349,7 @@ struct TextSourcesQuestionEditor: NSViewRepresentable {
               window.attachedSheet == nil, NSApp.modalWindow == nil,
               WorkbenchChildPanels.permitsCommands(from: self, on: window),
               !WorkbenchPopupOverlay.isPresented(on: window),
-              let coordinator = delegate as? TextSourcesQuestionEditor.Coordinator else {
+              let coordinator = delegate as? NativeTextEditor.Coordinator else {
             return super.performKeyEquivalent(with: event)
         }
         // Holding the shortcut must not dispatch repeated requests.

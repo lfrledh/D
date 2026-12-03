@@ -15,7 +15,7 @@ import Testing
     @Test func commandReturnUsesNativeResponderOnceAndPreservesOtherEditors() async throws {
         _ = NSApplication.shared
         var submissions = 0
-        let host = NSHostingView(rootView: TextSourcesQuestionEditor(
+        let host = NSHostingView(rootView: NativeTextEditor(
             value: "draft", editEpoch: 0, isEditable: true, onEdit: { _ in },
             onSubmit: { submissions += 1 }))
         let window = ComposerRoutingWindow(contentRect: .init(x: 100, y: 100, width: 400, height: 180),
@@ -68,7 +68,7 @@ import Testing
         host.addSubview(other); window.makeFirstResponder(other)
         _ = try window.performKeyEquivalent(with: event())
         #expect(submissions == 2)
-        host.rootView = TextSourcesQuestionEditor(value: "draft", editEpoch: 0,
+        host.rootView = NativeTextEditor(value: "draft", editEpoch: 0,
             isEditable: true, onEdit: { _ in }, sendsOnReturn: true,
             onSubmit: { submissions += 1 })
         host.layoutSubtreeIfNeeded()

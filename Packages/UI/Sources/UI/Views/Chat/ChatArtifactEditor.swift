@@ -272,7 +272,7 @@ struct ChatArtifactEditor: View {
                         ]))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            TextSourcesQuestionEditor(value: state.draft.text, editEpoch: 0, isEditable: true,
+            NativeTextEditor(value: state.draft.text, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "chat-artifact-source", onEdit: { state.updateText($0) })
                 .frame(height: 240).workbenchInputSurface()
             HStack {

@@ -2275,7 +2275,7 @@ struct ChatWorkbenchView: View {
                 }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.messageAction))
                     .help(title).accessibilityLabel(title)
             }
-            TextSourcesQuestionEditor(value: session.systemPrompt, editEpoch: 0, isEditable: true,
+            NativeTextEditor(value: session.systemPrompt, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "chat-system-\(session.id.uuidString)",
                 accessibilityLabel: title,
                 onEdit: { value in perform(sessionID: session.id) { try chat.setSystemPrompt(value, sessionID: session.id) } },
@@ -2312,7 +2312,7 @@ struct ChatWorkbenchView: View {
 
     private func nativeEditorHeight(lines: Int, font: NSFont) -> CGFloat {
         let sample = String(repeating: "M\n", count: lines - 1) + "M"
-        return TextSourcesQuestionEditor.fittedHeight(text: sample, font: font, width: 320,
+        return NativeTextEditor.fittedHeight(text: sample, font: font, width: 320,
             range: 0...CGFloat.greatestFiniteMagnitude)
     }
 
@@ -2387,7 +2387,7 @@ struct ChatWorkbenchView: View {
         let heightLimit = speechExpanded ? min(100, max(52, availableHeight * 0.16)) : max(52, availableHeight * 0.3)
         let editorLimit = min(nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumInputLines, font: font), heightLimit)
         let speechLimit = min(180, max(72, availableHeight * 0.24))
-        let singleLineHeight = TextSourcesQuestionEditor.fittedHeight(text: "", font: font, width: 320, range: 0...editorLimit)
+        let singleLineHeight = NativeTextEditor.fittedHeight(text: "", font: font, width: 320, range: 0...editorLimit)
         let shape = ChatComposerShape(multiline: composerEditorHeight > singleLineHeight + 1 || session.draft.contains("\n"))
         let extensionShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
@@ -2456,7 +2456,7 @@ struct ChatWorkbenchView: View {
             }
             HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
                 composerAttachmentMenu(session)
-                TextSourcesQuestionEditor(value: session.draft, editEpoch: 0,
+                NativeTextEditor(value: session.draft, editEpoch: 0,
                     isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
                     accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
                     accessibilityLabel: newLabel("messageDraft"),
@@ -3202,7 +3202,7 @@ private struct ChatEditForm: View {
                 Text(newLabel("tagLines"))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            TextSourcesQuestionEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
+            NativeTextEditor(value: text, editEpoch: 0, isEditable: !applied && !saving,
                 accessibilityIdentifier: "chat-edit-\(edit.sessionID.uuidString)", accessibilityLabel: title, onEdit: { text = $0 })
                 .id(edit.id).frame(height: edit.kind == .rename ? 70 : 220).workbenchInputSurface()
             if let issue = saveFailure ?? issue { WorkbenchIssueText(raw: issue, key: saveFailure == nil ? issueCode : saveFailureCode, arguments: saveFailure == nil ? issueArguments : saveFailureArguments).font(.caption).foregroundStyle(.red).textSelection(.enabled) }

@@ -9,7 +9,7 @@ import Testing
 struct ChatFileDropTests {
     @Test func hiddenReceiverRejectsAStartedFileDragWithoutAWindow() {
         let parent = NSView(), view = FileDropTextView()
-        let coordinator = TextSourcesQuestionEditor.Coordinator()
+        let coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         coordinator.update(view, value: "保留草稿", isEditable: true, onEdit: { _ in })
         parent.addSubview(view)
@@ -30,7 +30,7 @@ struct ChatFileDropTests {
     }
 
     @Test func plainTextFileRegistrationSurvivesUpdatesAndFollowsBindingLifetime() {
-        let view = FileDropTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
         view.isRichText = false
         view.delegate = coordinator
         view.onFileDrop = { _ in }
@@ -47,13 +47,13 @@ struct ChatFileDropTests {
         view.onFileDrop = { _ in }
         #expect(view.registeredDraggedTypes == [.fileURL])
         let scroll = NSScrollView(); scroll.documentView = view
-        TextSourcesQuestionEditor.dismantleNSView(scroll, coordinator: coordinator)
+        NativeTextEditor.dismantleNSView(scroll, coordinator: coordinator)
         #expect(view.registeredDraggedTypes.isEmpty)
         #expect(!view.isRichText && view.string == "保留草稿")
     }
 
     @Test func fileCopyFeedbackAndAcceptanceIgnoreCaretAndTextSelection() throws {
-        let view = FileDropTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         coordinator.update(view, value: "保留草稿 abc 中文", isEditable: true, onEdit: { _ in })
         view.textContainerInset = NSSize(width: 6, height: 6)
@@ -92,7 +92,7 @@ struct ChatFileDropTests {
     @Test func filesReachCallbackWithoutEditingSelectionOrUndo() throws {
         let view = FileDropTextView()
         view.allowsUndo = true
-        let coordinator = TextSourcesQuestionEditor.Coordinator()
+        let coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         var edits = 0, received: [[URL]] = []
         coordinator.update(view, value: "保留 👩🏽‍🎨 e\u{301}", isEditable: true, onEdit: { _ in edits += 1 })
@@ -125,7 +125,7 @@ struct ChatFileDropTests {
     }
 
     @Test func readonlyCompositionMoveOnlyAndDetachedRejectWithoutMutation() throws {
-        let view = FileDropTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         var received = 0
         coordinator.update(view, value: "原文 ", isEditable: true, onEdit: { _ in })
@@ -154,14 +154,14 @@ struct ChatFileDropTests {
         #expect(view.string == text && view.markedRange() == marked && view.selectedRange() == selection)
         view.unmarkText()
         let scroll = NSScrollView(); scroll.documentView = view
-        TextSourcesQuestionEditor.dismantleNSView(scroll, coordinator: coordinator)
+        NativeTextEditor.dismantleNSView(scroll, coordinator: coordinator)
         #expect(view.draggingEntered(drag).isEmpty && view.draggingUpdated(drag).isEmpty)
         #expect(!view.prepareForDragOperation(drag))
         #expect(!view.performDragOperation(drag) && received == 0)
     }
 
     @Test func plainTextPathAndWebURLRemainTextAndDoNotGrantFileAccess() {
-        let view = FileDropTextView(), coordinator = TextSourcesQuestionEditor.Coordinator()
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         coordinator.update(view, value: "", isEditable: true, onEdit: { _ in })
         var received = 0
@@ -181,7 +181,7 @@ struct ChatFileDropTests {
 
     @Test func plainTextDragKeepsNativeBehaviorIncludingPathLookingText() {
         let native = NSTextView(), view = FileDropTextView()
-        let coordinator = TextSourcesQuestionEditor.Coordinator()
+        let coordinator = NativeTextEditor.Coordinator()
         view.delegate = coordinator
         coordinator.update(view, value: "", isEditable: true, onEdit: { _ in })
         var received = 0
@@ -213,7 +213,7 @@ struct ChatFileDropTests {
 
     @Test func representableOptInBindsOnlyAttachmentEditorAndClearsCallback() throws {
         var received: [[URL]] = []
-        let host = NSHostingView(rootView: TextSourcesQuestionEditor(value: "草稿", editEpoch: 0,
+        let host = NSHostingView(rootView: NativeTextEditor(value: "草稿", editEpoch: 0,
             isEditable: true, onEdit: { _ in }, onFileDrop: { received.append($0) }))
         host.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
         host.layoutSubtreeIfNeeded()
@@ -232,7 +232,7 @@ struct ChatFileDropTests {
         defer { drag.draggingPasteboard.releaseGlobally() }
         #expect(editor.performDragOperation(drag) && received.count == 1)
         #expect(editor.string == "草稿")
-        let ordinary = NSHostingView(rootView: TextSourcesQuestionEditor(value: "", editEpoch: 0,
+        let ordinary = NSHostingView(rootView: NativeTextEditor(value: "", editEpoch: 0,
             isEditable: true, onEdit: { _ in }))
         ordinary.frame = host.frame; ordinary.layoutSubtreeIfNeeded()
         #expect(find(ordinary) != nil && !(find(ordinary) is FileDropTextView))

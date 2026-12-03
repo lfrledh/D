@@ -224,13 +224,13 @@ struct ChatPresetsPanel: View {
                     .accessibilityLabel(text("name"))
                     .accessibilityIdentifier("chat-preset-name")
                 Text(text("system"))
-                TextSourcesQuestionEditor(value: prompt, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
+                NativeTextEditor(value: prompt, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
                     accessibilityIdentifier: "chat-preset-prompt", onEdit: { if !closeSaveApplied && !saving { prompt = $0 } })
                     .id("prompt:" + (editingID?.uuidString ?? "new"))
                     .accessibilityLabel(text("system"))
                     .frame(height: 90).workbenchInputSurface()
                 Text(text("selection"))
-                TextSourcesQuestionEditor(value: selectionInstruction, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
+                NativeTextEditor(value: selectionInstruction, editEpoch: 0, isEditable: !closeSaveApplied && !saving,
                     accessibilityIdentifier: "chat-preset-selection", onEdit: { if !closeSaveApplied && !saving { selectionInstruction = $0 } })
                     .id("selection:" + (editingID?.uuidString ?? "new"))
                     .accessibilityLabel(text("selection"))

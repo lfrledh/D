@@ -1031,7 +1031,7 @@ struct QuickParameterField: View {
                 if multiline {
                     // Reuse the existing composition-safe editor: a save revision
                     // must not write the last committed value over marked text.
-                    TextSourcesQuestionEditor(value: value.string ?? "", editEpoch: 0, isEditable: true,
+                    NativeTextEditor(value: value.string ?? "", editEpoch: 0, isEditable: true,
                         accessibilityIdentifier: "quick-field-" + field.id,
                         onEdit: { onChange(.text($0)) })
                         .id([ownerID, field.id])

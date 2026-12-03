@@ -137,10 +137,10 @@ private struct MetadataHostProbe: NSViewRepresentable {
     @Test(arguments: [false, true]) func retainedSiblingSwitchReleasesFocusWithoutReplacingEditors(preserveSize: Bool) async throws {
         func pane(_ firstVisible: Bool) -> some View {
             ZStack {
-                RetainedContentHost(content: TextSourcesQuestionEditor(value: "first", editEpoch: 0,
+                RetainedContentHost(content: NativeTextEditor(value: "first", editEpoch: 0,
                     isEditable: true, accessibilityIdentifier: "retained-first", onEdit: { _ in }),
                     visible: firstVisible, identifier: "retained-first-host", preservesHiddenSize: preserveSize)
-                RetainedContentHost(content: TextSourcesQuestionEditor(value: "second", editEpoch: 0,
+                RetainedContentHost(content: NativeTextEditor(value: "second", editEpoch: 0,
                     isEditable: true, accessibilityIdentifier: "retained-second", onEdit: { _ in }),
                     visible: !firstVisible, identifier: "retained-second-host", preservesHiddenSize: preserveSize)
             }

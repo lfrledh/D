@@ -76,7 +76,7 @@ struct TextSourcesCompositionTests {
 
     @Test func compositionDoesNotPublishPartialTextOrRebindItsOwner() {
         let editor = NSTextView()
-        let coordinator = TextSourcesQuestionEditor.Coordinator()
+        let coordinator = NativeTextEditor.Coordinator()
         editor.delegate = coordinator
         var oldEdits: [String] = [], newEdits: [String] = []
         coordinator.update(editor, value: "旧问题 ", isEditable: true) { oldEdits.append($0) }
@@ -90,7 +90,7 @@ struct TextSourcesCompositionTests {
         #expect(oldEdits == ["旧问题 中"] && newEdits.isEmpty)
         coordinator.update(editor, value: "其他文档", isEditable: true) { newEdits.append($0) }
         let scroll = NSScrollView(); scroll.documentView = editor
-        TextSourcesQuestionEditor.dismantleNSView(scroll, coordinator: coordinator)
+        NativeTextEditor.dismantleNSView(scroll, coordinator: coordinator)
         coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         #expect(editor.delegate == nil && newEdits.isEmpty)
     }

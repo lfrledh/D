@@ -73,7 +73,7 @@ struct ChatMemoryPanel: View {
                     Text(summary.text).lineLimit(4).font(.caption).textSelection(.enabled)
                     Button(workflowText(copyLanguage, "chat.memoryPanel.editANewRevision")) { summaryText = summary.text; editingSummary = summary.id }
                 }
-                TextSourcesQuestionEditor(value: summaryText, editEpoch: 0, isEditable: true,
+                NativeTextEditor(value: summaryText, editEpoch: 0, isEditable: true,
                     accessibilityIdentifier: "chat-summary-editor", onEdit: { summaryText = $0 },
                     transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                     .frame(minHeight: 65).padding(8).workbenchPanel(cornerRadius: 10)
@@ -111,7 +111,7 @@ struct ChatMemoryPanel: View {
                     WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopeProjectChoice"), value: false)
                     WorkbenchChoice(workflowText(copyLanguage, "chat.memoryPanel.scopePersonalChoice"), value: true)
                 }.disabled(editingMemory != nil)
-                TextSourcesQuestionEditor(value: memoryText, editEpoch: 0, isEditable: true,
+                NativeTextEditor(value: memoryText, editEpoch: 0, isEditable: true,
                     accessibilityIdentifier: "chat-memory-editor", onEdit: { memoryText = $0 },
                     transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                     .frame(minHeight: 65).padding(8).workbenchPanel(cornerRadius: 10)

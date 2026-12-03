@@ -358,7 +358,7 @@ public struct TextSourcesView: View {
     private var answersContent: some View {
         VStack(alignment: .leading, spacing: 14) {
                 Text(workflowText(legacyLanguage, "consistency.legacy.TextSourcesView.141")).font(.headline)
-                TextSourcesQuestionEditor(value: notebook.question, editEpoch: questionEditEpoch,
+                NativeTextEditor(value: notebook.question, editEpoch: questionEditEpoch,
                     isEditable: !isSaving) { value in
                     actions.changeQuestion(value)
                     // Even a repeated rejected edit must redraw the authoritative value.

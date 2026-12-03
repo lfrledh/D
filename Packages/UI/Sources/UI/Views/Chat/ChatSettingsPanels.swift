@@ -33,7 +33,7 @@ struct ChatDefaultsSettingsPanel: View {
                  ? t("defaults.temporaryScope", "Applies only to new conversations in this temporary workspace; kept in memory.", "仅用于此临时工作区的新会话，保存在内存中。")
                  : t("defaults.appScope", "Saved in application preferences. Existing conversations are unchanged.", "保存于应用偏好，不回写已有会话。"))
                 .font(.caption).foregroundStyle(.secondary)
-            TextSourcesQuestionEditor(value: draft, editEpoch: 0, isEditable: true,
+            NativeTextEditor(value: draft, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "settings-default-rules", onEdit: { draft = $0 },
                 transparentBackground: true, foregroundColor: NSColor(preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                 .frame(height: 140).padding(8).workbenchPanel(cornerRadius: 10)

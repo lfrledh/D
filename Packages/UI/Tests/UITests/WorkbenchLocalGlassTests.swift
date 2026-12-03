@@ -464,7 +464,7 @@ private actor LocalGlassNoInference: InferenceEngine {
                 TextField("Number", value: .constant(42), format: .number)
                 TextField("Note", text: .constant("多行说明\nunchanged"), axis: .vertical).lineLimit(2...4)
                 TextEditor(text: .constant("Multi-line\n内容")).frame(height: 80).workbenchInputSurface()
-                TextSourcesQuestionEditor(value: "原生输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
+                NativeTextEditor(value: "原生输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
                     .frame(height: 80).workbenchInputSurface()
             }.environment(\.chatDisplayPreferences, preferences).environment(\.colorScheme, scheme)
         }
@@ -520,7 +520,7 @@ private actor LocalGlassNoInference: InferenceEngine {
                     document = try! TextDraftDocument(id: document.id, text: text)
                 }, onSelection: { _ in })
             } else {
-                TextSourcesQuestionEditor(value: value, editEpoch: 0, isEditable: true, onEdit: { value = $0 })
+                NativeTextEditor(value: value, editEpoch: 0, isEditable: true, onEdit: { value = $0 })
             }
         }
         func content() -> some View {

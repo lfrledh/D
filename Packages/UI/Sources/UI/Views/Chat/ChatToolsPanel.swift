@@ -189,7 +189,7 @@ struct ChatToolsPanel: View {
                     "path": "/inputs/input-\(index + 1).csv", "name": item.name
                 ])).font(.caption.monospaced()).textSelection(.enabled)
             }
-            TextSourcesQuestionEditor(value: pythonCode, editEpoch: 0, isEditable: !chat.isToolRunning,
+            NativeTextEditor(value: pythonCode, editEpoch: 0, isEditable: !chat.isToolRunning,
                 accessibilityIdentifier: "chat-python-code", onEdit: { pythonCode = $0 }).frame(height: 180).workbenchInputSurface()
             DisclosureGroup(workflowText(copyLanguage, "chat.toolsPanel.pythonExamples")) {
                 Text(workflowText(copyLanguage, "chat.toolsPanel.useCsvStatisticsFromPythonSStandardLibraryDResult")).font(.caption)

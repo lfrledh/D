@@ -188,7 +188,7 @@ import Testing
         func content(_ heading: String) -> some View {
             VStack {
                 Text(heading)
-                TextSourcesQuestionEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
+                NativeTextEditor(value: "保留输入", editEpoch: 0, isEditable: true, onEdit: { _ in })
             }.modifier(WorkbenchCanvasModifier(state: state, stylesWindowTitlebar: true))
         }
         let host = NSHostingView(rootView: content("Visible workbench foreground"))
@@ -680,7 +680,7 @@ private enum ConsistencyPage: String, CaseIterable { case settings, assets, hist
         VStack(spacing:0) {
             WorkbenchSidebarTabs(title:"Tools",selection:$state.selection,choices:ConsistencyPage.allCases.map { ($0,$0.rawValue) })
             WorkbenchSidebarPages(selection:state.selection,choices:ConsistencyPage.allCases,identifier:"consistency-page") { page in
-                TextSourcesQuestionEditor(value:state.text[page] ?? "",editEpoch:0,isEditable:true,onEdit:{state.text[page]=$0})
+                NativeTextEditor(value:state.text[page] ?? "",editEpoch:0,isEditable:true,onEdit:{state.text[page]=$0})
             }
         }
     }

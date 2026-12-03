@@ -47,7 +47,7 @@ struct ChatOutputFormatPanel: View {
                 if kind == .schema {
                     Text(workflowText(language, "chat.outputFormatPanel.dWorkflowDataSchemaCodableJSONNotGeneralJSONSchemaExampleA"))
                         .font(.caption).foregroundStyle(.secondary)
-                    TextSourcesQuestionEditor(value: schemaText, editEpoch: 0, isEditable: true,
+                    NativeTextEditor(value: schemaText, editEpoch: 0, isEditable: true,
                         accessibilityIdentifier: "chat-output-schema-" + sessionID.uuidString, onEdit: { schemaText = $0 })
                         .frame(height: 120).workbenchInputSurface()
                     Button(workflowText(language, "chat.outputFormatPanel.insertRecordExample")) {
