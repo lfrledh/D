@@ -220,3 +220,31 @@ WP0 盘点时，若发现别的模型也只能从旧工作区使用（例如 `au
 | R6.3 型号 | 定位到三款旧 Stable Audio 的取得、投影与选择入口。Qixuan 有独立运行工具，未发现普通 App 的旧页生成入口 | 仍未执行断开后的编译与三类冒烟。已有模型文件、记录和入口保全。 |
 
 证据在 `D-Development/AgentTrials/D-REL-01/run-20261203-r6/legacy-audit/`。其中 `wp0-findings.md` 列出逐项查看/导出和功能去向，`selected-projects.json` 保存脱敏清单与前后摘要，`type-references.json` 和 `view-function-index.json` 定位真实调用。待设计方决定后先验证原项目可查看、导出和往返保存，再执行 WP1。
+
+<a id="legacy01-designer-20261204"></a>
+### 设计方结论 · 2026-12-04（停点 A 的处置）
+
+**R6.1 旧内容**：用户确认这些都是测试留下的痕迹，**不需要保留，也不需要查看或导出的入口**。包括未发布的文稿、摘录、填过的问题、音频片段与备注。
+- 不做迁移，不补查看界面。
+- R1 仍然有效：
+  - 不删除、不改写项目文件里的这些数据；
+  - 解码继续接受旧值，旧项目照常打开、保存。
+
+**R6.2 共用代码**：以下保留，按 R3 先搬到中性位置，再删旧视图：
+- `ArtworkZoom`、`PixelCanvas` 及其下的两个画布类；
+- 具名项目选择器；
+- 原生文字编辑器。
+
+`D/DApp.swift`（启动降级入口与主菜单）加入允许路径，只限删除指向旧工作区的入口和菜单项。
+
+**R6.3 模型**：按 R7 执行。
+
+**补充**：`ExecutionRecommendations`（`DWorkbench/Models/ExecutionRecommendations.swift`）只被旧文字页使用（`ProjectDocumentsView.swift:411`）。WP3 确认没有其他引用后，连同 `WorkbenchModel.executionRecommendations` 一起删除。问题总表 R018 随之关闭。
+
+**之后的停点**：
+- R6 不再作为停点。
+- WP1–WP3 里如果又遇到“不确定是否共用”的代码：
+  - 保留它，不删；
+  - 在记录里列出；
+  - 继续往下做。
+- 本批做完 WP1–WP5。
