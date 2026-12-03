@@ -15,7 +15,8 @@ struct WorkflowCanvasViewportTests {
         defer { window.close() }
         let bounds = WorkbenchPressBounds()
         bounds.view = plate
-        let observer = WorkbenchPressObserver(target: nil, action: nil)
+        let recognition = PassivePressActionCounter()
+        let observer = WorkbenchPressObserver(target: recognition, action: #selector(PassivePressActionCounter.observe(_:)))
         let click = NSClickGestureRecognizer(target: nil, action: nil)
         plate.addGestureRecognizer(observer)
         observer.contains = { bounds.contains($0, shape: WorkbenchControlShape.block) }
@@ -40,7 +41,10 @@ struct WorkflowCanvasViewportTests {
         try observer.mouseDragged(with: event(.leftMouseDragged, -1, 26))
         try observer.mouseDragged(with: event(.leftMouseDragged, 2, 26))
         try observer.mouseUp(with: event(.leftMouseUp, 2, 26))
-        #expect(changes == [true, false, true, false] && observer.state == .failed)
+        #expect(changes == [true, false, true, false])
+        // AppKit can already have reset a failed recognizer to .possible.
+        #expect(observer.state == .failed || observer.state == .possible)
+        #expect(recognition.count == 0)
         observer.reset()
         try observer.mouseDown(with: event(.leftMouseDown, 2, 26))
         try observer.mouseDragged(with: event(.leftMouseDragged, 10, 26))
@@ -540,6 +544,11 @@ struct WorkflowCanvasViewportTests {
             #expect(abs(restored.y - visible.y) < 0.0001)
         }
     }
+}
+
+@MainActor private final class PassivePressActionCounter: NSObject {
+    private(set) var count = 0
+    @objc func observe(_ sender: NSGestureRecognizer) { count += 1 }
 }
 
 @MainActor private final class CursorFixtureWindow: NSWindow {

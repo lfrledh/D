@@ -211,7 +211,7 @@ import UniformTypeIdentifiers
                 let text = layoutText(language, key, arguments: ["name": "User title", "source": "Document A", "target": "Graph B"])
                 #expect(!text.isEmpty && !text.contains("layoutInteraction.") && !text.contains("{"), "Resolve the actual bundled sentence, including placeholders")
             }
-            #expect(layoutText(language, "quick") == (locale == "en" ? "Quick Generate" : "快速生成"))
+            #expect(layoutText(language, "quick") == (locale == "en" ? "Quick Generation" : "快速生成"))
             #expect(layoutText(language, "workflow") == (locale == "en" ? "Node Workflow" : "节点工作流"))
             #expect(layoutText(language, "currentProject", arguments: ["name": "User title"]).contains("User title"))
         }
