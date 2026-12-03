@@ -199,4 +199,4 @@ F2 之后，有两类失败：
 
 ### G1 · 普通窗口的搁置与重开
 
-在 `792f96a3` 的英文和简体中文窗口中，分别引入一份专属 QA 损坏记录。界面显示记录及可操作范围，明确确认后在同卷搁置。复核了归档位置、文件身份、原字节及说明文件。正常退出再开，原提示消失，原偏好和项目已恢复。两语的前后实图见本轮证据内 `normal/en/g1-finder-en/`、`normal/zh-Hans/g1-finder-zh-Hans/`。这两场的 Finder 全局选中数量为零，目标窗口及文件选中另行核对。
+在 `792f96a3` 的英文和简体中文窗口中，分别引入一份专属 QA 损坏记录。界面显示记录及可操作范围，明确确认后在同卷搁置。复核了归档位置、文件身份、原字节及说明文件。正常退出再开，原提示消失，原偏好和项目已恢复。两语的前后实图见本轮证据内 `normal/en/g1-finder-en/`、`normal/zh-Hans/g1-finder-zh-Hans/`。这两场未取得 Finder 的全局选中结果。后续在同一普通候选上分别点击两语界面的“在访达中显示”：点击前均未打开目标目录，点击后各找到唯一对应目录的 Finder 窗口，并在该窗口读回选中的原始 ace-preparation.json。随后的同卷搁置、正常退出和重开均通过。两次独立读数见 `normal/en/g1-target-window-en/receipt.json` 和 `normal/zh-Hans/g1-target-window-zh-Hans/receipt.json`。
