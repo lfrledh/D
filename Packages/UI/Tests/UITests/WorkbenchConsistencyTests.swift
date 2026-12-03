@@ -354,6 +354,45 @@ import Testing
         #expect(activated == ["first", "second", "child-a", "child-b"])
     }
 
+    @Test(arguments: [false, true])
+    func popupMenuRowRoutesCenterAndRoundedCorners(nativeGlass: Bool) async throws {
+        let w = window()
+        defer { w.close() }
+        let host = try #require(w.contentView)
+        let anchor = NSView(frame: .init(x: 320, y: 110, width: 28, height: 28))
+        host.addSubview(anchor)
+        var popupStyle = style()
+        popupStyle.nativeGlass = nativeGlass
+        let popup = try #require(WorkbenchPopupOverlay.present(
+            from: anchor, contextID: "result", title: "More",
+            items: [.init(id: "details", title: "Details", action: {}),
+                    .init(id: "export", title: "Export", action: {})],
+            style: popupStyle, validContext: { true }))
+        defer { popup.cancel(restoreFocus: false) }
+        try await settle(popup)
+        let row = try button("details", in: popup)
+        let container = try #require(popup.superview)
+        let body = row.bounds
+        let shape = WorkbenchControlShape.block.path(in: body)
+        func routedToRow(_ point: CGPoint) -> Bool {
+            let parentPoint = row.convert(point, to: container.superview)
+            let hit = container.hitTest(parentPoint)
+            return hit === row || hit?.isDescendant(of: row) == true
+        }
+        #expect(routedToRow(.init(x: body.midX, y: body.midY)))
+        for anchorX in [body.minX, body.maxX] {
+            for anchorY in [body.minY, body.maxY] {
+                // Both sides of the native 10 pt rounded row's diagonal edge, in the row's own space.
+                for (offset, expected) in [(CGFloat(3.54), true), (CGFloat(2.26), false)] {
+                    let point = CGPoint(x: anchorX + (anchorX == body.minX ? offset : -offset),
+                                        y: anchorY + (anchorY == body.minY ? offset : -offset))
+                    #expect(shape.contains(point) == expected)
+                    #expect(routedToRow(point) == expected)
+                }
+            }
+        }
+    }
+
     @Test func popupUsesCapturedCommandWhileLanguageRefreshesItsLabel() async throws {
         let w = window(); defer { w.close() }
         let anchor = NSView(frame: .init(x: 20,y: 20,width: 40,height: 30)); w.contentView?.addSubview(anchor)
