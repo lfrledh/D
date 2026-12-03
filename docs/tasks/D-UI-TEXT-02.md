@@ -143,3 +143,5 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 | 内层节点按目标运行 | 条件分支和循环内部提供“返回上一级”。WorkspaceProjection 在预览与提交时都检查最外层，控制器的 outerWorkflowRequired 未证明可由普通界面触发。 |
 
 改写后中文 123 个键含“流程”、6 个含“恢复保存”，两类交集 1 个；英文包均为 0。逐项位置及已有索引的可达性标注见外盘 `D-REL-01/run-20261204-r7/text/remaining-terms.tsv`。这两项只盘点，未实施额外改写。
+
+普通候选 `792f96a3` 中，实际导入一份外层格式可识别、消息字段结构损坏的 Open WebUI 文件。两种语言都显示本批的结构错误摘要，导入按钮禁用。首次测试文件的标题在外层，实际命中另一条“不支持的格式”；验收使用更正后的专属文件。原图与窗口读回位于本轮 `normal/en/import/import-error.png` 和 `normal/zh-Hans/import/import-error.png`。
