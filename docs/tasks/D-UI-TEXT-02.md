@@ -147,3 +147,7 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 普通候选 `792f96a3` 中，实际导入一份外层格式可识别、消息字段结构损坏的 Open WebUI 文件。两种语言都显示本批的结构错误摘要，导入按钮禁用。首次测试文件的标题在外层，实际命中另一条“不支持的格式”；验收使用更正后的专属文件。原图与窗口读回位于本轮 `normal/en/import/import-error.png` 和 `normal/zh-Hans/import/import-error.png`。
 
 两种语言的已停止节点均在同一普通候选内打开。使用已保存且状态为取消的工作流和节点，分别核对窗口标签及截图。原图和实际显示读回在本轮 `workers/legacy-review/captures/`。这里只核对已停止状态的呈现；发起、取消一笔新推理和资源释放各有独立验收。
+
+### r7 · 普通节点另一个 SwiftF0 标题入口
+
+同一普通候选的中文工作流里，音高节点副标题实际显示了 `modelNode.owned.c135`。无障碍读回也含该键。图名和合成内容保持原样。此处由 `WorkflowGraphSurface.swift` 的 `WorkflowNodeCard.subtitle` 直接拼入 `modelDescriptor.title`，与本批指定的 `ProjectSession.swift` 显示入口分开。两份语言包已有对应标题。修复需要允许节点卡在展示时解析已有键，并在中英文核对卡片和辅助说明。原图在本轮 `evidence/child/after-792f96a36835b908ad46d7e2e3fea1ea53fa7a29/20261203T194447470239Z/light/prepare/scene-before-input.png`。
