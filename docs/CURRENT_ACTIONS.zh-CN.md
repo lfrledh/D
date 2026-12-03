@@ -6,6 +6,8 @@
 
 本批[四项核心修复](tasks/D-FIX-01.md)、[旧工作区去向](tasks/D-LEGACY-01.md)、[子面板](tasks/D-UI-CHILD-01.md)、[文字第二期](tasks/D-UI-TEXT-02.md)和[发行走查](tasks/D-REL-01.md)使用同一证据目录 `D-Development/AgentTrials/D-REL-01/run-20261203-r6`。本机普通 App 的免认证 XCUITest、实际按键及独立窗口的旁白查找已复核，输入源及旁白已恢复。权限见 `preflight/stage0.json`。
 
+旧工作区退役已在 [WP0](tasks/D-LEGACY-01.md#wp0--旧数据可见性与退役停点2026-12-03) 遇到 R6.1 停点。已有非空未发布文稿、摘录和录音备注依赖旧入口，设计方需决定它们的查看或导出位置。施工线保留旧入口及已有数据。
+
 ## r5 交付时的记录 · 顶栏、子窗口玻璃与文字校对第一期（2026-12-03）
 
 本轮普通 Release 为 `9aafa0698444a91107377b2f0dcb144581cecfe5`，随包引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。应用位于 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/candidates/9aafa0698444a91107377b2f0dcb144581cecfe5/D.app`。上一批 MENU-01 和 GLASS-02 已获用户接纳，main 已快进至 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。本轮产品在施工分支供审阅，用户确认后再接纳到 main。当前普通 App 的实际见证按任务分别登记。[顶栏与点击](tasks/D-UI-HIT-01.md#记录) · [子窗口玻璃](tasks/D-UI-GLASS-03.md#记录) · [文字校对](tasks/D-UI-TEXT-01.md#记录)
