@@ -30,8 +30,11 @@ struct WorkbenchSegmentGeometry: Equatable {
                        previewPosition: CGFloat, available: Set<Int>, original: Int) -> Int? {
         // A tap belongs to the fixed button under the pointer, even as the selection
         // lens travels across it. A drag continues from the lens the user grabbed.
-        if !didDrag, let item = hoveredItem(at: start, available: available),
-           hoveredItem(at: point, available: available) == item { return item }
+        if !didDrag {
+            guard let item = hoveredItem(at: start, available: available),
+                  hoveredItem(at: point, available: available) == item else { return nil }
+            return item
+        }
         return target(previewPosition, available: available, original: original)
     }
     func target(_ position: CGFloat, available: Set<Int>, original: Int) -> Int? {

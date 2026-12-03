@@ -109,16 +109,21 @@ import Testing
     @Test func movingCategoryLensLeavesClicksWithTheButtonUnderThePointer() {
         let geometry = WorkbenchSegmentGeometry(length: 230, thickness: 28, compactNavigation: true)
         let available: Set<Int> = [0, 1, 2, 3]
-        let movingPosition: CGFloat = 1.6
+        let movingPosition: CGFloat = 1.35
         let video = geometry.lens(2, engagement: 0)
         let edge = CGPoint(x: video.minX + 1, y: video.midY)
         #expect(WorkbenchSegmentGeometry.shape.path(in: geometry.lens(movingPosition, engagement: 0)).contains(edge))
         #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
-                                       previewPosition: 1.35, available: available, original: 1) == 2)
+                                       previewPosition: movingPosition, available: available, original: 1) == 2)
         #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: true,
-                                       previewPosition: 1.35, available: available, original: 1) == 1)
+                                       previewPosition: movingPosition, available: available, original: 1) == 1)
         #expect(geometry.releaseTarget(at: edge, from: edge, didDrag: false,
-                                       previewPosition: 1.35, available: [0, 1, 3], original: 1) == 1)
+                                       previewPosition: movingPosition, available: [0, 1, 3], original: 3) == nil)
+        let gap = CGPoint(x: video.minX - geometry.gap / 2, y: video.midY)
+        #expect(geometry.releaseTarget(at: gap, from: gap, didDrag: false,
+                                       previewPosition: movingPosition, available: available, original: 3) == nil)
+        #expect(geometry.releaseTarget(at: gap, from: edge, didDrag: false,
+                                       previewPosition: movingPosition, available: available, original: 3) == nil)
     }
 
     @Test func categoryLensDragDefersCommitAndCancelsWithoutTakingFocus() throws {
