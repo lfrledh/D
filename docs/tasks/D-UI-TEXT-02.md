@@ -151,3 +151,5 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 ### r7 · 普通节点另一个 SwiftF0 标题入口
 
 同一普通候选的中文工作流里，音高节点副标题实际显示了 `modelNode.owned.c135`。无障碍读回也含该键。图名和合成内容保持原样。此处由 `WorkflowGraphSurface.swift` 的 `WorkflowNodeCard.subtitle` 直接拼入 `modelDescriptor.title`，与本批指定的 `ProjectSession.swift` 显示入口分开。两份语言包已有对应标题。修复需要允许节点卡在展示时解析已有键，并在中英文核对卡片和辅助说明。原图在本轮 `evidence/child/after-792f96a36835b908ad46d7e2e3fea1ea53fa7a29/20261203T194447470239Z/light/prepare/scene-before-input.png`。
+
+英文全新单次生成的任务框实际预填了中文“请写一个简短的创作提案。”，来源是 `WorkflowLanguageOperations.swift` 的 task 默认值。第一次输入验收只核对子串，把英文追加在该句后，已保留这次原始记录。该默认值超出本批 97 行改写范围，归 R010。原始界面读数在 `normal/en/j2-single-function-en/last-ax.txt`。

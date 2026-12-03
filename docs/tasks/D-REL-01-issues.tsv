@@ -40,7 +40,7 @@ I015	普通App保存失败与恢复的剩余验证	三级	待查	D-REL-01 §2	..
 I016	真实卷／授权变化及后台完成链	三级	待查	D-REL-01 §2 J9	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i016	后台完成链/同卷重定位代表已验；卷变化余项	12月1日：外部原件与独立副本的授权、书签/源变化、使用中保护及受管理准备归属按同一模型库实现。
 I018	官方玻璃背景来源和系统菜单视觉证据	1.0 之后	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i018	默认材质与侧栏着色已验；用户观感待审	普通 Release `cddaaf77` 的展开侧栏采用实测下限 0.70。
 I019	本地Release构建与包依赖预检	—	已关闭：并入 D-REL-01 §3	D-REL-01 §3	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i019	663普通Release/完整Archive与桌面冷开已验；回退保护及有限保留已执行	12月1日复用普通缓存/七引擎，仅ACE副本准备、Wan准备清理进入新资源24c4066c；推理数值精度不变。
-I020	商店型产物的首次使用、升级与恢复	二级	开放；英文首次添加/选择/冷开已验，首条回答截断	D-REL-01 §2 J1/J9	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i020	792f96a3：空配置添加实际 Qwen3.5-9B Q4，独立请求到达冻结上限 256。保存 918 字符思考，正文为零，正常退出和冷开保持。J9 模型管理另列。	12月1日：14配置直接读、5原始视频格式副本准备、ACE按真实低内存路线要求完整副本；完整准备包仍可原位。
+I020	商店型产物的首次使用、升级与恢复	二级	开放；中英首次添加、选择和冷开已验，两个首条请求都在思考阶段达到上限	D-REL-01 §2 J1/J9	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i020	792f96a3：两种语言均从空配置添加实际 Qwen3.5-9B Q4，各一次请求达到冻结上限 256。英文保存 918 字符、中文 805 字符思考，两者正文均为空，正常退出和冷开保持。J9 的模型管理和商店安装另验。	12月1日：14配置直接读、5原始视频格式副本准备、ACE按真实低内存路线要求完整副本；完整准备包仍可原位。
 I021	零第三方模型权重随包政策及拆包	待定	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i021	零权重拆包与门禁实现/本地产物通过	最终Store制品仍核零权重；未知疑似随包权重保留检查。
 I022	首版功能、硬件及支持承诺	发行事项	待查	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i022	Mac App Store渠道已定；正式承诺待冻结	当前决定：首发尽量全球、默认英文＋简体中文；支持方向GitHub Issues＋专用邮箱，公开URL/邮箱未定，第二台Mac条件未取得。
 I023	最小资产容器／画布人工筛选	三级	待查	D-REL-01 §2 J8	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i023	容器工程/真实拖放/typed保存已验；余项未验	任意opaque、VoiceOver及跨状态组合仍分级；不建新调度器。
