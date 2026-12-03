@@ -1,5 +1,6 @@
 import CryptoKit
 import Darwin
+import Darwin.sys.acl
 import Foundation
 
 struct ModelFileIdentity: Codable, Equatable, Sendable {
@@ -168,6 +169,7 @@ final class ModelDirectory: Sendable {
     }
 
     func atomicWrite(_ data: Data, to path: String, replace: Bool = true,
+                     beforeRename: () throws -> Void = {},
                      afterRename: (@Sendable () throws -> Void)? = nil) throws {
         try validateLocation()
         let (parent, name) = try parent(path, create: true)
@@ -178,14 +180,22 @@ final class ModelDirectory: Sendable {
         defer { Darwin.close(fd); _ = unlinkat(parent, temporary, 0) }
         try Self.write(data, to: fd)
         guard fsync(fd) == 0 else { throw Self.failure("保存状态文件", presentationCode: "model.fileFailure.saveState") }
-        if replace {
+        func destinationIdentity() throws -> ModelFileIdentity? {
             var existing = stat()
             if fstatat(parent, name, &existing, AT_SYMLINK_NOFOLLOW) == 0 {
                 guard existing.st_mode & S_IFMT == S_IFREG, existing.st_nlink == 1 else { throw ModelLibraryError.unsafePath("拒绝替换异常状态文件。", presentationCode: "model.failure.stateReplacementRejected") }
+                return ModelFileIdentity(existing)
             } else if errno != ENOENT { throw Self.failure("检查状态文件", presentationCode: "model.fileFailure.inspectState") }
+            return nil
         }
+        let previous = try replace ? destinationIdentity() : nil
         try validateLocation()
-        let flags: UInt32 = replace ? 0 : UInt32(RENAME_EXCL)
+        try beforeRename()
+        try validateLocation()
+        if replace, try destinationIdentity() != previous {
+            throw ModelLibraryError.unsafePath("State destination changed before publication.", presentationCode: "model.failure.stateReplacementRejected")
+        }
+        let flags: UInt32 = replace && previous != nil ? 0 : UInt32(RENAME_EXCL)
         guard renameatx_np(parent, temporary, parent, name, flags) == 0 else { throw Self.failure("提交状态文件", presentationCode: "model.fileFailure.commitState") }
         do { try afterRename?() }
         catch { throw ModelAtomicWriteError.publishedButUnsynced(.storage("状态文件已替换，但目录同步未确认：\(error.localizedDescription)")) }
@@ -420,6 +430,47 @@ final class ModelDirectory: Sendable {
         }
         try validateLocation()
         guard fsync(descriptor) == 0 else { throw Self.failure("保存删除结果", presentationCode: "model.fileFailure.saveDeletionResult") }
+    }
+
+    /// Check every reachable leaf before ACE retirement starts. The deletion
+    /// loop also checks the current leaf again against changes during retirement.
+    func requireACELeafRemoval(_ path: String, expected: ModelFileIdentity) throws {
+        let fd = try openFile(path); defer { Darwin.close(fd) }
+        guard try Self.identity(fd, regular: true) == expected else {
+            throw ModelLibraryError.unsafePath("Prepared file identity changed.", presentationCode: "model.failure.deletionIdentityChanged")
+        }
+        try Self.requireACEEntryChange(fd, permissions: [ACL_DELETE], code: "model.fileFailure.removeVerifiedFile")
+    }
+
+    static func requireACEEntryChange(_ fd: Int32, permissions: [acl_perm_t], code: String) throws {
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw failure("Inspect ACE retirement permissions", presentationCode: code) }
+        let restricted = UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND | SF_RESTRICTED | SF_NOUNLINK)
+        guard info.st_flags & restricted == 0 else {
+            throw failure("ACE retirement entry is protected", code: EPERM, presentationCode: code)
+        }
+        guard let acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) else {
+            guard errno == ENOENT || errno == EOPNOTSUPP || errno == ENOTSUP else { throw failure("Inspect ACE retirement ACL", presentationCode: code) }
+            return
+        }
+        defer { _ = acl_free(UnsafeMutableRawPointer(acl)) }
+        var entry: acl_entry_t?
+        var cursor = Int32(ACL_FIRST_ENTRY.rawValue)
+        while acl_get_entry(acl, cursor, &entry) == 0, let entry {
+            cursor = Int32(ACL_NEXT_ENTRY.rawValue)
+            var tag = ACL_UNDEFINED_TAG
+            guard acl_get_tag_type(entry, &tag) == 0 else { throw failure("Inspect ACE retirement ACL entry", presentationCode: code) }
+            guard tag == ACL_EXTENDED_DENY else { continue }
+            var rights: acl_permset_t?
+            guard acl_get_permset(entry, &rights) == 0, let rights else { throw failure("Inspect ACE retirement ACL permissions", presentationCode: code) }
+            for permission in permissions {
+                let denied = acl_get_perm_np(rights, permission)
+                guard denied == 0 else {
+                    throw failure("ACE retirement ACL does not establish deletion access", code: denied == 1 ? EACCES : errno, presentationCode: code)
+                }
+            }
+        }
+        guard errno == EINVAL else { throw failure("Read ACE retirement ACL", presentationCode: code) }
     }
 
     static func identity(_ fd: Int32, regular: Bool) throws -> ModelFileIdentity {

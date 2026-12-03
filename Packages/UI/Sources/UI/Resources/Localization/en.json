@@ -3,6 +3,8 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "model.failure.recoveryPendingForModel": "An unfinished preparation step for this model couldn't be recovered, so it can't be used for now. All files were kept.",
+    "model.library.recoveryPending": "A model library operation couldn't be recovered. Installed models still work. New model preparation is paused until recovery succeeds. D will try again the next time it starts.",
     "workflow.operation.d.image.flux2-dev.field.referenceAutoFit.help": "Reference images must be 256–2048 pixels per side, in multiples of 32. When this is on, images that don't fit are scaled down and center-cropped. The originals aren't changed.",
     "workflow.operation.d.image.flux2-dev.field.referenceAutoFit": "Auto-Fit Reference Images",
     "workflow.operation.d.image.generate.field.referenceAutoFit.help": "Reference images must be 256–2048 pixels per side, in multiples of 32. When this is on, images that don't fit are scaled down and center-cropped. The originals aren't changed.",

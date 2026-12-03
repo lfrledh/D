@@ -55,7 +55,8 @@ public struct ModelLibraryView: View {
             switch model.resourceFilter {
             case "registered": include = record.registrationState == .registered
             case "unregistered": include = record.registrationState != .registered
-            case "attention": include = resource.control.fileState != .verified || record.state == .preparationRequired || record.error != nil
+            case "attention": include = resource.control.fileState != .verified || record.state == .preparationRequired || record.error != nil ||
+                model.snapshot?.aceFinalizationIssues[record.id] != nil
             case "unavailable": include = record.availability != .available
             default: include = true
             }
@@ -79,9 +80,33 @@ public struct ModelLibraryView: View {
     }
     public var body: some View {
         VStack(spacing: 0) {
+            if let issue = model.snapshot?.aceRecoveryIssue {
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "exclamationmark.triangle")
+                    Text(workflowText(language, "model.library.recoveryPending"))
+                    Spacer()
+                }.font(.callout).padding(12).background(.orange.opacity(0.1))
+                    .help(workflowText(language, issue.code ?? "modelManagement.operationFailed", arguments: issue.arguments ?? [:]))
+                    .accessibilityIdentifier("model-manager-ace-recovery")
+            }
             if let error = model.errorMessage ?? model.snapshot?.queueError {
-                HStack { Image(systemName: "exclamationmark.triangle"); WorkbenchIssueText(raw: error, key: model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode, arguments: model.errorMessage != nil ? model.errorArguments : model.snapshot?.queueErrorArguments ?? [:]).textSelection(.enabled); Spacer(); Button(text("dismiss", "收起")) { model.clearError() } }
-                    .font(.callout).padding(12).background(.orange.opacity(0.1))
+                let code = model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode
+                let arguments = model.errorMessage != nil ? model.errorArguments : model.snapshot?.queueErrorArguments ?? [:]
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "exclamationmark.triangle")
+                    VStack(alignment: .leading) {
+                        WorkbenchIssueText(raw: error, key: code, arguments: arguments)
+                        if code == "model.library.recoveryPending" || code == "model.failure.recoveryPendingForModel",
+                           let cause = arguments["causeCode"] {
+                            let details = Dictionary(uniqueKeysWithValues: arguments.compactMap { key, value in
+                                key.hasPrefix("cause.") ? (String(key.dropFirst(6)), value) : nil
+                            })
+                            Text(workflowText(language, cause, arguments: details)).font(.caption)
+                        }
+                    }.textSelection(.enabled)
+                    Spacer()
+                    Button(text("dismiss", "收起")) { model.clearError() }
+                }.font(.callout).padding(12).background(.orange.opacity(0.1))
             }
             if let notice = model.preparationNotice { Text(notice).font(.callout).padding(8) }
             if let operation = model.globalOperation {
@@ -311,6 +336,10 @@ public struct ModelLibraryView: View {
                             Text(fileState(resource)); Text("·"); Text(registration(resource.record.registrationState)); Text("·"); Text(preparation(resource)); Spacer()
                             Text(ModelLibraryModel.formatBytes(resource.record.totalBytes))
                         }.font(.caption).foregroundStyle(.secondary)
+                        if model.snapshot?.aceRecoveryModelIDs.contains(resource.record.id) == true {
+                            Text(workflowText(language, "model.failure.recoveryPendingForModel"))
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                         Text((model.presentationEntry(for: resource.record)?.repository ?? "") + " · " + shortLocation(resource)).font(.caption).lineLimit(1).truncationMode(.middle)
                     }.padding(.vertical, 7).tag(resource.id).contentShape(Rectangle())
                         .onTapGesture { model.selectedResource = resource.id; narrowDetail = true }
@@ -387,7 +416,16 @@ public struct ModelLibraryView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             if let reason = record.locationIssue { Text(text(reason.rawValue)).foregroundStyle(.orange) }
+            let recoveryPending = model.snapshot?.aceRecoveryModelIDs.contains(record.id) == true
+            if recoveryPending {
+                Text(workflowText(language, "model.failure.recoveryPendingForModel"))
+                    .font(.callout).foregroundStyle(.orange)
+                    .accessibilityIdentifier("model-manager-ace-recovery-model")
+            }
             if let error = record.error { ModelLibraryFailureText(raw: error, space: record.spaceFailure, code: record.errorCode, arguments: record.errorArguments ?? [:]) }
+            if let issue = model.snapshot?.aceFinalizationIssues[record.id] {
+                ModelLibraryFailureText(raw: issue.reason, space: nil, code: issue.code, arguments: issue.arguments ?? [:])
+            }
             VStack(alignment: .leading, spacing: 10) {
                 if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution, record.storage == .managed {
                     Button(text("completeTokenizer", "")) { Task { await model.continueResource(resource) } }
@@ -423,7 +461,7 @@ public struct ModelLibraryView: View {
                         Button(model.rootURL == nil ? text("chooseRootThenCopy", "选择模型库后复制…") : text("copy", "复制到 D 模型库…")) { presentLocalFiles(copying: record.id) }.disabled(!model.canChooseRoot)
                     }
                     Button(text("relink", "重新定位或授权…")) { Task { await model.relink(record.id) } }.disabled(!model.canChooseRoot)
-                } else if record.availability != .available {
+                } else if record.availability != .available, !recoveryPending {
                     Button(text("relink", "重新定位或授权…")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                 }
                 if (canSelect || model.selectionAction != nil),

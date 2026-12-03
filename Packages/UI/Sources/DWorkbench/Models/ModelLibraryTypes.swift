@@ -262,6 +262,9 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var queueError: String? = nil
     public var queueErrorCode: String? = nil
     public var queueErrorArguments: [String: String]? = nil
+    public var aceRecoveryIssue: WorkflowIssue? = nil
+    public var aceRecoveryModelIDs: Set<ModelID> = []
+    public var aceFinalizationIssues: [ModelID: WorkflowIssue] = [:]
 }
 
 public struct ModelCopyProgress: Sendable, Equatable {

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import DInference
 import Foundation
 import Testing
@@ -18,7 +19,8 @@ private struct ACEFileFixture: Sendable {
     }
     init() throws {
         let temp = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
-        root = temp.appendingPathComponent("D-ACEFiles-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        root = try ModelDirectory.canonicalURL(temp).appendingPathComponent("D-ACEFiles-" + UUID().uuidString)
         source = root.appendingPathComponent("source"); state = root.appendingPathComponent("state"); destination = root.appendingPathComponent("library")
         let prefix = ModelACEPreparation.checkpoint
         var contents: [String: Data] = ["tokenizer/config.json": Data("{}".utf8), "vae/weights.bin": Data([1, 2, 3]), "embedding/weights.bin": Data([4, 5])]
@@ -66,6 +68,14 @@ private struct ACEFileFixture: Sendable {
             ace: .init(vocal: .instrumental, steps: 8, guidanceScale: 1, loadingStrategy: .ssdLayered))))
     }
     func clean() { try? FileManager.default.removeItem(at: root) }
+    var installations: URL { destination.appendingPathComponent(".d-model-library/Installations") }
+    var staging: URL { destination.appendingPathComponent(".d-model-library/Staging") }
+    func pendingContent() throws -> ModelDirectory {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: state.appendingPathComponent("ace-preparation.json")))
+        let intent = try #require(object as? [String: Any])
+        let leaf = try #require(intent["leaf"] as? String)
+        return try ModelDirectory(staging.appendingPathComponent(leaf + "/Content"))
+    }
 }
 
 @Suite(.serialized) struct ModelACEPreparationTests {
@@ -175,12 +185,16 @@ private struct ACEFileFixture: Sendable {
         await #expect(throws: (any Error).self) { _ = try await library.prepareModelFiles(proposal) }
         let first = try #require(await library.snapshot().resources.first { $0.record.storage == .managed })
         let root = try ModelDirectory(try #require(first.record.directory))
-        let before = try root.requiredTree(paths: Set(ModelACEPreparation.requiredFiles(in: root, entry: f.entry).map(\.path)))
+        let stage = try f.pendingContent()
+        let before = try stage.entries()
+        #expect(!FileManager.default.fileExists(atPath: root.url.appendingPathComponent(ModelACEPreparation.directory).path))
         let next = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
         #expect(next.additionalBytes == 0 && next.alreadyAuthorized)
         let lease = try await library.prepareModelFiles(next)
         #expect(lease.modelID == first.record.id)
-        #expect(try root.requiredTree(paths: Set(before.files.keys)) == before)
+        let published = try root.child(ModelACEPreparation.directory)
+        #expect(published.identity.sameNode(stage.identity))
+        #expect(try published.entries() == before)
         await library.release(lease); try await library.shutdown()
     }
 
@@ -241,14 +255,17 @@ private struct ACEFileFixture: Sendable {
         await #expect(throws: (any Error).self) { _ = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil) }
         let before = try #require(await library!.snapshot().resources.first { $0.record.storage == .managed })
         let root = try ModelDirectory(try #require(before.record.directory))
-        let files = try ModelACEPreparation.requiredFiles(in: root, entry: f.entry)
-        let tree = try root.requiredTree(paths: Set(files.map(\.path)))
+        let stage = try f.pendingContent()
+        let tree = try stage.entries()
         try await library!.shutdown(); library = nil
         library = try await f.library(available: 64 * 1024 * 1024 + 1)
+        #expect(await library!.snapshot().records.first { $0.id == before.record.id }?.registrationState == .unregistered)
         #expect(try await library!.localFileSpace(selection)?.additionalBytes == 0)
         let next = try await library!.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
         #expect(next == before.record.id)
-        #expect(try root.requiredTree(paths: Set(tree.files.keys)) == tree)
+        let published = try root.child(ModelACEPreparation.directory)
+        #expect(published.identity.sameNode(stage.identity))
+        #expect(try published.entries() == tree)
         try await library!.shutdown()
     }
 
@@ -498,6 +515,661 @@ private struct ACEFileFixture: Sendable {
 
 }
 
+
+@Suite(.serialized) struct ModelACERecoveryTests {
+    enum Fault: String, CaseIterable, Sendable {
+        case attachmentOwner, attachmentSource, attachmentStage, attachmentClosure, attachmentPublished
+        case attachmentIntent, attachmentMarker, attachmentUnknownStage, attachmentSave, attachmentCorrupt, attachmentOrphan
+        case attachmentUnsafeAddress, attachmentSize, attachmentMove, attachmentIndexRename, attachmentPublishPermission, attachmentRetirePermission
+        case cleanupOwner, cleanupSource, cleanupDerived, cleanupClosure, cleanupSave, cleanupCorrupt, cleanupOrphan, cleanupRetirePermission
+        case cleanupIndexRename, cleanupOccupiedSlot
+
+        var cleanup: Bool { rawValue.hasPrefix("cleanup") }
+        var libraryWide: Bool { [.attachmentCorrupt, .attachmentOrphan, .cleanupCorrupt, .cleanupOrphan].contains(self) }
+        var cause: String {
+            switch self {
+            case .attachmentOwner, .attachmentIntent, .attachmentMarker, .attachmentUnsafeAddress, .cleanupDerived, .cleanupOccupiedSlot: "model.failure.publicationOwnerChanged"
+            case .attachmentSource, .cleanupSource: "model.failure.sourceReverificationRequired"
+            case .attachmentStage, .attachmentSize: "model.failure.preparedRecoveryFilesChanged"
+            case .attachmentClosure, .attachmentPublished: "model.failure.publishedPreparedModelChanged"
+            case .attachmentUnknownStage: "model.failure.copyUnknownStagingRetained"
+            case .attachmentSave, .attachmentMove, .attachmentIndexRename, .cleanupSave, .cleanupIndexRename: "modelManagement.operationFailed"
+            case .attachmentCorrupt, .cleanupCorrupt: "model.failure.preparedRecoveryInvalid"
+            case .attachmentOrphan, .cleanupOrphan: "model.failure.modelRecordMissing"
+            case .cleanupOwner: "model.failure.modelLeaseActive"
+            case .cleanupClosure: "model.failure.deletionDirectoryChanged"
+            case .attachmentPublishPermission: "model.fileFailure.recoverPreparedPublication"
+            case .attachmentRetirePermission, .cleanupRetirePermission: "model.fileFailure.removeEmptyModelSubdirectory"
+            }
+        }
+    }
+
+    @Test(arguments: Fault.allCases.filter { geteuid() != 0 || !$0.rawValue.hasSuffix("Permission") })
+    func coldRecoveryIsolatesFaultAndKeepsFiles(_ fault: Fault) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(fault, fixture: f, other: other)
+        let repair = try damage(fault, fixture: f, setup: setup)
+        var needsRepair = true
+        defer { if needsRepair { try? repair() } }
+        let before = try fingerprint(f)
+        let blockedCheckpoint: String? = switch fault {
+        case .attachmentSave: "prepared.beforeWrite"
+        case .attachmentMove: "aceAttachment.afterMove"
+        case .attachmentIndexRename: "aceAttachment.beforeIndexRename"
+        case .cleanupSave: "aceCleanup.beforeWrite"
+        case .cleanupIndexRename: "aceCleanup.beforeIndexRename"
+        default: nil
+        }
+        var library: ModelLibrary? = try await open(f, other) { point in
+            if point == blockedCheckpoint {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        let snapshot = await library!.checkAvailability()
+        if fault.libraryWide {
+            #expect(snapshot.aceRecoveryIssue?.code == fault.cause)
+            #expect(snapshot.aceRecoveryModelIDs.isEmpty)
+            #expect(snapshot.records.allSatisfy { $0.availability == .available })
+            await expectBlock("model.library.recoveryPending", cause: fault.cause) {
+                try await library!.clearRebuildableModelFiles(.init(rawValue: setup.id.rawValue))
+            }
+            if fault.cleanup {
+                let indexURL = f.state.appendingPathComponent("index.json")
+                let index = try Data(contentsOf: indexURL)
+                let reuse = try #require(await library!.modelFilePreparation(for: f.request, entryToken: UUID()))
+                #expect(reuse.reusableCopyID == setup.id && reuse.additionalBytes == 0 && reuse.alreadyAuthorized)
+                let reused = try await library!.prepareModelFiles(reuse)
+                #expect(reused.modelID == setup.id)
+                #expect(try await library!.preparationIdentity(for: reused) == ModelACEPreparation.recipe)
+                await library!.release(reused)
+                let local = try await library!.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+                #expect(try await library!.registerLocalFiles(local, storage: .managed, validatePrepared: nil) == setup.id)
+                let installed = try await library!.acquire(setup.id)
+                let alreadyPrepared = InferenceRequest(model: installed.reference, input: f.request.input)
+                #expect(try await library!.modelFilePreparation(for: alreadyPrepared, entryToken: UUID()) == nil)
+                await library!.release(installed)
+                #expect(try Data(contentsOf: indexURL) == index)
+            } else {
+                await expectBlock("model.library.recoveryPending", cause: fault.cause) {
+                    _ = try await library!.modelFilePreparation(for: f.request, entryToken: UUID())
+                }
+            }
+        } else {
+            let id = fault == .cleanupOwner ? setup.originalID : setup.id
+            let blocked = try #require(snapshot.records.first { $0.id == id })
+            #expect(snapshot.aceRecoveryIssue == nil)
+            #expect(snapshot.aceRecoveryModelIDs == [id])
+            #expect(blocked.availability == .unavailable && blocked.errorCode == fault.cause)
+            #expect(snapshot.records.filter { $0.id != id }.allSatisfy { $0.availability == .available })
+            #expect(!snapshot.runnableResources(identity: f.entry.workflowIdentity ?? "").contains { $0.record.id == id })
+            await expectBlock("model.failure.recoveryPendingForModel", cause: fault.cause) { _ = try await library!.acquire(id) }
+        }
+        try await expectHealthyModelRuns(setup.healthyID, in: library!)
+        #expect(try fingerprint(f) == before)
+
+        try await library!.shutdown(); library = nil
+        try repair()
+        needsRepair = false
+        library = try await open(f, other)
+        let recovered = await library!.snapshot()
+        #expect(recovered.aceRecoveryIssue == nil && recovered.aceRecoveryModelIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        let result = try await library!.resolve(setup.id)
+        #expect(FileManager.default.fileExists(atPath: result.directory.appendingPathComponent(ModelACEPreparation.directory).path) == !fault.cleanup)
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library!.shutdown()
+    }
+
+    @Test(arguments: ["undecodable", "legacyOwnerChanged", "scopedNameConflict", "secondJournal"])
+    func changedOwnedJournalBecomesLibraryAmbiguity(_ change: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let fresh = try ACEFileFixture(); defer { fresh.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupDerived, fixture: f, other: other)
+        _ = try damage(.cleanupDerived, fixture: f, setup: setup)
+        let journal: URL
+        if change == "scopedNameConflict" || change == "secondJournal" {
+            journal = f.state.appendingPathComponent("ace-cleanup." + setup.id.description + ".json")
+            try FileManager.default.moveItem(at: setup.journal, to: journal)
+        } else {
+            journal = setup.journal
+        }
+        var library: ModelLibrary? = try await open(f, other)
+        #expect(await library!.snapshot().aceRecoveryModelIDs == [setup.id])
+        let cause: String
+        if change == "undecodable" {
+            try Data("{truncated".utf8).write(to: journal, options: .atomic)
+            cause = "model.failure.preparedRecoveryInvalid"
+        } else if change == "secondJournal" {
+            try Data(contentsOf: journal).write(to: setup.journal, options: .withoutOverwriting)
+            cause = "model.failure.publicationOwnerChanged"
+        } else {
+            var changed = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+            changed["id"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(setup.healthyID), options: [.fragmentsAllowed])
+            try JSONSerialization.data(withJSONObject: changed).write(to: journal, options: .atomic)
+            cause = "model.failure.publicationOwnerChanged"
+        }
+        let before = try fingerprint(f)
+        let installed = try await library!.acquire(setup.id)
+        #expect(try await library!.preparationIdentity(for: installed) == ModelACEPreparation.recipe)
+        await library!.release(installed)
+        let snapshot = await library!.snapshot()
+        #expect(snapshot.aceRecoveryModelIDs.isEmpty && snapshot.aceFinalizationIssues.isEmpty)
+        #expect(snapshot.aceRecoveryIssue?.code == cause)
+        try await expectHealthyModelRuns(setup.healthyID, in: library!)
+
+        let newSelection = try await library!.inspectLocalFiles(at: fresh.source, catalogID: f.entry.id, validatePrepared: nil)
+        await expectBlock("model.library.recoveryPending", cause: cause) {
+            _ = try await library!.registerLocalFiles(newSelection, storage: .managed, validatePrepared: nil)
+        }
+        await expectBlock("model.library.recoveryPending", cause: cause) {
+            try await library!.clearRebuildableModelFiles(.init(rawValue: setup.id.rawValue))
+        }
+        #expect(try fingerprint(f) == before)
+        try await library!.shutdown(); library = nil
+
+        if change == "scopedNameConflict" || change == "secondJournal" {
+            let reopened = try await open(f, other)
+            let cold = await reopened.snapshot()
+            #expect(cold.aceRecoveryIssue?.code == cause && cold.aceRecoveryModelIDs.isEmpty)
+            let lease = try await reopened.acquire(setup.id)
+            await reopened.release(lease)
+            try await expectHealthyModelRuns(setup.healthyID, in: reopened)
+            #expect(try fingerprint(f) == before)
+            try await reopened.shutdown()
+        }
+    }
+
+    @Test(arguments: [Fault.attachmentIntent, .cleanupDerived])
+    func targetedOperationsRetryWithoutBlockingOtherModels(_ fault: Fault) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let secondACE = try ACEFileFixture(); defer { secondACE.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(fault, fixture: f, other: other)
+        let repair = try damage(fault, fixture: f, setup: setup)
+        let before = try fingerprint(f, only: [setup.installed, f.source, f.staging])
+        let badJournal = try Data(contentsOf: setup.journal)
+        let library = try await open(f, other)
+        let resource = ModelResourceID(rawValue: setup.id.rawValue)
+        let x = try await library.inspectLocalFiles(at: setup.installed, catalogID: f.entry.id, validatePrepared: nil)
+        let blocked = "model.failure.recoveryPendingForModel"
+        await expectBlock(blocked, cause: fault.cause) { try await library.remove(setup.id) }
+        await expectBlock(blocked, cause: fault.cause) { try await library.deleteOwnedCopy(resource) }
+        await expectBlock(blocked, cause: fault.cause) { _ = try await library.registerLocalFiles(x, storage: .managed, validatePrepared: nil) }
+        await expectBlock(blocked, cause: fault.cause) { try await library.clearRebuildableModelFiles(resource) }
+        await expectBlock(blocked, cause: fault.cause) {
+            _ = try await library.acquireKnownResource(.init(directory: setup.installed, revision: f.entry.revision))
+        }
+
+        let y = try await library.copyExistingToLibrary(setup.healthyID)
+        try await library.deleteOwnedCopy(.init(rawValue: y.rawValue))
+        try await library.remove(setup.healthyID)
+        let local = try await library.inspectLocalFiles(at: other.source, catalogID: other.entry.id, validatePrepared: nil)
+        let replacement = try await library.registerLocalFiles(local, storage: .external, validatePrepared: nil)
+        #expect(try await library.resolve(replacement).revision == other.entry.revision)
+        // A second ACE installation can prepare and clear with the legacy
+        // journal slot pinned by X, even when both use the same catalog recipe.
+        let localACE = try await library.inspectLocalFiles(at: secondACE.source, catalogID: f.entry.id, validatePrepared: nil)
+        let otherACE = try await library.registerLocalFiles(localACE, storage: .managed, validatePrepared: nil)
+        try await library.clearRebuildableModelFiles(.init(rawValue: otherACE.rawValue))
+        #expect(try Data(contentsOf: setup.journal) == badJournal)
+        #expect(try fingerprint(f, only: [setup.installed, f.source, f.staging]) == before)
+
+        try repair()
+        let lease = try await library.acquire(setup.id)
+        #expect(await library.snapshot().aceRecoveryModelIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        await library.release(lease)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["aceCleanup.afterRename", "aceCleanup.beforeUnlink.layer-001.safetensors"])
+    func committedCleanupKeepsSourceRunnableWhileRetirementRetries(_ point: String) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupSave, fixture: f, other: other)
+        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
+        let preparedBytes = try leafDigests(prepared)
+        let preparedRoot = try ModelDirectory(prepared).identity
+        let sources = try fingerprint(f, only: [f.source, other.source])
+        let journal = try Data(contentsOf: setup.journal)
+        // An index after-rename fault fires before directory fsync or any unlink.
+        // Also fault the first unlink on later attempts so a healthy model lease
+        // cannot consume the evidence before the cold-retry check.
+        var library: ModelLibrary? = try await open(f, other) { checkpoint in
+            if checkpoint == point || (point == "aceCleanup.afterRename" && checkpoint == "aceCleanup.beforeUnlink.layer-000.safetensors") {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        let state = await library!.snapshot()
+        #expect(state.aceRecoveryModelIDs.isEmpty)
+        #expect(state.aceFinalizationIssues[setup.id]?.code == (point == "aceCleanup.afterRename" ? "model.failure.publishedStateSyncIncomplete" : "modelManagement.operationFailed"))
+        #expect(!FileManager.default.fileExists(atPath: prepared.path))
+        #expect(try ModelDirectory(holding).identity.sameNode(preparedRoot))
+        var remaining = preparedBytes
+        if point != "aceCleanup.afterRename" { remaining.removeValue(forKey: "layer-000.safetensors") }
+        #expect(try leafDigests(holding) == remaining)
+        #expect(try Data(contentsOf: setup.journal) == journal)
+        let sourceLease = try await library!.acquire(setup.id)
+        #expect(try await library!.preparationIdentity(for: sourceLease) == nil)
+        await library!.release(sourceLease)
+        let otherLease = try await library!.acquire(setup.healthyID)
+        await library!.release(otherLease)
+        await #expect(throws: ModelLibraryError.self) { try await library!.remove(setup.id) }
+        #expect(try leafDigests(holding) == remaining)
+        #expect(try fingerprint(f, only: [f.source, other.source]) == sources)
+
+        try await library!.shutdown(); library = nil
+        library = try await open(f, other)
+        #expect(await library!.snapshot().aceFinalizationIssues.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: holding.path))
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        _ = try ModelDirectory(setup.installed).verifyRequired(f.entry.files)
+        #expect(try fingerprint(f, only: [f.source, other.source]) == sources)
+        try await library!.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func retiredJournalDirectorySyncRetriesWithoutTouchingAnotherRecord(replaced: Bool) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupSave, fixture: f, other: other)
+        let sourceDigests = try fingerprint(f, only: [f.source, other.source])
+        let failSync = Mutex(true)
+        let library = try await open(f, other) { point in
+            if point == "aceJournal.beforeRetirementSync", failSync.withLock({ $0 }) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        let first = await library.snapshot()
+        #expect(first.aceRecoveryIssue == nil && first.aceRecoveryModelIDs.isEmpty)
+        #expect(first.aceFinalizationIssues[setup.id] != nil)
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        try await expectHealthyModelRuns(setup.healthyID, in: library)
+        let lease = try await library.acquire(setup.id)
+        await library.release(lease)
+        #expect(await library.snapshot().aceFinalizationIssues[setup.id] != nil)
+
+        let replacement = Data("unrelated replacement".utf8)
+        if replaced { try replacement.write(to: setup.journal, options: .withoutOverwriting) }
+        failSync.withLock { $0 = false }
+        let next = try await library.acquire(setup.id)
+        await library.release(next)
+        let settled = await library.snapshot()
+        if replaced {
+            #expect(try Data(contentsOf: setup.journal) == replacement)
+            #expect(settled.aceRecoveryIssue?.code == "model.failure.publicationOwnerChanged")
+        } else {
+            #expect(settled.aceRecoveryIssue == nil && settled.aceFinalizationIssues.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        }
+        #expect(try fingerprint(f, only: [f.source, other.source]) == sourceDigests)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func attachmentRetirementProtectsReplacedPreparationIntent(replaced: Bool) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.attachmentSave, fixture: f, other: other)
+        let intent = f.state.appendingPathComponent("ace-preparation.json")
+        let oldIntent = try Data(contentsOf: intent)
+        let oldIdentity = try ModelDirectory(f.state).fileIdentity(intent.lastPathComponent)
+        let original = try fingerprint(f, only: [f.source, other.source])
+        let fail = Mutex(true)
+        let library = try await open(f, other) { point in
+            if point == "aceJournal.beforeRetirementSync", fail.withLock({ $0 }) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: intent.path))
+        #expect(await library.snapshot().aceFinalizationIssues[setup.id] != nil)
+        fail.withLock { $0 = false }
+        if replaced { try oldIntent.write(to: intent, options: .withoutOverwriting) }
+        let lease = try await library.acquire(setup.id)
+        await library.release(lease)
+        let result = await library.snapshot()
+        if replaced {
+            #expect(result.aceRecoveryIssue?.code == "model.failure.publicationOwnerChanged")
+            #expect(try Data(contentsOf: intent) == oldIntent)
+            #expect(try ModelDirectory(f.state).fileIdentity(intent.lastPathComponent) != oldIdentity)
+        } else {
+            #expect(result.aceRecoveryIssue == nil && result.aceFinalizationIssues.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+            try await library.clearRebuildableModelFiles(.init(rawValue: setup.id.rawValue))
+            let request = InferenceRequest(model: lease.reference, input: f.request.input)
+            let proposal = try #require(await library.modelFilePreparation(for: request, entryToken: UUID()))
+            let rebuilt = try await library.prepareModelFiles(proposal)
+            await library.release(rebuilt)
+            #expect(await library.snapshot().aceRecoveryIssue == nil)
+        }
+        try await expectHealthyModelRuns(setup.healthyID, in: library)
+        #expect(try fingerprint(f, only: [f.source, other.source]) == original)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func coldCleanupAcceptsLegacyPartialOrInterruptedMove(_ movedToHolding: Bool) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupSave, fixture: f, other: other)
+        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
+        if movedToHolding {
+            // Simulate a stop after the same-volume move with the old index intact.
+            try FileManager.default.moveItem(at: prepared, to: holding)
+        } else {
+            // Legacy cleanup could remove a verified leaf before publishing its index.
+            try FileManager.default.removeItem(at: prepared.appendingPathComponent("layer-000.safetensors"))
+        }
+        let before = try fingerprint(f)
+        var library: ModelLibrary? = try await open(f, other) { point in
+            if point == "aceCleanup.beforeIndexRename" { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        #expect(await library!.snapshot().aceRecoveryModelIDs == [setup.id])
+        #expect(try fingerprint(f) == before)
+        try await library!.shutdown(); library = nil
+
+        library = try await open(f, other)
+        #expect(await library!.snapshot().aceRecoveryModelIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: prepared.path))
+        #expect(!FileManager.default.fileExists(atPath: holding.path))
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        _ = try ModelDirectory(setup.installed).verifyRequired(f.entry.files)
+        try await library!.shutdown()
+    }
+
+    @Test func protectedLateLeafKeepsEveryPreparedFileIntact() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupSave, fixture: f, other: other)
+        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let leaf = prepared.appendingPathComponent("resident.safetensors")
+        #expect(chflags(leaf.path, UInt32(UF_IMMUTABLE)) == 0)
+        defer { _ = chflags(leaf.path, 0) }
+        try updateFixtureIdentity(leaf, fixture: f, setup: setup)
+        let before = try fingerprint(f)
+        var library: ModelLibrary? = try await open(f, other)
+        let state = await library!.snapshot()
+        #expect(state.aceRecoveryModelIDs == [setup.id])
+        #expect(state.aceFinalizationIssues.isEmpty)
+        #expect(state.records.first { $0.id == setup.id }?.errorCode == "model.fileFailure.removeVerifiedFile")
+        #expect(try fingerprint(f) == before)
+        try await library!.shutdown(); library = nil
+
+        #expect(chflags(leaf.path, 0) == 0)
+        try updateFixtureIdentity(leaf, fixture: f, setup: setup)
+        library = try await open(f, other)
+        #expect(await library!.snapshot().aceRecoveryModelIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: prepared.path))
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        _ = try ModelDirectory(setup.installed).verifyRequired(f.entry.files)
+        try await library!.shutdown()
+    }
+
+    @Test func cleanupRollbackLeavesAnOccupiedOriginalAddressUntouched() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.cleanupSave, fixture: f, other: other)
+        let published = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        let holding = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
+        let owned = try leafDigests(published)
+        let unknown = published.appendingPathComponent("external-entry")
+        let bytes = Data([1, 5, 9])
+        let journal = try Data(contentsOf: setup.journal)
+        var library: ModelLibrary? = try await open(f, other) { point in
+            if point == "aceCleanup.beforeIndexRename" {
+                try FileManager.default.createDirectory(at: published, withIntermediateDirectories: false)
+                try bytes.write(to: unknown, options: .withoutOverwriting)
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        let state = await library!.snapshot()
+        #expect(state.aceRecoveryModelIDs == [setup.id])
+        #expect(state.aceFinalizationIssues.isEmpty)
+        #expect(try Data(contentsOf: unknown) == bytes)
+        #expect(try leafDigests(holding) == owned)
+        #expect(try Data(contentsOf: setup.journal) == journal)
+        try await library!.shutdown(); library = nil
+
+        // The test owns this synthetic interloper. Recovery never removes it.
+        try FileManager.default.removeItem(at: published)
+        library = try await open(f, other)
+        #expect(await library!.snapshot().aceRecoveryModelIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: holding.path))
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        _ = try ModelDirectory(setup.installed).verifyRequired(f.entry.files)
+        try await library!.shutdown()
+    }
+
+    @Test func attachmentIndexSyncFailureKeepsPublishedClosureAndJournal() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let other = try LibraryFixture(); defer { other.clean() }
+        let setup = try await makePending(.attachmentSave, fixture: f, other: other)
+        let oldStage = try f.pendingContent()
+        let staged = try leafDigests(oldStage.url)
+        let journal = try Data(contentsOf: setup.journal)
+        var library: ModelLibrary? = try await open(f, other) { point in
+            if point == "prepared.afterRename" || point == "aceStage.afterOwnerRemoval" { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        let state = await library!.snapshot()
+        #expect(state.aceRecoveryModelIDs.isEmpty)
+        #expect(state.aceFinalizationIssues[setup.id]?.code == "model.failure.publishedStateSyncIncomplete")
+        let prepared = setup.installed.appendingPathComponent(ModelACEPreparation.directory)
+        #expect(try ModelDirectory(prepared).identity.sameNode(oldStage.identity))
+        #expect(try leafDigests(prepared) == staged)
+        #expect(try Data(contentsOf: setup.journal) == journal)
+        let lease = try await library!.acquire(setup.id)
+        #expect(try await library!.preparationIdentity(for: lease) == ModelACEPreparation.recipe)
+        await library!.release(lease)
+        #expect(try leafDigests(prepared) == staged)
+        try await library!.shutdown(); library = nil
+
+        library = try await open(f, other)
+        #expect(await library!.snapshot().aceFinalizationIssues.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
+        #expect(try leafDigests(prepared) == staged)
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library!.shutdown()
+    }
+
+    private struct Pending {
+        let id: ModelID
+        let originalID: ModelID
+        let healthyID: ModelID
+        let installed: URL
+        let journal: URL
+    }
+    private func open(_ fixture: ACEFileFixture, _ other: LibraryFixture,
+                      checkpoint: @escaping @Sendable (String) throws -> Void = { _ in }) async throws -> ModelLibrary {
+        try await ModelLibrary(stateDirectory: fixture.state, catalog: [fixture.entry, other.entry],
+            acePreparation: { try fixture.prepare($0, $1) }, checkpoint: checkpoint)
+    }
+    private func makePending(_ fault: Fault, fixture f: ACEFileFixture, other: LibraryFixture) async throws -> Pending {
+        let point = fault.cleanup ? "aceCleanup.beforeWrite" : fault == .attachmentPublished ? "prepared.afterRename" : "prepared.beforeWrite"
+        let fail = Mutex(true)
+        let library = try await open(f, other) { key in
+            if key == point, fail.withLock({ value in let old = value; value = false; return old }) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+        }
+        try await library.configureRoot(at: f.destination)
+        let original = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let healthy = try await library.registerExisting(at: other.source, catalogID: other.entry.id)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        if fault.cleanup {
+            let lease = try await library.prepareModelFiles(proposal)
+            await library.release(lease)
+            await #expect(throws: (any Error).self) { try await library.clearRebuildableModelFiles(.init(rawValue: lease.modelID.rawValue)) }
+        } else {
+            await #expect(throws: (any Error).self) { _ = try await library.prepareModelFiles(proposal) }
+        }
+        let copy = try #require(await library.snapshot().records.first { $0.storage == .managed })
+        let journal = f.state.appendingPathComponent(fault.cleanup ? "ace-cleanup.json" : "ace-attachment.json")
+        #expect(FileManager.default.fileExists(atPath: journal.path))
+        try await library.shutdown()
+        return .init(id: copy.id, originalID: original, healthyID: healthy, installed: f.installations.appendingPathComponent(copy.id.description), journal: journal)
+    }
+
+    private func damage(_ fault: Fault, fixture f: ACEFileFixture, setup: Pending) throws -> () throws -> Void {
+        let journal = setup.journal, original = try Data(contentsOf: journal)
+        func replace(_ url: URL, with data: Data) throws -> () throws -> Void {
+            let previous = try Data(contentsOf: url)
+            try data.write(to: url)
+            return { try previous.write(to: url) }
+        }
+        func addUnknown(_ directory: URL) throws -> () throws -> Void {
+            let file = directory.appendingPathComponent("unknown.txt")
+            try Data([9, 6, 3]).write(to: file)
+            return { try FileManager.default.removeItem(at: file) }
+        }
+        func object(_ data: Data) throws -> [String: Any] {
+            try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+        func write(_ value: [String: Any], to url: URL) throws -> () throws -> Void {
+            try replace(url, with: JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]))
+        }
+        func denyWrites(_ url: URL) throws -> () throws -> Void {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            let permissions = try #require(attributes[.posixPermissions])
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: url.path)
+            return { try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path) }
+        }
+        let intentURL = f.state.appendingPathComponent("ace-preparation.json")
+        var record = try object(original)
+        switch fault {
+        case .attachmentSave, .attachmentMove, .attachmentIndexRename, .cleanupSave, .cleanupIndexRename: return {}
+        case .attachmentCorrupt, .cleanupCorrupt: return try replace(journal, with: Data("{broken".utf8))
+        case .attachmentClosure, .attachmentPublished: return try addUnknown(setup.installed)
+        case .attachmentPublishPermission, .cleanupRetirePermission: return try denyWrites(setup.installed)
+        case .attachmentRetirePermission: return try denyWrites(f.staging)
+        case .attachmentUnknownStage:
+            return try addUnknown(f.pendingContent().url.deletingLastPathComponent())
+        case .cleanupClosure:
+            return try addUnknown(setup.installed.appendingPathComponent(ModelACEPreparation.directory))
+        case .cleanupOccupiedSlot:
+            let occupied = f.staging.appendingPathComponent("ace-retired-" + setup.id.description)
+            try FileManager.default.createDirectory(at: occupied, withIntermediateDirectories: false)
+            _ = try addUnknown(occupied)
+            return { try FileManager.default.removeItem(at: occupied) }
+        case .attachmentMarker:
+            return try replace(f.pendingContent().url.deletingLastPathComponent().appendingPathComponent("owner"), with: Data([9]))
+        case .attachmentIntent:
+            var intent = try object(Data(contentsOf: intentURL))
+            intent["leaf"] = "ace-" + UUID().uuidString.lowercased()
+            return try write(intent, to: intentURL)
+        case .attachmentOwner, .attachmentSource, .attachmentOrphan, .attachmentSize:
+            var stored = try #require(record["record"] as? [String: Any])
+            var model = try #require(stored["record"] as? [String: Any])
+            if fault == .attachmentOwner { model["catalogID"] = "invalid-owner" }
+            if fault == .attachmentSize { model["totalBytes"] = 1 }
+            if fault == .attachmentOrphan { model["id"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ModelID()), options: [.fragmentsAllowed]) }
+            if fault == .attachmentSource { stored["verifiedRoot"] = try #require(record["stageRoot"]) }
+            stored["record"] = model; record["record"] = stored
+        case .attachmentStage:
+            let stored = try #require(record["record"] as? [String: Any])
+            record["stageRoot"] = try #require(stored["verifiedRoot"])
+        case .attachmentUnsafeAddress: record["stage"] = "Installations/" + setup.id.description
+        case .cleanupOwner, .cleanupOrphan:
+            let id = fault == .cleanupOwner ? setup.originalID : ModelID()
+            record["id"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(id), options: [.fragmentsAllowed])
+        case .cleanupSource: record["root"] = try #require(record["derivedRoot"])
+        case .cleanupDerived: record["derivedRoot"] = try #require(record["root"])
+        }
+        return try write(record, to: journal)
+    }
+
+    private func updateFixtureIdentity(_ file: URL, fixture f: ACEFileFixture, setup: Pending) throws {
+        // chflags updates ctime. Keep both fixture ledgers consistent so the test
+        // reaches deletion access preflight, rather than the identity mismatch guard.
+        let leaf = file.lastPathComponent
+        let identity = try ModelDirectory(file.deletingLastPathComponent()).fileIdentity(leaf)
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(identity))
+        func object(_ url: URL) throws -> [String: Any] {
+            try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        }
+        let indexURL = f.state.appendingPathComponent("index.json")
+        var cleanup = try object(setup.journal)
+        var derived = try #require(cleanup["derivedFiles"] as? [String: Any])
+        derived[leaf] = encoded; cleanup["derivedFiles"] = derived
+        try JSONSerialization.data(withJSONObject: cleanup, options: [.sortedKeys]).write(to: setup.journal)
+        var index = try object(indexURL)
+        var records = try #require(index["records"] as? [[String: Any]])
+        let recordIndex = try #require(records.indices.first { index in
+            guard let model = records[index]["record"], let data = try? JSONSerialization.data(withJSONObject: model),
+                  let decoded = try? JSONDecoder().decode(ModelRecord.self, from: data) else { return false }
+            return decoded.id == setup.id
+        })
+        var files = try #require(records[recordIndex]["verifiedFiles"] as? [String: Any])
+        files[ModelACEPreparation.directory + "/" + leaf] = encoded
+        records[recordIndex]["verifiedFiles"] = files; index["records"] = records
+        try JSONSerialization.data(withJSONObject: index, options: [.sortedKeys]).write(to: indexURL)
+    }
+
+    private func leafDigests(_ root: URL) throws -> [String: String] {
+        let directory = try ModelDirectory(root)
+        return try Dictionary(uniqueKeysWithValues: directory.entries().keys.map { ($0, ACEFileFixture.digest(try directory.read($0))) })
+    }
+
+    private func fingerprint(_ f: ACEFileFixture, only: [URL]? = nil) throws -> [String: String] {
+        var result: [String: String] = [:]
+        for root in only ?? [f.source, f.destination] {
+            let tree = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey]))
+            for case let url as URL in tree {
+                result[url.path] = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+                    ? "directory" : ACEFileFixture.digest(Data(contentsOf: url))
+            }
+        }
+        if only == nil {
+            for name in try FileManager.default.contentsOfDirectory(atPath: f.state.path) where name.hasPrefix("ace-") {
+                let url = f.state.appendingPathComponent(name)
+                result[url.path] = try ACEFileFixture.digest(Data(contentsOf: url))
+            }
+        }
+        return result
+    }
+
+    private func expectBlock(_ code: String, cause: String, _ operation: () async throws -> Void) async {
+        do {
+            try await operation()
+            Issue.record("Expected ACE recovery to block this operation")
+        } catch {
+            let issue = WorkflowIssue.presentation(for: error)
+            #expect(issue?.code == code)
+            #expect(issue?.arguments?["causeCode"] == cause)
+        }
+    }
+
+    private func expectHealthyModelRuns(_ id: ModelID, in library: ModelLibrary) async throws {
+        let base = ACERecoveryInferenceFixture(library: library, id: id)
+        let reference = try await library.resolve(id)
+        let request = InferenceRequest(model: reference, input: .image(.init(prompt: "fixture", width: 512, height: 512, steps: 1, guidanceScale: 1, seed: 1)))
+        let engine = ModelLibraryInferenceEngine(base: base, library: library)
+        let run = try await engine.submit(request, backendID: "fixture")
+        #expect(await run.outcome() == .completed(.init(metadata: ["fixture": "complete"])))
+        #expect(await base.submissions == [reference])
+        #expect(await base.observedLeaseCounts == [1])
+        #expect(await library.snapshot().records.first { $0.id == id }?.activeLeaseCount == 0)
+    }
+}
+
+private actor ACERecoveryInferenceFixture: InferenceEngine {
+    let library: ModelLibrary
+    let id: ModelID
+    var submissions: [ModelReference] = []
+    var observedLeaseCounts: [Int] = []
+    init(library: ModelLibrary, id: ModelID) { self.library = library; self.id = id }
+    func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
+        submissions.append(request.model)
+        let snapshot = await library.snapshot()
+        observedLeaseCounts.append(snapshot.records.first { $0.id == id }?.activeLeaseCount ?? 0)
+        return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {},
+            outcome: { .completed(.init(metadata: ["fixture": "complete"])) })
+    }
+}
 
 private actor ACEPreparationGate {
     var entered = false

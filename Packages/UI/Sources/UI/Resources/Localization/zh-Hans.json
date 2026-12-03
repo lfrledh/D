@@ -3,6 +3,8 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "model.failure.recoveryPendingForModel": "这个模型有一项未完成的准备操作没能恢复，暂时不能使用。文件都已保留。",
+    "model.library.recoveryPending": "模型库有一项未完成的操作没能恢复。已安装的模型仍可使用；新的模型准备会暂停，直到恢复成功。D 会在下次启动时再试。",
     "workflow.operation.d.image.flux2-dev.field.referenceAutoFit.help": "参考图的宽、高需在 256–2048 像素之间，且为 32 的倍数。打开后，不符合的参考图会等比缩小并居中裁切；原图不变。",
     "workflow.operation.d.image.flux2-dev.field.referenceAutoFit": "自动调整参考图尺寸",
     "workflow.operation.d.image.generate.field.referenceAutoFit.help": "参考图的宽、高需在 256–2048 像素之间，且为 32 的倍数。打开后，不符合的参考图会等比缩小并居中裁切；原图不变。",
