@@ -172,3 +172,15 @@ F2 之后，有两类失败：
 ## 记录
 
 （实测与截图写在这里。）
+
+
+### G2 · 录音签名对照
+
+使用同一普通 Release 可执行文件（生产源码 `7935265ffaf21fca0b9cfe6596fabac8083c829c`），克隆为只改变录音签名权限的两个测试包；二者共用单独的测试身份，各自重置该身份的麦克风授权。正式候选的系统授权未重置。分别从独立项目的节点属性点击“录制原声”。
+
+| 测试包 | 系统读回 | 录音 |
+|---|---|---|
+| 仅 device.microphone | 系统策略拒绝弹窗，Microphone 被拒，authReason=5 | 未取得采样 |
+| 仅 device.audio-input | 系统日志记录请求并弹出麦克风授权框，已截取该系统窗口 | 现场只列出 Mac mini 扬声器，未取得非静音采样 |
+
+现有节点与聊天的录音共用 ProjectAudioController，经 AVAudioApplication 请求授权及 AudioQueueNewInput 打开输入。AVAudioEngine 的播放不作为录音入口。保留现有签名与两种界面语言的权限说明。有可用输入设备并获系统授权后，用仅 audio-input 的包及普通候选确认非静音声峰、中英录制和保存，再决定是否可以删减权限。外盘证据 `D-REL-01/run-20261204-r7/g2/` 包含签后清单、TCC 请求、授权截图与音频设备清单。平台定义见 [App Sandbox 麦克风权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.microphone) 和 [Hardened Runtime 音频输入权限](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.audio-input)。

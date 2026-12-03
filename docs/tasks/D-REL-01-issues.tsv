@@ -19,9 +19,9 @@ R013	HIT-01 未测完的组合（见 §5）	三级	待查	D-REL-01 §5	D-REL-01.
 R014	分类、历史行、工作流名称的高亮边界在 1× 图上读到 1.414 pt（疑为 1× 采样的对角像素）	三级	待查	D-REL-01 §5	D-REL-01.md §1	D-UI-HIT-01：1× 1.414pt	三处2×截图中高亮与底板边缘差均不超过1pt。
 R015	TEXT-01 迁移文字的英文实图，89 处缺 34 处	三级	待查	D-REL-01 §5	D-REL-01.md §1	D-UI-TEXT-01：55/89实际英文画面	34处英文实图或每个无法触发点的具体条件。
 R016	归属不明或文件身份冲突的 ACE 记录缺少用户可操作的恢复入口	二级	待修	D-FIX-02 G1	D-FIX-01.md F2	坏日志和未知内容保留；正常模型仍可用；tests/f2-final-closure.log	设计方给出可恢复或安全转交的操作范围；验证不会删除唯一文件或把有效模型锁在库外。
-R017	系统与会话持续读到左 ⌘ 已按下，真实点击与快捷键不具备验收条件	阻断	待修	D-REL-01 §0	r6 原生输入资格	第0段已实际恢复，之后再次读到键码55；native/final-input-gate.json 与 child-audit/input-after-project-matrix.json。未向未知窗口派发事件。	两路均释放后，由 Lead 在准确候选的独立项目串行执行。
+R017	系统与会话持续读到左 ⌘ 已按下，真实点击与快捷键不具备验收条件	—	已修已验（保留输入门禁）	D-REL-01 §0	r6 原生输入资格	r7：旧脚本的一次 ⌘O 从两路松开变为两路左键码 55 按下。补松开后，新脚本同一操作两路均松开，XCUITest 普通场景通过。	每步继续核两路读数，未知事件停止该步。见 r7/preflight/ordinary-gate.json 与 input.jsonl。
 R018	16 GB 推荐输出上限 256 token，思考型模型不够	—	已关闭：ExecutionRecommendations 只被旧工作区文字页使用，随 D-LEGACY-01 删除	D-LEGACY-01	D-REL-01 §3（r6）	ProjectDocumentsView.swift:411 为唯一读取处	LEGACY-01 WP3 后全仓无引用
-R019	同时签入 device.microphone 与 device.audio-input 两项录音权限，必要性未证实	三级	待修	D-FIX-02 G2	D-REL-01 §3（r6）	D/D.entitlements	沙盒 Release 分别只留一项实测授权与录音
+R019	同时签入 device.microphone 与 device.audio-input 两项录音权限，必要性未证实	三级	部分已验	D-FIX-02 G2	D-REL-01 §3（r6）	r7 双签名变体分别实测。仅 microphone 时系统策略拒绝；仅 audio-input 时出现系统授权框。现场仅输出设备。	接入录音输入并授权后核非静音峰值，中英实录，才决定签名权限。
 R020	启动与退出失败时日志记录系统错误说明，可能带用户路径	三级	待修	D-FIX-02 G3	D-REL-01 §3（r6）；I028	D/WorkbenchBootstrap.swift:333、442、449	注入失败后统一日志无用户主目录
 I001	模型库空闲轮询及同链重复投影	—	已关闭	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i001	已关闭：事件驱动模型库路径	保持订阅终结/后台完成/绑定反例；不重做轮询。
 I002	已确认的模型错误及状态本地化旁路	—	已关闭	D-UI-CONSOLIDATED-01	../FAILURE_AND_PERMISSION_AUDIT.zh-CN.md#d-i002	已关闭：已触发模型状态旁路	未审页面文案归I013，不外推全库。
