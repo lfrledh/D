@@ -120,6 +120,7 @@ struct WorkbenchResolvedAppearance {
     let strength: Double
     let legacyBlend: Double?
     let readability: WorkbenchReadabilitySettings
+    var nativeTintOpacity: Double { Self.nativeTintOpacity(strength: strength) }
     static func nativeTintOpacity(strength: Double) -> Double { (1 - min(1, max(0, strength))) * 0.35 }
 
     static func sidebarTintOpacity(strength: Double) -> Double {
