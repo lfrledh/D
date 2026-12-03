@@ -234,3 +234,12 @@ The plain style delegates platform behavior and supplies no project-authored sha
 | `Quick/WorkbenchAppearance.swift:433–467`; `Workflow/WorkflowWorkspaceRunPlan.swift:88`; `Workflow/SharedLibraryQueryEditor.swift:70`; `WorkbenchChildPanel.swift:495,532,682`; `ModelAcquisitionView.swift:121` | Explicit generic action-height overrides 36 and 28, sheet/compact branch resolves height to at least 28 in the button body even with an outer wrapper/override. | Use the shape and actual button-body rect after its padding/min-height; preserve outer alignment and footer frames. |
 | `Quick/QuickGenerationView.swift:115,131`; `Chat/ChatWorkbenchView.swift:726,734`; `Workflow/WorkflowCanvasView.swift:648,658` | Both sidebar toggles in all three modes reuse `WorkbenchSidebar` (28 expanded / 36 closed), with their own body pass-through and decorative morph. | Test all six mode/side combinations and both expanded/collapsed states using the same circular geometry contract. |
 
+
+### r5 普通候选的输入与形状
+
+候选生产源码为 `d192d4b8787b1be3e759a124245692076e47c1f0`。本节的相对证据路径以外盘 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/` 为根。
+
+- 顶栏统一由内容控件接收输入。系统红绿灯继续使用原生按钮；空白拖区显式处理拖窗和系统已选的双击操作。修后同位置的上、中、下三次横拖均切换类型，窗口位置保持；空白横拖 40 pt 得到 40 pt 位移。双击执行缩放，再次操作恢复原窗口。原始对照见 `review/drag-after-70c8e48b.json`、`review/titlebar-70c8e48b.json`。最终候选独立见证含设置按钮实际派发、设置面板出现与关闭，以及系统双击的原窗、缩放窗和还原窗读数，保存在 `wp4-grid/runs/`。WP0 的 4,600 次视图查询单列。
+- 15 个按钮样式和 1 个菜单样式逐个核对。共用反馈接收底板的形状，节点原生接收器使用当前缩放下的连续曲率圆角；端口投放另有自己的可用范围。72 项源码检查及 3 个故意错配的反例在 `review/shape-source-contract/`。仍有一处旧节点准备按钮（`UI/State/WorkflowModelPreparationState.swift:206–207`）从两处独立创建胶囊。现时形状相同，日后不能保证同步。该调用位于本任务允许修改的 Views 目录之外。
+- 分类滑块的悬停现在落在实际选项内。相同状态重复拍摄得到 0–1 个 8 位亮度级的波动，以此区分真实反馈与合成噪声。浅/深、实色/玻璃、两种布局及选中项的悬停、按下、焦点组合的 1 pt 边界反例已通过，见 `review/category-calibrated-8bit.log`。普通 App 的实际三帧、四角点击与单元测试分别留有原件。
+- 菜单记录打开前窗口内的编辑器、光标及选择范围，关闭时在原窗口恢复；此前没有编辑焦点时保持原状态。独立键盘用例先确认实际搜索框获得焦点并有非空选区，菜单打开后按 End、Escape，再键入一个字符检验原选区是否被替换。建立选区之前就失败的记录只计为准备失败。
