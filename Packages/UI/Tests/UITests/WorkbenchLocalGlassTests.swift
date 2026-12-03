@@ -692,11 +692,11 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(parentOwner.key == childOwner.key && parentOwner.image != nil && childOwner.image != nil)
         #expect(views(child).allSatisfy { $0.owner === childOwner })
         #expect(parentOwner.decodeCount == 1 && childOwner.decodeCount == 0)
-        #expect(parentOwner.image === childOwner.image && parentOwner.blurred === childOwner.blurred)
+        #expect(parentOwner.image === childOwner.image)
         let bitmap = try #require(childCanvas.bitmapImageRepForCachingDisplay(in: childCanvas.bounds))
         childCanvas.cacheDisplay(in: childCanvas.bounds, to: bitmap)
         #expect(childOwner.drawCount > 0 && childOwner.image != nil)
-        childOwner.load(nil) // closing one presentation must not discard the shared prepared pair
+        childOwner.load(nil) // closing one presentation must not discard the shared wallpaper
         #expect(parentOwner.image != nil && state.backgroundTextures.entry != nil)
         childOwner.load(state.wallpaperURL(), cache: state.backgroundTextures)
         #expect(childOwner.image === parentOwner.image && childOwner.decodeCount == 0)
@@ -714,15 +714,14 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(owner.image == nil, "A different appearance owner must not borrow the previous cache")
         for _ in 0..<500 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(owner.image !== prepared && second.entry != nil && owner.decodeCount == 2)
-        owner.load(a, blur: false, cache: second)
-        #expect(owner.blurred == nil)
-        for _ in 0..<500 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(owner.image != nil && owner.blurred == nil && second.entry?.blur == false)
         owner.load(b, cache: second)
         #expect(owner.image == nil, "A different full resource URL must not show the old image")
         second.clear() // Invalidate a pending read, even before a view updates its owner.
         try await Task.sleep(for: .milliseconds(80))
-        #expect(owner.image == nil && second.entry == nil)
+        #expect(owner.image == nil && second.entry == nil && owner.decodeCount == 2)
+        owner.load(b, cache: second)
+        for _ in 0..<500 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(owner.image != nil && owner.decodeCount == 3 && second.entry?.url == b)
         owner.load(nil)
         #expect(owner.retainedBytes == 0)
     }
@@ -908,16 +907,15 @@ private actor LocalGlassNoInference: InferenceEngine {
         let source = root.appendingPathComponent("source.png"); try png(pattern(), at: source)
         let owner = WorkbenchBackgroundOwner(); owner.load(source)
         for _ in 0..<500 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(owner.image != nil && owner.blurred != nil)
-        let bytes = owner.retainedBytes
+        let image = try #require(owner.image)
+        let bytes = image.bytesPerRow * image.height
         var views: [WorkbenchBackgroundNSView] = []
         for i in 0..<100 {
             let view = WorkbenchBackgroundNSView(frame: CGRect(x:i,y:i,width:80,height:60))
             view.owner = owner; owner.surfaces.add(view); views.append(view)
             owner.load(source)
         }
-        #expect(owner.decodeCount == 1 && owner.blurCount == 1 && owner.retainedBytes == bytes)
-        #expect(bytes <= 160*100*4*2)
+        #expect(owner.decodeCount == 1 && owner.glassPreparationCount == 0 && owner.retainedBytes == bytes)
         owner.load(nil); #expect(owner.retainedBytes == 0)
         #expect(views.count == 100)
     }
@@ -985,15 +983,17 @@ private actor LocalGlassNoInference: InferenceEngine {
             }
         }
         let owner = WorkbenchBackgroundOwner(); let file = root.appendingPathComponent("background-A.png")
+        let blursBeforeLoad = WorkbenchBackgroundCounters.snapshot.blurs
         let loadStart = ProcessInfo.processInfo.systemUptime; owner.load(file)
         for _ in 0..<500 where owner.image == nil { try await Task.sleep(for:.milliseconds(10)) }
-        try #require(owner.image != nil)
-        let bytes = owner.retainedBytes
+        let image = try #require(owner.image)
+        let loadSeconds = ProcessInfo.processInfo.systemUptime - loadStart
         for _ in 0..<500 { owner.load(file); owner.invalidate() }
         let report: [String: Any] = ["source":"production CoreImage/CoreGraphics renderer, CPU offscreen; not an App screenshot",
-            "sourcePixels":[640,400],"decodeCount":owner.decodeCount,"blurCount":owner.blurCount,
-            "sharedImageBytes":bytes,"legacyImageBytes":0,"repeatedSameSourceUpdates":500,
-            "prepareAndDeliverySeconds":ProcessInfo.processInfo.systemUptime-loadStart,
+            "sourcePixels":[image.width,image.height],"decodeCount":owner.decodeCount,
+            "blurCount":WorkbenchBackgroundCounters.snapshot.blurs - blursBeforeLoad,
+            "sharedImageBytes":image.bytesPerRow * image.height,"retainedBytes":owner.retainedBytes,"repeatedSameSourceUpdates":500,
+            "prepareAndDeliverySeconds":loadSeconds,
             "twoPatternsFourExportsSeconds":loadStart-start,"frameTiming":"NOT_MEASURED"]
         owner.load(nil); #expect(owner.retainedBytes == 0)
         try JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]).write(to:root.appendingPathComponent("render-metrics.json"))
@@ -1287,7 +1287,9 @@ private actor LocalGlassNoInference: InferenceEngine {
         let visible = surfaces.filter { !$0.isCanvas && !$0.isGeometryOnly && !$0.visibleRect.isEmpty && $0.bounds.width > 0 && $0.bounds.height > 0 }
         try #require(!visible.isEmpty)
         let contexts = try visible.map { try #require(WorkbenchLocalRenderer.bitmap(width: Int(ceil($0.bounds.width * 2)), height: Int(ceil($0.bounds.height * 2)))) }
-        let image = try #require(owner.glassImage(canvas: "#111D1A"))
+        let raw = try #require(owner.image)
+        let blurred = try #require(WorkbenchLocalRenderer.blur(raw))
+        let image = try #require(WorkbenchLocalRenderer.opaqueSource(blurred, canvas: "#111D1A"))
         let geometries = visible.map { _ in WorkbenchLocalRenderer.RefractionGeometry() }
         var rows: [[String: Any]] = []
         for mode in ["A0-solid", "A1-background", "A2-refraction", "A4-readability"] {
@@ -1315,7 +1317,7 @@ private actor LocalGlassNoInference: InferenceEngine {
                 let ordered = samples.sorted()
                 rows.append(["mode": mode, "movement": movement, "nodes": nodeCount, "visiblePlates": visible.count,
                     "samples_ms": samples, "p50_ms": ordered[ordered.count/2], "p95_ms": ordered[Int(Double(ordered.count-1)*0.95)],
-                    "p99_ms": ordered.last!, "kind": "Legacy CG manual background draws, not current GPU or FPS", "sourceBytes": owner.retainedBytes])
+                    "p99_ms": ordered.last!, "kind": "Legacy CG manual background draws, not current GPU or FPS", "sourceBytes": image.bytesPerRow * image.height])
             }
         }
         if let destination = ProcessInfo.processInfo.environment["D_GLASS_EVIDENCE_DIR"] {
@@ -1409,7 +1411,7 @@ private actor LocalGlassNoInference: InferenceEngine {
             #expect(node.convert(node.bounds,to:canvas) == rect)
         }
         #expect(controller.graph == graph)
-        #expect(owner.decodeCount == 1 && owner.blurCount == 1 && owner.retainedBytes == bytes)
+        #expect(owner.decodeCount == 1 && owner.glassPreparationCount == 0 && owner.retainedBytes == bytes)
         try await store.close()
     }
 
@@ -1473,7 +1475,8 @@ private actor LocalGlassNoInference: InferenceEngine {
             let file = directory.appendingPathComponent("source.png"); try png(#require(bitmap.makeImage()),at: file)
             owner.load(file)
             for _ in 0..<100 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
-            try #require(owner.image != nil)
+            let raw = try #require(owner.image)
+            owner.setSyntheticGlassSource(try #require(WorkbenchLocalRenderer.blur(raw)))
         }
         for _ in 0..<5 { window.contentView?.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         let counts = [inside,outside,root].map(\.geometryInvalidationCount)
@@ -1504,7 +1507,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(!owner.readability.effect(for:front).patches.isEmpty)
         root.layoutSubtreeIfNeeded()
         if wallpaper { #expect(inside.usesContinuousGlass && !outside.usesContinuousGlass) }
-        owner.load(nil, blur: false)
+        owner.load(nil)
         #expect(owner.image == nil)
         print("GEOMETRY_INVALIDATIONS wallpaper=\(wallpaper) visible=\(inside.geometryInvalidationCount-counts[0]) entered=\(outside.geometryInvalidationCount-counts[1]) root=\(root.geometryInvalidationCount-counts[2])")
 
@@ -1551,10 +1554,12 @@ private actor LocalGlassNoInference: InferenceEngine {
             document.addSubview(plate); owner.surfaces.add(plate); plates.append(plate)
         } }
         owner.load(file)
-        for _ in 0..<100 where owner.blurred == nil { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(owner.blurred != nil)
+        for _ in 0..<100 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let raw = try #require(owner.image)
+        owner.setSyntheticGlassSource(try #require(WorkbenchLocalRenderer.blur(raw)))
         window.contentView?.layoutSubtreeIfNeeded()
-        let before = owner.readability.geometryUpdates, decode = owner.decodeCount, blur = owner.blurCount
+        let before = owner.readability.geometryUpdates, decode = owner.decodeCount
+        let blursBeforePan = WorkbenchBackgroundCounters.snapshot.blurs
         let context = try #require(WorkbenchLocalRenderer.bitmap(width: 640, height: 480))
         NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
@@ -1567,7 +1572,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         }
         print("PAN_PROFILE seconds=\(Date().timeIntervalSince(start)) geometry=\(owner.readability.geometryUpdates - before) draws=\(owner.drawCount)")
         #expect(owner.readability.geometryUpdates == before, "Disabled enhancement must not maintain the overlap spatial index while panning")
-        #expect(owner.decodeCount == decode && owner.blurCount == blur)
+        #expect(owner.decodeCount == decode && WorkbenchBackgroundCounters.snapshot.blurs == blursBeforePan)
         #expect(plates.allSatisfy { $0.owner === owner && !$0.readability.enabled })
     }
 
@@ -1612,6 +1617,71 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(cold.preferences.appearance?.local?.strength == 0.55)
     }
 
+    @Test func nativeGlassWallpaperKeepsOneDecodedImageAcrossThreeMaterialSwitches() async throws {
+        let root = try temporary(); defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.png")
+        try png(pattern(width: 257, height: 193), at: source)
+        let state = ChatDisplayPreferencesState(appearanceDirectory: root.appendingPathComponent("Appearance"))
+        await state.importWallpaper(source)
+        let url = try #require(state.wallpaperURL())
+        func content() -> some View {
+            Text("Wallpaper fixture").frame(width: 200, height: 100).workbenchPanel()
+                .modifier(WorkbenchCanvasModifier(state: state))
+                .environment(\.chatDisplayPreferences, state.preferences)
+        }
+        let blursBeforeLoad = WorkbenchBackgroundCounters.snapshot.blurs
+        let host = NSHostingView(rootView: content())
+        host.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        func canvas(in view: NSView) -> WorkbenchBackgroundNSView? {
+            if let surface = view as? WorkbenchBackgroundNSView, surface.isCanvas { return surface }
+            return view.subviews.lazy.compactMap { canvas(in: $0) }.first
+        }
+        for _ in 0..<100 {
+            host.layoutSubtreeIfNeeded()
+            if canvas(in: host)?.owner?.image != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let surface = try #require(canvas(in: host))
+        try #require(surface.drawsGlass, "Run with standard contrast and Reduce Transparency off")
+        let owner = try #require(surface.owner), image = try #require(owner.image)
+        let sourceBytes = image.bytesPerRow * image.height
+        #expect(owner.key == url && state.backgroundTextures.entry?.image === image)
+        #expect(owner.blurred == nil && owner.glassPreparationCount == 0 && owner.retainedBytes == sourceBytes)
+        let materials: [WorkbenchLocalAppearance.Material] = [.solid, .glass, .solid]
+        var decodeCounts = [owner.decodeCount]
+        for material in materials {
+            var value = state.preferences
+            value.appearance?.local?.material = material
+            try #require(state.update(value))
+            host.rootView = content()
+            for _ in 0..<100 {
+                host.layoutSubtreeIfNeeded()
+                if canvas(in: host)?.drawsGlass == (material == .glass) { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let current = try #require(canvas(in: host))
+            #expect(current.drawsGlass == (material == .glass))
+            #expect(current.owner === owner && owner.key == url && owner.image === image)
+            #expect(state.backgroundTextures.entry?.image === image)
+            #expect(owner.retainedBytes == sourceBytes)
+            decodeCounts.append(owner.decodeCount)
+        }
+        let blurCount = WorkbenchBackgroundCounters.snapshot.blurs - blursBeforeLoad
+        let blurBytes = owner.blurred.map { $0.bytesPerRow * $0.height } ?? 0
+        let retainedBytes = owner.retainedBytes
+        #expect(decodeCounts == [1, 1, 1, 1])
+        #expect(owner.blurred == nil && blurCount == 0 && owner.glassPreparationCount == 0)
+        #expect(retainedBytes == sourceBytes)
+
+        // Reconstruct the previous load's second bitmap with the same renderer.
+        let legacyBlur = try #require(WorkbenchLocalRenderer.blur(image))
+        let legacyBlurBytes = legacyBlur.bytesPerRow * legacyBlur.height
+        print("WALLPAPER_LOAD", "sourceBytesPerRow=\(image.bytesPerRow) height=\(image.height) sourceBytes=\(sourceBytes)",
+              "blurBytes=\(blurBytes) blurCount=\(blurCount) glassPreparationCount=\(owner.glassPreparationCount) retainedBytes=\(retainedBytes)",
+              "reconstructedLegacyBlurBytes=\(legacyBlurBytes) reconstructedLegacyRetainedBytes=\(sourceBytes + legacyBlurBytes)",
+              "decodeCounts=\(decodeCounts)")
+    }
+
     @Test(arguments:["solid","lightweight","reduced-transparency","high-contrast"])
     func fallbackKeepsWallpaperButDoesNotPrepareBlur(mode:String) async throws {
         let root = try temporary(); defer { try? FileManager.default.removeItem(at:root) }
@@ -1622,17 +1692,15 @@ private actor LocalGlassNoInference: InferenceEngine {
         if mode == "solid" { value.appearance?.local?.material = .solid }
         if mode == "lightweight" { value.appearance?.lightweight = true }
         try #require(state.update(value))
-        let appearance = state.preferences.resolvedAppearance
-        let policy = WorkbenchEffectsPolicy(appearance:appearance,reduceMotion:false,
+        let resolved = WorkbenchResolvedAppearance(preferences:state.preferences,scheme:.light,reduceMotion:false,
             reduceTransparency:mode == "reduced-transparency",increasedContrast:mode == "high-contrast")
-        let shouldBlur = appearance.local?.material == .glass && policy.usesCanvasBlend
-        #expect(!shouldBlur)
+        #expect(!resolved.nativeGlass)
         // The SDK's accessibility environment entries are read-only. Inject into
         // the same policy/owner path; never change the user's system preferences.
         if mode == "reduced-transparency" || mode == "high-contrast" {
-            let owner = WorkbenchBackgroundOwner(); owner.load(state.wallpaperURL(),blur:shouldBlur)
+            let owner = WorkbenchBackgroundOwner(); owner.load(state.wallpaperURL())
             for _ in 0..<100 where owner.image == nil { try await Task.sleep(for:.milliseconds(10)) }
-            #expect(owner.image != nil && owner.blurred == nil && owner.blurCount == 0)
+            #expect(owner.image != nil && owner.blurred == nil && owner.glassPreparationCount == 0)
             return
         }
         let host = NSHostingView(rootView:Text("Readable").frame(width:200,height:100).workbenchPanel()
@@ -1642,7 +1710,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         func descendants(_ view:NSView)->[NSView] { view.subviews.flatMap { [$0]+descendants($0) } }
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let owner = try #require(surfaces.first { $0.isCanvas }?.owner)
-        #expect(owner.image != nil && owner.blurred == nil && owner.blurCount == 0)
+        #expect(owner.image != nil && owner.blurred == nil && owner.glassPreparationCount == 0)
         #expect(surfaces.filter { !$0.isCanvas }.allSatisfy { !$0.drawsGlass })
     }
 
@@ -1688,7 +1756,7 @@ extension WorkbenchLocalGlassTests {
         let canvas = try #require(surfaces.first { $0.isCanvas })
         let owner = try #require(canvas.owner), image = try #require(owner.image)
         #expect(owner !== parentOwner && owner.root === canvas && owner.root?.window === window)
-        #expect(image === parentOwner.image && owner.blurred === parentOwner.blurred)
+        #expect(image === parentOwner.image)
         #expect(surfaces.filter { !$0.isGeometryOnly }.allSatisfy { $0.owner === owner })
         let input = try #require(descendants(host).compactMap { $0 as? NSTextField }.first { $0.isEditable })
         input.stringValue = "用户说明 / Save"
@@ -1701,18 +1769,17 @@ extension WorkbenchLocalGlassTests {
             #expect(current.filter { !$0.isCanvas && !$0.isGeometryOnly }.allSatisfy { abs($0.strength - strength)<0.001 })
             #expect(descendants(host).contains { $0 === input } && input.stringValue == "用户说明 / Save")
         }
-        #expect(help.presentation == nil && owner.decodeCount == 0 && owner.blurCount == 0)
+        #expect(help.presentation == nil && owner.decodeCount == 0 && owner.glassPreparationCount == 0)
     }
 
     // Recording/replay is deliberate: an AA preference in the source context
     // cannot be the correctness condition for fractional coverage at a lens edge.
     @Test(arguments: ["circle", "capsule", "rounded"], [0.0, 0.5, 1.0])
-    func recordedSmallGlassHasNoRepeatedDarkArcs(shape: String, alpha: Double) async throws {
-        let directory = try temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+    func recordedSmallGlassHasNoRepeatedDarkArcs(shape: String, alpha: Double) throws {
         let source = try #require(WorkbenchLocalRenderer.bitmap(width: 160, height: 100))
         source.setFillColor(CGColor(srgbRed: 0.8, green: 0.8, blue: 0.8, alpha: alpha))
         source.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
-        let file = directory.appendingPathComponent("uniform.png"); try png(#require(source.makeImage()), at: file)
+        let raw = try #require(source.makeImage())
         let owner = WorkbenchBackgroundOwner()
         let root = WorkbenchBackgroundNSView(frame: CGRect(x: 0,y: 0,width: 160,height: 100))
         root.isCanvas = true; root.owner = owner; owner.root = root
@@ -1725,9 +1792,7 @@ extension WorkbenchLocalGlassTests {
             default: return RoundedRectangle(cornerRadius: 5,style: .continuous).inset(by: inset).path(in: rect).cgPath
             }
         }
-        owner.load(file)
-        for _ in 0..<100 where owner.blurred == nil { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(owner.blurred != nil)
+        owner.setSyntheticGlassSource(try #require(WorkbenchLocalRenderer.blur(raw)))
         for zoom: CGFloat in [0.5, 0.81, 1.13] {
             let bytes = NSMutableData(); var page = CGRect(x: 0,y: 0,width: 128,height: 96)
             let consumer = try #require(CGDataConsumer(data: bytes))
@@ -1774,8 +1839,9 @@ extension WorkbenchLocalGlassTests {
         let a = directory.appendingPathComponent("a.png"), b = directory.appendingPathComponent("b.png")
         try png(pattern(alpha: true), at: a); try png(pattern(1), at: b)
         let owner = WorkbenchBackgroundOwner(); owner.load(a)
-        for _ in 0..<100 where owner.blurred == nil { try await Task.sleep(for: .milliseconds(10)) }
-        let raw = try #require(owner.image), blurred = try #require(owner.blurred)
+        for _ in 0..<100 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let raw = try #require(owner.image), blurred = try #require(WorkbenchLocalRenderer.blur(raw))
+        owner.setSyntheticGlassSource(blurred)
         let originalBytes = owner.retainedBytes
         let prepared = try #require(owner.glassImage(canvas: "#111D1A"))
         #expect(prepared.alphaInfo == .noneSkipLast)
@@ -1790,12 +1856,12 @@ extension WorkbenchLocalGlassTests {
         #expect(owner.image === raw && owner.blurred === blurred, "Canvas and titlebar retain their original sources")
         owner.load(b)
         #expect(owner.retainedBytes == 0 && owner.glassImage(canvas: "#EEEEEE") == nil)
-        for _ in 0..<100 where owner.blurred == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(owner.glassImage(canvas: "#EEEEEE") !== light && owner.glassPreparationCount == 3)
-        owner.load(b, blur: false)
-        #expect(owner.glassImage(canvas: "#EEEEEE") == nil && owner.retainedBytes == 0)
         for _ in 0..<100 where owner.image == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let nextRaw = try #require(owner.image)
         #expect(owner.blurred == nil && owner.glassImage(canvas: "#EEEEEE") == nil)
+        owner.setSyntheticGlassSource(try #require(WorkbenchLocalRenderer.blur(nextRaw)))
+        let next = try #require(owner.glassImage(canvas: "#EEEEEE"))
+        #expect(next !== light && owner.glassPreparationCount == 3)
         owner.load(directory.appendingPathComponent("missing.png"))
         for _ in 0..<10 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(owner.retainedBytes == 0 && owner.glassImage(canvas: "#EEEEEE") == nil)

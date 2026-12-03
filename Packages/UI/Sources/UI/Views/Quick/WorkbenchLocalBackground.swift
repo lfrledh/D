@@ -62,13 +62,13 @@ actor WorkbenchWallpaperDecoder {
     static let shared = WorkbenchWallpaperDecoder()
     static let maximumDimension = 2048
     func prepare(_ url: URL) throws -> Data { try Task.checkCancellation(); return try Self.prepareFile(url) }
-    func textures(_ url: URL, blur: Bool) throws -> (CGImage, CGImage?) {
+    func decode(_ url: URL) throws -> CGImage {
         try Task.checkCancellation()
         let data = try Self.prepareFile(url)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw WorkbenchWallpaperError.invalidImage }
         try Task.checkCancellation()
-        return (image, blur ? WorkbenchLocalRenderer.blur(image) : nil)
+        return image
     }
     nonisolated static func prepareFile(_ url: URL) throws -> Data {
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
@@ -298,14 +298,12 @@ enum WorkbenchLocalRenderer {
     }
 }
 
-/// One prepared immutable image pair per appearance preference owner. Windows
+/// One prepared immutable wallpaper per appearance preference owner. Windows
 /// reuse pixels, never coordinates or view ownership. No process-wide cache.
 @MainActor final class WorkbenchBackgroundTextures {
     struct Entry {
         let url: URL
-        let blur: Bool
         let image: CGImage
-        let blurred: CGImage?
     }
     private(set) var entry: Entry?
     private(set) var generation = UUID()
@@ -317,8 +315,7 @@ enum WorkbenchLocalRenderer {
 }
 
 /// Window-local resource owner. Position notifications never publish to SwiftUI
-/// or business state. At most three bounded 2048px images are retained: source,
-/// blur and one lazily prepared opaque glass source, independent of node count.
+/// or business state. Wallpaper loading retains only the shared source image.
 @MainActor final class WorkbenchBackgroundOwner {
     weak var presentationState: ChatDisplayPreferencesState?
     weak var presentationLanguage: UILanguageStore?
@@ -341,11 +338,13 @@ enum WorkbenchLocalRenderer {
     private(set) var image: CGImage?
     private(set) var blurred: CGImage?
     private(set) var decodeCount = 0
-    private(set) var blurCount = 0
     private(set) var drawCount = 0
     private(set) var key: URL?
     private var opaqueGlass: (source: CGImage, canvas: String, image: CGImage)?
     private(set) var glassPreparationCount = 0
+    #if DEBUG
+    func setSyntheticGlassSource(_ image: CGImage) { blurred = image; invalidate() }
+    #endif
     func glassImage(canvas: String) -> CGImage? {
         guard let blurred else { return nil }
         if let ready = opaqueGlass, ready.source === blurred, ready.canvas == canvas { return ready.image }
@@ -354,23 +353,22 @@ enum WorkbenchLocalRenderer {
         opaqueGlass = (blurred, canvas, prepared); glassPreparationCount += 1
         return prepared
     }
-    private var preparesBlur = true
     private var textures: WorkbenchBackgroundTextures?
     private var textureGeneration: UUID?
     private var request = UUID()
     private var preparation: Task<Void, Never>?
     var failure: (() -> Void)?
-    func load(_ url: URL?, blur: Bool = true, cache: WorkbenchBackgroundTextures? = nil) {
-        guard key != url || preparesBlur != blur || textures !== cache
+    func load(_ url: URL?, cache: WorkbenchBackgroundTextures? = nil) {
+        guard key != url || textures !== cache
                 || textureGeneration != cache?.generation else { return }
         preparation?.cancel(); preparation = nil
         textures = cache; textureGeneration = cache?.generation
-        key = url; preparesBlur = blur; let ticket = UUID(); request = ticket
+        key = url; let ticket = UUID(); request = ticket
         image = nil; blurred = nil; opaqueGlass = nil; glassFields.clear()
-        if let url, let ready = cache?.entry, ready.url == url, ready.blur == blur {
+        if let url, let ready = cache?.entry, ready.url == url {
             // Synchronous adoption during the NSView update, before its first
             // display. Opening a sheet does not restart background preparation.
-            image = ready.image; blurred = ready.blurred
+            image = ready.image
             invalidate(); return
         }
         invalidate()
@@ -378,14 +376,13 @@ enum WorkbenchLocalRenderer {
         let generation = cache?.generation
         preparation = Task { [weak self] in
             do {
-                let (decoded, preparedBlur) = try await WorkbenchWallpaperDecoder.shared.textures(url, blur: blur)
+                let decoded = try await WorkbenchWallpaperDecoder.shared.decode(url)
                 guard let self, request == ticket, key == url, !Task.isCancelled,
                       cache?.generation == generation else { return }
                 decodeCount += 1
-                image = decoded; blurred = preparedBlur
-                if preparedBlur != nil { blurCount += 1 }
+                image = decoded
                 if let cache, let generation {
-                    cache.store(.init(url: url, blur: blur, image: decoded, blurred: preparedBlur), generation: generation)
+                    cache.store(.init(url: url, image: decoded), generation: generation)
                 }
                 invalidate()
             } catch {
@@ -671,9 +668,6 @@ struct WorkbenchCanvasModifier: ViewModifier {
         WorkbenchEffectsPolicy(appearance: state.preferences.resolvedAppearance,
             reduceMotion: false, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased).usesCanvasBlend
     }
-    private var preparesBlur: Bool {
-        state.preferences.resolvedAppearance.local?.material == .glass && usesCanvasBlend
-    }
     func body(content: Content) -> some View {
         let appearance = state.preferences.resolvedAppearance
         let palette = appearance.palette(for: state.preferences.preferredColorScheme ?? scheme)
@@ -681,7 +675,8 @@ struct WorkbenchCanvasModifier: ViewModifier {
             .environment(\.workbenchAppearanceState, state)
             .background {
                 WorkbenchLocalSurface(owner: owner, palette: palette, isCanvas: true,
-                    strength: appearance.local?.strength ?? 0, drawsGlass: preparesBlur,
+                    strength: appearance.local?.strength ?? 0,
+                    drawsGlass: appearance.local?.material == .glass && usesCanvasBlend,
                     prepare: prepare, stylesWindowTitlebar: stylesWindowTitlebar,
                     legacyTitlebarBlend: appearance.local == nil ? (usesCanvasBlend ? appearance.backgroundTransparency : 0) : nil)
                     .ignoresSafeArea(.container, edges: stylesWindowTitlebar ? .top : [])
@@ -697,7 +692,7 @@ struct WorkbenchCanvasModifier: ViewModifier {
     private func prepare() {
         owner.presentationState = state; owner.presentationLanguage = language
         owner.failure = { [weak state] in state?.markWallpaperUnavailable() }
-        owner.load(state.wallpaperURL(), blur: preparesBlur, cache: state.backgroundTextures)
+        owner.load(state.wallpaperURL(), cache: state.backgroundTextures)
     }
 
 }
