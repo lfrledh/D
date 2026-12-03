@@ -4,6 +4,8 @@
 
 本轮普通 Release 为 `9aafa0698444a91107377b2f0dcb144581cecfe5`，随包引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。应用位于 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/candidates/9aafa0698444a91107377b2f0dcb144581cecfe5/D.app`。上一批 MENU-01 和 GLASS-02 已获用户接纳，main 已快进至 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。本轮产品在施工分支供审阅，用户确认后再接纳到 main。当前普通 App 的实际见证按任务分别登记。[顶栏与点击](tasks/D-UI-HIT-01.md#记录) · [子窗口玻璃](tasks/D-UI-GLASS-03.md#记录) · [文字校对](tasks/D-UI-TEXT-01.md#记录)
 
+本批验收入口见[普通 App 实图与实测值](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/review.html)。玻璃 84 个测值均符合峰值要求；未保存提示叠加后的固定点差 7。英文实图覆盖 55/89 处迁移文字。普通按钮网格有 1,992 个不同位置通过。当前 Mac 持续读到左 ⌘ 按下，余下物理点击待系统输入恢复后续验。
+
 ## 前一批已接纳候选 · 菜单与左右边栏
 
 MENU-01 r3 的菜单修正和 GLASS-02 r1 的边栏着色已进入同一普通 Release。产品源码为 `cddaaf775339e02abc52c1ce75572f3ea0d87c15`，资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用入口为 `D-Development/AgentTrials/D-UI-GLASS-02/run-20261203-r4/candidates/cddaaf775339e02abc52c1ce75572f3ea0d87c15/D.app`。WP9 普通对照保存在 `D-Development/AgentTrials/D-UI-MENU-01/run-20261203-r4/candidates/cb5774f182ac4e44801af2483e57d18519ed25f1/D.app`。本段保留上一批交付时的试用路径。

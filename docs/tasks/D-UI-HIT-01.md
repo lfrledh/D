@@ -254,3 +254,13 @@ The plain style delegates platform behavior and supplies no project-authored sha
 生成详情菜单行的原生辅助功能框为 186 × 32 pt，实际绘制范围为 184 × 30 pt。中心鼠标点击和辅助功能操作都打开了详情。初测误按辅助功能框计算的四个“内角”实际落在底板外，旧点按原样保留。在实际绘制轮廓内外约 0.91 pt 处分别按四角，四个内点均打开详情、四个外点均未打开。实色与原生玻璃的两组 AppKit 回归均从完整弹层检查中心与四角路由。普通包和组件的证据分别见 `wp4-grid/runs/9aafa069/menu-native-row-rim-eight-v2.jsonl`、`review/appkit-menu-real-geometry.log`。
 
 三个分类快速连点有 89.8–107.3 ms 的真实事件间隔和目标切换读回；另外四点的首次切换或目标框读回超过限定间隔，未派发第二次。七个点在相同候选的普通单击均通过。空白拖窗的五个补点都读到正反各 40 pt；深色首点的 WindowServer 已回原位，首次 AX 读回落后，该原窗口正常退出后无法补齐其最终 AX 读数。
+
+### 普通窗口最后一组实点
+
+交付候选的 104 场记录中，84 场为普通按钮网格。实际点击成功 1,993 次，去除同一格在校准和正式场景中的重复，计 1,992 格。83 个英文结果／历史标签点因选中前后的实际边框与参考图不一致而未派发。其余场次分别记录空白拖动、双击、类型拖动和系统窗口按钮。只在前置模式、窗口身份、控件位置及原截图相符时上图，1,646 次满足此条件。两个语言、两个窗口宽度下，聊天、工作流和原生窗口按钮仍有组合待测。节点外角须在可以区分标题折叠与节点选中的独立项目测量，右栏标签另需可用目标。当前已保存的两个空场景均报告目标禁用。分类、历史行与工作流名称在 1× 图的原 2 级差阈值出现 1.414 pt 边界，仍超出 1 pt 的要求。
+
+台前调度开启时，黄色按钮的物理中心和辅助功能操作都使各自原窗口从 (90,130,1100,800) 移到右侧 (1788,585,117,126)，焦点移出，系统最小化标记仍为 false。早先的两次边缘点击缺少原窗移动轨迹，无法据此判成成功或漏点。绿色按钮中心已使原窗实际进入 1920 × 1080 全屏，之后已读回非全屏；回到原尺寸与原焦点的联合读数缺失。红色按钮的物理中心仍缺合格读回。
+
+两次独立 QA 在原生绿色按钮系统菜单存在时未完成普通退出。前台窗口已逐一正常关闭，确认两次各自没有可见或辅助功能窗口、具名项目锁均已释放后，仅终止该次测试实例。调用栈、动作与输入状态见 [系统按钮实测及停点](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/system-window-limit.json)。系统 HID 与会话均读到左 ⌘ 按下，3 个 HID 设备都未提供可独立读取的左 ⌘ 按键元素。此次保留输入状态。待正常松键且两路读回均恢复后，工程可从未派发点续验。已恢复并读回语言、外观、画布、最近项目、项目书签及系统存储面板的上次目录。
+
+[按场景核对点数](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/physical-grid/scenes.tsv) · [照片和对应实点](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/physical-grid/index.html) · [完整审阅页](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/review.html)
