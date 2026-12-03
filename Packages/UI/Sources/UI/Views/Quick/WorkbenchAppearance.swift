@@ -310,6 +310,11 @@ enum WorkbenchPanelTint {
         case .expandedSidebar, .childPanel, .runPlan: WorkbenchResolvedAppearance.sidebarTintOpacity(strength: strength)
         }
     }
+
+    static func childOpacity(renderingStrength: Double, selection: WorkbenchResolvedAppearance?) -> Double {
+        guard let selection, selection.nativeGlass else { return standard.opacity(strength: renderingStrength) }
+        return childPanel.opacity(strength: selection.strength)
+    }
 }
 
 private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
@@ -319,6 +324,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.workbenchSurfaceGroup) private var inheritedGroup
     @Environment(\.workbenchSurfaceRole) private var role
     @Environment(\.workbenchBackground) private var background
+    @Environment(\.workbenchAppearanceState) private var presentationState
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -330,7 +336,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
         let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: colorScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
         let palette = resolved.palette, effects = resolved.effects, native = resolved.nativeGlass
-        let tint = tintRole.opacity(strength: resolved.strength)
+        let tint = tintOpacity(for: resolved)
         content
             .environment(\.workbenchSurfaceGroup, inheritedGroup ?? group)
             .foregroundStyle(palette.foregroundColor)
@@ -374,6 +380,17 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
             }
             .glassEffect(native ? .regular.tint(palette.canvasColor.opacity(tint)) : .identity, in: shape)
             .animation(effects.duration.map { .easeInOut(duration: $0) }, value: palette)
+    }
+
+    private func tintOpacity(for rendering: WorkbenchResolvedAppearance) -> Double {
+        guard case .childPanel = tintRole else { return tintRole.opacity(strength: rendering.strength) }
+        // A sheet presented outside the canvas can inherit its default environment.
+        // Apply the stronger tint only to glass selected by this window's existing owner.
+        let selection = (background?.presentationState ?? presentationState).map { owner in
+            WorkbenchResolvedAppearance(preferences: owner.preferences, scheme: colorScheme, reduceMotion: reduceMotion,
+                reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
+        }
+        return WorkbenchPanelTint.childOpacity(renderingStrength: rendering.strength, selection: selection)
     }
 }
 

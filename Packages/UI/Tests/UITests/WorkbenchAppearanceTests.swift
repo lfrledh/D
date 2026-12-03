@@ -21,6 +21,23 @@ import Testing
         #expect(WorkbenchChildPanelSize.settings.tint == .childPanel)
     }
 
+    @Test func childTintRequiresGlassInItsPresentingWindow() {
+        func selection(_ material: WorkbenchLocalAppearance.Material, reduced: Bool = false,
+                       contrast: Bool = false) -> WorkbenchResolvedAppearance {
+            var appearance = WorkbenchAppearance()
+            appearance.local = .init(material: material, strength: 0.275)
+            var preferences = ChatDisplayPreferences()
+            preferences.appearance = appearance
+            return .init(preferences: preferences, scheme: .light, reduceMotion: false,
+                         reduceTransparency: reduced, increasedContrast: contrast)
+        }
+        let previous = WorkbenchPanelTint.standard.opacity(strength: 0.55)
+        for owner in [nil, selection(.solid), selection(.glass, reduced: true), selection(.glass, contrast: true)] {
+            #expect(WorkbenchPanelTint.childOpacity(renderingStrength: 0.55, selection: owner) == previous)
+        }
+        #expect(abs(WorkbenchPanelTint.childOpacity(renderingStrength: 0.55, selection: selection(.glass)) - 0.775) < 1e-9)
+    }
+
     @Test func finiteKeyboardBindingsRejectConflictsReservedKeysAndRoundTrip() throws {
         var keys = WorkflowKeyboardPreferences()
         #expect(keys.isValid)
@@ -219,7 +236,10 @@ import Testing
                 pressed: feedback == "press" ? 1 : nil, focused: feedback == "focus" ? 1 : nil,
                 geometry: geometry)
                 .environment(\.chatDisplayPreferences, preferences)
-                .environment(\.colorScheme, scheme))
+                .environment(\.colorScheme, scheme)
+                .background(appearance.palette(for: scheme).canvasColor))
+            // Compare the composited surface visible to the user, including its text and antialiasing.
+            renderer.isOpaque = true
             renderer.scale = CGFloat(sizeScale)
             let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
             return try (0..<bitmap.pixelsHigh).flatMap { y in
