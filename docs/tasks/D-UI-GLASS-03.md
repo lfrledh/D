@@ -118,3 +118,14 @@ GLASS-02 只加重了左右两个边栏的着色。用户试用时看到，从�
 **回答格式。** 在 `d192d4b8` 普通 App 的系统弹层里，读回了弹层本身，缺少格式选择器和“应用”按钮。另从实际屏幕截取该进程的弹层内部，画面仅有玻璃背景。生产提交 `13d49e357c6af09dd4f36e0334f4ddf43879f2e0` 将同一编辑器接入工作台现有弹层。英文浅色、中文浅色及中文深色均有完整编辑器实图，三次打开都读回了可操作的格式选择器与尚未启用的“应用”。英文浅色和中文深色分别核对了丢弃草稿、关闭弹层后保存内容未变。另在专属英文项目实际保存 Markdown，再恢复原来的自动格式。其他会话与已存正文的摘要均一致；此次恢复在 QA 文件中写下了明确的 automatic 值，原先是缺省字段。以上皆为普通开发签名包内操作。
 
 [系统弹层实图](</Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/text-evidence/native-appendix/d192d4b8/en-light/Rich Text/system-response-composited.png>) · [修后中文深色实图](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/format-13d49e35-zh-dark/format-editor.png) · [保存与草稿证据](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/text-evidence/native-appendix/13d49e35/en-light/format-check1/receipt.json)
+
+### 运行条与节点重叠的复测
+
+最终普通候选为 `9aafa0698444a91107377b2f0dcb144581cecfe5`。在 Workflow Studio 恢复具名八节点、画布缩放、选中节点和滚动位置后，核对节点边界、图内容与 1280 × 800 的窗口。重叠处复现了初版固定测区以外的染色；运行条现在使用按通透度计算的边栏着色曲线。普通包深色通透度 1 下的峰值从 12 降为 4，深色 0.55 从 9 降为 4，浅色 0.55 从 5 降为 2，浅色 1 从 7 降为 2。八个场景各自与历史摆位对齐，重复采样没有同色差异。常规 21 个测区、4 种环境的 84 个最终值均符合峰值上限 8，浅色最高 7、深色最高 4。系统回答格式编辑器的旧弹层空白与新工作台弹层另有单独实图、选择器和草稿读回。
+
+[相同摆位的八场记录](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/glass/aligned-9aafa069/index.json) · [最终逐表面测量和原图](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/glass/review.html)
+
+
+同一画布的 Resize 节点在深浅、两种通透度及两种背景位置下共八次原点 RGB 差为 0。浅色 0.55 的导航原始差值 39 落在键盘焦点细线，初次采集的焦点分别位于图像和视频。同在图像获得焦点时，原点 (640,12) 在两种背景下均为 [162,173,168]，差 0，测试点以外的 11,099 个导航像素差均 ≤1。未保存提示自身配方维持原值，其下的主面板着色已变化，两层叠加后的固定点最大差 7，超出“不变元素差 ≤1”的读数要求。最终普通包的实色、减少透明度、增强对比度已分别与改前整窗逐像素比对，差均为 0。
+
+[导航两次读数及原图](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/glass/navigation-focus-9aafa069/light-0.55/navigation-focus.json) · [其余元素固定点](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/glass/unchanged-fixed.tsv)
