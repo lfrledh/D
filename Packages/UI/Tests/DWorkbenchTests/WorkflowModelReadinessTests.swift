@@ -171,8 +171,12 @@ struct WorkflowModelReadinessTests {
             let graph = try #require(controller.rootGraph)
             #expect(await first.requestClose())
             let cold = await fixture.owner(at: "saved-graph", reopen: true)
-            #expect(cold.explicitModelReadiness[fixture.identity] == nil)
-            await cold.openWorkflow()
+            #expect(cold.workflow == nil && !cold.isOpeningWorkflow)
+            cold.presentWorkflow(for: cold.workflowOpeningID)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while cold.explicitModelReadiness[fixture.identity] != .available && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
             #expect(cold.workflow?.rootGraph == graph)
             #expect(cold.explicitModelReadiness[fixture.identity] == .available)
             #expect(cold.explicitModelReadiness.keys.sorted() == [fixture.identity])

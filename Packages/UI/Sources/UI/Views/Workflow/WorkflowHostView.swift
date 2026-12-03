@@ -18,8 +18,10 @@ struct WorkflowHostView: View {
     var acceptsLegacyAsset: ((UUID, UUID) -> Bool)? = nil
     @Environment(\.dLanguageStore) private var languageStore
     var body: some View {
+        let owner = model.projectSession
+        let openingID = owner.workflowOpeningID
         Group {
-            if let controller = model.projectSession.workflow {
+            if let controller = owner.workflow {
                 WorkflowCanvasView(controller: controller,
                     onTextModel: { chooseModel(controller: controller, kind: .text) },
                     onImageModel: { chooseModel(controller: controller, kind: .image) },
@@ -83,11 +85,91 @@ struct WorkflowHostView: View {
                         catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")) }
                     }
 
-            } else { ProgressView((languageStore?.text("workflow.host.loading", fallback: "正在读取项目流程…") ?? "正在读取项目流程…")) }
+            } else if owner.isOpeningWorkflow {
+                ProgressView(workflowText(languageStore, "workflow.host.loading", fallback: "正在读取项目工作流…"))
+                    .accessibilityIdentifier("workflow-open-loading")
+            } else {
+                VStack(spacing: WorkbenchDesign.Space.compactInset) {
+                    Text(workflowText(languageStore, "workflow.host.openFailed", fallback: "未能打开这个项目的工作流。"))
+                        .accessibilityIdentifier("workflow-open-failure")
+                    Button(workflowText(languageStore, "workflow.host.retry", fallback: "重试")) {
+                        Task { await owner.retryWorkflowOpen(for: openingID) }
+                    }
+                    .disabled(owner.isChangingProject)
+                    .accessibilityIdentifier("workflow-open-retry")
+                    if let issue = owner.workflowOpenIssue {
+                        DisclosureGroup(consistencyText(languageStore, "error.original")) {
+                            Text(issue.reason).textSelection(.enabled)
+                            if let code = issue.code {
+                                Text(code).textSelection(.enabled)
+                            }
+                            ForEach((issue.arguments ?? [:]).keys.sorted(), id: \.self) { name in
+                                Text(name + ": " + (issue.arguments?[name] ?? "")).textSelection(.enabled)
+                            }
+                        }
+                        .accessibilityIdentifier("workflow-open-diagnostic")
+                    }
+                }
+                .padding(WorkbenchDesign.Space.block)
+            }
         }
-        .environment(\.workbenchModelReadiness, model.projectSession.explicitModelReadiness)
-        .task(id: model.manifest?.effectiveInstanceID) { await model.projectSession.openWorkflow() }
+        .environment(\.workbenchModelReadiness, owner.explicitModelReadiness)
+        .background {
+            WorkflowPresentation(owner: owner, openingID: owner.isChangingProject ? nil : openingID)
+                .accessibilityHidden(true)
+        }
     }
+
+    /// The retained pane receives native updates even when SwiftUI appearance tasks do not run.
+    private struct WorkflowPresentation: NSViewRepresentable {
+        let owner: ProjectSession
+        let openingID: UUID?
+
+        final class PresentationView: NSView {
+            weak var owner: ProjectSession?
+            var openingID: UUID?
+            private var queued = false
+
+            func requestPresentation() {
+                guard !queued, openingID != nil else { return }
+                queued = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    queued = false
+                    // Read the latest host update after SwiftUI has finished its transaction.
+                    guard window != nil, !isHiddenOrHasHiddenAncestor, let owner, let openingID else { return }
+                    owner.presentWorkflow(for: openingID)
+                }
+            }
+
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                requestPresentation()
+            }
+
+            override func viewDidUnhide() {
+                super.viewDidUnhide()
+                requestPresentation()
+            }
+
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+
+        func makeNSView(context: Context) -> PresentationView { PresentationView() }
+
+        func updateNSView(_ view: PresentationView, context: Context) {
+            guard view.owner !== owner || view.openingID != openingID else { return }
+            view.owner = owner
+            view.openingID = openingID
+            view.requestPresentation()
+        }
+
+        static func dismantleNSView(_ view: PresentationView, coordinator: ()) {
+            view.openingID = nil
+            view.owner = nil
+        }
+    }
+
     private var installations: [String: ModelID] {
         Dictionary(model.projectSession.explicitModelChoices.compactMap { choice in
             model.projectSession.workflowInstallationID(for: choice.id).map { (choice.id, $0) }

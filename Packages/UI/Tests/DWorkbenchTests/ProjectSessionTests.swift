@@ -10,7 +10,9 @@ import UniformTypeIdentifiers
 private actor WorkbenchGate {
     private var opened = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var waitCount = 0
     func wait() async {
+        waitCount += 1
         if opened { return }
         await withCheckedContinuation { waiters.append($0) }
     }
@@ -79,6 +81,376 @@ private final class NavigationTestDefaults: UserDefaults, @unchecked Sendable {
 
 @Suite(.serialized) @MainActor
 struct ProjectSessionTests {
+    @Test func namedWorkflowLoadsWithoutHostAcrossFiveReopensAndRecentProject() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Reopen")
+        let backend = WorkbenchTestBackend(root: root)
+        let subject = model(root: root, backend: backend)
+
+        await subject.openWorkflow()
+        #expect(subject.workflowOpenIssue?.code == "state.failure.workspaceNotPrepared")
+        #expect(!subject.isOpeningWorkflow)
+        await subject.openProject(at: fixture.url)
+        #expect(subject.workflow == nil && !subject.isOpeningWorkflow)
+        subject.presentWorkflow(for: subject.workflowOpeningID)
+        try await waitUntil { subject.workflow?.rootGraph == fixture.graph }
+        let instanceID = try #require(subject.manifest?.effectiveInstanceID)
+        for _ in 0..<5 {
+            let previous = try #require(subject.workflow)
+            #expect(previous.rootGraph == fixture.graph)
+            let openingID = subject.workflowOpeningID
+            #expect(await subject.requestClose())
+            let closedID = subject.workflowOpeningID
+            #expect(closedID != openingID)
+            #expect(subject.workflow == nil && !subject.isOpeningWorkflow)
+            await subject.openProject(at: fixture.url)
+            #expect(subject.workflowOpeningID != closedID)
+            subject.presentWorkflow(for: subject.workflowOpeningID)
+            try await waitUntil { subject.workflow?.rootGraph == fixture.graph }
+            #expect(subject.manifest?.effectiveInstanceID == instanceID)
+            #expect(subject.workflow !== previous)
+        }
+        #expect(subject.workflow?.rootGraph == fixture.graph)
+        #expect(await subject.requestClose())
+        #expect(await subject.openRecentProject(id: instanceID))
+        #expect(!subject.isChangingProject)
+        subject.presentWorkflow(for: subject.workflowOpeningID)
+        try await waitUntil { subject.workflow?.rootGraph == fixture.graph }
+        let recent = try #require(subject.workflow)
+        #expect(recent.rootGraph == fixture.graph)
+        let recentID = subject.workflowOpeningID
+        let recentStore = try #require(subject.currentStore)
+        await subject.openProject(at: fixture.url)
+        #expect(subject.workflowOpeningID != recentID)
+        #expect(subject.currentStore === recentStore)
+        #expect(subject.errorCode == nil && !subject.isChangingProject)
+        #expect(subject.workflow === recent && !subject.isOpeningWorkflow)
+        #expect(await backend.requests.isEmpty)
+        #expect(await subject.requestClose())
+    }
+
+    @Test(arguments: [false, true])
+    func namedProjectRelocationDependsOnLiveWorkflowOwnership(presented: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Movable")
+        let moved = root.appendingPathComponent("Moved.dproject")
+        let movedSnapshot = moved.appendingPathComponent(
+            "Workflows/" + fixture.snapshot.lastPathComponent
+        )
+        let bytes = try Data(contentsOf: fixture.snapshot)
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+        await subject.openProject(at: fixture.url)
+        let originalStore = try #require(subject.currentStore)
+        let openingID = subject.workflowOpeningID
+        if presented {
+            subject.presentWorkflow(for: openingID)
+            try await waitUntil { subject.workflow?.rootGraph == fixture.graph }
+        }
+        let originalWorkflow = subject.workflow
+        #expect((originalWorkflow != nil) == presented)
+
+        try FileManager.default.moveItem(at: fixture.url, to: moved)
+        await subject.openProject(at: moved)
+        #expect(!subject.isChangingProject)
+        #expect(try Data(contentsOf: movedSnapshot) == bytes)
+        if presented {
+            #expect(subject.errorCode == "state.notice.relocateWorkflowHeld")
+            #expect(subject.currentStore === originalStore && subject.workflow === originalWorkflow)
+            #expect(subject.workflowOpeningID == openingID)
+            #expect(subject.workflow?.rootGraph == fixture.graph)
+            try FileManager.default.moveItem(at: moved, to: fixture.url)
+        } else {
+            #expect(subject.errorCode == nil)
+            #expect(subject.currentStore !== originalStore)
+            #expect(subject.projectURL?.path == moved.path)
+            #expect(subject.workflowOpeningID != openingID)
+            subject.presentWorkflow(for: openingID)
+            #expect(subject.workflow == nil && !subject.isOpeningWorkflow)
+            subject.presentWorkflow(for: subject.workflowOpeningID)
+            try await waitUntil { subject.workflow?.rootGraph == fixture.graph }
+            #expect(subject.workflow?.services.store === subject.currentStore)
+        }
+        #expect(await subject.requestClose())
+    }
+
+    @Test(arguments: [false, true])
+    func inactiveLegacyMediaProjectRelocatesWithoutCreatingWorkflowSnapshot(audio: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = root.appendingPathComponent("Legacy.dproject")
+        let moved = root.appendingPathComponent("Moved.dproject")
+        let fixture = try await ProjectStore.create(at: project, name: "Legacy")
+        if audio { _ = try await fixture.createAudioCreation() }
+        try await fixture.close()
+        let manifestBytes = try Data(contentsOf: project.appendingPathComponent("project.json"))
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+
+        await subject.openProject(at: project)
+        let originalStore = try #require(subject.currentStore)
+        #expect(try Data(contentsOf: project.appendingPathComponent("project.json")) == manifestBytes)
+        #expect(subject.manifest?.workflowSnapshot == nil)
+        #expect(subject.workflow == nil && !subject.isOpeningWorkflow)
+        try FileManager.default.moveItem(at: project, to: moved)
+        await subject.openProject(at: moved)
+        #expect(subject.currentStore !== originalStore)
+        #expect(subject.projectURL?.path == moved.path)
+        #expect(subject.workflow == nil && subject.manifest?.workflowSnapshot == nil)
+        #expect(!FileManager.default.fileExists(atPath: moved.appendingPathComponent("Workflows").path))
+        #expect(await subject.requestClose())
+        #expect(try Data(contentsOf: moved.appendingPathComponent("project.json")) == manifestBytes)
+    }
+
+    @Test func failedCloseDuringProjectSwitchPreservesOriginalWorkflow() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = try await savedWorkflowProject(in: root, name: "Original")
+        let target = try await savedWorkflowProject(in: root, name: "Target")
+        let moved = root.appendingPathComponent("Moved.dproject")
+        let originalBytes = try Data(contentsOf: original.snapshot)
+        let originalManifest = original.url.appendingPathComponent("project.json")
+        let originalManifestBytes = try Data(contentsOf: originalManifest)
+        let targetManifest = target.url.appendingPathComponent("project.json")
+        let targetBytes = try Data(contentsOf: targetManifest)
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+        await subject.openProject(at: original.url)
+        await subject.openWorkflow()
+        let controller = try #require(subject.workflow)
+        let openingID = subject.workflowOpeningID
+        let store = try #require(subject.currentStore)
+
+        try FileManager.default.moveItem(at: original.url, to: moved)
+        await subject.openProject(at: target.url)
+        #expect(subject.errorCode == "state.context.projectCloseSaveIncomplete")
+        #expect(subject.workflow === controller && subject.currentStore === store)
+        #expect(subject.workflowOpeningID == openingID && !subject.isChangingProject)
+        try FileManager.default.moveItem(at: moved, to: original.url)
+        #expect(try Data(contentsOf: original.snapshot) == originalBytes)
+        #expect(try Data(contentsOf: originalManifest) == originalManifestBytes)
+        #expect(try Data(contentsOf: targetManifest) == targetBytes)
+
+        try await controller.saveExplicitEdits()
+        await subject.openProject(at: target.url)
+        #expect(subject.currentStore !== store && subject.projectURL?.path == target.url.path)
+        #expect(subject.workflow == nil && subject.workflowOpeningID != openingID)
+        #expect(await subject.requestClose())
+    }
+
+    #if DEBUG
+    @Test func workflowLoadFailureKeepsDiagnosticAndRetryRestoresExactInput() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Retry")
+        let manifest = fixture.url.appendingPathComponent("project.json")
+        let manifestBytes = try Data(contentsOf: manifest)
+        let snapshotBytes = try Data(contentsOf: fixture.snapshot)
+        let backend = WorkbenchTestBackend(root: root)
+        let subject = model(root: root, backend: backend)
+        let staleID = subject.workflowOpeningID
+        let failure = WorkflowIssue("Fixture could not read the graph", code: "project.failure.workflowDataDecodeFailed", arguments: ["fixture": "read"])
+        var attemptCount = 0
+        subject.loadWorkflowController = { controller in
+            attemptCount += 1
+            if attemptCount == 1 { throw failure }
+            await controller.load()
+        }
+
+        await subject.openProject(at: fixture.url)
+        let openingID = subject.workflowOpeningID
+        subject.presentWorkflow(for: openingID)
+        await subject.openWorkflow(for: openingID)
+        #expect(subject.workflowOpenIssue == failure)
+        #expect(subject.workflow == nil && !subject.isOpeningWorkflow)
+        await subject.retryWorkflowOpen(for: staleID)
+        await subject.openWorkflow(for: openingID)
+        #expect(attemptCount == 1)
+        #expect(try Data(contentsOf: manifest) == manifestBytes)
+        #expect(try Data(contentsOf: fixture.snapshot) == snapshotBytes)
+        await subject.retryWorkflowOpen(for: openingID)
+        #expect(attemptCount == 2 && subject.workflowOpeningID == openingID)
+        #expect(subject.workflowOpenIssue == nil && !subject.isOpeningWorkflow)
+        #expect(subject.workflow?.rootGraph == fixture.graph)
+        #expect(try Data(contentsOf: manifest) == manifestBytes)
+        #expect(await subject.requestClose())
+        #expect(try Data(contentsOf: fixture.snapshot) == snapshotBytes)
+        #expect(await backend.requests.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func switchingProjectsDiscardsLateWorkflowCompletion(oldReadThrows: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let projectA = root.appendingPathComponent("A.dproject")
+        let fixtureB = try await savedWorkflowProject(in: root, name: "B")
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+        let releaseA = WorkbenchGate()
+        var readsOfA = 0
+        var readsOfB = 0
+        subject.loadWorkflowController = { controller in
+            if controller.services.store.rootURL == projectA {
+                await controller.load()
+                readsOfA += 1
+                await releaseA.wait()
+                if oldReadThrows { throw WorkflowIssue("A finished late", code: "workflow.readOnly.loadFailed") }
+            } else {
+                readsOfB += 1
+                await controller.load()
+            }
+        }
+
+        await subject.createProject(at: projectA)
+        let keyA = subject.workflowOpeningID
+        let openA = Task { await subject.openWorkflow(for: keyA) }
+        try await waitUntil { readsOfA == 1 }
+        #expect(subject.isOpeningWorkflow && subject.workflow == nil)
+        var joiningA = false
+        let secondCallerA = Task {
+            joiningA = true
+            await subject.openWorkflow(for: keyA)
+        }
+        try await waitUntil { joiningA }
+        let switching = Task {
+            await subject.openProject(at: fixtureB.url)
+            subject.presentWorkflow(for: subject.workflowOpeningID)
+        }
+        try await waitUntil { subject.workflow?.rootGraph == fixtureB.graph }
+        let controllerB = subject.workflow
+        #expect(subject.workflowOpeningID != keyA)
+        #expect(controllerB?.rootGraph == fixtureB.graph)
+        #expect(controllerB?.services.store === subject.currentStore)
+        await releaseA.open()
+        await switching.value
+        await openA.value
+        await secondCallerA.value
+        #expect(readsOfA == 1 && readsOfB == 1)
+        #expect(subject.workflow === controllerB && subject.workflowOpenIssue == nil)
+        #expect(!subject.isOpeningWorkflow)
+        #expect(await subject.requestClose())
+    }
+
+    @Test(arguments: [false, true])
+    func refusedClosePreservesPendingWorkflowReadAndDiagnostic(readFails: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "RefusedClose")
+        if readFails { try Data("invalid workflow bytes".utf8).write(to: fixture.snapshot) }
+        let snapshotBytes = try Data(contentsOf: fixture.snapshot)
+        let manifestURL = fixture.url.appendingPathComponent("project.json")
+        let manifestBytes = try Data(contentsOf: manifestURL)
+        let readGate = WorkbenchGate()
+        let cleanupGate = WorkbenchGate()
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root), cleanup: {
+            if await cleanupGate.waitCount == 0 {
+                await cleanupGate.wait()
+                throw CocoaError(.fileWriteUnknown)
+            }
+        })
+        var readReturned = false
+        var readDiagnostic: String?
+        subject.loadWorkflowController = { controller in
+            await controller.load()
+            readDiagnostic = controller.errorMessage
+            await readGate.wait()
+            readReturned = true
+        }
+
+        await subject.openProject(at: fixture.url)
+        let store = try #require(subject.currentStore)
+        let openingID = subject.workflowOpeningID
+        subject.presentWorkflow(for: openingID)
+        try await waitUntil { await readGate.waitCount == 1 }
+
+        let closing = Task { await subject.requestClose() }
+        try await waitUntil { await cleanupGate.waitCount == 1 }
+        #expect(subject.isChangingProject)
+        await readGate.open()
+        try await waitUntil { readReturned }
+        #expect(subject.isOpeningWorkflow && subject.workflow == nil)
+        #expect(subject.workflowOpenIssue == nil)
+        await cleanupGate.open()
+        #expect(!(await closing.value))
+        #expect(subject.errorCode == "state.context.projectCloseSaveIncomplete")
+
+        try await waitUntil { subject.workflow != nil || subject.workflowOpenIssue != nil }
+        #expect(subject.currentStore === store && subject.workflowOpeningID == openingID)
+        #expect(!subject.isOpeningWorkflow && !subject.isChangingProject)
+        if readFails {
+            #expect(subject.workflow == nil)
+            #expect(subject.workflowOpenIssue?.code == "project.failure.workflowSnapshotDigestMismatch")
+            #expect(subject.workflowOpenIssue?.reason == readDiagnostic)
+        } else {
+            #expect(subject.workflow?.rootGraph == fixture.graph && subject.workflowOpenIssue == nil)
+        }
+        #expect(await readGate.waitCount == 1)
+        #expect(try Data(contentsOf: manifestURL) == manifestBytes)
+        #expect(try Data(contentsOf: fixture.snapshot) == snapshotBytes)
+        #expect(await subject.requestClose())
+    }
+    #endif
+
+    @Test func rejectedWorkflowSnapshotStaysUnchangedOnProjectClose() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Invalid")
+        let manifest = fixture.url.appendingPathComponent("project.json")
+        let manifestBytes = try Data(contentsOf: manifest)
+        let altered = Data("fixture-digest-mismatch".utf8)
+        try altered.write(to: fixture.snapshot)
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        #expect(subject.manifest != nil && subject.workflow == nil && !subject.isOpeningWorkflow)
+        #expect(subject.workflowOpenIssue?.code == "project.failure.workflowSnapshotDigestMismatch")
+        #expect(await subject.requestClose())
+        #expect(try Data(contentsOf: manifest) == manifestBytes)
+        #expect(try Data(contentsOf: fixture.snapshot) == altered)
+    }
+
+    @Test func readOnlyWorkflowRemainsPresentAndPreservesUnknownBytes() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "ReadOnly")
+        let manifestURL = fixture.url.appendingPathComponent("project.json")
+        var manifest = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: manifestURL))
+        let pointer = try #require(manifest.workflowSnapshot)
+        let future = Data(#"{"version":999,"extra":"must survive"}"#.utf8)
+        try future.write(to: fixture.snapshot)
+        manifest.workflowSnapshot = .init(generation: pointer.generation, byteCount: future.count,
+            sha256: SHA256.hash(data: future).map { String(format: "%02x", $0) }.joined())
+        let manifestBytes = try JSONEncoder().encode(manifest)
+        try manifestBytes.write(to: manifestURL)
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+
+        await subject.openProject(at: fixture.url)
+        subject.presentWorkflow(for: subject.workflowOpeningID)
+        try await waitUntil { subject.workflow != nil }
+        let controller = try #require(subject.workflow)
+        #expect(controller.readOnlyCode == "workflow.readOnly.version")
+        #expect(controller.readOnlyArguments == ["version": "999"])
+        #expect(!controller.canEditCanvas && subject.workflowOpenIssue == nil)
+        controller.addBlankGraph()
+        #expect(controller.graphs.isEmpty)
+        #expect(await subject.requestClose())
+        #expect(try Data(contentsOf: manifestURL) == manifestBytes)
+        #expect(try Data(contentsOf: fixture.snapshot) == future)
+    }
+
+    private func savedWorkflowProject(in root: URL, name: String) async throws -> (url: URL, graph: WorkflowGraph, snapshot: URL) {
+        let url = root.appendingPathComponent(name + ".dproject")
+        let store = try await ProjectStore.create(at: url, name: name)
+        _ = try await store.initializeAssetCollection()
+        var node = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition.makeNode()
+        node.dataConfiguration = .init(value: .text("原始输入 e\u{301} 👩🏽‍🎨"))
+        let graph = WorkflowGraph(name: name, nodes: [node])
+        let revision = try #require(try await store.workflowState().archive?.revision)
+        _ = try await store.saveWorkflow(graphs: [graph], runs: [], expectedRevision: revision)
+        let pointer = try #require(await store.snapshot().workflowSnapshot)
+        try await store.close()
+        return (url, graph, url.appendingPathComponent(pointer.relativePath))
+    }
+
     @Test func projectDocumentContinuesIntoExactNewQuickDraftWithoutReplacingOrRunning() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -184,7 +556,8 @@ struct ProjectSessionTests {
         }
     }
 
-    private func model(root: URL, backend: WorkbenchTestBackend, library: ModelLibrary? = nil) -> ProjectSession {
+    private func model(root: URL, backend: WorkbenchTestBackend, library: ModelLibrary? = nil,
+                       cleanup: @escaping @Sendable () async throws -> Void = {}) -> ProjectSession {
         let settings = UserDefaults(suiteName: "D.WorkbenchTests.\(UUID().uuidString)")!
         return ProjectSession(sessionFactory: { _ in
             let runtime = try InferenceRuntime(backends: [backend], configuration: RuntimeConfiguration(memoryBudgetBytes: 100))
@@ -192,7 +565,7 @@ struct ProjectSessionTests {
                 let snapshot = await runtime.snapshot()
                 return WorkbenchRuntimeStatus(activeRunID: snapshot.activeRunID, phase: snapshot.phase?.rawValue,
                                                queuedRunIDs: snapshot.queuedRunIDs)
-            }, shutdown: { await runtime.shutdown() }, cleanup: {}, validateModel: { url in
+            }, shutdown: { await runtime.shutdown() }, cleanup: cleanup, validateModel: { url in
                 guard FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileNoSuchFile) }
             })
         }, settings: settings, modelLibrary: library)

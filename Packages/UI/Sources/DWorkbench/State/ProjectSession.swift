@@ -120,6 +120,9 @@ public final class ProjectSession {
     public private(set) var assetURLs: [UUID: URL] = [:]
     public private(set) var activeJobIDs: Set<UUID> = []
     public private(set) var workflow: WorkflowController?
+    public private(set) var workflowOpeningID = UUID()
+    public private(set) var isOpeningWorkflow = false
+    public private(set) var workflowOpenIssue: WorkflowIssue?
     public private(set) var text: ProjectTextController?
     public private(set) var textSources: ProjectTextSourcesController?
     public let textSourcesEnabled: Bool
@@ -369,16 +372,17 @@ public final class ProjectSession {
         }
     }
     @discardableResult public func openRecentProject(id: UUID) async -> Bool {
-        guard let entry = recentProjects.first(where: { $0.effectiveInstanceID == id }), !isChangingProject,
-              await requestClose() else { return false }
-        errorMessage = nil
+        guard let entry = recentProjects.first(where: { $0.effectiveInstanceID == id }), !isChangingProject else { return false }
         isChangingProject = true
         defer { isChangingProject = false }
+        guard await closeForProjectChange() else { return false }
+        errorMessage = nil
         do {
             let lease = try await access.restore(entry.bookmark)
             do {
                 let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
                 try await activate(candidate, lease: lease)
+                advanceWorkflowOpening()
                 return errorMessage == nil
             } catch { await access.release(lease); throw error }
         } catch { report(error, context: "最近项目暂不可用；请连接原磁盘或使用打开项目重新定位", contextCode: "state.context.recentProjectUnavailable"); return false }
@@ -442,6 +446,15 @@ public final class ProjectSession {
     @ObservationIgnored private var usageLeases: [UUID: ModelUsageLease] = [:]
     @ObservationIgnored private var store: ProjectStore?
     @ObservationIgnored private var session: WorkbenchSession?
+    @ObservationIgnored private var workflowOpenTask: (
+        id: UUID, task: Task<Void, Never>, collectionWrite: Task<ProjectManifest, Never>?
+    )?
+    @ObservationIgnored private var workflowCloseWaiter: CheckedContinuation<Void, Never>?
+    #if DEBUG
+    @ObservationIgnored var loadWorkflowController: @MainActor (WorkflowController) async throws -> Void = { controller in
+        await controller.load()
+    }
+    #endif
     @ObservationIgnored private var handles: [UUID: InferenceRun] = [:]
     @ObservationIgnored private var workers: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var cancellationRequests: Set<UUID> = []
@@ -458,7 +471,14 @@ public final class ProjectSession {
     @ObservationIgnored private var selectionVersion: UInt64 = 0
     @ObservationIgnored private var selectedModelRevision: String?
     @ObservationIgnored private var admissionTail: Task<Void, Never>?
-    @ObservationIgnored private var closePending = false
+    @ObservationIgnored private var closePending = false {
+        didSet {
+            guard !closePending else { return }
+            let reader = workflowCloseWaiter
+            workflowCloseWaiter = nil
+            reader?.resume()
+        }
+    }
     private static let projectBookmarkKey = "workbench.projectBookmark.v1"
     private static let modelBookmarkKey = "workbench.modelBookmark.v1"
     private static let selectedModelKey = "workbench.selectedModelID.v1"
@@ -640,65 +660,71 @@ public final class ProjectSession {
     }
 
     public func createProject(at url: URL) async {
-        guard !isChangingProject, await requestClose() else { return }
+        guard !isChangingProject else { return }
         isChangingProject = true
         defer { isChangingProject = false }
+        guard await closeForProjectChange() else { return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let candidate = try await ProjectStore.create(at: url, name: url.deletingPathExtension().lastPathComponent, creationNames: creationNames)
             try await activate(candidate, selected: url)
+            advanceWorkflowOpening()
         } catch { report(error, context: "无法创建项目", contextCode: "state.context.createProjectFailed") }
     }
 
     public func openProject(at url: URL) async {
         guard !isChangingProject else { return }
-        if url.standardizedFileURL.resolvingSymlinksInPath() == projectURL {
-            isChangingProject = true
-            defer { isChangingProject = false }
-            do {
-                let renewed = try await access.acquire(selected: url)
-                await access.release(projectLease)
-                projectLease = renewed
-                settings.set(renewed.bookmark, forKey: Self.projectBookmarkKey)
-                rememberProject()
-                isChangingProject = false
-                await recoverArtifacts()
-            } catch { report(error, context: "无法恢复项目访问权，请连接磁盘并重新选择项目", contextCode: "state.context.projectAccessRestoreFailed") }
+        isChangingProject = true
+        defer { isChangingProject = false }
+
+        let lease: LocationAccess.Lease
+        do { lease = try await access.acquire(selected: url) }
+        catch {
+            if let store, url.standardizedFileURL.resolvingSymlinksInPath().path == store.rootURL.path {
+                report(error, context: "无法恢复项目访问权，请连接磁盘并重新选择项目", contextCode: "state.context.projectAccessRestoreFailed")
+            } else if store != nil {
+                report(error, context: "无法访问所选项目，请检查磁盘连接和权限", contextCode: "state.context.selectedProjectUnavailable")
+            } else {
+                report(error, context: "无法打开项目；请连接外置磁盘或重新选择项目", contextCode: "state.context.openProjectFailed")
+            }
             return
         }
         if let store {
-            isChangingProject = true
             do {
-                let lease = try await access.acquire(selected: url)
-                do {
-                    if try await store.matchesLocation(lease.url) {
-                        defer { isChangingProject = false }
+                if try await store.matchesLocation(lease.url) {
+                    // Bookmarks and file pickers can represent the same directory
+                    // with different URL values. Use the verified directory and path.
+                    if lease.url.path == store.rootURL.path {
+                        await access.release(projectLease)
+                        projectLease = lease
+                        settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
+                        rememberProject()
+                        if !isBusy { await recoverArtifacts(in: store) }
+                        advanceWorkflowOpening()
+                    } else {
                         await relocateOpenProject(store, lease: lease)
-                        return
                     }
-                    await access.release(lease)
-                } catch { await access.release(lease); throw error }
+                    return
+                }
             } catch {
-                isChangingProject = false
+                await access.release(lease)
                 report(error, context: "无法访问所选项目，请检查磁盘连接和权限", contextCode: "state.context.selectedProjectUnavailable")
                 return
             }
-            isChangingProject = false
         }
-        guard await requestClose() else { return }
-        isChangingProject = true
-        defer { isChangingProject = false }
+        guard await closeForProjectChange() else {
+            await access.release(lease)
+            return
+        }
         do {
-            let lease = try await access.acquire(selected: url)
-            do {
-                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
-                try await activate(candidate, lease: lease)
-            } catch {
-                await access.release(lease)
-                throw error
-            }
-        } catch { report(error, context: "无法打开项目；请连接外置磁盘或重新选择项目", contextCode: "state.context.openProjectFailed") }
+            let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
+            try await activate(candidate, lease: lease)
+            advanceWorkflowOpening()
+        } catch {
+            await access.release(lease)
+            report(error, context: "无法打开项目；请连接外置磁盘或重新选择项目", contextCode: "state.context.openProjectFailed")
+        }
     }
 
     public func restoreLastProject() async {
@@ -711,6 +737,7 @@ public final class ProjectSession {
             do {
                 let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
                 try await activate(candidate, lease: lease)
+                advanceWorkflowOpening()
             } catch {
                 await access.release(lease)
                 throw error
@@ -728,7 +755,7 @@ public final class ProjectSession {
         // Workflow services retain the Store/runtime that owns their saved and pending
         // results. Replacing only the audio controller would leave a usable-looking
         // workflow attached to closed file descriptors and an obsolete runtime.
-        guard workflow == nil, workflowCapture == nil, projectQuick == nil, chat == nil else {
+        guard workflow == nil, workflowOpenTask == nil, workflowCapture == nil, projectQuick == nil, chat == nil else {
             await access.release(lease)
             reportIssue(WorkflowIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
             return
@@ -795,17 +822,20 @@ public final class ProjectSession {
             if let audio, let documentID = activeDocumentID, activeDocument?.kind == .audio {
                 _ = await audio.refreshInspection(contextID: audio.contextID, documentID: documentID)
             }
+            advanceWorkflowOpening()
         } catch {
             audio?.resumeAdmissions()
             if projectLease?.id != lease.id { await access.release(lease) }
             report(error, context: "重新定位尚未完成；作品与记录已保留，请检查所选位置后重试", contextCode: "state.context.relocationIncomplete")
+            if store !== previousStore { advanceWorkflowOpening() }
         }
     }
 
     private func activate(_ candidate: ProjectStore, lease: LocationAccess.Lease) async throws {
-        // Capture legacy membership before Quick/Chat or workflow can publish
-        // new outputs. This is one compatible organization record, not a graph migration.
-        if !isTemporaryChatWorkspace, try await candidate.workflowState().readOnlyReason == nil {
+        // The automatic workspace captures legacy membership before Quick can
+        // publish. A named project initializes its collection on workflow demand.
+        if isInternalWorkspace, !isTemporaryChatWorkspace,
+           try await candidate.workflowState().readOnlyReason == nil {
             _ = try await candidate.initializeAssetCollection()
         }
         let createdSession = try await factory(candidate.artifactDirectory)
@@ -926,10 +956,15 @@ public final class ProjectSession {
 
     /// Automatic creation history uses the existing Store and remains open while named projects change.
     public func activateInternalWorkspace(_ candidate: ProjectStore) async throws {
-        guard store == nil else { throw ProjectStoreError.invalidTransition }
+        guard store == nil, !isChangingProject else { throw ProjectStoreError.invalidTransition }
+        isChangingProject = true
+        defer { isChangingProject = false }
         isInternalWorkspace = true
         let lease = try await access.acquire(selected: candidate.rootURL)
-        do { try await activate(candidate, lease: lease) }
+        do {
+            try await activate(candidate, lease: lease)
+            advanceWorkflowOpening()
+        }
         catch { await access.release(lease); throw error }
     }
 
@@ -1090,11 +1125,40 @@ public final class ProjectSession {
             })
     }
 
-    /// M0 composition uses the same project/store/runtime; it does not construct a second model engine.
+    private func advanceWorkflowOpening() {
+        workflowOpeningID = UUID()
+        workflowOpenIssue = nil
+    }
+
+    /// A visible host requests the workflow for its currently displayed opening.
+    public func presentWorkflow(for openingID: UUID) {
+        guard openingID == workflowOpeningID else { return }
+        _ = startWorkflowOpen()
+    }
+
     public func openWorkflow() async {
-        guard workflow == nil, let store, let session, !closePending else { return }
-        do { try rememberCurrentWorkflowModels() }
-        catch { report(error, context: "流程模型记录不可用", contextCode: "state.context.workflowModelRecordsUnavailable") }
+        await startWorkflowOpen()?.value
+    }
+
+    func openWorkflow(for openingID: UUID) async {
+        guard openingID == workflowOpeningID else { return }
+        await startWorkflowOpen()?.value
+    }
+
+    public func retryWorkflowOpen(for openingID: UUID) async {
+        guard openingID == workflowOpeningID else { return }
+        await startWorkflowOpen(retrying: true)?.value
+    }
+
+    private func startWorkflowOpen(retrying: Bool = false) -> Task<Void, Never>? {
+        guard !closePending, !isChangingProject else { return nil }
+        if let workflowOpenTask { return workflowOpenTask.task }
+        // The caller can use the existing canvas or inspect the existing failure.
+        guard workflow == nil, retrying || workflowOpenIssue == nil else { return nil }
+        guard let store, let session else {
+            workflowOpenIssue = WorkflowIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared")
+            return nil
+        }
         let services = WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] kind in self?.defaultWorkflowModel(kind) ?? "" },
             resolveModel: { [weak self] kind, identity in
@@ -1104,23 +1168,89 @@ public final class ProjectSession {
         let controller = WorkflowController(services: services)
         controller.creationText = { [weak self] key, fallback in self?.creationText(key, fallback) ?? fallback }
         controller.externalOperationBusy = { [weak self] in self?.audio?.isBusy == true || self?.workflowRecordingNodeID != nil }
-        controller.onChange = { [weak self] in
-            guard let self, self.store === store else { return }
+        controller.onChange = { [weak self, weak controller] in
+            guard let self, let controller, self.store === store, self.workflow === controller else { return }
             let snapshot = await store.snapshot()
-            guard self.store === store, self.manifest?.effectiveInstanceID == snapshot.effectiveInstanceID else { return }
+            guard self.store === store, self.workflow === controller,
+                  self.manifest?.effectiveInstanceID == snapshot.effectiveInstanceID else { return }
             self.applyManifest(snapshot); await self.refreshAssets()
         }
-        workflow = controller
+        let id = UUID()
+        workflowOpenIssue = nil
+        isOpeningWorkflow = true
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.workflowOpenTask?.id == id {
+                    self.workflowOpenTask = nil
+                    self.isOpeningWorkflow = false
+                }
+            }
+            let issue: WorkflowIssue?
+            do {
+                try await self.readWorkflowController(controller)
+                issue = nil
+            } catch {
+                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(
+                    error.localizedDescription, code: "workflow.readOnly.loadFailed",
+                    arguments: ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)])
+            }
+            await self.finishWorkflowOpen(id, store: store, controller: controller, issue: issue)
+        }
+        workflowOpenTask = (id, task, nil)
+        return task
+    }
+
+    private func readWorkflowController(_ controller: WorkflowController) async throws {
+        #if DEBUG
+        try await loadWorkflowController(controller)
+        #else
         await controller.load()
-        // Establish the compatibility boundary before exposing a runnable canvas.
-        // This is organization metadata only; frozen graphs and outputs are untouched.
-        await controller.initializeAssetCollection()
-        refreshWorkflowModels()
-        guard self.store === store, workflow === controller, !isChangingProject,
-              !closePending, !Task.isCancelled else { return }
-        // One demand check on opening the saved graph; no library window,
-        // asset refresh, or polling is required to establish current readiness.
-        await checkExplicitModelReadiness(for: openGraphModelIdentities)
+        #endif
+        if let issue = workflowLoadIssue(from: controller) { throw issue }
+    }
+
+    private func workflowLoadIssue(from controller: WorkflowController) -> WorkflowIssue? {
+        // A failed read calls reportIssue. The supported read-only branches
+        // return without reporting an error on this new controller.
+        guard let message = controller.errorMessage else { return nil }
+        return WorkflowIssue(message, code: controller.errorCode ?? controller.readOnlyCode,
+            arguments: controller.errorArguments ?? controller.readOnlyArguments ?? [:])
+    }
+
+    private func finishWorkflowOpen(_ id: UUID, store: ProjectStore, controller: WorkflowController,
+                                    issue: WorkflowIssue?) async {
+        var failure = issue
+        var initializedManifest: ProjectManifest?
+        while workflowOpenTask?.id == id, self.store === store, !Task.isCancelled {
+            if closePending {
+                // The close drains the writer independently. Its final decision
+                // either releases this result or invalidates the old opening.
+                await withCheckedContinuation { workflowCloseWaiter = $0 }
+                continue
+            }
+            if let failure {
+                workflowOpenIssue = failure
+                return
+            }
+            if initializedManifest == nil, controller.assetCollection == nil, controller.readOnlyReason == nil {
+                let write = Task {
+                    await controller.initializeAssetCollection()
+                    return await store.snapshot()
+                }
+                workflowOpenTask?.collectionWrite = write
+                initializedManifest = await write.value
+                failure = workflowLoadIssue(from: controller)
+                continue
+            }
+            workflowOpenTask?.collectionWrite = nil
+            if let initializedManifest { applyManifest(initializedManifest) }
+            workflow = controller
+            isOpeningWorkflow = false
+            refreshWorkflowModels()
+            await checkExplicitModelReadiness(for: openGraphModelIdentities)
+            return
+        }
     }
 
     public func selectWorkflowDestination(at url: URL) async {
@@ -1845,8 +1975,13 @@ public final class ProjectSession {
     public func refreshWorkflowModels() {
         workflow?.textModelDescription = textModelStatus
         workflow?.imageModelDescription = modelStatus
+        do { try rememberCurrentWorkflowModels() }
+        catch {
+            workflow?.reportIssue(WorkflowIssue("流程模型记录不可用。\n\(error.localizedDescription)",
+                code: "state.context.workflowModelRecordsUnavailable", arguments: WorkflowIssue.causeArguments(for: error)))
+            return
+        }
         do {
-            try rememberCurrentWorkflowModels()
             var choices: [WorkflowModelChoice] = try WorkflowModelBookmarks(settings: settings).entries().map {
                 .init(id: $0.identity, kind: $0.kind, displayName: $0.name)
             }
@@ -2269,6 +2404,10 @@ public final class ProjectSession {
         guard let store, !isBusy, !isChangingProject else { return }
         isChangingProject = true
         defer { isChangingProject = false }
+        await recoverArtifacts(in: store)
+    }
+
+    private func recoverArtifacts(in store: ProjectStore) async {
         do {
             try await flushDraft(to: store)
             for (id, outcome) in pendingSaves {
@@ -2948,6 +3087,7 @@ public final class ProjectSession {
         defer { closePending = false; isChangingProject = false; workflow?.cancelClosing(); audio?.resumeAdmissions() }
         guard await prepareOwnedAudioNavigation(), await drainForClose() else { return false }
         do {
+            _ = await workflowOpenTask?.collectionWrite?.value
             try await workflow?.prepareForClose()
             try await chat?.prepareForTermination()
             if let store {
@@ -2963,6 +3103,15 @@ public final class ProjectSession {
 
     /// Used by project switching and native window/application close delegates.
     public func requestClose(decision: ProjectCloseDecision? = nil) async -> Bool {
+        guard !isChangingProject else { return false }
+        isChangingProject = true
+        defer { isChangingProject = false }
+        return await closeForProjectChange(decision: decision)
+    }
+
+    // The caller owns isChangingProject through close and any following activation.
+    private func closeForProjectChange(decision: ProjectCloseDecision? = nil) async -> Bool {
+        guard !closePending else { return false }
         if isRegisteringTextModel || isRegisteringAudioModel || isRegisteringVideoModel { return false }
         if chat?.pendingSaveAttemptID != nil { reportIssue(WorkflowIssue("聊天仍有待保存结果，请恢复保存后关闭。", code: "state.notice.chatSaveBeforeClose")); return false }
         if projectQuick?.pendingSaveRunID != nil { reportIssue(WorkflowIssue("本项目快速生成仍有待保存结果，请恢复保存后关闭。", code: "state.notice.quickSaveBeforeClose")); return false }
@@ -2971,10 +3120,8 @@ public final class ProjectSession {
             reportIssue(WorkflowIssue("请先接受或拒绝文字候选，再关闭项目。正文可以随时保存。", code: "state.notice.textDecisionBeforeClose"))
             return false
         }
-        guard !isChangingProject, !closePending else { return false }
         closePending = true
-        isChangingProject = true
-        defer { closePending = false; isChangingProject = false }
+        defer { closePending = false }
         guard await prepareOwnedAudioNavigation() else {
             if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
@@ -3030,6 +3177,9 @@ public final class ProjectSession {
             return true
         }
         do {
+            // A read can finish after close, but an admitted metadata write
+            // must finish before its Store and lease are released.
+            _ = await workflowOpenTask?.collectionWrite?.value
             try await workflow?.prepareForClose()
             try await projectQuick?.prepareForTermination()
             try await chat?.prepareForTermination()
@@ -3084,6 +3234,10 @@ public final class ProjectSession {
             unboundModelAvailabilityObservations = [:]
             workflow?.deactivateAfterClose()
             workflow = nil
+            workflowOpenTask?.task.cancel()
+            workflowOpenTask = nil
+            advanceWorkflowOpening()
+            isOpeningWorkflow = false
             session = nil
             await access.release(textModelLease)
             textModelLease = nil
