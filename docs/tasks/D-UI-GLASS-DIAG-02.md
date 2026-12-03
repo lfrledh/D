@@ -206,3 +206,17 @@ A2 的左外带平均依次为 **6.54、8.21、3.54**，左外带峰为 **12、1
 组件 `oldNewFutureAndDamagedPreferencesAreDistinct` 验证显式实色与强度 0.37 在冷读时保留；`floatingChromeKeepsRootOpaqueWithResolvedMaterial` 深浅两例通过。旧 `backgroundTransparency` 字段继续保存在原记录中，调色板对比度检查仍可读取它；面板材质改由已解析的本地外观决定，本次没有改动背景图文件。普通 App 两次冷开的截图与原始勾选、SHA 回执在本机 `measurements/B-clean-*/readback.json` 与 `measurements/B-legacy-*/readback.json`。
 
 完整读数为[每 4 pt 横向剖面](../images/glass-diag02/profile.tsv)、[双栏条带与四角](../images/glass-diag02/bands-corners.tsv)、[固定点 RGB](../images/glass-diag02/fixed-points.tsv)。本机证据的 `qualified-review/review.html` 提供逐变体图片，`native/a-run.log`、`native/a-missing.log`、`native/a3.log`、`native/a5.log`、`native/b-run.log` 保留采集和还原细节。
+
+<a id="diag02-closeout"></a>
+### 结论与裁定 · 2026-12-03 · 设计方，经用户确认
+
+本任务按规格完成，交付收到。
+
+- **H4 不成立。** 推论 1、2 在实测档位里都不成立，96 pt 边距反而最重，所以改布局解决不了。推论 3 的“靠边会染色”成立：苹果原生玻璃的最小样例也会出现。结论是：这是 macOS 26 原生玻璃自身的行为，不是 D 的视图层级造成的。具体的取样方式仍未知，不再追查。
+- **处理方式：用户选 M1**（加重边栏着色），由 [D-UI-GLASS-02](D-UI-GLASS-02.md) 实施。理由：
+  - 守住“所有组件都是液态玻璃”的设计原则；
+  - 颜色与画布一致，不必另外调色；
+  - 残留染色不超过判定阈值。
+- **M2**（窗内普通材质）留作备选。将来若系统行为变化、M1 压不住时再考虑。
+- **A5 实屏取证**：用户决定保留置顶窗口，以两窗合成代替，接受。
+- **B 部分**（默认材质统一为玻璃）验收通过。
