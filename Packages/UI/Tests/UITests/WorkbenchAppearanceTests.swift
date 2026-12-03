@@ -334,6 +334,54 @@ import Testing
         #expect(focused.colorAt(x: middle, y: 8) == rest.colorAt(x: middle, y: 8))
     }
 
+    @Test func workbenchControlContoursPreserveTypeRadiusAndInset() {
+        let rect = CGRect(x: 11, y: 7, width: 160, height: 40)
+        for inset: CGFloat in [0, 0.5, 2] {
+            #expect(WorkbenchControlShape.circle.inset(by: inset).path(in: rect) ==
+                Circle().inset(by: inset).path(in: rect))
+            #expect(WorkbenchSegmentGeometry.shape.inset(by: inset).path(in: rect) ==
+                Capsule().inset(by: inset).path(in: rect))
+            let rounded: [(WorkbenchControlShape, CGFloat)] = [
+                (.rectangle, 0), (.block, WorkbenchDesign.Radius.block),
+                (.rounded(WorkbenchSurfaceMetrics.actionRadius), WorkbenchSurfaceMetrics.actionRadius),
+                (.rounded(WorkbenchDesign.Radius.sheetBlock), WorkbenchDesign.Radius.sheetBlock),
+                (.rounded(WorkbenchDesign.Radius.sheetRow), WorkbenchDesign.Radius.sheetRow)
+            ]
+            for (shape, radius) in rounded {
+                #expect(shape.inset(by: inset).path(in: rect) ==
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: inset).path(in: rect))
+            }
+        }
+        #expect(WorkbenchControlShape.circle != .capsule)
+        #expect(WorkbenchControlShape.block != .rounded(WorkbenchDesign.Radius.block + 1))
+    }
+
+    @Test func scaledNodeReceiverUsesThePaintedNodeContour() {
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 500))
+        let receiver = WorkflowNodePlateView(frame: .zero)
+        host.addSubview(receiver)
+        for scale: CGFloat in [0.5, 1, 1.75] {
+            receiver.scale = scale
+            receiver.frame = CGRect(x: 23, y: 17, width: 240 * scale, height: 128 * scale)
+            let rect = receiver.bounds
+            let path = WorkflowConnectionGeometry.plateShape(scale: scale).path(in: rect)
+            let radius = WorkbenchDesign.Radius.panel * scale
+            #expect(path == RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: 0).path(in: rect))
+            // Stay away from the outline so antialiasing cannot decide these hit results.
+            for xSign: CGFloat in [-1, 1] {
+                for ySign: CGFloat in [-1, 1] {
+                    for (inset, expected) in [(0.5 * scale, false), (radius, true)] {
+                        let point = CGPoint(x: xSign < 0 ? rect.minX + inset : rect.maxX - inset,
+                                            y: ySign < 0 ? rect.minY + inset : rect.maxY - inset)
+                        #expect(path.contains(point) == expected)
+                        let onHost = receiver.convert(point, to: host)
+                        #expect((receiver.hitTest(onHost) === receiver) == expected)
+                    }
+                }
+            }
+        }
+    }
+
     /// Explicit solid panels have measurable native paint. Screen-composited system glass
     /// is checked in the normal app; ImageRenderer cannot sample its compositor.
     private func solidPlateSnapshot<Content: View>(_ content: Content, size: CGSize,

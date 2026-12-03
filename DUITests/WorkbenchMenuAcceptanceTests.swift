@@ -216,21 +216,51 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 3))
         let original = try XCTUnwrap(search.value as? String)
         let searchPoint = try qualifiedPoint(in: window, for: search, offsets: center, pid: pid)
+        // A click in a floating sidebar can leave keyboard focus on the canvas. Follow the
+        // normal Tab chain before typing; the independent observer only reads the first responder.
+        func tabToSearch() throws {
+            var stops = Set<String>()
+            for step in 0...40 {
+                let sample = try readNativeQualification(["op": "tabProbe", "id": search.identifier], pid: pid)
+                if sample["atTarget"] as? Bool == true { return }
+                let stop = try XCTUnwrap(sample["stop"] as? String)
+                guard step < 40, stops.insert(stop).inserted else {
+                    throw NSError(domain: "DMenuNativeQualification", code: 4, userInfo: [
+                        NSLocalizedDescriptionKey: "The normal Tab chain did not reach the sidebar search field after \(step) Tab steps."
+                    ])
+                }
+                app.typeKey(.tab, modifierFlags: [])
+            }
+        }
         searchPoint.click()
+        try tabToSearch()
         _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
         defer {
+            // Cleanup runs after all assertions. Never send Select All/Delete to an unverified editor.
             if menu.exists { app.typeKey(.escape, modifierFlags: []) }
-            searchPoint.click()
-            app.typeKey("a", modifierFlags: .command)
-            if original.isEmpty { app.typeKey(.delete, modifierFlags: []) }
-            else { app.typeText(original) }
+            do {
+                try tabToSearch()
+                app.typeKey("a", modifierFlags: .command)
+                if original.isEmpty { app.typeKey(.delete, modifierFlags: []) }
+                else { app.typeText(original) }
+            } catch { XCTFail("Could not safely restore the owned QA search field: \(error)") }
         }
         app.typeKey("a", modifierFlags: .command)
-        app.typeText("abcDEFghi")
-        XCTAssertEqual(search.value as? String, "abcDEFghi")
+        // Send actual unmodified keys to the focused search editor. A mixed-case typeText
+        // packet was read back with extra spaces before the menu was even opened.
+        let fixture = "123456789"
+        for digit in fixture { app.typeKey(String(digit), modifierFlags: []) }
+        guard search.value as? String == fixture else {
+            throw NSError(domain: "DMenuNativeQualification", code: 5, userInfo: [
+                NSLocalizedDescriptionKey: "The qualified search field did not read back the nine typed digits."
+            ])
+        }
         app.typeKey(.leftArrow, modifierFlags: .command)
         for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: []) }
         for _ in 0..<3 { app.typeKey(.rightArrow, modifierFlags: .shift) }
+        // Qualify the exact range once, before opening the menu. After Escape the focus and
+        // replacement-text checks below intentionally execute without another focus operation.
+        _ = try readNativeQualification(["op": "initialSelection", "id": search.identifier], pid: pid)
 
         try qualifiedPoint(in: window, for: trigger, offsets: center, pid: pid).click()
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
@@ -239,8 +269,12 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         XCTAssertTrue(menu.waitForNonExistence(timeout: 3))
         _ = try readNativeQualification(["op": "focus", "id": search.identifier], pid: pid)
         // The next keystroke must replace exactly the pre-click selection, without refocusing.
-        app.typeText("X")
-        XCTAssertEqual(search.value as? String, "abcXghi")
+        app.typeKey("0", modifierFlags: [])
+        guard search.value as? String == "1230789" else {
+            throw NSError(domain: "DMenuNativeQualification", code: 6, userInfo: [
+                NSLocalizedDescriptionKey: "Typing after Escape did not replace only the three selected digits."
+            ])
+        }
     }
 
     func testMoreAndContextMenuMatchOnSameObject() throws {
