@@ -129,3 +129,17 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 - 设计方已在 `9cc597f` 上复核，97 行“改”的 `zh_now`、`en_now` 与当前语言包逐字一致；
 - 之后 LEGACY-01 删掉的 key，如果其中有本表改过的，照删，在记录里列出；
 - 截图和中英实图随本批普通 App 验收一起做。
+
+
+### r7 语言包与实际入口
+
+在 `9cc597f` 的双语资源上核对 97 行旧值，全部匹配并应用。SwiftF0 的内置模型名称接入同一语言包。普通 App 的中英显示与截图另行验收。
+
+| 待查位置 | 生产路径与结果 |
+|---|---|
+| 快速生成的输入错误 | 拖入类型不符的项目资产时显示资产 UUID 前八位；从访达拖入则显示文件名。见 QuickInputImport、QuickGenerationView。 |
+| 人工确认草稿 | WorkflowCanvasView 的待确认文字超过 1 MiB（UTF-8）时，WorkflowController 保留先前草稿，并报告具体原因。 |
+| 组合为自定义节点 | WorkflowToolPanel 的“创建并替换所选节点”调用 publishSelection，过期时给出 selectionChanged。旧 extractSelection 的 encapsulationGraphChanged 只找到测试调用。 |
+| 内层节点按目标运行 | 条件分支和循环内部提供“返回上一级”。WorkspaceProjection 在预览与提交时都检查最外层，控制器的 outerWorkflowRequired 未证明可由普通界面触发。 |
+
+改写后中文 123 个键含“流程”、6 个含“恢复保存”，两类交集 1 个；英文包均为 0。逐项位置及已有索引的可达性标注见外盘 `D-REL-01/run-20261204-r7/text/remaining-terms.tsv`。这两项只盘点，未实施额外改写。

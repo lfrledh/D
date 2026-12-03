@@ -1999,7 +1999,7 @@ public final class ProjectSession {
             }
             if let ref = session?.pitchModel {
                 choices.append(.init(id: "pitch:" + (ref.revision ?? ref.directory.lastPathComponent), kind: .pitch,
-                    displayName: "SwiftF0 0.1.2 · 固定开发资源"))
+                    displayName: "SwiftF0 0.1.2 · 内置", displayNameKey: "workflow.model.builtInPitchName"))
             }
             choices = choices.map { choice in
                 let videoName = session?.videoAdapters.first { choice.id == "video:" + $0.modelIdentity }
