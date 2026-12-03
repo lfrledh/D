@@ -2215,10 +2215,16 @@ private struct WorkflowNodeInspector: View {
                     Text(workflowText(languageStore, "workflow.parameters.none"))
                         .foregroundStyle(.secondary)
                 }
-                ForEach(definition.fields.filter { WorkflowParameterPresentation.isVisible($0, node: node) && !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
+                let hasReferences = controller.graph?.connections.contains {
+                    $0.targetNode == node.id && $0.targetPort == "ref"
+                } == true
+                let visible = definition.fields.filter {
+                    WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences)
+                }
+                ForEach(visible.filter { !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
                     fieldEditor(field, node: node, definition: definition)
                 }
-                let advanced = definition.fields.filter { WorkflowParameterPresentation.isVisible($0, node: node) && WorkflowParameterPresentation.advanced.contains($0.id) }
+                let advanced = visible.filter { WorkflowParameterPresentation.advanced.contains($0.id) }
                 if !advanced.isEmpty {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
                         ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition) }
@@ -2578,6 +2584,7 @@ private struct WorkflowFieldEditor: View {
                 editor
             }
         }
+        .help(WorkflowCanvasPresentation.fieldHelp(operationID: operationID, field: field, language: languageStore) ?? "")
         .accessibilityIdentifier("workflow-field-\(field.id)")
     }
 
@@ -3563,6 +3570,11 @@ enum WorkflowCanvasPresentation {
     ) -> String {
         if ["loadingStrategy", "memoryStrategySelection"].contains(field.id) { return workflowText(language, "memory.loading") }
         return workflowText(language, "workflow.operation.\(operationID).field.\(field.id)", fallback: field.title)
+    }
+
+    @MainActor static func fieldHelp(operationID: String, field: WorkflowFieldDefinition, language: UILanguageStore?) -> String? {
+        guard field.id == "referenceAutoFit" else { return nil }
+        return workflowText(language, "workflow.operation.\(operationID).field.referenceAutoFit.help")
     }
 
     @MainActor static func portTitle(

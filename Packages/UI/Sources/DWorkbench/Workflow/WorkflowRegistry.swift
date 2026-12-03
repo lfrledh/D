@@ -118,7 +118,7 @@ public struct WorkflowRegistry: Sendable {
                 // Earlier N11 v1 nodes predate the optional cardinality constraint.
                 // Preserve their stored parameters/signatures; missing means unrestricted.
                 if node.operationID == "d.value.validate", field.id == "expectedItemCount" { continue }
-                if WorkflowModelRoutes.isImage(node.operationID), ["loadingStrategy", "memoryBudgetGiB"].contains(field.id) { continue }
+                if WorkflowModelRoutes.isImage(node.operationID), ["loadingStrategy", "memoryBudgetGiB", "referenceAutoFit"].contains(field.id) { continue }
                 if node.operationID == WorkflowModelRoutes.ace, ["loadingStrategy", "memoryBudgetGiB"].contains(field.id) { continue }
                 // N25 defaults affect only newly created nodes. Missing stored
                 // fields retain the old fixed request; no history is rewritten.

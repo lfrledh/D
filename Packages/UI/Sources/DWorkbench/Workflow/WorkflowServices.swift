@@ -783,12 +783,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         guard items.allSatisfy({ pending[$0.attemptID] == nil || imageCandidateParents[$0.attemptID] == context.stepID }) else {
             throw WorkflowIssue("待保存候选属于另一调用，未发布。", code: "workflow.issue.candidateCallMismatch")
         }
-        imageCallOwners[context.stepID] = owner
-        candidateProgress[context.stepID] = items
-        try await candidatesChanged(context.stepID, items)
         let references = try context.inputs["ref"].map {
             try WorkflowPortDefinition("ref", "", kinds: [.image, .list], required: false, assetListKind: .image).resolveAssets($0)
         } ?? reference.map { [$0] } ?? []
+        let autoFit = p["referenceAutoFit"]?.flag ?? false
+        let quick = context.graphID == nil
+        let hasRetainedResults = items.contains { pending[$0.attemptID] != nil }
+        if !hasRetainedResults, items.contains(where: { $0.asset == nil }) {
+            try await store.preflightWorkflowImageReferences(references, autoFit: autoFit, quick: quick)
+        }
+        imageCallOwners[context.stepID] = owner
+        candidateProgress[context.stepID] = items
+        try await candidatesChanged(context.stepID, items)
         let parents = context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }
         // Save every already-generated candidate first, even if an earlier index
         // still needs inference. Store validates the live destination on publication.
@@ -805,6 +811,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             }
             candidateProgress[context.stepID] = items
             try await candidatesChanged(context.stepID, items)
+        }
+        if hasRetainedResults, items.contains(where: { $0.asset == nil }) {
+            try await store.preflightWorkflowImageReferences(references, autoFit: autoFit, quick: quick)
         }
         for i in items.indices {
             if items[i].asset != nil { continue }
@@ -838,9 +847,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             }
             do {
                 if pending[attempt] == nil {
-                    let inputRefs = try await store.prepareWorkflowImageReferences(references, runID: attempt)
+                    let prepared = try await store.prepareWorkflowImageReferences(references, runID: attempt,
+                        autoFit: autoFit, quick: quick)
                     guard let recipe = binding.imageRecipe else { throw WorkflowIssue("此图像实现缺少执行配方。", code: "workflow.issue.imageRecipeMissing") }
-                    let input = try recipe.request(node: context.node, prompt: prompt, seed: UInt64(old.seed)!, references: inputRefs)
+                    let input = try recipe.request(node: context.node, prompt: prompt, seed: UInt64(old.seed)!, references: prepared.inputs)
                     let request = InferenceRequest(id: attempt, model: binding.reference, input: .image(input),
                         memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
                         loadingSelection: p["loadingStrategy"]?.string == "automatic" ? .automatic : nil)
@@ -877,9 +887,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     }
                     let data = try await (session.artifactStore ?? store).readWorkflowBackendImage(artifact, runID: attempt)
                     let metadata = MediaMetadata(width: input.width, height: input.height, bitDepth: 8, colorSpace: "sRGB")
+                    let details = result.metadata.filter { !$0.key.hasPrefix("image.reference.") }.merging(
+                        ["backend": binding.backendID, "modelIdentity": binding.identity]) { _, actual in actual }
                     pending[attempt] = Publication(id: UUID(), data: data, mediaType: "image/png", metadata: metadata,
                         parents: parents, request: request,
-                        details: result.metadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity]) { _, new in new })
+                        details: details.merging(ImageReferenceFit.record(prepared.fits)) { _, actual in actual })
                     imageCandidateParents[attempt] = context.stepID
                 }
                 let asset = try await publish(itemContext)

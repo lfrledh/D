@@ -71,6 +71,9 @@ struct SharedAssetMetadataPanel: View {
                     } ?? unknown)
                     row(t("color"), snapshot.asset.metadata.colorSpace ?? unknown)
                     }
+                    ForEach(Array(ImageReferenceFit.adjustments(in: snapshot.record?.metadata ?? [:]).enumerated()), id: \.offset) { _, arguments in
+                        Text(workflowText(language, "image.reference.adjustedDetail", arguments: arguments))
+                    }
                     row(t("registered"), snapshot.asset.createdAt.formatted(date: .abbreviated, time: .standard))
                     if let audio = snapshot.asset.metadata.audio?.format {
                         row(t("audio"), workflowText(language, "metadata.panel.audioFormatValue",

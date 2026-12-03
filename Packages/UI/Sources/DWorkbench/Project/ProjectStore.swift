@@ -253,7 +253,7 @@ public actor ProjectStore {
               manifest.assets[index].mediaType == "image/png" else { throw ProjectStoreError.missingAsset }
         let asset = manifest.assets[index]
         let bytes = try readAssetData(asset, limit: 64 * 1024 * 1024)
-        let pixels = try ImageReferencePixels.decodePNG(bytes)
+        let pixels = try ImageReferencePixels.decode(bytes, mediaType: asset.mediaType)
         if let expected = asset.metadata.imageContentSHA256, pixels.sourceSHA256 != expected {
             throw ProjectStoreError.externalModification
         }
@@ -292,33 +292,103 @@ public actor ProjectStore {
         return reference
     }
 
-    /// Workflow lists retain their order and source identities; the single-image editor path is unchanged.
-    public func prepareWorkflowImageReferences(_ references: [WorkflowAssetReference], runID: UUID) throws -> [ImageReference] {
+    /// Preflight and preparation read the same pinned project asset. The Quick
+    /// chip can reuse an auto-fit plan to present either switch position.
+    public func inspectWorkflowImageReference(_ reference: WorkflowAssetReference,
+                                              autoFit: Bool, quick: Bool) throws -> ImageReferenceFit {
         try checkLocation()
-        guard !references.isEmpty else { return [] }
-        // Validate every original before publishing any derivative. workflowData checks project/version/digest.
-        let pixels = try references.map { reference in
-            guard reference.kind == .image else { throw ProjectStoreError.invalidProject("参考列表需要图像资产。", presentationCode: "project.failure.referenceListRequiresImages") }
-            let bytes = try workflowData(reference)
-            return try ImageReferencePixels.decodePNG(bytes)
+        let (bytes, mediaType) = try workflowImageReferenceData(reference)
+        return try ImageReferencePixels.inspect(bytes, mediaType: mediaType, autoFit: autoFit, quick: quick)
+    }
+
+    func preflightWorkflowImageReferences(_ references: [WorkflowAssetReference],
+                                         autoFit: Bool, quick: Bool) throws {
+        try checkLocation()
+        for reference in references {
+            _ = try inspectWorkflowImageReference(reference, autoFit: autoFit, quick: quick)
         }
+    }
+
+    /// Workflow lists retain their order and source identities.
+    public func prepareWorkflowImageReferences(_ references: [WorkflowAssetReference], runID: UUID) throws -> [ImageReference] {
+        try prepareWorkflowImageReferences(references, runID: runID, autoFit: false, quick: false).inputs
+    }
+
+    func prepareWorkflowImageReferences(_ references: [WorkflowAssetReference], runID: UUID,
+                                        autoFit: Bool, quick: Bool) throws -> (inputs: [ImageReference], fits: [ImageReferenceFit]) {
+        try checkLocation()
+        guard !references.isEmpty else { return ([], []) }
+        // Re-read and verify each pinned version after model resolution. No
+        // run directory is created until every image has decoded successfully.
+        let prepared = try references.map { reference in
+            let (bytes, mediaType) = try workflowImageReferenceData(reference)
+            return try ImageReferencePixels.prepare(bytes, mediaType: mediaType, autoFit: autoFit, quick: quick)
+        }
+        try Task.checkCancellation()
         let inputs = try ProjectFiles.openOrCreateDirectory("ImageInputs", in: rootFD)
         defer { Darwin.close(inputs) }
-        guard mkdirat(inputs, runID.uuidString, 0o700) == 0 else { throw ProjectFiles.error() }
-        let directory = try ProjectFiles.openRelativeDirectory(runID.uuidString, in: inputs)
+        let runName = runID.uuidString
+        guard mkdirat(inputs, runName, 0o700) == 0 else { throw ProjectFiles.error() }
+        let directory = try ProjectFiles.openRelativeDirectory(runName, in: inputs)
         defer { Darwin.close(directory) }
-        var result: [ImageReference] = []
-        for (index, value) in pixels.enumerated() {
-            let name = "reference-\(index).rgb"
-            try ProjectFiles.publish(in: directory, name: name, replacing: false) { fd in
-                try value.rgb.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+        var published: [(name: String, device: dev_t, inode: ino_t)] = []
+        var keep = false
+        defer {
+            if !keep {
+                // Only clean the directory created by this call and the exact
+                // files it published. An unexpected replacement stays in place.
+                for entry in published {
+                    var current = stat()
+                    if fstatat(directory, entry.name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                       current.st_dev == entry.device, current.st_ino == entry.inode {
+                        _ = unlinkat(directory, entry.name, 0)
+                    }
+                }
+                var opened = stat(), current = stat()
+                if fstat(directory, &opened) == 0, fstatat(inputs, runName, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                   opened.st_dev == current.st_dev, opened.st_ino == current.st_ino {
+                    _ = unlinkat(inputs, runName, AT_REMOVEDIR)
+                }
             }
-            result.append(ImageReference(url: rootURL.appendingPathComponent("ImageInputs/\(runID.uuidString)/\(name)"),
-                sha256: SHA256.hash(data: value.rgb).map { String(format: "%02x", $0) }.joined(),
-                byteCount: UInt64(value.rgb.count), width: value.width, height: value.height))
+        }
+        var result: [ImageReference] = []
+        for (index, value) in prepared.enumerated() {
+            try Task.checkCancellation()
+            let name = "reference-\(index).rgb"
+            var written = stat()
+            try ProjectFiles.publish(in: directory, name: name, replacing: false, afterRename: {
+                published.append((name, written.st_dev, written.st_ino))
+            }) { fd in
+                try value.pixels.rgb.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                guard fstat(fd, &written) == 0 else { throw ProjectFiles.error() }
+            }
+            result.append(ImageReference(url: rootURL.appendingPathComponent("ImageInputs/\(runName)/\(name)"),
+                sha256: Self.workflowHash(value.pixels.rgb),
+                byteCount: UInt64(value.pixels.rgb.count), width: value.pixels.width, height: value.pixels.height))
         }
         guard fsync(inputs) == 0 else { throw ProjectFiles.error() }
-        return result
+        keep = true
+        return (result, prepared.map(\.fit))
+    }
+
+    private func workflowImageReferenceData(_ reference: WorkflowAssetReference) throws -> (Data, String) {
+        guard reference.kind == .image else {
+            throw ProjectStoreError.invalidProject("参考列表需要图像资产。", presentationCode: "project.failure.referenceListRequiresImages")
+        }
+        let asset = try workflowVersionAsset(reference)
+        let bytes: Data
+        do {
+            bytes = try readAssetData(asset, limit: ImageReferencePixels.maximumInputBytes, cancellable: true)
+        } catch let error as ProjectStoreError {
+            switch error.presentation.code {
+            case "project.failure.fileExceedsSafeReadLimit", "project.failure.assetSizeUnreadableOrOverBudget",
+                 "project.failure.assetGrewDuringRead":
+                throw ImageReferencePixelsError.inputTooLarge
+            default: throw error
+            }
+        }
+        try verifyWorkflowDigest(bytes, reference: reference)
+        return (bytes, asset.mediaType)
     }
 
     public func saveDraft(_ draft: ProjectDraft, documentID: UUID? = nil) throws -> ProjectManifest {
@@ -3629,7 +3699,8 @@ extension ProjectStore {
                               request: InferenceRequest?, details: [String: String], assetID: UUID,
                               checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)?,
                               verifiedVideo: VideoAssetMetadata? = nil, copiedAudioOrigin: AudioOrigin? = nil,
-                              externalLocation: AssetFileLocation? = nil) throws -> WorkflowPublishedAsset {
+                              externalLocation: AssetFileLocation? = nil,
+                              copiesPinnedImage: Bool = false) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
         var archive = try editableWorkflow()
@@ -3672,8 +3743,22 @@ extension ProjectStore {
             _ = try WorkflowTextResponseFile.decodeContent(data)
         } else if format.kind == .document {
             try DocumentTextExtractor.validateOriginal(data, mediaType: mediaType)
+        } else if format.kind == .image, operationID == "d.asset.import" || copiesPinnedImage {
+            // A pinned copy carries the exact verified source bytes, including large originals.
+            let inspected = try ImageReferencePixels.originalImageMetadata(data, mediaType: mediaType)
+            guard metadata.width == nil || metadata.width == inspected.width,
+                  metadata.height == nil || metadata.height == inspected.height else {
+                throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch")
+            }
+            metadata.width = inspected.width
+            metadata.height = inspected.height
+            if operationID == "d.asset.import" {
+                metadata.bitDepth = metadata.bitDepth ?? inspected.bitDepth
+                metadata.colorSpace = metadata.colorSpace ?? inspected.colorSpace
+            }
         } else if format.kind == .image {
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) == 1,
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  CGImageSourceGetCount(source) == 1,
                   CGImageSourceGetStatus(source) == .statusComplete,
                   (CGImageSourceGetType(source) as String?) == (mediaType == "image/png" ? "public.png" : "public.jpeg"),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
@@ -3790,13 +3875,24 @@ extension ProjectStore {
     }
 
     public func workflowData(_ ref: WorkflowAssetReference) throws -> Data {
+        let asset = try workflowVersionAsset(ref)
+        let data = try readAssetData(asset, limit: WorkflowMediaFormat.descriptor(asset.mediaType)!.maximumBytes)
+        try verifyWorkflowDigest(data, reference: ref)
+        return data
+    }
+
+    private func workflowVersionAsset(_ ref: WorkflowAssetReference) throws -> ProjectAsset {
         let archive = try editableWorkflow()
         guard ref.projectID == manifest.id, archive.assets.contains(where: { $0.reference == ref }),
               let asset = manifest.assets.first(where: { $0.id == ref.assetID }) else { throw WorkflowIssue("资产版本不属于当前项目。", code: "project.failure.assetVersionOutsideCurrentProject") }
-        guard let format = WorkflowMediaFormat.descriptor(asset.mediaType), format.kind == ref.kind else { throw WorkflowIssue("媒体类型不匹配。", code: "project.failure.mediaTypeMismatch") }
-        let data = try readAssetData(asset, limit: format.maximumBytes)
-        guard Self.workflowHash(data) == ref.sha256 else { throw WorkflowIssue("原始资产已改变；停止执行，未重新绑定新内容。", code: "project.failure.originalAssetChanged") }
-        return data
+        guard WorkflowMediaFormat.descriptor(asset.mediaType)?.kind == ref.kind else { throw WorkflowIssue("媒体类型不匹配。", code: "project.failure.mediaTypeMismatch") }
+        return asset
+    }
+
+    private func verifyWorkflowDigest(_ data: Data, reference: WorkflowAssetReference) throws {
+        guard Self.workflowHash(data) == reference.sha256 else {
+            throw WorkflowIssue("原始资产已改变；停止执行，未重新绑定新内容。", code: "project.failure.originalAssetChanged")
+        }
     }
 
     /// Browsing a legacy asset must not pin it, write a workflow generation or copy an input.
@@ -3947,17 +4043,11 @@ extension ProjectStore {
 
     /// Explicit clipboard snapshot, using the same image validation/publication as file import.
     public func importWorkflowPNG(_ data: Data, name: String) throws -> WorkflowPublishedAsset {
-        guard data.count <= 64 * 1_024 * 1_024,
-              let image = CGImageSourceCreateWithData(data as CFData, nil),
-              (CGImageSourceGetType(image) as String?) == "public.png",
-              let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else {
+        guard data.count <= ImageReferencePixels.maximumInputBytes else { throw ImageReferencePixelsError.inputTooLarge }
+        guard ImageReferencePixels.mediaType(of: data) != nil else {
             throw WorkflowIssue("Clipboard image is not a supported PNG.", code: "project.failure.clipboardPNGUnsupported")
         }
-        return try publishWorkflowAsset(data: data, mediaType: "image/png", metadata: .init(
-            width: props[kCGImagePropertyPixelWidth as String] as? Int,
-            height: props[kCGImagePropertyPixelHeight as String] as? Int,
-            bitDepth: props[kCGImagePropertyDepth as String] as? Int,
-            colorSpace: props[kCGImagePropertyProfileName as String] as? String),
+        return try publishWorkflowAsset(data: data, mediaType: "image/png",
             name: name, operationID: "d.asset.import", details: ["origin": "explicit-clipboard-snapshot"])
     }
 
@@ -3971,13 +4061,16 @@ extension ProjectStore {
         let frozen = try AssetLocationFiles.read(source, maximum: readLimit)
         let data = frozen.data
         let placement = mode == .reference ? try AssetLocationFiles.register(source, read: frozen, role: .externalOriginal) : nil
-        func publish(_ mediaType: String, _ metadata: MediaMetadata = .init()) throws -> WorkflowPublishedAsset {
-            try publishWorkflowAsset(data: data, mediaType: mediaType, metadata: metadata, name: source.lastPathComponent,
+        func publish(_ mediaType: String) throws -> WorkflowPublishedAsset {
+            try publishWorkflowAsset(data: data, mediaType: mediaType, metadata: .init(), name: source.lastPathComponent,
                 parents: [], operationID: "d.asset.import", stepID: nil, request: nil,
                 details: ["origin": mode == .reference ? "explicit-file-reference" : "explicit-file-snapshot", "sourceName": source.lastPathComponent],
                 assetID: UUID(), checkpoint: nil, externalLocation: placement)
         }
         if audioImport { return try publish(source.pathExtension.lowercased() == "wav" ? "audio/wav" : "audio/x-caf") }
+        if let mediaType = ImageReferencePixels.mediaType(of: data) {
+            return try publish(mediaType)
+        }
         if source.pathExtension.lowercased() == "pdf" { return try publish("application/pdf") }
         if source.pathExtension.lowercased() == "docx" { return try publish(DocumentTextExtractor.docxMediaType) }
         if source.lastPathComponent.hasSuffix(".notes.json") || source.lastPathComponent.hasSuffix(".chords.json") || source.lastPathComponent.hasSuffix(".tempo.json") {
@@ -3989,14 +4082,7 @@ extension ProjectStore {
             _ = try DocumentTextExtractor.validatePlainText(data)
             return try publish("text/plain")
         }
-        guard let image = CGImageSourceCreateWithData(data as CFData, nil),
-              let type = CGImageSourceGetType(image) as String?, ["public.png", "public.jpeg"].contains(type),
-              let props = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [String: Any] else { throw WorkflowIssue("请选择当前支持的UTF-8文字/代码/CSV、PDF、DOCX、PNG、JPEG、PCM WAV/CAF或音乐结构文件。", code: "project.failure.supportedAssetFileRequired") }
-        let media = MediaMetadata(width: props[kCGImagePropertyPixelWidth as String] as? Int,
-                                  height: props[kCGImagePropertyPixelHeight as String] as? Int,
-                                  bitDepth: props[kCGImagePropertyDepth as String] as? Int,
-                                  colorSpace: props[kCGImagePropertyProfileName as String] as? String)
-        return try publish(type == "public.png" ? "image/png" : "image/jpeg", media)
+        throw WorkflowIssue("请选择当前支持的UTF-8文字/代码/CSV、PDF、DOCX、PNG、JPEG、PCM WAV/CAF或音乐结构文件。", code: "project.failure.supportedAssetFileRequired")
     }
 }
 
@@ -4514,7 +4600,7 @@ extension ProjectStore {
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
-                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin)
+                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image)
             visited[ref] = result.record.reference; return result.record.reference
         }
         return try await copy(reference)

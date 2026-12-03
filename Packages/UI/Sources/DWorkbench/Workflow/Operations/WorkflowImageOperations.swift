@@ -20,6 +20,7 @@ enum WorkflowImageOperations {
                 .init("guidance", "引导", .decimal, .decimal(dev ? 4 : 1)),
                 .init("seed", "种子", .text(multiline: false), .text("42")),
                 .init("count", "候选数", .integer, .integer(3)),
+                .init("referenceAutoFit", "自动调整参考图尺寸", .flag, .flag(false)),
                 .init("memoryBudgetGiB", "显式内存预算 GiB（0使用运行时策略）", .integer, .integer(0)),
                 .init("loadingStrategy", "加载方式", .choice(["automatic", "staged", "ssdLayered"]), .text("automatic")),
                 .init("modelID", "模型内容身份", .text(multiline: false), .text("")),

@@ -541,6 +541,57 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await source.close(); try await destination.close()
     }
 
+    @Test func referenceAutoFitSurvivesBothSettingsTransfersAndAColdReopen() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let png = try PNGFixture.png()
+        let reference = try await store.importWorkflowPNG(png, name: "Reference").record.reference
+        for operation in ["d.image.generate", WorkflowModelRoutes.fluxDev] {
+            let definition = try #require(WorkflowRegistry.standard.operation(operation)?.definition)
+            let field = try #require(definition.fields.first { $0.id == "referenceAutoFit" })
+            #expect(field.defaultValue == .flag(false))
+            quick.select(operationID: operation, modelID: "image:fixture")
+            let id = try #require(quick.draft?.id)
+            quick.setParameter("promptText", value: .text("reference"), draftID: id)
+            quick.setInput("ref", value: .asset(reference), draftID: id)
+            quick.setParameter("referenceAutoFit", value: .flag(true), draftID: id)
+            quick.setInput("ref", value: nil, draftID: id)
+            let draft = try #require(quick.draft)
+            canvas.addBlankGraph()
+            let target = try #require(canvas.canvasInsertionTarget())
+            try await canvas.insertQuickSettings(draft, target: target)
+            let copied = try #require(canvas.selectedNode)
+            #expect(copied.parameters["referenceAutoFit"] == .flag(true))
+            quick.useSettings(copied)
+            #expect(quick.draft?.node.parameters["referenceAutoFit"] == .flag(true))
+            #expect(quick.draft?.inputs["ref"] == nil)
+            let restoredID = try #require(quick.draft?.id)
+            quick.setInput("ref", value: .asset(reference), draftID: restoredID)
+            quick.setInput("ref", value: nil, draftID: restoredID)
+            #expect(quick.draft?.node.parameters["referenceAutoFit"] == .flag(true))
+            quick.setInput("ref", value: .asset(reference), draftID: restoredID)
+        }
+        try await quick.flush()
+        try await canvas.close()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let state = try await reopened.quickCreationState()
+        let workflow = try await reopened.workflowState()
+        let archive = try #require(workflow.archive)
+        let savedNodes = archive.graphs.flatMap(\.nodes)
+        let drafts = state.drafts.filter { WorkflowModelRoutes.isImage($0.node.operationID) }
+        #expect(drafts.count == 2)
+        for draft in drafts {
+            #expect(savedNodes.first { $0.operationID == draft.node.operationID }?.parameters["referenceAutoFit"] == .flag(true))
+            #expect(draft.node.parameters["referenceAutoFit"] == .flag(true))
+            #expect(draft.inputs["ref"] == .asset(reference))
+            let attempt = try #require(QuickGenerationController.captureNewAttempts(draft, nextSeed: { 42 }).first)
+            #expect(attempt.node.parameters["referenceAutoFit"] == .flag(true))
+            #expect(attempt.inputs["ref"] == .asset(reference))
+        }
+        #expect(await engine.requests.isEmpty)
+        try await reopened.close()
+    }
+
     @Test func copiedSettingsAndResultDoNotRunAndStaleTargetRejected() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.setInput("content", value: .data(.text("原文 e\u{301}")), draftID: try #require(quick.draft?.id))

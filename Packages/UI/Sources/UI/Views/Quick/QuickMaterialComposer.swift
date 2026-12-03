@@ -299,6 +299,8 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                            port: WorkflowPortDefinition, title: String, items: [String], draft: QuickDraft) -> some View {
         QuickMaterialAssetChip(store: quick.store, reference: reference, id: id, portTitle: title,
             index: index, count: items.count, editable: editable, visible: visible, thumbnails: thumbnails,
+            isImageReference: port.id == "ref" && WorkflowModelRoutes.isImage(draft.node.operationID),
+            autoFitReference: draft.node.parameters["referenceAutoFit"]?.flag ?? false,
             preview: {
                 guard visible, quick.draft == draft else { return }
                 showPreview(reference)
@@ -410,6 +412,7 @@ private struct QuickMaterialAssetChip: View {
         let store: ObjectIdentifier
         let reference: WorkflowAssetReference
         let visible: Bool
+        let isImageReference: Bool
     }
 
     let store: ProjectStore
@@ -421,6 +424,8 @@ private struct QuickMaterialAssetChip: View {
     let editable: Bool
     let visible: Bool
     let thumbnails: WorkflowLibraryPreviewCache
+    let isImageReference: Bool
+    let autoFitReference: Bool
     let preview: () -> Void
     let orderSpace: UUID
     let dragChanged: (CGPoint) -> Void
@@ -436,6 +441,8 @@ private struct QuickMaterialAssetChip: View {
     @State private var name: String?
     @State private var thumbnail: CGImage?
     @State private var issue: WorkflowIssue?
+    @State private var referenceIssue: WorkflowIssue?
+    @State private var referenceFit: ImageReferenceFit?
 
     private var title: String { name ?? reference.assetID.uuidString }
     private var removeTitle: String { workflowText(language, "refinement.quick.removeInput") }
@@ -444,7 +451,27 @@ private struct QuickMaterialAssetChip: View {
     private var clearTitle: String { workflowText(language, "refinement.quick.clearInput") }
     private var canMoveUp: Bool { editable && index.map { $0 > 0 } == true }
     private var canMoveDown: Bool { editable && index.map { $0 < count - 1 } == true }
+    private var referenceNotice: (symbol: String, text: String, warning: Bool)? {
+        let warning = referenceIssue ?? referenceFit.flatMap { fit in
+            guard fit.wasAdjusted, !autoFitReference else { return nil }
+            return ImageReferencePixelsError.unsupportedDimensions(fit.sourceWidth, fit.sourceHeight, quick: true).presentation
+        }
+        if let warning {
+            let text = warning.code.map {
+                workflowText(language, $0, fallback: warning.reason, arguments: warning.arguments ?? [:])
+            } ?? warning.reason
+            return ("exclamationmark.triangle.fill", text, true)
+        }
+        if let fit = referenceFit, fit.wasAdjusted {
+            return ("info.circle", workflowText(language, "image.reference.willAdjust", arguments: [
+                "width": String(fit.width), "height": String(fit.height)
+            ]), false)
+        }
+        return nil
+    }
+
     private var help: String {
+        if let notice = referenceNotice { return notice.text }
         guard let issue else { return title }
         return workflowText(language, "refinement.quick.invalidInput") +
             (issue.code.map { workflowText(language, $0, fallback: issue.reason, arguments: issue.arguments ?? [:]) } ?? issue.reason)
@@ -489,16 +516,25 @@ private struct QuickMaterialAssetChip: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("material-item-" + id)
-        .task(id: PreviewID(store: ObjectIdentifier(store), reference: reference, visible: visible)) {
+        .task(id: PreviewID(store: ObjectIdentifier(store), reference: reference, visible: visible,
+                            isImageReference: isImageReference)) {
             guard visible else { return }
             name = nil
             thumbnail = nil
             issue = nil
+            referenceIssue = nil
+            referenceFit = nil
             do {
                 let metadata = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference)
                 try Task.checkCancellation()
                 name = metadata.asset.name
-                if reference.kind == .image || reference.kind == .video {
+                if isImageReference {
+                    // Fit information uses a property-only read. Opening the
+                    // preview remains an explicit action on this same asset.
+                    let fit = try await store.inspectWorkflowImageReference(reference, autoFit: true, quick: true)
+                    try Task.checkCancellation()
+                    referenceFit = fit
+                } else if reference.kind == .image || reference.kind == .video {
                     let result = try await thumbnails.preview(version: nil, pixels: 48) { [store, reference] in
                         try await store.readOnlyAsset(id: reference.assetID, reference: reference)
                     }
@@ -509,7 +545,9 @@ private struct QuickMaterialAssetChip: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                issue = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+                let diagnostic = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription)
+                if isImageReference { referenceIssue = diagnostic }
+                else { issue = diagnostic }
             }
         }
     }
@@ -544,7 +582,11 @@ private struct QuickMaterialAssetChip: View {
                     Text(title).font(materialFont(WorkbenchDesign.Font.body, preferences)).lineLimit(1)
                         .frame(maxWidth: WorkbenchDesign.Material.labelMaxWidth).fixedSize(horizontal: true, vertical: false)
                 }
-                if issue != nil {
+                if let notice = referenceNotice {
+                    Image(systemName: notice.symbol).font(.system(size: WorkbenchDesign.Icon.small))
+                        .foregroundStyle(notice.warning ? Color.orange : Color.secondary)
+                        .accessibilityHidden(true)
+                } else if issue != nil {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: WorkbenchDesign.Icon.small)).foregroundStyle(.red)
                         .accessibilityHidden(true)
                 }
@@ -554,7 +596,7 @@ private struct QuickMaterialAssetChip: View {
         .help(help)
         .accessibilityLabel(title)
         .accessibilityHint(portTitle)
-        .accessibilityValue(issue == nil ? index.map { String($0 + 1) } ?? "" : help)
+        .accessibilityValue(referenceNotice?.text ?? (issue == nil ? index.map { String($0 + 1) } ?? "" : help))
         .accessibilityActions {
             if canMoveUp { Button(upTitle) { move(-1) } }
             if canMoveDown { Button(downTitle) { move(1) } }

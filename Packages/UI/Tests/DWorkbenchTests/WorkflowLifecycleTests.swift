@@ -1773,6 +1773,90 @@ extension WorkflowLifecycleTests {
 }
 
 extension WorkflowLifecycleTests {
+    @Test func referencePreflightRunsBeforeAnyModelResolutionAndAutoFitPersistsDetails() async throws {
+        let (root, store, engine, controller) = try await fixture()
+        let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in }, imageCapability: .scalableKlein4B)
+        var resolutions = 0, releases = 0
+        let service = WorkflowServices(store: store, session: session) { _, identity in
+            resolutions += 1
+            return .init(identity: identity, reference: .init(directory: root), backendID: "fixture.image",
+                         imageRecipe: .klein(capability: .scalableKlein4B), release: { releases += 1 })
+        }
+        let jpeg = JPEGReferenceFixture.neutral(width: 320, height: 320)
+        // The filename has the wrong suffix on purpose. Import identifies the
+        // bytes and records JPEG, and preparation honors that recorded format.
+        let source = root.appendingPathComponent("reference.png")
+        try jpeg.write(to: source)
+        let reference = try await store.importWorkflowFile(at: source)
+        #expect(reference.asset.mediaType == "image/jpeg")
+        let png = try PNGFixture.png(colorChunks: [])
+        let other = try await store.publishWorkflowAsset(data: png, mediaType: "image/png",
+            metadata: .init(width: 256, height: 256), name: "unprofiled", operationID: "d.asset.import")
+        func ordered(_ references: [WorkflowAssetReference]) -> [String: WorkflowValue] {
+            ["ref": .data(.list(element: .asset(.image), items: references.map { .init(value: .asset($0)) }))]
+        }
+        let inputs = ordered([other.record.reference, reference.record.reference])
+        var node = try #require(WorkflowRegistry.standard.operation("d.image.generate")).definition.makeNode()
+        node.parameters["modelID"] = .text("image:fixture")
+        node.parameters["promptText"] = .text("prepare both reference images")
+        node.parameters["count"] = .integer(1)
+        node.parameters["referenceAutoFit"] = nil // Old recipe keeps strict mode.
+        try WorkflowRegistry.standard.validate(node)
+
+        let larger = JPEGReferenceFixture.neutral(width: 300, height: 300)
+        let largerSource = root.appendingPathComponent("needs-fit.jpg")
+        try larger.write(to: largerSource)
+        let needsFit = try await store.importWorkflowFile(at: largerSource)
+        let needsFitInputs = ordered([other.record.reference, needsFit.record.reference])
+        for graphID in [nil, UUID()] as [UUID?] {
+            try service.beginPlan()
+            let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: needsFitInputs, graphID: graphID)
+            await #expect(throws: ImageReferencePixelsError.unsupportedDimensions(300, 300, quick: graphID == nil)) {
+                try await service.executeCall(context)
+            }
+            #expect(resolutions == 0 && releases == 0)
+            #expect(await engine.requests.isEmpty)
+            #expect(service.executionRecords(for: context.stepID).isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: store.rootURL.appendingPathComponent("ImageInputs").path))
+        }
+
+        try service.beginPlan()
+        _ = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: inputs, graphID: UUID()))
+        node.parameters["referenceAutoFit"] = .flag(true)
+        try service.beginPlan()
+        let fitResult = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: needsFitInputs))
+        guard case .outputs(let values) = fitResult else { Issue.record("Expected image outputs"); return }
+        let fittedAsset = try #require(values["output"]?.candidates.first?.asset)
+        #expect(resolutions == 2 && releases == 2)
+        let submitted = await engine.requests
+        #expect(submitted.count == 2)
+        let last = try #require(submitted.last)
+        guard case .image(let request) = last.input else { Issue.record("Expected image request"); return }
+        let references = try request.resolvedReferences()
+        #expect(references.map(\.width) == [256, 288])
+        #expect(references.map(\.height) == [256, 288])
+        #expect(references.map { $0.url.lastPathComponent } == ["reference-0.rgb", "reference-1.rgb"])
+        let before = try await store.assetMetadataSnapshot(id: needsFit.asset.id, reference: needsFit.record.reference)
+        #expect(before.asset == needsFit.asset)
+        #expect(try await store.workflowData(needsFit.record.reference) == larger)
+        try await controller.close()
+        try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let snapshot = try await reopened.assetMetadataSnapshot(id: fittedAsset.assetID, reference: fittedAsset)
+        let details = try #require(snapshot.record?.metadata)
+        #expect(details["image.reference.1.width"] == "256")
+        #expect(details["image.reference.1.scaled"] == "false")
+        #expect(details["image.reference.2.cropped"] == "true")
+        #expect(ImageReferenceFit.adjustments(in: details) == [
+            ["index": "2", "sourceWidth": "300", "sourceHeight": "300", "width": "288", "height": "288"]
+        ])
+        #expect(try await reopened.workflowData(needsFit.record.reference) == larger)
+        try await reopened.close()
+    }
+
     @Test func cancelledModelPreparationReleasesLateLeaseWithoutSubmitting() async throws {
         let (root, store, engine, _) = try await fixture()
         let session = WorkbenchSession(engine: engine, backendID: "image", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },

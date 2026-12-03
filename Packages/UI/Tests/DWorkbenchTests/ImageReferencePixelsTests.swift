@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 import zlib
 @testable import DWorkbench
 
-@Suite("Bounded in-memory reference PNG decoding")
+@Suite("Bounded in-memory reference image preparation")
 struct ImageReferencePixelsTests {
     @Test("RGB rows remain top-to-bottom and the source digest covers original bytes")
     func rgbPixelsAndRowOrientation() throws {
@@ -137,19 +137,17 @@ struct ImageReferencePixelsTests {
         }
     }
 
-    @Test("Animated, 16-bit, and rotated sources are explicitly unsupported")
+    @Test("Animation and malformed EXIF are rejected while 16-bit and rotated PNG can be prepared")
     func unsupportedVariantsAreRejected() throws {
         #expect(throws: ImageReferencePixelsError.self) {
             try ImageReferencePixels.decodePNG(
                 try PNGFixture.png(metadata: [PNGFixture.chunk("acTL", Data([0, 0, 0, 1, 0, 0, 0, 0]))]))
         }
-        #expect(throws: ImageReferencePixelsError.self) {
-            try ImageReferencePixels.decodePNG(try PNGFixture.png(bitDepth: 16))
-        }
-        #expect(throws: ImageReferencePixelsError.self) {
-            try ImageReferencePixels.decodePNG(
-                try PNGFixture.png(metadata: [PNGFixture.chunk("eXIf", PNGFixture.orientation(6))]))
-        }
+        let sixteen = try ImageReferencePixels.decodePNG(try PNGFixture.png(bitDepth: 16))
+        #expect(Array(sixteen.rgb.prefix(3)) == [0, 0, 0])
+        let rotated = try ImageReferencePixels.decodePNG(try PNGFixture.png(width: 256, height: 320,
+            metadata: [PNGFixture.chunk("eXIf", PNGFixture.orientation(6))]))
+        #expect(rotated.width == 320 && rotated.height == 256)
         _ = try ImageReferencePixels.decodePNG(
             try PNGFixture.png(metadata: [PNGFixture.chunk("eXIf", PNGFixture.orientation(1))]))
 
@@ -194,15 +192,13 @@ struct ImageReferencePixelsTests {
         }
     }
 
-    @Test("Unknown and conflicting color declarations are not called sRGB")
+    @Test("Missing color declarations use sRGB and conflicting ones are rejected")
     func ambiguousColorIsRejected() throws {
-        #expect(throws: ImageReferencePixelsError.self) {
-            try ImageReferencePixels.decodePNG(try PNGFixture.png(colorChunks: []))
-        }
-        #expect(throws: ImageReferencePixelsError.self) {
-            try ImageReferencePixels.decodePNG(
-                try PNGFixture.png(colorChunks: [PNGFixture.chunk("gAMA", PNGFixture.word(100_000))]))
-        }
+        let untagged = try ImageReferencePixels.decodePNG(try PNGFixture.png(colorChunks: [],
+            scanlines: PNGFixture.solidScanlines([23, 94, 172])))
+        #expect(Array(untagged.rgb.prefix(3)) == [23, 94, 172])
+        _ = try ImageReferencePixels.decodePNG(
+            try PNGFixture.png(colorChunks: [PNGFixture.chunk("gAMA", PNGFixture.word(100_000))]))
 
         let icc = try #require(CGColorSpace(name: CGColorSpace.sRGB)?.copyICCData()) as Data
         let profile = Data("fixture-srgb".utf8) + Data([0, 0]) + (try PNGFixture.compress(icc))
@@ -212,19 +208,282 @@ struct ImageReferencePixelsTests {
             ]))
         }
     }
+    @Test func pngMatrixIncludesGrayAlphaPaletteAndAdam7() throws {
+        let palette = PNGFixture.chunk("PLTE", Data([0, 0, 0, 31, 95, 157]))
+        let cases: [(type: UInt8, depth: UInt8, pixel: [UInt8], chunks: [Data], expected: [Int])] = [
+            (0, 8, [64], [], [64, 64, 64]),
+            (0, 16, [64, 64], [], [64, 64, 64]),
+            (2, 16, [22, 22, 66, 66, 171, 171], [], [22, 66, 171]),
+            (3, 1, [255], [palette], [31, 95, 157]),
+            (4, 8, [0, 128], [], [127, 127, 127]),
+            (4, 16, [0, 0, 128, 128], [], [127, 127, 127]),
+            (6, 16, [255, 255, 0, 0, 0, 0, 128, 128], [], [255, 127, 127]),
+        ]
+        for fixture in cases {
+            let count = fixture.depth == 1 ? 32 : 256
+            let row = Data([0]) + Data(Array(repeating: fixture.pixel, count: count).joined())
+            let png = try PNGFixture.png(bitDepth: fixture.depth, colorType: fixture.type, colorChunks: [],
+                metadata: fixture.chunks, scanlines: Data(Array(repeating: row, count: 256).joined()))
+            let output = try ImageReferencePixels.decodePNG(png)
+            #expect(output.width == 256 && output.height == 256)
+            expectPixel(output, x: 29, y: 201, near: fixture.expected)
+        }
+
+        let passes = [(32, 32), (32, 32), (64, 32), (64, 64), (128, 64), (128, 128), (256, 128)]
+        let rows = Data(passes.flatMap { Array(PNGFixture.solidScanlines([12, 128, 240], width: $0.0, height: $0.1)) })
+        let interlaced = try ImageReferencePixels.decodePNG(try PNGFixture.png(interlace: 1, scanlines: rows))
+        #expect(interlaced.width == 256 && interlaced.height == 256)
+        expectPixel(interlaced, x: 255, y: 255, near: [12, 128, 240])
+    }
+
+    enum JPEGCase: String, CaseIterable, Sendable {
+        case baselineGray, progressiveGray, yCbCr, orientation6, orientation8, cmyk
+    }
+
+    @Test(arguments: JPEGCase.allCases)
+    func jpegMatrixAndDisplayedOrientation(_ fixture: JPEGCase) throws {
+        let bytes: Data
+        let size: (width: Int, height: Int)
+        let samples: [(x: Int, y: Int, rgb: [Int])]
+        let top: [UInt8] = [224, 32, 32], bottom: [UInt8] = [32, 32, 224]
+        switch fixture {
+        case .baselineGray, .progressiveGray:
+            bytes = JPEGReferenceFixture.neutral(width: 256, height: 320, progressive: fixture == .progressiveGray)
+            size = (256, 320)
+            samples = [(80, 240, [128, 128, 128])]
+        case .yCbCr:
+            bytes = try JPEGReferenceFixture.encoded(width: 256, height: 320, top: top, bottom: bottom)
+            size = (256, 320)
+            samples = [(64, 64, top.map(Int.init)), (64, 256, bottom.map(Int.init))]
+        case .orientation6, .orientation8:
+            let orientation = fixture == .orientation6 ? 6 : 8
+            // ImageIO already emits an EXIF segment. Set the tag at encoding
+            // instead of inserting a second EXIF segment after the fact.
+            bytes = try JPEGReferenceFixture.encoded(width: 256, height: 320, top: top, bottom: bottom,
+                                                     orientation: orientation)
+            let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+            let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+            #expect(properties[kCGImagePropertyOrientation as String] as? Int == orientation)
+            size = (320, 256)
+            let left = orientation == 6 ? bottom : top
+            let right = orientation == 6 ? top : bottom
+            samples = [(32, 128, left.map(Int.init)), (288, 128, right.map(Int.init))]
+        case .cmyk:
+            bytes = try JPEGReferenceFixture.encoded(width: 256, height: 256,
+                top: [0, 0, 0, 0], bottom: [0, 0, 0, 0], cmyk: true)
+            size = (256, 256)
+            samples = [(40, 80, [255, 255, 255])]
+        }
+        let fit = try ImageReferencePixels.inspect(bytes, mediaType: "image/jpeg", autoFit: false, quick: false)
+        #expect(fit.width == size.width && fit.height == size.height && !fit.wasAdjusted)
+        let output = try ImageReferencePixels.decode(bytes, mediaType: "image/jpeg")
+        try #require(output.width == size.width && output.height == size.height)
+        for sample in samples {
+            expectPixel(output, x: sample.x, y: sample.y, near: sample.rgb)
+        }
+    }
+
+    @Test func duplicateJPEGExifIsRejectedBeforePixelDecode() throws {
+        let single = try JPEGReferenceFixture.encoded(width: 256, height: 320,
+            top: [224, 32, 32], bottom: [32, 32, 224], orientation: 6)
+        let duplicated = JPEGReferenceFixture.addSegment(0xe1,
+            Data("Exif\0\0".utf8) + PNGFixture.orientation(8), to: single)
+        #expect(throws: ImageReferencePixelsError.invalid) {
+            try ImageReferencePixels.inspect(duplicated, mediaType: "image/jpeg", autoFit: false, quick: false)
+        }
+    }
+
+    @Test func displayP3PNGAndJPEGConvertToSRGB() throws {
+        let p3 = try #require(CGColorSpace(name: CGColorSpace.displayP3)?.copyICCData()) as Data
+        let pixel: [UInt8] = [180, 80, 120]
+        let profile = Data("fixture-p3\0\0".utf8) + (try PNGFixture.compress(p3))
+        let png = try PNGFixture.png(colorChunks: [PNGFixture.chunk("iCCP", profile)],
+            scanlines: PNGFixture.solidScanlines(pixel))
+        let converted = try ImageReferencePixels.decodePNG(png)
+        #expect(converted.width == 256 && converted.height == 256)
+        expectPixel(converted, x: 90, y: 90, near: [194, 72, 121])
+
+        let jpeg = try JPEGReferenceFixture.encoded(width: 256, height: 256, top: pixel, bottom: pixel,
+                                                    colorSpace: CGColorSpace.displayP3)
+        #expect(jpeg.range(of: Data("ICC_PROFILE\0".utf8)) != nil)
+        let convertedJPEG = try ImageReferencePixels.decode(jpeg, mediaType: "image/jpeg")
+        #expect(convertedJPEG.width == 256 && convertedJPEG.height == 256)
+        expectPixel(convertedJPEG, x: 90, y: 90, near: [194, 72, 121])
+    }
+
+    @Test func fullRangeCICPSDRConvertsLikeTheCorrespondingProfiles() throws {
+        let sample: [UInt8] = [180, 80, 120]
+        let rows = PNGFixture.solidScanlines(sample)
+        let srgb = PNGFixture.chunk("sRGB", Data([0]))
+        let codedSRGB = PNGFixture.chunk("cICP", Data([0x01, 0x0d, 0x00, 0x01]))
+        let codedP3 = PNGFixture.chunk("cICP", Data([0x0c, 0x0d, 0x00, 0x01]))
+        let srgbImage = try ImageReferencePixels.decodePNG(
+            PNGFixture.png(colorChunks: [srgb], scanlines: rows))
+        let srgbCICP = try ImageReferencePixels.decodePNG(
+            PNGFixture.png(colorChunks: [codedSRGB], scanlines: rows))
+        #expect(srgbCICP.rgb == srgbImage.rgb)
+        expectPixel(srgbCICP, x: 0, y: 0, near: sample.map(Int.init))
+
+        let icc = try #require(CGColorSpace(name: CGColorSpace.displayP3)?.copyICCData()) as Data
+        let embeddedICC = PNGFixture.chunk("iCCP", Data("Display P3\0\0".utf8) + (try PNGFixture.compress(icc)))
+        let p3ICC = try ImageReferencePixels.decodePNG(
+            PNGFixture.png(colorChunks: [embeddedICC], scanlines: rows))
+        for chunks in [[codedP3], [srgb, PNGFixture.gamma(), PNGFixture.chromaticities(), codedP3]] {
+            let p3CICP = try ImageReferencePixels.decodePNG(PNGFixture.png(colorChunks: chunks, scanlines: rows))
+            #expect(p3CICP.rgb == p3ICC.rgb)
+            expectPixel(p3CICP, x: 0, y: 0, near: [194, 72, 121])
+        }
+    }
+
+    @Test func fullRangeCICPRendersIndexedColorAndNeutralGray() throws {
+        let codedP3 = PNGFixture.chunk("cICP", Data([0x0c, 0x0d, 0x00, 0x01]))
+        let palette = PNGFixture.chunk("PLTE", Data([180, 80, 120]))
+        let indexed = try PNGFixture.png(bitDepth: 1, colorType: 3, colorChunks: [codedP3],
+            metadata: [palette], scanlines: PNGFixture.blankScanlines(width: 32, channels: 1))
+        let indexedOutput = try ImageReferencePixels.decodePNG(indexed)
+        expectPixel(indexedOutput, x: 0, y: 0, near: [194, 72, 121])
+
+        let row = Data([0]) + Data(repeating: 64, count: 256)
+        let rows = Data(Array(repeating: row, count: 256).joined())
+        let gray = try PNGFixture.png(colorType: 0, colorChunks: [codedP3], scanlines: rows)
+        let grayOutput = try ImageReferencePixels.decodePNG(gray)
+        expectPixel(grayOutput, x: 0, y: 0, near: [64, 64, 64])
+    }
+
+    @Test func unsupportedCICPAndHDRDeclarationsFailBeforePixelDecode() throws {
+        let srgb = PNGFixture.chunk("sRGB", Data([0]))
+        let p3 = PNGFixture.chunk("cICP", Data([12, 13, 0, 1]))
+        let declarations: [[UInt8]] = [
+            [255, 13, 0, 1], [1, 255, 0, 1], [1, 13, 1, 1],
+            [1, 13, 0, 0], [1, 13, 0, 2], [1, 13, 0],
+            [9, 16, 0, 1], [9, 18, 0, 1],
+        ]
+        for declaration in declarations {
+            let png = try PNGFixture.png(colorChunks: [srgb, PNGFixture.chunk("cICP", Data(declaration))])
+            #expect(throws: ImageReferencePixelsError.unsupportedColor, "cICP \(declaration)") {
+                try ImageReferencePixels.inspect(png, mediaType: "image/png", autoFit: false, quick: false)
+            }
+        }
+
+        let mastering = PNGFixture.chunk("mDCV", Data([
+            0x8a, 0x48, 0x39, 0x08, 0x21, 0x34, 0x9b, 0xaa, 0x19, 0x96, 0x08, 0xfc,
+            0x3d, 0x13, 0x40, 0x42, 0x02, 0x62, 0x5a, 0x00, 0x00, 0x00, 0x00, 0x05,
+        ]))
+        let light = PNGFixture.chunk("cLLI", PNGFixture.word(10_000_000) + PNGFixture.word(4_000_000))
+        for chunks in [[mastering], [light], [p3, mastering], [p3, light], [p3, p3]] {
+            let png = try PNGFixture.png(colorChunks: chunks)
+            #expect(throws: ImageReferencePixelsError.unsupportedColor) {
+                try ImageReferencePixels.originalImageMetadata(png, mediaType: "image/png")
+            }
+        }
+
+        let palette = PNGFixture.chunk("PLTE", Data([180, 80, 120]))
+        let lateCICP = try PNGFixture.png(bitDepth: 1, colorType: 3, colorChunks: [],
+            metadata: [palette, p3], scanlines: PNGFixture.blankScanlines(width: 32, channels: 1))
+        #expect(throws: ImageReferencePixelsError.unsupportedColor) {
+            try ImageReferencePixels.decodePNG(lateCICP)
+        }
+    }
+
+    @Test func strictAndAutoFitPlanInDisplayedCoordinates() throws {
+        for (w, h) in [(2048, 1536), (512, 512), (256, 2048)] {
+            let fit = try ImageReferenceFit.plan(width: w, height: h, autoFit: false, quick: false)
+            #expect(fit.width == w && fit.height == h && !fit.wasAdjusted)
+        }
+        for (w, h) in [(4032, 3024), (300, 300)] {
+            #expect(throws: ImageReferencePixelsError.unsupportedDimensions(w, h, quick: false)) {
+                try ImageReferenceFit.plan(width: w, height: h, autoFit: false, quick: false)
+            }
+            let error = ImageReferencePixelsError.unsupportedDimensions(w, h, quick: true).presentation
+            #expect(error.code == "image.reference.unsupportedDimensionsQuick")
+            #expect(error.arguments == ["width": String(w), "height": String(h)])
+        }
+        for autoFit in [false, true] {
+            #expect(throws: ImageReferencePixelsError.tooSmall(255, 1000)) {
+                try ImageReferenceFit.plan(width: 255, height: 1000, autoFit: autoFit, quick: false)
+            }
+            #expect(throws: ImageReferencePixelsError.tooNarrow(4000, 300)) {
+                try ImageReferenceFit.plan(width: 4000, height: 300, autoFit: autoFit, quick: false)
+            }
+        }
+        for (w, h, outW, outH) in [(4032, 3024, 2048, 1536), (3000, 2000, 2048, 1344),
+                                   (300, 300, 288, 288), (2048, 2048, 2048, 2048)] {
+            let fit = try ImageReferenceFit.plan(width: w, height: h, autoFit: true, quick: false)
+            #expect(fit.width == outW && fit.height == outH)
+            if w == 3000 { #expect(fit.scaledHeight == 1365 && fit.wasScaled && fit.wasCropped) }
+        }
+        for (rawWidth, rawHeight) in [(4032, 3024), (3024, 4032)] {
+            let photo = JPEGReferenceFixture.neutral(width: rawWidth, height: rawHeight)
+            let rotated = JPEGReferenceFixture.addSegment(0xe1,
+                Data("Exif\0\0".utf8) + PNGFixture.orientation(6), to: photo)
+            let fit = try ImageReferencePixels.inspect(rotated, mediaType: "image/jpeg", autoFit: true, quick: true)
+            #expect(fit.sourceWidth == rawHeight && fit.sourceHeight == rawWidth)
+            #expect(fit.width == (rawWidth > rawHeight ? 1536 : 2048))
+            #expect(fit.height == (rawWidth > rawHeight ? 2048 : 1536))
+        }
+    }
+
+    @Test func centerCropAndHighQualityFitAreDeterministic() throws {
+        var rows = Data()
+        for y in 0..<301 {
+            rows.append(0)
+            for x in 0..<300 { rows.append(contentsOf: [UInt8(x % 251), UInt8(y % 251), 63]) }
+        }
+        let png = try PNGFixture.png(width: 300, height: 301, colorChunks: [], scanlines: rows)
+        let first = try ImageReferencePixels.decode(png, mediaType: "image/png", autoFit: true)
+        let second = try ImageReferencePixels.decode(png, mediaType: "image/png", autoFit: true)
+        #expect(first.width == 288 && first.height == 288)
+        expectPixel(first, x: 0, y: 0, near: [6, 6, 63])
+        expectPixel(first, x: 287, y: 287, near: [42, 42, 63])
+        #expect(first.rgb == second.rgb && first.sourceSHA256 == second.sourceSHA256)
+
+        let jpeg = JPEGReferenceFixture.neutral(width: 3000, height: 2000, progressive: true)
+        let scaled = try ImageReferencePixels.decode(jpeg, mediaType: "image/jpeg", autoFit: true)
+        #expect(scaled.width == 2048 && scaled.height == 1344)
+        expectPixel(scaled, x: 1024, y: 672, near: [128, 128, 128])
+        #expect(try ImageReferencePixels.decode(jpeg, mediaType: "image/jpeg", autoFit: true).rgb == scaled.rgb)
+    }
+
+    @Test func corruptContainersUseTypedFailuresDuringInspection() throws {
+        let png = try PNGFixture.png()
+        let jpeg = JPEGReferenceFixture.neutral()
+        var badCRC = png
+        badCRC[badCRC.count - 1] ^= 1
+        let animated = try PNGFixture.png(metadata: [PNGFixture.chunk("acTL", Data([0, 0, 0, 2, 0, 0, 0, 0]))])
+        let huge = try PNGFixture.png(width: 10_001, height: 10_000, idat: Data([1]))
+        let cases: [(Data, String, ImageReferencePixelsError)] = [
+            (Data(png.dropLast()), "image/png", .invalid),
+            (Data(jpeg.dropLast()), "image/jpeg", .invalid),
+            (badCRC, "image/png", .invalid),
+            (jpeg, "image/png", .formatMismatch),
+            (animated, "image/png", .unsupportedFormat),
+            (Data(repeating: 0, count: 64 * 1024 * 1024 + 1), "image/png", .inputTooLarge),
+            (huge, "image/png", .resourceLimitExceeded),
+        ]
+        for (bytes, mediaType, error) in cases {
+            #expect(throws: error) { try ImageReferencePixels.inspect(bytes, mediaType: mediaType, autoFit: true, quick: true) }
+        }
+    }
+
+    private func expectPixel(_ output: ImageReferencePixels, x: Int, y: Int, near expected: [Int]) {
+        let offset = (y * output.width + x) * 3
+        let actual = output.rgb[offset..<(offset + 3)].map(Int.init)
+        #expect(zip(actual, expected).allSatisfy { abs($0.0 - $0.1) <= 1 }, "actual \(actual), expected \(expected)")
+    }
+
 }
 
-private enum PNGFixture {
+enum PNGFixture {
     static let signature = Data([137, 80, 78, 71, 13, 10, 26, 10])
 
     static func png(width: Int = 256, height: Int = 256, bitDepth: UInt8 = 8,
-                    colorType: UInt8 = 2, colorChunks: [Data]? = nil,
+                    colorType: UInt8 = 2, interlace: UInt8 = 0, colorChunks: [Data]? = nil,
                     metadata: [Data] = [], scanlines: Data? = nil, idat: Data? = nil) throws -> Data {
         var header = Data()
         header.append(word(UInt32(width)))
         header.append(word(UInt32(height)))
-        header.append(contentsOf: [bitDepth, colorType, 0, 0, 0])
-        let channels = colorType == 6 ? 4 : 3
+        header.append(contentsOf: [bitDepth, colorType, 0, 0, interlace])
+        let channels = (colorType == 6 ? 4 : 3) * Int(bitDepth) / 8
         let stream = try idat ?? compress(scanlines ?? blankScanlines(
             width: width, height: height, channels: channels))
         var result = signature
@@ -327,4 +586,65 @@ private enum PNGFixture {
     }
 
     enum FixtureError: Error { case compression }
+}
+
+enum JPEGReferenceFixture {
+    static func addSegment(_ marker: UInt8, _ payload: Data, to jpeg: Data) -> Data {
+        Data(jpeg.prefix(2)) + segment(marker, payload) + Data(jpeg.dropFirst(2))
+    }
+
+    private static func segment(_ marker: UInt8, _ payload: Data) -> Data {
+        let size = payload.count + 2
+        return Data([0xff, marker, UInt8(size >> 8), UInt8(size & 0xff)]) + payload
+    }
+
+    /// One grayscale component, with one-symbol Huffman tables for DC=0 and EOB.
+    /// This makes exact neutral gray, including a real two-scan progressive JPEG.
+    static func neutral(width: Int = 256, height: Int = 256, progressive: Bool = false) -> Data {
+        let blocks = ((width + 7) / 8) * ((height + 7) / 8)
+        func entropy(bits: Int) -> Data {
+            var bytes = Data(repeating: 0, count: bits / 8)
+            if bits % 8 != 0 { bytes.append(UInt8((1 << (8 - bits % 8)) - 1)) }
+            return bytes
+        }
+        let table = Data([1] + Array(repeating: UInt8(0), count: 16))
+        let huffman = Data([0]) + table + Data([16]) + table
+        let frame = Data([8, UInt8(height >> 8), UInt8(height & 255),
+            UInt8(width >> 8), UInt8(width & 255), 1, 1, 0x11, 0])
+        var data = Data([0xff, 0xd8])
+        data += segment(0xdb, Data([0] + Array(repeating: UInt8(1), count: 64)))
+        data += segment(progressive ? 0xc2 : 0xc0, frame)
+        data += segment(0xc4, huffman)
+        data += segment(0xda, Data([1, 1, 0, 0, progressive ? 0 : 63, 0]))
+        data += entropy(bits: progressive ? blocks : blocks * 2)
+        if progressive {
+            data += segment(0xda, Data([1, 1, 0, 1, 63, 0]))
+            data += entropy(bits: blocks)
+        }
+        return data + Data([0xff, 0xd9])
+    }
+
+    static func encoded(width: Int, height: Int, top: [UInt8], bottom: [UInt8], cmyk: Bool = false,
+                        colorSpace: CFString? = nil, orientation: Int? = nil) throws -> Data {
+        let space: CGColorSpace
+        if let colorSpace { space = try #require(CGColorSpace(name: colorSpace)) }
+        else { space = cmyk ? CGColorSpaceCreateDeviceCMYK() : CGColorSpaceCreateDeviceRGB() }
+        let components = cmyk ? 4 : 3
+        let flags = CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue)
+        let topRow = Data(Array(repeating: top, count: width).joined())
+        let bottomRow = Data(Array(repeating: bottom, count: width).joined())
+        var pixels = Data()
+        for y in 0..<height { pixels += y < height / 2 ? topRow : bottomRow }
+        let provider = try #require(CGDataProvider(data: pixels as CFData))
+        let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8,
+            bitsPerPixel: components * 8, bytesPerRow: width * components, space: space, bitmapInfo: flags,
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let output = NSMutableData()
+        let writer = try #require(CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil))
+        var properties: [String: Any] = [kCGImageDestinationLossyCompressionQuality as String: 1.0]
+        if let orientation { properties[kCGImagePropertyOrientation as String] = orientation }
+        CGImageDestinationAddImage(writer, image, properties as CFDictionary)
+        try #require(CGImageDestinationFinalize(writer))
+        return output as Data
+    }
 }

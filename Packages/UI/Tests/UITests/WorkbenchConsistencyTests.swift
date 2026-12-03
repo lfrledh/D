@@ -8,7 +8,7 @@ import Testing
 @MainActor struct WorkbenchConsistencyTests {
     @Test func imageAndRecipeFailuresKeepTypedReasonsAcrossLanguages() throws {
         let language = UILanguageStore(preferredLanguages: ["en"])
-        let errors: [any Error] = [ImageReferencePixelsError.invalidPNG, ImageReferencePixelsError.unsupportedColor,
+        let errors: [any Error] = [ImageReferencePixelsError.invalid, ImageReferencePixelsError.unsupportedColor,
             WorkflowImageProcessorError.invalidParameters("private raw detail", code: "image.processing.parameters.unknownFields", arguments: ["fields": "userField"]),
             WorkflowImageProcessorError.unsupportedOperation("d.private.identity"), PNGRecipeError.privacyConflict,
             PNGRecipeError.sizeLimitExceeded, PNGRecipeError.invalidRecipe]
@@ -22,6 +22,43 @@ import Testing
             }
             #expect(workflowText(language, issues[2].code!, arguments: issues[2].arguments ?? [:]).contains("userField"))
             #expect(workflowText(language, issues[3].code!, arguments: issues[3].arguments ?? [:]).contains("d.private.identity"))
+        }
+    }
+
+    @Test(arguments: ["en", "zh-Hans"])
+    func referenceAutoFitAppearsWithInputsAndDiagnosticsUseTheCurrentMode(locale: String) throws {
+        let language = UILanguageStore(preferredLanguages: [locale])
+        try language.select(locale)
+        let english = locale == "en"
+        for operation in ["d.image.generate", WorkflowModelRoutes.fluxDev] {
+            let definition = try #require(WorkflowRegistry.standard.operation(operation)?.definition)
+            let field = try #require(definition.fields.first { $0.id == "referenceAutoFit" })
+            var node = definition.makeNode()
+            node.parameters[field.id] = nil
+            #expect(!WorkflowParameterPresentation.isVisible(field, node: node))
+            #expect(WorkflowParameterPresentation.isVisible(field, node: node, hasReferenceImages: true))
+            #expect(!WorkflowParameterPresentation.advanced.contains(field.id))
+            #expect(WorkflowParameterPresentation.value(field, node: node) == .flag(false))
+            let title = WorkflowCanvasPresentation.fieldTitle(operationID: operation, field: field, language: language)
+            #expect(title == (english ? "Auto-Fit Reference Images" : "自动调整参考图尺寸"))
+            let help = try #require(WorkflowCanvasPresentation.fieldHelp(operationID: operation, field: field, language: language))
+            #expect(help.contains(english ? "center-cropped" : "居中裁切"))
+        }
+
+        let resize = workflowText(language, "workflow.operation.d.image.resize.title")
+        for quick in [true, false] {
+            let issue = ImageReferencePixelsError.unsupportedDimensions(3024, 4032, quick: quick).presentation
+            let code = try #require(issue.code)
+            let message = workflowText(language, code, arguments: issue.arguments ?? [:])
+            #expect(message.contains("3024×4032"))
+            if quick {
+                #expect(message.contains(english ? "in the image settings" : "图像参数"))
+                #expect(!message.contains(resize))
+            } else {
+                #expect(message.contains(resize))
+                let suggestion = english ? "You can also add a \(resize) node before it." : "也可以在前面接一个“\(resize)”节点。"
+                #expect(message.hasSuffix(suggestion))
+            }
         }
     }
 

@@ -188,6 +188,122 @@ struct ImageReferenceProjectTests {
         }
     }
 
+    @Test func largeImportedJPEGReachesAutoFitWithoutRewritingOriginal() async throws {
+        try await withFixture { fixture in
+            let source = fixture.directory.appendingPathComponent("large-original.jpg")
+            let original = JPEGReferenceFixture.neutral(width: 9000, height: 4000)
+            let digest = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
+            try original.write(to: source)
+
+            let store = try await ProjectStore.create(at: fixture.project, name: "Large reference")
+            let imported = try await store.importWorkflowMediaFile(at: source)
+            let ref = imported.record.reference
+            let ownedFile = fixture.project.appendingPathComponent(imported.asset.relativePath)
+            #expect(imported.asset.role == .original)
+            #expect(imported.asset.mediaType == "image/jpeg")
+            #expect(imported.asset.metadata.width == 9000 && imported.asset.metadata.height == 4000)
+            #expect(ref.sha256 == digest)
+
+            let before = await store.snapshot()
+            await #expect(throws: ImageReferencePixelsError.unsupportedDimensions(9000, 4000, quick: true)) {
+                try await store.preflightWorkflowImageReferences([ref], autoFit: false, quick: true)
+            }
+            try await store.preflightWorkflowImageReferences([ref], autoFit: true, quick: true)
+            let fit = try await store.inspectWorkflowImageReference(ref, autoFit: true, quick: true)
+            #expect(fit.sourceWidth == 9000 && fit.sourceHeight == 4000)
+            #expect(fit.width == 2048 && fit.height == 896)
+            #expect(fit.wasScaled && fit.wasCropped)
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("ImageInputs").path))
+
+            // The snapshot can travel to another project as a pinned input.
+            // Publishing these dimensions as a generation result still fails.
+            let destination = try await ProjectStore.create(
+                at: fixture.directory.appendingPathComponent("Destination.dproject"), name: "Copied reference")
+            let copied = try await destination.copyWorkflowAsset(ref, from: store)
+            #expect(copied.sha256 == digest)
+            #expect(try await destination.workflowData(copied) == original)
+            try await destination.preflightWorkflowImageReferences([copied], autoFit: true, quick: false)
+            let generatedID = UUID()
+            await #expect(throws: WorkflowIssue.self) {
+                try await store.publishWorkflowAsset(data: original, mediaType: "image/jpeg",
+                    metadata: .init(width: 9000, height: 4000), name: "Oversized generated image",
+                    operationID: "d.image.generate", assetID: generatedID)
+            }
+            #expect(!FileManager.default.fileExists(
+                atPath: fixture.project.appendingPathComponent("WorkflowAssets/\(generatedID.uuidString)").path))
+
+            let runID = UUID()
+            let prepared = try await store.prepareWorkflowImageReferences([ref], runID: runID, autoFit: true, quick: true)
+            let derived = try #require(prepared.inputs.first)
+            #expect(prepared.fits == [fit])
+            #expect(derived.width == 2048 && derived.height == 896)
+            #expect(derived.url.path.hasSuffix("ImageInputs/\(runID.uuidString)/reference-0.rgb"))
+            #expect(try Data(contentsOf: derived.url).count == 2048 * 896 * 3)
+            #expect(await store.snapshot() == before)
+            #expect(try Data(contentsOf: source) == original)
+            #expect(try Data(contentsOf: ownedFile) == original)
+            try await destination.close()
+            try await store.close()
+
+            let reopened = try await ProjectStore.open(at: fixture.project)
+            let restored = try await reopened.assetMetadataSnapshot(id: ref.assetID, reference: ref)
+            #expect(restored.asset == imported.asset && restored.record?.reference.sha256 == digest)
+            #expect(try await reopened.workflowData(ref) == original)
+            try await reopened.close()
+        }
+    }
+
+    @Test func badPinnedReferencesNeverPublishDerivativesOrRewriteOriginals() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "参考图保护")
+            var manifest = await store.snapshot()
+            try await store.close()
+            let png = try PNGFixture.png()
+            let jpeg = JPEGReferenceFixture.neutral()
+            var badCRC = png
+            badCRC[badCRC.count - 1] ^= 1
+            let animated = try PNGFixture.png(metadata: [PNGFixture.chunk("acTL", Data([0, 0, 0, 2, 0, 0, 0, 0]))])
+            let huge = try PNGFixture.png(width: 10_001, height: 10_000, idat: Data([1]))
+            let cases: [(String, Data, ImageReferencePixelsError)] = [
+                ("image/png", Data(png.dropLast()), .invalid),
+                ("image/jpeg", Data(jpeg.dropLast()), .invalid),
+                ("image/png", badCRC, .invalid),
+                ("image/png", jpeg, .formatMismatch),
+                ("image/png", animated, .unsupportedFormat),
+                ("image/png", huge, .resourceLimitExceeded),
+                ("image/png", png, .inputTooLarge),
+            ]
+            try FileManager.default.createDirectory(at: fixture.project.appendingPathComponent("Images"), withIntermediateDirectories: false)
+            for (offset, entry) in cases.enumerated() {
+                let asset = ProjectAsset(relativePath: "Images/legacy-\(offset).png", mediaType: entry.0, role: .original)
+                manifest.assets.append(asset)
+                try entry.1.write(to: fixture.project.appendingPathComponent(asset.relativePath))
+            }
+            try JSONEncoder().encode(manifest).write(to: fixture.project.appendingPathComponent(ProjectStore.manifestFilename))
+            let reopened = try await ProjectStore.open(at: fixture.project)
+            for (index, (asset, entry)) in zip(manifest.assets, cases).enumerated() {
+                let ref = try await reopened.pinWorkflowAsset(asset.id)
+                let file = fixture.project.appendingPathComponent(asset.relativePath)
+                if entry.2 == .inputTooLarge {
+                    // Simulate a hostile on-disk replacement after valid admission,
+                    // while keeping the frozen record that no reader may redefine.
+                    let descriptor = try FileHandle(forWritingTo: file)
+                    try descriptor.truncate(atOffset: 64 * 1024 * 1024 + 1)
+                    try descriptor.close()
+                }
+                let expected = SHA256.hash(data: try Data(contentsOf: file))
+                let before = await reopened.snapshot()
+                await #expect(throws: entry.2) {
+                    try await reopened.prepareWorkflowImageReferences([ref], runID: UUID())
+                }
+                #expect(await reopened.snapshot() == before, "fixture \(index)")
+                #expect(try SHA256.hash(data: Data(contentsOf: file)) == expected)
+                #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent("ImageInputs").path))
+            }
+            try await reopened.close()
+        }
+    }
+
     @Test func failedManifestSaveDoesNotOverwriteOriginalOrAttachReference() async throws {
         try await withFixture { fixture in
             let store = try await ProjectStore.create(at: fixture.project, name: "保存失败")

@@ -153,8 +153,21 @@ struct QuickGenerationView: View {
         .workbenchSheet(item: $detailRun, title: workflowText(language, "childPanel.name.tasks"), onDismiss: {
             if let pendingPreview { preview = pendingPreview; self.pendingPreview = nil }
         }) { run in
-            VStack { HStack { Text(CommonText.generationDetails.text(language)).font(.headline); Spacer(); Button(refinementText("done", fallback: "完成")) { detailRun = nil }.keyboardShortcut(.cancelAction) }; WorkbenchScrollView { runCard(run) } }
-                .padding(20).frame(minWidth: 580, minHeight: 420)
+            VStack {
+                HStack {
+                    Text(CommonText.generationDetails.text(language)).font(.headline)
+                    Spacer()
+                    Button(refinementText("done", fallback: "完成")) { detailRun = nil }
+                        .keyboardShortcut(.cancelAction)
+                }
+                WorkbenchScrollView {
+                    runCard(run)
+                    if WorkflowModelRoutes.isImage(run.draft.node.operationID) {
+                        QuickReferenceAdjustmentDetails(store: quick.store, references: references(run))
+                    }
+                }
+            }
+            .padding(20).frame(minWidth: 580, minHeight: 420)
         }
         .workbenchSheet(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }), title: workflowText(language, "childPanel.name.preview")) {
             if let reference = preview { VStack {
@@ -240,17 +253,18 @@ struct QuickGenerationView: View {
             }
             Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
                 .font(.caption).foregroundStyle(.secondary)
+            if let field = definition.fields.first(where: { $0.id == "referenceAutoFit" }),
+               let input = draft.inputs["ref"], let port = definition.inputs.first(where: { $0.id == "ref" }),
+               WorkflowParameterPresentation.isVisible(field, node: draft.node,
+                    hasReferenceImages: (try? port.resolveAssets(input).isEmpty) == false) {
+                parameterField(field, draft: draft)
+            }
             DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
                     ForEach(definition.fields.filter {
                         WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
                     }) { field in
-                        QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID,
-                            modelIdentity: draft.node.parameters["modelID"]?.string, field: field,
-                            value: WorkflowParameterPresentation.value(field, node: draft.node),
-                            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
-                            raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
-                            sidebarField: true)
+                        parameterField(field, draft: draft)
                     }
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
                        definition.fields.contains(where: { $0.id == "outputMode" }), draft.node.parameters["outputMode"]?.string == "json" {
@@ -265,6 +279,15 @@ struct QuickGenerationView: View {
                 description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
             Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
         }
+    }
+
+    private func parameterField(_ field: WorkflowFieldDefinition, draft: QuickDraft) -> some View {
+        QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID,
+            modelIdentity: draft.node.parameters["modelID"]?.string, field: field,
+            value: WorkflowParameterPresentation.value(field, node: draft.node),
+            onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
+            raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
+            sidebarField: true)
     }
 
     private var center: some View {
@@ -898,6 +921,40 @@ private struct QuickInputAssetName: View {
     }
 }
 
+private struct QuickReferenceAdjustmentDetails: View {
+    private struct Source: Equatable {
+        let store: ObjectIdentifier
+        let references: [WorkflowAssetReference]
+    }
+
+    let store: ProjectStore
+    let references: [WorkflowAssetReference]
+    @Environment(\.dLanguageStore) private var language
+    @State private var rows: [[String: String]] = []
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if !rows.isEmpty {
+                DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, arguments in
+                        Text(workflowText(language, "image.reference.adjustedDetail", arguments: arguments))
+                            .font(.caption).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .task(id: Source(store: ObjectIdentifier(store), references: references)) {
+            rows = []
+            // Quick owns one image candidate per attempt. Read its published
+            // result provenance using the exact version displayed by the sheet.
+            guard let reference = references.first,
+                  let snapshot = try? await store.assetMetadataSnapshot(id: reference.assetID, reference: reference),
+                  !Task.isCancelled else { return }
+            rows = ImageReferenceFit.adjustments(in: snapshot.record?.metadata ?? [:])
+        }
+    }
+}
+
 struct QuickParameterField: View {
     let ownerID: String
     let operationID: String
@@ -955,6 +1012,9 @@ struct QuickParameterField: View {
         } else { regularField }
     }
     private var fieldHelp: String {
+        if let help = WorkflowCanvasPresentation.fieldHelp(operationID: operationID, field: field, language: language) {
+            return help
+        }
         if field.id == "loadingStrategy", WorkflowModelRoutes.rejectsTextLoading(modelIdentity: modelIdentity, strategy: "ssdLayered") {
             return workflowText(language, "workflow.loading.quantizedRestriction")
         }

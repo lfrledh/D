@@ -61,7 +61,8 @@ enum WorkflowParameterPresentation {
         }
         return field.defaultValue
     }
-    static func isVisible(_ field: WorkflowFieldDefinition, node: WorkflowNode) -> Bool {
+    static func isVisible(_ field: WorkflowFieldDefinition, node: WorkflowNode, hasReferenceImages: Bool = false) -> Bool {
+        if field.id == "referenceAutoFit" { return hasReferenceImages }
         guard !["projectImageProfile", "projectImageProfileRevision"].contains(field.id) else { return false }
         return field.id != "streamWeights" || node.parameters["memoryStrategySelection"]?.string != "automatic"
     }
