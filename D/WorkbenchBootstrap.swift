@@ -14,8 +14,15 @@ final class WorkbenchBootstrap {
 
     private static func logFailure(_ phase: String, _ error: any Error) {
         let system = error as NSError
-        let presentation = WorkflowIssue.presentation(for: error)?.code ?? "none"
-        lifecycleLog.error("phase=\(phase, privacy: .public) domain=\(system.domain, privacy: .public) code=\(system.code) presentation=\(presentation, privacy: .public) detail=\(error.localizedDescription, privacy: .private)")
+        // An attached developer log collector can record private arguments in clear text.
+        // Keep file locations in the user's error details, outside the log payload.
+        func withoutPath(_ text: String) -> String {
+            text.contains("/") || text.contains("\\") ? "<path omitted>" : text
+        }
+        let domain = withoutPath(system.domain)
+        let presentation = withoutPath(WorkflowIssue.presentation(for: error)?.code ?? "none")
+        let detail = withoutPath(error.localizedDescription)
+        lifecycleLog.error("phase=\(phase, privacy: .public) domain=\(domain, privacy: .public) code=\(system.code) presentation=\(presentation, privacy: .public) detail=\(detail, privacy: .private)")
     }
 
     enum CleanupPhase: String { case temporaryChat, shutdownCache }
