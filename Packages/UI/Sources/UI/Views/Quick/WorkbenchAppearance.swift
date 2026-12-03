@@ -302,12 +302,12 @@ private extension Color {
 }
 
 enum WorkbenchPanelTint {
-    case standard, expandedSidebar, childPanel, runPlan
+    case standard, expandedSidebar, childPanel, runPlan, runDock
 
     func opacity(strength: Double) -> Double {
         switch self {
         case .standard: WorkbenchResolvedAppearance.nativeTintOpacity(strength: strength)
-        case .expandedSidebar, .childPanel, .runPlan: WorkbenchResolvedAppearance.sidebarTintOpacity(strength: strength)
+        case .expandedSidebar, .childPanel, .runPlan, .runDock: WorkbenchResolvedAppearance.sidebarTintOpacity(strength: strength)
         }
     }
 

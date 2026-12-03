@@ -1431,7 +1431,7 @@ public struct WorkflowCanvasView: View {
                 .accessibilityIdentifier("workflow-records")
         }.font(.system(size: WorkbenchDesign.Font.body))
             .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
-            .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
+            .workbenchPanel(in: Capsule(), tint: .runDock).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
     }
     @ViewBuilder private var dockMainAction: some View {
         if controller.isRunning {

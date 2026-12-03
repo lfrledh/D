@@ -15,6 +15,7 @@ import Testing
             #expect(abs(WorkbenchPanelTint.expandedSidebar.opacity(strength: clarity) - expected) < 1e-9)
             #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: clarity) - expected) < 1e-9)
             #expect(abs(WorkbenchPanelTint.runPlan.opacity(strength: clarity) - expected) < 1e-9)
+            #expect(abs(WorkbenchPanelTint.runDock.opacity(strength: clarity) - expected) < 1e-9)
         }
         #expect(abs(WorkbenchResolvedAppearance.nativeTintOpacity(strength: 0.55) - 0.1575) < 1e-9)
         #expect(WorkbenchChildPanelSize.alert.tint == .standard)
