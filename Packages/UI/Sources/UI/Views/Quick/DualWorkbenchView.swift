@@ -651,14 +651,8 @@ public struct DualWorkbenchView: View {
         .environment(\.workbenchNavigationTop, navigationTop)
         .environment(\.workbenchNavigationModeWidth, navigationModeWidth)
         .overlay(alignment: .top) {
-            GeometryReader { proxy in
-                let span = max(0, (proxy.size.width - WorkbenchDesign.Shell.navWidth) / 2)
-                HStack(spacing: 0) {
-                    WorkbenchWindowDragRegion().frame(width: span)
-                    Spacer(minLength: WorkbenchDesign.Shell.navWidth)
-                    WorkbenchWindowDragRegion().frame(width: span)
-                }
-            }.frame(height: WorkbenchDesign.Height.bar).padding(.top, navigationTop)
+            WorkbenchWindowDragRegion()
+                .frame(height: navigationTop + WorkbenchDesign.Height.bar)
         }
         .overlay(alignment: .top) {
             let dragOwner = quick

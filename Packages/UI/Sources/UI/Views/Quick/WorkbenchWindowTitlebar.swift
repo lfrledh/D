@@ -23,8 +23,7 @@ import SwiftUI
     private var appliedBackground: NSColor?
     private var geometry: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
-    private var movementMonitor: Any?
-    private var movementWindow: NSWindow?
+    private let wasMovable: Bool
     private var restored = false
     private var updating = false
     private var transitioning = false
@@ -51,11 +50,11 @@ import SwiftUI
         transparent = window.titlebarAppearsTransparent; visibility = window.titleVisibility
         separator = window.titlebarSeparatorStyle; opaque = window.isOpaque; background = window.backgroundColor
         isFullScreen = window.styleMask.contains(.fullScreen)
+        wasMovable = window.isMovable
+        // The window server decides whether to drag before local mouseDown delivery.
+        // Explicit blank chrome regions use performDrag(with:) themselves.
+        window.isMovable = false
         applyChrome()
-        movementMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
-            self?.routeWindowMovement(event)
-            return event
-        }
         geometry = window.observe(\.contentLayoutRect, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.refreshGeometry() }
         }
@@ -179,30 +178,6 @@ import SwiftUI
         }
         placements = []
     }
-    // AppKit can start a title-bar drag before delivering mouseDragged to the
-    // content view, including to a native view with mouseDownCanMoveWindow=false.
-    private func routeWindowMovement(_ event: NSEvent) {
-        if event.type == .leftMouseUp {
-            endMovementOverride()
-            return
-        }
-        endMovementOverride()
-        guard let window, event.window === window, window.isMovable, !isFullScreen,
-              let content = window.contentView, let parent = content.superview else { return }
-        let position = event.locationInWindow
-        let top = content.convert(content.bounds, to: nil).maxY
-        guard position.y >= top - WorkbenchDesign.Height.bar - WorkbenchDesign.Space.block,
-              let hit = content.hitTest(parent.convert(position, from: nil)),
-              !(hit is WorkbenchWindowDragRegion.View), !(hit is WorkbenchWindowControlHost) else { return }
-        movementWindow = window
-        window.isMovable = false
-    }
-
-    private func endMovementOverride() {
-        movementWindow?.isMovable = true
-        movementWindow = nil
-    }
-
     func drag(with event: NSEvent) {
         guard let window, !isFullScreen, !transitioning, event.window === window, window.attachedSheet == nil, !WorkbenchChildPanels.isPresented(on: window) else { return }
         if event.clickCount == 2 {
@@ -216,7 +191,7 @@ import SwiftUI
             case .none where defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"): window.performMiniaturize(nil)
             default: window.performZoom(nil)
             }
-        } else { window.performDrag(with: event) }
+        } else if wasMovable { window.performDrag(with: event) }
     }
     private var frameBeforeFill: NSRect?
 
@@ -239,13 +214,11 @@ import SwiftUI
     }
     func restore() {
         guard !restored else { return }; restored = true
-        if let movementMonitor { NSEvent.removeMonitor(movementMonitor) }
-        movementMonitor = nil
-        endMovementOverride()
         geometry?.invalidate(); geometry = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
         restoreButtons(); controls?.cancelReport(); controls?.chrome = nil; controls = nil
         guard let window else { return }
+        if !window.isMovable { window.isMovable = wasMovable }
         if window.backgroundColor == appliedBackground { window.backgroundColor = background }
         if window.isOpaque { window.isOpaque = opaque }
         if window.titlebarSeparatorStyle == .none { window.titlebarSeparatorStyle = separator }
