@@ -1,14 +1,12 @@
 # 当前行动与接手点
 
-## 正在验收的菜单与边栏（2026-12-03）
+## 当前候选 · 菜单与左右边栏（2026-12-03）
 
-MENU-01 停点 B 已通过。独立 SwiftPM 宿主中两项按钮测试在鼠标步骤前取不到键盘焦点，已在三个固定版本复核。本批在普通 App 中用 XCUITest 另验键盘操作。[停点 B 裁定](tasks/D-UI-MENU-01.md#menu-stop-b-rulings)
+MENU-01 r3 的菜单修正和 GLASS-02 r1 的边栏着色已进入同一普通 Release。产品源码为 `cddaaf775339e02abc52c1ce75572f3ea0d87c15`，资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用入口为 `D-Development/AgentTrials/D-UI-GLASS-02/run-20261203-r4/candidates/cddaaf775339e02abc52c1ce75572f3ea0d87c15/D.app`。WP9 普通对照保存在 `D-Development/AgentTrials/D-UI-MENU-01/run-20261203-r4/candidates/cb5774f182ac4e44801af2483e57d18519ed25f1/D.app`。本批由用户验收后再接纳到 main。
 
-## 当前交付（2026-12-03）
+菜单可见区已覆盖两种语言，四类样例均在普通 App 中实际比较了“更多”和右键。侧栏取实测着色下限 0.70，默认通透度下的最强染色由深浅各 16 降为 8 和 5；导航、全局胶囊、输入框及收起开关的固定点差值均为 0。两项 SwiftPM 宿主键盘焦点失败的历史与本轮实跑分别登记。逐项菜单动作、真实截图、普通 App 读数与测试边界见[菜单验收](tasks/D-UI-MENU-01.md#menu-wp9-r3)和[边栏验收](tasks/D-UI-GLASS-02.md#记录)。
 
-已接纳的玻璃界面在远端 `main`，提交为 `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。施工分支上的菜单 r2 普通 Release 为 `8a19b6c4951209875edc1cf279cc99141180f919`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。可从 `D-Development/AgentTrials/D-UI-MENU-01/run-20261202-r3/candidates/8a19b6c4951209875edc1cf279cc99141180f919/D.app` 试用。桌面“D 最新版”在本次 Finder 实读指向 `CurrentD/Nov26-Final-74599686/D.app`，仍打开旧包；本批保留了这个入口。模型类型筛选已支持窄栏，菜单停在 WP1–WP8 的双语实图审阅，WP9 等用户确认。[普通菜单实图与差异](tasks/D-UI-MENU-01.md#menu-r2-stop-b)
-
-全新配置和缺少本地材质的旧配置均已实测默认玻璃；显式选择实色可保留。红蓝背景对照中，窗内普通材质的边缘染色测值为零，增加玻璃边距未呈稳定改善。A5 依用户要求保留原窗口，采用两窗合成。是否改变侧栏材质交设计与用户决定。[六张对照图与读数](tasks/D-UI-GLASS-DIAG-02.md#r3-光学验证与默认材质交付2026-12-03)
+已接纳的 GLASS-01 在远端 main `e31b16a257259abc63bdf5860b33d33fcd4ccfd5`。上一批 MENU-01 r2 与 DIAG-02 的依据保存在[停点 B](tasks/D-UI-MENU-01.md#menu-r2-stop-b)和[颜色对照](tasks/D-UI-GLASS-DIAG-02.md#r3-光学验证与默认材质交付2026-12-03)。
 
 ## 12 月 2 日交付时的历史状态
 
