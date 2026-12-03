@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前施工线 · 顶栏、子窗口玻璃与文字校对第一期（2026-12-03）
+## 当前施工线 · 1.0 核心流程与发行准备（2026-12-03）
+
+用户已验收 HIT-01、GLASS-03、TEXT-01。远端 main 由 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd` 快进至 `8dfb4aa4e947bc3d3b4bba1c943f504096478f46`。本轮从该提交施工，产品源码仍为 `9aafa0698444a91107377b2f0dcb144581cecfe5`。r6 完整组合经用户验收后再接纳到 main。
+
+本批[四项核心修复](tasks/D-FIX-01.md)、[旧工作区去向](tasks/D-LEGACY-01.md)、[子面板](tasks/D-UI-CHILD-01.md)、[文字第二期](tasks/D-UI-TEXT-02.md)和[发行走查](tasks/D-REL-01.md)使用同一证据目录 `D-Development/AgentTrials/D-REL-01/run-20261203-r6`。本机普通 App 的免认证 XCUITest、实际按键及独立窗口的旁白查找已复核，输入源及旁白已恢复。权限见 `preflight/stage0.json`。
+
+## r5 交付时的记录 · 顶栏、子窗口玻璃与文字校对第一期（2026-12-03）
 
 本轮普通 Release 为 `9aafa0698444a91107377b2f0dcb144581cecfe5`，随包引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。应用位于 `D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/candidates/9aafa0698444a91107377b2f0dcb144581cecfe5/D.app`。上一批 MENU-01 和 GLASS-02 已获用户接纳，main 已快进至 `3ec0e75c76019f5c0e24b59efb54c6f4ceb527cd`。本轮产品在施工分支供审阅，用户确认后再接纳到 main。当前普通 App 的实际见证按任务分别登记。[顶栏与点击](tasks/D-UI-HIT-01.md#记录) · [子窗口玻璃](tasks/D-UI-GLASS-03.md#记录) · [文字校对](tasks/D-UI-TEXT-01.md#记录)
 

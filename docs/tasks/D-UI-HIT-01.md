@@ -264,3 +264,23 @@ The plain style delegates platform behavior and supplies no project-authored sha
 两次独立 QA 在原生绿色按钮系统菜单存在时未完成普通退出。前台窗口已逐一正常关闭，确认两次各自没有可见或辅助功能窗口、具名项目锁均已释放后，仅终止该次测试实例。调用栈、动作与输入状态见 [系统按钮实测及停点](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/system-window-limit.json)。系统 HID 与会话均读到左 ⌘ 按下，3 个 HID 设备都未提供可独立读取的左 ⌘ 按键元素。此次保留输入状态。待正常松键且两路读回均恢复后，工程可从未派发点续验。已恢复并读回语言、外观、画布、最近项目、项目书签及系统存储面板的上次目录。
 
 [按场景核对点数](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/physical-grid/scenes.tsv) · [照片和对应实点](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/physical-grid/index.html) · [完整审阅页](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-UI-HIT-01/run-20261203-r5/review/delivery/review.html)
+
+<a id="hit01-acceptance"></a>
+### 验收结论 · 2026-12-03 · 设计方，经用户确认
+
+**HIT-01 以普通候选 `9aafa06` 验收通过**，随本批合入 main。证据提交为 `8dfb4aa`。
+
+- **R1 顶栏**：
+  - 类型切换的上、中、下三行横拖都切换类型，窗口不动；
+  - 空白处拖动 40 pt，窗口移动 40 pt；
+  - 双击按系统设置执行。
+
+  类型滑块移动中的快速单击，原来有 7 个点落空，修后同样的 7 个点都选中目标。
+- **R2 形状**：15 个按钮样式和 1 个菜单样式，底板、高亮、点击区域取自同一个形状；72 项源码检查和 3 个反例通过。生成详情菜单行的四角，内侧四点有效、外侧四点无效。
+- **R3 焦点**：Escape 关闭菜单后回到原搜索框和原选区，键入一个字符替换原选区；原来没有焦点时不新造焦点。
+- **转入后续任务**：
+  - 节点“准备”按钮的胶囊形状仍有两个来源：D-UI-CHILD-01 处理。
+  - 下面这些转入 D-REL-01 的问题总表与 §5：
+    - 分类、历史行、工作流名称在 1× 图上读到 1.414 pt 的边界（R014）；
+    - 未测完的组合与点位（R013）；
+    - 原生绿色按钮系统菜单显示时两次普通退出未完成（R012）。
