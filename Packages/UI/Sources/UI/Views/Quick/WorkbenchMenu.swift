@@ -236,11 +236,14 @@ struct WorkbenchPicker<Value:Hashable>:View {
     }
 }
 
-@MainActor private final class WorkbenchMenuAnchorView: NSView {
+@MainActor final class WorkbenchMenuAnchorView: NSView {
     var contextClick = false
     var openContext: (() -> Void)?
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard contextClick, let event = NSApp.currentEvent,
+        hitTest(point, event: NSApp.currentEvent)
+    }
+    func hitTest(_ point: NSPoint, event: NSEvent?) -> NSView? {
+        guard contextClick, let event,
               (event.type == .rightMouseDown || event.type == .rightMouseUp ||
                (event.modifierFlags.contains(.control) && (event.type == .leftMouseDown || event.type == .leftMouseUp))),
               bounds.contains(convert(point, from: superview)) else { return nil }

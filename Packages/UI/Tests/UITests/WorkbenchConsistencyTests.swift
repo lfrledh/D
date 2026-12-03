@@ -44,6 +44,75 @@ import Testing
         try #require(views(root).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == id })
     }
 
+    @Test(arguments: ["en", "zh-Hans"])
+    func longestMenuLabelsUseTheirRenderedWidthAndGrowOnlyWhenNeeded(locale: String) throws {
+        // Union of the ten widest localized commands seen in each language at Stop B.
+        let keys = [
+            "baseline02.library.openExternalCopy", "chat.importOCR", "common.action.saveSelectedToProjectAssetLibrary",
+            "layoutInteraction.addDocument", "container.library.undoCollection", "container.library.redoCollection",
+            "common.action.removeFromProjectAssetLibrary", "common.action.regenerateWithOriginalSettings",
+            "chat.knowledgePanel.removeFromSearchCollection", "common.action.saveAllToProjectAssetLibrary",
+            "common.action.showInProjectAssetLibrary", "baseline02.library.detailsAndTags", "chat.clarity.artifact"
+        ]
+        let language = UILanguageStore(preferredLanguages: [locale])
+        try language.select(locale)
+        let font = NSFont.systemFont(ofSize: WorkbenchDesign.Font.body)
+        let labels = keys.map { key in
+            let title = workflowText(language, key)
+            let width = (title as NSString).size(withAttributes: [.font: font]).width
+            return (key: key, title: title, width: width)
+        }.sorted { $0.width > $1.width }
+        let window = self.window()
+        defer { window.close() }
+        let anchor = NSView(frame: CGRect(x: 24, y: 24, width: 32, height: 24))
+        window.contentView?.addSubview(anchor)
+        for label in labels.prefix(10) {
+            try #require(label.title != label.key)
+            let popup = try #require(WorkbenchPopupOverlay.present(from: anchor, contextID: "width", title: "Menu",
+                items: [.init(id: "long", title: label.title, action: {}),
+                        .init(id: "icon", title: "A", symbol: "photo", action: {})],
+                style: style(), validContext: { true }))
+            defer { popup.cancel(restoreFocus: false) }
+            popup.layoutSubtreeIfNeeded()
+            let row = try button("long", in: popup)
+            let surface = try #require(views(popup).first { $0.accessibilityIdentifier() == "workbench-menu-surface" })
+            let padding = 2 * WorkbenchSurfaceMetrics.menuPadding
+            let labelInsets = WorkbenchDesign.Menu.leadingLabelWithIcon + WorkbenchDesign.Menu.rowInset
+            let natural = ceil(label.width) + labelInsets + padding
+            let expectedWidth = min(WorkbenchDesign.Menu.maxWidth, max(WorkbenchDesign.Menu.minWidth, natural))
+            #expect(abs(surface.bounds.width - expectedWidth) <= 1)
+            #expect(row.frame.width == surface.bounds.width - padding)
+            if natural <= WorkbenchDesign.Menu.maxWidth {
+                #expect(row.frame.height == WorkbenchSurfaceMetrics.menuRowHeight)
+            } else {
+                #expect(row.frame.height > WorkbenchSurfaceMetrics.menuRowHeight)
+            }
+            #expect(row.visibleRect.contains(row.bounds))
+        }
+    }
+
+    @Test func wrappedLastMenuRowScrollsCompletelyIntoView() throws {
+        let window = self.window(.init(width: 500, height: 300))
+        defer { window.close() }
+        let anchor = NSView(frame: CGRect(x: 20, y: 260, width: 32, height: 24))
+        window.contentView?.addSubview(anchor)
+        let title = "Open an Independent Copy in Another App…"
+        var items: [WorkbenchPopupItem] = (0..<16).map { .init(id: String($0), title: String($0), action: {}) }
+        items.append(.init(id: "last", title: title, symbol: "document", action: {}))
+        let popup = try #require(WorkbenchPopupOverlay.present(from: anchor, contextID: "overflow", title: "Menu",
+            items: items, style: style(), validContext: { true }))
+        defer { popup.cancel(restoreFocus: false) }
+        popup.layoutSubtreeIfNeeded()
+        let row = try button("last", in: popup)
+        let scroll = try #require(row.enclosingScrollView)
+        #expect(scroll.hasVerticalScroller)
+        #expect(row.frame.height > WorkbenchSurfaceMetrics.menuRowHeight)
+        #expect(!scroll.documentVisibleRect.contains(row.frame))
+        popup.keyDown(with: try key(119))
+        #expect(scroll.documentVisibleRect.contains(row.frame))
+        #expect(row.visibleRect.contains(row.bounds))
+    }
+
     @Test(arguments: [false, true])
     func closeCommandRetainsNativeDelegateDecision(approved: Bool) throws {
         let target = CloseCommandTestWindow(contentRect: .init(x: 0, y: 0, width: 200, height: 100),
@@ -642,27 +711,49 @@ extension WorkbenchConsistencyTests {
         #expect(contour.contains(front.convert(CGPoint(x:110,y:45),from:back)))
         #expect(!contour.contains(front.convert(CGPoint(x:0.5,y:0.5),from:back)))
     }
-    private func consistencyMousePair(in window:NSWindow,at point:CGPoint,modifiers:NSEvent.ModifierFlags) throws {
-        _=NSApplication.shared;let identity=Int.random(in:1...Int(Int16.max))
-        func event(_ type:NSEvent.EventType) throws -> NSEvent {try #require(NSEvent.mouseEvent(with:type,location:point,modifierFlags:modifiers,timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,eventNumber:identity,clickCount:1,pressure:type == .leftMouseDown ? 1:0))}
-        NSApp.postEvent(try event(.leftMouseUp),atStart:true);NSApp.postEvent(try event(.leftMouseDown),atStart:true)
-        for mask:NSEvent.EventTypeMask in [.leftMouseDown,.leftMouseUp] {
-            let queued=try #require(NSApp.nextEvent(matching:mask,until:Date(timeIntervalSinceNow:0.1),inMode:.default,dequeue:true))
-            guard queued.windowNumber==window.windowNumber,queued.eventNumber==identity else{NSApp.postEvent(queued,atStart:true);Issue.record("Unrelated event in fixture queue");return};NSApp.sendEvent(queued)
+    @Test(arguments: [false, true])
+    func contextAnchorRoutesControlClickAndPassesOrdinaryClick(control: Bool) async throws {
+        let window = self.window(.init(width: 360, height: 300))
+        defer { window.close() }
+        let target = ConsistencyMouseTarget()
+        var commands = 0
+        let host = NSHostingView(rootView: ConsistencyMouseTargetHost(target: target)
+            .workbenchContextMenu { WorkbenchMenuAction("Inspect", id: "inspect") { commands += 1 } }
+            .environment(\.workbenchMenuContext, "mouse-fixture"))
+        window.contentView = host
+        try await settle(host)
+        let anchor = try #require(views(host).compactMap { $0 as? WorkbenchMenuAnchorView }.first { $0.contextClick })
+        let center = CGPoint(x: anchor.bounds.midX, y: anchor.bounds.midY)
+        let point = anchor.convert(center, to: anchor.superview)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: anchor.convert(center, to: nil),
+                modifierFlags: control ? [.control] : [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
         }
-    }
-    @Test(arguments:[false,true])
-    func contextMenuRoutesControlClickAndPreservesOrdinaryClick(control:Bool) async throws {
-        let w=ConsistencyFocusWindow(contentRect:.init(x:0,y:0,width:360,height:300),styleMask:[.titled],backing:.buffered,defer:false);w.isReleasedWhenClosed=false;defer{w.close()}
-        let target=ConsistencyMouseTarget();var commands=0
-        let host=NSHostingView(rootView:ConsistencyMouseTargetHost(target:target).workbenchContextMenu{WorkbenchMenuAction("Inspect",id:"inspect"){commands+=1}}.environment(\.workbenchMenuContext,"mouse-fixture"))
-        host.frame = .init(x:0,y:0,width:360,height:300);w.contentView=host;try await settle(host)
-        let point=target.convert(CGPoint(x:target.bounds.midX,y:target.bounds.midY),to:nil)
-        try consistencyMousePair(in:w,at:point,modifiers:control ? [.control]:[]);try await settle(host)
-        let popups=views(try #require(host.superview)).compactMap{$0 as? WorkbenchPopupOverlay};defer{popups.forEach{$0.cancel(restoreFocus:false)}}
-        if control {#expect(popups.count==1);#expect(target.downs==0 && target.ups==0);#expect(try button("inspect",in:#require(popups.first)).isEnabled)}
-        else {#expect(popups.isEmpty);#expect(target.downs==1 && target.ups==1)}
-        #expect(commands==0)
+        // Exercise the same event-specific hit test as AppKit without sending a synthetic
+        // click through NSApplication's live tracking loop. OS event dispatch is covered in XCUITest.
+        let down = try event(.leftMouseDown), up = try event(.leftMouseUp)
+        if control {
+            let receiver = try #require(anchor.hitTest(point, event: down))
+            #expect(receiver === anchor)
+            receiver.mouseDown(with: down)
+            #expect(anchor.hitTest(point, event: up) === anchor)
+            receiver.mouseUp(with: up)
+            let parent = try #require(host.superview)
+            let popup = try #require(views(parent).compactMap { $0 as? WorkbenchPopupOverlay }.first)
+            defer { popup.cancel(restoreFocus: false) }
+            #expect(try button("inspect", in: popup).isEnabled)
+            #expect(target.downs == 0 && target.ups == 0)
+        } else {
+            #expect(anchor.hitTest(point, event: down) == nil && anchor.hitTest(point, event: up) == nil)
+            let targetPoint = anchor.convert(center, to: target.superview)
+            let receiver = try #require(target.hitTest(targetPoint))
+            receiver.mouseDown(with: down)
+            receiver.mouseUp(with: up)
+            #expect(target.downs == 1 && target.ups == 1)
+            #expect(!WorkbenchPopupOverlay.isPresented(on: window))
+        }
+        #expect(commands == 0)
     }
     @Test(arguments:[false,true])
     func tabClosesPopupAndAdvancesTheOriginalKeyViewChain(backwards:Bool) throws {

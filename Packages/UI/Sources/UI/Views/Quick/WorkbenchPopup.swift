@@ -97,7 +97,16 @@ import SwiftUI
     }
     override func mouseEntered(with event: NSEvent) { popup?.hover(depth: depth, index: index) }
     @objc private func pressed() { popup?.activate(depth: depth, index: index) }
-    private var labelStart: CGFloat { entry.display.symbol == nil ? WorkbenchDesign.Menu.rowInset : WorkbenchDesign.Menu.leadingLabelWithIcon }
+    var reservesIcon = false
+    private var labelStart: CGFloat { reservesIcon ? WorkbenchDesign.Menu.leadingLabelWithIcon : WorkbenchDesign.Menu.rowInset }
+    private var titleAttributes: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: pointSize)] }
+    private var titleDrawingOptions: NSString.DrawingOptions { [.usesLineFragmentOrigin, .usesFontLeading] }
+    private func measureTitle(width: CGFloat) -> CGSize {
+        let rect = (entry.display.title as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: titleDrawingOptions, attributes: titleAttributes)
+        return CGSize(width: ceil(rect.width), height: ceil(rect.height))
+    }
     private var trailingSymbol: String? {
         if !entry.children.isEmpty { return "chevron.right" }
         return entry.display.checked ? "checkmark" : nil
@@ -108,13 +117,11 @@ import SwiftUI
         return (trailingSymbol == nil ? 0 : WorkbenchDesign.Menu.accessorySlot) + (shortcut.isEmpty ? 0 : ceil(width) + WorkbenchDesign.Menu.labelGap)
     }
     var preferredWidth: CGFloat {
-        labelStart + (entry.display.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: pointSize)]).width + accessoryWidth + WorkbenchDesign.Menu.rowInset
+        labelStart + measureTitle(width: .greatestFiniteMagnitude).width + accessoryWidth + WorkbenchDesign.Menu.rowInset
     }
     private func titleSize(width: CGFloat) -> CGSize {
         let available = max(1, width - labelStart - accessoryWidth - WorkbenchDesign.Menu.rowInset)
-        let height = (entry.display.title as NSString).boundingRect(with: CGSize(width: available, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: pointSize)]).height
-        return CGSize(width: available, height: ceil(height))
+        return CGSize(width: available, height: measureTitle(width: available).height)
     }
     func height(for width: CGFloat) -> CGFloat { max(WorkbenchSurfaceMetrics.menuRowHeight, titleSize(width: width).height + WorkbenchDesign.Menu.rowVerticalPadding) }
     private func drawSymbol(_ name: String, size: CGFloat, x: CGFloat, color: NSColor) {
@@ -138,8 +145,8 @@ import SwiftUI
         if let symbol = entry.display.symbol { drawSymbol(symbol, size: WorkbenchDesign.Menu.rowIcon, x: WorkbenchDesign.Menu.rowInset, color: ink) }
         let size = titleSize(width: bounds.width)
         (entry.display.title as NSString).draw(with: NSRect(x: labelStart, y: (bounds.height - size.height)/2,
-            width: size.width, height: size.height), options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: ink])
+            width: size.width, height: size.height), options: titleDrawingOptions,
+            attributes: titleAttributes.merging([.foregroundColor: ink]) { _, value in value })
         var end = bounds.maxX - WorkbenchDesign.Menu.rowInset
         if let symbol = trailingSymbol {
             let side: CGFloat = symbol == "checkmark" ? WorkbenchDesign.Menu.checkmark : WorkbenchDesign.Menu.disclosure
@@ -177,7 +184,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         nativeGlass.setAccessibilityElement(false); foreground.setAccessibilityElement(false)
         addSubview(nativeGlass); nativeGlass.contentView = foreground
         scroll.drawsBackground = false; scroll.contentView.drawsBackground = false; scroll.borderType = .noBorder
-        scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.documentView = document
+        scroll.documentView = document
         document.setAccessibilityElement(false); foreground.addSubview(scroll)
         foreground.addSubview(glass, positioned: .below, relativeTo: scroll)
         for (i,entry) in entries.enumerated() {
@@ -218,13 +225,26 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         }
         style.owner?.surfaces.add(glass); glass.needsDisplay = true
         for line in separators.values { line.fillColor = style.foreground.withAlphaComponent(WorkbenchDesign.Ink.menuSeparator) }
-        for row in rows.compactMap({ $0 }) { row.foreground = style.foreground; row.secondary = NSColor(style.palette.secondaryColor); row.pointSize = style.pointSize; row.refresh() }
+        let reservesIcon = entries.contains { !$0.captured.separator && $0.display.symbol != nil }
+        for row in rows.compactMap({ $0 }) {
+            row.reservesIcon = reservesIcon
+            row.foreground = style.foreground; row.secondary = NSColor(style.palette.secondaryColor)
+            row.pointSize = style.pointSize; row.refresh()
+        }
         needsLayout = true
     }
     func detach() { glass.owner?.readability.remove(glass); glass.owner?.surfaces.remove(glass); glass.owner = nil }
     override func layout() {
-        super.layout(); glass.frame = bounds; nativeGlass.frame = bounds; foreground.frame = bounds; scroll.frame = bounds.insetBy(dx: WorkbenchSurfaceMetrics.menuPadding, dy: WorkbenchSurfaceMetrics.menuPadding)
-        let width = scroll.contentSize.width; document.frame = .init(x: 0, y: 0, width: width, height: documentHeight(width: width))
+        super.layout()
+        glass.frame = bounds; nativeGlass.frame = bounds; foreground.frame = bounds
+        let viewport = bounds.insetBy(dx: WorkbenchSurfaceMetrics.menuPadding, dy: WorkbenchSurfaceMetrics.menuPadding)
+        scroll.frame = viewport
+        // Decide overflow at the full row width before a legacy scrollbar takes space.
+        let needsScroller = documentHeight(width: max(1, viewport.width)) > viewport.height
+        if scroll.hasVerticalScroller != needsScroller { scroll.hasVerticalScroller = needsScroller }
+        scroll.tile()
+        let width = scroll.contentSize.width
+        document.frame = .init(x: 0, y: 0, width: width, height: documentHeight(width: width))
         var y: CGFloat = 0
         for i in entries.indices {
             if entries[i].captured.separator { separators[i]?.frame = .init(x: WorkbenchDesign.Menu.rowInset, y: y+WorkbenchDesign.Menu.separatorInset, width: max(0,width-WorkbenchDesign.Menu.separatorHorizontalPadding), height: WorkbenchDesign.Stroke.hairline); y += WorkbenchDesign.Menu.separatorHeight }
