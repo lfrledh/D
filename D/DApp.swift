@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 import DWorkbench
 import SwiftUI
@@ -116,6 +117,9 @@ struct DApp: App {
             .environment(\.dLanguageStore, bootstrap.languageStore)
             .environment(\.lowMemoryDecisions, bootstrap.lowMemoryDecisions)
             .task { if !deploymentProbeEnabled { await bootstrap.start() } }
+            .onReceive(WorkflowSubmenuPlaceholders.changes) { notification in
+                WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
+            }
             .onOpenURL { url in
                 if deploymentProbeEnabled { print("D_AUDIO_DEPLOYMENT_IGNORED_OPEN_REQUEST") }
                 else { Task { await bootstrap.openProject(at: url) } }
@@ -124,6 +128,27 @@ struct DApp: App {
         .defaultSize(width: 1280, height: 820)
         .windowResizability(.contentMinSize)
         .commands { WorkbenchCommands(bootstrap: bootstrap, settingsBlocked: applicationDelegate.hasPresentedSheet, requestSettings: { settingsRequest = UUID() }) }
+    }
+}
+
+/// A Commands Menu with no children ignores disabled(true) on macOS.
+/// SwiftUI owns validation of the disabled buttons. Giving just these two rows a
+/// native empty submenu preserves both their disabled state and their disclosure arrow.
+@MainActor private enum WorkflowSubmenuPlaceholders {
+    static let changes = Publishers.MergeMany([
+        NSMenu.didAddItemNotification, NSMenu.didChangeItemNotification, NSMenu.didBeginTrackingNotification
+    ].map { NotificationCenter.default.publisher(for: $0) })
+
+    static func install(for changed: NSMenu?, language: UILanguageStore) {
+        guard let changed, let mainMenu = NSApp.mainMenu,
+              let workflow = mainMenu.item(withTitle: CommonText.workflow.text(language))?.submenu,
+              changed === mainMenu || changed === workflow else { return }
+        let titles = [language.text("workflow.management.switch", fallback: "—"), language.text("systemMenu.templates", fallback: "—")]
+        for title in titles {
+            guard let row = workflow.item(withTitle: title), row.submenu == nil,
+                  row.action == nil, !row.isEnabled else { continue }
+            row.submenu = NSMenu(title: title)
+        }
     }
 }
 
@@ -259,13 +284,20 @@ private struct WorkbenchCommands: Commands {
                    title: CommonText.retrySaving.text(bootstrap.languageStore))
         }
         CommandMenu(CommonText.workflow.text(bootstrap.languageStore)) {
-            Menu(label("workflow.management.switch")) { choices(canvas?.workflowChoices ?? []) }
-                .disabled(canvas?.workflowChoices.isEmpty != false)
+            if let canvas, !canvas.workflowChoices.isEmpty {
+                Menu(label("workflow.management.switch")) { choices(canvas.workflowChoices) }
+            } else {
+                button(nil, title: label("workflow.management.switch"))
+            }
             Divider()
             button(canvas?.workflow.first, title: text("blankFlow"))
-            Menu(text("templates")) {
-                ForEach(Array((canvas?.templates ?? []).enumerated()), id: \.offset) { _, command in button(command, title: "") }
-            }.disabled(canvas?.templates.isEmpty != false)
+            if let canvas, !canvas.templates.isEmpty {
+                Menu(text("templates")) {
+                    ForEach(Array(canvas.templates.enumerated()), id: \.offset) { _, command in button(command, title: "") }
+                }
+            } else {
+                button(nil, title: text("templates"))
+            }
             Divider()
             if let canvas {
                 ForEach(Array(canvas.workflow.dropFirst().enumerated()), id: \.offset) { _, command in
