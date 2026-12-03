@@ -188,7 +188,7 @@ F2 之后，有两类失败：
 
 ### G3 · 统一日志导出
 
-首次测试中三个错误都到达用户界面，但 Xcode 收集的开发日志仍展开了 `.private` 说明中的路径。修订后，含文件路径的说明在进入日志前替换为 `<path omitted>`，界面继续保留原始错误。实际运行应用宿主测试，分别触发启动、临时聊天清理和退出缓存清理。按宿主进程与时间段导出的系统日志保留 `D.QA.LogPrivacy` 和 7901、7902、7903，三行均未带路径。其余同类 NSLog 静态检索为零。证据在本轮外盘 `tests/g3-private-proof/Logger.xcresult` 和 `tests/lifecycle-final.txt`。
+首次测试中三个错误都到达用户界面，但 Xcode 收集的开发日志仍展开了 `.private` 说明中的路径。修订后，含文件路径的说明在进入日志前替换为 `<path omitted>`，界面继续保留原始错误。应用宿主测试通过真实启动入口触发 7901。另两项向普通退出也会调用的清理函数注入错误，分别触发 7902 和 7903。按宿主进程与时间段导出的系统日志保留 `D.QA.LogPrivacy` 和 7901、7902、7903，三行均未带路径。其余同类 NSLog 静态检索为零。证据在本轮外盘 `tests/g3-private-proof/Logger.xcresult` 和 `tests/lifecycle-final.txt`。
 
 
 ### G1 · 同卷恢复
