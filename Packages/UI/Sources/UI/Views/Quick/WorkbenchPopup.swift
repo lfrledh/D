@@ -360,12 +360,7 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
 @MainActor final class WorkbenchMenuPointerFocus {
     private static let windows = NSMapTable<NSWindow, WorkbenchMenuPointerFocus>.weakToWeakObjects()
     private static weak var active: WorkbenchMenuPointerFocus?
-    private static let monitor = NSEvent.addLocalMonitorForEvents(matching: [
-        .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .keyDown
-    ]) { event in
-        MainActor.assumeIsolated { observe(event) }
-        return event
-    }
+    private static var monitor: Any?
 
     private struct Press {
         let down: NSEvent
@@ -375,7 +370,14 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
     private var press: Press?
 
     static func observe(_ window: NSWindow) -> WorkbenchMenuPointerFocus {
-        _ = monitor
+        if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [
+                .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .keyDown
+            ]) { event in
+                observe(event)
+                return event
+            }
+        }
         if let existing = windows.object(forKey: window) { return existing }
         let registration = WorkbenchMenuPointerFocus()
         windows.setObject(registration, forKey: window)
