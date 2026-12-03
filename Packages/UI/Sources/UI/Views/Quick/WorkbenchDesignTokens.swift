@@ -50,6 +50,14 @@ enum WorkbenchDesign {
         static let iconSide: CGFloat = 15
     }
 
+    /// Native tint opacity at the three sidebar clarity stops.
+    enum SidebarTint {
+        static let defaultClarity = 0.55
+        static let mostOpaque = 0.85
+        static let atDefaultClarity = 0.70
+        static let mostTransparent = 0.70
+    }
+
     // MARK: Shell geometry
     enum Shell {
         static let stripTop: CGFloat = 8
