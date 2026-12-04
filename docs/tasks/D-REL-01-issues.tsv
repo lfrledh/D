@@ -23,7 +23,7 @@ R017	系统与会话持续读到左 ⌘ 已按下，真实点击与快捷键不�
 R018	16 GB 推荐输出上限 256 token，思考型模型不够	—	额度决策已关闭；旧界面仍保留至 LEGACY 分层删除完成，尚有唯一旧调用	D-LEGACY-01	D-REL-01 §3（r6）	ProjectDocumentsView.swift:411 为唯一读取处	LEGACY-01 WP3 后全仓无引用
 R019	同时签入 device.microphone 与 device.audio-input 两项录音权限，必要性未证实	三级	放到下一批：用户届时接麦克风并批准一次授权	D-FIX-02 G2（下一批）	D-REL-01 §3（r6）	r7 双签名变体分别实测。仅 microphone 时系统策略拒绝；仅 audio-input 时出现系统授权框。现场仅输出设备。	接入录音输入并授权后核非静音峰值，中英实录，才决定签名权限。
 R020	启动与退出失败时日志记录系统错误说明，可能带用户路径	三级	已关闭：路径脱敏已验（设计方 2026-12-04）	D-FIX-02 G3	D-REL-01 §3（r6）；I028	实际应用宿主启动触发 7901，向两个正常退出分支共用的清理函数注入 7902/7903。系统日志只有错误域、号码和路径占位；用户界面保留原始详情。	见 D-FIX-02 G3 的 Logger.xcresult 和 lifecycle-final.txt。
-R021	文字模型默认输出上限 256 token，思考型模型首次对话正文为空	一级	新请求额度和截断提示已修，保留旧请求；待空模型库普通 App 首次对话。	D-FIX-03 H1	D-REL-01 J1（r7）	ModelNodeCatalog.textParameters maximumOutputTokens=256；J1 中英正文为空	新默认下中英首条回答非空
+R021	文字模型默认输出上限 256 token，思考型模型首次对话正文为空	一级	新请求额度与截断提示已修。英文空库首轮生成 3,216 token 后自然结束，正文非空，保存、重开读回。中文空库默认首轮仍需实测。	D-FIX-03 H1	D-REL-01 J1（r7）	ModelNodeCatalog.textParameters maximumOutputTokens=256；J1 中英正文为空	新默认下中英首条回答非空
 R022	英文界面新建节点预填中文任务文字；拖入资产出错显示 ID 片段	二级	创建时按当前语言填入默认文字，具名资产错误显示名称；待普通 App 样本。	D-FIX-03 H3	D-UI-TEXT-02 记录（r7）	WorkflowLanguageOperations.swift:27；quick.input.issue.asset	英文新建节点为英文默认；出错显示资产名
 R023	音高节点副标题显示内部 key modelNode.owned.c135	二级	音高卡片标题已修。普通 App 英文卡片、辅助功能及功能说明已验，仍需中文实图。	D-FIX-03 H4	D-UI-TEXT-02 记录（r7）	WorkflowNodeCard.subtitle	卡片与辅助说明不含 modelNode.
 R024	工作流运行时画布左上步骤标签被侧栏遮住	三级	运行步骤标签按可见画布定位；待两种语言与两种侧栏状态的运行实图。	D-FIX-03 H5	D-UI-TEXT-02 记录（r7）	j5-live-pixel-review.json	侧栏展开、收起两态标签完整可见
