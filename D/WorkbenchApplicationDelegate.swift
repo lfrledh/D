@@ -173,10 +173,11 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
                   NSApp.isActive, NSApp.keyWindow === window, NSApp.mainWindow === window,
                   !window.isMiniaturized, window.attachedSheet == nil else { return }
             guard let number = CGWindowID(exactly: window.windowNumber), number != kCGNullWindowID,
-                  let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, number) as? [[String: Any]],
-                  let row = rows.first, row[kCGWindowNumber as String] as? UInt32 == number,
-                  row[kCGWindowOwnerPID as String] as? Int32 == ProcessInfo.processInfo.processIdentifier,
-                  row[kCGWindowIsOnscreen as String] as? Bool != true else { return }
+                  let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+                  let row = rows.first(where: {
+                      $0[kCGWindowNumber as String] as? UInt32 == number &&
+                      $0[kCGWindowOwnerPID as String] as? Int32 == ProcessInfo.processInfo.processIdentifier
+                  }), row[kCGWindowIsOnscreen as String] as? Bool != true else { return }
             window.order(.above, relativeTo: 0)
         }
     }
