@@ -227,6 +227,7 @@ struct WorkflowCanvasViewportHostingTests {
         try Data("existing asset".utf8).write(to: asset)
         await controller.importLibraryFile(asset)
         #expect(controller.errorMessage == nil && !controller.availableAssets.isEmpty)
+        let graphsBeforeTemplate = controller.graphs
         controller.addExample("template")
         let target = try #require(controller.graph?.nodes.last?.id)
         await controller.run(target: target, only: false)
@@ -702,7 +703,9 @@ struct WorkflowCanvasViewportHostingTests {
         #expect(clip.bounds.origin == graphlessBeforeMiddle)
         #expect(scroll.documentView?.frame.size == graphlessZoomedSize)
         #expect(!HostingControlClick.contains("workflow-canvas-reset-view", in: host))
-        #expect(controller.graph == nil && controller.canUndo == undoBefore)
+        #expect(controller.graph == nil && controller.graphs == graphBefore)
+        #expect(!controller.canEditCanvas && !controller.canUndo,
+                "With graphs present and none selected, editing and undo are unavailable")
 
         // The floating menu belongs to exactly one selected node. Opening it alone
         // preserves selection and configuration visibility; only Properties opens the inspector.
@@ -759,7 +762,15 @@ struct WorkflowCanvasViewportHostingTests {
                 "Closing the sidebar hides its retained configuration host")
         #expect(!observations.isEmpty)
         #expect(controller.graphs == graphBefore && controller.availableAssets == assetsBefore)
-        #expect(controller.runs == runsBefore && controller.canUndo == undoBefore)
+        #expect(controller.runs == runsBefore)
+        try #require(undoBefore && controller.canUndo)
+        // The template was the last real edit. Neither its view gestures nor
+        // selecting no graph should have inserted a newer undo operation.
+        controller.undo()
+        #expect(controller.graphs == graphsBeforeTemplate)
+        try #require(controller.canRedo)
+        controller.redo()
+        #expect(controller.graphs == graphBefore && controller.runs == runsBefore)
         #expect(await engine.calls == 0)
         try await controller.close()
         try await store.close()
