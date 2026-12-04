@@ -12,10 +12,12 @@ public final class WorkbenchModel {
     /// Shared by project-open delivery and the workbench that owns the visible destination.
     public private(set) var navigationIntent = UUID()
 
-    private(set) var pendingFinderPresentation: FinderPresentation?
+    // A Finder document event can temporarily detach the singleton window's view.
+    // Its destination belongs to the window's model across that transition.
+    var workbenchEntry: DualWorkbenchView.Entry = .quick
+    var usesProjectQuick = true
 
     @discardableResult public func beginNavigationIntent() -> UUID {
-        pendingFinderPresentation = nil
         navigationIntent = UUID()
         return navigationIntent
     }
@@ -32,13 +34,15 @@ public final class WorkbenchModel {
 
     public func presentOpenedFinderProject(for intent: UUID) {
         guard let receipt = finderPresentation(for: intent) else { return }
-        pendingFinderPresentation = receipt
+        applyFinderPresentation(receipt)
     }
 
-    func consumeFinderPresentation(_ request: FinderPresentation) -> Bool {
-        guard pendingFinderPresentation == request else { return false }
-        pendingFinderPresentation = nil
-        return ownsFinderPresentation(request)
+    @discardableResult func applyFinderPresentation(_ request: FinderPresentation) -> Bool {
+        guard ownsFinderPresentation(request) else { return false }
+        beginNavigationIntent()
+        usesProjectQuick = true
+        workbenchEntry = .workflow
+        return true
     }
 
     public func ownsFinderPresentation(_ request: FinderPresentation) -> Bool {

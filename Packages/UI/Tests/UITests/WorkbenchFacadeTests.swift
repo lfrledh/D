@@ -73,8 +73,7 @@ struct WorkbenchFacadeTests {
         let intent = facade.beginNavigationIntent()
         let receipt = try #require(facade.finderPresentation(for: intent))
         #expect(facade.ownsFinderPresentation(receipt))
-        // A later menu or mode change can occur during an awaited open, or after
-        // completion but before the SwiftUI onChange is delivered for the same project.
+        // Later navigation may supersede the open while project loading is suspended.
         let gate = PresentationOutcomeGate()
         let staleIntentWasRejected = Task { await gate.wait(); return facade.finderPresentation(for: intent) == nil }
         let newer = facade.beginNavigationIntent()
@@ -86,12 +85,18 @@ struct WorkbenchFacadeTests {
         #expect(!facade.ownsFinderPresentation(a))
         let b = try #require(facade.finderPresentation(for: newer))
         #expect(facade.ownsFinderPresentation(b))
-        facade.presentOpenedFinderProject(for: newer)
+        facade.usesProjectQuick = false
+        #expect(!facade.applyFinderPresentation(a))
         facade.presentOpenedFinderProject(for: intent)
-        #expect(facade.pendingFinderPresentation == b)
-        #expect(!facade.consumeFinderPresentation(a))
-        #expect(facade.consumeFinderPresentation(b))
-        #expect(!facade.consumeFinderPresentation(b))
+        #expect(facade.workbenchEntry == .quick)
+        #expect(!facade.usesProjectQuick)
+        // No attached view or delivery callback is needed to obtain the destination.
+        facade.presentOpenedFinderProject(for: newer)
+        #expect(facade.workbenchEntry == .workflow)
+        #expect(facade.usesProjectQuick)
+        facade.workbenchEntry = .quick
+        #expect(!facade.applyFinderPresentation(b))
+        #expect(facade.workbenchEntry == .quick)
         await facade.closeProject()
         #expect(!facade.ownsFinderPresentation(b))
     }

@@ -14,7 +14,10 @@ public struct DualWorkbenchView: View {
         model.projectSession === automaticQuickModel.projectSession ? [model.projectSession] : [model.projectSession, automaticQuickModel.projectSession]
     }
     @State private var quickPreviewSelections: [String: [QuickCategory: WorkflowAssetReference]] = [:]
-    @State private var useProjectQuick = true
+    private var useProjectQuick: Bool {
+        get { model.usesProjectQuick }
+        nonmutating set { model.usesProjectQuick = newValue }
+    }
     @State private var modelPickerCategory: QuickCategory?
     private var quickUsesTemporaryChat: Bool { quick.category == .text && quick.textPresentation == .chat && automaticQuickModel.temporaryChatModel != nil }
     private var usesTemporaryChat: Bool { entry == .quick && quickUsesTemporaryChat }
@@ -127,12 +130,12 @@ public struct DualWorkbenchView: View {
         WorkbenchCategoryUpdateProbe.phase("category-changed")
         #endif
     }
-    @State private var entry: Entry = .quick
+    private var entry: Entry { model.workbenchEntry }
     #if DEBUG
     private var testNavigationObserver: ((@escaping (Entry) -> Void) -> Void)?
     func testingInitialEntry(_ mode: Entry, observeNavigation: ((@escaping (Entry) -> Void) -> Void)? = nil) -> Self {
         var view = self
-        view._entry = State(initialValue: mode)
+        model.workbenchEntry = mode
         view.testNavigationObserver = observeNavigation
         return view
     }
@@ -278,7 +281,7 @@ public struct DualWorkbenchView: View {
     private func navigate(to destination: Entry) {
         guard destination != entry else { return }
         captureChatReading(); model.beginNavigationIntent()
-        entry = destination
+        model.workbenchEntry = destination
     }
     private func presentQuickModelSelection(expectedIdentity: String? = nil, preservingConfiguration: Bool = false) {
         guard !preservingConfiguration || (expectedIdentity != nil && expectedIdentity == quickModelIdentity) else { return }
@@ -894,11 +897,6 @@ public struct DualWorkbenchView: View {
         .onChange(of: quick.pendingSaveRunID) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
-        .onChange(of: model.pendingFinderPresentation, initial: true) { _, target in
-            guard let target, model.consumeFinderPresentation(target) else { return }
-            useProjectQuick = true
-            navigate(to: .workflow)
-        }
         .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in useProjectQuick = true; model.viewers.reconcile() }
         .onChange(of: automaticQuickModel.manifest?.effectiveInstanceID) { _,_ in automaticQuickModel.viewers.reconcile() }
         .workbenchConfirmation(workspaceText(language, "pinLegacy"),isPresented:Binding(get:{pendingLegacyPreview != nil},set:{if !$0 {pendingLegacyPreview=nil}})) {
