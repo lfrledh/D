@@ -127,7 +127,7 @@ extension WorkbenchApplicationDelegate {
             print("D_AUDIO_DEPLOYMENT_IGNORED_OPEN_REQUEST")
             return
         }
-        WorkbenchBootstrap.application.receiveFinderProjects(urls)
+        WorkbenchBootstrap.application.receiveFinderProjects(urls, didPresent: finderWindowOrderCompletion())
     }
 }
 

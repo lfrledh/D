@@ -87,11 +87,12 @@ struct WorkbenchFacadeTests {
         #expect(facade.ownsFinderPresentation(b))
         facade.usesProjectQuick = false
         #expect(!facade.applyFinderPresentation(a))
-        facade.presentOpenedFinderProject(for: intent)
+        #expect(!facade.presentOpenedFinderProject(for: intent))
         #expect(facade.workbenchEntry == .quick)
         #expect(!facade.usesProjectQuick)
         // No attached view or delivery callback is needed to obtain the destination.
-        facade.presentOpenedFinderProject(for: newer)
+        #expect(facade.presentOpenedFinderProject(for: newer))
+        #expect(!facade.presentOpenedFinderProject(for: newer))
         #expect(facade.workbenchEntry == .workflow)
         #expect(facade.usesProjectQuick)
         facade.workbenchEntry = .quick

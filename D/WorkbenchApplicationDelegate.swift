@@ -164,6 +164,23 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
         return true
     }
 
+    // Launch Services can temporarily withdraw the singleton before delivering
+    // the file. Keep the original owner across the asynchronous project open.
+    func finderWindowOrderCompletion() -> @MainActor () -> Void {
+        { [weak self, weak window = workbenchWindow] in
+            guard let self, let window, self.workbenchWindow === window,
+                  !self.windowClosePending, !self.terminationPending,
+                  NSApp.isActive, NSApp.keyWindow === window, NSApp.mainWindow === window,
+                  !window.isMiniaturized, window.attachedSheet == nil else { return }
+            guard let number = CGWindowID(exactly: window.windowNumber), number != kCGNullWindowID,
+                  let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, number) as? [[String: Any]],
+                  let row = rows.first, row[kCGWindowNumber as String] as? UInt32 == number,
+                  row[kCGWindowOwnerPID as String] as? Int32 == ProcessInfo.processInfo.processIdentifier,
+                  row[kCGWindowIsOnscreen as String] as? Bool != true else { return }
+            window.order(.above, relativeTo: 0)
+        }
+    }
+
     func connect(window: NSWindow, model: WorkbenchModel,
                  prepareLibraryForTermination: @escaping @MainActor () async -> Bool,
                  prepareQuickForTermination: @escaping @MainActor () async -> Bool = { true },
