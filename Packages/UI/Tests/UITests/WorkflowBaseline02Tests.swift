@@ -234,7 +234,7 @@ struct WorkflowBaseline02Tests {
         let clip = scroll.contentView
         let bounds = clip.bounds
         let layout = try #require(probe.wheelLayout(bounds.size))
-        let root = host.superview ?? host
+        let presentationRoot = host.superview ?? host
         let points = [0.5, 0.25, 0.75].flatMap { x in
             [0.5, 0.25, 0.75].map { y in CGPoint(x: bounds.width * x, y: bounds.height * y) }
         }
@@ -242,7 +242,7 @@ struct WorkflowBaseline02Tests {
             guard probe.pointerTarget(p, bounds.origin, bounds.size) == .blank else { return false }
             let loc = CGPoint(x: bounds.minX + p.x, y: clip.isFlipped ? bounds.minY + p.y : bounds.maxY - p.y)
             let w = clip.convert(loc, to: nil)
-            guard let hit = root.hitTest(root.superview?.convert(w, from: nil) ?? w) else { return false }
+            guard let hit = presentationRoot.hitTest(presentationRoot.superview?.convert(w, from: nil) ?? w) else { return false }
             return hit === scroll || hit.isDescendant(of: scroll)
         }, "No unobscured blank point on the fixture canvas")
         let loc = CGPoint(x: bounds.minX + blank.x, y: clip.isFlipped ? bounds.minY + blank.y : bounds.maxY - blank.y)
