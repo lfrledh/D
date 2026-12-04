@@ -80,6 +80,8 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
     override func removeObject(forKey key: String) { lock.withLock { _ = values.removeValue(forKey: key) } }
 }
 
+private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")!
+
 // Native focus and update probes are process-wide, so these host tests cannot overlap.
 @Suite("Chat presentation boundaries", .serialized)
 @MainActor struct ChatPresentationTests {
@@ -815,9 +817,11 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         let chat = try #require(project.chat)
         let model = WorkbenchModel(projectSession: project)
         if localGlass {
-            let path = try #require(ProcessInfo.processInfo.environment["D_GLASS_EVIDENCE_DIR"])
-            model.chatDisplaySettings = ChatDisplayPreferencesState(appearanceDirectory:root.appendingPathComponent("Appearance"))
-            await model.chatDisplaySettings.importWallpaper(URL(fileURLWithPath:path).appendingPathComponent("background-A.png"))
+            let wallpaper = root.appendingPathComponent("wallpaper.png")
+            try chatFixturePNG.write(to: wallpaper, options: .withoutOverwriting)
+            model.chatDisplaySettings = ChatDisplayPreferencesState(settings: ChatPresentationMemorySettings(),
+                appearanceDirectory: root.appendingPathComponent("Appearance"))
+            await model.chatDisplaySettings.importWallpaper(wallpaper)
             try #require(model.chatDisplaySettings.wallpaperURL() != nil)
         }
         let library = ModelLibraryModel(library: try await ModelLibrary(stateDirectory: root.appendingPathComponent("models")))
@@ -1167,8 +1171,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
 
     @Test func attachmentMessageRealViewFixture() async throws {
         let (chat, model, store, root) = try await fixture(ChatState(), prepare: { store in
-            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")!
-            let published = try await store.publishWorkflowAsset(data: png, mediaType: "image/png",
+            let published = try await store.publishWorkflowAsset(data: chatFixturePNG, mediaType: "image/png",
                 metadata: .init(width: 1, height: 1), name: "草图.png", operationID: "d.asset.import")
             let attachment = ChatAttachment(name: "草图.png", reference: published.record.reference)
             var session = ChatSession(title: "附件与检查器")

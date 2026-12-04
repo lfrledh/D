@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Testing
 @testable import DWorkbench
 
 struct ReleaseLibraryFixture {
@@ -64,19 +65,24 @@ func releaseWait(_ library: ModelLibrary, id: ModelID) async throws -> ModelReco
 }
 
 final class ReleaseDeniedHTTPFixture {
-    let process: Process
+    private let process: Process
+    private let shutdown = Pipe()
+    private let finished = DispatchGroup()
     let url: URL
     init(root: URL, status: Int) async throws {
         let portFile = root.appendingPathComponent("denied-port-\(status)")
         process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", "-u", "-c", Self.script, String(status), portFile.path]
+        process.arguments = ["python3", "-I", "-u", "-c", Self.script, String(status), portFile.path]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        process.standardInput = shutdown
+        let finished = self.finished, shutdown = self.shutdown
+        finished.enter()
+        process.terminationHandler = { _ in finished.leave() }
         try process.run()
-        let child = process
         var initialized = false
-        defer { if !initialized { Self.stop(child) } }
+        defer { if !initialized { Self.stop(shutdown, finished: finished) } }
         var port: Int?
         for _ in 0..<300 {
             if let value = try? String(contentsOf: portFile, encoding: .utf8),
@@ -90,26 +96,30 @@ final class ReleaseDeniedHTTPFixture {
         url = resolved
         initialized = true
     }
-    deinit { Self.stop(process) }
-    private static func stop(_ process: Process) {
-        if process.isRunning { process.terminate() }
-        let deadline = Date().addingTimeInterval(1)
-        while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
-        if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
-        process.waitUntilExit()
+    deinit { Self.stop(shutdown, finished: finished) }
+    private static func stop(_ shutdown: Pipe, finished: DispatchGroup) {
+        // EOF wakes only this fixture, including if setup or the test ended before its GET.
+        try? shutdown.fileHandleForWriting.close()
+        if finished.wait(timeout: .now() + 6) == .timedOut {
+            Issue.record("The fixture HTTP server did not finish its single request or shutdown.")
+        }
     }
     private static let script = #"""
-import sys, os
-from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import select, sys
+from http.server import HTTPServer, BaseHTTPRequestHandler
 status, portfile = int(sys.argv[1]), sys.argv[2]
 class Handler(BaseHTTPRequestHandler):
+    timeout = 4
     def log_message(self, *args): pass
     def do_GET(self):
         self.send_response(status)
         self.send_header('Content-Length', '0')
         self.end_headers()
-server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+server = HTTPServer(('127.0.0.1', 0), Handler)
 with open(portfile, 'w') as output: output.write(str(server.server_port))
-server.serve_forever()
+ready, _, _ = select.select([server, sys.stdin], [], [])
+if server in ready:
+    server.handle_request()
+server.server_close()
 """#
 }
