@@ -44,10 +44,10 @@ struct WorkbenchFacadeTests {
         // A later menu or mode change can occur during an awaited open, or after
         // completion but before the SwiftUI onChange is delivered for the same project.
         let gate = PresentationOutcomeGate()
-        let delayed = Task { await gate.wait(); return facade.finderPresentation(for: intent) }
+        let staleIntentWasRejected = Task { await gate.wait(); return facade.finderPresentation(for: intent) == nil }
         let newer = facade.beginNavigationIntent()
         await gate.open()
-        #expect(await delayed.value == nil)
+        #expect(await staleIntentWasRejected.value)
         #expect(!facade.ownsFinderPresentation(receipt))
         let a = try #require(facade.finderPresentation(for: newer))
         await service.createProject(at: root.appendingPathComponent("B.dproject"))
