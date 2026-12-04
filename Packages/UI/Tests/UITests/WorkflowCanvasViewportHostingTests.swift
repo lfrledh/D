@@ -420,24 +420,24 @@ struct WorkflowCanvasViewportHostingTests {
         func isVisible(_ pane: NSView) -> Bool {
             !pane.isHiddenOrHasHiddenAncestor && pane.bounds.width > 0 && pane.bounds.height > 0
         }
-        func waitForPanes(open: Bool) async throws {
+        func waitForPanes(_ requiredIDs: [String], open: Bool) async throws {
             // The panel content becomes visible after the material's 0.55 s
             // transition and 0.08 s opening delay. Wait on both actual hosts.
             let deadline = ContinuousClock.now + .seconds(2)
             while ContinuousClock.now < deadline {
                 host.layoutSubtreeIfNeeded()
-                if paneIDs.allSatisfy({ id in
+                if requiredIDs.allSatisfy({ id in
                     let views = paneViews(id)
                     return !views.isEmpty && views.contains(where: { isVisible($0) }) == open
                 }) { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            let states = paneIDs.map { id in paneViews(id).map { isVisible($0) } }
+            let states = requiredIDs.map { id in paneViews(id).map { isVisible($0) } }
             try #require(states.allSatisfy { !$0.isEmpty && $0.contains(true) == open },
                          "Required expanded=\(open), actual \(states)")
         }
         overlays.leading = true; overlays.trailing = true
-        try await waitForPanes(open: true)
+        try await waitForPanes(paneIDs, open: true)
         #expect(clip.bounds.origin == beforeOutside && clip.bounds.size == viewport)
         for identifier in paneIDs {
             let pane = try #require(paneViews(identifier).first { isVisible($0) })
@@ -450,7 +450,7 @@ struct WorkflowCanvasViewportHostingTests {
             #expect(scroll.documentView?.frame.size == beforeOutsideSize)
         }
         overlays.leading = false; overlays.trailing = false
-        try await waitForPanes(open: false)
+        try await waitForPanes(paneIDs, open: false)
         #expect(clip.bounds.origin == beforeOutside && clip.bounds.size == viewport)
 
         let otherWindow = NSWindow(contentRect: window.frame, styleMask: [.titled],
@@ -738,12 +738,7 @@ struct WorkflowCanvasViewportHostingTests {
             let presentationRoot = try #require(window.contentView?.superview)
             let properties = try #require(HostingControlClick.control("node.properties", in: presentationRoot))
             try #require(HostingControlClick.send(to: properties, in: presentationRoot))
-            for _ in 0..<40 {
-                host.layoutSubtreeIfNeeded()
-                if controller.selectedNodeID == nodeID,
-                   configurationHost().map({ !$0.isHiddenOrHasHiddenAncestor }) == true { break }
-                try await Task.sleep(for: .milliseconds(10))
-            }
+            try await waitForPanes(["canvas-inspector-host", "workflow-preparation-configuration"], open: true)
             #expect(controller.selectedNodeID == nodeID)
             let visibleConfiguration = try #require(configurationHost())
             #expect(!visibleConfiguration.isHiddenOrHasHiddenAncestor)
@@ -758,7 +753,7 @@ struct WorkflowCanvasViewportHostingTests {
         try await inspect(secondNode.id)
         let inspectorToggle = try #require(HostingControlClick.control("canvas-inspector-toggle", in: host))
         try #require(HostingControlClick.send(to: inspectorToggle, in: host))
-        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForPanes(["canvas-inspector-host", "workflow-preparation-configuration"], open: false)
         let hiddenConfiguration = try #require(configurationHost())
         #expect(hiddenConfiguration.isHiddenOrHasHiddenAncestor,
                 "Closing the sidebar hides its retained configuration host")
