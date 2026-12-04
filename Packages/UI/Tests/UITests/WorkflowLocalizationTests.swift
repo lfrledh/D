@@ -361,7 +361,7 @@ struct WorkflowLocalizationTests {
                    let label = menu.label, label.contains(graphName), label.contains(status) { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            Issue.record("The workflow menu did not announce its graph name and " + status)
+            Issue.record("The workflow menu did not announce its graph name and \(status)")
         }
         try await checkMenu(status: "有内容尚未保存")
         #expect(workflowText(language, "workflow.toolbar.addExample", fallback: "添加样例") == "添加样例")
