@@ -74,4 +74,40 @@ r7 的归因（`workers/legacy-review/legacy-failure-matrix.tsv`）分三类：
 
 ## 记录
 
-（判定表与复跑结果写在这里。）
+| 原断言（8b0afce） | 判定 | 修改与依据 |
+|---|---|---|
+| WorkflowMediaPresetTests.swift:143 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkflowCanvasHostingTests.swift:517 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkbenchLocalGlassTests.swift:365 | 测试过时 | HIT-01 将整段顶栏设为可拖动基底。高度是顶边距 8 加胶囊 36；校验完整窗口宽度。 |
+| WorkbenchLocalGlassTests.swift:375 | 测试过时 | HIT-01 的导航胶囊占据中点。改测系统窗控和导航之间的三个确定空白坐标，保留真实 hitTest、路由和 drag 计数。 |
+| CopyBatch01Tests.swift:57 | 测试过时 | 批准的 container.library.collected 明确项目资产库，校验完整中文。 |
+| CopyBatch01Tests.swift:58 | 测试过时 | 已批准的收集规则菜单对应 container.collectionSettings，保留动作和范围。 |
+| CopyBatch01Tests.swift:64 | 测试过时 | container.runCount 双语值沿用当前批准表，精确核三个数量和对应阶段。 |
+| ChatPresentationTests.swift:1168 | 测试本身有缺陷 | 正向附件夹具 IDAT CRC 错误；重建 1×1 RGBA PNG，保留实际校验和发布。 |
+| WorkbenchAppearanceTests.swift:615 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkbenchAppearanceTests.swift:145 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| ChatConfigurationPanelsTests.swift:53 | 测试过时 | 已批准 TEXT-01 4c5c8cd1 将同类概念改为对话预设；每个真实错误仍校验独立原因及双语。 |
+| WorkbenchConsistencyTests.swift:990 | 测试过时 | SharedLibraryPropertyControls 走 metadata.panel.invalidRange，断言完整范围及筛选未应用。 |
+| WorkflowWorkspacePresentationTests.swift:1425 | 测试过时 | 收藏重试仍比较完整主错误、稳定原因 workflow.stepStatus.failed 和原分类失败记录，技术类型名不作显示码。 |
+| QuickInputImportTests.swift:44 | 测试过时 | QuickInputImport.Result.message 是默认语言公开摘要，含原文件名。与 Failure.raw 的原始诊断分开断言。 |
+| WorkflowWorkspacePresentationTests.swift:605 | 测试过时 | metadata 的范围标题采用英文标题大小写，保留当前/项目/实例/来源范围独立断言。 |
+| WorkflowAudioProgramsTests.swift:178 | 测试过时 | F32 CAF 采样率无法无损写入 WAV 整数字段时，校验原原因、稳定码及 sampleRate 参数。 |
+| WorkflowLocalizationTests.swift:310 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| ChatConfigurationPanelsTests.swift:70 | 测试过时 | TEXT-01 4c5c8cd1。继续区分 JSON 解析、版本、未知字段、空白和原始诊断。 |
+| WorkbenchSystemCommandTests.swift:134 | 测试过时 | DApp 命令使用 CommonText.zoomInCanvas/zoomOutCanvas/workflow。仍检查同一组三个命令和其余每项中英文正文。 |
+| WorkflowClosurePresentationTests.swift:146 | 测试过时 | WorkflowIssue 的未编号错误公开显示 Failed。主动核查原始 UTF-8 字串仍在原因中。 |
+| WorkflowClosurePresentationTests.swift:147 | 测试过时 | corruptedMetadata 的公共摘要与保留的原错误分开断言；用户给出的名字仍按原字节保留。 |
+| ChatTests.swift:1258 | 产品错 | H7/R026 由 D-FIX-03 修产品；保留失联来源、无缓存命中、原数据无破坏、编号存在断言。 |
+| WorkflowMediaPresetTests.swift:34 | 测试过时 | workflow.musicCapabilities.optionalNotes 采用已批准中文中的 OFF 两侧空格。继续核缺省与显式关闭各音高。 |
+| CopyBatch01Tests.swift:83 | 测试过时 | ProjectFilesView 使用 files.import.title 的复数 Import Assets；保留文件选择提示与双语同步检查。 |
+| WorkflowCanvasViewportHostingTests.swift:140 | 前提没建立 | 直接生成的 Quartz 滚轮没有可靠 NSWindow 关联。使用仓库既有 FixtureWheel 绑定所属窗口和位置，保留真 NSScrollView/事件方向与滚动结果。 |
+| WorkflowPortDragTests.swift:62 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkflowCanvasViewportHostingTests.swift:243 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkflowCanvasHostingTests.swift:79 | 产品错 | H6/R025 由 D-FIX-03 修产品示例/几何。保留中英文所有官方示例与工具副本的逐对不相交检查。 |
+| ChatTests.swift:799 | 测试本身有缺陷 | 真实储存正向 PNG 的历史 CRC 无效；替换 1×1 灰度带 alpha 的合法夹具。保留原拒绝损坏数据分支。 |
+| WorkflowWorkspacePresentationTests.swift:408 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| ChatTests.swift:126 | 测试过时 | 验证 D-Workbench 现行稳定错误 workflow.issue.seedUInt64Required 及原诊断。错误种子、原记录与执行次数仍分别检查。 |
+| ChatPresentationTests.swift:201 | 前提没建立 | SwiftPM 宿主自行激活并派送 AppKit 的激活事件；保留可见、真实 key window 及实际控件所有权检查。 |
+| WorkflowDatumSnapshotHostingTests.swift:160 | 测试过时 | 快照将匿名原始错误映射成公开 Failed；仍核原始结果对象保留诊断全文以及缺值的状态和类型。 |
+| VideoAVMediaInspectorTests.swift:345 | 测试过时 | 540c51ff 引入 schema 20；ProjectStore 总是迁移至 ProjectManifest.currentSchemaVersion，另核 v18 原清单备份与媒体字节。 |
+| WorkflowCanvasDragTests.swift:68 | 测试过时 | WorkbenchDesign.Stroke.selection 定义 2pt，WorkflowConnectionDrawing 使用 round cap。独立参考图仍逐字节精确比较。 |

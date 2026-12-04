@@ -5,11 +5,10 @@ import Testing
 
 @Suite("Model node catalog cross-contract checks")
 struct ModelNodeCatalogCrossContractTests {
-    @Test func textProjectionUsesRegisteredIdentityAndTypedLegacyDefaults() throws {
-        let settings = TextGenerationSettings.legacy
-        let capability = TextExecutionCapability(
-            maximumPromptTokens: settings.maximumPromptTokens,
-            maximumOutputTokens: settings.maximumOutputTokens)
+    @Test func textProjectionUsesRegisteredIdentityAndNewWorkflowDefaults() throws {
+        // D-FIX-03 H1 changes newly created Qwen2 nodes. Saved legacy documents keep their original limits.
+        let settings = TextGenerationSettings(maximumPromptTokens: 8192, maximumOutputTokens: 4096)
+        let capability = TextExecutionCapability(maximumPromptTokens: 32768, maximumOutputTokens: 8192)
         let profiles = try TextModelProfiles.registered()
 
         for profile in profiles {

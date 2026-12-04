@@ -59,7 +59,9 @@ struct ModelNodeCatalogTests {
         let generation = try operation("text.generate/1", in: try node("mlx-community/Qwen2.5-0.5B-Instruct-4bit"))
         let prompt = try #require(generation.inputs.first { $0.id == "prompt" })
         #expect(prompt.requirement == .required)
-        #expect(prompt.detail.modelNodeSourceText.contains("裸 MLX 后端允许空字符串"))
+        // D-UI-TEXT-03, modelNode.owned.c016 distinguishes the backend input from the workbench requirement.
+        #expect(prompt.detail.modelNodeSourceText.contains("MLX 后端本身允许空字符串"))
+        #expect(prompt.detail.modelNodeSourceText.contains("选区、指令或问题不能为空"))
         let textLimitProjection = ([prompt.detail] + generation.parameters.flatMap {
             [$0.defaultValue, $0.acceptedValues, $0.detail]
         }).joined(separator: " ")
