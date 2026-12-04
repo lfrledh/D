@@ -32,9 +32,9 @@ public final class WorkbenchModel {
         return FinderPresentation(intent: intent, instance: instance)
     }
 
-    @discardableResult public func presentOpenedFinderProject(for intent: UUID) -> Bool {
-        guard let receipt = finderPresentation(for: intent) else { return false }
-        return applyFinderPresentation(receipt)
+    public func presentOpenedFinderProject(for intent: UUID) {
+        guard let receipt = finderPresentation(for: intent) else { return }
+        applyFinderPresentation(receipt)
     }
 
     @discardableResult func applyFinderPresentation(_ request: FinderPresentation) -> Bool {
