@@ -22,6 +22,17 @@ private actor ViewportNoInferenceEngine: InferenceEngine {
     override var isFlipped: Bool { true }
 }
 
+@MainActor private final class ReceivingNavigationScrollView: NSScrollView {
+    private(set) var receivedWheels = 0
+
+    override func scrollWheel(with event: NSEvent) {
+        receivedWheels += 1
+        // The fixture wrapper supplies local window identity for the router.
+        // AppKit's native scrolling machinery receives its original Quartz event.
+        super.scrollWheel(with: (event as? FixtureWheel)?.base ?? event)
+    }
+}
+
 @MainActor private struct ViewportDualLayerHost: View {
     @ObservedObject var visibility: ViewportLayerVisibility
     let canvas: WorkflowCanvasView
@@ -88,13 +99,13 @@ struct WorkflowCanvasViewportHostingTests {
     }
 
     @Test(arguments: ["horizontal", "hidden-scrollers", "nested-scroll"])
-    func nativeNavigationTakesOwnershipBeforePendingWheelLayout(kind: String) throws {
+    func nativeNavigationTakesOwnershipBeforePendingWheelLayout(kind: String) async throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let scroll = NSScrollView(frame: .init(x: 0, y: 0, width: 600, height: 400))
+        let scroll = ReceivingNavigationScrollView(frame: .init(x: 0, y: 0, width: 600, height: 400))
         scroll.hasHorizontalScroller = true; scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .legacy; scroll.autohidesScrollers = false
         let document = ViewportFlippedDocument(frame: .init(x: 0, y: 0, width: 3000, height: 2400))
@@ -125,10 +136,32 @@ struct WorkflowCanvasViewportHostingTests {
         probe.wheelLayout = { _ in target }
         try #require(wheel.offset(in: target, scope: scope) != nil)
         let originalCanvasOffset = clip.bounds.origin
+        func verifyMovement(_ view: ReceivingNavigationScrollView, horizontal: Bool,
+                            event: NSEvent) async throws {
+            let clip = view.contentView, initial = view.contentView.bounds.origin
+            var candidate = clip.bounds
+            if horizontal { candidate.origin.x += 24 } else { candidate.origin.y += 24 }
+            let possible = clip.constrainBoundsRect(candidate).origin
+            try #require(horizontal ? possible.x > initial.x : possible.y > initial.y,
+                         "The target clip must have room to scroll before routing")
+            let prior = view.receivedWheels
+            try #require(probe.routeWheel(event))
+            try #require(view.receivedWheels == prior + 1, "The actual owner must receive the wheel exactly once")
+            for _ in 0..<50 {
+                if horizontal ? clip.bounds.origin.x != initial.x : clip.bounds.origin.y != initial.y { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("Native scroll did not move. Initial \(initial), actual \(clip.bounds.origin), clip \(clip.bounds.size), content \(clip.documentRect.size), deltas \(event.scrollingDeltaX), \(event.scrollingDeltaY)")
+        }
         func wheelEvent(at point: CGPoint, horizontal: Bool, owner: NSScrollView) throws -> NSEvent {
             let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                 wheelCount: 2, wheel1: horizontal ? 0 : -24, wheel2: horizontal ? -24 : 0, wheel3: 0))
-            // Quartz supplies wheel deltas; associate them with this fixture's actual NSWindow.
+            let positioned = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            cg.location = try #require(positioned.cgEvent).location
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
             let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: window, point: point)
             try #require(event.type == .scrollWheel && event.windowNumber == window.windowNumber,
                          "The synthesized wheel must identify this window")
@@ -150,7 +183,7 @@ struct WorkflowCanvasViewportHostingTests {
             // No scrollbar can take ownership: cancel the pending zoom explicitly.
             wheel.cancel()
         } else if kind == "nested-scroll" {
-            let nested = NSScrollView(frame: .init(x: clip.bounds.minX + 40, y: clip.bounds.minY + 40,
+            let nested = ReceivingNavigationScrollView(frame: .init(x: clip.bounds.minX + 40, y: clip.bounds.minY + 40,
                                                   width: 160, height: 120))
             nested.hasVerticalScroller = true
             nested.documentView = ViewportFlippedDocument(frame: .init(x: 0, y: 0, width: 160, height: 900))
@@ -158,15 +191,12 @@ struct WorkflowCanvasViewportHostingTests {
             nested.contentView.scroll(to: .init(x: 0, y: 300))
             let point = nested.convert(.init(x: 70, y: 60), to: nil)
             let event = try wheelEvent(at: point, horizontal: false, owner: nested)
-            let before = nested.contentView.bounds.origin
-            #expect(probe.routeWheel(event))
-            #expect(nested.contentView.bounds.origin != before, "The nested editor/list still scrolls")
+            try await verifyMovement(nested, horizontal: false, event: event)
             #expect(clip.bounds.origin == originalCanvasOffset)
         } else {
             let point = clip.convert(.init(x: clip.bounds.minX + 100, y: clip.bounds.minY + 100), to: nil)
             let event = try wheelEvent(at: point, horizontal: true, owner: scroll)
-            #expect(probe.routeWheel(event))
-            #expect(clip.bounds.origin.x != originalCanvasOffset.x, "Native horizontal navigation remains available")
+            try await verifyMovement(scroll, horizontal: true, event: event)
         }
         #expect(wheel.offset(in: target, scope: scope) == nil)
         #expect(wheel.consumeScaleChange(to: scale))
@@ -306,14 +336,26 @@ struct WorkflowCanvasViewportHostingTests {
                 until: Date(timeIntervalSinceNow: 0.1), inMode: .default, dequeue: true))
             let stamp = event.cgEvent?.getIntegerValueField(.eventSourceUserData)
             let receivedStamp = queued.cgEvent?.getIntegerValueField(.eventSourceUserData)
-            let sameIdentity = queued.type == event.type && queued.windowNumber == event.windowNumber
-                && (event.type == .scrollWheel
-                    ? stamp != nil && stamp != 0 && receivedStamp == stamp
-                    : queued.eventNumber == event.eventNumber)
-            if !sameIdentity { NSApp.postEvent(queued, atStart: true) }
-            try #require(sameIdentity,
-                "Event type/window/identity: expected \(event.type.rawValue)/\(event.windowNumber)/\(stamp ?? -1), received \(queued.type.rawValue)/\(queued.windowNumber)/\(receivedStamp ?? -1)")
-            NSApplication.shared.sendEvent(queued)
+            if let wheel = event as? FixtureWheel {
+                let ownerNumber = Int64(wheel.owner.windowNumber)
+                let backing = queued.cgEvent
+                let matches = queued.type == .scrollWheel && stamp != nil && stamp != 0 && receivedStamp == stamp
+                    && backing?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == ownerNumber
+                    && backing?.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent) == ownerNumber
+                    && (queued.windowNumber == 0 || queued.windowNumber == wheel.owner.windowNumber)
+                if !matches { NSApp.postEvent(queued, atStart: true) }
+                try #require(matches,
+                    "Wheel queue: target \(ownerNumber), returned \(queued.windowNumber), identity \(stamp ?? -1)/\(receivedStamp ?? -1)")
+                // AppKit's event queue may return a CG-backed NSEvent with no local
+                // window number. Restore the same fixture owner after verifying its tag.
+                NSApplication.shared.sendEvent(FixtureWheel(base: queued, owner: wheel.owner, point: wheel.point))
+            } else {
+                let matches = queued.type == event.type && queued.windowNumber == event.windowNumber
+                    && queued.eventNumber == event.eventNumber
+                if !matches { NSApp.postEvent(queued, atStart: true) }
+                try #require(matches, "The mouse queue must return the fixture's original event")
+                NSApplication.shared.sendEvent(queued)
+            }
         }
         func dispatch(_ event: NSEvent) async throws {
             try dispatchQueued(event)
