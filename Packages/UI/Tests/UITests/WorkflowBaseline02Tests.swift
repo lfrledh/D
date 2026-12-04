@@ -216,6 +216,10 @@ struct WorkflowBaseline02Tests {
         #expect(abs(scroll.contentView.bounds.minY - reachable.y) < 1)
         // Cold restoration was verified above, before showing or resizing an offscreen fixture.
         // Exercise the same user gesture after every mount variant, on this window's live canvas.
+        let app = NSApplication.shared
+        let previousPolicy = app.activationPolicy()
+        app.setActivationPolicy(.regular)
+        defer { app.setActivationPolicy(previousPolicy) }
         HostingControlClick.presentKeyWindow(window)
         try #require(window.isKeyWindow && window.isVisible && probe.window === window)
         let hand = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
