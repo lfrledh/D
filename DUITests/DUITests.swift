@@ -276,7 +276,9 @@ final class DUITests: XCTestCase {
         let completePath = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", container.path), object: path)
         XCTAssertEqual(XCTWaiter.wait(for: [completePath], timeout: 8), .completed)
-        app.typeKey(.return, modifierFlags: [])
+        let suggestion = goTo.descendants(matching: .any).matching(identifier: container.path)
+        XCTAssertEqual(suggestion.count, 1, "The system panel must offer this exact directory.")
+        suggestion.element.doubleClick()
         XCTAssertTrue(goTo.waitForNonExistence(timeout: 8))
 
         func item(named name: String) -> XCUIElement {
@@ -315,11 +317,19 @@ final class DUITests: XCTestCase {
         let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
         XCTAssertEqual(host.bundleURL?.lastPathComponent, "D.app")
         let identifier = try XCTUnwrap(host.bundleIdentifier)
-        let home = try XCTUnwrap(NSHomeDirectoryForUser(NSUserName()))
+        // Foundation's home can be the UI runner's container. Resolve the
+        // account home for this UUID-specific fixture in the target app's container.
+        let account = try XCTUnwrap(getpwuid(getuid()))
+        let home = String(cString: try XCTUnwrap(account.pointee.pw_dir))
         let project = URL(fileURLWithPath: home, isDirectory: true)
             .appendingPathComponent("Library/Containers/\(identifier)/Data/Library/Application Support/D/UITests/\(sessionID)/Quick Creations.dproject", isDirectory: true)
         let lockFile = project.appendingPathComponent(".project.lock")
         XCTAssertEqual(lockFile.resolvingSymlinksInPath().path, lockFile.path)
+        let created = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            FileManager.default.fileExists(atPath: lockFile.path)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [created], timeout: 8), .completed,
+                       "The target app must create its isolated project's lock before the test takes it.")
         // Only this newly launched UUID's automatic project is made unavailable.
         // ProjectStore checks this advisory lock before opening its snapshot.
         let fd = Darwin.open(lockFile.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
