@@ -8,15 +8,25 @@ import AppKit
     /// notifications while it acquires the key window, before synthesizing any user input.
     static func presentKeyWindow(_ window: NSWindow) {
         let app = NSApplication.shared
+        window.animationBehavior = .none
         app.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         let deadline = Date(timeIntervalSinceNow: 2)
+        var dispatchedActivation = false
         while !window.isKeyWindow && Date() < deadline {
-            let slice = Date(timeIntervalSinceNow: 0.02)
-            if let event = app.nextEvent(matching: .appKitDefined, until: slice, inMode: .default, dequeue: true) {
+            if let event = app.nextEvent(matching: .appKitDefined, until: .distantPast,
+                                         inMode: .default, dequeue: true) {
                 app.sendEvent(event)
+                dispatchedActivation = true
             }
             if app.isActive && !window.isKeyWindow { window.makeKey() }
+            if !window.isKeyWindow { CFRunLoopRunInMode(.defaultMode, 0.01, false) }
+        }
+        if dispatchedActivation {
+            // AppKit posts run-loop stops during foreground activation. Let its own
+            // transitions settle here; Swift Testing exits if its outer executor gets one.
+            let settle = Date(timeIntervalSinceNow: 0.4)
+            while Date() < settle { CFRunLoopRunInMode(.defaultMode, 0.02, false) }
         }
         window.contentView?.layoutSubtreeIfNeeded()
     }
