@@ -120,14 +120,18 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.click()
         let modelName = "FLUX.2 Klein 4B · Q8"
-        // The search field refreshes on every edit. Use a single word and
-        // match the exact model row, including its quantization, after filtering.
+        // Commit marked text before inspecting results when a composing input source is active.
         search.typeText("Klein")
+        search.typeKey(.return, modifierFlags: [])
         let title = labeled(app.staticTexts, modelName, modelName)
         func toggleForExactModel() throws -> XCUIElement {
             XCTAssertTrue(title.waitForExistence(timeout: 8))
-            let matches = app.checkBoxes.allElementsBoundByIndex.filter {
-                $0.isEnabled && abs($0.frame.midY - title.frame.midY) <= 2 && $0.frame.maxX <= title.frame.minX + 2
+            let titleFrame = title.frame
+            let toggles = app.switches.allElementsBoundByIndex + app.checkBoxes.allElementsBoundByIndex
+            let matches = toggles.filter { control in
+                let frame = control.frame
+                return control.isHittable && control.isEnabled
+                    && abs(frame.midY - titleFrame.midY) <= 2 && frame.maxX >= titleFrame.maxX
             }
             XCTAssertEqual(matches.count, 1)
             return try XCTUnwrap(matches.first)
