@@ -256,19 +256,6 @@ struct WorkflowCanvasViewportHostingTests {
             registry: controller.registry)
         let viewport = clip.bounds.size
         try #require(viewport.width > 0 && viewport.height > 0)
-        func accessibilityElements(_ root: NSObject) -> [any NSAccessibilityProtocol] {
-            var pending = [root], seen = Set<ObjectIdentifier>()
-            var result: [any NSAccessibilityProtocol] = []
-            while let item = pending.popLast(), seen.count < 2_000 {
-                guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
-                if let ax = item as? any NSAccessibilityProtocol {
-                    result.append(ax)
-                    pending += (ax.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
-                }
-                if let view = item as? NSView { pending += view.subviews }
-            }
-            return result
-        }
         func selectTool(_ hand: Bool) async throws {
             func handControl() throws -> HostingControlClick.Element {
                 let value = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
@@ -413,10 +400,8 @@ struct WorkflowCanvasViewportHostingTests {
         let cardCenter = CGPoint(
             x: (cardDisplay.x + zoomedLayout.unscaledPadding.width) * zoomed - clip.bounds.origin.x,
             y: (cardDisplay.y + zoomedLayout.unscaledPadding.height) * zoomed - clip.bounds.origin.y)
-        let cardElement = try #require(accessibilityElements(host).first {
-            $0.accessibilityIdentifier() == "workflow-node-" + cardNode.id.uuidString
-        })
-        let cardFrame = window.convertFromScreen(cardElement.accessibilityFrame())
+        let cardElement = try #require(HostingControlClick.control("workflow-node-" + cardNode.id.uuidString, in: host))
+        let cardFrame = window.convertFromScreen(cardElement.frame)
         try #require(cardFrame.contains(windowPoint(inClip: cardCenter)),
                      "The geometric node center must belong to this actual rendered card")
         let plate = try #require(descendants(host).compactMap { $0 as? WorkflowNodePlateView }.first {
@@ -634,9 +619,7 @@ struct WorkflowCanvasViewportHostingTests {
         try await dispatch(graphlessMiddle)
         #expect(clip.bounds.origin == graphlessBeforeMiddle)
         #expect(scroll.documentView?.frame.size == graphlessZoomedSize)
-        #expect(!accessibilityElements(host).contains {
-            $0.accessibilityIdentifier() == "workflow-canvas-reset-view"
-        })
+        #expect(!HostingControlClick.contains("workflow-canvas-reset-view", in: host))
         #expect(controller.graph == nil && controller.canUndo == undoBefore)
 
         // The floating menu belongs to exactly one selected node. Opening it alone
@@ -644,10 +627,8 @@ struct WorkflowCanvasViewportHostingTests {
         controller.selectedGraphID = graph.id
         for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         let restoredZoom = try #require(observations.last).zoom
-        func nodeMenu(_ nodeID: UUID) throws -> any NSAccessibilityProtocol {
-            try #require(accessibilityElements(host).first {
-                $0.accessibilityIdentifier() == "workflow-node-menu-" + nodeID.uuidString
-            })
+        func nodeMenu(_ nodeID: UUID) throws -> HostingControlClick.Element {
+            try #require(HostingControlClick.control("workflow-node-menu-" + nodeID.uuidString, in: host))
         }
         func selectAndRevealNode(_ nodeID: UUID) async throws {
             controller.selectedNodeIDs = []
@@ -673,9 +654,7 @@ struct WorkflowCanvasViewportHostingTests {
             #expect((configurationHost().map { !$0.isHiddenOrHasHiddenAncestor } ?? false) == visibleBefore,
                     "Opening the card menu alone does not change configuration")
             let presentationRoot = try #require(window.contentView?.superview)
-            let properties = try #require(accessibilityElements(presentationRoot).first {
-                $0.accessibilityIdentifier() == "node.properties"
-            })
+            let properties = try #require(HostingControlClick.control("node.properties", in: presentationRoot))
             try #require(HostingControlClick.send(to: properties, in: presentationRoot))
             for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
@@ -693,13 +672,9 @@ struct WorkflowCanvasViewportHostingTests {
         try await inspect(firstNode.id)
         #expect(HostingControlClick.contains("workflow-field-text", in: host))
         try await selectAndRevealNode(secondNode.id)
-        #expect(!accessibilityElements(host).contains {
-            $0.accessibilityIdentifier() == "workflow-node-menu-" + firstNode.id.uuidString
-        })
+        #expect(!HostingControlClick.contains("workflow-node-menu-" + firstNode.id.uuidString, in: host))
         try await inspect(secondNode.id)
-        let inspectorToggle = try #require(accessibilityElements(host).first {
-            $0.accessibilityIdentifier() == "canvas-inspector-toggle"
-        })
+        let inspectorToggle = try #require(HostingControlClick.control("canvas-inspector-toggle", in: host))
         try #require(HostingControlClick.send(to: inspectorToggle, in: host))
         for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         let hiddenConfiguration = try #require(configurationHost())
