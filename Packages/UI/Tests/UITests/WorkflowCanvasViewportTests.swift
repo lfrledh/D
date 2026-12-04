@@ -6,6 +6,20 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct WorkflowCanvasViewportTests {
+    @Test func liveStepBadgeFollowsTheVisibleCanvasAsSidebarsChange() {
+        let badge = CGRect(x: 136, y: 107, width: 69, height: 22)
+        let opened = CGRect(x: 296, y: 32, width: 656, height: 708)
+        let closed = CGRect(x: 8, y: 32, width: 1248, height: 708)
+        let pinned = WorkflowLiveStepAnchor.center(for: badge, in: opened)
+        #expect(pinned.x - badge.width / 2 == opened.minX + 8)
+        #expect(pinned.y == badge.midY)
+        #expect(WorkflowLiveStepAnchor.center(for: badge, in: closed) == CGPoint(x: badge.midX, y: badge.midY))
+        let pastEdge = CGRect(x: 1100, y: 910, width: 69, height: 22)
+        let right = WorkflowLiveStepAnchor.center(for: pastEdge, in: opened)
+        #expect(right.x + pastEdge.width / 2 == opened.maxX - 8)
+        #expect(right.y + pastEdge.height / 2 == opened.maxY - 8)
+    }
+
     @Test func passiveRowPressUsesThePlateAndNeverRecognizes() throws {
         let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 216, height: 52),
             styleMask: [.titled], backing: .buffered, defer: false)

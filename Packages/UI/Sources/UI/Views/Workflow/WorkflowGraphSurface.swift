@@ -336,6 +336,18 @@ struct WorkflowGraphSurface: View {
                            alignment: .topLeading)
                 }
                 .accessibilityIdentifier("workflow-graph-surface")
+                .overlayPreferenceValue(WorkflowLiveStepAnchor.self) { steps in
+                    GeometryReader { proxy in
+                        ForEach(steps) { step in
+                            let bounds = proxy[step.bounds]
+                            let center = WorkflowLiveStepAnchor.center(for: bounds, in: operationRect)
+                            WorkflowStatusBadge(status: step.status, comparison: .matching, scale: step.scale)
+                                .fixedSize().position(center)
+                                .accessibilityIdentifier("workflow-active-step-status-" + step.id.uuidString)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                }
                 .overlayPreferenceValue(WorkflowNodeToolbarAnchor.self) { toolbar in
                     GeometryReader { proxy in
                         if let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed, !scrollTracking.isPanning, marquee == nil {
@@ -351,6 +363,8 @@ struct WorkflowGraphSurface: View {
                 .overlay(alignment: .bottom) {
                     if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
                         WorkflowLibraryDropIssueView(message: issue.message, code: issue.code, arguments: issue.arguments) { libraryDropIssues.clear() }
+                            .frame(width: operationRect.width, height: operationRect.height, alignment: .bottom)
+                            .position(x: operationRect.midX, y: operationRect.midY)
                     }
                 }
                 .scrollIndicators(.never)
@@ -473,31 +487,34 @@ struct WorkflowGraphSurface: View {
                     viewportInteractionLocked = false
                 }
                 .overlay(alignment: .topLeading) {
-                    if let pendingConnection {
-                        HStack(spacing: 8) {
-                            Label(workflowText(
-                                languageStore,
-                                pendingConnection.input ? "workflow.connection.chooseOutput" : "workflow.connection.chooseInput",
-                                fallback: pendingConnection.input ? "已选择输入 {port}，请选择来源输出" : "已选择输出 {port}，请选择目标输入",
-                                arguments: ["port": pendingConnection.port]
-                            ), systemImage: "link")
-                            Button(workflowText(languageStore, "workflow.connection.cancel")) {
-                                clearConnection()
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let pendingConnection {
+                            HStack(spacing: 8) {
+                                Label(workflowText(
+                                    languageStore,
+                                    pendingConnection.input ? "workflow.connection.chooseOutput" : "workflow.connection.chooseInput",
+                                    fallback: pendingConnection.input ? "已选择输入 {port}，请选择来源输出" : "已选择输出 {port}，请选择目标输入",
+                                    arguments: ["port": pendingConnection.port]
+                                ), systemImage: "link")
+                                Button(workflowText(languageStore, "workflow.connection.cancel")) {
+                                    clearConnection()
+                                }
+                                    .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
+                                .workflowNodeControl()
                             }
-                                .buttonStyle(WorkbenchGlassButtonStyle(compact: true))
-                .workflowNodeControl()
+                            .font(.caption)
+                            .padding(8)
+                            .workbenchPanel(cornerRadius: 8)
                         }
-                        .font(.caption)
-                        .padding(8)
-                        .workbenchPanel(cornerRadius: 8)
-                        .padding(10)
+                        if let connectionIssue {
+                            Text(connectionIssue.message(language: languageStore))
+                                .font(.caption).foregroundStyle(.orange)
+                                .padding(8).workbenchPanel(cornerRadius: 8)
+                        }
                     }
-                    if let connectionIssue {
-                        Text(connectionIssue.message(language: languageStore))
-                            .font(.caption).foregroundStyle(.orange)
-                            .padding(8).workbenchPanel(cornerRadius: 8)
-                            .padding(.top, pendingConnection == nil ? 10 : 48).padding(.leading, 10)
-                    }
+                    .padding(10)
+                    .frame(width: operationRect.width, height: operationRect.height, alignment: .topLeading)
+                    .position(x: operationRect.midX, y: operationRect.midY)
                 }
                 if self.graph == nil {
                     WorkflowEmptyCanvasMessage(title: workflowText(languageStore, "workflow.canvas.empty"),
@@ -1191,6 +1208,27 @@ private struct WorkflowCanvasDotGrid: View {
     }
 }
 
+struct WorkflowLiveStepAnchor: PreferenceKey {
+    struct Step: Identifiable {
+        let id: UUID
+        let status: WorkflowStepStatus
+        let scale: CGFloat
+        let bounds: Anchor<CGRect>
+    }
+
+    static var defaultValue: [Step] { [] }
+
+    static func reduce(value: inout [Step], nextValue: () -> [Step]) {
+        value.append(contentsOf: nextValue())
+    }
+
+    static func center(for badge: CGRect, in visible: CGRect) -> CGPoint {
+        let area = visible.insetBy(dx: 8, dy: 8)
+        return CGPoint(x: min(max(badge.midX, area.minX + badge.width / 2), area.maxX - badge.width / 2),
+                       y: min(max(badge.midY, area.minY + badge.height / 2), area.maxY - badge.height / 2))
+    }
+}
+
 private struct WorkflowNodeToolbarAnchor: PreferenceKey {
     struct Payload {
         let bounds: Anchor<CGRect>
@@ -1433,7 +1471,22 @@ private struct WorkflowNodeCard: View {
                 }.allowsHitTesting(false)
                 Spacer(minLength: 0)
                 if let status = controller.presentationStatus(for: node.id) {
-                    WorkflowStatusBadge(status: status.status, comparison: .matching, scale: scale)
+                    let live = (status.status == .running || status.status == .cancelling)
+                        && controller.activePresentationRun?.steps.contains {
+                            $0.node.id == node.id && $0.status == status.status
+                        } == true
+                    Group {
+                        if live {
+                            // The node retains its header width. Draw its live label in viewport coordinates.
+                            WorkflowStatusBadge(status: status.status, comparison: .matching, scale: scale)
+                                .fixedSize().hidden().accessibilityHidden(true)
+                                .anchorPreference(key: WorkflowLiveStepAnchor.self, value: .bounds) {
+                                    [.init(id: node.id, status: status.status, scale: scale, bounds: $0)]
+                                }
+                        } else {
+                            WorkflowStatusBadge(status: status.status, comparison: .matching, scale: scale)
+                        }
+                    }
                         .frame(maxWidth: 92 * scale)
                         .help(WorkflowCanvasPresentation.statusTitle(status.status, language: languageStore))
                         .allowsHitTesting(false)
