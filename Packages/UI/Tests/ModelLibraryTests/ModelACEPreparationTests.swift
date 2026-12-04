@@ -894,7 +894,9 @@ private struct ACEFileFixture: Sendable {
             f.clean()
         }
         if managedParent != nil {
-            try #require(ModelDirectory(f.state.deletingLastPathComponent()).identity.device != ModelDirectory(f.destination).identity.device)
+            let stateDevice = try ModelDirectory(f.state.deletingLastPathComponent()).identity.device
+            let modelDevice = try ModelDirectory(f.destination).identity.device
+            try #require(stateDevice != modelDevice)
         }
         func recordsFolder(for modelFolder: URL) -> URL {
             managedParent == nil ? modelFolder : f.state.appendingPathComponent("Set Aside/" + modelFolder.lastPathComponent)
