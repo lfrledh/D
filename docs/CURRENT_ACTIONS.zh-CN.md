@@ -8,6 +8,8 @@ r6、r7 已快进接纳，远端 main 读回 `8b0afce9b52ab6595da9651ce9875350e9
 
 普通候选的两次 Qwen 首次对话都在 4,096 token 上限结束，思考已保存，正文为空。Finder 双击取得了目标项目，但原窗口未在五秒内显示目标画布。I012 在旁白稳定后的屏外查找再次卡死。中英文外部资料失联提示、跨卷恢复和编辑器撤销已有普通 App 证据。
 
+普通模型库已完成 ACE 准备中退出、重开、另选型号及删除这份专属测试副本，外盘实增 38,199,173,120 字节。50 节点画布、聊天及快速生成的性能记录共有 21 个合格手势区间，另三次节点窗口缩放保留原始读数。逐次结果、未取得的指标及具名失败见[性能表](tasks/D-REL-01-perf.tsv)和[任务回执](tasks/D-REL-01.md#r8--视图更新的计数边界)。[本轮普通 App 实图与逐项验收](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r8/review/review-609857ad.html)
+
 ## r7 交付时的记录
 
 普通候选和 Archive 已生成。产品源码为 `792f96a36835b908ad46d7e2e3fea1ea53fa7a29`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用从[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r7/candidates/792f96a36835b908ad46d7e2e3fea1ea53fa7a29/D.app) 启动。r6 候选和 r5 回退保留；r6 与 r7 一起等待用户审计后接纳到 main。
