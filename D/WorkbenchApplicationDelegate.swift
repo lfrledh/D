@@ -158,7 +158,11 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func bringWorkbenchForward() -> Bool {
-        guard let window = workbenchWindow, window.isVisible || window.isMiniaturized else { return false }
+        guard let window = workbenchWindow, window.isVisible || window.isMiniaturized else {
+            WorkbenchModel.r8FinderEvent("bringUnavailable", window: workbenchWindow)
+            return false
+        }
+        WorkbenchModel.r8FinderEvent("bringExisting", window: window)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         return true
@@ -271,9 +275,15 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
     }
     func windowDidBecomeKey(_ notification: Notification) { previousWindowDelegate?.windowDidBecomeKey?(notification) }
     func windowDidResignKey(_ notification: Notification) { previousWindowDelegate?.windowDidResignKey?(notification) }
-    func windowDidBecomeMain(_ notification: Notification) { previousWindowDelegate?.windowDidBecomeMain?(notification) }
+    func windowDidBecomeMain(_ notification: Notification) {
+        previousWindowDelegate?.windowDidBecomeMain?(notification)
+        WorkbenchModel.r8FinderEvent("becameMain", window: notification.object as? NSWindow,
+                                    detail: "registered=\((notification.object as? NSWindow) === workbenchWindow)")
+    }
     func windowDidResignMain(_ notification: Notification) { previousWindowDelegate?.windowDidResignMain?(notification) }
     func windowWillClose(_ notification: Notification) {
+        WorkbenchModel.r8FinderEvent("willClose", window: notification.object as? NSWindow,
+                                    detail: "registered=\((notification.object as? NSWindow) === workbenchWindow)")
         previousWindowDelegate?.windowWillClose?(notification)
         if let window = notification.object as? NSWindow, window === workbenchWindow { inputGeometry = nil }
     }
