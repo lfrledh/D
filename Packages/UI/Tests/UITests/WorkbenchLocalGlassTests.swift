@@ -362,14 +362,23 @@ private actor LocalGlassNoInference: InferenceEngine {
             window.contentView = host
             for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
             let region = try #require(children(host).compactMap { $0 as? WorkbenchWindowDragRegion.View }.first)
-            #expect(region.bounds.width >= 72 && region.bounds.height == 36)
+            // HIT-01 reserves the full top strip, including its 8 pt top inset.
+            #expect(region.bounds.width == host.bounds.width)
+            #expect(region.bounds.height == WorkbenchDesign.Shell.stripTop + WorkbenchDesign.Height.bar)
             #expect(region.owner?.root?.titlebar?.window === window)
             let probe = try #require(children(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
             let scroll = try #require(probe.enclosingScrollView)
             try #require(!probe.isHiddenOrHasHiddenAncestor && !scroll.isHiddenOrHasHiddenAncestor && !scroll.visibleRect.isEmpty)
             try #require(probe.navigationAllowed())
             let frameView = try #require(host.superview)
-            for local in [CGPoint(x: region.bounds.midX - 10, y: 2), CGPoint(x: region.bounds.midX, y: region.bounds.midY), CGPoint(x: region.bounds.midX + 10, y: 32)] {
+            // Test a blank section between the traffic lights and the centered navigation capsule.
+            // Points at midX now belong to the navigation buttons, not the window drag owner.
+            let controls = try #require(window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost)
+            let controlsEnd = region.convert(controls.bounds, from: controls).maxX
+            let navigationStart = region.bounds.midX - WorkbenchDesign.Shell.navWidth / 2
+            try #require(controlsEnd + 24 < navigationStart)
+            let blankX = (controlsEnd + navigationStart) / 2
+            for local in [CGPoint(x: blankX - 10, y: 2), CGPoint(x: blankX, y: region.bounds.midY), CGPoint(x: blankX + 10, y: 32)] {
                 let point = region.convert(local, to: nil)
                 let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
                 try #require(hit === region)

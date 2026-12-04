@@ -4,6 +4,23 @@ import AppKit
 /// AX press is unsupported by some hosted SwiftUI virtual controls. Deliver the
 /// same down/up pair at their real geometry; callers must assert the action result.
 @MainActor enum HostingControlClick {
+    /// A SwiftPM test runner has no NSApplication.run() loop. Dispatch its AppKit system
+    /// notifications while it acquires the key window, before synthesizing any user input.
+    static func presentKeyWindow(_ window: NSWindow) {
+        let app = NSApplication.shared
+        app.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while !window.isKeyWindow && Date() < deadline {
+            let slice = Date(timeIntervalSinceNow: 0.02)
+            if let event = app.nextEvent(matching: .appKitDefined, until: slice, inMode: .default, dequeue: true) {
+                app.sendEvent(event)
+            }
+            if app.isActive && !window.isKeyWindow { window.makeKey() }
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
     static func diagnoseTree(in root: NSView) {
         var pending: [NSObject] = [root], visited = Set<ObjectIdentifier>(), rows = 0
         var completeProtocol = 0, roleProtocol = 0, identifiers = 0

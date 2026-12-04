@@ -143,8 +143,13 @@ extension WorkflowClosurePresentationTests {
             #expect(!english.isEmpty && english != "—" && english != chinese[i])
         }
         #expect(sharedLibraryErrorText(SharedLibraryError.duplicateName(raw), language: language).utf8.suffix(raw.utf8.count).elementsEqual(raw.utf8))
-        #expect(sharedLibraryErrorText(WorkflowIssue(raw), language: language) == raw)
-        #expect(sharedLibraryErrorText(SharedLibraryError.corruptedMetadata(raw), language: language).hasSuffix(raw))
+        // Unknown diagnostics are retained on the cause and kept separate from the public summary.
+        let unknown = WorkflowIssue(raw)
+        let corrupt = SharedLibraryError.corruptedMetadata(raw)
+        #expect(sharedLibraryErrorText(unknown, language: language) == "Failed")
+        #expect(sharedLibraryErrorText(corrupt, language: language) == "Library metadata needs recovery.")
+        #expect(unknown.reason == raw)
+        #expect(corrupt.localizedDescription.hasSuffix(raw))
     }
 }
 

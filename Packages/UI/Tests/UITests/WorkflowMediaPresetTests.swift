@@ -31,7 +31,7 @@ struct WorkflowMediaPresetTests {
         try language.select("zh-Hans")
         let chinese = language.text("workflow.musicCapabilities.optionalNotes", fallback: "missing")
         #expect(chinese.contains("音符和和声均未提供时不约束音符"))
-        #expect(chinese.contains("所有音高OFF条件，而不是省略条件"))
+        #expect(chinese.contains("所有音高 OFF 条件，而不是省略条件"))
         #expect(chinese.contains("连接和声时仍与音符条件合并"))
         let chineseBoundary = language.text("workflow.musicCapabilities.conditioning", fallback: "missing")
         #expect(chineseBoundary.contains("近似"))
@@ -134,7 +134,7 @@ struct WorkflowMediaPresetTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        window.makeKeyAndOrderFront(nil); app.activate()
+        HostingControlClick.presentKeyWindow(window)
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
             if window.isVisible && window.isKeyWindow && host.window === window { break }

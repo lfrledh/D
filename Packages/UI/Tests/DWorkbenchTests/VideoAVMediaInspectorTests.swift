@@ -342,7 +342,8 @@ struct VideoAVMediaInspectorTests {
             let original = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
             try original.write(to: file)
             let reopened = try await ProjectStore.open(at: project)
-            #expect(await reopened.snapshot().schemaVersion == 19)
+            // 540c51ff introduced schema 20. Migrations target the current manifest and preserve the v18 backup below.
+            #expect(await reopened.snapshot().schemaVersion == ProjectManifest.currentSchemaVersion)
             #expect(try Data(contentsOf: project.appendingPathComponent(ProjectStore.versionEighteenBackupFilename)) == original)
             #expect(try await reopened.workflowData(published.record.reference) == Data("kept text".utf8))
             try await reopened.close()

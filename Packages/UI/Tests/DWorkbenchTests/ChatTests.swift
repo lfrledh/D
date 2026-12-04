@@ -123,7 +123,7 @@ struct ChatTests {
         // legacy seed is readable, but must not be filled from current settings.
         if seed != nil {
             let before = try await store.chatState()
-            await #expect(throws: WorkflowIssue("seed 需要完整 UInt64 十进制整数。")) {
+            await #expect(throws: WorkflowIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required")) {
                 try await store.saveChatState(state, expectedRevision: state.revision)
             }
             #expect(try await store.chatState() == before)
@@ -800,7 +800,7 @@ struct ChatTests {
         let (store, engine, chat) = try await fixture()
         let sessionID = try chat.newSession()
         try chat.updateDraft("中文👩🏽‍💻 unchanged", sessionID: sessionID)
-        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT1sAAAAASUVORK5CYII=")!
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP4/x8AAwAB//wl3FEAAAAASUVORK5CYII=")!
         _ = try await chat.addPastedPNG(png, sessionID: sessionID)
         let attachment = try #require(chat.state.sessions.first?.attachments.first)
         #expect(try await store.workflowData(attachment.reference) == png)

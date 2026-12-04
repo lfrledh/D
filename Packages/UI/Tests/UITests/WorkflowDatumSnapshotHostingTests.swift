@@ -157,7 +157,10 @@ struct WorkflowDatumSnapshotHostingTests {
         let list = WorkflowDatum.list(element: .number(unit: "s"), items: [.init(id: "b", value: .number(2, unit: "s")), .init(id: "a", value: .number(1, unit: "s"))])
         #expect(WorkflowDatumSnapshotText.render(list, language: language) == "List · Number (s)\n[1]\n  2.0 s\n\n[2]\n  1.0 s")
         let result = WorkflowDatum.result(.init(status: .failed, expected: .text, issues: ["原始 diagnostic"]))
-        #expect(WorkflowDatumSnapshotText.render(result, language: language).contains("Failed\n\nResult · Text\n\nValue not provided\n\n原始 diagnostic"))
+        // Old, unnumbered issues have a localized public summary. The stored diagnostic survives.
+        #expect(WorkflowDatumSnapshotText.render(result, language: language) == "Failed\n\nResult · Text\n\nValue not provided\n\nFailed")
+        guard case .result(let stored) = result else { Issue.record("Expected stored result"); return }
+        #expect(stored.issues == ["原始 diagnostic"])
         #expect(WorkflowDatumSnapshotText.render(.enumeration("A", choices: ["A", "B"]), language: language) != WorkflowDatumSnapshotText.render(.enumeration("A", choices: ["A", "C"]), language: language))
         #expect(WorkflowDatumSnapshotText.render(.list(element: .text, items: []), language: language) != WorkflowDatumSnapshotText.render(.list(element: .number(unit: nil), items: []), language: language))
         #expect(WorkflowDatumSnapshotText.render(result, language: language) != WorkflowDatumSnapshotText.render(.result(.init(status: .failed, expected: .boolean, issues: ["原始 diagnostic"])), language: language))

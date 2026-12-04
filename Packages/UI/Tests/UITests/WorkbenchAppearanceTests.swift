@@ -138,8 +138,7 @@ import Testing
         root.addSubview(receiver); root.addSubview(editor)
         let window = NSWindow(contentRect: root.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = root
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        HostingControlClick.presentKeyWindow(window)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         defer { receiver.cancel(); window.close() }
         try #require(window.isKeyWindow)
@@ -604,8 +603,10 @@ import Testing
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.close() }
+        let app = NSApplication.shared, previousPolicy = app.activationPolicy()
+        app.setActivationPolicy(.regular)
+        defer { window.orderOut(nil); window.close(); app.setActivationPolicy(previousPolicy) }
+        HostingControlClick.presentKeyWindow(window)
         func settle() {
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))

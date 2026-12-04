@@ -18,6 +18,8 @@ final class FixtureWheel: NSEvent {
  override var windowNumber: Int { number }
  override var locationInWindow: NSPoint { point }
  override var type: NSEvent.EventType { .scrollWheel }
+ override var timestamp: TimeInterval { base.timestamp }
+ override var modifierFlags: NSEvent.ModifierFlags { base.modifierFlags }
  override var scrollingDeltaY: CGFloat { base.scrollingDeltaY }
  override var scrollingDeltaX: CGFloat { base.scrollingDeltaX }
  override var hasPreciseScrollingDeltas: Bool { base.hasPreciseScrollingDeltas }

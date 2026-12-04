@@ -128,15 +128,8 @@ struct WorkflowCanvasViewportHostingTests {
         func wheelEvent(at point: CGPoint, horizontal: Bool, owner: NSScrollView) throws -> NSEvent {
             let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                 wheelCount: 2, wheel1: horizontal ? 0 : -24, wheel2: horizontal ? -24 : 0, wheel3: 0))
-            let located = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: point,
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 0, pressure: 0))
-            cg.location = try #require(located.cgEvent).location
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-                                    value: Int64(window.windowNumber))
-            let event = try #require(NSEvent(cgEvent: cg))
+            // Quartz supplies wheel deltas; associate them with this fixture's actual NSWindow.
+            let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: window, point: point)
             try #require(event.type == .scrollWheel && event.windowNumber == window.windowNumber,
                          "The synthesized wheel must identify this window")
             try #require(abs(event.locationInWindow.x - point.x) < 1
@@ -234,8 +227,7 @@ struct WorkflowCanvasViewportHostingTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        HostingControlClick.presentKeyWindow(window)
         for _ in 0..<40 {
             if window.isVisible && window.isKeyWindow && host.window === window { break }
             try await Task.sleep(for: .milliseconds(10))
@@ -343,15 +335,8 @@ struct WorkflowCanvasViewportHostingTests {
                    units: CGScrollEventUnit = .pixel) throws -> NSEvent {
             let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units,
                 wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
-            // NSEvent converts AppKit's bottom-left coordinates to Quartz's screen coordinates.
-            let located = try #require(NSEvent.mouseEvent(with: .mouseMoved,
-                location: windowPoint, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: target.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
-            cg.location = try #require(located.cgEvent).location
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.windowNumber))
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent,
-                                    value: Int64(target.windowNumber))
-            let event = try #require(NSEvent(cgEvent: cg))
+            // Quartz supplies wheel deltas; associate them with this fixture's actual NSWindow.
+            let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: target, point: windowPoint)
             try #require(event.windowNumber == target.windowNumber)
             try #require(abs(event.locationInWindow.x - windowPoint.x) < 1
                 && abs(event.locationInWindow.y - windowPoint.y) < 1,

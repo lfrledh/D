@@ -401,8 +401,8 @@ private struct MetadataHostProbe: NSViewRepresentable {
             .testingOverlayState(WorkbenchSidebarState(leading: false, trailing: false)))
         host.frame = CGRect(x: 0, y: 0, width: 1600, height: 900)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
-        app.activate(ignoringOtherApps: true)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        HostingControlClick.presentKeyWindow(window)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(300)); host.layoutSubtreeIfNeeded()
         try #require(window.isKeyWindow)
@@ -602,7 +602,7 @@ extension WorkflowWorkspacePresentationTests {
         try reopened.redo()
         #expect(reopened.metadata.savedQueries[saved]?.query.scope == other)
         let dynamic = SharedLibraryScopeSummary.title(.init(mode: .currentProject), text: text)
-        #expect(dynamic == (languageID == "en" ? "Current project instance when used" : "使用时的当前项目实例"))
+        #expect(dynamic == (languageID == "en" ? "Current Project Instance When Used" : "使用时的当前项目实例"))
         let project = SharedLibraryScopeSummary.title(.init(mode: .project, projectID: scope.projectID), text: text)
         #expect(project.contains(try #require(scope.projectID).uuidString))
         #expect(!project.contains(try #require(scope.instanceID).uuidString))
@@ -1422,7 +1422,8 @@ extension WorkflowWorkspacePresentationTests {
         let failedID = try await c.requestCollection(sources, owner: owner, folderID: UUID(), requestID: UUID())
         let failed = SharedLibraryCollectionFeedback(requestID: failedID, context: feedback.context)
         await c.processCollectionRequests { _ in throw WorkflowIssue("controlled classification failure") }
-        #expect(failed.status(in: c) == .failed(.init("controlled classification failure", code: "container.issue.collectionClassifyPending", arguments: ["causeCode": "DWorkbench.WorkflowIssue"])))
+        // The collection receipt carries the stable presentation cause, not the Swift type name.
+        #expect(failed.status(in: c) == .failed(.init("controlled classification failure", code: "container.issue.collectionClassifyPending", arguments: ["causeCode": "workflow.stepStatus.failed"])))
         #expect(feedback.status(in: c) == .completed)
         #expect(await f.engine.submissions == 0)
         try await other.close(); try await f.close()

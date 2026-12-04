@@ -54,14 +54,15 @@ import Testing
         #expect(t("container.saveSettings") == "保存设置")
         #expect(t("metadata.panel.workspace.saveOnly") == "重试保存")
         #expect(t("container.collectionDefaultDestination") == "不添加标签直接保存")
-        #expect(t("container.library.collected") == "已保存到资产库")
-        #expect(t("container.collectionSettings") == "设置")
+        // TEXT-01/02 distinguish the project asset library and collection rules.
+        #expect(t("container.library.collected") == "已保存到项目资产库")
+        #expect(t("container.collectionSettings") == "收集规则…")
         #expect(t("container.collectConfirmed") == "自动将合格候选保存到项目资产库")
         #expect(t("container.otherGates.pending") != t("container.otherGates.saved"))
         #expect(t("container.enlarge") != t("container.viewFullContent"))
         try language.select("en")
         #expect(t("container.batch", ["index": "3"]) == "Batch 3")
-        #expect(t("container.runCount", ["inputs": "2", "repetitions": "4", "total": "8"]) == "2 inputs × 4 repetitions each = 8 downstream runs")
+        #expect(t("container.runCount", ["inputs": "2", "repetitions": "4", "total": "8"]) == "Inputs: 2 × repetitions per input: 4 = downstream runs: 8")
         #expect(t("container.useContinue", ["count": "2"]) == "Use Selected Items and Continue (2)")
         #expect(t("modelAcquisition.available", ["selected": "3", "available": "1"]) == "3 selected; 1 can be downloaded now.")
         #expect(t("container.collectionDefaultDestination") == "Save without adding tags")
@@ -80,7 +81,7 @@ import Testing
         for _ in 0..<20 where live.picker.titleOfSelectedItem != "Use Original File (Do Not Copy)" { await Task.yield() }
         #expect(live.picker.indexOfSelectedItem == 1 && !live.note.isHidden)
         #expect(live.picker.titleOfSelectedItem == "Use Original File (Do Not Copy)")
-        #expect(panel.title == "Import Asset" && panel.prompt == "Choose File…")
+        #expect(panel.title == "Import Assets" && panel.prompt == "Choose File…")
         live.picker.selectItem(at: 0); live.selectionChanged()
         #expect(live.note.isHidden && live.picker.titleOfSelectedItem == "Copy to Project (Default)")
     }

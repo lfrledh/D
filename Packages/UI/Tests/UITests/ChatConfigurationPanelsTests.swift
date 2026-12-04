@@ -39,6 +39,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
 @MainActor struct ChatConfigurationPanelsTests {
     @Test func chatPresetFileFailureCodesReachTheCurrentLanguage() throws {
         let language = UILanguageStore(preferredLanguages: ["en"])
+        // TEXT-01 (4c5c8cd1) names these 对话预设 in both actions and errors.
         let inputs = [(Data(), "emptyOrTooLarge"),
                       (Data(#"{"version":2,"presets":[]}"#.utf8), "unsupportedVersion"),
                       (Data(#"{"version":1,"presets":[],"extra":true}"#.utf8), "unsupportedFields")]
@@ -50,7 +51,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
                 try language.select("en")
                 #expect(workflowText(language, try #require(issue.code)).contains("chat preset"))
                 try language.select("zh-Hans")
-                #expect(workflowText(language, try #require(issue.code)).contains("聊天预设"))
+                #expect(workflowText(language, try #require(issue.code)).contains("对话预设"))
             }
         }
     }
@@ -67,7 +68,7 @@ private actor ConfigurationPanelEngine: InferenceEngine {
                 try language.select("en")
                 #expect(workflowText(language, try #require(issue.code)).hasPrefix("Unable to read"))
                 try language.select("zh-Hans")
-                #expect(workflowText(language, try #require(issue.code)) == "无法读取此聊天预设文件。请确认文件完整，或重新导出后再试。")
+                #expect(workflowText(language, try #require(issue.code)) == "无法读取此对话预设文件。请确认文件完整，或重新导出后再试。")
                 #expect(issue.localizedDescription == original)
             }
         }

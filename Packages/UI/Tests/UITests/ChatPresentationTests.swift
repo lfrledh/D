@@ -192,7 +192,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
         defer { window.close() }
-        window.makeKeyAndOrderFront(nil); app.activate()
+        HostingControlClick.presentKeyWindow(window)
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
             if window.isVisible && window.isKeyWindow && host.window === window { break }
@@ -1167,7 +1167,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
 
     @Test func attachmentMessageRealViewFixture() async throws {
         let (chat, model, store, root) = try await fixture(ChatState(), prepare: { store in
-            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==")!
+            let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")!
             let published = try await store.publishWorkflowAsset(data: png, mediaType: "image/png",
                 metadata: .init(width: 1, height: 1), name: "草图.png", operationID: "d.asset.import")
             let attachment = ChatAttachment(name: "草图.png", reference: published.record.reference)

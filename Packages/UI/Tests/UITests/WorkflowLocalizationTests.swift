@@ -301,7 +301,7 @@ struct WorkflowLocalizationTests {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        window.makeKeyAndOrderFront(nil); app.activate()
+        HostingControlClick.presentKeyWindow(window)
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
             if window.isVisible && window.isKeyWindow && host.window === window { break }

@@ -515,8 +515,7 @@ extension WorkflowCanvasHostingTests {
         window.isReleasedWhenClosed = false; window.contentView = host
         // Establish and verify this test process's window prerequisites before
         // interpreting an absent accessibility element as a product failure.
-        window.makeKeyAndOrderFront(nil)
-        application.activate(ignoringOtherApps: true)
+        HostingControlClick.presentKeyWindow(window)
         defer { window.close() }
         for _ in 0..<100 {
             host.layoutSubtreeIfNeeded()

@@ -126,12 +126,15 @@ import Testing
     }
 
     @Test func menuResourcesAreRealBilingualSentences() throws {
-        let keys = ["recent", "recentEmpty", "import", "export", "showLeft", "hideLeft", "showRight", "hideRight", "zoomIn", "zoomOut", "actualSize", "fit", "showWorkbench", "run", "generate", "runSettings", "pause", "resume", "stop", "retrySave", "workflow", "blankFlow", "templates", "stale", "guide"]
+        let keys = ["recent", "recentEmpty", "import", "export", "showLeft", "hideLeft", "showRight", "hideRight", "actualSize", "fit", "showWorkbench", "run", "generate", "runSettings", "pause", "resume", "stop", "retrySave", "blankFlow", "templates", "stale", "guide"]
         for locale in ["zh-Hans", "en"] {
             let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
-            for key in keys {
-                let value = systemMenuText(language, key)
-                #expect(!value.isEmpty && value != "—" && !value.contains("systemMenu."))
+            // The real Commands use CommonText for Zoom In, Zoom Out and Workflow.
+            let common: [CommonText] = [.zoomInCanvas, .zoomOutCanvas, .workflow]
+            let labels = keys.map { ($0, systemMenuText(language, $0)) }
+                + common.map { ($0.rawValue, $0.text(language)) }
+            for (key, value) in labels {
+                #expect(!value.isEmpty && value != "—" && value != key && !value.contains("systemMenu."))
             }
         }
     }

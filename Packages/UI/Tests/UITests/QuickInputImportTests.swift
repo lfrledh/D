@@ -41,7 +41,9 @@ struct QuickInputImportTests {
         #expect(result.display(zh)?.contains("用户原名.png") == true)
         #expect(result.display(en)?.contains("用户原名.png") == true)
         #expect(result.display(zh) != result.display(en))
-        #expect(result.message == raw && result.failures[0].raw == raw)
+        // QuickInputImport.Result.message uses the default display language; raw remains separate.
+        #expect(result.message == "用户原名.png: 只接受本地文件 URL。")
+        #expect(result.failures[0].raw == raw)
         #expect(result.published == 1 && result.bound == 0 && !result.cancelled)
         let unknown = QuickInputImport.Failure(WorkflowIssue("backend原始诊断 0x37"))
         #expect(unknown.display(en) == en.text("workflow.stepStatus.failed", fallback: "missing"))

@@ -56,7 +56,7 @@ struct WorkflowPortDragTests {
         root.addSubview(output); root.addSubview(input); root.addSubview(editor)
         let window = NSWindow(contentRect: root.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = root
-        window.makeKeyAndOrderFront(nil); app.activate(ignoringOtherApps: true)
+        HostingControlClick.presentKeyWindow(window)
         defer { output.cancel(); input.cancel(); window.close(); app.setActivationPolicy(oldPolicy) }
         try await Task.sleep(for: .milliseconds(150))
         try #require(window.isKeyWindow)

@@ -176,7 +176,8 @@ struct WorkflowAudioProgramsTests {
             #expect(registered.format.sampleRate == sourceRate)
 
             #expect(throws: AudioMediaError.invalidMedia(
-                "WAV 输出的采样率字段只能表示整数；源采样率为 44100.5 Hz，请显式选择输出采样率"
+                "WAV 输出的采样率字段只能表示整数；源采样率为 44100.5 Hz，请显式选择输出采样率",
+                presentationCode: "media.audio.invalidMedia.wavSampleRateNotInteger", arguments: ["sampleRate": "44100.5"]
             )) {
                 try WorkflowAudioPrograms.transform(at: source, registered: registered,
                                                     range: nil, sampleRate: nil, channels: nil)

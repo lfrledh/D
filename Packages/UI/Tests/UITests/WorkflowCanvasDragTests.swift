@@ -59,7 +59,8 @@ struct WorkflowCanvasDragTests {
                     expected.addPath(stroke.path.cgPath); expected.setLineWidth(6)
                     expected.setStrokeColor(NSColor(Color.primary.opacity(0.75)).cgColor); expected.strokePath()
                 }
-                expected.addPath(stroke.path.cgPath); expected.setLineWidth(2.5)
+                // Reference from WorkbenchDesign.Stroke.selection (2 pt), with round connection endpoints.
+                expected.addPath(stroke.path.cgPath); expected.setLineCap(.round); expected.setLineWidth(2)
                 expected.setStrokeColor(NSColor(stroke.color).cgColor); expected.strokePath()
             }
             let length = actual.bytesPerRow * actual.height
