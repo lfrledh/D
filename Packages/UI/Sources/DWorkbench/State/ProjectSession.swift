@@ -673,8 +673,10 @@ public final class ProjectSession {
         } catch { report(error, context: "无法创建项目", contextCode: "state.context.createProjectFailed") }
     }
 
-    public func openProject(at url: URL) async {
-        guard !isChangingProject else { return }
+    /// Returns the generation of the physically opened project. A partial recovery can change
+    /// the visible store without completing this request.
+    @discardableResult public func openProject(at url: URL) async -> UUID? {
+        guard !isChangingProject else { return nil }
         isChangingProject = true
         defer { isChangingProject = false }
 
@@ -688,7 +690,7 @@ public final class ProjectSession {
             } else {
                 report(error, context: "无法打开项目；请连接外置磁盘或重新选择项目", contextCode: "state.context.openProjectFailed")
             }
-            return
+            return nil
         }
         if let store {
             do {
@@ -701,30 +703,35 @@ public final class ProjectSession {
                         settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
                         rememberProject()
                         if !isBusy { await recoverArtifacts(in: store) }
-                        advanceWorkflowOpening()
-                    } else {
-                        await relocateOpenProject(store, lease: lease)
+                        return completeProjectOpening(store, lease: lease)
                     }
-                    return
+                    return await relocateOpenProject(store, lease: lease)
                 }
             } catch {
                 await access.release(lease)
                 report(error, context: "无法访问所选项目，请检查磁盘连接和权限", contextCode: "state.context.selectedProjectUnavailable")
-                return
+                return nil
             }
         }
         guard await closeForProjectChange() else {
             await access.release(lease)
-            return
+            return nil
         }
         do {
             let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
             try await activate(candidate, lease: lease)
-            advanceWorkflowOpening()
+            return completeProjectOpening(candidate, lease: lease)
         } catch {
             await access.release(lease)
             report(error, context: "无法打开项目；请连接外置磁盘或重新选择项目", contextCode: "state.context.openProjectFailed")
+            return nil
         }
+    }
+
+    private func completeProjectOpening(_ target: ProjectStore, lease: LocationAccess.Lease) -> UUID? {
+        guard store === target, projectLease?.id == lease.id else { return nil }
+        advanceWorkflowOpening()
+        return errorMessage == nil ? workflowOpeningID : nil
     }
 
     public func restoreLastProject() async {
@@ -751,21 +758,21 @@ public final class ProjectSession {
         catch { await access.release(lease); throw error }
     }
 
-    private func relocateOpenProject(_ previousStore: ProjectStore, lease: LocationAccess.Lease) async {
+    private func relocateOpenProject(_ previousStore: ProjectStore, lease: LocationAccess.Lease) async -> UUID? {
         // Workflow services retain the Store/runtime that owns their saved and pending
         // results. Replacing only the audio controller would leave a usable-looking
         // workflow attached to closed file descriptors and an obsolete runtime.
         guard workflow == nil, workflowOpenTask == nil, workflowCapture == nil, projectQuick == nil, chat == nil else {
             await access.release(lease)
             reportIssue(WorkflowIssue("流程工作台仍持有当前项目。请先将项目移回原位置，完成录音绑定并保存、关闭项目，再移动后重新打开；现有图稿与原声均保留。", code: "state.notice.relocateWorkflowHeld"))
-            return
+            return nil
         }
         guard !isRegisteringTextModel, !isRegisteringAudioModel, !isRegisteringVideoModel, text?.hasPendingCandidate != true,
               await prepareOwnedAudioNavigation(), await drainForClose() else {
             audio?.resumeAdmissions()
             await access.release(lease)
             reportIssue(WorkflowIssue("请先完成模型校验并处理文字候选，再重新定位项目。", code: "state.notice.relocatePendingModelOrText"))
-            return
+            return nil
         }
         await drainVideoPreview()
         await videoCreationWriteTail?.value
@@ -822,12 +829,13 @@ public final class ProjectSession {
             if let audio, let documentID = activeDocumentID, activeDocument?.kind == .audio {
                 _ = await audio.refreshInspection(contextID: audio.contextID, documentID: documentID)
             }
-            advanceWorkflowOpening()
+            return completeProjectOpening(relocated, lease: lease)
         } catch {
             audio?.resumeAdmissions()
             if projectLease?.id != lease.id { await access.release(lease) }
             report(error, context: "重新定位尚未完成；作品与记录已保留，请检查所选位置后重试", contextCode: "state.context.relocationIncomplete")
             if store !== previousStore { advanceWorkflowOpening() }
+            return nil
         }
     }
 

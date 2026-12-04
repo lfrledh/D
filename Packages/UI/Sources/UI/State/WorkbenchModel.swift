@@ -824,13 +824,10 @@ public final class WorkbenchModel {
     }
 
     private func openSelectedProject(at url: URL) async -> Bool {
-        let previousOpening = projectSession.workflowOpeningID
         projectSession.clearError()
         viewers.suspend()
-        await projectSession.openProject(at: url)
-        return projectSession.workflowOpeningID != previousOpening && projectSession.errorMessage == nil
-            && projectSession.currentStore?.rootURL.standardizedFileURL.resolvingSymlinksInPath()
-               == url.standardizedFileURL.resolvingSymlinksInPath()
+        guard let opened = await projectSession.openProject(at: url) else { return false }
+        return !projectSession.isChangingProject && projectSession.workflowOpeningID == opened && projectSession.errorMessage == nil
     }
     public func closeProject() async { _ = await requestClose() }
     public func requestClose() async -> Bool {
