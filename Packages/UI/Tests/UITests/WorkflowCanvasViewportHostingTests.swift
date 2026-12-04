@@ -256,6 +256,19 @@ struct WorkflowCanvasViewportHostingTests {
             registry: controller.registry)
         let viewport = clip.bounds.size
         try #require(viewport.width > 0 && viewport.height > 0)
+        func accessibilityElements(_ root: NSObject) -> [any NSAccessibilityProtocol] {
+            var pending = [root], seen = Set<ObjectIdentifier>()
+            var result: [any NSAccessibilityProtocol] = []
+            while let item = pending.popLast(), seen.count < 2_000 {
+                guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
+                if let ax = item as? any NSAccessibilityProtocol {
+                    result.append(ax)
+                    pending += (ax.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
+                }
+                if let view = item as? NSView { pending += view.subviews }
+            }
+            return result
+        }
         func selectTool(_ hand: Bool) async throws {
             func handControl() throws -> HostingControlClick.Element {
                 let value = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
