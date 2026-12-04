@@ -155,3 +155,5 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 英文全新单次生成的任务框实际预填了中文“请写一个简短的创作提案。”，来源是 `WorkflowLanguageOperations.swift` 的 task 默认值。第一次输入验收只核对子串，把英文追加在该句后，已保留这次原始记录。该默认值超出本批 97 行改写范围，归 R010。原始界面读数在 `normal/en/j2-single-function-en/last-ax.txt`。
 
 两次 J5 真实运行中，普通窗口底部清楚显示 “Verifying model integrity” 和“正在校验模型完整性”。同一画面左上方的步骤标签被侧栏遮住；该标签虽能通过辅助功能读取，无法作为文字在画面中可见的证据。任务状态、步骤状态和运行阶段的逐项来源及截图坐标分别见本轮 `workers/text-native/status-source.tsv`、`workers/text-native/j5-live-pixel-review.json`。
+
+内盘录制暂存耗尽时，英文普通窗口实际显示 Quick Generation Has Unsaved Changes、系统错误 28 及 Continue Using D。空间恢复后，在原窗口选择继续使用，再正常退出，配置已归还。这里命中的是 Quick 自动项目退出提示；规格第 4 项要求的具名项目“还有结果没有保存”仍缺对应实图。工作窗口的原图在本轮 `native/support-run-5506c337-8b89-4eaf-9c7b-44bf094280e9/unsaved-after-instruments-enospc.png`。
