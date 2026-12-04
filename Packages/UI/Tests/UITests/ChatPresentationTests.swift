@@ -210,9 +210,7 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
             let popupContainer = try #require(host.superview)
             let popup = try #require(views(popupContainer).compactMap { $0 as? WorkbenchPopupOverlay }.first)
             defer { popup.cancel(restoreFocus: false) }
-            let group = try #require(views(popup).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "generation" })
-            group.performClick(nil)
-            try await settle()
+            // D-UI-MENU-01 WP4 (6a2a8b44) places Generate directly in the user-message menu.
             let button = try #require(views(popup).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "generate" })
             return button.isEnabled
         }
