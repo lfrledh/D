@@ -5,6 +5,26 @@ import Testing
 
 @Suite("VLM shared form and response closeout")
 struct WorkflowLanguageCloseoutTests {
+    @Test func newLanguageLimitsRespectOutputAndContextWithoutMigratingSavedParameters() throws {
+        for limit in [2048, 4096, 8192] {
+            let defaults = WorkflowLanguageOperations.tokenDefaults(inputLimit: 32768, outputLimit: limit, context: 32768)
+            #expect(defaults.input == 8192)
+            #expect(defaults.output == min(4096, limit))
+        }
+        let shorter = WorkflowLanguageOperations.tokenDefaults(inputLimit: 8192, outputLimit: 8192, context: 8192)
+        #expect(shorter.input == 4096 && shorter.output == 4096)
+        let minimum = WorkflowLanguageOperations.tokenDefaults(inputLimit: 8192, outputLimit: 8192, context: 4096)
+        #expect(minimum.input == 2048 && minimum.output == 2048)
+        for id in ["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
+            var node = try #require(WorkflowRegistry.standard.operation(id)).definition.makeNode()
+            #expect(node.parameters["maximumOutputTokens"]?.integer == 4096)
+            #expect(node.parameters["maximumPromptTokens"]?.integer == 8192)
+            node.parameters["maximumOutputTokens"] = .integer(256)
+            let restored = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+            #expect(restored.parameters["maximumOutputTokens"]?.integer == 256)
+        }
+    }
+
     @Test func layeredSupportUsesExactProfileAndPreservesSavedChoice() throws {
         let profiles = try TextModelProfiles.registeredVLM()
         #expect(profiles.contains { $0.quantizationBits == 4 })

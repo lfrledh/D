@@ -3,12 +3,26 @@ import Foundation
 
 /// New language nodes use typed values; historical M0 operation IDs retain their meaning.
 enum WorkflowLanguageOperations {
+    // Prefer the output allowance while reserving the minimum input in a short context.
+    // Frozen nodes serialize their own parameters; this policy is never applied on decode.
+    static func tokenDefaults(inputLimit: Int, outputLimit: Int, context: Int) -> (input: Int, output: Int) {
+        let inputFloor = min(2048, inputLimit)
+        let output = min(4096, outputLimit, context - inputFloor)
+        return (min(8192, inputLimit, context - output), output)
+    }
+
+    static func tokenDefaults(visual: Bool) -> (input: Int, output: Int) {
+        let context = visual ? 262_144 : 32_768
+        return tokenDefaults(inputLimit: context, outputLimit: visual ? 262_144 : 8192, context: context)
+    }
+
     static let operations: [WorkflowOperation] = [language,
         makeLanguage(id: WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B", visual: true),
         makeLanguage(id: WorkflowModelRoutes.qwen38, title: "Qwen3.8-27B", visual: true), video]
     static let modelField = WorkflowFieldDefinition("modelID", "模型内容身份", .text(multiline: false), .text(""))
     static let language = makeLanguage(id: "d.model.language", title: "Qwen2.5 Instruct · 兼容", visual: false)
     static func makeLanguage(id: String, title: String, visual: Bool) -> WorkflowOperation {
+        let tokens = tokenDefaults(visual: visual)
         let visualInputs: [WorkflowPortDefinition] = visual ? [
             .init("images", "有序参考图像", kinds: [.image, .list], required: false, assetListKind: .image),
             .init("video", "视频（2 FPS抽帧，无音频理解）", kinds: [.video, .list], required: false, assetListKind: .video)] : []
@@ -26,8 +40,8 @@ enum WorkflowLanguageOperations {
         outputs: [.init("output", "结果", kinds: WorkflowDataKind.allCases), .init("raw", "原始模型文字", kinds: [.text])],
         fields: [.init("task", "任务", .text(multiline: true), .text("请写一个简短的创作提案。")),
             .init("outputMode", "输出", .choice(visual ? ["text", "json", "response"] : ["text", "json"]), .text("text")),
-            .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(2048)),
-            .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(256)),
+            .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(tokens.input)),
+            .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(tokens.output)),
             .init("temperature", "温度", .decimal, .decimal(0.7)), .init("topP", "Top P", .decimal, .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text),
         validate: { node in
             guard (1...(visual ? 262144 : 32768)).contains(try WorkflowScalarReader.integer("maximumPromptTokens", in: node)),

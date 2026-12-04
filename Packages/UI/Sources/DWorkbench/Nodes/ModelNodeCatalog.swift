@@ -103,10 +103,10 @@ public enum ModelNodeCatalog {
     }
 
     private static let textParameters: [ModelNodeParameter] = [
-        ModelNodeParameter(id: "maximumPromptTokens", title: "modelNode.owned.c025", defaultValue: "2048",
+        ModelNodeParameter(id: "maximumPromptTokens", title: "modelNode.owned.c025", defaultValue: String(WorkflowLanguageOperations.tokenDefaults(visual: false).input),
                            acceptedValues: "modelNode.owned.c026",
                            detail: "modelNode.owned.c027", isAdjustable: true),
-        ModelNodeParameter(id: "maximumOutputTokens", title: "modelNode.owned.c028", defaultValue: "256",
+        ModelNodeParameter(id: "maximumOutputTokens", title: "modelNode.owned.c028", defaultValue: String(WorkflowLanguageOperations.tokenDefaults(visual: false).output),
                            acceptedValues: "modelNode.owned.c029",
                            detail: "modelNode.owned.c030", isAdjustable: true),
         ModelNodeParameter(id: "temperature", title: "modelNode.owned.c031", defaultValue: "0.7",

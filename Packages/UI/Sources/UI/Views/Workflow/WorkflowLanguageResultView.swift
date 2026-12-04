@@ -10,6 +10,7 @@ struct WorkflowLanguageResultView: View {
     var transient: WorkflowLanguageContent? = nil
     var streaming = ""
     var end: WorkflowLanguageEnd? = nil
+    var outputLimit: Int? = nil
     var pendingSave = false
     @State private var loaded: WorkflowLanguageContent?
     @State private var loadedReference: WorkflowAssetReference?
@@ -33,7 +34,7 @@ struct WorkflowLanguageResultView: View {
                     Text(content.rawText).textSelection(.enabled)
                 }
                 if let end = end ?? content.end, end.interrupted {
-                    Text(workflowText(language, PartialOutputPresentation.key(end, reasoningOnly: content.reasoningOnly)))
+                    Text(PartialOutputPresentation.notice(end, reasoningOnly: content.reasoningOnly, outputLimit: outputLimit, language: language))
                         .font(.caption).foregroundStyle(.secondary)
                     Text(workflowText(language, "partial.contract")).font(.caption).foregroundStyle(.secondary)
                 }
@@ -112,6 +113,14 @@ struct WorkflowCallLanguagePresentation {
 }
 
 enum PartialOutputPresentation {
+    @MainActor static func notice(_ end: WorkflowLanguageEnd, reasoningOnly: Bool,
+                                  outputLimit: Int?, language: UILanguageStore?) -> String {
+        if end.cause == .length, reasoningOnly, let outputLimit, outputLimit > 0 {
+            return workflowText(language, "chat.notice.outputLimitDuringThinking", arguments: ["limit": String(outputLimit)])
+        }
+        return workflowText(language, key(end, reasoningOnly: reasoningOnly))
+    }
+
     static func key(_ end: WorkflowLanguageEnd, reasoningOnly: Bool) -> String {
         end.noticeKey(reasoningOnly: reasoningOnly)
     }

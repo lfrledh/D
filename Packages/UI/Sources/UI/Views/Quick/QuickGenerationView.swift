@@ -752,7 +752,7 @@ struct QuickGenerationView: View {
                 WorkflowLanguageResultView(store: quick.store, reference: references(run).first { $0.kind == .text },
                     transient: quick.presentedLanguageRunID == run.id ? quick.presentedLanguageResult : nil,
                     streaming: quick.activeRunID == run.id ? quick.visibleStreamingText : "",
-                    end: run.languageEnd, pendingSave: quick.pendingSaveRunID == run.id || quick.saveIssue != nil)
+                    end: run.languageEnd, outputLimit: run.draft.node.parameters["maximumOutputTokens"]?.integer, pendingSave: quick.pendingSaveRunID == run.id || quick.saveIssue != nil)
             }
             ForEach(Array(run.outputs.keys.sorted()), id: \.self) { key in
                 if let text = run.outputs[key]?.datum?.text, !WorkflowModelRoutes.isLanguage(run.draft.node.operationID) {

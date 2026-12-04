@@ -5410,6 +5410,7 @@
     "partial.length": "已达到输出上限，回答未完整生成。可提高“输出 token 上限”后重新生成。",
     "partial.stopped": "已停止生成，已生成的内容保留。",
     "partial.interrupted": "生成中断，已生成的内容保留。",
+    "chat.notice.outputLimitDuringThinking": "已达到输出上限（{limit} token），模型还在思考，没有写出回答。可以在设置里调高输出上限后重新生成。",
     "partial.lengthReasoning": "已达到输出上限，尚未生成正文。可提高“输出 token 上限”后重新生成。",
     "partial.stoppedReasoning": "已停止生成，尚未生成正文。已生成的思考内容保留。",
     "partial.interruptedReasoning": "生成中断，尚未生成正文。已生成的思考内容保留。",

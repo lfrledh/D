@@ -5410,6 +5410,7 @@
     "partial.length": "The output limit was reached before the answer was complete. Increase “Maximum output tokens” and regenerate.",
     "partial.stopped": "Generation stopped. The generated content is kept.",
     "partial.interrupted": "Generation was interrupted. The generated content is kept.",
+    "chat.notice.outputLimitDuringThinking": "The output limit ({limit} tokens) was reached while the model was still thinking, so no answer was written. Raise the output limit in settings and regenerate.",
     "partial.lengthReasoning": "The output limit was reached before an answer was generated. Increase “Maximum output tokens” and regenerate.",
     "partial.stoppedReasoning": "Generation stopped before an answer was produced. The generated reasoning is kept.",
     "partial.interruptedReasoning": "Generation was interrupted before an answer was produced. The generated reasoning is kept.",

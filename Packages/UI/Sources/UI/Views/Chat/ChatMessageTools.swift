@@ -291,8 +291,9 @@ struct ChatMessageNoticeView: View {
                 }
                 let summary = keys.map { workflowText(language, ($0.hasPrefix("phase.") ? "chat." : "chat.clarity.") + $0) }.joined(separator: " · ")
                 if let attempt, let end = attempt.languageEnd, end.interrupted {
-                    Text(workflowText(language, PartialOutputPresentation.key(end,
-                        reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false)))
+                    Text(PartialOutputPresentation.notice(end,
+                        reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
+                        outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
                         .foregroundStyle(.secondary)
                     if keys.contains("notSaved") { Text(workflowText(language, "partial.notSaved")).foregroundStyle(.red) }
                 } else if let code = LowMemoryExecutionPresentation.nonExecutionCode(attempt?.executionRecords) {
