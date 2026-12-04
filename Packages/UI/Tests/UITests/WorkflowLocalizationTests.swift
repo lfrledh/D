@@ -357,8 +357,9 @@ struct WorkflowLocalizationTests {
         func checkMenu(status: String) async throws {
             for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
-                if let menu = HostingControlClick.control("workflow-management-menu", in: host),
-                   let label = menu.label, label.contains(graphName), label.contains(status) { return }
+                let titles = HostingControlClick.displayedStrings(in: host)
+                if HostingControlClick.contains("workflow-management-menu", in: host),
+                   titles.contains(graphName + ", " + status) { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
             Issue.record("The workflow menu did not announce its graph name and \(status)")
