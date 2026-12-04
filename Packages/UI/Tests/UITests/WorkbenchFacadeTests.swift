@@ -43,10 +43,13 @@ struct WorkbenchFacadeTests {
         #expect(await facade.requestClose())
         let fileReference = try #require((path as NSURL).fileReferenceURL())
         let pathWithoutDirectoryHint = URL(fileURLWithPath: path.path, isDirectory: false)
-        for incoming in [fileReference, pathWithoutDirectoryHint, path] {
+        for (kind, incoming) in [("file reference", fileReference), ("path without directory hint", pathWithoutDirectoryHint), ("directory", path)] {
             let intent = facade.beginNavigationIntent()
             let before = service.workflowOpeningID
-            #expect(await facade.openProject(at: incoming))
+            let opened = await facade.openProject(at: incoming)
+            let selected = incoming.standardizedFileURL.resolvingSymlinksInPath()
+            let active = service.currentStore?.rootURL.standardizedFileURL.resolvingSymlinksInPath()
+            #expect(opened, "Opening \(kind): URL equal=\(active == selected), path equal=\(active?.path == selected.path), issue=\(service.errorCode ?? "none")")
             #expect(service.workflowOpeningID != before)
             #expect(service.manifest?.effectiveInstanceID == project)
             let receipt = try #require(facade.finderPresentation(for: intent))
