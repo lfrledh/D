@@ -146,7 +146,7 @@ struct WorkflowMediaPresetTests {
         var technicalOpened = false
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
-            if pressControl(host, identifier: "canvas-technical-toggle") {
+            if HostingControlClick.press("canvas-technical-toggle", in: host) {
                 technicalOpened = true
                 break
             }
@@ -157,7 +157,7 @@ struct WorkflowMediaPresetTests {
         var strings: Set<String> = []
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
-            strings = renderedStrings(host)
+            strings = HostingControlClick.displayedStrings(in: host)
             if strings.contains("d.video.generate") && strings.contains("50") { break }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -172,7 +172,7 @@ struct WorkflowMediaPresetTests {
         controller.selectedNodeID = music.id
         for _ in 0..<40 {
             host.layoutSubtreeIfNeeded()
-            strings = renderedStrings(host)
+            strings = HostingControlClick.displayedStrings(in: host)
             if strings.contains("d.music.generate") && strings.contains("100") { break }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -271,47 +271,4 @@ struct WorkflowMediaPresetTests {
         try await reopenedStore.close()
     }
 
-    private func renderedStrings(_ root: NSView) -> Set<String> {
-        var values: Set<String> = []
-        var pending: [NSObject] = [root]
-        var visited: Set<ObjectIdentifier> = []
-        while let object = pending.popLast(), visited.count < 2_000 {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
-            let accessibility: (label: String?, value: Any?, children: [Any])?
-            if let element = object as? any NSAccessibilityProtocol {
-                accessibility = (
-                    element.accessibilityLabel() ?? element.accessibilityTitle(),
-                    element.accessibilityValue(),
-                    element.accessibilityChildren() ?? []
-                )
-            } else {
-                accessibility = nil
-            }
-            if let label = accessibility?.label, !label.isEmpty { values.insert(label) }
-            if let value = accessibility?.value as? String, !value.isEmpty { values.insert(value) }
-            if let button = object as? NSButton, !button.title.isEmpty { values.insert(button.title) }
-            if let field = object as? NSTextField, !field.stringValue.isEmpty { values.insert(field.stringValue) }
-            pending.append(contentsOf: (accessibility?.children ?? []).compactMap { $0 as? NSObject })
-            if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
-        }
-        return values
-    }
-
-    private func pressControl(_ root: NSView, identifier: String) -> Bool {
-        var pending: [NSObject] = [root]
-        var visited: Set<ObjectIdentifier> = []
-        while let object = pending.popLast(), visited.count < 2_000 {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
-            if let element = object as? any NSAccessibilityProtocol,
-               element.accessibilityIdentifier() == identifier {
-                return HostingControlClick.send(to: element, in: root)
-            }
-            if let element = object as? any NSAccessibilityProtocol {
-                pending.append(contentsOf: (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject })
-            }
-            if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
-        }
-        print("D_HOSTING_CONTROL", identifier, "lookup-miss")
-        return false
-    }
 }

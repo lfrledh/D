@@ -256,36 +256,23 @@ struct WorkflowCanvasViewportHostingTests {
             registry: controller.registry)
         let viewport = clip.bounds.size
         try #require(viewport.width > 0 && viewport.height > 0)
-        func accessibilityElements(_ root: NSObject) -> [any NSAccessibilityProtocol] {
-            var pending = [root], seen = Set<ObjectIdentifier>()
-            var result: [any NSAccessibilityProtocol] = []
-            while let item = pending.popLast(), seen.count < 2_000 {
-                guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
-                if let ax = item as? any NSAccessibilityProtocol {
-                    result.append(ax)
-                    pending += (ax.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
-                }
-                if let view = item as? NSView { pending += view.subviews }
-            }
-            return result
-        }
         func selectTool(_ hand: Bool) async throws {
-            func handControl() throws -> any NSAccessibilityProtocol {
-                try #require(accessibilityElements(host).first {
-                    $0.accessibilityIdentifier() == "workflow-canvas-hand" && $0.accessibilityRole() == .button
-                })
+            func handControl() throws -> HostingControlClick.Element {
+                let value = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
+                try #require(value.role == .button)
+                return value
             }
             let button = try handControl()
-            #expect(button.accessibilityLabel() == "手形")
-            if button.isAccessibilitySelected() != hand {
+            #expect(button.label == "手形")
+            if button.selected != hand {
                 try #require(HostingControlClick.send(to: button, in: host))
             }
             for _ in 0..<20 {
                 host.layoutSubtreeIfNeeded()
-                if try handControl().isAccessibilitySelected() == hand { break }
+                if try handControl().selected == hand { break }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            let selected = try handControl().isAccessibilitySelected()
+            let selected = try handControl().selected
             try #require(selected == hand)
         }
         try await selectTool(false)

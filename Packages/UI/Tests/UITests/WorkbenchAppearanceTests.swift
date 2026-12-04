@@ -614,21 +614,12 @@ import Testing
         settle()
         // Never interpret an invalid fixture as a successful hit test.
         try #require(window.isVisible && window.isKeyWindow && host.window === window)
-        func element(_ id: String) throws -> any NSAccessibilityProtocol {
-            var pending: [NSObject] = [host], seen = Set<ObjectIdentifier>()
-            while let object = pending.popLast(), seen.count < 2000 {
-                guard seen.insert(ObjectIdentifier(object)).inserted else { continue }
-                if let value = object as? any NSAccessibilityProtocol {
-                    if value.accessibilityIdentifier() == id { return value }
-                    pending += (value.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
-                }
-                if let view = object as? NSView { pending += view.subviews }
-            }
-            throw NSError(domain: "Missing hosted button " + id, code: 1)
+        func element(_ id: String) throws -> HostingControlClick.Element {
+            try #require(HostingControlClick.control(id, in: host))
         }
         for id in ["circle", "icon", "primary", "row"] {
             let button = try element(id)
-            let frame = button.accessibilityFrame()
+            let frame = button.frame
             try #require(frame.width > 20 && frame.height > 20)
             if let width: CGFloat = ["circle": 40, "icon": 28, "row": 198][id] {
                 try #require(abs(frame.width - width) < 1)

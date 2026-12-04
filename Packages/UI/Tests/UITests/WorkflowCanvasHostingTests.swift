@@ -525,27 +525,18 @@ extension WorkflowCanvasHostingTests {
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
             "Recovery fixture requires a visible key window in the test process")
         try #require(mounted, "Recovery fixture SwiftUI view did not appear")
-        func control(_ identifier: String) async throws -> any NSAccessibilityProtocol {
-            for _ in 0..<100 {
+        func control(_ identifier: String) async throws -> HostingControlClick.Element {
+            for _ in 0..<40 {
                 host.layoutSubtreeIfNeeded()
-                var pending: [NSObject] = [host], visited = Set<ObjectIdentifier>()
-                while let object = pending.popLast(), visited.count < 2_000 {
-                    guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
-                    if let element = object as? any NSAccessibilityProtocol {
-                        if element.accessibilityIdentifier() == identifier { return element }
-                        pending.append(contentsOf: (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject })
-                    }
-                    if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
-                }
+                if let element = HostingControlClick.control(identifier, in: host) { return element }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            HostingControlClick.diagnoseTree(in: host)
             throw WorkflowIssue("Recovery fixture accessibility element was not mounted: " + identifier)
         }
         _ = try await control("dha-hosting-probe")
         let recoveryID = "workflow-run-recovery-" + run.id.uuidString
         let savingButton = try await control(recoveryID)
-        #expect(savingButton.accessibilityLabel() == (locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录"))
+        #expect(savingButton.label == (locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录"))
         c.beforeHistorySave = {}; await engine.configure {}
         #expect(HostingControlClick.send(to: savingButton, in: host))
         for _ in 0..<200 {
@@ -560,7 +551,7 @@ extension WorkflowCanvasHostingTests {
         // computation action. Test-process events do not certify foreground UI.
         host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
         let retryButton = try await control(recoveryID)
-        #expect(retryButton.accessibilityLabel() == (locale == "en" ? "Retry Computation" : "重试计算"))
+        #expect(retryButton.label == (locale == "en" ? "Retry Computation" : "重试计算"))
         #expect(HostingControlClick.send(to: retryButton, in: host))
         for _ in 0..<200 {
             if await engine.calls == 2, !c.isRunning { break }

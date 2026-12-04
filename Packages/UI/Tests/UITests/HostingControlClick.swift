@@ -60,31 +60,97 @@ import AppKit
             "complete", completeProtocol, "role", roleProtocol, "identifiers", identifiers)
     }
 
-    static func contains(_ identifier: String, in root: NSView) -> Bool {
-        var pending: [NSObject] = [root], visited = Set<ObjectIdentifier>()
+    // SwiftUI virtual controls expose AppKit's role protocols. They need not implement
+    // every member of NSAccessibilityProtocol, unlike an NSView.
+    @MainActor struct Element {
+        let native: any NSAccessibilityElementProtocol
+        let object: NSObject
+        var id: String? { native.accessibilityIdentifier?() }
+        var frame: CGRect { native.accessibilityFrame() }
+        var label: String? { value("accessibilityLabel", of: object) as? String }
+        var role: NSAccessibility.Role? {
+            (value("accessibilityRole", of: object) as? String).map { NSAccessibility.Role(rawValue: $0) }
+        }
+        var selected: Bool? {
+            guard object.responds(to: NSSelectorFromString("isAccessibilitySelected")) else { return nil }
+            return (object.value(forKey: "accessibilitySelected") as? NSNumber)?.boolValue
+        }
+    }
+
+    private static func value(_ name: String, of object: NSObject) -> Any? {
+        guard object.responds(to: NSSelectorFromString(name)) else { return nil }
+        return object.value(forKey: name)
+    }
+
+    private static func objects(in root: NSObject) -> [NSObject] {
+        var pending: [NSObject] = [root], visited = Set<ObjectIdentifier>(), result: [NSObject] = []
         while let object = pending.popLast(), visited.count < 2_000 {
             guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
-            if let element = object as? any NSAccessibilityProtocol {
-                if element.accessibilityIdentifier() == identifier { return true }
-                pending.append(contentsOf: (element.accessibilityChildren() ?? []).compactMap { $0 as? NSObject })
-            }
-            if let view = object as? NSView { pending.append(contentsOf: view.subviews) }
+            result.append(object)
+            pending += (value("accessibilityChildren", of: object) as? [NSObject]) ?? []
+            if let view = object as? NSView { pending += view.subviews }
         }
-        return false
+        return result
+    }
+
+    static func button(label: String, inside parent: Element) -> Element? {
+        for object in objects(in: parent.object) {
+            guard let native = object as? any NSAccessibilityElementProtocol else { continue }
+            let button = Element(native: native, object: object)
+            if button.role == .button && button.label == label { return button }
+        }
+        return nil
+    }
+
+    static func control(_ identifier: String, in root: NSView) -> Element? {
+        for object in objects(in: root) {
+            if let native = object as? any NSAccessibilityElementProtocol, native.accessibilityIdentifier?() == identifier {
+                return Element(native: native, object: object)
+            }
+        }
+        return nil
+    }
+
+    static func contains(_ identifier: String, in root: NSView) -> Bool { control(identifier, in: root) != nil }
+
+    static func displayedStrings(in root: NSView) -> Set<String> {
+        var found: Set<String> = []
+        for object in objects(in: root) {
+            let candidates = [value("accessibilityLabel", of: object) as? String,
+                              value("accessibilityTitle", of: object) as? String,
+                              value("accessibilityValue", of: object) as? String,
+                              (object as? NSButton)?.title, (object as? NSTextField)?.stringValue]
+            for case let text? in candidates where !text.isEmpty { found.insert(text) }
+        }
+        return found
+    }
+
+    static func press(_ identifier: String, in root: NSView) -> Bool {
+        guard let element = control(identifier, in: root) else { return false }
+        return send(to: element, in: root)
     }
 
     static func send(to element: any NSAccessibilityProtocol, in root: NSView,
                      unitPoint: CGPoint = CGPoint(x: 0.5, y: 0.5), releaseAt: CGPoint? = nil) -> Bool {
+        send(frame: element.accessibilityFrame(), id: element.accessibilityIdentifier(),
+             in: root, unitPoint: unitPoint, releaseAt: releaseAt)
+    }
+
+    static func send(to element: Element, in root: NSView,
+                     unitPoint: CGPoint = CGPoint(x: 0.5, y: 0.5), releaseAt: CGPoint? = nil) -> Bool {
+        send(frame: element.frame, id: element.id, in: root, unitPoint: unitPoint, releaseAt: releaseAt)
+    }
+
+    private static func send(frame: CGRect, id: String?, in root: NSView,
+                             unitPoint: CGPoint, releaseAt: CGPoint?) -> Bool {
         func reject(_ stage: String) -> Bool {
-            let frame = element.accessibilityFrame()
             let point = root.window.map { root.convert($0.convertPoint(fromScreen: CGPoint(x: frame.midX, y: frame.midY)), from: nil) }
-            print("D_HOSTING_CONTROL", element.accessibilityIdentifier() ?? "no-id", stage,
+            print("D_HOSTING_CONTROL", id ?? "no-id", stage,
                 "frame", frame, "rootPoint", String(describing: point), "bounds", root.bounds,
                 "window", root.window?.windowNumber ?? -1, "visible", root.window?.isVisible ?? false)
             return false
         }
         guard let window = root.window else { return reject("no-window") }
-        let frame = element.accessibilityFrame()
         guard frame.width > 0, frame.height > 0,
               frame.minX.isFinite, frame.minY.isFinite else { return reject("invalid-frame") }
         func location(_ unit: CGPoint) -> CGPoint {
@@ -94,6 +160,18 @@ import AppKit
         let point = location(unitPoint)
         let releasePoint = releaseAt.map(location) ?? point
         guard root.bounds.contains(root.convert(point, from: nil)) else { return reject("outside-root") }
+        return send(from: point, to: releaseAt == nil ? nil : releasePoint, in: window)
+    }
+
+    /// Coordinates are in the event window. Queue release before down as a native
+    /// AppKit control may synchronously track drag/up when it receives mouse-down.
+    static func send(from point: CGPoint, to destination: CGPoint?, in window: NSWindow) -> Bool {
+        let releasePoint = destination ?? point
+        func reject(_ reason: String) -> Bool {
+            print("D_HOSTING_GESTURE", reason, "window", window.windowNumber,
+                  "from", point, "to", releasePoint)
+            return false
+        }
         // AppKit's queued mouse event number round-trips as a signed 16-bit value.
         // Keep the exact identity check; generate an identity representable by that queue.
         let identity = Int.random(in: 1...Int(Int16.max))
@@ -105,8 +183,8 @@ import AppKit
         guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return reject("event-nil") }
         // Queue the complete pair before dispatch: a native control may consume
         // mouse-up synchronously in its mouse-down tracking loop.
-        let drag = releaseAt == nil ? nil : event(.leftMouseDragged)
-        guard releaseAt == nil || drag != nil else { return reject("drag-event-nil") }
+        let drag = destination == nil ? nil : event(.leftMouseDragged)
+        guard destination == nil || drag != nil else { return reject("drag-event-nil") }
         NSApp.postEvent(up, atStart: true)
         if let drag { NSApp.postEvent(drag, atStart: true) }
         NSApp.postEvent(down, atStart: true)
@@ -123,7 +201,7 @@ import AppKit
             return reject("identity-mismatch")
         }
         NSApp.sendEvent(queued)
-        for _ in 0..<(releaseAt == nil ? 1 : 2) {
+        for _ in 0..<(destination == nil ? 1 : 2) {
             guard let remaining = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
                 until: Date(timeIntervalSinceNow: 0.1), inMode: .default, dequeue: true) else { break }
             guard remaining.windowNumber == window.windowNumber, remaining.eventNumber == identity else {

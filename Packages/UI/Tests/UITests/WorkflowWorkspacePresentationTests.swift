@@ -390,14 +390,22 @@ private struct MetadataHostProbe: NSViewRepresentable {
             resolveText: { throw WorkflowIssue("No model") }, resolveImage: { throw WorkflowIssue("No model") }))
         await controller.load(); controller.addExample("text")
         let original = try #require(controller.graph)
-        let a = original.nodes[0], b = original.nodes[1], top = original.nodes[2]
+        let a = try #require(original.nodes.first { $0.operationID == "d.text.input" })
+        let b = try #require(original.nodes.first { $0.operationID == "d.text.rewrite" })
+        let top = try #require(original.nodes.last)
+        try #require(top.operationID == "d.text.confirm")
+        let wire = try #require(original.connections.first { $0.sourceNode == a.id && $0.targetNode == b.id })
         for wire in original.connections { controller.disconnect(wire.id) }
         controller.moveNode(id: a.id, x: 600, y: 450)
         controller.moveNode(id: b.id, x: 900, y: 450)
-        controller.moveNode(id: top.id, x: 650, y: 450)
-        let initial = try #require(controller.graph)
+        let uncoveredPosition = CGPoint(x: 650, y: 690)
+        controller.moveNode(id: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)
+        let camera = WorkflowCanvasViewStateStore()
+        camera.capture(zoom: 1, rawVisibleCenter: CGPoint(x: 735, y: 560), selectedNodeID: nil,
+            for: .init(projectID: controller.projectID, rootGraphID: original.id, bodyPath: [], instanceID: controller.projectInstanceID))
         let host = NSHostingView(rootView: WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
             onImport: { _ in }, onDestination: {}, onPublishText: {}, onReturnText: { _ in })
+            .rememberingCanvas(in: camera)
             .testingOverlayState(WorkbenchSidebarState(leading: false, trailing: false)))
         host.frame = CGRect(x: 0, y: 0, width: 1600, height: 900)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -407,58 +415,79 @@ private struct MetadataHostProbe: NSViewRepresentable {
         try await Task.sleep(for: .milliseconds(300)); host.layoutSubtreeIfNeeded()
         try #require(window.isKeyWindow)
         func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-        func port(_ id: UUID, _ input: Bool) throws -> WorkflowPortDragView {
-            try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }.first { $0.port?.nodeID == id && $0.port?.input == input })
+        func port(_ id: UUID, _ input: Bool, _ name: String) throws -> WorkflowPortDragView {
+            let identity = WorkflowPortIdentity(nodeID: id, port: name, input: input)
+            return try #require(descendants(host).compactMap { $0 as? WorkflowPortDragView }.first {
+                $0.port == identity && $0.window === window && $0.enabled && !$0.isHiddenOrHasHiddenAncestor
+            })
         }
-        func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 611, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1))
-            app.sendEvent(event)
+        func coverPlate() throws -> WorkflowNodePlateView {
+            try #require(descendants(host).compactMap { $0 as? WorkflowNodePlateView }.first { $0.nodeID == top.id })
         }
-        let hidden = try port(a.id, false)
-        let covered = hidden.convert(CGPoint(x: 11, y: 11), to: nil)
-        let hit = host.hitTest(host.superview?.convert(covered, from: nil) ?? covered)
-        #expect(!(hit is WorkflowPortDragView))
-        try send(.leftMouseDown, covered)
-        try send(.leftMouseDragged, CGPoint(x: covered.x + 45, y: covered.y - 20))
-        try await Task.sleep(for: .milliseconds(40))
-        try send(.leftMouseUp, CGPoint(x: covered.x + 45, y: covered.y - 20))
-        try await Task.sleep(for: .milliseconds(100))
+        func center(_ view: NSView) -> CGPoint {
+            view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        }
+        func windowHit(_ point: CGPoint) -> NSView? {
+            let root = host.superview ?? host
+            return root.hitTest(root.superview?.convert(point, from: nil) ?? point)
+        }
+        func settle() async throws {
+            for _ in 0..<8 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
+        }
+        // Overlay the measured output with the front card's title, a draggable part of the plate.
+        let output = try port(a.id, false, wire.sourcePort)
+        let plate = try coverPlate()
+        try #require(plate.scale == 1)
+        let start = center(output)
+        try #require(windowHit(start) === output)
+        let titlePoint = plate.convert(CGPoint(x: plate.bounds.midX,
+            y: WorkbenchDesign.Space.block + WorkflowNodePortLayout.titleHeight / 2), to: nil)
+        controller.moveNode(id: top.id, x: uncoveredPosition.x + start.x - titlePoint.x,
+            y: uncoveredPosition.y - (start.y - titlePoint.y))
+        try await settle()
+        let initial = try #require(controller.graph)
+        let base = WorkflowGraphGeometry(graph: initial).rawPosition(top.id)
+        let covered = center(try port(a.id, false, wire.sourcePort))
+        let owner = windowHit(covered)
+        try #require((owner as? WorkflowNodePlateView)?.nodeID == top.id,
+            "The real window must hit the covering card at the underlying output.")
+        try #require(HostingControlClick.send(from: covered,
+            to: CGPoint(x: covered.x + 45, y: covered.y - 20), in: window))
+        try await settle()
         let moved = try #require(controller.graph)
-        #expect(WorkflowGraphGeometry(graph: moved).rawPosition(top.id) == CGPoint(x: 695, y: 470))
-        #expect(WorkflowGraphGeometry(graph: moved).rawPosition(a.id) == CGPoint(x: 600, y: 450))
-        #expect(moved.connections.isEmpty)
-        controller.undo(); #expect(controller.graph == initial)
-        // Move the cover away. Real AppKit down/drag/up must connect either direction.
-        controller.moveNode(id: top.id, x: 650, y: 690)
-        try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
+        try #require(WorkflowGraphGeometry(graph: moved).rawPosition(top.id) == CGPoint(x: base.x + 45, y: base.y + 20))
+        try #require(WorkflowGraphGeometry(graph: moved).rawPosition(a.id) == CGPoint(x: 600, y: 450) && moved.connections.isEmpty)
+        controller.undo()
+        try #require(controller.graph == initial)
+        controller.moveNode(id: top.id, x: uncoveredPosition.x, y: uncoveredPosition.y)
+        let uncovered = try #require(controller.graph)
         for reverse in [false, true] {
-            let output = try port(a.id, false), input = try port(b.id, true)
-            let from = (reverse ? input : output).convert(CGPoint(x: 11, y: 11), to: nil)
-            let to = (reverse ? output : input).convert(CGPoint(x: 11, y: 11), to: nil)
-            try send(.leftMouseDown, from); try send(.leftMouseDragged, to); try send(.leftMouseUp, to)
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(controller.graph?.connections.count == 1)
-            #expect(controller.graph?.connections.first?.sourceNode == a.id)
-            #expect(controller.graph?.connections.first?.targetNode == b.id)
-            #expect(controller.graph?.connections.first?.sourcePort == "output")
-            #expect(controller.graph?.connections.first?.targetPort == "input")
+            try await settle()
+            let output = try port(a.id, false, wire.sourcePort), input = try port(b.id, true, wire.targetPort)
+            let from = center(reverse ? input : output), to = center(reverse ? output : input)
+            try #require(windowHit(from) === (reverse ? input : output))
+            try #require(windowHit(to) === (reverse ? output : input))
+            try #require(HostingControlClick.send(from: from, to: to, in: window))
+            try await settle()
+            let graph = try #require(controller.graph)
+            try #require(graph.connections.count == 1)
+            let added = try #require(graph.connections.first)
+            try #require(added.sourceNode == a.id && added.sourcePort == wire.sourcePort
+                && added.targetNode == b.id && added.targetPort == wire.targetPort)
             controller.undo()
-            try await Task.sleep(for: .milliseconds(80))
+            try #require(controller.graph == uncovered)
         }
+        try await settle()
+        // Select the body below the title. The title toggles collapse and the port dots own connections.
+        let front = try coverPlate()
+        let body = front.convert(CGPoint(x: front.bounds.midX, y: front.bounds.midY), to: nil)
+        try #require(windowHit(body) === front)
+        try #require(HostingControlClick.send(from: body, to: nil, in: window))
+        try await settle()
+        try #require(controller.selectedNodeID == top.id && controller.selectedNodeIDs.isSubset(of: [top.id]))
         // Click the actual top card's delete affordance through its native geometry.
-        var pending: [NSObject] = [host], visited = Set<ObjectIdentifier>()
-        var delete: (any NSAccessibilityProtocol)?
-        while let object = pending.popLast(), visited.count < 3000 {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
-            if let value = object as? any NSAccessibilityProtocol {
-                if value.accessibilityIdentifier() == "workflow-node-delete-" + top.id.uuidString { delete = value; break }
-                pending += (value.accessibilityChildren() ?? []).compactMap { $0 as? NSObject }
-            }
-            if let view = object as? NSView { pending += view.subviews }
-        }
-        let button = try #require(delete)
+        let actions = try #require(HostingControlClick.control("workflow-node-actions-" + top.id.uuidString, in: host))
+        let button = try #require(HostingControlClick.button(label: CommonText.deleteNode.text(nil), inside: actions))
         try #require(HostingControlClick.send(to: button, in: host, unitPoint: CGPoint(x: 0.3, y: 0.5)))
         try await Task.sleep(for: .milliseconds(100))
         #expect(controller.graph?.nodes.contains { $0.id == top.id } == false)
