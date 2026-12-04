@@ -49,7 +49,7 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
             en ? ["Quick Generation","Node Workflow","Left Sidebar","Right Sidebar","Zoom In","Zoom Out","Actual Size","Show All Nodes","Type Legend"] : ["快速生成","节点工作流","左边栏","右边栏","放大","缩小","实际大小","显示全部节点","类型图例"],
             en ? ["Start Generation","Run Settings…","Pause","Continue","Stop","Retry Saving"] : ["开始生成","运行设置…","暂停","继续","停止","重试保存"],
             en ? ["Switch Workflow","New Workflow","New from Template","Configure Inputs and Outputs…","Set Export Folder…","Add Current Document to Workflow…","Create Custom Node…","Manage Custom Nodes…"] : ["切换工作流","新建工作流","从模板新建","设置输入与输出…","设置导出文件夹…","将当前文稿添加到工作流…","组合为自定义节点…","管理自定义节点…"],
-            en ? ["Show Workbench","Library","Model Library","Downloads","Creations and References"] : ["显示工作台","资源库","模型库","下载","创作与资料"],
+            en ? ["Show Workbench","Library","Model Library","Downloads"] : ["显示工作台","资源库","模型库","下载"],
             en ? ["Feature Guide","Third-Party Notices","Support the Developer…"] : ["功能指南","第三方声明","支持开发者…"]
         ]
         func normalized(_ title: String) -> String {
@@ -87,7 +87,11 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
             let menu = header.menus.firstMatch
             XCTAssertTrue(menu.waitForExistence(timeout: 3), name)
             let rows = menu.children(matching: .menuItem).allElementsBoundByIndex
-            let actual = rows.map { normalized(title(of: $0)) }.filter(owned.contains)
+            let titles = rows.map { normalized(title(of: $0)) }
+            if name == (en ? "Window" : "窗口") || name == (en ? "File" : "文件") {
+                XCTAssertFalse(titles.contains(en ? "Creations and References" : "创作与资料"), name)
+            }
+            let actual = titles.filter(owned.contains)
             XCTAssertEqual(actual, expected, name)
             let observed = try XCTUnwrap(native.menus[name]).filter { owned.contains(normalized($0.title)) }
             XCTAssertEqual(observed.map { normalized($0.title) }, actual, name)

@@ -39,6 +39,27 @@ public struct ProjectChooserView: View {
         return copy
     }
 
+    /// Access to named projects when the automatic workspace could not be opened.
+    @MainActor public static func recovering(model: WorkbenchModel, library: ModelLibraryModel,
+                                             language: UILanguageStore) -> some View {
+        ProjectChooserView(recentProjects: model.recentProjects, isBusy: model.isChangingProject,
+            onNew: { Task { await model.newProject() } },
+            onOpen: { Task { await model.openProject() } },
+            onRecent: { id in Task { await model.openRecentProject(id: id) } },
+            onModels: { library.presentManagement() })
+            .workbenchConfirmation(consistencyText(language, "error.incomplete"), isPresented: Binding(
+                get: { model.errorMessage != nil }, set: { if !$0 { model.clearError() } })) {
+                Button(workflowText(language, "common.done")) { model.clearError() }
+            } message: {
+                WorkbenchIssueText(raw: model.errorMessage ?? "", key: model.projectSession.errorCode,
+                                   arguments: model.projectSession.errorArguments)
+            }
+            .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }),
+                            title: CommonText.modelLibrary.text(language)) {
+                ModelLibraryView(model: library)
+            }
+    }
+
     public var body: some View {
         ScrollView {
             VStack(spacing: 28) {

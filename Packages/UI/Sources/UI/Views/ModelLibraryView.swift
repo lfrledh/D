@@ -59,7 +59,7 @@ public struct ModelLibraryView: View {
             case "unregistered": include = record.registrationState != .registered
             case "attention": include = resource.control.fileState != .verified || record.state == .preparationRequired || record.error != nil ||
                 model.snapshot?.aceFinalizationIssues[record.id] != nil
-            case "unavailable": include = record.availability != .available
+            case "unavailable": include = record.availability != .available || !WorkbenchModelAvailability.offers(catalogID: record.catalogID)
             default: include = true
             }
             let identity = resource.control.role == .execution
@@ -376,6 +376,7 @@ public struct ModelLibraryView: View {
                         Text(resourceTitle(resource)).font(.headline)
                         ModelSpecificationFields(descriptor: descriptor(model.presentationEntry(for: resource.record)), font: .caption)
                         HStack {
+                            if !WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID) { Text(text("unavailable")); Text("·") }
                             Text(fileState(resource)); Text("·"); Text(registration(resource.record.registrationState)); Text("·"); Text(preparation(resource)); Spacer()
                             Text(ModelLibraryModel.formatBytes(resource.record.totalBytes))
                         }.font(.caption).foregroundStyle(.secondary)
@@ -396,7 +397,9 @@ public struct ModelLibraryView: View {
                                 WorkflowTechnicalDetails(value: item.identity)
                                 Text(item.location?.path ?? text("locationUnread", "位置尚未读取")).font(.caption).textSelection(.enabled)
                                 Text(text("readOnlyHelp", "保留既有能力；此配置不由下载库直接管理。无文件扫描或虚构下载历史。")).font(.caption).foregroundStyle(.secondary)
-                                if let location = item.location {
+                                let offered = WorkbenchModelAvailability.offers(configurationIdentity: item.identity)
+                                if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.caption) }
+                                if offered, let location = item.location {
                                     Button(text("local.add")) {
                                         guard presentLocalFiles() else { return }
                                         let presentation = importPresentationID
@@ -410,7 +413,7 @@ public struct ModelLibraryView: View {
                                         }
                                     }.disabled(model.globalOperation != nil)
                                 }
-                                if item.selectable, let action = model.configurationSelectionAction {
+                                if offered, item.selectable, let action = model.configurationSelectionAction {
                                     Button(text("useTarget", "用于：") + (model.currentSelectionTitle ?? text("targetUnavailable", "目标已改变，请重新选择"))) { Task { await action(item) } }.disabled(model.currentSelectionTitle == nil)
                                 }
                             }.padding(.vertical, 6)
@@ -435,6 +438,7 @@ public struct ModelLibraryView: View {
     }
     private func resourceDetail(_ resource: ModelResource) -> some View {
         let record = resource.record, entry = model.presentationEntry(for: resource.record)
+        let offered = WorkbenchModelAvailability.offers(catalogID: record.catalogID)
         return VStack(alignment: .leading, spacing: 16) {
             Text(resourceTitle(resource)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold).padding(.horizontal, WorkbenchDesign.Space.iconLabelGap)
             WorkbenchSheetRows {
@@ -443,7 +447,7 @@ public struct ModelLibraryView: View {
                 LabeledContent(text("preparation", "准备"), value: preparation(resource))
             }
             ModelSpecificationSummary(descriptor: descriptor(entry))
-            if entry?.id == "stable-audio-small-music" { Text(text("stableAudioUse")).font(.caption).foregroundStyle(.secondary) }
+            if !offered { Text(workflowText(language, "model.availability.notInThisVersion")).font(.callout).foregroundStyle(.secondary) }
             Text(entry.map { catalogText($0, field: "memory") } ?? "").font(.caption).foregroundStyle(.secondary)
             WorkbenchSheetRows {
                 field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
@@ -483,14 +487,14 @@ public struct ModelLibraryView: View {
                     (resource.control.requiresTokenizerUpgrade == true && resource.control.role != .execution && record.storage == .external) {
                     Button(text("reverify", "重新校验文件")) { Task { await model.reverify(resource) } }.help(text("reverify.help")).disabled(record.activeLeaseCount > 0 || model.hasActiveWork || model.globalOperation != nil)
                 }
-                if resource.control.fileState == .deleted, entry?.localPreparedOnly != true {
+                if offered, resource.control.fileState == .deleted, entry?.localPreparedOnly != true {
                     Button(text("getSame", "新建下载…")) { model.requestAcquisition(catalogIDs: [record.catalogID]) }
                 }
-                if record.registrationState != .registered {
+                if offered, record.registrationState != .registered {
                     Button(text("register", "登记此资源")) { Task { await model.registerResource(resource) } }.workbenchHelp("MODELS-REGISTER", unavailableReason: model.globalOperation != nil ? consistencyText(language, "help.reason.modelOperation") : resource.control.fileState != .verified ? consistencyText(language, "help.reason.unverified") : record.state == .preparationRequired ? consistencyText(language, "help.reason.prepare") : nil, target: "resource:\(resource.id):\(record.revision)")
                         .disabled(resource.control.fileState != .verified || record.state == .preparationRequired || model.globalOperation != nil)
                 }
-                if record.state == .preparationRequired, preparableResource == record.id {
+                if offered, record.state == .preparationRequired, preparableResource == record.id {
                     Button(text("prepare", "准备独立执行包…")) {
                         let presentation = importPresentationID
                         Task {
@@ -505,14 +509,14 @@ public struct ModelLibraryView: View {
                     Button(text("viewDownload", "查看下载任务")) { model.selectedTask = task.id; model.workspace = "downloads"; expandedTask = task.id; narrowDetail = false }
                 }
                 if record.storage == .external {
-                    if resource.control.role != .execution {
+                    if offered, resource.control.role != .execution {
                         Button(model.rootURL == nil ? text("chooseRootThenCopy", "选择模型库后复制…") : text("copy", "复制到 D 模型库…")) { presentLocalFiles(copying: record.id) }.disabled(!model.canChooseRoot)
                     }
                     Button(text("relink", "重新定位或授权…")) { Task { await model.relink(record.id) } }.disabled(!model.canChooseRoot)
                 } else if record.availability != .available, !recoveryPending {
                     Button(text("relink", "重新定位或授权…")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                 }
-                if (canSelect || model.selectionAction != nil),
+                if offered, (canSelect || model.selectionAction != nil),
                    (resource.control.role == .execution || ModelLibrarySelection.canUse(record, entry: entry, hasPendingAction: model.pendingActions[record.id] != nil)),
                    record.registrationState == .registered, record.state == .installed, record.availability == .available {
                     Button(model.selectionAction == nil ? text("selectResource", "选择此资源") : text("useTarget", "用于：") + (model.currentSelectionTitle ?? text("targetUnavailable", "目标已改变，请重新选择"))) { Task { if let action = model.selectionAction { await action(record.id) } else { await onSelect(record.id) } } }
@@ -616,7 +620,7 @@ public struct ModelLibraryView: View {
             HStack { taskPrimary(task); taskMenu(task) }
             if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
                 Button(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
-                if task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, (task.hasPreparationConsent || resource.record.registrationState != .registered) {
+                if WorkbenchModelAvailability.offers(catalogID: task.catalogID), task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, (task.hasPreparationConsent || resource.record.registrationState != .registered) {
                     Button(text("retryRegistration", "重试登记")) { Task { await model.retryRegistration(task) } }
                         .disabled((resource.record.state == .preparationRequired && !task.hasPreparationConsent) || task.preparationRunning == true || model.globalOperation != nil)
                 }
@@ -656,6 +660,7 @@ public struct ModelLibraryView: View {
         if task.preparationRunning == true { return text("operation.preparing") }
         if task.hasPreparationConsent, task.postActionError != nil { return text("registrationIncomplete") }
         if model.preparedDownloadResource(for: task) != nil { return text("registration.registered") }
+        if !WorkbenchModelAvailability.offers(catalogID: task.catalogID), !task.state.isTerminal { return text("unavailable") }
         if task.state == .queued, !model.queueIsRunning { return text("waitingQueue") }
         if task.state == .completed, task.postActionError != nil, model.currentDownloadResource(for: task)?.record.registrationState != .registered { return text("registrationIncomplete", "下载完成 · 登记未完成") }
         return downloadState(task.state)

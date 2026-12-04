@@ -622,6 +622,7 @@ public actor ModelLibrary {
 
     /// Compatibility entry point for existing explicit install-and-register callers.
     public func install(catalogID: String = ModelCatalog.flux2ID) throws -> ModelID {
+        try requireOffered(catalogID)
         if let existing = disk.records.first(where: { $0.record.catalogID == catalogID && $0.record.storage == .managed && $0.control?.fileState == .verified && $0.deletion == nil }) {
             try requireACERecovery(for: existing.record.id)
             if existing.record.state == .installed { try registerResource(.init(rawValue: existing.record.id.rawValue)) }
@@ -645,6 +646,7 @@ public actor ModelLibrary {
     }
     public func resume(_ id: ModelID) throws {
         try requireAdmission()
+        try requireOffered(stored(id).record.catalogID)
         try requireACERecovery(for: id)
         if try stored(id).record.storage == .managed {
             _ = try continuePartial(.init(rawValue: id.rawValue), postAction: .register); return
@@ -664,6 +666,7 @@ public actor ModelLibrary {
 
     public func restart(_ id: ModelID, resumeQueue: Bool = true) async throws {
         try requireAdmission()
+        try requireOffered(stored(id).record.catalogID)
         guard !cleanupReservations.contains(id), !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于任务，不能重新安装。", presentationCode: "model.failure.modelReinstallBusy") }
         if workers[id] != nil { try await pause(id) }
         try requireIdleWorker()
@@ -701,6 +704,7 @@ public actor ModelLibrary {
 
     private func registerExternal(at selected: URL, catalogID: String, additionOwner: UUID? = nil) async throws -> ModelID {
         try requireAdmission(); try requireIdleWorker(additionOwner: additionOwner)
+        try requireOffered(catalogID)
         let entry = try catalogEntry(catalogID)
         let scope = try ModelScopedLocation(selected)
         let directory = try ModelDirectory(scope.url)
@@ -764,6 +768,7 @@ public actor ModelLibrary {
         try recoverLocalPublication()
         try requireACERecovery(for: sourceID)
         let original = try stored(sourceID)
+        try requireOffered(original.record.catalogID)
         guard original.record.storage == .external,
               [.installed, .preparationRequired].contains(original.record.state) else {
             throw ModelLibraryError.unavailable("请先校验保留原位置的模型，再复制到模型库。", presentationCode: "model.failure.externalVerificationRequired")
@@ -1732,6 +1737,12 @@ public actor ModelLibrary {
             disk.downloads![index].state = phase
         }
     }
+    private func requireOffered(_ catalogID: String) throws {
+        guard WorkbenchModelAvailability.offers(catalogID: catalogID) else {
+            throw ModelLibraryError.unavailable("Model unavailable in this version.", presentationCode: "model.availability.notInThisVersion")
+        }
+    }
+
     private func catalogEntry(_ id: String) throws -> ModelCatalogEntry {
         guard let value = catalog.first(where: { $0.id == id }) else { throw ModelLibraryError.invalidCatalog("不支持的模型目录条目。", presentationCode: "model.failure.catalogEntryUnsupported") }; return value
     }
@@ -1887,6 +1898,7 @@ extension ModelLibrary {
     }
     public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false) throws -> [ModelDownloadTask] {
         try requireAdmission()
+        for id in catalogIDs { try requireOffered(id) }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("请先选择模型库位置。", presentationCode: "model.failure.librarySelectionRequired") }
         try root.validateLocation()
         func existingResource(catalogID: String, recipe: String) -> StoredRecord? {
@@ -1976,6 +1988,7 @@ extension ModelLibrary {
         let id = resource.modelID
         try requireACERecovery(for: id)
         let value = try stored(id)
+        try requireOffered(value.record.catalogID)
         guard value.deletion == nil, value.control?.role != .execution, value.control?.fileState == .verified, value.record.state == .installed else {
             throw ModelLibraryError.unavailable("文件须完整校验并完成必要准备，才能登记。", presentationCode: "model.failure.registrationPrerequisites")
         }
@@ -2060,6 +2073,7 @@ extension ModelLibrary {
         try requireAdmission()
         try requireACERecovery(for: resource.modelID)
         let value = try stored(resource.modelID)
+        try requireOffered(value.record.catalogID)
         guard !cleanupReservations.contains(resource.modelID), value.record.storage == .managed, value.deletion == nil, value.control?.fileState != .deleted else {
             throw ModelLibraryError.unavailable("该资源没有可继续的受管理下载。", presentationCode: "model.failure.managedDownloadNotResumable")
         }
@@ -2133,6 +2147,7 @@ extension ModelLibrary {
     public func retryDownloadRegistration(_ id: UUID, expectedGeneration: UUID) throws {
         try requireAdmission()
         let index = try taskIndex(id), task = disk.downloads![index]
+        try requireOffered(task.catalogID)
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               task.state == .completed, task.postAction == .register,
               !cleanupReservations.contains(task.resourceID.modelID) else { throw ModelLibraryError.busy("下载记录已改变。", presentationCode: "model.failure.downloadRecordChanged") }
@@ -2261,6 +2276,7 @@ extension ModelLibrary {
         do {
             if includePaused {
                 for index in (disk.downloads ?? []).indices where disk.downloads![index].state == .paused {
+                    guard WorkbenchModelAvailability.offers(catalogID: disk.downloads![index].catalogID) else { continue }
                     let id = disk.downloads![index].resourceID.modelID
                     guard aceModelRecoveryIssue(id) == nil else { continue }
                     let deadline = max(disk.downloads![index].earliestRetry ?? .distantPast, try stored(id).control?.retryNotBefore ?? .distantPast)
@@ -2282,7 +2298,8 @@ extension ModelLibrary {
         guard accepting, localAddition == nil, queueError == nil, disk.queueState == .running, workers.isEmpty,
               preparationJobs.isEmpty, copyJob == nil, acePreparationJob == nil, cleanupReservations.isEmpty else { return }
         while let task = disk.downloads?.first(where: {
-            $0.state == .completed && $0.hasPreparationConsent && $0.preparedResourceID == nil && $0.postActionError == nil
+            WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && $0.state == .completed &&
+                $0.hasPreparationConsent && $0.preparedResourceID == nil && $0.postActionError == nil
         }) {
             do { try startDownloadPreparation(task) }
             catch { retainDownloadPreparationFailure(task.id, error: error) }
@@ -2291,7 +2308,7 @@ extension ModelLibrary {
         }
         let currentTime = now()
         if let index = disk.downloads?.firstIndex(where: {
-            aceModelRecoveryIssue($0.resourceID.modelID) == nil &&
+            WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && aceModelRecoveryIssue($0.resourceID.modelID) == nil &&
                 ($0.state == .queued || ($0.state == .waitingRetry && ($0.earliestRetry ?? .distantFuture) <= currentTime))
         }) {
             let task = disk.downloads![index], id = task.resourceID.modelID
@@ -2324,7 +2341,7 @@ extension ModelLibrary {
             }
             return
         }
-        if let next = disk.downloads?.filter({ $0.state == .waitingRetry && aceModelRecoveryIssue($0.resourceID.modelID) == nil }).compactMap(\.earliestRetry).min() {
+        if let next = disk.downloads?.filter({ WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && $0.state == .waitingRetry && aceModelRecoveryIssue($0.resourceID.modelID) == nil }).compactMap(\.earliestRetry).min() {
             let sleepUntil = self.sleepUntil
             retryWake = Task { [weak self] in
                 do { try await sleepUntil(next) }
@@ -2812,8 +2829,9 @@ extension ModelLibrary {
     /// accepted addition still verifies every pinned digest before registration.
     public func inspectLocalCandidates(at url: URL, catalogID: String? = nil, revision: String? = nil,
         validatePrepared: (@Sendable (URL) async throws -> ModelReference)?) async throws -> [ModelLocalFileSelection] {
+        if let catalogID { try requireOffered(catalogID) }
         let scope = try ModelScopedLocation(url), directory = try ModelDirectory(scope.url)
-        let entries = catalog.filter { (catalogID == nil || $0.id == catalogID) && (revision == nil || $0.revision == revision) }
+        let entries = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && (catalogID == nil || $0.id == catalogID) && (revision == nil || $0.revision == revision) }
         let prepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
         let reference: ModelReference?
         if prepared {
@@ -2848,6 +2866,7 @@ extension ModelLibrary {
     /// Explicit chooser inspection only; never called from a view's body or idle refresh.
     public func inspectLocalFiles(at url: URL, catalogID: String,
         validatePrepared: (@Sendable (URL) async throws -> ModelReference)?) async throws -> ModelLocalFileSelection {
+        try requireOffered(catalogID)
         let entry = try catalogEntry(catalogID), scope = try ModelScopedLocation(url)
         let directory = try ModelDirectory(scope.url)
         let isPrepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
@@ -2888,6 +2907,7 @@ extension ModelLibrary {
     private func performLocalAddition(_ selection: ModelLocalFileSelection, storage: ModelStorageKind,
         validatePrepared: (@Sendable (URL) async throws -> ModelReference)?, owner: UUID) async throws -> ModelID {
         try requireAdmission(); try Task.checkCancellation()
+        try requireOffered(selection.catalogID)
         try recoverLocalPublication()
         let scope = try ModelScopedLocation(selection.directory), directory = try ModelDirectory(scope.url)
         defer { withExtendedLifetime(scope) {} }

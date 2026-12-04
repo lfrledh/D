@@ -82,7 +82,7 @@ import Foundation
                 selection: .operation(id: definition.id, modelID: choice.id),
                 facts: [choice.id, descriptor.map { ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments) } ?? "", descriptor.map { ModelNodeUILocalization.owned($0.engine, language: language) } ?? "", consistencyText(language, "copy.verifyBeforeRun")].filter { !$0.isEmpty }))
         }
-        for descriptor in ModelNodeCatalog.entries {
+        for descriptor in ModelNodeCatalog.entries where WorkbenchModelAvailability.offers(descriptorID: descriptor.id) {
             guard !result.contains(where: { $0.item.key == descriptor.id }) else { continue }
             if let kind = modelKind(descriptor), let route = bundledDescriptorOperations[descriptor.id], let definition = registry.operation(route)?.definition {
                 let identity = identity(descriptor, kind: kind)
@@ -91,12 +91,8 @@ import Foundation
                     inputs: Set(definition.inputs.flatMap(\.kinds)), outputs: outputs(definition), readiness: readiness[identity] ?? .unprepared, facts: .init(concepts: SharedLibraryConcept.operation(definition.id).wireValues, producers: [descriptor.modelIdentity])),
                     selection: .operation(id: definition.id, modelID: identity), facts: [descriptor.modelIdentity, descriptor.revision, ModelNodeUILocalization.owned(descriptor.precision, language: language, arguments: descriptor.localizationArguments), ModelNodeUILocalization.owned(descriptor.deploymentNote, language: language)], catalogSelection: true))
             } else {
-                // Reviewed legacy adapters remain discoverable without claiming a new executable node route.
-                let legacyAudio = ["sm-music", "sm-sfx", "medium"].contains(descriptor.id)
-                let singing = descriptor.id == "audio.singing.qixuan"
                 result.append(.init(item: .init(key: descriptor.id, title: ModelNodeUILocalization.owned(descriptor.title, language: language), detail: consistencyText(language, "copy.separateAdapter"),
-                    kind: .model, role: "separate-entry", inputs: legacyAudio ? [.text, .audio] : (singing ? [.record] : []),
-                    outputs: legacyAudio || singing ? [.audio] : [], readiness: .unsupported),
+                    kind: .model, role: "separate-entry", inputs: [], outputs: [], readiness: .unsupported),
                     selection: .unavailable(consistencyText(language, "copy.separateAdapter")),
                     facts: [descriptor.modelIdentity, descriptor.revision, ModelNodeUILocalization.owned(descriptor.engine, language: language)]))
             }

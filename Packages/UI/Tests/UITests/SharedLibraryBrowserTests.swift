@@ -27,7 +27,7 @@ struct SharedLibraryBrowserTests {
                 if entry.item.key == "flux2-klein-4b-q8" { #expect(family.title == "FLUX.2 Klein") }
             }
         }
-        #expect(identities.count == ModelNodeCatalog.entries.count)
+        #expect(Set(identities.keys) == Set(ModelNodeCatalog.entries.filter { WorkbenchModelAvailability.offers(descriptorID: $0.id) }.map(\.id)))
     }
 
     @Test(arguments: [
@@ -668,18 +668,18 @@ struct SharedLibraryBrowserTests {
         #expect(state.query.text == "未保存草稿")
     }
 
-    @Test func exactToolTransferAndLegacyModelFactsRemainDistinctFromReadiness() throws {
+    @Test func exactToolTransferAndRetiredModelVisibility() throws {
         let reference = WorkflowToolReference(id: UUID(), version: 2, digest: String(repeating: "a", count: 64))
         let tool = entry("tool:test", title: "我的工具", kind: .tool, selection: .tool(reference))
         let payload = try #require(SharedLibraryBrowserLogic.canvasTransfer(for: tool))
         #expect(try WorkflowCanvasTransfer.decode(payload.encoded()) == .tool(reference))
         #expect(throws: (any Error).self) { try WorkflowCanvasTransfer.tool(.init(id: reference.id, version: 2, digest: "wrong")).encoded() }
         let projected = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: nil)
-        let audio = try #require(projected.first { $0.id == "sm-music" })
-        #expect(audio.item.outputs == [.audio])
-        #expect(audio.item.inputs.contains(.audio))
-        #expect(audio.item.readiness == .unsupported)
-        #expect(!SharedLibraryBrowserLogic.allows(.use, entry: audio))
+        for id in ["sm-music", "sm-sfx", "medium", "audio.singing.qixuan"] {
+            #expect(ModelNodeCatalog.entries.contains { $0.id == id })
+            #expect(!projected.contains { $0.id == id })
+        }
+        #expect(projected.contains { $0.id == "swift-f0-0.1.2-cpu-v1" })
         let language = try #require(WorkflowRegistry.standard.operation("d.model.language")?.definition)
         #expect(!SharedLibraryProjection.outputs(language).contains(.video))
         #expect(SharedLibraryProjection.outputs(language).contains(.record))

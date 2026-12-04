@@ -57,16 +57,8 @@ struct DApp: App {
                                 automaticWorkspace: false)
                                 .id(model.manifest?.effectiveInstanceID)
                         } else {
-                            HStack {
-                                Button(bootstrap.languageStore.text("command.project.open", fallback: "—")) { Task { await model.openProject() } }
-                                    .keyboardShortcut("o")
-                                Menu(bootstrap.languageStore.text("systemMenu.recent", fallback: "—")) {
-                                    ForEach(model.recentProjects) { recent in
-                                        Button(recent.name) { Task { await model.openRecentProject(id: recent.id) } }
-                                    }
-                                }
-                            }.padding(12)
-                            ProjectDocumentsView(model: model, library: library)
+                            ProjectChooserView.recovering(model: model, library: library, language: bootstrap.languageStore)
+                                .focusedSceneValue(\.recoveringProject, model)
                         }
                     }.task(id: model.manifest?.effectiveInstanceID) {
                         // Recover only the explicitly opened named project. Never
@@ -176,6 +168,17 @@ private struct FinderWindowPresentation: ViewModifier {
     }
 }
 
+private struct RecoveryProjectKey: FocusedValueKey {
+    typealias Value = WorkbenchModel
+}
+
+private extension FocusedValues {
+    var recoveringProject: WorkbenchModel? {
+        get { self[RecoveryProjectKey.self] }
+        set { self[RecoveryProjectKey.self] = newValue }
+    }
+}
+
 private struct WorkbenchCommands: Commands {
     let bootstrap: WorkbenchBootstrap
     let settingsBlocked: Bool
@@ -183,6 +186,7 @@ private struct WorkbenchCommands: Commands {
     @FocusedValue(\.workbenchGeneration) private var generationCommand
     @FocusedValue(\.workbenchCanvas) private var canvasCommands
     @FocusedValue(\.workbenchWorkspace) private var workspace
+    @FocusedValue(\.recoveringProject) private var recoveringProject
     @FocusedValue(\.workbenchAssetExport) private var exportCommand
     @FocusedValue(\.workbenchChat) private var chatCommands
     @Environment(\.openWindow) private var openWindow
@@ -193,6 +197,12 @@ private struct WorkbenchCommands: Commands {
     private var blocked: Bool { bootstrap.isTerminating || modalResourceOperation }
     private var navigationBlocked: Bool { bootstrap.isTerminating || bootstrap.libraryModel?.isChoosingLocation == true || NSApp.modalWindow != nil || NSApp.keyWindow?.attachedSheet != nil }
     private var current: Bool { workspace?.scope.permitsNavigation == true && !navigationBlocked }
+    private var availableRecoveryProject: WorkbenchModel? {
+        guard !blocked, !navigationBlocked, NSApp.keyWindow != nil,
+              let recoveringProject, recoveringProject === bootstrap.model,
+              !recoveringProject.isChangingProject else { return nil }
+        return recoveringProject
+    }
     private var canvas: WorkbenchCanvasCommands? {
         guard workspace?.workflow == true, current, canvasCommands?.scope?.permitsCommands == true else { return nil }
         return canvasCommands
@@ -227,24 +237,29 @@ private struct WorkbenchCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button(label("command.project.new")) {
                 if let workspace, current { workspace.newProject.action() }
+                else if let model = availableRecoveryProject { Task { await model.newProject() } }
                 else if !blocked && NSApp.keyWindow == nil { openWindow(id: "workbench"); Task { await bootstrap.model?.newProject() } }
-            }.keyboardShortcut("n").disabled(navigationBlocked || bootstrap.model == nil || (NSApp.keyWindow != nil && (!current || workspace?.newProject.isEnabled != true)))
+            }.keyboardShortcut("n").disabled(navigationBlocked || bootstrap.model == nil || (NSApp.keyWindow != nil && availableRecoveryProject == nil && (!current || workspace?.newProject.isEnabled != true)))
             Button(label("command.project.open")) {
                 if let workspace, current { workspace.openProject.action() }
+                else if let model = availableRecoveryProject { Task { await model.openProject() } }
                 else if !blocked && NSApp.keyWindow == nil { openWindow(id: "workbench"); Task { await bootstrap.model?.openProject() } }
-            }.keyboardShortcut("o").disabled(navigationBlocked || bootstrap.model == nil || (NSApp.keyWindow != nil && (!current || workspace?.openProject.isEnabled != true)))
+            }.keyboardShortcut("o").disabled(navigationBlocked || bootstrap.model == nil || (NSApp.keyWindow != nil && availableRecoveryProject == nil && (!current || workspace?.openProject.isEnabled != true)))
             Menu(text("recent")) {
                 if let workspace, !workspace.recent.isEmpty {
                     ForEach(workspace.recent.indices, id: \.self) { i in button(workspace.recent[i], title: "") }
                 } else if let model = bootstrap.model, !model.recentProjects.isEmpty {
                     ForEach(model.recentProjects) { project in
                         Button(project.name) {
-                            guard !blocked, NSApp.keyWindow == nil else { return }
-                            openWindow(id: "workbench"); Task { await model.openRecentProject(id: project.id) }
-                        }.disabled(NSApp.keyWindow != nil)
+                            if availableRecoveryProject === model {
+                                Task { await model.openRecentProject(id: project.id) }
+                            } else if !blocked, NSApp.keyWindow == nil {
+                                openWindow(id: "workbench"); Task { await model.openRecentProject(id: project.id) }
+                            }
+                        }.disabled(NSApp.keyWindow != nil && availableRecoveryProject == nil)
                     }
                 } else { Button(text("recentEmpty")) {}.disabled(true) }
-            }.disabled(blocked || (NSApp.keyWindow != nil && !current))
+            }.disabled(blocked || (NSApp.keyWindow != nil && !current && availableRecoveryProject == nil))
         }
         CommandGroup(replacing: .saveItem) {
             Button(label("layoutInteraction.save", "保存更改")) { visibleSave?.action() }
@@ -344,7 +359,6 @@ private struct WorkbenchCommands: Commands {
                 .keyboardShortcut("m", modifiers: [.command, .shift]).disabled(navigationBlocked || bootstrap.libraryModel == nil)
             Button(CommonText.downloads.text(bootstrap.languageStore)) { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { openWindow(id: "workbench"); bootstrap.libraryModel?.presentDownloads() } }
                 .disabled(navigationBlocked || bootstrap.libraryModel == nil)
-            button(current ? workspace?.documents : nil, title: label("workbench.creation"))
             Divider()
         }
         CommandGroup(replacing: .help) {

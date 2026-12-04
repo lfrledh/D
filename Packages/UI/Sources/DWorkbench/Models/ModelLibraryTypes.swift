@@ -126,7 +126,8 @@ public struct ModelCatalogEntry: Identifiable, Codable, Sendable, Equatable {
 public enum ModelLibrarySelection {
     public static func canUse(_ record: ModelRecord, entry: ModelCatalogEntry?, hasPendingAction: Bool) -> Bool {
         guard record.registrationState == .registered, record.state == .installed, record.availability == .available,
-              !hasPendingAction, let entry, entry.id == record.catalogID,
+              !hasPendingAction, WorkbenchModelAvailability.offers(catalogID: record.catalogID),
+              let entry, entry.id == record.catalogID,
               entry.revision == record.revision, entry.preparation == .none else { return false }
         // Old Klein installations predate the workflow fields.
         if entry.imageProfile != nil, entry.workflowProfileID == nil, entry.workflowIdentity == nil { return true }
@@ -146,6 +147,26 @@ public enum ModelLibrarySelection {
         default:
             return false
         }
+    }
+}
+
+/// Workbench availability is independent of installed bytes and historical registration.
+public enum WorkbenchModelAvailability {
+    public static func offers(catalogID: String) -> Bool {
+        catalogID != "stable-audio-small-music"
+    }
+
+    public static func offers(descriptorID: String) -> Bool {
+        switch descriptorID {
+        case "sm-music", "sm-sfx", "medium", "audio.singing.qixuan": return false
+        default: return true
+        }
+    }
+
+    // Old sound-editor references used the pinned SA3 revision across its three profiles.
+    // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
+    public static func offers(configurationIdentity: String) -> Bool {
+        configurationIdentity != "audio:da6edc54ddba10bfd79a077102ded687f80e882b"
     }
 }
 

@@ -155,7 +155,6 @@ struct WorkbenchCommandWindow: NSViewRepresentable {
     public let quickDestination: [WorkbenchChoiceCommand]
     public let importAsset: WorkbenchGenerationCommand
     public let library: WorkbenchGenerationCommand
-    public let documents: WorkbenchGenerationCommand
     public let modes: [WorkbenchChoiceCommand]
     public let sidebars: [WorkbenchGenerationCommand]
     public let help: WorkbenchGenerationCommand

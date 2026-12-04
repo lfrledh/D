@@ -29,6 +29,33 @@ struct DownloadManagementTests {
             }, checkpoint: { try fault.check($0) })
     }
 
+    @Test func retiredAudioCannotCreateANewDownloadOrLocalBinding() async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let retired = ModelCatalogEntry(id: "stable-audio-small-music", title: "Retired fixture",
+            repository: f.entry.repository, revision: f.entry.revision, files: f.entry.files)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [retired, f.entry])
+        try await library.configureRoot(at: f.destination)
+        let snapshot = await library.snapshot()
+        #expect(snapshot.catalog.contains(retired))
+        do {
+            _ = try await library.enqueueDownloads([f.entry.id, retired.id], startIfIdle: false)
+            Issue.record("Mixed batch unexpectedly created a retired-model download.")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
+        }
+        do {
+            _ = try await library.registerExisting(at: f.source, catalogID: retired.id)
+            Issue.record("Unexpected retired-model binding.")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "model.availability.notInThisVersion")
+        }
+        let matches = try await library.inspectLocalCandidates(at: f.source, validatePrepared: nil)
+        #expect(matches.map(\.catalogID) == [f.entry.id])
+        let after = await library.snapshot()
+        #expect(after.resources.isEmpty && after.downloads.isEmpty)
+    }
+
     @Test(arguments: [ModelDownloadPostAction.filesOnly, .register])
     func downloadIntentAndHistoryAreIndependent(intent: ModelDownloadPostAction) async throws {
         let f = try LibraryFixture(); defer { f.clean() }

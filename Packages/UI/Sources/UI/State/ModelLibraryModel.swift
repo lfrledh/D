@@ -49,7 +49,7 @@ public final class ModelLibraryModel {
     func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool) async {
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
-        guard !entries.isEmpty, entries.allSatisfy({ !$0.localPreparedOnly && catalog.contains($0) }) else {
+        guard !entries.isEmpty, entries.allSatisfy({ !$0.localPreparedOnly && acquisitionCatalog.contains($0) }) else {
             errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
             return
         }
@@ -78,7 +78,7 @@ public final class ModelLibraryModel {
         guard let request = acquisitionRequest, request.id == requestID, acquisitionSubmissionID == nil,
               globalOperation == nil, pendingCatalogIDs.isEmpty else { return }
         guard snapshot?.resources.contains(resource) == true, resource.control.fileState == .verified,
-              let entry = catalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }),
+              let entry = acquisitionCatalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }),
               !useTarget || (request.target?.isCurrent() == true && request.target.map {
                   Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) == entry
               } == true) else { errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"; return }
@@ -251,7 +251,7 @@ public final class ModelLibraryModel {
         return pendingActions[task.resourceID.modelID]
     }
     func canContinueDownload(_ task: ModelDownloadTask) -> Bool {
-        guard [.paused, .cancelled, .failed].contains(task.state),
+        guard WorkbenchModelAvailability.offers(catalogID: task.catalogID), [.paused, .cancelled, .failed].contains(task.state),
               let resource = currentDownloadResource(for: task) else { return false }
         return resource.record.storage == .managed &&
             [.partial, .invalid, .unchecked].contains(resource.control.fileState)
@@ -260,6 +260,7 @@ public final class ModelLibraryModel {
     public var queueIsRunning: Bool { snapshot?.queueState == .running && snapshot?.queueError == nil }
     public var records: [ModelRecord] { snapshot?.records ?? [] }
     public var catalog: [ModelCatalogEntry] { snapshot?.catalog ?? [] }
+    var acquisitionCatalog: [ModelCatalogEntry] { catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) } }
     public var rootURL: URL? { snapshot?.rootURL }
     public var downloadCredentialConnected: Bool { snapshot?.downloadCredentialConnected ?? false }
     public var copyProgress: ModelCopyProgress? { snapshot?.copyProgress }
@@ -925,7 +926,7 @@ extension ModelLibraryModel {
                                   catalog: [ModelCatalogEntry]) -> ModelCatalogEntry? {
         guard let choice = WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity),
               WorkflowRegistry.standard.operation(operationID)?.definition.modelKind == choice.kind else { return nil }
-        let matches = catalog.filter { !$0.localPreparedOnly && WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
+        let matches = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && !$0.localPreparedOnly && WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
         return matches.count == 1 ? matches.first : nil
     }
 

@@ -145,8 +145,6 @@ public struct DualWorkbenchView: View {
     @State private var libraryVisible = false
     @State private var expandedLibraryMode: WorkflowCanvasLibraryMode? = .nodes
     @State private var expandedLibraryForCanvas = false
-    @State private var documentsInstance: UUID?
-    @State private var documentsName = ""
     @State private var expandedContainerNavigation: WorkflowContainerNavigation?
     @State private var expandedLibraryContext: WorkflowLibraryContext?
     @State private var clearExpandedContext: () -> Void = {}
@@ -179,12 +177,7 @@ public struct DualWorkbenchView: View {
         canvasLibraryStates[.nodes]?.modelModality = CreatorMode(rawValue: category.rawValue)
         modelPickerCategory = category; libraryVisible = true
     }
-    private func openProjectDocuments() {
-        guard let manifest = model.manifest, !model.isChangingProject else { return }
-        documentsInstance = manifest.effectiveInstanceID; documentsName = manifest.name; projectDocumentsVisible = true
-    }
     @State private var projectsVisible = false
-    @State private var projectDocumentsVisible = false
     @State private var languageVisible = false
     @State private var settingsVisible = false
     @State private var settingsSection = "appearance"
@@ -232,7 +225,7 @@ public struct DualWorkbenchView: View {
     }
     private func t(_ key: String) -> String { workflowText(language, "refinement.shell." + key) }
     private var canPresentSettings: Bool {
-        !noticesVisible && featureHelp.presentation == nil && !windowHasSheet && !settingsVisible && !libraryVisible && !projectsVisible && !projectDocumentsVisible && !languageVisible
+        !noticesVisible && featureHelp.presentation == nil && !windowHasSheet && !settingsVisible && !libraryVisible && !projectsVisible && !languageVisible
             && filesRoute == nil && previewAsset == nil && libraryInfo == nil
             && pendingLibraryDestination == nil && pendingFilesRoute == nil
             && !library.isPresented && !library.isChoosingLocation && !model.hasPendingEditor
@@ -484,7 +477,6 @@ public struct DualWorkbenchView: View {
                 expandedContainerNavigation = nil
                 openLibrary(nil, forCanvas: capturedEntry == .workflow)
             },
-            documents: action(workflowText(language, "workbench.creation"), enabled: targetName != nil) { guard model.manifest?.effectiveInstanceID == targetInstance else { return }; openProjectDocuments() },
             modes: Entry.allCases.map { mode in .init(action((mode == .quick ? CommonText.quickGeneration : .nodeWorkflow).text(language)) { navigate(to: mode) }, selected: entry == mode) },
             sidebars: [action(systemMenuText(language, sidebarState.leading ? "hideLeft" : "showLeft")) { sidebarState.leading.toggle() },
                        action(systemMenuText(language, sidebarState.trailing ? "hideRight" : "showRight")) { sidebarState.trailing.toggle() }],
@@ -849,19 +841,6 @@ public struct DualWorkbenchView: View {
     }
     private var presentedWorkspace: some View {
         workspacePanels
-        .workbenchSheet(isPresented: $projectDocumentsVisible, title: workflowText(language, "workbench.creation")) {
-            Group {
-                if model.manifest?.effectiveInstanceID == documentsInstance {
-                    ProjectDocumentsView(model: model, library: library, onContinueInQuick: {
-                        WorkbenchChildPanels.navigate(on: commandScope.window) {
-                            guard model.manifest?.effectiveInstanceID == documentsInstance else { return }
-                            projectDocumentsVisible = false; useProjectQuick = true; navigate(to: .quick)
-                        }
-                    })
-                } else { Text(layoutText(language, "legacyChanged")).padding(24) }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
-        }
         .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), onDismiss: restoreLibraryIfNeeded) {
             ModelLibraryView(model: library)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
@@ -942,14 +921,6 @@ public struct DualWorkbenchView: View {
         .workbenchSheet(item: $libraryInfo, title: workflowText(language, "childPanel.name.details"), onDismiss: restoreLibraryIfNeeded) { value in
             VStack(alignment: .leading, spacing: 14) { HStack { Button(baselineText(language, "label.back")) { libraryInfo = nil }; Text(value.item.title).font(.title2); Spacer() }
                 Text(value.item.detail); ForEach(value.facts, id: \.self) { Text($0).textSelection(.enabled) }
-                if case .unavailable = value.selection,
-                   ["sm-music", "sm-sfx", "medium"].contains(value.item.key), model.manifest != nil {
-                    Button(workflowText(language, "workbench.creation")) {
-                        WorkbenchChildPanels.navigate(on: commandScope.window) {
-                            returnToLibrary = false; libraryInfo = nil; libraryVisible = false; openProjectDocuments()
-                        }
-                    }
-                }
             }.padding(24).frame(minWidth: 550, minHeight: 280)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
@@ -983,7 +954,7 @@ public struct DualWorkbenchView: View {
         returnToLibrary = false; libraryVisible = true
     }
     private var quickCommandEnabled: Bool {
-        entry == .quick && (quick.category != .text || quick.textPresentation == .single) && !quickOwnerIsChanging && quick.canStart && !libraryVisible && !projectsVisible && !projectDocumentsVisible &&
+        entry == .quick && (quick.category != .text || quick.textPresentation == .single) && !quickOwnerIsChanging && quick.canStart && !libraryVisible && !projectsVisible &&
         !languageVisible && !settingsVisible && !library.isPresented && previewAsset == nil && libraryInfo == nil &&
         filesRoute == nil && pendingFilesRoute == nil
     }
