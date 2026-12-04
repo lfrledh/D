@@ -143,7 +143,7 @@ struct WorkflowMediaPresetTests {
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
                      "Visible media inspector host must be ready before testing its actual controls")
 
-        func showDetails(of node: WorkflowNode, steps: Int) async throws {
+        func showDetails(of node: WorkflowNode, field: String, value: Int) async throws {
             let disclosureLabel = metadataText(language, "technicalDetails")
             var openedSection = false
             var expandedDetails = false
@@ -156,7 +156,7 @@ struct WorkflowMediaPresetTests {
                     return lines.contains(node.id.uuidString) && lines.contains(node.operationID)
                         && lines.contains(String(describing: node.parameters))
                 }) {
-                    try #require(node.parameters["steps"] == .integer(steps))
+                    try #require(node.parameters[field] == .integer(value))
                     return
                 }
                 if let details = HostingControlClick.disclosure(label: disclosureLabel, in: host) {
@@ -172,14 +172,14 @@ struct WorkflowMediaPresetTests {
             }
             Issue.record("The inspector did not show the selected node's operation and parameters: \(node.operationID)")
         }
-        try await showDetails(of: video, steps: 50)
+        try await showDetails(of: video, field: "steps", value: 50)
         #expect(controller.graphs == before)
         #expect(controller.runs.isEmpty && callbacks == 0)
         #expect(await engine.calls == 0)
 
         let music = try #require(controller.graph?.nodes.first { $0.operationID == "d.music.generate" })
         controller.selectedNodeID = music.id
-        try await showDetails(of: music, steps: 100)
+        try await showDetails(of: music, field: "durationFrames", value: 100)
         #expect(controller.graphs == before)
         #expect(controller.runs.isEmpty && callbacks == 0)
         #expect(await engine.calls == 0)

@@ -160,8 +160,6 @@ struct WorkflowCanvasViewportHostingTests {
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
             cg.location = try #require(positioned.cgEvent).location
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
             let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: window, point: point)
             try #require(event.type == .scrollWheel && event.windowNumber == window.windowNumber,
                          "The synthesized wheel must identify this window")
@@ -338,14 +336,19 @@ struct WorkflowCanvasViewportHostingTests {
             let receivedStamp = queued.cgEvent?.getIntegerValueField(.eventSourceUserData)
             if let wheel = event as? FixtureWheel {
                 let ownerNumber = Int64(wheel.owner.windowNumber)
-                let backing = queued.cgEvent
-                let matches = queued.type == .scrollWheel && stamp != nil && stamp != 0 && receivedStamp == stamp
-                    && backing?.getIntegerValueField(.mouseEventWindowUnderMousePointer) == ownerNumber
-                    && backing?.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent) == ownerNumber
+                let point = wheel.base.cgEvent?.location
+                let returnedPoint = queued.cgEvent?.location
+                let samePoint: Bool
+                if let point, let returnedPoint {
+                    samePoint = abs(point.x - returnedPoint.x) < 1 && abs(point.y - returnedPoint.y) < 1
+                } else { samePoint = false }
+                let matches = queued.type == .scrollWheel && receivedStamp == stamp
+                    && (stamp ?? 0) >> 32 == ownerNumber && (stamp ?? 0) & 0xffff_ffff != 0
+                    && samePoint
                     && (queued.windowNumber == 0 || queued.windowNumber == wheel.owner.windowNumber)
                 if !matches { NSApp.postEvent(queued, atStart: true) }
                 try #require(matches,
-                    "Wheel queue: target \(ownerNumber), returned \(queued.windowNumber), identity \(stamp ?? -1)/\(receivedStamp ?? -1)")
+                    "Wheel queue: target \(ownerNumber), returned \(queued.windowNumber), identity \(stamp ?? -1)/\(receivedStamp ?? -1), points \(String(describing: point))/\(String(describing: returnedPoint))")
                 // AppKit's event queue may return a CG-backed NSEvent with no local
                 // window number. Restore the same fixture owner after verifying its tag.
                 NSApplication.shared.sendEvent(FixtureWheel(base: queued, owner: wheel.owner, point: wheel.point))
@@ -361,6 +364,7 @@ struct WorkflowCanvasViewportHostingTests {
             try dispatchQueued(event)
             for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         }
+        var wheelSequence: Int64 = 0
         func wheel(at windowPoint: CGPoint, in target: NSWindow, delta: Int32,
                    units: CGScrollEventUnit = .pixel) throws -> NSEvent {
             let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units,
@@ -371,9 +375,14 @@ struct WorkflowCanvasViewportHostingTests {
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: target.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
             cg.location = try #require(positioned.cgEvent).location
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.windowNumber))
-            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(target.windowNumber))
-            cg.setIntegerValueField(.eventSourceUserData, value: Int64.random(in: 1...Int64(Int32.max)))
+            // Mouse-only window fields read back zero for a scroll-wheel CGEvent.
+            // Carry both the known target and the unique in-window sequence in
+            // the supported user-data field, before posting to this process's queue.
+            wheelSequence += 1
+            try #require(target.windowNumber > 0 && wheelSequence <= Int64(UInt32.max))
+            let identity = (Int64(target.windowNumber) << 32) | wheelSequence
+            cg.setIntegerValueField(.eventSourceUserData, value: identity)
+            try #require(cg.getIntegerValueField(.eventSourceUserData) == identity)
             let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: target, point: windowPoint)
             try #require(event.windowNumber == target.windowNumber)
             try #require(abs(event.locationInWindow.x - windowPoint.x) < 1

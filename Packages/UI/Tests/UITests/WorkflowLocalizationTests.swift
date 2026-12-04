@@ -351,16 +351,19 @@ struct WorkflowLocalizationTests {
         for _ in 0..<40 where positivePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
         try #require(positivePresses == 1)
 
-        // Native Menu content lives outside this offscreen NSHostingView's accessibility tree.
-        // Check the mounted trigger and the exact localized title supplied to that menu.
-        var chineseChrome: Set<String> = []
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            chineseChrome = HostingControlClick.displayedStrings(in: host)
-            if chineseChrome.contains("更多") { break }
-            try await Task.sleep(for: .milliseconds(10))
+        // The workflow name and save state label the mounted management menu.
+        // Template commands live in its submenu, outside the closed menu's AX tree.
+        let graphName = try #require(controller.rootGraph?.name)
+        func checkMenu(status: String) async throws {
+            for _ in 0..<40 {
+                host.layoutSubtreeIfNeeded()
+                if let menu = HostingControlClick.control("workflow-management-menu", in: host),
+                   let label = menu.label, label.contains(graphName), label.contains(status) { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("The workflow menu did not announce its graph name and " + status)
         }
-        #expect(chineseChrome.contains("更多"))
+        try await checkMenu(status: "有内容尚未保存")
         #expect(workflowText(language, "workflow.toolbar.addExample", fallback: "添加样例") == "添加样例")
 
         let graphsBefore = controller.graphs
@@ -370,13 +373,7 @@ struct WorkflowLocalizationTests {
         try language.select("en")
         host.layoutSubtreeIfNeeded()
 
-        var chrome: Set<String> = []
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            chrome = HostingControlClick.displayedStrings(in: host)
-            if chrome.contains("More") { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await checkMenu(status: "Some content has not been saved")
         let currentEditor = try #require(
             descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == draft }
         )
@@ -388,8 +385,6 @@ struct WorkflowLocalizationTests {
         #expect(controller.selectedNodeID == nodeIDBefore)
         #expect(controller.graph?.nodes.first { $0.id == input.id }?.parameters["text"] == .text(draft))
         #expect(controller.runs.count == runCountBefore)
-        print("BOUNDARY_RENDERED_CHROME=\(chrome.sorted())")
-        #expect(chrome.contains("More"))
         #expect(workflowText(language, "workflow.toolbar.addExample", fallback: "添加样例") == "Add Example")
         #expect(commands == 0)
         #expect(await engine.calls == 0)
