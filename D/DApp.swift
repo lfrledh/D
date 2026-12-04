@@ -7,7 +7,7 @@ import UI
 @main
 struct DApp: App {
     @NSApplicationDelegateAdaptor(WorkbenchApplicationDelegate.self) private var applicationDelegate
-    @State private var bootstrap = WorkbenchBootstrap()
+    @State private var bootstrap = WorkbenchBootstrap.application
     @State private var settingsRequest: UUID?
     @State private var fallbackSettingsVisible = false
 
@@ -20,7 +20,7 @@ struct DApp: App {
         settingsRequest = nil; fallbackSettingsVisible = true
     }
 
-    private var deploymentProbeEnabled: Bool {
+    fileprivate static var deploymentProbeEnabled: Bool {
         #if DEBUG
         guard (try? WorkbenchLaunchContext.current.get().permitsDeploymentProbe) == true else { return false }
         let env = ProcessInfo.processInfo.environment
@@ -36,7 +36,7 @@ struct DApp: App {
     var body: some Scene {
         Window("D", id: "workbench") {
             Group {
-                if deploymentProbeEnabled {
+                if Self.deploymentProbeEnabled {
                     #if DEBUG
                     AudioDeploymentCheck(language: bootstrap.languageStore, expectedExecutable: ProcessInfo.processInfo.environment["D_AUDIO_PROBE_PYTHON"]!,
                         expectedDigest: ProcessInfo.processInfo.environment["D_AUDIO_PROBE_SHA256"]!)
@@ -116,20 +116,39 @@ struct DApp: App {
             .modifier(TipPresenter(owner: bootstrap.tips))
             .environment(\.dLanguageStore, bootstrap.languageStore)
             .environment(\.lowMemoryDecisions, bootstrap.lowMemoryDecisions)
-            .task { if !deploymentProbeEnabled { await bootstrap.start() } }
+            .task { if !Self.deploymentProbeEnabled { await bootstrap.start() } }
             .onReceive(WorkflowSubmenuPlaceholders.changes) { notification in
                 WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
             }
-            .handlesExternalEvents(preferring: [".dproject"], allowing: [".dproject"])
-            .onOpenURL { url in
-                if deploymentProbeEnabled { print("D_AUDIO_DEPLOYMENT_IGNORED_OPEN_REQUEST") }
-                else { Task { await bootstrap.openProject(at: url) } }
-            }
+            .modifier(FinderWindowPresentation(bootstrap: bootstrap))
         }
-        .handlesExternalEvents(matching: [".dproject"])
+        .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1280, height: 820)
         .windowResizability(.contentMinSize)
         .commands { WorkbenchCommands(bootstrap: bootstrap, settingsBlocked: applicationDelegate.hasPresentedSheet, requestSettings: { settingsRequest = UUID() }) }
+    }
+}
+
+extension WorkbenchApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !DApp.deploymentProbeEnabled else {
+            print("D_AUDIO_DEPLOYMENT_IGNORED_OPEN_REQUEST")
+            return
+        }
+        WorkbenchBootstrap.application.receiveFinderProjects(urls)
+    }
+}
+
+private struct FinderWindowPresentation: ViewModifier {
+    let bootstrap: WorkbenchBootstrap
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            let show = openWindow
+            // Keep the singleton scene's action when its last window is closed.
+            bootstrap.showWindowForFinder = { show(id: "workbench") }
+        }
     }
 }
 

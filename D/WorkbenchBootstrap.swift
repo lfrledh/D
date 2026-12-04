@@ -10,6 +10,8 @@ import UI
 /// One application owns the library and presentation observers, including with no project open.
 @MainActor @Observable
 final class WorkbenchBootstrap {
+    static let application = WorkbenchBootstrap()
+    @ObservationIgnored var showWindowForFinder: (@MainActor () -> Void)?
     private static let lifecycleLog = Logger(subsystem: "D.Workbench", category: "Lifecycle")
 
     private static func logFailure(_ phase: String, _ error: any Error) {
@@ -389,19 +391,39 @@ final class WorkbenchBootstrap {
         }
     }
 
-    func openProject(at url: URL) async {
+    func receiveFinderProjects(_ urls: [URL]) {
+        Self.lifecycleLog.info("phase=finder.project.callback")
         guard !isTerminating else { return }
-        do {
-            if case .review(let review) = try launchContext.get() {
-                let canonical = url.resolvingSymlinksInPath().standardizedFileURL.path
-                guard canonical.hasPrefix(review.root.path + "/") else {
-                    throw WorkbenchLaunchContext.Rejected(reason: "Review open request is outside the isolated root.")
+        var received = false
+        for url in urls where url.isFileURL {
+            // A file-reference URL need not have the package extension in its URL string.
+            // Resolve its path only for inspection. The original URL carries the access grant.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let pathURL = (url as NSURL).filePathURL,
+                  pathURL.pathExtension.caseInsensitiveCompare("dproject") == .orderedSame else { continue }
+            do {
+                if case .review(let review) = try launchContext.get() {
+                    let canonical = pathURL.resolvingSymlinksInPath().standardizedFileURL.path
+                    guard canonical.hasPrefix(review.root.path + "/") else {
+                        throw WorkbenchLaunchContext.Rejected(reason: "Review open request is outside the isolated root.")
+                    }
                 }
+            } catch {
+                startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected")
+                continue
             }
-        } catch { startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected"); return }
-        pendingFinderProject = (url, model?.beginNavigationIntent())
-        if model == nil { await start() }
-        else { await openPendingFinderProject() }
+            // One named project owns the workbench. A newer request supersedes a pending one.
+            pendingFinderProject = (url, model?.beginNavigationIntent())
+            received = true
+        }
+        guard received else { return }
+        Self.lifecycleLog.info("phase=finder.project.accepted")
+        showWindowForFinder?()
+        Task {
+            if model == nil { await start() }
+            else { await openPendingFinderProject() }
+        }
     }
 
     private func openPendingFinderProject() async {
