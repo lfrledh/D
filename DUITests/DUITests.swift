@@ -259,42 +259,41 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
         app.typeKey("o", modifierFlags: .command)
         let panel = try nativePanel(in: app, identifier: "open-panel")
+        // First navigate to the runner's temporary directory. The Go To panel
+        // stopped after a prefix of the UUID in the original recording. Select
+        // both remaining path components from the real panel instead.
+        let folder = url.deletingLastPathComponent()
+        let container = folder.deletingLastPathComponent()
+        XCTAssertEqual(container.standardizedFileURL.path, FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path)
         app.typeKey("g", modifierFlags: [.command, .shift])
         let goTo = app.descendants(matching: .any).matching(identifier: "GoToWindow").firstMatch
-        let path = app.textFields["PathTextField"]
+        let path = goTo.textFields["PathTextField"]
         XCTAssertTrue(path.waitForExistence(timeout: 8))
         path.click()
         app.typeKey("a", modifierFlags: .command)
-        // XCTest's long single typeText event can lose its trailing keystrokes in
-        // the native Go To field. Send bounded consecutive chunks, letting XCTest
-        // wait for application idleness between calls. Never retype a lost suffix
-        // or accept a prefix: the full-path and opened-project assertions below stay.
-        var remaining = url.path[...]
-        while !remaining.isEmpty {
-            let chunk = remaining.prefix(32)
-            path.typeText(String(chunk))
-            remaining = remaining.dropFirst(chunk.count)
-        }
-        // Native path processing and its accessibility snapshot may settle after typing.
-        // Observe only: never retype, truncate the fixture path, or confirm a partial path.
-        let initiallyObservedPath = path.value as? String
-        let pathWaitStarted = Date()
-        var pathWaitResult: XCTWaiter.Result = .completed
-        if initiallyObservedPath != url.path {
-            let completePath = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", url.path), object: path)
-            pathWaitResult = XCTWaiter.wait(for: [completePath], timeout: 8)
-        }
-        XCTContext.runActivity(named: "Native fixture path synchronization") { activity in
-            let evidence = XCTAttachment(string:
-                "Expected: \(url.path)\nInitial: \(String(describing: initiallyObservedPath))\nFinal: \(String(describing: path.value))\nElapsed: \(Date().timeIntervalSince(pathWaitStarted))")
-            evidence.lifetime = .keepAlways
-            activity.add(evidence)
-        }
-        XCTAssertEqual(pathWaitResult, .completed, "Wait for the complete native fixture path without retyping.")
-        XCTAssertEqual(path.value as? String, url.path, "The native path field must contain the complete fixture path.")
+        path.typeText(container.path)
+        let completePath = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", container.path), object: path)
+        XCTAssertEqual(XCTWaiter.wait(for: [completePath], timeout: 8), .completed)
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(goTo.waitForNonExistence(timeout: 8), "Finish native path navigation before confirming the parent panel.")
+        XCTAssertTrue(goTo.waitForNonExistence(timeout: 8))
+
+        func item(named name: String) -> XCUIElement {
+            panel.descendants(matching: .any).matching(
+                NSPredicate(format: "value == %@ OR label == %@ OR title == %@", name, name, name)
+            ).firstMatch
+        }
+        let directory = item(named: folder.lastPathComponent)
+        XCTAssertTrue(directory.waitForExistence(timeout: 8))
+        directory.doubleClick()
+        // Finder can hide filename extensions. This unique fixture directory
+        // has one visible item, which must be the original project package.
+        let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        XCTAssertEqual(contents.map(\.lastPathComponent), [url.lastPathComponent])
+        let fullName = item(named: url.lastPathComponent)
+        let package = fullName.exists ? fullName : item(named: FileManager.default.displayName(atPath: url.path))
+        XCTAssertTrue(package.waitForExistence(timeout: 8))
+        package.click()
         XCTAssertTrue(panel.buttons["OKButton"].isEnabled)
         panel.buttons["OKButton"].click()
         guard panel.waitForNonExistence(timeout: 8) else {
