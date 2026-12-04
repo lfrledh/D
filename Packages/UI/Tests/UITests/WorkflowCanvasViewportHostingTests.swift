@@ -413,12 +413,34 @@ struct WorkflowCanvasViewportHostingTests {
 
         let beforeOutside = clip.bounds.origin
         let beforeOutsideSize = try #require(scroll.documentView).frame.size
+        let paneIDs = ["canvas-inspector-host", "canvas-library-host"]
+        func paneViews(_ identifier: String) -> [NSView] {
+            descendants(host).filter { $0.window === window && $0.accessibilityIdentifier() == identifier }
+        }
+        func isVisible(_ pane: NSView) -> Bool {
+            !pane.isHiddenOrHasHiddenAncestor && pane.bounds.width > 0 && pane.bounds.height > 0
+        }
+        func waitForPanes(open: Bool) async throws {
+            // The panel content becomes visible after the material's 0.55 s
+            // transition and 0.08 s opening delay. Wait on both actual hosts.
+            let deadline = ContinuousClock.now + .seconds(2)
+            while ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                if paneIDs.allSatisfy({ id in
+                    let views = paneViews(id)
+                    return !views.isEmpty && views.contains(where: { isVisible($0) }) == open
+                }) { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let states = paneIDs.map { id in paneViews(id).map { isVisible($0) } }
+            try #require(states.allSatisfy { !$0.isEmpty && $0.contains(true) == open },
+                         "Required expanded=\(open), actual \(states)")
+        }
         overlays.leading = true; overlays.trailing = true
-        for _ in 0..<40 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForPanes(open: true)
         #expect(clip.bounds.origin == beforeOutside && clip.bounds.size == viewport)
-        for identifier in ["canvas-inspector-host", "canvas-library-host"] {
-            let pane = try #require(descendants(host).first { $0.accessibilityIdentifier() == identifier })
-            try #require(!pane.isHiddenOrHasHiddenAncestor && pane.bounds.width > 0 && pane.bounds.height > 0)
+        for identifier in paneIDs {
+            let pane = try #require(paneViews(identifier).first { isVisible($0) })
             let point = pane.convert(CGPoint(x: pane.bounds.midX, y: pane.bounds.midY), to: nil)
             let hit = try #require(host.hitTest(host.superview?.convert(point, from: nil) ?? point))
             try #require(hit === pane || hit.isDescendant(of: pane), "The actual floating pane owns this wheel location")
@@ -428,7 +450,7 @@ struct WorkflowCanvasViewportHostingTests {
             #expect(scroll.documentView?.frame.size == beforeOutsideSize)
         }
         overlays.leading = false; overlays.trailing = false
-        for _ in 0..<40 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForPanes(open: false)
         #expect(clip.bounds.origin == beforeOutside && clip.bounds.size == viewport)
 
         let otherWindow = NSWindow(contentRect: window.frame, styleMask: [.titled],
