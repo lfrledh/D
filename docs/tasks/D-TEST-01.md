@@ -126,3 +126,11 @@ r7 的归因（`workers/legacy-review/legacy-failure-matrix.tsv`）分三类：
 逐项记录在本轮证据目录的 `tests/4bd18794-partitioned/complete-test-identity/result.json`、`tests/4bd18794-partitioned/separate-cold/`、`tests/4bd18794-partitioned/remaining-ordinary/`、`tests/0e0e1649-foundation/` 及 `tests/0e0e1649-dtests/ids.json`。复跑命令见 `workers/test8/native-test-recipe.md`。本表固定删除旧工作区前的基线，各删除层单独记录。
 
 WP2 普通候选对应源码 `40913986c3c75ba67ce12cfd7e108de1c741bc11` 已重新运行工作台、基础层与签名 DTests。2,387 个工作台方法均有完成记录，273 个参数化方法共 925 组实参。基础层 135 项通过。DTests 24 项通过，34 项保留原启用条件，逐项与 r7 比较没有新增跳过。详见本轮 `tests/40913986-five-layer-result.json` 与 `tests/40913986-partitioned/complete-test-identity/`。普通界面走查按 D-LEGACY-01 另记。
+
+最终普通包的源码 `609857ad` 对应 2,323 个工作台测试方法、135 个基础层用例及 58 个签名测试宿主用例。工作台方法逐项读到完成事件；58 个宿主用例中 24 个通过，34 个保留既有启用条件，逐项与 r7 相符。一次增量构建留下了旧测试插件内两份语言资源的签名，严格核签在执行测试前拦下该包。按原配置全新生成这一份 Debug 宿主后，嵌套签名、测试执行和用例身份均通过。首次失败及复验分别见本轮 `tests/609857ad-dtests-initial-seal/verification.txt`、`tests/609857ad-dtests-seal-recheck.json` 与 `tests/609857ad-five-layer-result.json`。
+
+最终候选的具名项目重开另有一项签名界面测试。首次通过打开面板输入测试夹具的完整路径，135 个字符有 102 个到达系统输入框，停在 UUID 中途，未打开目标。`4267fdb0` 将该测试改为在真实面板内依次选择临时目录、唯一的夹具目录与项目文件，保留两次启动、两份草稿和原资产的原有断言。该提交只修改测试。原生测试记录见本轮 `workers/preflight8/h2-xctest/legacy-reopen-609857ad-1796384914279795000/`。
+
+### r8 · 附加的签名界面测试
+
+测试提交 `4267fdb0` 的具名项目夹具已完整输入父目录，在系统面板也读到对应的唯一路径建议。按 Return 后“前往文件夹”面板仍在；未进入两次打开及资产核对。未观察到可归因的系统权限决定。签名测试的八个独立入口另跑一次：两项玻璃几何测试通过，六项在寻找欢迎页控件时失败。现行健康的自动工作区直接显示工作台，只有自动工作区不可用且没有具名项目时才显示旧测试要求的恢复入口。测试需建立这个前提，并按现行模型管理操作核对原行为。保留完整失败和每个方法的结果。证据在 `workers/preflight8/h2-xctest/legacy-reopen-4267fdb0-1796389418798079000/` 和 `isolated-ui-4267fdb0-1796389480475666000/`。

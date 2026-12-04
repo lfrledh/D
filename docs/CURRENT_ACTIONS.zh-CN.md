@@ -2,7 +2,7 @@
 
 ## 当前施工线 · D-REL-01 r8
 
-r6、r7 已快进接纳，远端 main 读回 `8b0afce9b52ab6595da9651ce9875350e92f2327`。r8 在 `codex/ui-consolidated-20261020` 继续。普通候选通过相应操作后在这里更新试用入口。麦克风验证按用户决定放到下一批。
+r6、r7 已快进接纳，远端 main 读回 `8b0afce9b52ab6595da9651ce9875350e92f2327`。r8 施工分支为 `codex/ui-consolidated-20261020`。当前普通 Release 的生产源码为 `609857ad02997a2ae74f601a42cd5159a6d78c12`，七个随包引擎的资源身份为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。普通包与同目录 Archive 的主程序、签名权限和资源身份已核对。试用请直接打开[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r8/candidates/609857ad02997a2ae74f601a42cd5159a6d78c12/D.app)。r7 普通包保留回退，r8 待用户审计后再接纳到 main。麦克风验证按用户决定放到下一批。
 
 [H1–H8 修复与验收](tasks/D-FIX-03.md#记录) · [157 行中英文定稿](tasks/D-UI-TEXT-03.md#记录) · [35 处测试判定](tasks/D-TEST-01.md#记录) · [旧工作区退役条件](tasks/D-LEGACY-01.md) · [问题总表](tasks/D-REL-01-issues.tsv)
 

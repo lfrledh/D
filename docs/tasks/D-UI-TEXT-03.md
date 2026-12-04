@@ -76,3 +76,7 @@ r8 已对照 `8b0afce9` 核对 TSV 的 157 行原值，并读回正式语言包�
 13 项语言检查均为 0。仅两条表达控制流的“流程控制”保留，“恢复保存”剩余 0 处。源码提交 `1a5ca835`，术语更正 `27cb2a63`。本轮本地证据目录 `D-Development/AgentTrials/D-REL-01/run-20261204-r8/` 内的 `text03-approved-readback.json` 和 `text03-guard-corrected.txt` 可分别核对逐行读回结果与检查器输出。
 
 已从普通包 `40913986` 直接读取两份正式资源，对照本任务 TSV 的 157 行，两种语言共 314 个值全部一致，包含用户裁定的“材料绑定”。归档证据在 `evidence/text03-in-40913986.json`。界面实图另列。
+
+最终普通 Release `609857ad` 的中、英文资源已从实际 App 读出。157 对定稿逐项相符。该次读回见本轮 `evidence/text03-609857ad02997a2ae74f601a42cd5159a6d78c12.json`。
+
+两处指定截图涉及现行控件的文字来源。该版本的工作流标题显示图名和锁图标，编辑副本的说明来自 `consistency.copy.copyOnEdit` 的悬停帮助。运行处于保存状态时，历史面板的按钮取 `workflow.dock.retrySave` 或 `workflow.action.saveFailureRecord`。指定的 `workspace.runningOriginal` 和 `workflow.action.resumeSaving` 均在正式语言包中；生产显示代码里没有找到两者的调用。功能指南另有与第二个按钮同名的条目。后续若要在控件上显示这两段正文，需确认接到哪个现有位置；本批只改语言包值。固定版本源码、同值键和调用位置见本轮 `evidence/text03-consumer-readback-609857ad.json`。
