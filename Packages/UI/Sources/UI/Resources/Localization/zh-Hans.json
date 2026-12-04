@@ -8,7 +8,7 @@
     "model.failure.recoveryPendingForModel": "这个模型有一项未完成的准备操作没能恢复，暂时不能使用。文件都已保留。",
     "model.library.setAside": "搁置这条记录…",
     "model.library.setAsideTitle": "搁置这条未完成的记录？",
-    "model.library.setAsideMessage": "D 会把这条记录和它用到的临时文件移到模型库里的“Set Aside”文件夹，不删除任何文件。之后可以继续准备新的模型。已安装的模型不受影响。",
+    "model.library.setAsideMessage": "D 会把这条记录和可确认归属的临时文件移到各自所在卷的“Set Aside”文件夹，保留所有文件。之后可以继续准备新模型。已安装的模型不受影响。",
     "model.library.setAsideConfirm": "搁置",
     "model.library.setAsideFailed": "无法搁置这条记录，所有文件都已放回原处。",
     "model.library.recoveryPending": "模型库有一项未完成的操作没能恢复。已安装的模型仍可使用；新的模型准备会暂停，直到恢复成功。D 会在下次启动时再试。",

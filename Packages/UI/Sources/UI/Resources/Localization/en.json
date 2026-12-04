@@ -8,7 +8,7 @@
     "model.failure.recoveryPendingForModel": "An unfinished preparation step for this model couldn't be recovered, so it can't be used for now. All files were kept.",
     "model.library.setAside": "Set Record Aside…",
     "model.library.setAsideTitle": "Set this unfinished record aside?",
-    "model.library.setAsideMessage": "D will move this record and the temporary files it uses into the Set Aside folder in the model library. No files are deleted. You can then prepare new models again. Installed models aren't affected.",
+    "model.library.setAsideMessage": "D will move the record and its verified temporary files into Set Aside folders on their respective volumes. All files are kept. You can then prepare new models. Installed models are unaffected.",
     "model.library.setAsideConfirm": "Set Aside",
     "model.library.setAsideFailed": "Couldn't set this record aside. All files were put back where they were.",
     "model.library.recoveryPending": "A model library operation couldn't be recovered. Installed models still work. New model preparation is paused until recovery succeeds. D will try again the next time it starts.",
