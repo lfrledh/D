@@ -9,13 +9,15 @@ final class WorkflowOpenEntryTests: XCTestCase {
         guard env["D_F3_APP"] != nil else { throw XCTSkip("Select a dedicated F3 candidate and QA pair.") }
         let fixture = try F3Fixture(env)
         let app = try fixture.coldOpen(automatic: true)
-        let originalWindow = try fixture.windowNumber(app)
-        guard try fixture.locks() == [fixture.quickLock] else { throw F3Error("Expected only the automatic workspace") }
+        let originalWindow = try fixture.warmAutomaticWindow(app)
+        guard let finderPID = Int32(env["D_F3_FINDER_PID"] ?? ""), finderPID > 1,
+              let finderWindow = Int(env["D_F3_FINDER_CGID"] ?? ""), finderWindow > 0 else {
+            throw F3Error("The QA driver must supply its dedicated Finder window")
+        }
         let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
-        defer { fixture.closeFinderWindow(finder, returningTo: app) }
         var finderResult = ""
         for target in [fixture.a, fixture.b] {
-            let start = try fixture.doubleClick(target, in: finder)
+            let start = try fixture.doubleClick(target, in: finder, owner: finderPID, windowID: finderWindow)
             let deadline = start + (target.instanceID == fixture.a.instanceID ? 5 : 20)
             try fixture.waitForFront(until: deadline)
             finderResult = try fixture.readSelectedGraph(app, project: target, windowID: originalWindow, deadline: deadline)
@@ -191,7 +193,31 @@ private struct F3Project {
         return id
     }
 
-    func doubleClick(_ target: F3Project, in finder: XCUIApplication) throws -> TimeInterval {
+    func warmAutomaticWindow(_ app: XCUIApplication) throws -> Int {
+        let workbench = try window(app)
+        let chooser = workbench.descendants(matching: .any)["chat-composer-model-picker"].firstMatch
+        let workflow = workbench.descendants(matching: .any)["workbench-entry-workflow"].firstMatch
+        try wait(12) {
+            guard chooser.exists && chooser.isHittable && workflow.exists && workflow.isHittable else { return false }
+            return try locks() == [quickLock]
+        }
+        return try windowNumber(app)
+    }
+
+    private func requireFinderWindow(owner: pid_t, number: Int) throws {
+        guard NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == "com.apple.finder" else {
+            throw F3Error("The Finder process that owns the fixture window changed")
+        }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let front = windows.first { row in
+            row[kCGWindowOwnerPID as String] as? Int == Int(owner) && row[kCGWindowLayer as String] as? Int == 0
+        }
+        guard front?[kCGWindowNumber as String] as? Int == number else {
+            throw F3Error("Another Finder window precedes the dedicated test window")
+        }
+    }
+
+    func doubleClick(_ target: F3Project, in finder: XCUIApplication, owner: pid_t, windowID: Int) throws -> TimeInterval {
         try assertFront()
         let directory = target.url.deletingLastPathComponent()
         guard directory.lastPathComponent.hasPrefix("h2-xc-"),
@@ -200,7 +226,10 @@ private struct F3Project {
               NSWorkspace.shared.urlForApplication(toOpen: target.url)?.resolvingSymlinksInPath().path == appURL.path else {
             throw F3Error("Finder requires this test's dedicated folder and the exact Release as this file's handler")
         }
-        NSWorkspace.shared.activateFileViewerSelecting([target.url])
+        // The outer driver created this window and owns its cleanup. Never reveal into a user's Finder window.
+        try requireFinderWindow(owner: owner, number: windowID)
+        finder.activate()
+        try requireFinderWindow(owner: owner, number: windowID)
         let candidates = finder.windows.matching(NSPredicate(format: "title == %@", directory.lastPathComponent))
         guard candidates.firstMatch.waitForExistence(timeout: 5), candidates.count == 1 else {
             throw F3Error("Could not identify the dedicated Finder window")
@@ -210,7 +239,8 @@ private struct F3Project {
         for type in [XCUIElement.ElementType.icon, .cell, .tableRow, .staticText, .textField] {
             let matches = candidates.firstMatch.descendants(matching: type).matching(predicate)
             guard matches.count == 1, matches.firstMatch.isHittable else { continue }
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
+            try requireFinderWindow(owner: owner, number: windowID)
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else {
                 throw F3Error("Finder lost focus before double-click")
             }
             let start = ProcessInfo.processInfo.systemUptime
@@ -218,18 +248,6 @@ private struct F3Project {
             return start
         }
         throw F3Error("No unique visible Finder item for the target QA project")
-    }
-
-    func closeFinderWindow(_ finder: XCUIApplication, returningTo app: XCUIApplication) {
-        let name = a.url.deletingLastPathComponent().lastPathComponent
-        guard name.hasPrefix("h2-xc-") else { return }
-        let hits = finder.windows.matching(NSPredicate(format: "title == %@", name))
-        guard hits.count == 1 else { return }
-        let close = hits.firstMatch.buttons[XCUIIdentifierCloseWindow]
-        guard close.exists else { XCTFail("Dedicated Finder window could not be closed"); return }
-        close.click()
-        if (try? wait(3, { !hits.firstMatch.exists })) == nil { XCTFail("Dedicated Finder window still open") }
-        if (try? locks()) != nil { app.activate() }
     }
 
     func waitForFront(until deadline: TimeInterval) throws {
@@ -244,7 +262,7 @@ private struct F3Project {
         try wait(max(0, deadline - ProcessInfo.processInfo.systemUptime)) {
             let locks = try self.locks()
             let other = project.lock == a.lock ? b.lock : a.lock
-            guard locks.contains(project.lock), !locks.contains(other), control.exists else { return false }
+            guard locks.contains(project.lock), !locks.contains(other), control.exists, control.isHittable else { return false }
             // The accessibility title can contain both the graph name and its save status.
             for label in [control.label, control.title] {
                 if label == project.graph || ["、", ", ", " · "].contains(where: { label.hasPrefix(project.graph + $0) }) {
