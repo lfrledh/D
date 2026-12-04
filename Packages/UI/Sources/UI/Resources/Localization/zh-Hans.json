@@ -3096,7 +3096,7 @@
     "modelNode.owned.c180": "600 秒是格式预算，不是质量已实测上限。",
     "modelNode.owned.c181": "声学固定配方",
     "modelNode.owned.c182": "固定执行配方。",
-    "modelNode.owned.c183": "模型引用、profile、素材绑定与使用确认是运行前提，不是创作输入端口；确认不会授予第三方许可。",
+    "modelNode.owned.c183": "模型引用、profile、材料绑定与使用确认是运行前提，不是创作输入端口；确认不会授予第三方许可。",
     "modelNode.owned.c184": "休止歌词单元对应一个休止音符、空歌词、仅 SP 音素和 null 元音锚点；发声单元不得包含 SP。",
     "modelNode.owned.c185": "后端会产生 JSON 执行记录，公开 InferenceResult 通过 metadata.recordPath 描述其位置；它不是节点的第二个创作产物。",
     "modelNode.owned.c186": "没有 seed、文字 prompt、strength 或 guidance。",
