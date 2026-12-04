@@ -4,20 +4,30 @@ import XCTest
 
 /// Opt-in interaction with two dedicated, named QA projects in an explicitly selected ordinary candidate.
 final class WorkflowOpenEntryTests: XCTestCase {
-    @MainActor func testFinderTargetsExistingAutomaticAndNamedWindow() throws {
+    @MainActor func testFinderDoubleClicksInAutomaticAndNamedWorkbenchMatchOpenMenu() throws {
         let env = ProcessInfo.processInfo.environment
         guard env["D_F3_APP"] != nil else { throw XCTSkip("Select a dedicated F3 candidate and QA pair.") }
         let fixture = try F3Fixture(env)
         let app = try fixture.coldOpen(automatic: true)
-        _ = try fixture.window(app)
-        XCTAssertEqual(try fixture.locks(), [fixture.quickLock])
+        let originalWindow = try fixture.windowNumber(app)
+        guard try fixture.locks() == [fixture.quickLock] else { throw F3Error("Expected only the automatic workspace") }
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        defer { fixture.closeFinderWindow(finder, returningTo: app) }
+        var finderResult = ""
         for target in [fixture.a, fixture.b] {
-            let start = ProcessInfo.processInfo.systemUptime
-            try fixture.openFromFinder(target)
-            let state = try fixture.waitForCanvas(app, project: target, automaticAllowed: false, timeout: 5)
-            XCTAssertTrue(state.hasPrefix("canvas: named"))
-            XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
+            let start = try fixture.doubleClick(target, in: finder)
+            let deadline = start + (target.instanceID == fixture.a.instanceID ? 5 : 20)
+            try fixture.waitForFront(until: deadline)
+            finderResult = try fixture.readSelectedGraph(app, project: target, windowID: originalWindow, deadline: deadline)
         }
+        // Re-establish A, then open B with the same menu command exposed through Command-O.
+        try fixture.pick(fixture.a, app)
+        _ = try fixture.readSelectedGraph(app, project: fixture.a, windowID: originalWindow,
+                                          deadline: ProcessInfo.processInfo.systemUptime + 20)
+        try fixture.pick(fixture.b, app)
+        let menuResult = try fixture.readSelectedGraph(app, project: fixture.b, windowID: originalWindow,
+                                                       deadline: ProcessInfo.processInfo.systemUptime + 20)
+        XCTAssertEqual(menuResult, finderResult)
     }
 
     @MainActor func testSixEntriesAndFiveReopens() throws {
@@ -141,7 +151,7 @@ private struct F3Project {
         b = try F3Project(try arg("D_F3_B"), root: root)
         let quickURL = URL(fileURLWithPath: try arg("D_F3_QUICK_LOCK")).standardizedFileURL.resolvingSymlinksInPath()
         guard a.instanceID != b.instanceID, a.graph != b.graph, a.name != b.name,
-              root.lastPathComponent == "QA",
+              (root.lastPathComponent == "QA" || (root.deletingLastPathComponent().lastPathComponent == "QA" && root.lastPathComponent.hasPrefix("h2-xc-"))),
               quickURL.lastPathComponent == ".project.lock", quickURL.deletingLastPathComponent().lastPathComponent == "Quick Creations.dproject" else {
             throw F3Error("Unqualified project identities")
         }
@@ -169,9 +179,85 @@ private struct F3Project {
         throw F3Error("Precondition not fulfilled in \(seconds)s")
     }
 
-    func openFromFinder(_ project: F3Project) throws {
-        _ = try locks()
-        _ = try process("/usr/bin/open", args: ["-a", appURL.path, project.url.path])
+    func windowNumber(_ app: XCUIApplication) throws -> Int {
+        _ = try window(app)
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let ids = info.compactMap { item -> Int? in
+            guard item[kCGWindowOwnerPID as String] as? Int == Int(pid),
+                  item[kCGWindowLayer as String] as? Int == 0 else { return nil }
+            return item[kCGWindowNumber as String] as? Int
+        }
+        guard ids.count == 1, let id = ids.first else { throw F3Error("Cannot identify one ordinary main window") }
+        return id
+    }
+
+    func doubleClick(_ target: F3Project, in finder: XCUIApplication) throws -> TimeInterval {
+        try assertFront()
+        let directory = target.url.deletingLastPathComponent()
+        guard directory.lastPathComponent.hasPrefix("h2-xc-"),
+              directory.deletingLastPathComponent().lastPathComponent == "QA",
+              a.url.deletingLastPathComponent() == directory, b.url.deletingLastPathComponent() == directory,
+              NSWorkspace.shared.urlForApplication(toOpen: target.url)?.resolvingSymlinksInPath().path == appURL.path else {
+            throw F3Error("Finder requires this test's dedicated folder and the exact Release as this file's handler")
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([target.url])
+        let candidates = finder.windows.matching(NSPredicate(format: "title == %@", directory.lastPathComponent))
+        guard candidates.firstMatch.waitForExistence(timeout: 5), candidates.count == 1 else {
+            throw F3Error("Could not identify the dedicated Finder window")
+        }
+        let names = [target.url.lastPathComponent, target.url.deletingPathExtension().lastPathComponent]
+        let predicate = NSPredicate(format: "label IN %@ OR title IN %@ OR value IN %@", names, names, names)
+        for type in [XCUIElement.ElementType.icon, .cell, .row, .staticText, .textField] {
+            let matches = candidates.firstMatch.descendants(matching: type).matching(predicate)
+            guard matches.count == 1, matches.firstMatch.isHittable else { continue }
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {
+                throw F3Error("Finder lost focus before double-click")
+            }
+            let start = ProcessInfo.processInfo.systemUptime
+            matches.firstMatch.doubleClick()
+            return start
+        }
+        throw F3Error("No unique visible Finder item for the target QA project")
+    }
+
+    func closeFinderWindow(_ finder: XCUIApplication, returningTo app: XCUIApplication) {
+        let name = a.url.deletingLastPathComponent().lastPathComponent
+        guard name.hasPrefix("h2-xc-") else { return }
+        let hits = finder.windows.matching(NSPredicate(format: "title == %@", name))
+        guard hits.count == 1 else { return }
+        let close = hits.firstMatch.buttons[XCUIIdentifierCloseWindow]
+        guard close.exists else { XCTFail("Dedicated Finder window could not be closed"); return }
+        close.click()
+        if (try? wait(3, { !hits.firstMatch.exists })) == nil { XCTFail("Dedicated Finder window still open") }
+        if (try? locks()) != nil { app.activate() }
+    }
+
+    func waitForFront(until deadline: TimeInterval) throws {
+        try wait(max(0, deadline - ProcessInfo.processInfo.systemUptime)) {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == self.pid
+        }
+    }
+
+    func readSelectedGraph(_ app: XCUIApplication, project: F3Project, windowID: Int, deadline: TimeInterval) throws -> String {
+        let control = app.windows["workbench"].descendants(matching: .any)["workflow-management-menu"].firstMatch
+        var selected = ""
+        try wait(max(0, deadline - ProcessInfo.processInfo.systemUptime)) {
+            let locks = try self.locks()
+            let other = project.lock == a.lock ? b.lock : a.lock
+            guard locks.contains(project.lock), !locks.contains(other), control.exists else { return false }
+            // The accessibility title can contain both the graph name and its save status.
+            for label in [control.label, control.title] {
+                if label == project.graph || ["、", ", ", " · "].contains(where: { label.hasPrefix(project.graph + $0) }) {
+                    selected = project.graph
+                    return true
+                }
+            }
+            return false
+        }
+        guard try windowNumber(app) == windowID, ProcessInfo.processInfo.systemUptime <= deadline else {
+            throw F3Error("Late graph or replacement workbench window")
+        }
+        return selected
     }
 
     func coldOpen(automatic: Bool = false) throws -> XCUIApplication {
