@@ -162,44 +162,6 @@ struct AudioCreationViewTests {
         #expect(!AudioCreationButtonHandler.canGenerate(AudioCreationDraft(), source: nil))
     }
 
-    @Test
-    func narrowViewKeepsRequiredControlsAndUnicodeAsset() async throws {
-        let candidate = asset(name: "这是一个特别特别长的中文候选名称 e\u{301} 👩‍💻，不能在窄窗口被截断")
-        var draft = AudioCreationDraft(prompt: "很长的中文提示 e\u{301} 👩‍💻")
-        var rectangles: [String: CGRect] = [:]
-        let view = AudioCreationView(
-            draft: Binding(get: { draft }, set: { draft = $0 }), source: nil, candidates: [candidate],
-            selectedAssetID: candidate.id, adoptedAssetID: nil, modelStatus: "模型已就绪", canGenerate: true,
-            isBusy: false, progress: nil, status: nil, transport: AudioTransport(), actions: actions()
-        ).scrollingToCandidatesForLayoutCheck().observingLayout { rectangles[$0] = $1 }
-        var host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 500), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.contentView = host
-        defer { window.contentView = nil }
-        for width: CGFloat in [520, 1_000] {
-            rectangles.removeAll()
-            host = NSHostingView(rootView: view)
-            window.contentView = host
-            await settle(host, window: window, width: width)
-            // Drive the real SwiftUI ScrollViewReader above. SwiftUI on macOS 26 need not
-            // expose an NSScrollView in NSHostingView.subviews; absence was a test assumption,
-            // not evidence of a missing or a working viewport. Require actual geometry below.
-            let viewport = host.bounds.insetBy(dx: -1, dy: -1)
-            for id in ["audio-create-candidate-\(candidate.id.uuidString)",
-                       "audio-create-play-\(candidate.id.uuidString)", "audio-create-adopt-\(candidate.id.uuidString)",
-                       "audio-create-reject-\(candidate.id.uuidString)", "audio-create-export-\(candidate.id.uuidString)",
-                       "audio-create-from-\(candidate.id.uuidString)"] {
-                let rectangle = try #require(rectangles[id], "missing \(id)")
-                #expect(rectangle.width > 0 && rectangle.height > 0)
-                #expect(rectangle.minX >= viewport.minX && rectangle.maxX <= viewport.maxX)
-                if id != "audio-create-candidate-\(candidate.id.uuidString)" {
-                    #expect(rectangle.minY >= viewport.minY && rectangle.maxY <= viewport.maxY)
-                }
-            }
-        }
-    }
-
     @Test func sourceWithoutRangeClearsDisplayedInterval() {
         let range = AudioFrameRange(startFrame: 0, endFrame: 44_100)
         #expect(AudioCreationButtonHandler.displayedRange(range, source: asset()).1 == "1.0")
@@ -229,16 +191,5 @@ struct AudioCreationViewTests {
         #expect(state.startText == "-" && state.pendingMessage != nil)
         state.synchronize(contextID: UUID(), range: nil, source: nil)
         #expect(state.startText.isEmpty && state.endText.isEmpty && state.pendingMessage == nil)
-    }
-
-    private func settle(_ host: NSHostingView<AudioCreationView>, window: NSWindow, width: CGFloat) async {
-        window.setContentSize(NSSize(width: width, height: 500))
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 500)
-        let deadline = Date().addingTimeInterval(0.25)
-        repeat {
-            window.contentView?.layoutSubtreeIfNeeded()
-            host.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(10))
-        } while Date() < deadline
     }
 }

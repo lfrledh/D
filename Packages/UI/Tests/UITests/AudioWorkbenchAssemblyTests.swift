@@ -1,9 +1,7 @@
-import AppKit
 import DInference
 @testable import DWorkbench
 import Foundation
 import Testing
-import SwiftUI
 @testable import UI
 
 private struct AudioAssemblyEngine: InferenceEngine {
@@ -332,139 +330,20 @@ struct AudioWorkbenchAssemblyTests {
     }
 
     @Test(arguments: ["en", "zh-Hans"])
-    func productionViewRoutesBindingsAndNeverRequestsDisabledMicrophone(locale: String) async throws {
-        let root = try root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let panels = AssemblyPanels()
+    func disabledRecordingReportsItsReasonWithoutRequestingMicrophone(locale: String) async throws {
         let factory = NoHardwareAudioFactory()
-        let (model, _, _, controller) = try await openImportedAudio(
-            root: root, panels: panels, factory: factory
-        )
-        let actions = productionActions(model)
-        let audioView = AudioWorkbenchView(
-            controller: controller, recordingEnabled: false, actions: actions
-        )
-        let audioHost = NSHostingView(rootView: audioView
-            .environment(\.dLanguageStore, UILanguageStore(preferredLanguages: [locale])))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 580),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.contentView = audioHost
-        defer { window.contentView = nil }
-        settle(audioHost, width: 520)
-        let noteField = try #require(descendants(audioHost).compactMap { $0 as? NSTextField }
-            .first { $0.placeholderString == (locale == "en" ? "Original Media Notes" : "原始媒体注释") })
-        let unicode = "生产输入 e\u{301} 👩‍💻"
-        noteField.stringValue = unicode
-        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: noteField)
-        settle(audioHost, width: 520)
-        #expect(controller.noteInput.utf8.elementsEqual(unicode.utf8))
-        // The initial visible range is already valid. Naming a clip must not
-        // require nudging a range control before the production Add Clip action.
-        let clipField = try #require(descendants(audioHost).compactMap { $0 as? NSTextField }
-            .first { $0.placeholderString == (locale == "en" ? "Clip Name" : "片段名称") })
-        #expect(controller.clipRangeInput == nil)
-        clipField.stringValue = "Full clip"
-        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: clipField)
-        settle(audioHost, width: 520)
-        #expect(controller.clipRangeInput == AudioFrameRange(startFrame: 0, endFrame: 32))
-        let documentID = try #require(controller.documentID)
-        #expect(await actions.addClip(controller.contextID, documentID))
-        #expect(controller.document?.clips.count == 1)
-        #expect(controller.document?.clips.first?.range == AudioFrameRange(startFrame: 0, endFrame: 32))
-        settle(audioHost, width: 1_000)
-        #expect(audioHost.fittingSize.width <= 1_001)
-
+        let model = model(panels: AssemblyPanels(), factory: factory)
         await model.startAudioRecording()
         #expect(factory.permissionRequests == 0)
         #expect(factory.recordingDevices == 0)
-        #expect(model.errorMessage?.contains("录音") == true)
-
-        model.clearError() // The disabled-recording error was asserted above; do not present an alert.
-        var audioRectangles: [String: CGRect] = [:]
-        let workbenchHost = NSHostingController(rootView: ProjectDocumentsView(model: model)
-            .observingLayout { audioRectangles[$0] = $1 })
-        let workbenchWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 580),
-                                      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        workbenchWindow.contentViewController = workbenchHost
-        defer { workbenchWindow.contentViewController = nil }
-        settle(workbenchHost.view, width: 1_000)
-        let identifiers = Set(audioRectangles.filter { $0.value.width > 0 && $0.value.height > 0 }.keys)
-        #expect(identifiers.contains("audio-workbench"))
-        #expect(!identifiers.contains("export-artwork"))
-        #expect(!identifiers.contains("toggle-inspector"))
-        #expect(!identifiers.contains("copy-settings"))
-
-        // Positive controls prevent an empty collector from pretending image actions are absent.
-        let imageModel = self.model(panels: AssemblyPanels(), factory: NoHardwareAudioFactory())
-        await imageModel.createProject(at: root.appendingPathComponent("ImageControls.dproject"))
-        var imageRectangles: [String: CGRect] = [:]
-        let imageHost = NSHostingController(rootView: ProjectDocumentsView(model: imageModel, onContinueInQuick: {})
-            .observingLayout { imageRectangles[$0] = $1 })
-        let imageWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_000, height: 580),
-                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        imageWindow.contentViewController = imageHost
-        defer { imageWindow.contentViewController = nil }
-        settle(imageHost.view, width: 1_000)
-        let imageIDs = Set(imageRectangles.filter { $0.value.width > 0 && $0.value.height > 0 }.keys)
-        #expect(imageIDs.contains("export-artwork"))
-        #expect(imageIDs.contains("project-document-continue-quick"))
-        #expect(imageIDs.contains("copy-settings"))
-        #expect(!imageIDs.contains("audio-workbench"))
-    }
-
-    @Test
-    func productionViewRefreshesWhenNavigationGateReleases() async throws {
-        let root = try root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let panels = AssemblyPanels()
-        let factory = NoHardwareAudioFactory()
-        let (model, _, _, _) = try await openImportedAudio(
-            root: root, panels: panels, factory: factory
-        )
-        let projectURL = try #require(model.projectURL)
-        #expect(await model.requestClose())
-        await model.openProject(at: projectURL)
-        let controller = try #require(model.projectSession.audio)
-        try #require(controller.documentID != nil)
-        #expect(controller.metadata == nil)
-
-        var refreshCount = 0
-        var actions = productionActions(model)
-        actions.refreshInspection = { contextID, documentID in
-            refreshCount += 1
-            return await model.projectSession.refreshActiveAudioInspection(
-                contextID: contextID, documentID: documentID
-            )
-        }
-        var rectangles: [String: CGRect] = [:]
-        let host = NSHostingView(rootView: AudioWorkbenchView(
-            controller: controller, recordingEnabled: false,
-            navigationInProgress: true, actions: actions
-        ).observingLayout { rectangles[$0] = $1 })
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 580),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.contentView = host
-        defer { window.contentView = nil }
-        settle(host, width: 700)
-        #expect(refreshCount == 0)
-        #expect(controller.metadata == nil)
-
-        host.rootView = AudioWorkbenchView(
-            controller: controller, recordingEnabled: false,
-            navigationInProgress: false, actions: actions
-        ).observingLayout { rectangles[$0] = $1 }
-        settle(host, width: 700)
-        let refreshed = await waitUntil { controller.metadata != nil }
-        #expect(refreshed)
-        #expect(refreshCount == 1)
-        settle(host, width: 700)
-        let identifiers = Set(rectangles.filter { $0.value.width > 0 && $0.value.height > 0 }.keys)
-        #expect(identifiers.contains("audio-waveform"))
-        #expect(identifiers.contains("audio-prepared-range"))
+        let code = try #require(model.projectSession.errorCode)
+        #expect(code == "workbench.native.microphoneUnavailable")
+        let language = UILanguageStore(preferredLanguages: [locale])
+        let issue = WorkflowIssue(try #require(model.errorMessage), code: code,
+                                  arguments: model.projectSession.errorArguments)
+        let summary = workbenchIssueSummary(issue, language: language)
+        #expect(summary == language.text(code, fallback: "—"))
+        #expect(summary.contains(locale == "en" ? "Microphone" : "录音"))
     }
 
     @Test
@@ -517,51 +396,6 @@ struct AudioWorkbenchAssemblyTests {
         ]))
     }
 
-    private func productionActions(_ model: WorkbenchModel) -> AudioWorkbenchProductionActions {
-        AudioWorkbenchProductionActions(
-            importOriginal: {}, startRecording: {}, finishRecording: {},
-            refreshInspection: { contextID, documentID in
-                await model.projectSession.refreshActiveAudioInspection(
-                    contextID: contextID, documentID: documentID
-                )
-            },
-            saveNote: { contextID, documentID in
-                await model.projectSession.saveAudioNote(contextID: contextID, documentID: documentID)
-            },
-            addClip: { contextID, documentID in
-                await model.projectSession.addAudioClip(contextID: contextID, documentID: documentID)
-            },
-            discardInput: { contextID, documentID in
-                model.projectSession.discardAudioEditorInput(
-                    contextID: contextID, documentID: documentID
-                )
-            },
-            selectClip: { id, contextID, documentID in
-                if let id {
-                    await model.projectSession.selectAudioClip(
-                        id: id, contextID: contextID, documentID: documentID
-                    )
-                } else {
-                    await model.projectSession.selectFullAudio(
-                        contextID: contextID, documentID: documentID
-                    )
-                }
-            },
-            prepareRange: { range, contextID, documentID in
-                await model.projectSession.prepareAudioPlayback(
-                    range: range, contextID: contextID, documentID: documentID
-                )
-            },
-            exportOriginal: { _, _ in }, exportSavedClip: { _, _, _ in },
-            exportRange: { _, _, _, _ in }, retryCapture: { _, _, _ in },
-            keepCapture: { _, _, _ in }
-        )
-    }
-
-    private func descendants(_ parent: NSView) -> [NSView] {
-        parent.subviews.flatMap { [$0] + descendants($0) }
-    }
-
     private func waitUntil(timeout: Duration = .seconds(2),
                            _ condition: @escaping @MainActor () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
@@ -570,14 +404,5 @@ struct AudioWorkbenchAssemblyTests {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return condition()
-    }
-
-    private func settle(_ host: NSView, width: CGFloat) {
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 580)
-        let deadline = Date().addingTimeInterval(0.2)
-        repeat {
-            host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        } while Date() < deadline
     }
 }

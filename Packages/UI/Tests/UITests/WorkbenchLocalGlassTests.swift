@@ -516,21 +516,15 @@ private actor LocalGlassNoInference: InferenceEngine {
     }
 
     @Test(arguments: [false, true])
-    func inputAppearanceChangesPreserveCompositionUndoFocusAndScroll(manuscript: Bool) async throws {
+    func inputAppearanceChangesPreserveCompositionUndoFocusAndScroll(composer: Bool) async throws {
         var value = String(repeating: "中文 e\u{301} 👩‍💻 — unchanged paragraph\n", count: 35)
-        var document = try TextDraftDocument(text: value)
         var preferences = ChatDisplayPreferences(); var appearance = WorkbenchAppearance()
         appearance.local = WorkbenchLocalAppearance(); preferences.appearance = appearance
         var scheme = ColorScheme.light
-        @ViewBuilder func editor() -> some View {
-            if manuscript {
-                TextSelectionEditor(document: document, selection: NSRange(location: 0, length: 0), onEdit: { text in
-                    value = text
-                    document = try! TextDraftDocument(id: document.id, text: text)
-                }, onSelection: { _ in })
-            } else {
-                NativeTextEditor(value: value, editEpoch: 0, isEditable: true, onEdit: { value = $0 })
-            }
+        func editor() -> some View {
+            NativeTextEditor(value: value, editEpoch: 0, isEditable: true, onEdit: { value = $0 },
+                             sendsOnReturn: composer, onSubmit: composer ? {} : nil,
+                             contentHeight: composer ? 38...160 : nil)
         }
         func content() -> some View {
             editor().workbenchInputSurface().environment(\.chatDisplayPreferences, preferences).environment(\.colorScheme, scheme)

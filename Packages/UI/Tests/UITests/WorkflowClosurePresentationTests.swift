@@ -108,8 +108,14 @@ extension WorkflowClosurePresentationTests {
         for locale in ["en", "zh-Hans"] {
             try language.select(locale)
             for phase in phases { #expect(language.text("workflow.preparation." + phase, fallback: "MISSING") != "MISSING") }
-            for state in JobState.allCases { #expect(language.text("workflow.jobStatus." + state.rawValue, fallback: "MISSING") != "MISSING") }
-            #expect(language.text("workbench.seedValue", fallback: "MISSING", arguments: ["seed": "18446744073709551615"]).contains("18446744073709551615"))
+            let states: [WorkflowStepStatus] = [.queued, .running, .waiting, .completed, .partial, .failed,
+                                                .cancelling, .cancelled, .interrupted, .rejected, .saving]
+            for state in states {
+                let text = language.text("workflow.stepStatus." + state.rawValue, fallback: "MISSING")
+                #expect(text != "MISSING")
+                #expect(WorkflowCanvasPresentation.statusTitle(state, language: language) == text)
+            }
+            #expect(language.text("workflow.candidate.seed", fallback: "MISSING", arguments: ["seed": "18446744073709551615"]).contains("18446744073709551615"))
             for code in ["start", "editingCopy", "toolSaved", "toolVersionSaved", "toolAdded", "workflowSaved", "waitingDecision", "paused", "runSaved", "pausePending", "batchPausePending", "failed", "savePending", "cancelled", "cancelling", "rejected", "resultSaved", "decisionSaved", "rejectedEmpty", "candidatesRetried", "preparingContext", "savingResult", "rewritingPreview", "generatingCandidate", "candidateProgress"] {
                 #expect(language.text("workflow.progress." + code, fallback: "MISSING") != "MISSING")
             }

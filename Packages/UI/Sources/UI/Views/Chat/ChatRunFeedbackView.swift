@@ -17,7 +17,7 @@ struct ChatRunFeedbackView: View {
                         row("chat.runFeedbackView.generationTokens", feedback.generationTokens.map(String.init))
                         row("chat.runFeedbackView.applicationElapsed", feedback.applicationSeconds.map { WorkbenchDisplayFormat.seconds($0, decimals: 3, language: language) })
                         row("chat.runFeedbackView.backendElapsed", feedback.generationSeconds.map { WorkbenchDisplayFormat.seconds($0, decimals: 3, language: language) })
-                        row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy.map { workflowText(language, "workflow.loading." + $0) })
+                        row("chat.runFeedbackView.actualLoading", feedback.loadingStrategy.map { workflowText(language, "workflow.loading.\($0)") })
                     } else { Text(reading.issue.map { workbenchIssueSummary($0, language: language) } ?? workflowText(language, "chat.runFeedbackView.reading")) }
                 }.font(.caption).textSelection(.enabled)
                     .task(id: attempt.output) {

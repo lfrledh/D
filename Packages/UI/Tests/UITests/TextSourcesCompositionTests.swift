@@ -181,16 +181,13 @@ private final class UndoSentinel { var value = true }
 
 private struct CompositionHost: View {
     @Bindable var controller: ProjectTextSourcesController
+    @State private var editEpoch: UInt64 = 0
     var body: some View {
-        TextSourcesView(notebook: controller.notebook, partialAnswer: controller.partialAnswer,
-            isRunning: controller.isRunning, isCancelling: controller.isCancelling,
-            isSaving: controller.isSaving, canAsk: controller.canAsk, canUndo: controller.canUndo,
-            errorMessage: controller.errorMessage, canAccept: controller.canAccept,
-            citationSummary: controller.citationSummary,
-            actions: .init(importSource: {}, removeSource: controller.removeSource,
-                useExcerpt: { controller.useExcerpt(sourceID: $0, range: $1) },
-                changeQuestion: controller.changeQuestion, ask: {}, cancel: {},
-                accept: { _ in }, reject: { _ in }, undo: {}, save: {}))
+        NativeTextEditor(value: controller.notebook.question, editEpoch: editEpoch,
+                         isEditable: !controller.isSaving) { value in
+            controller.changeQuestion(value)
+            editEpoch &+= 1
+        }
         .id(controller.document.id)
     }
 }
