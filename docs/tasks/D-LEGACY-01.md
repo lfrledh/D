@@ -329,3 +329,13 @@ WP2 的 Release 与五层检查已通过，测试范围见 [D-TEST-01](D-TEST-01
 五层分别移除 3、371、47、1、1 个专用语言键，中英集合逐项相同。423 个键的清单见 `workers/legacy/retired-localizations-609857ad.tsv`，逐文件差异见 `workers/legacy/committed-retirement-609857ad.json`。在最终源码的指定旧标识检索中，产品代码命中 0 处，文档 128 处及一个反向测试仍引用历史名称。原有语言键中有 744 项在基线即无法静态定位消费者，本次差分新增此类键 0 项。模型适配器、旧项目字段及用户文件的归属独立于界面退役。
 
 最终普通包 `609857ad` 也完成了全部八项。单次文字从“生成”直接发起新请求，保存的 310 字符正文在冷开后逐字相同。另一次由菜单发起的操作在派发前停下，单列于菜单走查。Wan 的 512 × 512、17 帧、50 步请求在单次同意后完成，用时 1,087.428 秒，写出 682,738 字节的 MP4。八项各自的操作、产物与正常退出见本轮 `workers/test8/r4-ordinary/609857ad-wp4-f7b0af65/completed.json`。
+
+### r8 · 旧项目往返与历史模型文件
+
+在最终普通包 `609857ad` 中，分别打开 WP0 的混合项目和收藏项目的专属副本，保存后正常退出，再以新进程冷开。随后用删层前的 `9aafa069` 打开同一对文件。混合项目的三项资产、收藏项目的五项资产逐件通过摘要与长度核对。清单变化限于已接受的 `revision`、`updatedAt` 和 `workflowSnapshot`。原项目保留。见本轮 `workers/legacy/runs/legacy-final-old-projects-new-en-20261204-225826125740/` 和 `legacy-old-old-projects-previous-en-20261204-225915181244/`。
+
+用一条历史格式的安装记录和四个真实的独立测试文件，在英文普通 App 里选中 Stable Audio Small Music。详情显示此版本暂不能使用，文件位置可见。通过该安装的“更多”与删除确认移除四个文件，合计 1,919,674,322 字节。原文件摘要和另一个已添加的 Qwen 安装均保持有效。该数是文件长度之和，APFS 卷释放量另计。原生界面、删除范围与归属见 `workers/legacy/runs/legacy-final-removed-models-en-20261204-230146899259/` 中的 `deletion-result.json`。
+
+最终普通包的资源详情、Quick 选择、节点选择、本地添加和下载目录五个入口已分别核过。SwiftF0 详情仍可打开；下载列表仍有 Magenta Realtime 2 的可选条目。四个退出项按各入口的实际能力检查，五处均有有效对照。原图与逐项读回见本轮 `workers/legacy/runs/legacy-final-asset-detail-en-20261204-232358457630/retired-visibility.json`。
+
+在最终普通包的同一具名项目中，先进入聊天，再进入快速图像生成。中英文分别读取真实菜单标题、顺序及快捷键并运行签名菜单测试，四个“语言 × 模式”组合均通过。窗口菜单中的旧工作区入口已消失，显示工作台、资源库、模型库和下载的顺序正确。两场正常退出。原图、四份测试结果及恢复记录在本轮 `workers/legacy/runs/legacy-final-window-menu-en-20261204-235200639478/` 和 `legacy-final-window-menu-zh-Hans-20261204-235309962647/`。

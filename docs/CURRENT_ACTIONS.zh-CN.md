@@ -6,6 +6,8 @@ r6、r7 已快进接纳，远端 main 读回 `8b0afce9b52ab6595da9651ce9875350e9
 
 [H1–H8 修复与验收](tasks/D-FIX-03.md#记录) · [157 行中英文定稿](tasks/D-UI-TEXT-03.md#记录) · [35 处测试判定](tasks/D-TEST-01.md#记录) · [旧工作区退役条件](tasks/D-LEGACY-01.md) · [问题总表](tasks/D-REL-01-issues.tsv)
 
+普通候选的两次 Qwen 首次对话都在 4,096 token 上限结束，思考已保存，正文为空。Finder 双击取得了目标项目，但原窗口未在五秒内显示目标画布。I012 在旁白稳定后的屏外查找再次卡死。中英文外部资料失联提示、跨卷恢复和编辑器撤销已有普通 App 证据。
+
 ## r7 交付时的记录
 
 普通候选和 Archive 已生成。产品源码为 `792f96a36835b908ad46d7e2e3fea1ea53fa7a29`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用从[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r7/candidates/792f96a36835b908ad46d7e2e3fea1ea53fa7a29/D.app) 启动。r6 候选和 r5 回退保留；r6 与 r7 一起等待用户审计后接纳到 main。
