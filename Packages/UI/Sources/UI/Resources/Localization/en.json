@@ -7007,7 +7007,6 @@
     "state.context.videoModelUnavailable": "The video model is not ready; existing results are unchanged.\n{cause}",
     "state.context.videoTaskNotSubmitted": "The video task was not submitted; original inputs and existing candidates are unchanged.\n{cause}",
     "state.context.videoPreviewNotOpened": "Video preview did not open; files are unchanged.\n{cause}",
-    "state.context.videoExportIncomplete": "Video export is incomplete; originals and existing destination files were not overwritten.\n{cause}",
     "state.notice.textEditorRequired": "Open or create a document in the text editor first.",
     "state.notice.textPublishTargetChanged": "The destination workflow has changed or cannot be edited; the document was not published.",
     "state.notice.seedOutOfRange": "Seed must be a whole number from 0 to 18446744073709551615.",

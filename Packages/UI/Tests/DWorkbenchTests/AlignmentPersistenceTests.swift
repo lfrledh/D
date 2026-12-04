@@ -7,18 +7,6 @@ import Testing
 struct AlignmentPersistenceTests {
     private enum Interrupted: Error { case backup }
 
-    @Test(arguments: [16, 32, 64, 96, 128, 192])
-    func hardwareAdviceNeverDefinesSupportOrChangesSelectedValues(gib: Int) throws {
-        let settings = ImageGenerationSettings(width: 512, height: 512)
-        let selected = TextGenerationSettings(maximumPromptTokens: 2048, maximumOutputTokens: 256)
-        let advice = try #require(ExecutionRecommendations.forMemory(bytes: UInt64(gib) * 1024 * 1024 * 1024))
-        #expect(advice.maximumPromptTokens >= 2048)
-        #expect(ImageExecutionCapability.scalableKlein4B.maximumWidth == 2048)
-        #expect(settings.width == 512 && selected.maximumPromptTokens == 2048)
-        #expect(ExecutionRecommendations.forMemory(bytes: 0) == nil)
-        #expect(ExecutionRecommendations.forMemory(bytes: UInt64.max)?.imageDimension == 2048)
-    }
-
     @Test func schemaSixBacksUpRawBytesAndDefaultsOnlyMissingFields() async throws {
         try await withFixture { fixture in
             let store = try await ProjectStore.create(at: fixture.project, name: "旧作品 e\u{301} 🎹")

@@ -7007,7 +7007,6 @@
     "state.context.videoModelUnavailable": "视频模型未能就绪，已有结果保持不变。\n{cause}",
     "state.context.videoTaskNotSubmitted": "视频任务未提交，原输入和已有候选没有改变。\n{cause}",
     "state.context.videoPreviewNotOpened": "视频预览未打开；文件没有改变。\n{cause}",
-    "state.context.videoExportIncomplete": "视频导出未完成，原件与已有目标未被覆盖。\n{cause}",
     "state.notice.textEditorRequired": "请先在文字编辑器打开或创建文稿。",
     "state.notice.textPublishTargetChanged": "目标工作流已改变或当前不可编辑，文稿未发布。",
     "state.notice.seedOutOfRange": "种子必须是 0 到 18446744073709551615 之间的整数。",

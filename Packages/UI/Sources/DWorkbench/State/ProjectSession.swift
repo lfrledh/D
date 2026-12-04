@@ -67,7 +67,6 @@ public final class ProjectSession {
     public var textConfigurationError: String? {
         parameterEditingErrors[.text] ?? textConfigurationIssue?.reason
     }
-    public var textParameterEditingError: String? { parameterEditingErrors[.text] }
     public var textConfigurationIssue: WorkflowIssue? {
         guard let text, let capability = textCapability else { return nil }
         let settings = text.editor.document.generationSettings
@@ -283,11 +282,6 @@ public final class ProjectSession {
     public private(set) var audioCreationDraft: AudioCreationDraft?
     private var musicModelStatus = "选择已安装的 Magenta RealTime 2 small 模型" { didSet { musicModelStatusCode = nil } }
     public private(set) var musicModelStatusCode: String? = "state.status.chooseMRT"
-    public var audioModelStatus: String {
-        audioCreationDraft?.profile == .conditionedMusic ? musicModelStatus : stableAudioModelStatus
-    }
-    public var musicCreationAvailable: Bool { session?.musicBackendID != nil }
-    public var audioModelStatusCode: String? { audioCreationDraft?.profile == .conditionedMusic ? musicModelStatusCode : stableAudioModelStatusCode }
     private var selectedAudioReference: ModelReference? {
         audioCreationDraft?.profile == .conditionedMusic ? musicReference : audioReference
     }
@@ -2755,13 +2749,6 @@ public final class ProjectSession {
         return await audio?.refreshInspection(contextID: contextID, documentID: documentID) ?? false
     }
 
-    public func prepareAudioPlayback(range: AudioFrameRange? = nil,
-                                     contextID: UUID, documentID: UUID) async -> Bool {
-        guard !isChangingProject, !closePending else { return false }
-        return await audio?.preparePlayback(range: range, contextID: contextID,
-                                            documentID: documentID) ?? false
-    }
-
     public func exportOriginalAudio(to url: URL, contextID: UUID, documentID: UUID) async -> Bool {
         guard !isChangingProject, !closePending else { return false }
         return await audio?.exportOriginal(to: url, contextID: contextID, documentID: documentID) ?? false
@@ -3451,7 +3438,6 @@ public final class ProjectSession {
         await controller.undo()
     }
     public func acceptTextRewrite() { guard textSources?.isSaving != true else { return }; text?.accept(); synchronizeSourcesTarget() }
-    public func undoTextRewrite() { guard textSources?.isSaving != true else { return }; text?.undo(); synchronizeSourcesTarget() }
     private func synchronizeSourcesTarget() { if let text { textSources?.synchronizeTarget(text.editor.document) } }
 
     // AW1: generation documents share the authoritative runtime and project task journal.
@@ -3477,9 +3463,6 @@ public final class ProjectSession {
             && !isBusy && !isChangingProject && !closePending && !isRegisteringAudioModel && pendingSaves.isEmpty
             && !showingAllArtworks && audioCreationConfigurationError == nil
     }
-    public var audioCreationSettingsSaved: Bool { audioCreationDraft?.revision == audioCreationPersistedRevision }
-    public var audioCreationSaveStatus: String { audioCreationSettingsSaved ? "创作条件已保存" : "创作条件尚未保存" }
-
     public func updateAudioCreationDraft(_ value: AudioCreationDraft, contextID: UUID, documentID: UUID) {
         guard contextID == audioCreationContextID, documentID == activeDocumentID,
               activeDocument?.audioCreation != nil, !isBusy, !isChangingProject, !closePending,
@@ -3950,22 +3933,6 @@ public final class ProjectSession {
             audio?.transport.stopPlayback(); audioCreationTransport.stopPlayback()
             videoPreviewURL = url
         } catch { if preview == videoPreviewIdentity { report(error, context: "视频预览未打开；文件没有改变", contextCode: "state.context.videoPreviewNotOpened") } }
-    }
-
-    public func exportVideoCreationAsset(id: UUID, to url: URL, contextID: UUID, documentID: UUID) async {
-        guard contextID == videoCreationContextID, documentID == activeDocumentID, let store,
-              !isChangingProject, !closePending,
-              videoCreationCandidates.contains(where: { $0.id == id }) else { return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        isChangingProject = true
-        defer { isChangingProject = false }
-        do { try await store.exportVideoAsset(id: id, to: url) }
-        catch {
-            if contextID == videoCreationContextID, self.store === store {
-                report(error, context: "视频导出未完成，原件与已有目标未被覆盖", contextCode: "state.context.videoExportIncomplete")
-            }
-        }
     }
 
     private func report(_ error: Error, context: String, contextCode: String? = nil, code: String? = nil) {
