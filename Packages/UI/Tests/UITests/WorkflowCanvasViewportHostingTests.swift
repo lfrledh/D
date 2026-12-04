@@ -302,16 +302,17 @@ struct WorkflowCanvasViewportHostingTests {
 
         func dispatchQueued(_ event: NSEvent) throws {
             NSApplication.shared.postEvent(event, atStart: true)
-            let queued = try #require(NSApplication.shared.nextEvent(matching: [
-                .scrollWheel, .otherMouseDown, .leftMouseDown, .leftMouseDragged, .leftMouseUp
-            ],
+            let queued = try #require(NSApplication.shared.nextEvent(matching: NSEvent.EventTypeMask(rawValue: UInt64(1) << event.type.rawValue),
                 until: Date(timeIntervalSinceNow: 0.1), inMode: .default, dequeue: true))
+            let stamp = event.cgEvent?.getIntegerValueField(.eventSourceUserData)
+            let receivedStamp = queued.cgEvent?.getIntegerValueField(.eventSourceUserData)
             let sameIdentity = queued.type == event.type && queued.windowNumber == event.windowNumber
                 && (event.type == .scrollWheel
-                    ? abs(queued.timestamp - event.timestamp) < 0.001
+                    ? stamp != nil && stamp != 0 && receivedStamp == stamp
                     : queued.eventNumber == event.eventNumber)
             if !sameIdentity { NSApp.postEvent(queued, atStart: true) }
-            try #require(sameIdentity, "The driver must dispatch its own queued event")
+            try #require(sameIdentity,
+                "Event type/window/identity: expected \(event.type.rawValue)/\(event.windowNumber)/\(stamp ?? -1), received \(queued.type.rawValue)/\(queued.windowNumber)/\(receivedStamp ?? -1)")
             NSApplication.shared.sendEvent(queued)
         }
         func dispatch(_ event: NSEvent) async throws {
@@ -322,7 +323,15 @@ struct WorkflowCanvasViewportHostingTests {
                    units: CGScrollEventUnit = .pixel) throws -> NSEvent {
             let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units,
                 wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0))
-            // Quartz supplies wheel deltas; associate them with this fixture's actual NSWindow.
+            // The AppKit event queue materializes a new NSEvent from the CGEvent.
+            // Set its window, location and identity on that underlying event as well.
+            let positioned = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: windowPoint,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: target.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            cg.location = try #require(positioned.cgEvent).location
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.windowNumber))
+            cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(target.windowNumber))
+            cg.setIntegerValueField(.eventSourceUserData, value: Int64.random(in: 1...Int64(Int32.max)))
             let event = FixtureWheel(base: try #require(NSEvent(cgEvent: cg)), owner: target, point: windowPoint)
             try #require(event.windowNumber == target.windowNumber)
             try #require(abs(event.locationInWindow.x - windowPoint.x) < 1

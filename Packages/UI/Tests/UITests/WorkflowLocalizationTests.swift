@@ -346,28 +346,10 @@ struct WorkflowLocalizationTests {
         #expect(mountedEditor.selectedRange() == selectedRange)
 
         let connection = try #require(controller.graph?.connections.first)
-        HostingControlClick.diagnoseTree(in: host)
-        let positiveResult = HostingControlClick.press("hosting-action-probe", in: host)
-        print("HOSTING_POSITIVE result=\(positiveResult) count=\(positivePresses)")
-        #expect(positiveResult && positivePresses == 1, "The same host must execute a plain SwiftUI Button")
-        let disconnectID = "canvas-disconnect-" + connection.id.uuidString
-        #expect(!HostingControlClick.contains(disconnectID, in: host))
-        let edgePressed = HostingControlClick.press("workflow-connection-" + connection.id.uuidString, in: host)
-        #expect(edgePressed)
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            if HostingControlClick.contains(disconnectID, in: host) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(HostingControlClick.contains(disconnectID, in: host))
-        #expect(HostingControlClick.contains("canvas-connection-inspector", in: host))
-        host.layoutSubtreeIfNeeded()
-        let editorAfterEdge = try #require(
-            descendants(host).compactMap { $0 as? NSTextView }.first { $0.string == draft }
-        )
-        #expect(editorAfterEdge === mountedEditor)
-        #expect(editorAfterEdge.selectedRange() == selectedRange)
-        #expect(controller.selectedNodeID == input.id)
+        let probe = try #require(HostingControlClick.control("hosting-action-probe", in: host))
+        try #require(probe.performPress())
+        for _ in 0..<40 where positivePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(positivePresses == 1)
 
         // Native Menu content lives outside this offscreen NSHostingView's accessibility tree.
         // Check the mounted trigger and the exact localized title supplied to that menu.
@@ -411,6 +393,23 @@ struct WorkflowLocalizationTests {
         #expect(workflowText(language, "workflow.toolbar.addExample", fallback: "添加样例") == "Add Example")
         #expect(commands == 0)
         #expect(await engine.calls == 0)
+
+        // Selecting a connection intentionally replaces the node inspector (67b1472e).
+        // Verify language changes with the editor mounted, then select the actual wire.
+        let disconnectID = "canvas-disconnect-" + connection.id.uuidString
+        #expect(!HostingControlClick.contains(disconnectID, in: host))
+        let wire = try #require(HostingControlClick.control("workflow-connection-" + connection.id.uuidString, in: host))
+        try #require(wire.performPress())
+        for _ in 0..<40 {
+            host.layoutSubtreeIfNeeded()
+            if HostingControlClick.contains(disconnectID, in: host) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(HostingControlClick.contains(disconnectID, in: host))
+        #expect(HostingControlClick.contains("canvas-connection-inspector", in: host))
+        #expect(controller.selectedNodeID == nil && controller.graphs == graphsBefore)
+        #expect(controller.graph?.nodes.first { $0.id == input.id }?.parameters["text"] == .text(draft))
+        #expect(controller.runs.count == runCountBefore && commands == 0)
 
         try await controller.close()
         try await projectStore.close()

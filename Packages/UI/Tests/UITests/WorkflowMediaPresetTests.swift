@@ -143,40 +143,43 @@ struct WorkflowMediaPresetTests {
         try #require(window.isVisible && window.isKeyWindow && host.window === window,
                      "Visible media inspector host must be ready before testing its actual controls")
 
-        var technicalOpened = false
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            if HostingControlClick.press("canvas-technical-toggle", in: host) {
-                technicalOpened = true
-                break
+        func showDetails(of node: WorkflowNode, steps: Int) async throws {
+            let disclosureLabel = metadataText(language, "technicalDetails")
+            var openedSection = false
+            var expandedDetails = false
+            for _ in 0..<60 {
+                host.layoutSubtreeIfNeeded()
+                let texts = HostingControlClick.displayedStrings(in: host)
+                // The mounted details show the node UUID, operation, version and parameters in one Text.
+                if texts.contains(where: { text in
+                    let lines = text.components(separatedBy: .newlines)
+                    return lines.contains(node.id.uuidString) && lines.contains(node.operationID)
+                        && lines.contains(String(describing: node.parameters))
+                }) {
+                    try #require(node.parameters["steps"] == .integer(steps))
+                    return
+                }
+                if let details = HostingControlClick.disclosure(label: disclosureLabel, in: host) {
+                    if !expandedDetails {
+                        try #require(details.performPress())
+                        expandedDetails = true
+                    }
+                } else if !openedSection, let toggle = HostingControlClick.control("canvas-technical-toggle", in: host) {
+                    try #require(toggle.performPress())
+                    openedSection = true
+                }
+                try await Task.sleep(for: .milliseconds(20))
             }
-            try await Task.sleep(for: .milliseconds(10))
+            Issue.record("The inspector did not show the selected node's operation and parameters: \(node.operationID)")
         }
-        #expect(technicalOpened, "The real inspector must expose its technical disclosure")
-
-        var strings: Set<String> = []
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            strings = HostingControlClick.displayedStrings(in: host)
-            if strings.contains("d.video.generate") && strings.contains("50") { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        // Operation ID is intentionally behind the real technical disclosure.
-        // Preset labels still require foreground GUI checks.
-        #expect(strings.contains("d.video.generate") && strings.contains("50"))
+        try await showDetails(of: video, steps: 50)
         #expect(controller.graphs == before)
         #expect(controller.runs.isEmpty && callbacks == 0)
         #expect(await engine.calls == 0)
 
         let music = try #require(controller.graph?.nodes.first { $0.operationID == "d.music.generate" })
         controller.selectedNodeID = music.id
-        for _ in 0..<40 {
-            host.layoutSubtreeIfNeeded()
-            strings = HostingControlClick.displayedStrings(in: host)
-            if strings.contains("d.music.generate") && strings.contains("100") { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(strings.contains("d.music.generate") && strings.contains("100"))
+        try await showDetails(of: music, steps: 100)
         #expect(controller.graphs == before)
         #expect(controller.runs.isEmpty && callbacks == 0)
         #expect(await engine.calls == 0)

@@ -503,8 +503,9 @@ extension WorkflowCanvasHostingTests {
         application.setActivationPolicy(.regular)
         defer { application.setActivationPolicy(previousPolicy) }
         var mounted = false
+        var probePresses = 0
         let host = NSHostingView(rootView: VStack {
-            Button("Hosting accessibility probe") {}
+            Button("Hosting accessibility probe") { probePresses += 1 }
                 .accessibilityIdentifier("dha-hosting-probe")
             RecoveryButtonFixture(controller: c)
         }
@@ -533,17 +534,22 @@ extension WorkflowCanvasHostingTests {
             }
             throw WorkflowIssue("Recovery fixture accessibility element was not mounted: " + identifier)
         }
-        _ = try await control("dha-hosting-probe")
+        let probe = try await control("dha-hosting-probe")
+        try #require(probe.performPress())
+        for _ in 0..<40 where probePresses == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(probePresses == 1, "The hosted accessibility action must reach this window's button")
         let recoveryID = "workflow-run-recovery-" + run.id.uuidString
         let savingButton = try await control(recoveryID)
         #expect(savingButton.label == (locale == "en" ? "Retry Saving Failure Record" : "重试保存失败记录"))
-        c.beforeHistorySave = {}; await engine.configure {}
-        #expect(HostingControlClick.send(to: savingButton, in: host))
+        var writes = 0
+        c.beforeHistorySave = { writes += 1 }; await engine.configure {}
+        try #require(savingButton.performPress())
         for _ in 0..<200 {
             if c.runs.last?.status == .failed && !c.isRunning { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(c.runs.last?.id == run.id && c.runs.last?.status == .failed && !c.hasPendingSaves)
+        try #require(writes > 0, "The displayed recovery button must reach the real history save")
+        try #require(c.runs.last?.id == run.id && c.runs.last?.status == .failed && !c.hasPendingSaves)
         #expect(await engine.calls == 1)
         #expect(c.errorMessage?.contains("DHA UI serious") == true && c.errorMessage?.contains("DHA UI history write") == true)
         #expect(c.progressPresentation?.code == "failureRecordSaved" && c.progressMessage.isEmpty)
@@ -551,8 +557,8 @@ extension WorkflowCanvasHostingTests {
         // computation action. Test-process events do not certify foreground UI.
         host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30))
         let retryButton = try await control(recoveryID)
-        #expect(retryButton.label == (locale == "en" ? "Retry Computation" : "重试计算"))
-        #expect(HostingControlClick.send(to: retryButton, in: host))
+        try #require(retryButton.label == (locale == "en" ? "Retry Computation" : "重试计算"))
+        try #require(retryButton.performPress())
         for _ in 0..<200 {
             if await engine.calls == 2, !c.isRunning { break }
             try await Task.sleep(for: .milliseconds(10))

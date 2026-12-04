@@ -71,6 +71,12 @@ import AppKit
         var role: NSAccessibility.Role? {
             (value("accessibilityRole", of: object) as? String).map { NSAccessibility.Role(rawValue: $0) }
         }
+        /// Invoke the standard accessibility action on this exact rendered button.
+        func performPress() -> Bool {
+            guard role == .button || role == .disclosureTriangle,
+                  object.responds(to: NSSelectorFromString("accessibilityPerformPress")) else { return false }
+            return (object as AnyObject).accessibilityPerformPress?() == true
+        }
         var selected: Bool? {
             guard object.responds(to: NSSelectorFromString("isAccessibilitySelected")) else { return nil }
             return (object.value(forKey: "accessibilitySelected") as? NSNumber)?.boolValue
@@ -109,6 +115,15 @@ import AppKit
             }
         }
         return nil
+    }
+
+    static func disclosure(label: String, in root: NSView) -> Element? {
+        let matches = objects(in: root).compactMap { object -> Element? in
+            guard let native = object as? any NSAccessibilityElementProtocol else { return nil }
+            let element = Element(native: native, object: object)
+            return element.role == .disclosureTriangle && element.label == label ? element : nil
+        }
+        return matches.count == 1 ? matches[0] : nil
     }
 
     static func contains(_ identifier: String, in root: NSView) -> Bool { control(identifier, in: root) != nil }
