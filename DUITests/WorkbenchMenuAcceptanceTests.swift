@@ -44,7 +44,8 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         let en = try XCTUnwrap(options["D_MENU_LANGUAGE"]) == "en"
         let chatComposer = app.buttons.matching(identifier: "chat-send").firstMatch
         let createAction: String
-        if chatComposer.exists && chatComposer.frame.intersects(app.windows.firstMatch.frame) {
+        let inChat = chatComposer.exists && chatComposer.frame.intersects(app.windows.firstMatch.frame)
+        if inChat {
             createAction = en ? "Send" : "发送"
         } else {
             createAction = en ? "Start Generation" : "开始生成"
@@ -108,7 +109,24 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
                 XCTAssertNil(seen.updateValue(row.title, forKey: shortcut), "Duplicate shortcut \(shortcut) for \(row.title)")
             }
         }
-        XCTAssertGreaterThanOrEqual(seen.count, 8)
+        let creation = try XCTUnwrap(native.menus[en ? "Create" : "创作"]?.first { $0.title == createAction })
+        // DApp leaves the chat send shortcut to the native composer. Outside
+        // chat, the Create menu must own Cmd-Return in addition to the seven common shortcuts.
+        if inChat {
+            XCTAssertTrue(creation.key.isEmpty)
+            XCTAssertEqual(creation.glyph, 0)
+        } else {
+            XCTAssertTrue(creation.key == "\r" || creation.key == "↩" || creation.glyph == 36)
+            XCTAssertEqual(creation.modifiers, 0)
+        }
+        let common = [(en ? "Settings…" : "设置…", "0:,"),
+                      (en ? "New Project…" : "新建项目…", "0:n"), (en ? "Open Project…" : "打开项目…", "0:o"),
+                      (en ? "Save Changes" : "保存更改", "0:s"), (en ? "Export Selected Assets…" : "导出所选资产…", "1:e"),
+                      (en ? "Close Window" : "关闭窗口", "0:w"), (en ? "Model Library" : "模型库", "1:m")]
+        for (action, shortcut) in common {
+            XCTAssertEqual(seen[shortcut], action)
+        }
+        XCTAssertGreaterThanOrEqual(seen.count, common.count + (inChat ? 0 : 1))
     }
 
     private func readNativeQualification(_ request: [String: Any], pid: pid_t) throws -> [String: Any] {

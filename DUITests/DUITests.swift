@@ -120,16 +120,23 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.click()
         let modelName = "FLUX.2 Klein 4B · Q8"
-        search.typeText(modelName)
-        XCTAssertTrue(app.staticTexts[modelName].firstMatch.waitForExistence(timeout: 8))
-        let modelRow = app.checkBoxes.matching(NSPredicate(format: "enabled == true"))
-        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in modelRow.count == 1 }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [filtered], timeout: 8), .completed)
-        modelRow.element.click()
+        // The search field refreshes on every edit. Use a single word and
+        // match the exact model row, including its quantization, after filtering.
+        search.typeText("Klein")
+        let title = labeled(app.staticTexts, modelName, modelName)
+        func toggleForExactModel() throws -> XCUIElement {
+            XCTAssertTrue(title.waitForExistence(timeout: 8))
+            let matches = app.checkBoxes.allElementsBoundByIndex.filter {
+                $0.isEnabled && abs($0.frame.midY - title.frame.midY) <= 2 && $0.frame.maxX <= title.frame.minX + 2
+            }
+            XCTAssertEqual(matches.count, 1)
+            return try XCTUnwrap(matches.first)
+        }
+        try toggleForExactModel().click()
         let review = labeled(app.buttons, "Review Download Details (1)", "查看下载信息（1 项）")
         XCTAssertTrue(review.isEnabled)
         review.click()
-        XCTAssertTrue(app.staticTexts["mzbac/FLUX.2-klein-4B-q8"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(labeled(app.staticTexts, "mzbac/FLUX.2-klein-4B-q8", "mzbac/FLUX.2-klein-4B-q8").waitForExistence(timeout: 8))
         XCTAssertTrue(labeled(app.buttons, "Change…", "更改…").exists)
         XCTAssertTrue(labeled(app.staticTexts,
             "Limited testing on M4 / 16 GiB; approximately 8 GiB budget per task.",
@@ -140,7 +147,7 @@ final class DUITests: XCTestCase {
         recordScreenshot(app, name: "Exact Klein model and destination with no open project")
         labeled(app.buttons, "Back to Selection", "返回选择").click()
         XCTAssertTrue(search.waitForExistence(timeout: 8))
-        modelRow.element.click()
+        try toggleForExactModel().click()
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 8))
         recordScreenshot(app, name: "D model manager without an open project")
