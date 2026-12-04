@@ -111,3 +111,18 @@ r7 的归因（`workers/legacy-review/legacy-failure-matrix.tsv`）分三类：
 | WorkflowDatumSnapshotHostingTests.swift:160 | 测试过时 | 快照将匿名原始错误映射成公开 Failed；仍核原始结果对象保留诊断全文以及缺值的状态和类型。 |
 | VideoAVMediaInspectorTests.swift:345 | 测试过时 | 540c51ff 引入 schema 20；ProjectStore 总是迁移至 ProjectManifest.currentSchemaVersion，另核 v18 原清单备份与媒体字节。 |
 | WorkflowCanvasDragTests.swift:68 | 测试过时 | WorkbenchDesign.Stroke.selection 定义 2pt，WorkflowConnectionDrawing 使用 round cap。独立参考图仍逐字节精确比较。 |
+
+### r8 全量读回与删层基线
+
+普通 CLI 曾在取得原生窗口或手形按钮前提前退出，进程退出码为 0，却缺少用例结束记录。保留这些失败日志。固定 `4bd1879459755cc65e8ac98e9d26531271bac878` 后，以同一份编译出的测试包做以下核对。
+
+| 测试部分 | 实际结果 |
+|---|---|
+| UI、模型库、DWorkbench | 合计 2,386 个方法各计一次。UI 为 837 个 Swift Testing 和 7 个 XCTest，模型库 187 个，DWorkbench 为 1,311 个 Swift Testing 和 44 个 XCTest。273 个带参数的方法共 925 组实参，r7 的 918 组均有对应，没有新增跳过。 |
+| 原生窗口 | 九个方法按原失败顺序在同一个原生主循环中完成。修正了测试自己创建的附属窗口过早关闭的问题。冷开画布另在原生主循环完成全部八种组合，检查了真实拖动、可达终点、布局稳定后的中心和设置重读。 |
+| 其余工作台用例 | 原普通宿主提前退出时保留其已完成的方法。准确计算差集后，剩余 229 个方法均通过。方法身份、参数与结束事件用独立读数交叉核对。 |
+| 基础层与 DTests | 在 `0e0e1649` 实跑基础层 135 项。签名 DTests 的 58 项中 24 项通过，34 项维持 r7 原有的显式启用条件。与删层基线之间只更改 UI 测试中一个局部变量名及文档；源码差异已核。 |
+
+逐项记录在本轮证据目录的 `tests/4bd18794-partitioned/complete-test-identity/result.json`、`tests/4bd18794-partitioned/separate-cold/`、`tests/4bd18794-partitioned/remaining-ordinary/`、`tests/0e0e1649-foundation/` 及 `tests/0e0e1649-dtests/ids.json`。复跑命令见 `workers/test8/native-test-recipe.md`。本表固定删除旧工作区前的基线，各删除层单独记录。
+
+WP2 普通候选对应源码 `40913986c3c75ba67ce12cfd7e108de1c741bc11` 已重新运行工作台、基础层与签名 DTests。2,387 个工作台方法均有完成记录，273 个参数化方法共 925 组实参。基础层 135 项通过。DTests 24 项通过，34 项保留原启用条件，逐项与 r7 比较没有新增跳过。详见本轮 `tests/40913986-five-layer-result.json` 与 `tests/40913986-partitioned/complete-test-identity/`。普通界面走查按 D-LEGACY-01 另记。
