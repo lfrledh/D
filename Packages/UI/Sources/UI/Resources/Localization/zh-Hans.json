@@ -3818,7 +3818,6 @@
     "workbench.native.recent.open": "打开已保存项目",
     "workbench.native.recent.last": "上次项目",
     "workbench.native.recent.openLegacy": "打开原有项目记录",
-    "workbench.native.referenceChanged": "文档已改变，未导入旧窗口选择的参考图。请重新选择。",
     "workbench.native.importChanged": "文档已改变，未打开旧的导入操作。请在当前文档重新选择。",
     "workbench.native.audioImportChanged": "项目已改变，未导入所选音频。请在当前项目中重新选择。",
     "workbench.native.microphoneUnavailable": "当前版本尚未启用麦克风录音；不会申请系统许可。请先导入 WAV 或 CAF PCM。",

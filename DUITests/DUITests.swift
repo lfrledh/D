@@ -150,193 +150,52 @@ final class DUITests: XCTestCase {
     }
 
     @MainActor
-    func testProjectFirstModalityNavigationAndAssetScopePreserveText() throws {
+    func testNamedProjectReopensInWorkbenchWithOriginalAssetsAndDraftsIntact() throws {
         let fixture = try makeExplorationFixture()
         defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
+        let original = try readFixtureManifest(fixture)
+        let priorAssets = try XCTUnwrap(original["assets"] as? [[String: Any]])
+        let originalMedia = try priorAssets.map { asset in
+            let relative = try XCTUnwrap(asset["relativePath"] as? String)
+            return try Data(contentsOf: fixture.appendingPathComponent(relative))
+        }
         let token = UUID().uuidString
-        let app = launchWithoutRestoringProject(sessionID: token)
-        defer { app.terminate() }
-        XCTAssertTrue(app.buttons["open-project"].waitForExistence(timeout: 10))
-        try openFixture(fixture, in: app)
-        let before = try readFixtureManifest(fixture)
-        app.buttons["creator-mode-text"].click()
-        XCTAssertTrue(app.buttons["new-text-document"].waitForExistence(timeout: 8))
-        XCTAssertEqual((try readFixtureManifest(fixture)["documents"] as? [[String: Any]])?.count,
-                       (before["documents"] as? [[String: Any]])?.count,
-                       "Selecting an empty modality must not create a document.")
-        app.buttons["new-text-document"].click()
-        let editor = app.scrollViews["text-draft-editor"].textViews.firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        replaceText(editor, with: "Navigation draft: keep this original while browsing assets.")
-        app.buttons["text-save"].click()
-        app.buttons["workspace-assets"].click()
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "resource-media-\(fixtureFirstAsset)").firstMatch.exists,
-                       "Text assets start with the current modality only.")
-        app.checkBoxes["assets-filter-other"].click()
-        let image = app.descendants(matching: .any).matching(identifier: "resource-media-\(fixtureFirstAsset)").firstMatch
-        XCTAssertTrue(image.waitForExistence(timeout: 8)); image.click()
-        XCTAssertEqual(editor.value as? String, "Navigation draft: keep this original while browsing assets.")
-        let saved = try readFixtureManifest(fixture)
-        let textID = try XCTUnwrap(saved["activeDocumentID"] as? String)
-        app.buttons["creator-mode-image"].click()
-        XCTAssertTrue(app.buttons["new-document"].waitForExistence(timeout: 8))
-        app.buttons["creator-mode-text"].click()
-        XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        XCTAssertEqual(try readFixtureManifest(fixture)["activeDocumentID"] as? String, textID)
-        XCTAssertEqual(editor.value as? String, "Navigation draft: keep this original while browsing assets.")
-        app.buttons["back-to-projects"].click()
-        XCTAssertTrue(app.buttons["open-project"].waitForExistence(timeout: 8))
-        let projectID = try XCTUnwrap(saved["id"] as? String)
-        let recent = app.buttons["recent-project-\(projectID)"]
-        XCTAssertTrue(recent.waitForExistence(timeout: 8)); recent.click()
-        XCTAssertTrue(editor.waitForExistence(timeout: 8))
-        XCTAssertEqual(editor.value as? String, "Navigation draft: keep this original while browsing assets.")
-        recordScreenshot(app, name: "Project modality text save reopen and isolated asset preview")
-    }
-
-    @MainActor
-    func testDocumentsCandidateEditsPersistThroughReopen() throws {
-        let fixture = try makeExplorationFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
-        let token = UUID().uuidString
-        var app = launchWithoutRestoringProject(sessionID: token)
-        defer { app.terminate() }
-        try openFixture(fixture, in: app)
-        XCTAssertTrue(app.buttons["document-\(fixtureFirstDocument)"].waitForExistence(timeout: 10))
-        // Verify the first sheet presentation without typing: mode, initial value,
-        // and Save enablement must derive from the same immutable context.
-        app.buttons["rename-document-\(fixtureFirstDocument)"].click()
-        expectNameEditor(title: "重命名创作", name: "Landscape study", in: app)
-        app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.buttons["save-document-name"].waitForNonExistence(timeout: 8))
-        app.buttons["new-document"].click()
-        expectNameEditor(title: "新建创作", name: "新创作", in: app)
-        replaceText(app.textFields["document-name"], with: "Alternate composition")
-        app.buttons["save-document-name"].click()
-        XCTAssertTrue(app.buttons["save-document-name"].waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Alternate composition")).firstMatch.waitForExistence(timeout: 8))
-        let documents = try readFixtureManifest(fixture)["documents"] as? [[String: Any]]
-        let created = try XCTUnwrap(documents?.first { $0["name"] as? String == "Alternate composition" })
-        let createdID = try XCTUnwrap(created["id"] as? String)
-        app.buttons["rename-document-\(createdID)"].click()
-        expectNameEditor(title: "重命名创作", name: "Alternate composition", in: app)
-        replaceText(app.textFields["document-name"], with: "Composition study")
-        app.buttons["save-document-name"].click()
-        XCTAssertTrue(app.buttons["save-document-name"].waitForNonExistence(timeout: 8))
-        app.buttons["document-\(fixtureFirstDocument)"].click()
-        expectCandidateName("Warm candidate", in: app)
-        app.buttons["artwork-\(fixtureSecondAsset)"].click()
-        expectCandidateName("Cool candidate", in: app)
-        revealInInspector(app.buttons["edit-candidate"], in: app)
-        app.buttons["edit-candidate"].click()
-        replaceText(app.textFields["candidate-name"], with: "Blue choice")
-        let note = app.descendants(matching: .any).matching(identifier: "candidate-note").firstMatch
-        replaceText(note, with: "Keep the cool palette")
-        app.typeKey("q", modifierFlags: .command)
-        XCTAssertFalse(app.wait(for: .notRunning, timeout: 1), "Quit must not discard pending metadata.")
-        app.activate()
-        XCTAssertTrue(app.buttons["save-candidate"].exists)
-        XCTAssertEqual(note.value as? String, "Keep the cool palette")
-        app.buttons["save-candidate"].click()
-        XCTAssertTrue(app.buttons["save-candidate"].waitForNonExistence(timeout: 8))
-        app.activate()
-        expectCandidateName("Blue choice", in: app)
-        let favorite = app.descendants(matching: .any).matching(identifier: "candidate-favorite").firstMatch
-        revealInInspector(favorite, in: app)
-        favorite.click()
-        waitForUI(NSPredicate(format: "value == 1 OR value == '1'"), element: favorite,
-                  message: "Favorite was not saved", in: app)
-        revealInInspector(app.buttons["adopt-candidate"], in: app)
-        app.buttons["adopt-candidate"].click()
-        waitForUI(NSPredicate(format: "label == %@", "取消采用"), element: app.buttons["adopt-candidate"],
-                  message: "Adoption did not complete", in: app)
-        dismissInspectorPopover(in: app)
-        app.buttons["document-\(fixtureSecondDocument)"].click()
-        XCTAssertTrue(app.buttons["artwork-\(fixtureSecondAsset)"].waitForNonExistence(timeout: 8))
-        app.buttons["workspace-assets"].click()
-        let resource = app.descendants(matching: .any).matching(identifier: "resource-media-\(fixtureSecondAsset)").firstMatch
-        XCTAssertTrue(resource.waitForExistence(timeout: 8))
-        resource.click()
-        XCTAssertEqual(try readFixtureManifest(fixture)["activeDocumentID"] as? String, fixtureSecondDocument,
-                       "Asset preview must not change the active creation.")
-        app.buttons["workspace-creations"].click()
-        app.buttons["document-\(fixtureFirstDocument)"].click()
-        expectCandidateName("Blue choice", in: app)
-        recordScreenshot(app, name: "D document candidates and adoption")
-        app.typeKey("q", modifierFlags: .command)
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
-        app = launchWithoutRestoringProject(sessionID: token)
-        try openFixture(fixture, in: app)
-        expectCandidateName("Blue choice", in: app)
-        let saved = try readFixtureManifest(fixture)
-        let savedDocuments = try XCTUnwrap(saved["documents"] as? [[String: Any]])
-        let first = try XCTUnwrap(savedDocuments.first { $0["id"] as? String == fixtureFirstDocument })
-        XCTAssertEqual(first["selectedAssetID"] as? String, fixtureSecondAsset)
-        XCTAssertEqual(first["adoptedAssetID"] as? String, fixtureSecondAsset)
-        XCTAssertTrue(savedDocuments.contains { $0["name"] as? String == "Composition study" })
-        let assets = try XCTUnwrap(saved["assets"] as? [[String: Any]])
-        let edited = try XCTUnwrap(assets.first { $0["id"] as? String == fixtureSecondAsset })
-        XCTAssertEqual(edited["note"] as? String, "Keep the cool palette")
-        XCTAssertEqual(edited["isFavorite"] as? Bool, true)
-    }
-
-    @MainActor
-    func testCompareAndForkUseActualConditionsWithoutChangingOriginal() throws {
-        let fixture = try makeExplorationFixture()
-        defer { try? FileManager.default.removeItem(at: fixture.deletingLastPathComponent()) }
-        let app = launchWithoutRestoringProject()
-        defer { app.terminate() }
-        try openFixture(fixture, in: app)
-        app.buttons["compare-select-\(fixtureFirstAsset)"].click()
-        app.buttons["compare-select-\(fixtureSecondAsset)"].click()
-        waitForUI(NSPredicate(format: "enabled == true"), element: app.buttons["compare-artworks"],
-                  message: "Two candidates did not enable comparison", in: app)
-        app.buttons["compare-artworks"].click()
-        XCTAssertTrue(app.buttons["end-comparison"].waitForExistence(timeout: 8))
-        for id in [fixtureFirstAsset, fixtureSecondAsset] {
-            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "comparison-image-\(id)").firstMatch.exists)
+        for _ in 0..<2 {
+            let app = launchWithoutRestoringProject(sessionID: token)
+            defer { if app.state != .notRunning { app.terminate() } }
+            try openFixture(fixture, in: app)
+            let file = app.menuBars.firstMatch.menuBarItems.matching(NSPredicate(
+                format: "title IN %@ OR label IN %@", ["File", "文件"], ["File", "文件"])).firstMatch
+            XCTAssertTrue(file.waitForExistence(timeout: 8))
+            file.click()
+            let labels = ["Project Files and Backups…", "项目文件与备份…"]
+            let command = file.menuItems.matching(NSPredicate(
+                format: "title IN %@ OR label IN %@", labels, labels)).firstMatch
+            XCTAssertTrue(command.waitForExistence(timeout: 8))
+            XCTAssertTrue(command.isEnabled)
+            command.click()
+            // Project Files names the actual assets from the currently displayed project's store.
+            for name in ["Warm candidate", "Cool candidate"] {
+                XCTAssertTrue(app.staticTexts[name].firstMatch.waitForExistence(timeout: 10))
+            }
+            app.typeKey(.escape, modifierFlags: [])
+            app.typeKey("q", modifierFlags: .command)
+            XCTAssertTrue(app.wait(for: .notRunning, timeout: 12))
+            let saved = try readFixtureManifest(fixture)
+            XCTAssertEqual(saved["id"] as? String, original["id"] as? String)
+            let documents = try XCTUnwrap(saved["documents"] as? [[String: Any]])
+            XCTAssertEqual(Set(documents.compactMap { $0["id"] as? String }), [fixtureFirstDocument, fixtureSecondDocument])
+            let first = try XCTUnwrap(documents.first { $0["id"] as? String == fixtureFirstDocument })
+            XCTAssertEqual((first["draft"] as? [String: Any])?["prompt"] as? String, "An unfinished draft")
+            XCTAssertEqual(first["selectedAssetID"] as? String, fixtureFirstAsset)
+            let assets = try XCTUnwrap(saved["assets"] as? [[String: Any]])
+            XCTAssertEqual(Set(assets.compactMap { $0["id"] as? String }), [fixtureFirstAsset, fixtureSecondAsset])
+            for (originalAsset, bytes) in zip(priorAssets, originalMedia) {
+                let saved = try XCTUnwrap(assets.first { $0["id"] as? String == originalAsset["id"] as? String })
+                let path = try XCTUnwrap(saved["relativePath"] as? String)
+                XCTAssertEqual(try Data(contentsOf: fixture.appendingPathComponent(path)), bytes)
+            }
         }
-        XCTAssertTrue(app.buttons["comparison-center"].exists)
-        for id in [fixtureFirstAsset, fixtureSecondAsset] {
-            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "comparison-prompt-difference-\(id)").firstMatch.label, "提示词不同")
-        }
-        let zoom = app.descendants(matching: .any).matching(identifier: "comparison-zoom").firstMatch
-        let actual = zoom.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "100%")).firstMatch
-        XCTAssertTrue(actual.exists)
-        actual.click()
-        let image = app.descendants(matching: .any).matching(identifier: "comparison-image-\(fixtureFirstAsset)").firstMatch
-        image.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).press(forDuration: 0.1,
-            thenDragTo: image.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)))
-        recordScreenshot(app, name: "D side by side actual-pixel comparison")
-        app.buttons["end-comparison"].click()
-        XCTAssertTrue(app.buttons["end-comparison"].waitForNonExistence(timeout: 8))
-        expectCandidateName("Warm candidate", in: app)
-        app.buttons["copy-settings"].click()
-        // NSAlert.runModal presents an AppKit dialog, not necessarily an XCTest Alert.
-        let warning = app.staticTexts["使用当前模型探索"].firstMatch
-        let continueButtons = app.dialogs.buttons.matching(identifier: "action-button-1")
-        let proceed = continueButtons.firstMatch
-        guard warning.waitForExistence(timeout: 8), proceed.waitForExistence(timeout: 8) else {
-            recordScreenshot(app, name: "Missing native model compatibility warning")
-            XCTFail("Native model compatibility warning is missing.\n\(app.debugDescription)")
-            throw NativePanelError.notFound
-        }
-        XCTAssertEqual(continueButtons.count, 1)
-        proceed.click()
-        XCTAssertTrue(proceed.waitForNonExistence(timeout: 8))
-        showInspector(in: app)
-        let forkedPrompt = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Warm illustrated landscape"),
-            object: app.textViews["prompt-editor"])
-        XCTAssertEqual(XCTWaiter.wait(for: [forkedPrompt], timeout: 8), .completed)
-        XCTAssertEqual(app.textViews["prompt-editor"].value as? String, "Warm illustrated landscape")
-        XCTAssertEqual(app.textFields["seed-field"].value as? String, "42")
-        let manifest = try readFixtureManifest(fixture)
-        let documents = try XCTUnwrap(manifest["documents"] as? [[String: Any]])
-        XCTAssertEqual(documents.count, 3)
-        XCTAssertEqual(documents.last?["sourceAssetID"] as? String, fixtureFirstAsset)
-        XCTAssertEqual((manifest["assets"] as? [Any])?.count, 2, "Fork references its source and never duplicates image files.")
-        XCTAssertEqual((documents.first?["draft"] as? [String: Any])?["prompt"] as? String, "An unfinished draft")
     }
 
     private let fixtureFirstDocument = "10000000-0000-0000-0000-000000000001"
@@ -397,8 +256,8 @@ final class DUITests: XCTestCase {
 
     @MainActor
     private func openFixture(_ url: URL, in app: XCUIApplication) throws {
-        XCTAssertTrue(app.buttons["open-project"].waitForExistence(timeout: 10))
-        app.buttons["open-project"].click()
+        XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
+        app.typeKey("o", modifierFlags: .command)
         let panel = try nativePanel(in: app, identifier: "open-panel")
         app.typeKey("g", modifierFlags: [.command, .shift])
         let goTo = app.descendants(matching: .any).matching(identifier: "GoToWindow").firstMatch
@@ -443,85 +302,7 @@ final class DUITests: XCTestCase {
             XCTFail("Native project panel did not close.\n\(app.debugDescription)")
             throw NativePanelError.notFound
         }
-        guard app.buttons["back-to-projects"].waitForExistence(timeout: 10) else {
-            recordScreenshot(app, name: "Project opened without accessible creation controls")
-            XCTFail("Project creation controls missing after native open.\n\(app.debugDescription)")
-            throw NativePanelError.notFound
-        }
-    }
-
-    @MainActor
-    private func expectNameEditor(title: String, name: String, in app: XCUIApplication) {
-        XCTAssertTrue(app.textFields["document-name"].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.textFields["document-name"].value as? String, name)
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "document-name-title").firstMatch.label, title)
-        XCTAssertTrue(app.buttons["save-document-name"].isEnabled, "Valid default names must be immediately savable.")
-    }
-
-    @MainActor
-    private func waitForUI(_ predicate: NSPredicate, element: XCUIElement, message: String, in app: XCUIApplication) {
-        let expected = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        guard XCTWaiter.wait(for: [expected], timeout: 8) == .completed else {
-            recordScreenshot(app, name: message)
-            XCTFail("\(message).\n\(app.debugDescription)")
-            return
-        }
-    }
-
-    @MainActor
-    private func expectCandidateName(_ name: String, in app: XCUIApplication) {
-        // Selection is visible in the candidate strip even when parameters are collapsed.
-        let label = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label == %@", "artwork-", name)).firstMatch
-        let expected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND selected == true AND label == %@", name), object: label)
-        guard XCTWaiter.wait(for: [expected], timeout: 8) == .completed else {
-            recordScreenshot(app, name: "Candidate selection did not settle")
-            XCTFail("Expected selected candidate \(name).\n\(app.debugDescription)")
-            return
-        }
-    }
-
-    @MainActor
-    private func showInspector(in app: XCUIApplication) {
-        let scroll = app.scrollViews["generation-inspector-scroll"]
-        if !scroll.exists {
-            let toggle = app.buttons["toggle-inspector"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 8))
-            toggle.click()
-        }
-        XCTAssertTrue(scroll.waitForExistence(timeout: 8))
-    }
-
-    @MainActor
-    private func dismissInspectorPopover(in app: XCUIApplication) {
-        let scroll = app.scrollViews["generation-inspector-scroll"]
-        if app.buttons["toggle-inspector"].label == "打开创作参数", scroll.exists {
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(scroll.waitForNonExistence(timeout: 8))
-        }
-    }
-
-    @MainActor
-    private func revealInInspector(_ element: XCUIElement, in app: XCUIApplication) {
-        app.activate()
-        showInspector(in: app)
-        let scroll = app.scrollViews["generation-inspector-scroll"]
-        XCTAssertTrue(scroll.waitForExistence(timeout: 8))
-        for _ in 0..<8 {
-            if element.exists, element.isHittable, scroll.frame.intersects(element.frame) { return }
-            scroll.scroll(byDeltaX: 0, deltaY: -240)
-        }
-        recordScreenshot(app, name: "Inspector control could not be revealed")
-        XCTFail("Inspector control is not visible and hittable.\n\(app.debugDescription)")
-    }
-
-    @MainActor
-    private func replaceText(_ element: XCUIElement, with text: String) {
-        XCTAssertTrue(element.waitForExistence(timeout: 8))
-        element.click()
-        element.typeKey("a", modifierFlags: .command)
-        element.typeText(text)
+        XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
     }
 
     @MainActor

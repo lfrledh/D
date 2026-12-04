@@ -3818,7 +3818,6 @@
     "workbench.native.recent.open": "Open Saved Project",
     "workbench.native.recent.last": "Previous project",
     "workbench.native.recent.openLegacy": "Open Previous Project Record",
-    "workbench.native.referenceChanged": "The document changed. The reference selected in the previous window was not imported. Select it again.",
     "workbench.native.importChanged": "The document changed. The previous import was not opened. Select it again in the current document.",
     "workbench.native.audioImportChanged": "The project changed. The selected audio was not imported. Select it again in the current project.",
     "workbench.native.microphoneUnavailable": "Microphone recording is not enabled in this version and system permission will not be requested. Import WAV or CAF PCM instead.",
