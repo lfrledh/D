@@ -4,6 +4,22 @@ import XCTest
 
 /// Opt-in interaction with two dedicated, named QA projects in an explicitly selected ordinary candidate.
 final class WorkflowOpenEntryTests: XCTestCase {
+    @MainActor func testFinderTargetsExistingAutomaticAndNamedWindow() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["D_F3_APP"] != nil else { throw XCTSkip("Select a dedicated F3 candidate and QA pair.") }
+        let fixture = try F3Fixture(env)
+        let app = try fixture.coldOpen(automatic: true)
+        _ = try fixture.window(app)
+        XCTAssertEqual(try fixture.locks(), [fixture.quickLock])
+        for target in [fixture.a, fixture.b] {
+            let start = ProcessInfo.processInfo.systemUptime
+            try fixture.openFromFinder(target)
+            let state = try fixture.waitForCanvas(app, project: target, automaticAllowed: false, timeout: 5)
+            XCTAssertTrue(state.hasPrefix("canvas: named"))
+            XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 5)
+        }
+    }
+
     @MainActor func testSixEntriesAndFiveReopens() throws {
         let env = ProcessInfo.processInfo.environment
         guard env["D_F3_APP"] != nil else { throw XCTSkip("Select a dedicated F3 candidate and QA pair.") }
@@ -153,12 +169,17 @@ private struct F3Project {
         throw F3Error("Precondition not fulfilled in \(seconds)s")
     }
 
-    func coldOpen() throws -> XCUIApplication {
+    func openFromFinder(_ project: F3Project) throws {
+        _ = try locks()
+        _ = try process("/usr/bin/open", args: ["-a", appURL.path, project.url.path])
+    }
+
+    func coldOpen(automatic: Bool = false) throws -> XCUIApplication {
         guard !NSWorkspace.shared.runningApplications.contains(where: { $0.executableURL?.path.hasSuffix("/D.app/Contents/MacOS/D") == true }) else {
             throw F3Error("Existing D instance; no launch or input")
         }
         // Launch Services sends the same open-document event as Finder › Open With.
-        _ = try process("/usr/bin/open", args: ["-a", appURL.path, a.url.path])
+        _ = try process("/usr/bin/open", args: ["-a", appURL.path] + (automatic ? [] : [a.url.path]))
         try wait(12) {
             let matches = NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.standardizedFileURL.resolvingSymlinksInPath().path == self.appURL.path }
             guard matches.count == 1, let hit = matches.first else { return false }
@@ -255,7 +276,7 @@ private struct F3Project {
         }
     }
 
-    func waitForCanvas(_ app: XCUIApplication, project p: F3Project, automaticAllowed: Bool) throws -> String {
+    func waitForCanvas(_ app: XCUIApplication, project p: F3Project, automaticAllowed: Bool, timeout: TimeInterval = 20) throws -> String {
         let win = try window(app)
         let all = win.descendants(matching: .any)
         let select = all["workflow-management-menu"].firstMatch
@@ -281,7 +302,7 @@ private struct F3Project {
                 }
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.16))
-        } while ProcessInfo.processInfo.systemUptime-timer < 20
-        throw F3Error(summary + " at the 20-second bound")
+        } while ProcessInfo.processInfo.systemUptime-timer < timeout
+        throw F3Error(summary + " at the configured time bound")
     }
 }

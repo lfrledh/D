@@ -14,6 +14,7 @@ public struct DualWorkbenchView: View {
         model.projectSession === automaticQuickModel.projectSession ? [model.projectSession] : [model.projectSession, automaticQuickModel.projectSession]
     }
     @State private var quickPreviewSelections: [String: [QuickCategory: WorkflowAssetReference]] = [:]
+    @Binding private var finderProject: UUID?
     @State private var useProjectQuick = true
     @State private var modelPickerCategory: QuickCategory?
     private var quickUsesTemporaryChat: Bool { quick.category == .text && quick.textPresentation == .chat && automaticQuickModel.temporaryChatModel != nil }
@@ -221,7 +222,8 @@ public struct DualWorkbenchView: View {
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var noticesVisible = false
     public init(model: WorkbenchModel, quickModel: WorkbenchModel, quick: QuickGenerationController,
-                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: WorkflowIssue? = nil, settingsRequest: Binding<UUID?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
+                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: WorkflowIssue? = nil, settingsRequest: Binding<UUID?> = .constant(nil), finderProject: Binding<UUID?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
+        self._finderProject = finderProject
         self._settingsRequest = settingsRequest
         self.windowHasSheet = windowHasSheet
         self.automaticWorkspace = automaticWorkspace
@@ -897,6 +899,12 @@ public struct DualWorkbenchView: View {
         .onChange(of: quick.pendingSaveRunID) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
+        .onChange(of: finderProject, initial: true) { _, target in
+            guard let target, target == model.manifest?.effectiveInstanceID else { return }
+            finderProject = nil
+            useProjectQuick = true
+            navigate(to: .workflow)
+        }
         .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in useProjectQuick = true; model.viewers.reconcile() }
         .onChange(of: automaticQuickModel.manifest?.effectiveInstanceID) { _,_ in automaticQuickModel.viewers.reconcile() }
         .workbenchConfirmation(workspaceText(language, "pinLegacy"),isPresented:Binding(get:{pendingLegacyPreview != nil},set:{if !$0 {pendingLegacyPreview=nil}})) {

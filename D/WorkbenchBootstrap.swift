@@ -73,6 +73,8 @@ final class WorkbenchBootstrap {
     private var library: ModelLibrary?
     private var loading = false
     private var pendingProjectURL: URL?
+    private var openingFinderProject = false
+    var presentFinderProject: UUID?
     private let launchContext: Result<WorkbenchLaunchContext, Error>
     private var reviewLease: WorkbenchReviewLease?
     private var admittedReview: WorkbenchLaunchContext.Review?
@@ -298,7 +300,7 @@ final class WorkbenchBootstrap {
                     _ = try await owner.registerExplicitModel(at: url, kind: kind, preserveExistingBinding: true)
                 }
                 observer.start()
-                if let pendingProjectURL { self.pendingProjectURL = nil; await self.model?.openProject(at: pendingProjectURL) }
+                await openPendingFinderProject()
                 recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "quick-unavailable")
                 return
             }
@@ -345,10 +347,7 @@ final class WorkbenchBootstrap {
             self.model = model
             self.libraryModel = observer
             observer.start()
-            if let pendingProjectURL {
-                self.pendingProjectURL = nil
-                await model.openProject(at: pendingProjectURL)
-            }
+            await openPendingFinderProject()
             recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "ready")
             // Ordinary launch remains at the project chooser. A recent project opens only
             // after an explicit selection; Finder open requests above retain their meaning.
@@ -400,8 +399,66 @@ final class WorkbenchBootstrap {
                 }
             }
         } catch { startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected"); return }
-        if let model { await model.openProject(at: url) }
-        else { pendingProjectURL = url; await start() }
+        pendingProjectURL = url
+        if model == nil { await start() }
+        else { await openPendingFinderProject() }
+    }
+
+    private func openPendingFinderProject() async {
+        guard !openingFinderProject, let model else { return }
+        openingFinderProject = true
+        defer { openingFinderProject = false }
+        while let url = pendingProjectURL {
+            pendingProjectURL = nil
+            let previous = model.projectSession.currentStore
+            guard !isTerminating,
+                  await WorkbenchChildPanels.prepareForClosing(on: NSApp.mainWindow),
+                  model.projectSession.currentStore === previous,
+                  await allowLeavingAutomaticWorkspace(),
+                  model.projectSession.currentStore === previous, !isTerminating else { continue }
+            await model.openProject(at: url)
+            if model.projectSession.currentStore?.rootURL.standardizedFileURL.resolvingSymlinksInPath().path
+                == url.standardizedFileURL.resolvingSymlinksInPath().path {
+                presentFinderProject = model.manifest?.effectiveInstanceID
+            }
+        }
+    }
+
+    private func allowLeavingAutomaticWorkspace() async -> Bool {
+        guard let owner = quickModel?.projectSession, model?.manifest == nil else { return true }
+        let message: String
+        let retry: (() async -> Void)?
+        if let chat = owner.chat, chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
+            message = "state.notice.chatSaveBeforeClose"
+            let attempt = chat.pendingSaveAttemptID
+            retry = {
+                guard !chat.isRunning, chat.pendingSaveAttemptID == attempt else { return }
+                await chat.retrySave()
+            }
+        } else if let quick, quick.pendingSaveRunID != nil || quick.saveIssue != nil {
+            message = "state.notice.quickSaveBeforeClose"
+            let run = quick.pendingSaveRunID
+            retry = {
+                guard !quick.isRunning, quick.pendingSaveRunID == run else { return }
+                await quick.retrySave()
+            }
+        } else if let workflow = owner.workflow, workflow.hasPendingSaves {
+            message = "state.notice.workflowSaveBeforeClose"
+            // Several workflow results can await different publication decisions.
+            // Their existing recovery controls own the exact frozen targets.
+            retry = nil
+        } else { return true }
+
+        let alert = NSAlert()
+        alert.messageText = languageStore.text(message, fallback: "")
+        if retry != nil { alert.addButton(withTitle: CommonText.retrySaving.text(languageStore)) }
+        alert.addButton(withTitle: languageStore.text("app.quit.continue", fallback: ""))
+        let response = await WorkbenchConfirmation.present(alert, owner: NSApp.mainWindow,
+            cancelResponse: retry == nil ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+        guard let retry, response == .alertFirstButtonReturn, !isTerminating, model?.manifest == nil else { return false }
+        await retry()
+        return owner.chat?.pendingSaveAttemptID == nil && owner.chat?.saveIssue == nil
+            && quick?.pendingSaveRunID == nil && quick?.saveIssue == nil && owner.workflow?.hasPendingSaves != true
     }
 
     /// Reversible automatic-workspace save gates run before closing a named project.
