@@ -76,7 +76,13 @@ final class WorkbenchBootstrap {
     private var loading = false
     private var pendingFinderProject: (url: URL, intent: UUID?)?
     private var openingFinderProject = false
-    var presentFinderProject: WorkbenchModel.FinderPresentation?
+    var presentFinderProject: WorkbenchModel.FinderPresentation? {
+        didSet {
+            if oldValue != nil && presentFinderProject == nil {
+                Self.lifecycleLog.info("phase=finder.project.presentationConsumed")
+            }
+        }
+    }
     private let launchContext: Result<WorkbenchLaunchContext, Error>
     private var reviewLease: WorkbenchReviewLease?
     private var admittedReview: WorkbenchLaunchContext.Review?
@@ -439,8 +445,18 @@ final class WorkbenchBootstrap {
                   model.projectSession.currentStore === previous, model.navigationIntent == intent,
                   await allowLeavingAutomaticWorkspace(),
                   model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else { continue }
-            if await model.openProject(at: request.url), let receipt = model.finderPresentation(for: intent) {
+            let previousOpening = model.projectSession.workflowOpeningID
+            Self.lifecycleLog.info("phase=finder.project.openStart")
+            let opened = await model.openProject(at: request.url)
+            let advanced = model.projectSession.workflowOpeningID != previousOpening
+            let hasStore = model.projectSession.currentStore != nil
+            let hasError = model.projectSession.errorMessage != nil
+            let currentIntent = model.navigationIntent == intent
+            let hasInstance = model.manifest != nil
+            Self.lifecycleLog.info("phase=finder.project.openEnd success=\(opened) generationAdvanced=\(advanced) store=\(hasStore) error=\(hasError) intentCurrent=\(currentIntent) manifest=\(hasInstance)")
+            if opened, let receipt = model.finderPresentation(for: intent) {
                 presentFinderProject = receipt
+                Self.lifecycleLog.info("phase=finder.project.presentationReady")
             }
         }
     }
