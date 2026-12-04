@@ -5,7 +5,7 @@ import Foundation
 import Observation
 import Synchronization
 import Testing
-import UI
+@testable import UI
 
 private actor PresentationOutcomeGate {
     private var opened = false
