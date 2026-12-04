@@ -42,12 +42,19 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
     func testMenuBarOrderAndShortcuts() throws {
         let (app, pid) = try candidate()
         let en = try XCTUnwrap(options["D_MENU_LANGUAGE"]) == "en"
+        let chatComposer = app.buttons.matching(identifier: "chat-send").firstMatch
+        let createAction: String
+        if chatComposer.exists && chatComposer.frame.intersects(app.windows.firstMatch.frame) {
+            createAction = en ? "Send" : "发送"
+        } else {
+            createAction = en ? "Start Generation" : "开始生成"
+        }
         let lists = [
             en ? ["Settings…"] : ["设置…"],
             en ? ["New Project…","Open Project…","Recent Projects","Save Changes","Project Files and Backups…","Save Quick Generation To","Import Assets…","Import Conversation…","Export Selected Assets…","Close Window"] : ["新建项目…","打开项目…","最近项目","保存更改","项目文件与备份…","快速生成保存到","导入资产…","导入对话…","导出所选资产…","关闭窗口"],
             en ? ["Node Editing"] : ["节点编辑"],
             en ? ["Quick Generation","Node Workflow","Left Sidebar","Right Sidebar","Zoom In","Zoom Out","Actual Size","Show All Nodes","Type Legend"] : ["快速生成","节点工作流","左边栏","右边栏","放大","缩小","实际大小","显示全部节点","类型图例"],
-            en ? ["Start Generation","Run Settings…","Pause","Continue","Stop","Retry Saving"] : ["开始生成","运行设置…","暂停","继续","停止","重试保存"],
+            en ? [createAction,"Run Settings…","Pause","Continue","Stop","Retry Saving"] : [createAction,"运行设置…","暂停","继续","停止","重试保存"],
             en ? ["Switch Workflow","New Workflow","New from Template","Configure Inputs and Outputs…","Set Export Folder…","Add Current Document to Workflow…","Create Custom Node…","Manage Custom Nodes…"] : ["切换工作流","新建工作流","从模板新建","设置输入与输出…","设置导出文件夹…","将当前文稿添加到工作流…","组合为自定义节点…","管理自定义节点…"],
             en ? ["Show Workbench","Library","Model Library","Downloads"] : ["显示工作台","资源库","模型库","下载"],
             en ? ["Feature Guide","Third-Party Notices","Support the Developer…"] : ["功能指南","第三方声明","支持开发者…"]

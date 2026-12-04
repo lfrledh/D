@@ -77,7 +77,7 @@ final class DUITests: XCTestCase {
         XCTAssertFalse(host.isTerminated)
 
         app.typeKey("m", modifierFlags: [.command, .shift])
-        let done = app.buttons["model-library-done"]
+        let done = app.buttons["child-panel-close"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, processID)
         done.click()
@@ -94,14 +94,14 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(app.buttons["open-model-library"].waitForExistence(timeout: 10))
         app.buttons["open-model-library"].click()
 
-        let done = app.buttons["model-library-done"]
+        let done = app.buttons["child-panel-close"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["model-library-location"].exists)
-        XCTAssertTrue(app.buttons["model-register-existing"].exists)
-        XCTAssertTrue(app.buttons["model-install-flux2-klein-4b-q8"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["512 × 512"].exists)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "model-use-")).count, 0,
-                       "A library opened without a project must not offer a misleading project selection action.")
+        let add = labeled(app.buttons, "Add Local Model…", "添加本地模型…")
+        let catalog = labeled(app.buttons, "New Download…", "新建下载…")
+        let empty = labeled(app.staticTexts, "No matching models", "没有匹配模型")
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        XCTAssertTrue(add.isEnabled)
+        XCTAssertTrue(catalog.isEnabled)
 
         let windows = app.windows.count
         let dialogs = app.dialogs.count
@@ -114,6 +114,35 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(app.sheets.count, sheets)
             XCTAssertTrue(done.isEnabled)
         }
+        catalog.click()
+        let search = app.textFields.matching(NSPredicate(format: "placeholderValue IN %@",
+            ["Search supported models", "搜索支持的模型"])).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.click()
+        let modelName = "FLUX.2 Klein 4B · Q8"
+        search.typeText(modelName)
+        XCTAssertTrue(app.staticTexts[modelName].firstMatch.waitForExistence(timeout: 8))
+        let modelRow = app.checkBoxes.matching(NSPredicate(format: "enabled == true"))
+        let filtered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in modelRow.count == 1 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [filtered], timeout: 8), .completed)
+        modelRow.element.click()
+        let review = labeled(app.buttons, "Review Download Details (1)", "查看下载信息（1 项）")
+        XCTAssertTrue(review.isEnabled)
+        review.click()
+        XCTAssertTrue(app.staticTexts["mzbac/FLUX.2-klein-4B-q8"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(labeled(app.buttons, "Change…", "更改…").exists)
+        XCTAssertTrue(labeled(app.staticTexts,
+            "Limited testing on M4 / 16 GiB; approximately 8 GiB budget per task.",
+            "M4 / 16 GiB 上已有有限实测；约需 8 GiB 单任务预算。").exists)
+        XCTAssertFalse(app.checkBoxes.matching(NSPredicate(format:
+            "label BEGINSWITH %@ OR label BEGINSWITH %@", "Use this model for", "将此模型用于")).firstMatch.exists)
+        XCTAssertFalse(labeled(app.buttons, "Use for the Specified Target", "用于已指定的目标").exists)
+        recordScreenshot(app, name: "Exact Klein model and destination with no open project")
+        labeled(app.buttons, "Back to Selection", "返回选择").click()
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        modelRow.element.click()
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 8))
         recordScreenshot(app, name: "D model manager without an open project")
         done.click()
         XCTAssertTrue(done.waitForNonExistence(timeout: 8))
@@ -131,23 +160,32 @@ final class DUITests: XCTestCase {
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["open-model-library"].waitForExistence(timeout: 10))
         app.buttons["open-model-library"].click()
-        let register = app.buttons["model-register-existing"]
-        XCTAssertTrue(register.waitForExistence(timeout: 8))
-        XCTAssertTrue(register.isEnabled)
-        let recordQuery = NSPredicate(format: "identifier BEGINSWITH %@", "model-status-")
-        let initialRecordCount = app.staticTexts.matching(recordQuery).count
-
-        register.click()
-        // NSOpenPanel exposes the stable AppKit identifier "open-panel". Its
-        // visible title is not its XCTest label on this macOS version.
+        let add = labeled(app.buttons, "Add Local Model…", "添加本地模型…")
+        let empty = labeled(app.staticTexts, "No matching models", "没有匹配模型")
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        XCTAssertTrue(add.isEnabled)
+        add.click()
+        let folder = labeled(app.buttons, "Choose Model Folder…", "选择模型文件夹…")
+        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        folder.click()
         let picker = try nativePanel(in: app, identifier: "open-panel")
-        XCTAssertFalse(app.buttons["model-library-done"].isEnabled)
+        XCTAssertFalse(folder.isEnabled && folder.isHittable)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(picker.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["model-library-done"].isEnabled)
-        XCTAssertEqual(app.staticTexts.matching(recordQuery).count, initialRecordCount)
-        app.buttons["model-library-done"].click()
-        XCTAssertTrue(app.buttons["model-library-done"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(folder.isEnabled)
+        XCTAssertFalse(labeled(app.buttons, "Add Model", "添加模型").exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(folder.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        XCTAssertTrue(add.isEnabled)
+        let close = app.buttons["child-panel-close"].firstMatch
+        close.click()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+    }
+
+    private func labeled(_ elements: XCUIElementQuery, _ english: String, _ chinese: String) -> XCUIElement {
+        let names = [english, chinese]
+        return elements.matching(NSPredicate(format: "label IN %@ OR title IN %@ OR value IN %@", names, names, names)).firstMatch
     }
 
     @MainActor
@@ -278,7 +316,9 @@ final class DUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [completePath], timeout: 8), .completed)
         let suggestion = goTo.descendants(matching: .any).matching(identifier: container.path)
         XCTAssertEqual(suggestion.count, 1, "The system panel must offer this exact directory.")
-        suggestion.element.doubleClick()
+        // The selected breadcrumb belongs to the system Open panel. Confirm via
+        // its focused path field; clicking the breadcrumb can select its text.
+        path.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(goTo.waitForNonExistence(timeout: 8))
 
         func item(named name: String) -> XCUIElement {
