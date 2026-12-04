@@ -298,3 +298,5 @@ WP0 的两份原件共 956,113 字节。普通 r7 打开各自的专属副本，
 删除最后一个调用后，语言护栏查出 `workbench.creation` 和 `layoutInteraction.legacyChanged` 成为孤立键。连同已停用的 `modelManagement.stableAudioUse` 从双语资源删除，检查恢复为零。新增双语原因使用已批准的 `model.availability.notInThisVersion`。没有删除任何项目或模型文件。本层构建、五层测试与八项普通操作分别记录，完成前不推进下一层删除。
 
 WP2 的 Release 与五层检查已通过，测试范围见 [D-TEST-01](D-TEST-01.md#r8-全量读回与删层基线)。英文普通包实际从窗口菜单打开了模型库并正常退出。资料库已导入 99 字节的测试图像，项目副本与原图 SHA-256 相同；首次操作在取得查找框焦点时停止，该次未完成筛选。原始回执在本轮 `workers/legacy/runs/`。
+
+同一 WP2 普通包 `40913986` 的后续实测补齐资料库筛选。用英文搜索刚导入的 PNG，再输入无匹配内容，分别看到目标出现和消失。中文单次文字生成在 4,096 上限内产生 248 个 token，界面与保存文件读到了同一份 381 字符正文。参考图像生成了新 PNG。视频按 512 × 512、17 帧、50 步完成，音频生成了 4 秒 48 kHz 双声道 WAV。三节点工作流完成文字到图像的运行，导出的 454,407 字节 PNG 与项目结果逐字节相同。上述场景均已正常退出并恢复原配置。生成、筛选和导出回执见本轮 `workers/legacy/runs/`，文件复核见 `workers/legacy/wp2-media-content-40913986.json`，单次文字生产及界面读回见 `evidence/wp2-quick-text-40913986.json`。
