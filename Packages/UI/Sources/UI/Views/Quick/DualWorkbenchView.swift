@@ -14,7 +14,7 @@ public struct DualWorkbenchView: View {
         model.projectSession === automaticQuickModel.projectSession ? [model.projectSession] : [model.projectSession, automaticQuickModel.projectSession]
     }
     @State private var quickPreviewSelections: [String: [QuickCategory: WorkflowAssetReference]] = [:]
-    @Binding private var finderProject: UUID?
+    @Binding private var finderProject: WorkbenchModel.FinderPresentation?
     @State private var useProjectQuick = true
     @State private var modelPickerCategory: QuickCategory?
     private var quickUsesTemporaryChat: Bool { quick.category == .text && quick.textPresentation == .chat && automaticQuickModel.temporaryChatModel != nil }
@@ -138,7 +138,7 @@ public struct DualWorkbenchView: View {
         return view
     }
     #endif
-    @State private var navigationIntent = UUID()
+    private var navigationIntent: UUID { model.navigationIntent }
     @State private var previewNavigationRequest = UUID()
     @State private var libraryVisible = false
     @State private var expandedLibraryMode: WorkflowCanvasLibraryMode? = .nodes
@@ -222,7 +222,7 @@ public struct DualWorkbenchView: View {
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var noticesVisible = false
     public init(model: WorkbenchModel, quickModel: WorkbenchModel, quick: QuickGenerationController,
-                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: WorkflowIssue? = nil, settingsRequest: Binding<UUID?> = .constant(nil), finderProject: Binding<UUID?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
+                library: ModelLibraryModel, nodeTags: ModelNodeTagStore, metadata: SharedLibraryStore?, metadataIssue: WorkflowIssue? = nil, settingsRequest: Binding<UUID?> = .constant(nil), finderProject: Binding<WorkbenchModel.FinderPresentation?> = .constant(nil), windowHasSheet: Bool = false, automaticWorkspace: Bool = true) {
         self._finderProject = finderProject
         self._settingsRequest = settingsRequest
         self.windowHasSheet = windowHasSheet
@@ -279,7 +279,7 @@ public struct DualWorkbenchView: View {
 
     private func navigate(to destination: Entry) {
         guard destination != entry else { return }
-        captureChatReading(); navigationIntent = UUID()
+        captureChatReading(); model.beginNavigationIntent()
         entry = destination
     }
     private func presentQuickModelSelection(expectedIdentity: String? = nil, preservingConfiguration: Bool = false) {
@@ -492,22 +492,19 @@ public struct DualWorkbenchView: View {
             stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(CommonText.stopGeneration.text(language), enabled: originalQuick.isRunning) { Task { await originalQuick.cancel() } } : nil,
             retrySave: entry == .quick && (originalQuick.pendingSaveRunID != nil || originalQuick.saveIssue != nil) ? action(CommonText.retrySaving.text(language), enabled: !originalQuick.isRunning) { Task { await originalQuick.retrySave() } } : nil)
     }
-    @State private var projectNavigationID: UUID?
     private func performProjectNavigation(_ operation: @escaping @MainActor (@escaping (WorkflowIssue) -> Void) async -> Bool) {
         guard let window = commandScope.window, let sourceView = commandScope.sourceView else { return }
-        let token = UUID(), owner = model
-        let intent = navigationIntent, sourceEntry = entry
-        projectNavigationID = token
+        let owner = model, sourceEntry = entry
+        let intent = model.beginNavigationIntent()
         Task {
             var failure: WorkflowIssue?
             let opened = await operation { failure = $0 }
             // A user navigation supersedes this UI response. Merely switching
             // applications does not: retain the owned error without activating D.
-            guard projectNavigationID == token, model === owner,
+            guard model === owner,
                   navigationIntent == intent, entry == sourceEntry,
                   commandScope.window === window, commandScope.sourceView === sourceView,
                   !sourceView.isHiddenOrHasHiddenAncestor else { return }
-            projectNavigationID = nil
             if opened { navigate(to: .workflow) }
             else if let failure { issueValue = failure }
         }
@@ -740,7 +737,7 @@ public struct DualWorkbenchView: View {
                     }).workbenchPresentation(state: context.owner.chatDisplaySettings)
             }
         }
-        .onChange(of: libraryVisible) { _, shown in if shown { navigationIntent = UUID() } }
+        .onChange(of: libraryVisible) { _, shown in if shown { model.beginNavigationIntent() } }
         .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : CommonText.library.text(language),
             size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
@@ -900,8 +897,9 @@ public struct DualWorkbenchView: View {
         .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: finderProject, initial: true) { _, target in
-            guard let target, target == model.manifest?.effectiveInstanceID else { return }
+            guard let target else { return }
             finderProject = nil
+            guard model.ownsFinderPresentation(target) else { return }
             useProjectQuick = true
             navigate(to: .workflow)
         }

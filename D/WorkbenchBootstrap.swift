@@ -72,9 +72,9 @@ final class WorkbenchBootstrap {
     private(set) var isTerminating = false
     private var library: ModelLibrary?
     private var loading = false
-    private var pendingProjectURL: URL?
+    private var pendingFinderProject: (url: URL, intent: UUID?)?
     private var openingFinderProject = false
-    var presentFinderProject: UUID?
+    var presentFinderProject: WorkbenchModel.FinderPresentation?
     private let launchContext: Result<WorkbenchLaunchContext, Error>
     private var reviewLease: WorkbenchReviewLease?
     private var admittedReview: WorkbenchLaunchContext.Review?
@@ -399,7 +399,7 @@ final class WorkbenchBootstrap {
                 }
             }
         } catch { startupError = .init(presenting: error, fallbackCode: "app.startup.openRejected"); return }
-        pendingProjectURL = url
+        pendingFinderProject = (url, model?.beginNavigationIntent())
         if model == nil { await start() }
         else { await openPendingFinderProject() }
     }
@@ -408,16 +408,17 @@ final class WorkbenchBootstrap {
         guard !openingFinderProject, let model else { return }
         openingFinderProject = true
         defer { openingFinderProject = false }
-        while let url = pendingProjectURL {
-            pendingProjectURL = nil
+        while let request = pendingFinderProject {
+            pendingFinderProject = nil
+            let intent = request.intent ?? model.beginNavigationIntent()
             let previous = model.projectSession.currentStore
-            guard !isTerminating,
+            guard !isTerminating, model.navigationIntent == intent,
                   await WorkbenchChildPanels.prepareForClosing(on: NSApp.mainWindow),
-                  model.projectSession.currentStore === previous,
+                  model.projectSession.currentStore === previous, model.navigationIntent == intent,
                   await allowLeavingAutomaticWorkspace(),
-                  model.projectSession.currentStore === previous, !isTerminating else { continue }
-            if await model.openProject(at: url) {
-                presentFinderProject = model.manifest?.effectiveInstanceID
+                  model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else { continue }
+            if await model.openProject(at: request.url), let receipt = model.finderPresentation(for: intent) {
+                presentFinderProject = receipt
             }
         }
     }

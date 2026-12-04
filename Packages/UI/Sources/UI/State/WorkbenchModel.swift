@@ -9,6 +9,28 @@ import UniformTypeIdentifiers
 /// every task and persistence transaction independently of this facade or any SwiftUI view.
 @MainActor @Observable
 public final class WorkbenchModel {
+    /// Shared by project-open delivery and the workbench that owns the visible destination.
+    public private(set) var navigationIntent = UUID()
+
+    @discardableResult public func beginNavigationIntent() -> UUID {
+        navigationIntent = UUID()
+        return navigationIntent
+    }
+
+    public struct FinderPresentation: Equatable {
+        let intent: UUID
+        let instance: UUID
+    }
+
+    public func finderPresentation(for intent: UUID) -> FinderPresentation? {
+        guard navigationIntent == intent, let instance = manifest?.effectiveInstanceID else { return nil }
+        return FinderPresentation(intent: intent, instance: instance)
+    }
+
+    public func ownsFinderPresentation(_ request: FinderPresentation) -> Bool {
+        request.intent == navigationIntent && request.instance == manifest?.effectiveInstanceID
+    }
+
     @ObservationIgnored let viewers = WorkflowViewerCoordinator()
     public func suspendContentViewers() { viewers.suspend() }
     var chatDisplaySettings = ChatDisplayPreferencesState()

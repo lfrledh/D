@@ -30,6 +30,34 @@ private actor PresentationEngine: InferenceEngine {
 
 @Suite @MainActor
 struct WorkbenchFacadeTests {
+    @Test func finderCompletionBelongsToItsProjectAndLatestWorkbenchIntent() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = session(gate: PresentationOutcomeGate())
+        let facade = WorkbenchModel(projectSession: service)
+        await service.createProject(at: root.appendingPathComponent("A.dproject"))
+        let intent = facade.beginNavigationIntent()
+        let receipt = try #require(facade.finderPresentation(for: intent))
+        #expect(facade.ownsFinderPresentation(receipt))
+        // A later menu or mode change can occur during an awaited open, or after
+        // completion but before the SwiftUI onChange is delivered for the same project.
+        let gate = PresentationOutcomeGate()
+        let delayed = Task { await gate.wait(); return facade.finderPresentation(for: intent) }
+        let newer = facade.beginNavigationIntent()
+        await gate.open()
+        #expect(await delayed.value == nil)
+        #expect(!facade.ownsFinderPresentation(receipt))
+        let a = try #require(facade.finderPresentation(for: newer))
+        await service.createProject(at: root.appendingPathComponent("B.dproject"))
+        #expect(!facade.ownsFinderPresentation(a))
+        let b = try #require(facade.finderPresentation(for: newer))
+        #expect(facade.ownsFinderPresentation(b))
+        await facade.closeProject()
+        #expect(!facade.ownsFinderPresentation(b))
+    }
+
     @Test func migratedDraftNamesAndStateFollowLanguageWithoutRenamingSavedUserContent() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let folder = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
