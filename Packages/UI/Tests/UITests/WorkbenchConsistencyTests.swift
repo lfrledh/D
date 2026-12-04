@@ -987,6 +987,7 @@ extension WorkbenchConsistencyTests {
         host.rootView = content(0, hidden: true); try await settle(host)
         host.rootView = content(1, hidden: true); try await settle(host)
         #expect(applied == 0 && failures.count == 1 && query == before)
+        // SharedLibraryPropertyControls reports metadata.panel.invalidRange without applying the query.
         #expect(failures == ["Enter positive integers. The end must be greater than or equal to the start. The filters have not been applied."])
     }
 }

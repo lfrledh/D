@@ -602,6 +602,7 @@ extension WorkflowWorkspacePresentationTests {
         try reopened.redo()
         #expect(reopened.metadata.savedQueries[saved]?.query.scope == other)
         let dynamic = SharedLibraryScopeSummary.title(.init(mode: .currentProject), text: text)
+        // Dynamic saved queries use the metadata.panel.dynamicScope title until a project is chosen.
         #expect(dynamic == (languageID == "en" ? "Current Project Instance When Used" : "使用时的当前项目实例"))
         let project = SharedLibraryScopeSummary.title(.init(mode: .project, projectID: scope.projectID), text: text)
         #expect(project.contains(try #require(scope.projectID).uuidString))

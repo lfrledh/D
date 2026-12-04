@@ -123,6 +123,14 @@ private actor CloseoutResponseEngine: InferenceEngine {
 }
 
 @MainActor extension WorkflowLanguageCloseoutTests {
+    /// These tests drive the explicitly bounded CPU fixture through the real admission checks.
+    private func smallFixtureNode() throws -> WorkflowNode {
+        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        node.parameters["maximumPromptTokens"] = .integer(2048)
+        node.parameters["maximumOutputTokens"] = .integer(256)
+        return node
+    }
+
     @Test func auxiliaryPriorityIsIdenticalAtSubmissionAndPublication() async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("aux-priority-" + UUID().uuidString)
@@ -135,7 +143,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
                   textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
         }
         try service.useBackgroundLanguageAdmission()
-        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        var node = try smallFixtureNode()
         node.parameters["modelID"] = .text("text:fixture"); node.parameters["outputMode"] = .text("response")
         try service.beginPlan()
         #expect(throws: (any Error).self) { try service.useBackgroundLanguageAdmission() }
@@ -161,7 +169,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
             .init(identity: identity, reference: .init(directory: root), backendID: "fixture", operationID: WorkflowModelRoutes.qwen35,
                   textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
         }
-        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        var node = try smallFixtureNode()
         node.parameters["modelID"] = .text("text:fixture"); node.parameters["outputMode"] = .text("response")
         node.parameters["loadingStrategy"] = .text("ssdLayered")
         try service.beginPlan()
@@ -275,7 +283,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
             leases += 1
             return .init(identity: identity, reference: .init(directory: root), backendID: "fixture", operationID: WorkflowModelRoutes.qwen35, textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
         }
-        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode()); node.parameters["modelID"] = .text("text:fixture")
+        var node = try smallFixtureNode(); node.parameters["modelID"] = .text("text:fixture")
         let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: [:])
         try service.beginPlan()
         do { _ = try await service.executeCall(context); Issue.record("Missing volume must fail") }
@@ -302,7 +310,7 @@ private actor CloseoutResponseEngine: InferenceEngine {
                   textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
         }
         let registry = WorkflowRegistry.standard
-        var node = try #require(registry.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        var node = try smallFixtureNode()
         node.parameters["modelID"] = .text("text:fixture")
         node.parameters["topK"] = .integer(20)
         node.parameters["minP"] = .decimal(0)
@@ -373,7 +381,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
                 .init(identity: identity, reference: .init(directory: root), backendID: "fixture", operationID: WorkflowModelRoutes.qwen35,
                     textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
             }
-            var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+            var node = try smallFixtureNode()
             node.parameters["modelID"] = .text("text:fixture"); node.parameters["outputMode"] = .text("text")
             let id = UUID(); var received: [(UUID, String)] = []
             service.languagePreviewChanged = { received.append(($0, $1)) }
@@ -455,7 +463,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
             .init(identity: identity, reference: .init(directory: root), backendID: "fixture", operationID: WorkflowModelRoutes.qwen35,
                 textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
         }
-        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
+        var node = try smallFixtureNode()
         node.parameters["modelID"] = .text("fixture"); node.parameters["outputMode"] = .text("text")
         let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: [:])
         try service.beginPlan()
@@ -502,6 +510,8 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         let controller = WorkflowController(services: services); await controller.load()
         controller.addNode(operationID: WorkflowModelRoutes.qwen35)
         let node = try #require(controller.graph?.nodes.last)
+        controller.setParameter(nodeID: node.id, key: "maximumPromptTokens", value: .integer(2048))
+        controller.setParameter(nodeID: node.id, key: "maximumOutputTokens", value: .integer(256))
         controller.setParameter(nodeID: node.id, key: "modelID", value: .text("text:fixture"))
         await engine.replaceResponse(.init(rawText: "更早成功", finalText: "更早成功", finishReason: .stop))
         await controller.run(target: node.id, only: true)
@@ -529,6 +539,8 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         let quick = QuickGenerationController(store: store) { services }; await quick.load()
         quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:fixture")
         let draft = try #require(quick.draft)
+        quick.setParameter("maximumPromptTokens", value: .integer(2048), draftID: draft.id)
+        quick.setParameter("maximumOutputTokens", value: .integer(256), draftID: draft.id)
         quick.setParameter("outputMode", value: .text("json"), draftID: draft.id)
         quick.setDataConfiguration(.init(schema: .record([.init("required", .text)])), draftID: draft.id)
         #expect(quick.canStart, "Fixture must satisfy the production input contract: \(quick.inputIssue ?? "none")")

@@ -123,6 +123,7 @@ struct ChatTests {
         // legacy seed is readable, but must not be filled from current settings.
         if seed != nil {
             let before = try await store.chatState()
+            // Frozen seed validation supplies both the original diagnostic and its presentation code.
             await #expect(throws: WorkflowIssue("seed 需要完整 UInt64 十进制整数。", code: "workflow.issue.seedUInt64Required")) {
                 try await store.saveChatState(state, expectedRevision: state.revision)
             }
@@ -164,6 +165,7 @@ struct ChatTests {
         try await chat.reproduce(original.id, sessionID: id); await chat.waitForCompletion()
         #expect(chat.selectedSession?.attempts.last?.outputFormat == original.outputFormat)
         let requests = await engine.requests
+        try #require(requests.count == 2)
         #expect(requests[0].input == requests[1].input)
         try await chat.regenerate(original.userMessageID, sessionID: id); await chat.waitForCompletion()
         let fresh = try #require(chat.selectedSession?.attempts.last)
@@ -300,7 +302,7 @@ struct ChatTests {
         #expect(chat.parameterText[unfinishedField] == "-")
         #expect(chat.invalidParameterFields.contains(unfinishedField))
         let requests = await engine.requests
-        #expect(requests.count == 3)
+        try #require(requests.count == 3)
         if case .text(let original) = requests[0].input, case .text(let newer) = requests[1].input,
            case .text(let replay) = requests[2].input {
             #expect(original.seed == 18_446_744_073_709_551_614)
@@ -867,6 +869,8 @@ struct ChatTests {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["modelID"] = .text("text:fixture")
         node.parameters["maximumPromptTokens"] = .integer(8192)
+        // Match the controlled engine used by this fixture, independently of catalog defaults.
+        node.parameters["maximumOutputTokens"] = .integer(256)
         try controller.updateConfiguration(node, sessionID: session)
     }
     private func imageData() throws -> Data {

@@ -77,6 +77,8 @@ struct LowMemoryWorkflowTests {
     private func node() throws -> WorkflowNode {
         var value = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)).definition.makeNode()
         value.parameters["modelID"] = .text("text:fixture")
+        // Match the controlled engine used by this fixture, independently of catalog defaults.
+        value.parameters["maximumOutputTokens"] = .integer(256)
         value.parameters["task"] = .text("Test")
         value.parameters["loadingStrategy"] = .text("automatic")
         return value

@@ -780,6 +780,8 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
     fileprivate func node() throws -> WorkflowNode {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["modelID"] = .text("text:fixture")
+        // Match the controlled engine used by this fixture, independently of catalog defaults.
+        node.parameters["maximumOutputTokens"] = .integer(256)
         node.parameters["outputMode"] = .text("response")
         node.parameters["task"] = .text("")
         node.parameters["messagesJSON"] = .text("[]")

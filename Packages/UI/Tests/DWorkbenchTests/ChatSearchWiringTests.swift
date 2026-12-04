@@ -459,6 +459,8 @@ struct ChatSearchWiringTests {
         await chat.load(); let id = try chat.newSession()
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["modelID"] = .text("text:fixture"); node.parameters["maximumPromptTokens"] = .integer(8192)
+        // Match the controlled engine used by this fixture, independently of catalog defaults.
+        node.parameters["maximumOutputTokens"] = .integer(256)
         try chat.updateConfiguration(node, sessionID: id)
         return (store, chat, id)
     }
