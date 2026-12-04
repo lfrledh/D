@@ -101,29 +101,28 @@ struct WorkbenchFacadeTests {
         #expect(!facade.ownsFinderPresentation(b))
     }
 
-    @Test func migratedDraftNamesAndStateFollowLanguageWithoutRenamingSavedUserContent() async throws {
+    @Test func savedDraftNamesSurviveProjectCloseAndReopen() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let folder = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let gate = PresentationOutcomeGate(), language = UILanguageStore(preferredLanguages: ["en"])
+        let gate = PresentationOutcomeGate()
         let service = ProjectSession(sessionFactory: { _ in
             WorkbenchSession(engine: PresentationEngine(gate: gate), backendID: "fixture",
                 status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
                 shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
         }, settings: UserDefaults(suiteName: "D.DraftLanguage.\(UUID())")!)
-        let facade = WorkbenchModel(projectSession: service, language: language)
-        await service.createProject(at: folder.appendingPathComponent("Drafts.dproject"))
-        await facade.createTextDocument()
+        let url = folder.appendingPathComponent("Drafts.dproject")
+        await service.createProject(at: url)
+        await service.createTextDocument(name: "New Draft")
         let first = try #require(service.activeDocumentID)
-        #expect(service.presentedDocument?.name == "New Draft")
-        #expect(facade.textModelDisplayStatus.hasPrefix("Choose a Qwen2.5"))
-        #expect(facade.textDocumentSaveStatus == "Draft saved in the project")
-        try language.select("zh-Hans")
-        await facade.createTextDocument()
-        #expect(service.presentedDocument?.name == "新文稿")
+        await service.createTextDocument(name: "新文稿")
+        let second = try #require(service.activeDocumentID)
+        #expect(first != second)
+        try #require(await service.requestClose())
+        try #require(await service.openProject(at: url) != nil)
         #expect(service.manifest?.documents.first { $0.id == first }?.name == "New Draft")
-        #expect(facade.textDocumentSaveStatus == "正文已保存在项目中")
+        #expect(service.manifest?.documents.first { $0.id == second }?.name == "新文稿")
         #expect(await service.requestClose())
     }
 
@@ -185,39 +184,6 @@ struct WorkbenchFacadeTests {
         #expect(service.seedText == "-")
     }
 
-    @Test func scheduledGenerationRejectsNavigationABAEvenWhenGenerationIsStillAvailable() async throws {
-        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
-        let folder = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let outcomeGate = PresentationOutcomeGate()
-        let service = session(gate: outcomeGate)
-        await service.createProject(at: folder.appendingPathComponent("Navigation.dproject"))
-        await service.registerModel(at: folder)
-        service.prompt = "A remains available"
-        let facade = WorkbenchModel(projectSession: service)
-        let epoch = service.navigationEpoch, id = try #require(service.activeDocumentID)
-        #expect(facade.canRunVisibleGeneration)
-        let dispatchGate = PresentationOutcomeGate()
-        let scheduled = Task {
-            await dispatchGate.wait()
-            return await facade.generateCaptured(mode: .image, epoch: epoch, documentID: id)
-        }
-        await service.createDocument(name: "B")
-        await service.selectDocument(id: id)
-        #expect(facade.canRunVisibleGeneration && service.navigationEpoch != epoch)
-        await dispatchGate.open()
-        #expect(!(await scheduled.value))
-        #expect(service.manifest?.jobs.isEmpty == true)
-        await outcomeGate.open()
-        #expect(await facade.generateCaptured(mode: .image, epoch: service.navigationEpoch, documentID: id))
-        let deadline = ContinuousClock.now + .seconds(5)
-        while service.isBusy, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(service.manifest?.jobs.count == 1)
-        #expect(!service.isBusy)
-        #expect(await service.requestClose())
-    }
-
     @Test func removingPresentationDoesNotCancelOrAbandonAnOwnedTask() async throws {
         let base = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
@@ -245,7 +211,7 @@ struct WorkbenchFacadeTests {
         #expect(replacement.manifest?.jobs.first?.state == .cancelled)
         #expect(await service.requestClose())
     }
-    @Test func facadeDocumentsAndComparisonKeepPersistentSelectionIndependent() async throws {
+    @Test func documentSelectionAndCandidateEditsSurviveProjectReopen() async throws {
         let base = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]
             .map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.temporaryDirectory
         let folder = base.appendingPathComponent("exploration-presentation-\(UUID())", isDirectory: true)
@@ -288,14 +254,6 @@ struct WorkbenchFacadeTests {
         #expect(facade.editorCloseAttempted)
         #expect(facade.manifest != nil)
         facade.endEditing()
-        facade.toggleComparisonCandidate(assets[0].id)
-        facade.toggleComparisonCandidate(assets[1].id)
-        facade.beginComparison()
-        #expect(facade.isComparing)
-        #expect(facade.comparisonAssetIDs == assets.map(\.id))
-        #expect(facade.selectedAssetID == assets[0].id)
-        await facade.endComparison()
-        #expect(facade.selectedAssetID == assets[0].id)
         await facade.updateAsset(id: assets[1].id, name: "Chosen blue", note: "Better silhouette", isFavorite: true)
         await facade.adoptAsset(assets[1].id)
         await facade.selectAsset(assets[1].id)

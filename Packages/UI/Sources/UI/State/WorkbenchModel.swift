@@ -111,59 +111,6 @@ public final class WorkbenchModel {
         if !opened { reportNavigationFailure(onFailure) }
         return opened
     }
-    public func switchCreatorMode(_ mode: CreatorMode) async {
-        guard !isChangingProject, !refuseEditorClose() else { return }
-        if await projectSession.selectCreatorMode(mode) { invalidateComparison() }
-    }
-    public func createVisibleDocument() async {
-        guard !isChangingProject, !refuseEditorClose() else { return }
-        switch creatorMode {
-        case .image: await createDocument()
-        case .text: await createTextDocument()
-        case .audio: await createAudioCreation()
-        case .video: await createVideoCreation()
-        }
-    }
-    public var visibleGenerationTitle: String {
-        switch creatorMode { case .image: nativeText("action.image"); case .text: showingTextSources ? nativeText("action.sources") : nativeText("action.rewrite"); case .audio: nativeText("action.audio"); case .video: nativeText("action.video") }
-    }
-    public var showingTextSources = false
-    public var canRunVisibleGeneration: Bool {
-        guard presentedDocument != nil, !isChangingProject, !hasPendingEditor else { return false }
-        return switch creatorMode { case .image: projectSession.canGenerate; case .text: showingTextSources ? projectSession.canAskTextSources : projectSession.canRewriteText; case .audio: projectSession.canGenerateAudioCreation; case .video: projectSession.canGenerateVideoCreation }
-    }
-    /// Checks at actual async execution, not when the menu closure was first rendered.
-    @discardableResult public func generateCaptured(mode: CreatorMode, epoch: UInt64, documentID: UUID?, sourcesMode: Bool? = nil) async -> Bool {
-        guard mode == creatorMode, epoch == projectSession.navigationEpoch,
-              documentID == presentedDocument?.id, canRunVisibleGeneration else { return false }
-        if let sourcesMode, mode == .text, sourcesMode != showingTextSources { return false }
-        switch mode {
-        case .video:
-            guard let documentID else { return false }
-            await projectSession.generateVideoCreation(contextID: projectSession.videoCreationContextID, documentID: documentID)
-        case .image: await generate()
-        case .text: if showingTextSources { await projectSession.askTextSources() } else { await projectSession.rewriteText() }
-        case .audio:
-            guard let documentID else { return false }
-            await projectSession.generateAudioCreation(contextID: projectSession.audioCreationContextID, documentID: documentID)
-        }
-        return true
-    }
-
-    public func generateVisible() async {
-        guard canRunVisibleGeneration else { return }
-        switch creatorMode {
-        case .video:
-            guard let id = presentedDocument?.id else { return }
-            await projectSession.generateVideoCreation(contextID: projectSession.videoCreationContextID, documentID: id)
-        case .image: await generate()
-        case .text: if showingTextSources { await projectSession.askTextSources() } else { await projectSession.rewriteText() }
-        case .audio:
-            guard let id = presentedDocument?.id else { return }
-            await projectSession.generateAudioCreation(contextID: projectSession.audioCreationContextID, documentID: id)
-        }
-    }
-
     public var manifest: ProjectManifest? { projectSession.manifest }
     public var projectURL: URL? { projectSession.projectURL }
     public var modelName: String? { projectSession.modelName }
@@ -177,40 +124,6 @@ public final class WorkbenchModel {
     }
     public var imageConfigurationError: String? { projectSession.imageConfigurationError }
     public var referenceImageAsset: ProjectAsset? { projectSession.referenceImageAsset }
-    public var canUseSelectedImageReference: Bool {
-        !isChangingProject && creatorMode == .image && activeDocument?.kind == .image && selectedAsset?.mediaType == "image/png"
-    }
-    public func useSelectedImageReference(documentID: UUID, navigationEpoch: UInt64) async {
-        guard canUseSelectedImageReference, let id = selectedAsset?.id else { return }
-        await projectSession.setImageReference(id, documentID: documentID, navigationEpoch: navigationEpoch)
-    }
-    public func clearImageReference(documentID: UUID, navigationEpoch: UInt64) async {
-        await projectSession.setImageReference(nil, documentID: documentID, navigationEpoch: navigationEpoch)
-    }
-    public func chooseImageReference(documentID originID: UUID, navigationEpoch originEpoch: UInt64) async {
-        guard !isChangingProject, let projectID = manifest?.id, let projectURL,
-              let documentID = activeDocumentID, activeDocument?.kind == .image, creatorMode == .image,
-              documentID == originID, projectSession.navigationEpoch == originEpoch else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("referencePNG.title")
-        panel.message = nativeText("referencePNG.message")
-        panel.allowedContentTypes = [.png]
-        panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url else { return }
-        guard manifest?.id == projectID, self.projectURL == projectURL, activeDocumentID == documentID,
-              creatorMode == .image, projectSession.navigationEpoch == originEpoch else {
-            reportNativeIssue("referenceChanged")
-            return
-        }
-        await projectSession.importImageReference(at: url, name: url.deletingPathExtension().lastPathComponent,
-                                                 documentID: documentID, navigationEpoch: originEpoch)
-    }
-    public var executionRecommendations: ExecutionRecommendations? {
-        .forMemory(bytes: ProcessInfo.processInfo.physicalMemory)
-    }
-
     public var prompt: String {
         get { projectSession.prompt }
         set { projectSession.prompt = newValue }
@@ -228,228 +141,11 @@ public final class WorkbenchModel {
     public var activeDocumentID: UUID? { projectSession.activeDocumentID }
     public var activeDocument: ProjectDocument? { projectSession.activeDocument }
     public var showingAllArtworks: Bool { projectSession.showingAllArtworks }
-    public private(set) var comparisonSelection: [UUID] = []
-    private var comparisonProjectID: UUID?
-    private var comparisonProjectURL: URL?
-    private var comparisonDocumentID: UUID?
-    private var comparisonOriginalAssetID: UUID?
-    private var comparisonWasAllArtworks = false
-    public private(set) var comparisonAssetIDs: [UUID] = []
     public var visibleAssets: [ProjectAsset] {
         projectSession.visibleAssets
     }
-    public var isComparing: Bool { comparisonAssetIDs.count == 2 && comparisonProjectID == manifest?.id && comparisonProjectURL == projectURL }
-
-    public func createTextDocument() async {
-        await endComparison()
-        await projectSession.createTextDocument(name: nativeText("textDocumentDefault"))
-    }
-    public var textModelDisplayStatus: String {
-        switch projectSession.textModelState {
-        case .choose: nativeText("textModel.title")
-        case .unavailable: nativeText("textModel.unavailable")
-        case .unregistered: nativeText("textModel.unregistered")
-        case .verified(let profile): nativeText(profile.validationStatus == .registeredAwaitingRealModelValidation
-            ? "textModel.verifiedPending" : "textModel.verified", arguments: ["model": profile.displayTitle])
-        }
-    }
-    public var textDocumentSaveStatus: String {
-        guard let text = projectSession.text else { return "" }
-        if let error = text.errorMessage { return ChatErrorText.display(error, code: text.errorCode, arguments: text.errorArguments, language: language) }
-        return nativeText(text.isSaving ? "text.saving" : text.isDirty ? "text.unsaved" : "text.saved")
-    }
-    public func createVideoCreation() async {
-        guard !isChangingProject, !refuseEditorClose() else { return }
-        await endComparison()
-        await projectSession.createVideoCreation()
-    }
-    public func chooseVideoCreationModel(contextID: UUID, documentID: UUID) async {
-        guard !isChangingProject, !isBusy,
-              projectSession.videoCreationContextID == contextID, activeDocumentID == documentID else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("videoModel.title")
-        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url,
-              projectSession.videoCreationContextID == contextID, activeDocumentID == documentID else { return }
-        await projectSession.registerVideoModel(at: url)
-    }
-    public func exportVideoCreation(id: UUID, contextID: UUID, documentID: UUID) async {
-        guard !isChangingProject, !isBusy,
-              projectSession.videoCreationContextID == contextID, activeDocumentID == documentID,
-              projectSession.videoCreationCandidates.contains(where: { $0.id == id }) else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSSavePanel()
-        panel.title = nativeText("videoExport.title"); panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = nativeText("videoExport.filename")
-        guard await panel.begin() == .OK, let url = panel.url,
-              projectSession.videoCreationContextID == contextID, activeDocumentID == documentID else { return }
-        await projectSession.exportVideoCreationAsset(id: id, to: url, contextID: contextID, documentID: documentID)
-    }
-    public func videoCreationActions(contextID: UUID, documentID: UUID) -> VideoCreationActions {
-        let session = projectSession, epoch = session.navigationEpoch
-        let current = { session.navigationEpoch == epoch && session.videoCreationContextID == contextID
-            && session.activeDocumentID == documentID && session.creatorMode == .video }
-        return VideoCreationActions(
-            generate: { Task { guard current() else { return }; await session.generateVideoCreation(contextID: contextID, documentID: documentID) } },
-            cancel: { Task { guard current() else { return }; await session.cancelVideoCreation(contextID: contextID, documentID: documentID) } },
-            save: { Task { guard current() else { return }; _ = await session.saveVideoCreation(contextID: contextID, documentID: documentID) } },
-            chooseModel: { Task { guard current() else { return }; await self.chooseVideoCreationModel(contextID: contextID, documentID: documentID) } },
-            stop: { guard current() else { return }; session.stopVideoPreview() },
-            select: { id in Task { guard current() else { return }; await session.mutateVideoCreationCandidate(.select(id), contextID: contextID, documentID: documentID) } },
-            adopt: { id in Task { guard current() else { return }; await session.mutateVideoCreationCandidate(.adopt(id), contextID: contextID, documentID: documentID) } },
-            preview: { id in Task { guard current() else { return }; await session.previewVideoAsset(id: id, contextID: contextID, documentID: documentID) } },
-            export: { id in Task { guard current() else { return }; await self.exportVideoCreation(id: id, contextID: contextID, documentID: documentID) } },
-            reject: { id, value in Task { guard current() else { return }; await session.mutateVideoCreationCandidate(.reject(id, value), contextID: contextID, documentID: documentID) } })
-    }
-
-    public func createAudioCreation(sourceAssetID: UUID? = nil) async {
-        guard !isChangingProject, !refuseEditorClose() else { return }
-        await endComparison()
-        await projectSession.createAudioCreation(sourceAssetID: sourceAssetID)
-    }
-
-    public func chooseAudioCreationModel(contextID: UUID, documentID: UUID) async {
-        guard !isChangingProject, !isBusy,
-              projectSession.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("soundModel.title")
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url,
-              projectSession.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
-        await projectSession.registerAudioModel(at: url)
-    }
-
-    public func exportAudioCreation(id: UUID, contextID: UUID, documentID: UUID) async {
-        guard !isChangingProject, !isBusy,
-              projectSession.audioCreationContextID == contextID, activeDocumentID == documentID,
-              let asset = manifest?.assets.first(where: { $0.id == id }),
-              let format = asset.metadata.audio?.format else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSSavePanel()
-        panel.title = nativeText("soundExport.title")
-        panel.allowedContentTypes = [format.container == .caf ? UTType(filenameExtension: "caf")! : .wav]
-        panel.nameFieldStringValue = nativeText("soundExport.filename", arguments: ["extension": format.container == .caf ? "caf" : "wav"])
-        guard await panel.begin() == .OK, let url = panel.url,
-              projectSession.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
-        await projectSession.exportAudioCreationAsset(id: id, to: url, contextID: contextID, documentID: documentID)
-    }
-
-    public func importMusicCondition(contextID: UUID, documentID: UUID) async {
-        let session = projectSession
-        guard !isChangingProject, !isBusy, session.audioCreationContextID == contextID,
-              activeDocumentID == documentID, let draft = session.audioCreationDraft,
-              draft.profile == .conditionedMusic else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("melodyImport.title")
-        panel.canChooseDirectories = false; panel.canChooseFiles = true; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url else { return }
-        do {
-            let imported = try ProjectStore.readMusicCondition(at: url)
-            guard session.audioCreationContextID == contextID, activeDocumentID == documentID,
-                  session.audioCreationDraft?.revision == draft.revision else { throw CancellationError() }
-            var updated = draft; updated.music = imported.draft; updated.durationText = imported.durationText
-            session.updateAudioCreationDraft(updated, contextID: contextID, documentID: documentID)
-        } catch { projectSession.reportIssue(.init(error.localizedDescription, code: "workbench.native.melodyImport.failed", arguments: WorkflowIssue.causeArguments(for: error))) }
-    }
-
-    public func exportMusicCondition(contextID: UUID, documentID: UUID) async {
-        let session = projectSession
-        guard !isChangingProject, !isBusy, session.audioCreationContextID == contextID,
-              activeDocumentID == documentID, let draft = session.audioCreationDraft,
-              draft.profile == .conditionedMusic, let music = draft.music else { return }
-        do {
-            let data = try MusicConditionFile.encode(music, durationText: draft.durationText)
-            isChoosingLocation = true
-            defer { isChoosingLocation = false }
-            let panel = NSSavePanel(); panel.title = nativeText("melodyExport.title")
-            panel.nameFieldStringValue = nativeText("melodyExport.filename")
-            guard await panel.begin() == .OK, let url = panel.url,
-                  session.audioCreationContextID == contextID, activeDocumentID == documentID else { return }
-            try ProjectStore.publishMusicCondition(data, to: url)
-        } catch { projectSession.reportIssue(.init(error.localizedDescription, code: "workbench.native.melodyExport.failed", arguments: WorkflowIssue.causeArguments(for: error))) }
-    }
-
-    /// Every callback captures the rendered project/document identity before any file panel or await.
-    public func exportPitchAnalysis() async {
-        let session = projectSession
-        guard !isChangingProject, !isBusy, let documentID = activeDocumentID,
-              let assetID = session.pitchResultAssetID else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSSavePanel()
-        panel.title = nativeText("pitchExport.title")
-        panel.nameFieldStringValue = nativeText("pitchExport.filename")
-        guard await panel.begin() == .OK, let url = panel.url,
-              activeDocumentID == documentID, session.pitchResultAssetID == assetID else { return }
-        await session.exportPitchAnalysis(to: url)
-    }
-
-    public func audioCreationActions(contextID: UUID, documentID: UUID) -> AudioCreationActions {
-        let session = projectSession
-        let epoch = session.navigationEpoch
-        let current = { session.navigationEpoch == epoch && session.audioCreationContextID == contextID && session.activeDocumentID == documentID }
-        return AudioCreationActions(
-            generate: { Task { guard current() else { return }; await session.generateAudioCreation(contextID: contextID, documentID: documentID) } },
-            cancel: { Task { guard current() else { return }; await session.cancelAudioCreation(contextID: contextID, documentID: documentID) } },
-            save: { Task { _ = await session.saveAudioCreation(contextID: contextID, documentID: documentID) } },
-            select: { id in Task { guard current() else { return }; await session.mutateAudioCreationCandidate(.select(id), contextID: contextID, documentID: documentID) } },
-            play: { id in Task { guard current() else { return }; await session.playAudioCreationAsset(id: id, contextID: contextID, documentID: documentID) } },
-            stop: {
-                guard current() else { return }
-                guard session.audioCreationContextID == contextID, session.activeDocumentID == documentID else { return }
-                session.audioCreationTransport.stopPlayback()
-            },
-            adopt: { id in Task { guard current() else { return }; await session.mutateAudioCreationCandidate(.adopt(id), contextID: contextID, documentID: documentID) } },
-            reject: { id, rejected in Task { guard current() else { return }; await session.mutateAudioCreationCandidate(.reject(id, rejected), contextID: contextID, documentID: documentID) } },
-            export: { id in Task { guard current() else { return }; await self.exportAudioCreation(id: id, contextID: contextID, documentID: documentID) } },
-            createFrom: { id in Task {
-                guard current() else { return }
-                guard session.audioCreationContextID == contextID, session.activeDocumentID == documentID else { return }
-                await self.createAudioCreation(sourceAssetID: id)
-            } },
-            chooseModel: { Task { guard current() else { return }; await self.chooseAudioCreationModel(contextID: contextID, documentID: documentID) } },
-            importCondition: { Task { guard current() else { return }; await self.importMusicCondition(contextID: contextID, documentID: documentID) } },
-            exportCondition: { Task { guard current() else { return }; await self.exportMusicCondition(contextID: contextID, documentID: documentID) } })
-    }
-
-    public func chooseTextModel() async {
-        guard !isChangingProject, !isBusy else { return }
-        let epoch = projectSession.navigationEpoch
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("textModel.title")
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url, projectSession.navigationEpoch == epoch else { return }
-        await projectSession.registerTextModel(at: url)
-    }
-
-    public func importTextSource(documentID: UUID, epoch: UInt64) async {
-        guard !isChangingProject, projectSession.textSourcesEnabled, projectSession.navigationEpoch == epoch,
-              projectSession.activeDocumentID == documentID, projectSession.textSources?.isSaving != true else { return }
-        isChoosingLocation = true
-        defer { isChoosingLocation = false }
-        let panel = NSOpenPanel()
-        panel.title = nativeText("textSource.title")
-        panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url else { return }
-        await projectSession.importTextSource(at: url, documentID: documentID, epoch: epoch)
-    }
 
     public func createDocument(name: String? = nil) async {
-        await endComparison()
         await projectSession.createDocument(name: name ?? nativeText("documentDefault"))
     }
     public func renameDocument(id: UUID, name: String) async {
@@ -457,76 +153,14 @@ public final class WorkbenchModel {
     }
     public func switchDocument(to id: UUID) async {
         guard !isChangingProject, !refuseEditorClose() else { return }
-        if await projectSession.selectDocument(id: id) { invalidateComparison() }
+        _ = await projectSession.selectDocument(id: id)
     }
-    public func showAllArtworks() async { await endComparison(); await projectSession.showAllArtworks() }
+    public func showAllArtworks() async { await projectSession.showAllArtworks() }
     public func selectAsset(_ id: UUID?) async { await projectSession.selectAsset(id) }
     public func updateAsset(id: UUID, name: String? = nil, note: String? = nil, isFavorite: Bool? = nil) async {
         await projectSession.updateCandidate(assetID: id, name: name, isFavorite: isFavorite, note: note)
     }
     public func adoptAsset(_ id: UUID) async { await projectSession.adoptAsset(id: id) }
-    public func clearAdoptedAsset(documentID: UUID) async {
-        await projectSession.clearAdoptedAsset(documentID: documentID)
-    }
-    public func revealAsset(_ id: UUID) async {
-        if !showingAllArtworks, let asset = manifest?.assets.first(where: { $0.id == id }),
-           let job = manifest?.jobs.first(where: { $0.id == asset.jobID }), job.documentID != activeDocumentID {
-            await switchDocument(to: job.documentID)
-        }
-        await selectAsset(id)
-    }
-    public func forkFromAsset(_ id: UUID) async {
-        let originalProjectID = manifest?.id
-        var acknowledged = false
-        if let warning = projectSession.forkCompatibilityIssue(for: id) {
-            let alert = NSAlert()
-            alert.messageText = nativeText("fork.title")
-            alert.informativeText = workbenchIssueSummary(warning, language: language)
-            alert.addButton(withTitle: nativeText("fork.continue"))
-            alert.addButton(withTitle: nativeText("fork.cancel"))
-            guard await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow) == .alertFirstButtonReturn else { return }
-            acknowledged = true
-        }
-        guard originalProjectID == manifest?.id,
-              manifest?.assets.contains(where: { $0.id == id }) == true else { return }
-        await endComparison()
-        guard originalProjectID == manifest?.id else { return }
-        await projectSession.forkDocument(from: id, acknowledgeCurrentModel: acknowledged, name: nativeText("fork.documentDefault"))
-    }
-    public func toggleComparisonCandidate(_ id: UUID) {
-        if comparisonProjectID != manifest?.id || comparisonProjectURL != projectURL {
-            clearComparisonState()
-            comparisonProjectID = manifest?.id
-            comparisonProjectURL = projectURL
-        }
-        guard manifest?.assets.contains(where: { $0.id == id }) == true else { return }
-        if comparisonSelection.contains(id) { comparisonSelection.removeAll { $0 == id } }
-        else if comparisonSelection.count < 2 { comparisonSelection.append(id) }
-    }
-    public func beginComparison() {
-        let available = Set(manifest?.assets.map(\.id) ?? [])
-        guard comparisonSelection.count == 2, comparisonSelection.allSatisfy(available.contains) else { return }
-        comparisonDocumentID = activeDocumentID
-        comparisonOriginalAssetID = selectedAssetID
-        comparisonWasAllArtworks = showingAllArtworks
-        comparisonAssetIDs = comparisonSelection
-        projectSession.automaticResultSelectionEnabled = false
-    }
-    public func endComparison() async {
-        if isComparing, comparisonDocumentID == activeDocumentID,
-           comparisonWasAllArtworks == showingAllArtworks {
-            await projectSession.selectAsset(comparisonOriginalAssetID)
-        }
-        clearComparisonState()
-    }
-    /// Project replacement invalidates transient presentation without writing to the new store.
-    public func invalidateComparison() { clearComparisonState() }
-    private func clearComparisonState() {
-        comparisonAssetIDs = []; comparisonSelection = []; comparisonProjectID = nil; comparisonProjectURL = nil
-        comparisonDocumentID = nil; comparisonOriginalAssetID = nil
-        projectSession.automaticResultSelectionEnabled = true
-    }
-
     public var errorMessage: String? {
         get { projectSession.errorMessage }
         set { projectSession.errorMessage = newValue }
@@ -622,9 +256,7 @@ public final class WorkbenchModel {
             return
         }
         let name = source.deletingPathExtension().lastPathComponent
-        if await projectSession.importAudio(at: source, name: name) {
-            clearComparisonState()
-        }
+        _ = await projectSession.importAudio(at: source, name: name)
     }
 
     public func startAudioRecording() async {
@@ -795,10 +427,6 @@ public final class WorkbenchModel {
     }
     public func canCancel(_ id: UUID) -> Bool { projectSession.canCancel(id) }
     public func cancel(_ id: UUID) async { await projectSession.cancel(id) }
-    public func copySettings(from id: UUID) async {
-        guard let asset = manifest?.assets.first(where: { $0.jobID == id }) else { return }
-        await forkFromAsset(asset.id)
-    }
     public func restoreLastProject() async { await projectSession.restoreLastProject() }
     public func recoverArtifacts() async {
         guard !isChoosingLocation else { return }
