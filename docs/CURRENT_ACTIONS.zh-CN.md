@@ -6,6 +6,10 @@
 
 本轮已应用 97 行双语改写、接入 SwiftF0 显示名、修复左 ⌘ 输入残留，增加 ACE 恢复记录的安全搁置入口，并在启动和退出错误日志中隐去路径。旧工作区共享部件已移出原外壳；删层仍须满足全量测试要求。每项普通操作、失败和剩余条件分别见[修复](tasks/D-FIX-01.md)、[本轮三项小修](tasks/D-FIX-02.md)、[旧工作区](tasks/D-LEGACY-01.md)和[走查记录](tasks/D-REL-01.md)。本地证据根为 `D-Development/AgentTrials/D-REL-01/run-20261204-r7`。
 
+中英普通 App 共走查 104 个步骤。100 项通过；两次 Qwen 首次对话都在默认 256 token 上限结束时只有思考内容；另有两项 ACE 中断步骤在对应语言下缺完整回执。两种语言各自实际生成了 Wan 视频、MRT2 音频和节点图像，并核对收藏及冷开。旧工作区仍可访问。旧数据保留决定已落实，下一层删除须先通过全量测试。
+
+[中英逐步走查](tasks/D-REL-01-journeys.tsv) · [问题及验收条件](tasks/D-REL-01-issues.tsv) · [普通 App 实图审阅](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261204-r7/review/index.html)
+
 ## r6 交付时的记录 · 1.0 核心流程与发行准备（2026-12-03）
 
 本轮普通候选的生产源码为 `7935265ffaf21fca0b9cfe6596fabac8083c829c`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。[普通 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261203-r6/candidates/7935265ffaf21fca0b9cfe6596fabac8083c829c/D.app) 与同目录 D.xcarchive 已核对。试用请直接打开此包；桌面“D 最新版”在本次核对时指向早先的 Dec1-Final-66301163。上一批普通候选 `9aafa0698444a91107377b2f0dcb144581cecfe5` 仍可回退。
