@@ -83,6 +83,12 @@ struct WorkbenchFacadeTests {
         #expect(!facade.ownsFinderPresentation(a))
         let b = try #require(facade.finderPresentation(for: newer))
         #expect(facade.ownsFinderPresentation(b))
+        facade.presentOpenedFinderProject(for: newer)
+        facade.presentOpenedFinderProject(for: intent)
+        #expect(facade.pendingFinderPresentation == b)
+        #expect(!facade.consumeFinderPresentation(a))
+        #expect(facade.consumeFinderPresentation(b))
+        #expect(!facade.consumeFinderPresentation(b))
         await facade.closeProject()
         #expect(!facade.ownsFinderPresentation(b))
     }

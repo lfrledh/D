@@ -43,7 +43,7 @@ struct DApp: App {
                     #endif
                 } else if let model = bootstrap.model, let library = bootstrap.libraryModel,
                           let quickModel = bootstrap.quickModel, let quick = bootstrap.quick, let nodeTags = bootstrap.nodeTags {
-                    DualWorkbenchView(model: model, quickModel: quickModel, quick: quick, library: library, nodeTags: nodeTags, metadata: bootstrap.sharedLibrary, metadataIssue: bootstrap.sharedLibraryIssue, settingsRequest: $settingsRequest, finderProject: $bootstrap.presentFinderProject, windowHasSheet: applicationDelegate.hasPresentedSheet)
+                    DualWorkbenchView(model: model, quickModel: quickModel, quick: quick, library: library, nodeTags: nodeTags, metadata: bootstrap.sharedLibrary, metadataIssue: bootstrap.sharedLibraryIssue, settingsRequest: $settingsRequest, windowHasSheet: applicationDelegate.hasPresentedSheet)
                         .background(WorkbenchWindowConnection(delegate: applicationDelegate, model: model,
                             prepareLibraryForTermination: bootstrap.prepareLibraryForTermination,
                             prepareQuickForTermination: bootstrap.prepareQuickForTermination, cancelTermination: bootstrap.cancelTermination))
@@ -53,7 +53,7 @@ struct DApp: App {
                         if let quick = model.projectSession.projectQuick, model.manifest != nil {
                             DualWorkbenchView(model: model, quickModel: model, quick: quick, library: library,
                                 nodeTags: tags, metadata: bootstrap.sharedLibrary, metadataIssue: bootstrap.sharedLibraryIssue,
-                                settingsRequest: $settingsRequest, finderProject: $bootstrap.presentFinderProject, windowHasSheet: applicationDelegate.hasPresentedSheet,
+                                settingsRequest: $settingsRequest, windowHasSheet: applicationDelegate.hasPresentedSheet,
                                 automaticWorkspace: false)
                                 .id(model.manifest?.effectiveInstanceID)
                         } else {
@@ -120,7 +120,7 @@ struct DApp: App {
             .onReceive(WorkflowSubmenuPlaceholders.changes) { notification in
                 WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
             }
-            .modifier(FinderWindowPresentation(bootstrap: bootstrap))
+            .modifier(FinderWindowPresentation(bootstrap: bootstrap, delegate: applicationDelegate))
         }
         .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1280, height: 820)
@@ -141,13 +141,16 @@ extension WorkbenchApplicationDelegate {
 
 private struct FinderWindowPresentation: ViewModifier {
     let bootstrap: WorkbenchBootstrap
+    let delegate: WorkbenchApplicationDelegate
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
         content.onAppear {
             let show = openWindow
             // Keep the singleton scene's action when its last window is closed.
-            bootstrap.showWindowForFinder = { show(id: "workbench") }
+            bootstrap.showWindowForFinder = { [weak delegate] in
+                if delegate?.bringWorkbenchForward() != true { show(id: "workbench") }
+            }
         }
     }
 }

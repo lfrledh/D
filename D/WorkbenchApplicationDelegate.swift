@@ -157,6 +157,13 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
     // when closed; only an explicit app Quit should shut the library down.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func bringWorkbenchForward() -> Bool {
+        guard let window = workbenchWindow, window.isVisible || window.isMiniaturized else { return false }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     func connect(window: NSWindow, model: WorkbenchModel,
                  prepareLibraryForTermination: @escaping @MainActor () async -> Bool,
                  prepareQuickForTermination: @escaping @MainActor () async -> Bool = { true },

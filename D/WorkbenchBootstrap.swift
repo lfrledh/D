@@ -76,13 +76,6 @@ final class WorkbenchBootstrap {
     private var loading = false
     private var pendingFinderProject: (url: URL, intent: UUID?)?
     private var openingFinderProject = false
-    var presentFinderProject: WorkbenchModel.FinderPresentation? {
-        didSet {
-            if oldValue != nil && presentFinderProject == nil {
-                Self.lifecycleLog.info("phase=finder.project.presentationConsumed")
-            }
-        }
-    }
     private let launchContext: Result<WorkbenchLaunchContext, Error>
     private var reviewLease: WorkbenchReviewLease?
     private var admittedReview: WorkbenchLaunchContext.Review?
@@ -398,7 +391,6 @@ final class WorkbenchBootstrap {
     }
 
     func receiveFinderProjects(_ urls: [URL]) {
-        Self.lifecycleLog.info("phase=finder.project.callback")
         guard !isTerminating else { return }
         var received = false
         for url in urls where url.isFileURL {
@@ -424,7 +416,6 @@ final class WorkbenchBootstrap {
             received = true
         }
         guard received else { return }
-        Self.lifecycleLog.info("phase=finder.project.accepted")
         showWindowForFinder?()
         Task {
             if model == nil { await start() }
@@ -445,18 +436,8 @@ final class WorkbenchBootstrap {
                   model.projectSession.currentStore === previous, model.navigationIntent == intent,
                   await allowLeavingAutomaticWorkspace(),
                   model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else { continue }
-            let previousOpening = model.projectSession.workflowOpeningID
-            Self.lifecycleLog.info("phase=finder.project.openStart")
-            let opened = await model.openProject(at: request.url)
-            let advanced = model.projectSession.workflowOpeningID != previousOpening
-            let hasStore = model.projectSession.currentStore != nil
-            let hasError = model.projectSession.errorMessage != nil
-            let currentIntent = model.navigationIntent == intent
-            let hasInstance = model.manifest != nil
-            Self.lifecycleLog.info("phase=finder.project.openEnd success=\(opened) generationAdvanced=\(advanced) store=\(hasStore) error=\(hasError) intentCurrent=\(currentIntent) manifest=\(hasInstance)")
-            if opened, let receipt = model.finderPresentation(for: intent) {
-                presentFinderProject = receipt
-                Self.lifecycleLog.info("phase=finder.project.presentationReady")
+            if await model.openProject(at: request.url) {
+                model.presentOpenedFinderProject(for: intent)
             }
         }
     }

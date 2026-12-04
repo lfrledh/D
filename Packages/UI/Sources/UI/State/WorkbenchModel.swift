@@ -12,7 +12,10 @@ public final class WorkbenchModel {
     /// Shared by project-open delivery and the workbench that owns the visible destination.
     public private(set) var navigationIntent = UUID()
 
+    private(set) var pendingFinderPresentation: FinderPresentation?
+
     @discardableResult public func beginNavigationIntent() -> UUID {
+        pendingFinderPresentation = nil
         navigationIntent = UUID()
         return navigationIntent
     }
@@ -25,6 +28,17 @@ public final class WorkbenchModel {
     public func finderPresentation(for intent: UUID) -> FinderPresentation? {
         guard navigationIntent == intent, let instance = manifest?.effectiveInstanceID else { return nil }
         return FinderPresentation(intent: intent, instance: instance)
+    }
+
+    public func presentOpenedFinderProject(for intent: UUID) {
+        guard let receipt = finderPresentation(for: intent) else { return }
+        pendingFinderPresentation = receipt
+    }
+
+    func consumeFinderPresentation(_ request: FinderPresentation) -> Bool {
+        guard pendingFinderPresentation == request else { return false }
+        pendingFinderPresentation = nil
+        return ownsFinderPresentation(request)
     }
 
     public func ownsFinderPresentation(_ request: FinderPresentation) -> Bool {
