@@ -200,3 +200,12 @@ F2 之后，有两类失败：
 ### G1 · 普通窗口的搁置与重开
 
 在 `792f96a3` 的英文和简体中文窗口中，分别引入一份专属 QA 损坏记录。界面显示记录及可操作范围，明确确认后在同卷搁置。复核了归档位置、文件身份、原字节及说明文件。正常退出再开，原提示消失，原偏好和项目已恢复。两语的前后实图见本轮证据内 `normal/en/g1-finder-en/`、`normal/zh-Hans/g1-finder-zh-Hans/`。这两场未取得 Finder 的全局选中结果。后续在同一普通候选上分别点击两语界面的“在访达中显示”：点击前均未打开目标目录，点击后各找到唯一对应目录的 Finder 窗口，并在该窗口读回选中的原始 ace-preparation.json。随后的同卷搁置、正常退出和重开均通过。两次独立读数见 `normal/en/g1-target-window-en/receipt.json` 和 `normal/zh-Hans/g1-target-window-zh-Hans/receipt.json`。
+
+<a id="fix02-designer-20261204"></a>
+### 设计方结论 · 2026-12-04（r7 回执之后）
+
+- **G1**：同卷的情况关闭，中英文普通 App 都已验收。跨卷的情况由 D-FIX-03 H8 处理：每一项搁置到它所在卷的 `Set Aside/`。
+- **G2**：放到下一批。用户晚上可以接上麦克风并批准一次授权。
+  - 届时用只保留 `device.audio-input` 的包，录到非静音的声音后，删掉 `device.microphone`；
+  - 再用正式包在中英文各录一次。
+- **G3 关闭。**

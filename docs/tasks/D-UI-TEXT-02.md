@@ -157,3 +157,17 @@ FIX-01 仍有开放的一级项；LEGACY-01 在 WP0 核实有真实旧项目只�
 两次 J5 真实运行中，普通窗口底部清楚显示 “Verifying model integrity” 和“正在校验模型完整性”。同一画面左上方的步骤标签被侧栏遮住；该标签虽能通过辅助功能读取，无法作为文字在画面中可见的证据。任务状态、步骤状态和运行阶段的逐项来源及截图坐标分别见本轮 `workers/text-native/status-source.tsv`、`workers/text-native/j5-live-pixel-review.json`。
 
 内盘录制暂存耗尽时，英文普通窗口实际显示 Quick Generation Has Unsaved Changes、系统错误 28 及 Continue Using D。空间恢复后，在原窗口选择继续使用，再正常退出，配置已归还。这里命中的是 Quick 自动项目退出提示；规格第 4 项要求的具名项目“还有结果没有保存”仍缺对应实图。工作窗口的原图在本轮 `native/support-run-5506c337-8b89-4eaf-9c7b-44bf094280e9/unsaved-after-instruments-enospc.png`。
+
+<a id="text02-designer-20261204b"></a>
+### 设计方结论 · 2026-12-04（r7 回执之后）
+
+- **97 行与 SwiftF0 关闭。**
+- **4 行待查的去向**：
+  - `confirmDraftUnchanged`：在 D-UI-TEXT-03 C 部分写了正文；
+  - `quick.input.issue.asset`：由 D-FIX-03 H3.2 改为显示名称；
+  - `encapsulationGraphChanged`、`outerWorkflowRequired`：普通界面不可达，不改。
+- **只列的两项**：“流程”123 处、“恢复保存”6 处，由 D-UI-TEXT-03 A 部分处理。
+- **另外发现的两个问题**：
+  - 英文默认任务文字是中文，由 D-FIX-03 H3.1 处理；
+  - 音高节点副标题显示内部 key，由 D-FIX-03 H4 处理。
+- **验收第 4 条**：具名项目“还有结果没有保存”的实图仍缺，随本批普通 App 验收补上。
