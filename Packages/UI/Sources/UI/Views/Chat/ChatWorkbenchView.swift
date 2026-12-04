@@ -2155,7 +2155,7 @@ struct ChatWorkbenchView: View {
                 let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                     WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
                 }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
-                LabeledContent(clarity("model"), value: descriptor?.title ?? clarity("notRecorded"))
+                LabeledContent(clarity("model"), value: descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? clarity("notRecorded"))
                 LabeledContent(clarity("modelRevision"), value: descriptor?.revision ?? clarity("notRecorded"))
                 LabeledContent(clarity("precision"), value: ModelSpecificationPresentation(descriptor: descriptor, language: language).precisionValue)
                 if let parameters = snapshot.sections.first(where: { $0.id == "parameters" }) {

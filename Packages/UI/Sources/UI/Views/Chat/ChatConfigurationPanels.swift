@@ -395,7 +395,7 @@ struct ChatComparisonPanel: View {
             let descriptor = attempt.node.parameters["modelID"]?.string.flatMap {
                 WorkflowModelRoutes.draftChoice(operationID: attempt.node.operationID, modelID: $0)
             }.flatMap { SharedLibraryProjection.descriptor(for: $0) }
-            Text(text("model") + ": " + (descriptor?.title ?? workflowText(language, "chat.clarity.notRecorded")))
+            Text(text("model") + ": " + (descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? workflowText(language, "chat.clarity.notRecorded")))
             ModelSpecificationFields(descriptor: descriptor, font: .caption)
                 .font(.caption).textSelection(.enabled)
             Text(text("seed") + ": " +

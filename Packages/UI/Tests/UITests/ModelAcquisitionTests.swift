@@ -4,6 +4,17 @@ import DWorkbench
 @testable import UI
 
 @Suite @MainActor struct ModelAcquisitionTests {
+    @Test func allModelTitlesResolveForCardsAndAccessibility() {
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            for descriptor in ModelNodeCatalog.entries {
+                let title = ModelNodeUILocalization.title(descriptor, language: language)
+                #expect(!title.isEmpty && title != "—" && !title.hasPrefix("modelNode."))
+                #expect(title == ModelNodeUILocalization.display(descriptor, language: language).title)
+            }
+        }
+    }
+
     @Test func allFrozenDisclosuresHaveSeparatedFactsAndLocalizedSources() throws {
         let entries = try ModelCatalog.entries()
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])

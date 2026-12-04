@@ -32,6 +32,15 @@ import Foundation
             ? WorkflowCanvasPresentation.operationDetail(definitions[0], language: language)
             : owned(source.summary, language: language, arguments: source.localizationArguments)
     }
+    static func title(_ source: ModelNodeDescriptor, language: UILanguageStore?) -> String {
+        guard isCanonical(source) else { return source.title }
+        if source.id.hasPrefix("video.model."), usesRegistry(source), source.operations.count == 1,
+           let operation = source.operations.first, let definition = WorkflowRegistry.standard.operation(operation.id)?.definition {
+            return WorkflowCanvasPresentation.operationTitle(definition, language: language)
+        }
+        return owned(source.title, language: language, arguments: source.localizationArguments)
+    }
+
     static func display(_ source: ModelNodeDescriptor, language: UILanguageStore?) -> ModelNodeDescriptor {
         guard isCanonical(source) else { return source }
         func t(_ value: String) -> String { owned(value, language: language, arguments: source.localizationArguments) }
@@ -72,7 +81,7 @@ import Foundation
                 parameters: operation.parameters.map { .init(id: $0.id, title: t($0.title), defaultValue: t($0.defaultValue), acceptedValues: owned($0.acceptedValues, language: language, arguments: $0.localizationArguments), detail: t($0.detail), isAdjustable: $0.isAdjustable) })
         }
         return .init(id: source.id, modality: source.modality,
-            title: isExternalVideo && definitions.count == 1 ? WorkflowCanvasPresentation.operationTitle(definitions[0], language: language) : t(source.title),
+            title: title(source, language: language),
             summary: definitions.count == 1 ? WorkflowCanvasPresentation.operationDetail(definitions[0], language: language) : t(source.summary),
             modelIdentity: source.modelIdentity, revision: source.revision, engine: t(source.engine), device: t(source.device), precision: t(source.precision),
             availability: source.availability, deploymentNote: t(source.deploymentNote), operations: operations, notes: source.notes.map(t), evidencePaths: source.evidencePaths)

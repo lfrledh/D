@@ -1409,7 +1409,7 @@ private struct WorkflowNodeCard: View {
     private var subtitle: String {
         guard definition?.modelKind != nil else { return identitySummary }
         let specification = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore)
-        return [modelDescriptor?.title ?? modelIdentity, specification.precisionValue, specification.parameterValue]
+        return [modelDescriptor.map { ModelNodeUILocalization.title($0, language: languageStore) } ?? modelIdentity, specification.precisionValue, specification.parameterValue]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 

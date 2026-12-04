@@ -65,7 +65,7 @@ struct LowMemoryDecisionPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(text("confirmBody")).fixedSize(horizontal: false, vertical: true)
-            Text(descriptor?.title ?? proposal.original.model.directory.lastPathComponent).font(.headline).textSelection(.enabled)
+            Text(descriptor.map { ModelNodeUILocalization.title($0, language: language) } ?? proposal.original.model.directory.lastPathComponent).font(.headline).textSelection(.enabled)
             ModelSpecificationFields(descriptor: descriptor)
             LabeledContent(text("version"), value: proposal.original.model.revision ?? workflowText(language, "model.spec.unrecorded"))
                 .font(.caption).textSelection(.enabled)

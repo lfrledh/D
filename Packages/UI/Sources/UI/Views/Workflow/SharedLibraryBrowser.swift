@@ -1763,7 +1763,7 @@ public struct SharedLibraryBrowser: View {
         if concept { return SharedLibraryConceptPresentation.label(value, language: language) }
         if value.hasPrefix("content."), let kind = WorkflowDataKind(rawValue: String(value.dropFirst(8))) { return WorkflowCanvasPresentation.kind(kind, language: language) }
         if let definition = WorkflowRegistry.standard.operation(value)?.definition { return WorkflowCanvasPresentation.operationTitle(definition, language: language) }
-        if let descriptor = ModelNodeCatalog.entries.first(where: { $0.modelIdentity == value }) { return descriptor.title }
+        if let descriptor = ModelNodeCatalog.entries.first(where: { $0.modelIdentity == value }) { return ModelNodeUILocalization.title(descriptor, language: language) }
         return value
     }
     private func factTokens(_ path: WritableKeyPath<SharedLibraryFactConditions, Set<String>>) -> some View {
