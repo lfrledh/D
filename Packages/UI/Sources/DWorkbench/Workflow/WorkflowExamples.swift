@@ -73,9 +73,9 @@ public enum WorkflowExamples {
                 connect(convert, export),
             ],
             layout: [
-                place(prompt, 0, 0), place(rewrite, 260, 0), place(confirm, 520, 0),
-                place(generate, 780, 0), place(choose, 1_040, 0), place(resize, 1_300, 0),
-                place(convert, 1_560, 0), place(export, 1_820, 0),
+                place(prompt, 0, 0), place(rewrite, 280, 0), place(confirm, 560, 0),
+                place(generate, 840, 0), place(choose, 1_120, 0), place(resize, 1_400, 0),
+                place(convert, 1_680, 0), place(export, 1_960, 0),
             ]
         )
     }
@@ -89,7 +89,7 @@ public enum WorkflowExamples {
             name: text("workflow.example.imageFiles", "图像文件处理"),
             nodes: [reference, resize, convert, export],
             connections: [connect(reference, resize), connect(resize, convert), connect(convert, export)],
-            layout: [place(reference, 0, 0), place(resize, 280, 0), place(convert, 560, 0), place(export, 840, 0)]
+            layout: [place(reference, 0, 0), place(resize, 340, 0), place(convert, 620, 0), place(export, 900, 0)]
         )
     }
 

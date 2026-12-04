@@ -891,18 +891,23 @@ public enum WorkflowLanguageExamples {
     static func gridLayout(_ nodes: [WorkflowNode], tools: [WorkflowToolDefinition] = []) -> [WorkflowLayout] {
         let registry = WorkflowRegistry.standard
         var result: [WorkflowLayout] = []
-        var top = 24.0
+        // Layout positions locate the title center, not the center of the entire card.
+        var titleY = 24.0
         for start in stride(from: 0, to: nodes.count, by: 5) {
-            let row = Array(nodes[start..<min(start + 5, nodes.count)])
-            let height = row.map { node in
+            var left = -120.0
+            var rowHeight = 0.0
+            for node in nodes[start..<min(start + 5, nodes.count)] {
                 let definition = registry.definition(for: node, tools: tools)
-                return WorkflowLayout.cardHeightBudget(inputs: definition?.inputs.count ?? 1,
+                let isContainer = WorkflowAssetContainer.isContainer(node.operationID)
+                let width = isContainer ? 360.0 : 240.0
+                let portBudget = WorkflowLayout.cardHeightBudget(inputs: definition?.inputs.count ?? 1,
                     outputs: definition?.outputs.count ?? 1)
-            }.max() ?? 0
-            result += row.enumerated().map { column, node in
-                WorkflowLayout(nodeID: node.id, x: Double(column) * 280, y: top + height / 2)
+                // The container also has its 360 pt preview and outer chrome.
+                rowHeight = max(rowHeight, portBudget, isContainer ? 384 : 0)
+                result.append(.init(nodeID: node.id, x: left + width / 2, y: titleY))
+                left += width + 40
             }
-            top += height + 36
+            titleY += rowHeight + 36
         }
         return result
     }

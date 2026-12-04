@@ -76,7 +76,10 @@ struct WorkflowCanvasHostingTests {
                 }
                 for i in rectangles.indices {
                     for j in rectangles.indices where j > i {
-                        #expect(!rectangles[i].intersects(rectangles[j]),
+                        let a = rectangles[i], b = rectangles[j]
+                        let dx = max(0, a.minX - b.maxX, b.minX - a.maxX)
+                        let dy = max(0, a.minY - b.maxY, b.minY - a.maxY)
+                        #expect(hypot(dx, dy) >= 24,
                             "Overlapping cards: \(graph.name) / \(graph.nodes[i].title) / \(graph.nodes[j].title) / \(locale)")
                     }
                 }
@@ -117,6 +120,12 @@ struct WorkflowCanvasHostingTests {
             try #require(controller.errorMessage == nil)
             try #require(controller.graphs.count == count + 1 && controller.selectedGraphID != previous)
             try #require(controller.graph?.id == controller.selectedGraphID && controller.bodyPath.isEmpty)
+            try await measureTree()
+        }
+        for name in ["container", "containerImages", "text", "image", "file", "template"] {
+            let count = controller.graphs.count
+            controller.addExample(name)
+            try #require(controller.graphs.count == count + 1)
             try await measureTree()
         }
         for tool in controller.tools {
