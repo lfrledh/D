@@ -30,6 +30,35 @@ private actor PresentationEngine: InferenceEngine {
 
 @Suite @MainActor
 struct WorkbenchFacadeTests {
+    @Test func opensSameDirectoryThroughFinderReferenceAndPanelURL() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("Alias.dproject", isDirectory: true)
+        let service = session(gate: PresentationOutcomeGate())
+        let facade = WorkbenchModel(projectSession: service)
+        await service.createProject(at: path)
+        let project = try #require(service.manifest?.effectiveInstanceID)
+        #expect(await facade.requestClose())
+        let fileReference = try #require((path as NSURL).fileReferenceURL())
+        let pathWithoutDirectoryHint = URL(fileURLWithPath: path.path, isDirectory: false)
+        for incoming in [fileReference, pathWithoutDirectoryHint, path] {
+            let intent = facade.beginNavigationIntent()
+            let before = service.workflowOpeningID
+            #expect(await facade.openProject(at: incoming))
+            #expect(service.workflowOpeningID != before)
+            #expect(service.manifest?.effectiveInstanceID == project)
+            let receipt = try #require(facade.finderPresentation(for: intent))
+            #expect(facade.ownsFinderPresentation(receipt))
+        }
+        let bad = root.appendingPathComponent("Missing.dproject", isDirectory: true)
+        let opening = service.workflowOpeningID
+        #expect(await !facade.openProject(at: bad))
+        #expect(service.workflowOpeningID == opening)
+        #expect(await facade.requestClose())
+    }
+
     @Test func finderCompletionBelongsToItsProjectAndLatestWorkbenchIntent() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
