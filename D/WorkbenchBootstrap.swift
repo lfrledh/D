@@ -415,11 +415,7 @@ final class WorkbenchBootstrap {
             pendingFinderProject = (url, model?.beginNavigationIntent())
             received = true
         }
-        guard received else {
-            WorkbenchModel.r8FinderEvent("notAdmitted", owner: model)
-            return
-        }
-        WorkbenchModel.r8FinderEvent("admitted", owner: model, detail: "showInstalled=\(showWindowForFinder != nil)")
+        guard received else { return }
         showWindowForFinder?()
         Task {
             if model == nil { await start() }
@@ -439,16 +435,10 @@ final class WorkbenchBootstrap {
                   await WorkbenchChildPanels.prepareForClosing(on: NSApp.mainWindow),
                   model.projectSession.currentStore === previous, model.navigationIntent == intent,
                   await allowLeavingAutomaticWorkspace(),
-                  model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else {
-                WorkbenchModel.r8FinderEvent("admissionStopped", owner: model,
-                    detail: "sameStore=\(model.projectSession.currentStore === previous) intent=\(model.navigationIntent == intent) terminating=\(isTerminating)")
-                continue
+                  model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else { continue }
+            if await model.openProject(at: request.url) {
+                model.presentOpenedFinderProject(for: intent)
             }
-            let priorOpening = model.projectSession.workflowOpeningID
-            let opened = await model.openProject(at: request.url)
-            WorkbenchModel.r8FinderEvent("openEnd", owner: model,
-                detail: "opened=\(opened) advanced=\(model.projectSession.workflowOpeningID != priorOpening) intent=\(model.navigationIntent == intent) manifest=\(model.manifest != nil) error=\(model.projectSession.errorMessage != nil)")
-            if opened { model.presentOpenedFinderProject(for: intent) }
         }
     }
 

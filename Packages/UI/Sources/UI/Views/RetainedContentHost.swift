@@ -20,7 +20,6 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
         let host = RetainedNativeHostingView(rootView: RetainedContentRoot(content: content, lifecycle: context.environment.metadataEditorLifecycle, background: context.environment.workbenchBackground, appearance: context.environment.workbenchAppearanceState, language: context.environment.dLanguageStore, widths: context.environment.workbenchPanelWidths, surfaceGroup: context.environment.workbenchSurfaceGroup, menuContext: context.environment.workbenchMenuContext, modelReadiness: context.environment.workbenchModelReadiness, preparation: context.environment.workflowModelPreparation, installations: context.environment.workflowModelInstallations, featureHelp: context.environment.workbenchHelpStore, contentVisible: visible && acceptsInput && context.environment.workbenchContentVisible, childClose: context.environment.workbenchChildClose, tips: context.environment.workbenchTips, sidebars: context.environment.workbenchSidebars, navigationTop: context.environment.workbenchNavigationTop, navigationModeWidth: context.environment.workbenchNavigationModeWidth, windowControlSize: context.environment.workbenchWindowControlSize, visualContext: WorkbenchVisualContext(context.environment)))
         host.sizingOptions = []
         if !inheritsWindowSafeArea { host.safeAreaRegions = [] }
-        host.r8WorkflowSurface = identifier == "workflow-retained-surface"
         host.setAccessibilityIdentifier(identifier)
         host.setInitialVisibility(visible)
         host.setInputEnabled(acceptsInput)
@@ -91,14 +90,6 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
 /// it is updating preferences. Keep one latest visibility request per host and
 /// apply native hiding after that update stack has unwound.
 @MainActor final class RetainedNativeHostingView<Content: View>: NSHostingView<Content> {
-    var r8WorkflowSurface = false
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if r8WorkflowSurface {
-            WorkbenchModel.r8FinderEvent("graphAttach", window: window, mount: ObjectIdentifier(self).hashValue,
-                                        detail: "hidden=\(isHiddenOrHasHiddenAncestor)")
-        }
-    }
     private var acceptsInput = true
 
     func setInputEnabled(_ enabled: Bool) {
@@ -134,10 +125,6 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
             if self.isHidden != !self.desiredVisible {
                 if self.desiredVisible { self.prepareToShow?() }
                 self.isHidden = !self.desiredVisible
-                if self.r8WorkflowSurface {
-                    WorkbenchModel.r8FinderEvent("graphVisibility", window: self.window, mount: ObjectIdentifier(self).hashValue,
-                                                detail: "hidden=\(self.isHiddenOrHasHiddenAncestor)")
-                }
             }
         }
     }

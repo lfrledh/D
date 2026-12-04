@@ -135,7 +135,6 @@ extension WorkbenchApplicationDelegate {
             print("D_AUDIO_DEPLOYMENT_IGNORED_OPEN_REQUEST")
             return
         }
-        WorkbenchModel.r8FinderEvent("nativeCallback", window: application.mainWindow, owner: WorkbenchBootstrap.application.model)
         WorkbenchBootstrap.application.receiveFinderProjects(urls)
     }
 }
@@ -150,10 +149,7 @@ private struct FinderWindowPresentation: ViewModifier {
             let show = openWindow
             // Keep the singleton scene's action when its last window is closed.
             bootstrap.showWindowForFinder = { [weak delegate] in
-                if delegate?.bringWorkbenchForward() != true {
-                    WorkbenchModel.r8FinderEvent("showSingleton", window: NSApp.mainWindow)
-                    show(id: "workbench")
-                }
+                if delegate?.bringWorkbenchForward() != true { show(id: "workbench") }
             }
         }
     }

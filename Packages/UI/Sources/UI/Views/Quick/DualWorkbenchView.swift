@@ -275,11 +275,6 @@ public struct DualWorkbenchView: View {
         }
     }
 
-    private func traceR8Mount(_ phase: String) {
-        WorkbenchModel.r8FinderEvent(phase, window: commandScope.window, owner: model, mount: ObjectIdentifier(commandScope).hashValue,
-            detail: "entry=\(entry.rawValue) sourceWindow=\(commandScope.sourceView?.window?.windowNumber ?? -1) sourceVisible=\(commandScope.sourceView.map { !$0.isHiddenOrHasHiddenAncestor } == true) project=\(useProjectQuick) workflowBound=\(canvasModel.projectSession.workflow != nil)")
-    }
-
     private func navigate(to destination: Entry) {
         guard destination != entry else { return }
         captureChatReading(); model.beginNavigationIntent()
@@ -721,8 +716,7 @@ public struct DualWorkbenchView: View {
         .modifier(WorkbenchCanvasModifier(state: automaticQuickModel.chatDisplaySettings, stylesWindowTitlebar: true))
         .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences)
         .preferredColorScheme(automaticQuickModel.chatDisplaySettings.preferences.preferredColorScheme)
-        .onAppear { traceR8Mount("rootAppeared"); consumeSettingsRequest() }
-        .onDisappear { traceR8Mount("rootDisappeared") }
+        .onAppear { consumeSettingsRequest() }
         .onChange(of: canvasModel.manifest?.effectiveInstanceID, initial: true) { _, owner in changeLibraryNavigationOwner(owner) }
         .onChange(of: settingsRequest) { _, _ in consumeSettingsRequest() }
         .onChange(of: canPresentSettings) { _, ready in if ready { consumeSettingsRequest() } }
@@ -901,13 +895,9 @@ public struct DualWorkbenchView: View {
         .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: model.pendingFinderPresentation, initial: true) { _, target in
-            guard let target else { return }
-            traceR8Mount("observed")
-            guard model.consumeFinderPresentation(target) else { traceR8Mount("consumeRejected"); return }
-            traceR8Mount("consumed")
+            guard let target, model.consumeFinderPresentation(target) else { return }
             useProjectQuick = true
             navigate(to: .workflow)
-            traceR8Mount("navigated")
         }
         .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in useProjectQuick = true; model.viewers.reconcile() }
         .onChange(of: automaticQuickModel.manifest?.effectiveInstanceID) { _,_ in automaticQuickModel.viewers.reconcile() }

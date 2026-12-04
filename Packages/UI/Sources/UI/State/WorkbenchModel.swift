@@ -3,24 +3,12 @@ import DWorkbench
 import DInference
 import Foundation
 import Observation
-import OSLog
 import UniformTypeIdentifiers
 
 /// Presentation facade: native panels and view bindings live here. ProjectSession retains
 /// every task and persistence transaction independently of this facade or any SwiftUI view.
 @MainActor @Observable
 public final class WorkbenchModel {
-    // Local one-run R8 diagnostic. Only in-memory and window identities and fixed program states.
-    public static func r8FinderEvent(_ phase: String, window: NSWindow? = nil, owner: WorkbenchModel? = nil,
-                                     mount: Int = 0, detail: String = "") {
-        let parts = ["R8HF", "phase=" + phase, "at=" + String(ProcessInfo.processInfo.systemUptime),
-                     "wid=" + String(window?.windowNumber ?? -1), "visible=" + String(window?.isVisible == true),
-                     "main=" + String(window?.isMainWindow == true), "appMain=" + String(NSApp.mainWindow?.windowNumber ?? -1),
-                     "owner=" + String(owner.map { ObjectIdentifier($0).hashValue } ?? 0), "mount=" + String(mount), detail]
-        let text = parts.joined(separator: " ")
-        Logger(subsystem: "D.Workbench", category: "R8H2Warm").notice("\(text, privacy: .public)")
-    }
-
     /// Shared by project-open delivery and the workbench that owns the visible destination.
     public private(set) var navigationIntent = UUID()
 
@@ -43,12 +31,8 @@ public final class WorkbenchModel {
     }
 
     public func presentOpenedFinderProject(for intent: UUID) {
-        guard let receipt = finderPresentation(for: intent) else {
-            Self.r8FinderEvent("publishRejected", owner: self, detail: "intent=\(navigationIntent == intent) manifest=\(manifest != nil)")
-            return
-        }
+        guard let receipt = finderPresentation(for: intent) else { return }
         pendingFinderPresentation = receipt
-        Self.r8FinderEvent("published", owner: self)
     }
 
     func consumeFinderPresentation(_ request: FinderPresentation) -> Bool {
