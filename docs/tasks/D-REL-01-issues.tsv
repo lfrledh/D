@@ -25,7 +25,7 @@ R019	同时签入 device.microphone 与 device.audio-input 两项录音权限，
 R020	启动与退出失败时日志记录系统错误说明，可能带用户路径	三级	已关闭：路径脱敏已验（设计方 2026-12-04）	D-FIX-02 G3	D-REL-01 §3（r6）；I028	实际应用宿主启动触发 7901，向两个正常退出分支共用的清理函数注入 7902/7903。系统日志只有错误域、号码和路径占位；用户界面保留原始详情。	见 D-FIX-02 G3 的 Logger.xcresult 和 lifecycle-final.txt。
 R021	文字模型默认输出上限 256 token，思考型模型首次对话正文为空	一级	新请求额度和截断提示已修，保留旧请求；待空模型库普通 App 首次对话。	D-FIX-03 H1	D-REL-01 J1（r7）	ModelNodeCatalog.textParameters maximumOutputTokens=256；J1 中英正文为空	新默认下中英首条回答非空
 R022	英文界面新建节点预填中文任务文字；拖入资产出错显示 ID 片段	二级	创建时按当前语言填入默认文字，具名资产错误显示名称；待普通 App 样本。	D-FIX-03 H3	D-UI-TEXT-02 记录（r7）	WorkflowLanguageOperations.swift:27；quick.input.issue.asset	英文新建节点为英文默认；出错显示资产名
-R023	音高节点副标题显示内部 key modelNode.owned.c135	二级	模型卡片及直接调用处已接入正式语言资源；待普通 App 音高节点实图。	D-FIX-03 H4	D-UI-TEXT-02 记录（r7）	WorkflowNodeCard.subtitle	卡片与辅助说明不含 modelNode.
+R023	音高节点副标题显示内部 key modelNode.owned.c135	二级	音高卡片标题已修。普通 App 英文卡片、辅助功能及功能说明已验，仍需中文实图。	D-FIX-03 H4	D-UI-TEXT-02 记录（r7）	WorkflowNodeCard.subtitle	卡片与辅助说明不含 modelNode.
 R024	工作流运行时画布左上步骤标签被侧栏遮住	三级	运行步骤标签按可见画布定位；待两种语言与两种侧栏状态的运行实图。	D-FIX-03 H5	D-UI-TEXT-02 记录（r7）	j5-live-pixel-review.json	侧栏展开、收起两态标签完整可见
 R025	E03 示例工作流卡片重叠	三级	示例布局已修；待默认缩放下的普通 App 截图。	D-FIX-03 H6	D-LEGACY-01 记录（r7）	WorkflowLanguageExamplesTests	示例无重叠，测试通过
 R026	对话外部资料失联后错误丢失原因编号	三级	已恢复底层错误编号与参数；待中英普通 App 的资料失联提示。	D-FIX-03 H7	D-LEGACY-01 记录（r7）	legacy-failure-matrix.tsv	错误带稳定编号，测试通过

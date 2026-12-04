@@ -211,3 +211,8 @@ r8 施工基线为 `8b0afce9b52ab6595da9651ce9875350e92f2327`。用户已批准 
 表中记录源码接线。对照图与普通 App 的操作结果按实际样本另记。
 
 H2 的中间普通包 `e94f92b0` 保留了一个修前反例。英文自动工作区已经打开，经系统再次指定同一个普通 App 打开具名项目后，AppKit 收到了文件打开事件；17 毫秒后原主窗口关闭。此后系统窗口数为零，5 秒内没有读回目标图名。两次测试均已正常退出并还原原配置。第一份测试项目缺少 Tasks 目录，第二次已补齐，因此只有第二份可用于判断完整项目。系统事件、窗口编号与隔离回执见本轮 `workers/h2intent/open-evidence/` 和 `workers/native-fix/captures/h2-open-en-2d14f10f/result.json`。
+
+
+H2 的后继普通包 `1b02f9af` 在 1280 × 800 英文自动工作区再次收到打开事件。0.72 秒取得具名项目锁，但 5 秒内未在原窗口读到图名。系统记录的关闭窗口号 0x9400 与操作前实测的 37888 是同一窗口。将窗口前置和保留最新项目回执仍不足以恢复该窗口。该场已正常退出，独立配置已还原。见 `workers/h2intent/open-evidence/same-window-1b02.json` 和 `workers/native-fix/captures/h2-open-en-0be890a0/result.json`。
+
+普通包 `7d17db9e` 已在英文音高节点卡片及功能说明里显示 SwiftF0，辅助功能读回通过；实图在 `workers/native-fix/captures/help-pitch-en-0eaa02ac/`。同包中文试用从空模型库添加 Qwen3.5-9B Q4，明确设 64 后实际生成 64 个 token，只有思考内容，界面显示本次上限。原请求编号和结果在正常退出后读回。打开后回到该对话的验证另计；该场保留在 `normal/zh-Hans/short-limit-zh-Hans-89e44110/`。
