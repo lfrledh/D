@@ -214,13 +214,54 @@ struct WorkflowBaseline02Tests {
         let reachable = scroll.contentView.constrainBoundsRect(wanted).origin
         #expect(abs(scroll.contentView.bounds.minX - reachable.x) < 1)
         #expect(abs(scroll.contentView.bounds.minY - reachable.y) < 1)
-        let moved = CGPoint(x: scroll.contentView.bounds.minX + 80, y: scroll.contentView.bounds.minY + 50)
-        probe.onPan(true, scroll.contentView.bounds.origin, scroll.contentView.bounds.size)
-        scroll.contentView.scroll(to: moved); scroll.reflectScrolledClipView(scroll.contentView)
-        probe.onPan(false, scroll.contentView.bounds.origin, scroll.contentView.bounds.size)
+        // Cold restoration was verified above, before showing or resizing an offscreen fixture.
+        // Exercise the same user gesture after every mount variant, on this window's live canvas.
+        HostingControlClick.presentKeyWindow(window)
+        try #require(window.isKeyWindow && window.isVisible && probe.window === window)
+        let hand = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
+        if hand.selected != true {
+            try #require(HostingControlClick.send(to: hand, in: host))
+        }
+        for _ in 0..<40 {
+            if probe.tool == .hand && !probe.isHiddenOrHasHiddenAncestor && probe.navigationID == nil { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        try #require(probe.tool == .hand && !probe.isHiddenOrHasHiddenAncestor && probe.navigationID == nil)
+        let clip = scroll.contentView
+        let bounds = clip.bounds
+        let layout = try #require(probe.wheelLayout(bounds.size))
+        let root = host.superview ?? host
+        let points = [0.5, 0.25, 0.75].flatMap { x in
+            [0.5, 0.25, 0.75].map { y in CGPoint(x: bounds.width * x, y: bounds.height * y) }
+        }
+        let blank = try #require(points.first { p in
+            guard probe.pointerTarget(p, bounds.origin, bounds.size) == .blank else { return false }
+            let loc = CGPoint(x: bounds.minX + p.x, y: clip.isFlipped ? bounds.minY + p.y : bounds.maxY - p.y)
+            let w = clip.convert(loc, to: nil)
+            guard let hit = root.hitTest(root.superview?.convert(w, from: nil) ?? w) else { return false }
+            return hit === scroll || hit.isDescendant(of: scroll)
+        }, "No unobscured blank point on the fixture canvas")
+        let loc = CGPoint(x: bounds.minX + blank.x, y: clip.isFlipped ? bounds.minY + blank.y : bounds.maxY - blank.y)
+        let from = clip.convert(loc, to: nil)
+        let proposals = [bounds.offsetBy(dx: 80, dy: 50), bounds.offsetBy(dx: -80, dy: -50)]
+        let destination = try #require(proposals.map { clip.constrainBoundsRect($0).origin }.first {
+            hypot($0.x - bounds.minX, $0.y - bounds.minY) >= 10
+        }, "The native clip must have room for the test gesture")
+        let to = CGPoint(x: from.x - (destination.x - bounds.minX), y: from.y + (destination.y - bounds.minY))
+        try #require(HostingControlClick.send(from: from, to: to, in: window), "The owner window must receive down/drag/up")
+        let expected = layout.visibleRawCenter(offset: destination)
+        for _ in 0..<40 {
+            if let current = memory.state(for: context)?.rawVisibleCenter,
+               hypot(current.x - expected.x, current.y - expected.y) < 1 { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        // Keep the existing post-gesture settling interval; a later layout must not reset the camera.
         for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(15)) }
         let changed = try #require(memory.state(for: context))
+        #expect(abs(clip.bounds.minX - destination.x) < 1 && abs(clip.bounds.minY - destination.y) < 1)
+        #expect(hypot(changed.rawVisibleCenter.x - expected.x, changed.rawVisibleCenter.y - expected.y) < 1)
         #expect(changed.rawVisibleCenter != actual.visibleRawCenter)
+        #expect(controller.graphs == graphs && controller.runs == runs && !controller.canUndo)
         memory.flush()
         #expect(WorkflowCanvasViewStateStore(settings: settings).state(for: context) == changed)
     }
