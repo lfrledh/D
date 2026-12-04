@@ -38,7 +38,7 @@ public final class WorkbenchModel {
 
     public func beginEditing() { pendingEditorCount += 1; hasPendingEditor = true; editorCloseAttempted = false }
     public func endEditing() { pendingEditorCount = max(0, pendingEditorCount - 1); hasPendingEditor = pendingEditorCount > 0; editorCloseAttempted = false }
-    private func refuseEditorClose() -> Bool {
+    public func refuseEditorClose() -> Bool {
         guard hasPendingEditor else { return false }
         editorCloseAttempted = true
         NSSound.beep()
@@ -782,11 +782,19 @@ public final class WorkbenchModel {
         viewers.suspend()
         await projectSession.createProject(at: url)
     }
-    public func openProject(at url: URL) async {
-        guard !refuseEditorClose() else { return }
-        guard !isChoosingLocation else { return }
+    @discardableResult public func openProject(at url: URL) async -> Bool {
+        guard !refuseEditorClose(), !isChoosingLocation, !isChangingProject else { return false }
+        return await openSelectedProject(at: url)
+    }
+
+    private func openSelectedProject(at url: URL) async -> Bool {
+        let previousOpening = projectSession.workflowOpeningID
+        projectSession.clearError()
         viewers.suspend()
         await projectSession.openProject(at: url)
+        return projectSession.workflowOpeningID != previousOpening && projectSession.errorMessage == nil
+            && projectSession.currentStore?.rootURL.standardizedFileURL.resolvingSymlinksInPath()
+               == url.standardizedFileURL.resolvingSymlinksInPath()
     }
     public func closeProject() async { _ = await requestClose() }
     public func requestClose() async -> Bool {
@@ -840,11 +848,9 @@ public final class WorkbenchModel {
         panel.treatsFilePackagesAsDirectories = false
         panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url else { return false }
-        projectSession.clearError()
-        viewers.suspend()
-        await projectSession.openProject(at: url)
+        let opened = await openSelectedProject(at: url)
         reportNavigationFailure(onFailure)
-        return projectSession.errorMessage == nil && projectSession.currentStore?.rootURL.standardizedFileURL == url.standardizedFileURL
+        return opened
     }
 
     // Called only after an actual operation, after its old error was cleared.

@@ -416,19 +416,23 @@ final class WorkbenchBootstrap {
                   model.projectSession.currentStore === previous,
                   await allowLeavingAutomaticWorkspace(),
                   model.projectSession.currentStore === previous, !isTerminating else { continue }
-            await model.openProject(at: url)
-            if model.projectSession.currentStore?.rootURL.standardizedFileURL.resolvingSymlinksInPath().path
-                == url.standardizedFileURL.resolvingSymlinksInPath().path {
+            if await model.openProject(at: url) {
                 presentFinderProject = model.manifest?.effectiveInstanceID
             }
         }
     }
 
     private func allowLeavingAutomaticWorkspace() async -> Bool {
-        guard let owner = quickModel?.projectSession, model?.manifest == nil else { return true }
+        guard let quickModel, model?.manifest == nil else { return true }
+        guard !quickModel.refuseEditorClose() else { return false }
+        let owner = quickModel.projectSession
         let message: String
         let retry: (() async -> Void)?
-        if let chat = owner.chat, chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
+        if let chat = owner.chat, chat.pendingAssistanceSaveID != nil || chat.pendingKnowledgeRerankSaveID != nil {
+            // Each subpanel owns the receipt and error presentation for its own publication.
+            message = "state.notice.chatSaveBeforeClose"
+            retry = nil
+        } else if let chat = owner.chat, chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
             message = "state.notice.chatSaveBeforeClose"
             let attempt = chat.pendingSaveAttemptID
             retry = {
@@ -457,7 +461,9 @@ final class WorkbenchBootstrap {
             cancelResponse: retry == nil ? .alertFirstButtonReturn : .alertSecondButtonReturn)
         guard let retry, response == .alertFirstButtonReturn, !isTerminating, model?.manifest == nil else { return false }
         await retry()
-        return owner.chat?.pendingSaveAttemptID == nil && owner.chat?.saveIssue == nil
+        return !quickModel.refuseEditorClose() && owner.chat?.pendingSaveAttemptID == nil
+            && owner.chat?.pendingAssistanceSaveID == nil && owner.chat?.pendingKnowledgeRerankSaveID == nil
+            && owner.chat?.saveIssue == nil
             && quick?.pendingSaveRunID == nil && quick?.saveIssue == nil && owner.workflow?.hasPendingSaves != true
     }
 
