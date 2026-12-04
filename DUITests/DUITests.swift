@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import XCTest
 
 /// Native UI exercises use a DEBUG-only isolated settings/library session. Fixture
@@ -8,7 +9,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testWelcomeOffersProjectActionsInResizableNativeWindow() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
 
         let window = app.windows.firstMatch
@@ -26,7 +27,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testNewProjectPanelCanBeCancelledWithoutChangingWelcome() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["new-project"].waitForExistence(timeout: 10))
 
@@ -43,7 +44,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testNativeNewAndOpenKeyboardCommandsPresentCancellablePanels() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["new-project"].waitForExistence(timeout: 10))
 
@@ -60,7 +61,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testClosingWelcomeWindowKeepsHostAliveAndModelManagerCanReopen() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["new-project"].waitForExistence(timeout: 10))
         let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
@@ -88,7 +89,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testModelManagerWorksWithoutProjectAndKeepsProjectCommandsModal() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["open-model-library"].waitForExistence(timeout: 10))
         app.buttons["open-model-library"].click()
@@ -126,7 +127,7 @@ final class DUITests: XCTestCase {
 
     @MainActor
     func testExistingModelPickerCancelReturnsToManagerWithoutRegistration() throws {
-        let app = launchWithoutRestoringProject()
+        let app = try launchWithUnavailableAutomaticProject()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["open-model-library"].waitForExistence(timeout: 10))
         app.buttons["open-model-library"].click()
@@ -302,6 +303,44 @@ final class DUITests: XCTestCase {
             throw NativePanelError.notFound
         }
         XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func launchWithUnavailableAutomaticProject() throws -> XCUIApplication {
+        let sessionID = UUID().uuidString
+        let app = launchWithoutRestoringProject(sessionID: sessionID)
+        var recoveryReady = false
+        defer { if !recoveryReady && app.state != .notRunning { app.terminate() } }
+        XCTAssertTrue(app.buttons["workbench-entry-quick"].waitForExistence(timeout: 12))
+        let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
+        XCTAssertEqual(host.bundleURL?.lastPathComponent, "D.app")
+        let identifier = try XCTUnwrap(host.bundleIdentifier)
+        let home = try XCTUnwrap(NSHomeDirectoryForUser(NSUserName()))
+        let project = URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent("Library/Containers/\(identifier)/Data/Library/Application Support/D/UITests/\(sessionID)/Quick Creations.dproject", isDirectory: true)
+        let lockFile = project.appendingPathComponent(".project.lock")
+        XCTAssertEqual(lockFile.resolvingSymlinksInPath().path, lockFile.path)
+        // Only this newly launched UUID's automatic project is made unavailable.
+        // ProjectStore checks this advisory lock before opening its snapshot.
+        let fd = Darwin.open(lockFile.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        addTeardownBlock { _ = Darwin.close(fd) }
+        guard flock(fd, LOCK_EX | LOCK_NB) != 0, errno == EWOULDBLOCK else {
+            XCTFail("The isolated workbench must already own its project lock.")
+            throw NativePanelError.notFound
+        }
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 8))
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        app.launch()
+        guard app.buttons["new-project"].waitForExistence(timeout: 12) else {
+            XCTFail("The locked automatic project must show the recovery chooser.")
+            throw NativePanelError.notFound
+        }
+        recoveryReady = true
+        return app
     }
 
     @MainActor
