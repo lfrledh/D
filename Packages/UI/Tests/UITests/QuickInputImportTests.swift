@@ -58,6 +58,7 @@ struct QuickInputImportTests {
         let en = UILanguageStore(preferredLanguages: ["en"])
         for (key, args) in [("quick.input.issue.file", ["index": "2"]),
                             ("quick.input.issue.asset", ["id": "12345678"]),
+                            ("quick.input.issue.assetNamed", ["name": "用户原名.png"]),
                             ("quick.input.issue.dropped", ["index": "3"])] {
             var failure = QuickInputImport.Failure(WorkflowIssue("原始诊断", code: "quick.input.issue.localFileOnly"))
             failure.label = .owned(key, args)
@@ -189,7 +190,7 @@ struct QuickInputImportTests {
         let oldPayload = WorkflowCanvasTransfer.asset(projectID: manifest.id, assetID: original.assetID)
         var resolved = false
         let result = await QuickInputImport.run([.managed(oldPayload)], quick: quick, draft: draft, port: port,
-            resolveSharedAsset: { _, instance, _ in
+            resolveSharedAsset: { _, instance in
                 #expect(instance == nil); resolved = true
                 throw WorkflowIssue("Multiple instances; choose the exact source")
             })
@@ -214,9 +215,9 @@ struct QuickInputImportTests {
             instanceID: sourceBefore.effectiveInstanceID, assetID: original.assetID)
         let result = await QuickInputImport.run([.managed(item)], quick: quick,
             draft: try #require(quick.draft), port: port,
-            resolveSharedAsset: { project, instance, asset in
-                #expect(project == sourceBefore.id && instance == sourceBefore.effectiveInstanceID && asset == original.assetID)
-                return (source, try await source.pinWorkflowAsset(asset), "source.png")
+            resolveSharedAsset: { project, instance in
+                #expect(project == sourceBefore.id && instance == sourceBefore.effectiveInstanceID)
+                return source
             })
         #expect(result.published == 1 && result.copied == 1 && result.bound == 1)
         let copiedList = try port.resolveAssets(#require(quick.draft?.inputs[port.id]))
@@ -230,12 +231,38 @@ struct QuickInputImportTests {
         try await quick.flush(); try await destination.close(); try await source.close()
     }
 
+    @Test(arguments: [false, true])
+    func incompatibleManagedAssetReportsItsName(foreign: Bool) async throws {
+        let root = try folder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (destination, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)
+        let source = foreign ? try await ProjectStore.create(at: root.appendingPathComponent("Source.dproject"), name: "Source") : destination
+        let file = root.appendingPathComponent("作者 notes.txt")
+        try Data("sample".utf8).write(to: file)
+        let published = try await source.importWorkflowMediaFile(at: file)
+        let before = await source.snapshot()
+        let item = WorkflowCanvasTransfer.assetInstance(projectID: before.id, instanceID: before.effectiveInstanceID,
+                                                       assetID: published.record.reference.assetID)
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        let result = await QuickInputImport.run([.managed(item)], quick: quick, draft: try #require(quick.draft),
+                                                port: port, resolveSharedAsset: { _, _ in source })
+        #expect(result.published == 1 && result.bound == 0 && result.copied == (foreign ? 1 : 0))
+        let failure = try #require(result.failures.first)
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
+            let name = language.text("quick.input.issue.assetNamed", fallback: "missing", arguments: ["name": file.lastPathComponent])
+            #expect(failure.display(language).contains(name) && name.contains(file.lastPathComponent))
+        }
+        try await quick.flush()
+        if foreign { try await source.close() }
+        try await destination.close()
+    }
+
     @Test func cancellationWhileLastForeignResolverIgnoresItKeepsEarlierAssetWithoutBindingOrLateCopy() async throws {
         let root = try folder()
         let source = try await ProjectStore.create(at: root.appendingPathComponent("Source.dproject"), name: "Source")
         let original = try await source.importWorkflowPNG(png(), name: "source.png").record.reference
         let before = await source.snapshot()
-        let pinned = try await source.pinWorkflowAsset(original.assetID)
         let (destination, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)
         let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
         let draft = try #require(quick.draft)
@@ -245,9 +272,9 @@ struct QuickInputImportTests {
         let earlierImage = try png()
         let runTask = Task {
             await QuickInputImport.run([.png(earlierImage), .managed(item)], quick: quick,
-                draft: draft, port: port, resolveSharedAsset: { _, _, _ in
+                draft: draft, port: port, resolveSharedAsset: { _, _ in
                     await gate.holdIgnoringCancellation()
-                    return (source, pinned, "source.png")
+                    return source
                 })
         }
         await gate.waitUntilEntered()

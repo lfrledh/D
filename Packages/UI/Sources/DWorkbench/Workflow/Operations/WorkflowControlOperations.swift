@@ -10,7 +10,7 @@ enum WorkflowControlOperations {
             inputs: [.init("input", "材料", kinds: WorkflowDataKind.allCases)],
             outputs: [.init("output", "决定", kinds: WorkflowDataKind.allCases)], fields: [
                 .init("kind", "处理方式", .choice(WorkflowHumanTaskKind.allCases.map(\.rawValue)), .text("editText")),
-                .init("instruction", "需要处理什么", .text(multiline: true), .text("请检查并提交。"))]), execute: { context, _ in
+                .init("instruction", "需要处理什么", .text(multiline: true), .text("Review and submit."), localizesDefaultText: true)]), execute: { context, _ in
                     guard let input = context.inputs["input"]?.datum,
                           let kind = WorkflowHumanTaskKind(rawValue: context.node.parameters["kind"]?.string ?? "") else { throw WorkflowIssue("人工任务材料或类型缺失。", code: "workflow.issue.humanMaterialMissing") }
                     try input.validate()

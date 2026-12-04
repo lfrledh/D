@@ -38,7 +38,7 @@ enum WorkflowLanguageOperations {
         return WorkflowOperation(definition: .init(id: id, title: title, detail: "任务生成文字；可配置 JSON 解析与结构校验，不是原生约束解码。",
         inputs: [.init("task", "任务", kinds: [.text], required: false), .init("content", "内容", kinds: [.text], required: false)] + visualInputs,
         outputs: [.init("output", "结果", kinds: WorkflowDataKind.allCases), .init("raw", "原始模型文字", kinds: [.text])],
-        fields: [.init("task", "任务", .text(multiline: true), .text("请写一个简短的创作提案。")),
+        fields: [.init("task", "任务", .text(multiline: true), .text("Write a short creative proposal."), localizesDefaultText: true),
             .init("outputMode", "输出", .choice(visual ? ["text", "json", "response"] : ["text", "json"]), .text("text")),
             .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(tokens.input)),
             .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(tokens.output)),

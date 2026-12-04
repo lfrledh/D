@@ -368,7 +368,10 @@ public struct WorkflowFieldDefinition: Sendable, Equatable, Identifiable {
     public let title: String
     public let kind: WorkflowFieldKind
     public let defaultValue: WorkflowScalar
-    public init(_ id: String, _ title: String, _ kind: WorkflowFieldKind, _ defaultValue: WorkflowScalar) {
+    public let localizesDefaultText: Bool
+    public init(_ id: String, _ title: String, _ kind: WorkflowFieldKind, _ defaultValue: WorkflowScalar,
+                localizesDefaultText: Bool = false) {
+        self.localizesDefaultText = localizesDefaultText
         self.id = id; self.title = title; self.kind = kind; self.defaultValue = defaultValue
     }
 }
@@ -392,8 +395,15 @@ public struct WorkflowOperationDefinition: Sendable, Equatable, Identifiable {
         self.id = id; self.version = version; self.title = title; self.detail = detail
         self.inputs = inputs; self.outputs = outputs; self.fields = fields; self.modelKind = modelKind; self.interaction = interaction; self.quickCategory = quickCategory; self.quickAudio = quickAudio
     }
-    public func makeNode() -> WorkflowNode {
-        WorkflowNode(operationID: id, definitionVersion: version, title: title,
-                     parameters: Dictionary(uniqueKeysWithValues: fields.map { ($0.id, $0.defaultValue) }))
+    public func makeNode(creationText: (String, String) -> String = { _, fallback in fallback }) -> WorkflowNode {
+        let parameters = fields.map { field -> (String, WorkflowScalar) in
+            if field.localizesDefaultText, case .text(let fallback) = field.defaultValue {
+                let key = "workflow.operation." + id + ".default." + field.id
+                return (field.id, .text(creationText(key, fallback)))
+            }
+            return (field.id, field.defaultValue)
+        }
+        return WorkflowNode(operationID: id, definitionVersion: version, title: title,
+                            parameters: Dictionary(uniqueKeysWithValues: parameters))
     }
 }

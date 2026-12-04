@@ -791,7 +791,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         selectedGraphID = next.id; selectedNodeID = nil
     }
     private func makeNewNode(_ definition: WorkflowOperationDefinition) -> WorkflowNode {
-        var node = definition.makeNode()
+        var node = definition.makeNode { key, fallback in creationText(key, fallback) }
         node.title = creationText("workflow.operation." + definition.id + ".title", definition.title)
         return node
     }

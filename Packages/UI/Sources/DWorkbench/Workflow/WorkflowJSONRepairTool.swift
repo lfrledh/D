@@ -46,7 +46,7 @@ public enum WorkflowJSONRepairTool {
         var initialPrompt = try node("d.value.template", title: text("workflow.example.json.describeTheCompleteJSONTarget", "Describe the complete JSON target"))
         initialPrompt.parameters["template"] = .text(initialPromptTemplate)
 
-        let initialLanguage = try languageNode(title: text("workflow.example.json.generateCandidateJSON", "Generate candidate JSON"))
+        let initialLanguage = try languageNode(title: text("workflow.example.json.generateCandidateJSON", "Generate candidate JSON"), creationText: text)
         let initialCheck = try validationNode(
             title: text("workflow.example.json.checkCandidateJSON", "Check candidate JSON"), schema: schema, strict: false, expectedItemCount: expectedItemCount
         )
@@ -158,7 +158,7 @@ public enum WorkflowJSONRepairTool {
         var repairPrompt = try node("d.value.template", title: text("workflow.example.json.describeOneBoundedRepair", "Describe one bounded repair"))
         repairPrompt.parameters["template"] = .text(repairPromptTemplate)
 
-        let repairLanguage = try languageNode(title: text("workflow.example.json.repairCandidateJSON", "Repair candidate JSON"))
+        let repairLanguage = try languageNode(title: text("workflow.example.json.repairCandidateJSON", "Repair candidate JSON"), creationText: text)
         let repairedCheck = try validationNode(
             title: text("workflow.example.json.checkRepairedJSON", "Check repaired JSON"), schema: targetSchema, strict: false, expectedItemCount: expectedItemCount
         )
@@ -247,8 +247,8 @@ public enum WorkflowJSONRepairTool {
         return String(decoding: try encoder.encode(schema), as: UTF8.self)
     }
 
-    private static func languageNode(title: String) throws -> WorkflowNode {
-        var result = try node("d.model.language", title: title)
+    private static func languageNode(title: String, creationText: (String, String) -> String) throws -> WorkflowNode {
+        var result = try node("d.model.language", title: title, creationText: creationText)
         result.parameters["modelID"] = .text("")
         result.parameters["outputMode"] = .text("text")
         // A short editable recipe should not reserve the entire supported context by default.
@@ -271,11 +271,12 @@ public enum WorkflowJSONRepairTool {
         return result
     }
 
-    private static func node(_ operationID: String, title: String) throws -> WorkflowNode {
+    private static func node(_ operationID: String, title: String,
+                             creationText: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowNode {
         guard let operation = WorkflowRegistry.standard.operation(operationID) else {
             throw WorkflowIssue("JSON repair tool requires unregistered operation: \(operationID).", code: "workflow.validation.jsonRepairOperationUnregistered", arguments: ["operationID": String(describing: operationID)])
         }
-        var result = operation.definition.makeNode()
+        var result = operation.definition.makeNode(creationText: creationText)
         result.title = title
         return result
     }

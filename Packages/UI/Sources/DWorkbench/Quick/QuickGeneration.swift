@@ -279,7 +279,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let key = operationID + "|" + modelID
         if !state.drafts.contains(where: { $0.id == key }) {
             guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return }
-            var node = operation.definition.makeNode()
+            var node = operation.definition.makeNode { key, fallback in creationText(key, fallback) }
             node.title = creationText("workflow.operation." + operationID + ".title", operation.definition.title)
             node.parameters["modelID"] = .text(modelID)
             if operation.definition.quickAudio != nil { node.parameters["promptText"] = .text("") }

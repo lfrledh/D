@@ -1193,13 +1193,8 @@ public struct DualWorkbenchView: View {
                     onImportAsset: { beginLibraryImport(forCanvas: false) },
                     importTargetTitle: quickImportTitle,
             onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
-                    onResolveSharedAsset: { projectID, instanceID, assetID in
-                        let source = try await store(for: projectID, instanceID: instanceID)
-                        let manifest = await source.snapshot()
-                        guard let asset = manifest.assets.first(where: { $0.id == assetID }) else {
-                            throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
-                        }
-                        return (source, try await source.pinWorkflowAsset(assetID), asset.name)
+                    onResolveSharedAsset: { projectID, instanceID in
+                        try await store(for: projectID, instanceID: instanceID)
                     }, textWorkspaceActions: AnyView(singleTextActions))
                     .environment(\.workflowModelPreparation, library.nodePreparationPresentation)
                     .environment(\.workflowModelInstallations, installations)
@@ -1241,12 +1236,11 @@ public struct DualWorkbenchView: View {
     private func selectModel(operation: String, identity: String) throws {
         if usesTemporaryChat, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
-                  var node = WorkflowRegistry.standard.operation(operation)?.definition.makeNode() else {
+                  let definition = WorkflowRegistry.standard.operation(operation)?.definition else {
                 throw WorkflowIssue("临时聊天需要支持有序消息的文字模型；其他能力请返回普通快速生成。", code: "consistency.ownedIssue.e7")
             }
-            if let definition = WorkflowRegistry.standard.operation(operation)?.definition {
-                node.title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
-            }
+            var node = definition.makeNode { key, fallback in workflowText(language, key, fallback: fallback) }
+            node.title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
             node.parameters["modelID"] = .text(identity); node.parameters["outputMode"] = .text("text")
             try chat.selectModelConfiguration(node, sessionID: try chat.state.selectedSessionID ?? chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation")))
             return

@@ -4,7 +4,7 @@ import Foundation
 
 /// One explicit Quick input action. The draft snapshot is captured before any panel or Store await.
 @MainActor enum QuickInputImport {
-    typealias SharedAssetResolver = (UUID, UUID?, UUID) async throws -> (ProjectStore, WorkflowAssetReference, String)
+    typealias SharedAssetResolver = (UUID, UUID?) async throws -> ProjectStore
 
     enum Item {
         case file(URL)
@@ -81,7 +81,7 @@ import Foundation
         let destination = quick.store
         var compatible: [WorkflowAssetReference] = []
         for (index, item) in items.enumerated() {
-            let label: ItemLabel
+            var label: ItemLabel
             switch item {
             case .file(let url): label = url.lastPathComponent.isEmpty ? .owned("quick.input.issue.file", ["index": String(index + 1)]) : .original(url.lastPathComponent)
             case .png: label = .original("PNG \(index + 1)")
@@ -116,28 +116,39 @@ import Foundation
                     }
                     let manifest = await destination.snapshot()
                     try quick.checkInputActivity(activity)
-                    if projectID == manifest.id &&
-                        instanceID == manifest.effectiveInstanceID {
-                        reference = try await destination.pinWorkflowAsset(assetID)
-                        result.published += 1
-                        try quick.checkInputActivity(activity)
+                    let source: ProjectStore
+                    let sourceManifest: ProjectManifest
+                    if projectID == manifest.id && instanceID == manifest.effectiveInstanceID {
+                        source = destination
+                        sourceManifest = manifest
                     } else {
                         guard let resolveSharedAsset else { throw WorkflowIssue("请先打开来源项目，再拖入该素材。", code: "quick.input.issue.openSource") }
-                        let (source, pinned, _) = try await resolveSharedAsset(projectID, instanceID, assetID)
+                        source = try await resolveSharedAsset(projectID, instanceID)
                         try quick.checkInputActivity(activity)
-                        let sourceManifest = await source.snapshot()
-                        try quick.checkInputActivity(activity)
-                        guard sourceManifest.id == projectID,
-                              (instanceID == nil || sourceManifest.effectiveInstanceID == instanceID),
-                              pinned.assetID == assetID, pinned.projectID == projectID else {
-                            throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
-                        }
-                        if source === destination { reference = pinned }
-                        else { reference = try await destination.copyWorkflowAsset(pinned, from: source) }
-                        if source !== destination { result.copied += 1 }
-                        result.published += 1
+                        sourceManifest = await source.snapshot()
                         try quick.checkInputActivity(activity)
                     }
+                    guard sourceManifest.id == projectID, instanceID == nil || sourceManifest.effectiveInstanceID == instanceID else {
+                        throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                    }
+                    guard let asset = sourceManifest.assets.first(where: { $0.id == assetID }) else {
+                        throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
+                    }
+                    if !asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        label = .owned("quick.input.issue.assetNamed", ["name": asset.name])
+                    }
+                    let pinned = try await source.pinWorkflowAsset(assetID)
+                    guard pinned.assetID == assetID && pinned.projectID == projectID else {
+                        throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                    }
+                    if source === destination { reference = pinned }
+                    else {
+                        try quick.checkInputActivity(activity)
+                        reference = try await destination.copyWorkflowAsset(pinned, from: source)
+                        result.copied += 1
+                    }
+                    result.published += 1
+                    try quick.checkInputActivity(activity)
                 }
                 if port.assetListKind.map({ $0 == reference.kind }) ?? port.kinds.contains(reference.kind) {
                     compatible.append(reference)

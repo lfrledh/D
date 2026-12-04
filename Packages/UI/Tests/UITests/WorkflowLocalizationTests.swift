@@ -63,6 +63,26 @@ struct WorkflowLocalizationTests {
         try await reopened.close()
     }
 
+    @Test func operationTextDefaultsUseCreationLanguageAndSurviveReopen() throws {
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        for (operationID, field, english, chinese) in [
+            ("d.model.language", "task", "Write a short creative proposal.", "请写一个简短的创作提案。"),
+            (WorkflowModelRoutes.qwen35, "task", "Write a short creative proposal.", "请写一个简短的创作提案。"),
+            (WorkflowModelRoutes.qwen38, "task", "Write a short creative proposal.", "请写一个简短的创作提案。"),
+            ("d.control.human", "instruction", "Review and submit.", "请检查并提交。")
+        ] {
+            let definition = try #require(WorkflowRegistry.standard.operation(operationID)?.definition)
+            try language.select("zh-Hans")
+            let chineseNode = definition.makeNode { key, fallback in language.text(key, fallback: fallback) }
+            #expect(chineseNode.parameters[field] == .text(chinese))
+            let saved = try JSONEncoder().encode(chineseNode)
+            try language.select("en")
+            let englishNode = definition.makeNode { key, fallback in language.text(key, fallback: fallback) }
+            #expect(englishNode.parameters[field] == .text(english))
+            #expect(try JSONDecoder().decode(WorkflowNode.self, from: saved) == chineseNode)
+        }
+    }
+
     @Test(arguments: ["zh-Hans", "en"])
     func fixedInterfaceSchemaKeepsUserNamesAndUsesLocalizedTypes(locale: String) throws {
         let language = UILanguageStore(preferredLanguages: [locale]); try language.select(locale)
