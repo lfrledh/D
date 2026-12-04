@@ -207,7 +207,7 @@ private struct F3Project {
         }
         let names = [target.url.lastPathComponent, target.url.deletingPathExtension().lastPathComponent]
         let predicate = NSPredicate(format: "label IN %@ OR title IN %@ OR value IN %@", names, names, names)
-        for type in [XCUIElement.ElementType.icon, .cell, .row, .staticText, .textField] {
+        for type in [XCUIElement.ElementType.icon, .cell, .tableRow, .staticText, .textField] {
             let matches = candidates.firstMatch.descendants(matching: type).matching(predicate)
             guard matches.count == 1, matches.firstMatch.isHittable else { continue }
             guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else {

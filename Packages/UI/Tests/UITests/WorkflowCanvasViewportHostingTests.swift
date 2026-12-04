@@ -583,18 +583,21 @@ struct WorkflowCanvasViewportHostingTests {
 
         let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 180),
             styleMask: [.titled], backing: .buffered, defer: false)
-        window.beginSheet(sheet, completionHandler: nil)
+        sheet.isReleasedWhenClosed = false
+        var sheetDidEnd = false
+        window.beginSheet(sheet) { _ in sheetDidEnd = true }
         #expect(window.attachedSheet === sheet)
         let sheetSize = try #require(scroll.documentView).frame.size
         try await dispatch(wheel(at: mouseInWindow, in: window, delta: 24))
         #expect(scroll.documentView?.frame.size == sheetSize)
         window.endSheet(sheet)
-        sheet.close()
-        for _ in 0..<20 {
-            if window.attachedSheet == nil { break }
+        for _ in 0..<150 {
+            if sheetDidEnd && window.attachedSheet == nil && sheet.sheetParent == nil { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(window.attachedSheet == nil)
+        try #require(sheetDidEnd && window.attachedSheet == nil && sheet.sheetParent == nil,
+                     "AppKit must finish dismissing the fixture sheet before it is closed")
+        sheet.close()
         try await selectTool(true)
 
         let beforePan = clip.bounds.origin
