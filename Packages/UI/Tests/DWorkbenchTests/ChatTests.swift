@@ -1235,6 +1235,22 @@ struct ChatTests {
         try await restored.close(); try await store.close()
     }
 
+    @Test func knowledgeReadFailureRetainsFileAndSystemReasons() {
+        let source = UUID()
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        let direct = ChatKnowledgeSourceIssue(sourceID: source, name: "external.txt", readFailure: missing)
+        #expect(direct.code == "files.issue.missing")
+        #expect(direct.arguments["domain"] == NSCocoaErrorDomain)
+        #expect(direct.arguments["systemCode"] == String(NSFileReadNoSuchFileError))
+        #expect(direct.diagnostic == missing.localizedDescription)
+
+        let denied = AssetFileOperationFailure(.authorization, diagnostic: "access denied", cause: missing)
+        let wrapped = ChatKnowledgeSourceIssue(sourceID: source, name: "external.txt", readFailure: denied)
+        #expect(wrapped.code == "files.issue.authorization")
+        #expect(wrapped.arguments == denied.presentationArguments)
+        #expect(wrapped.diagnostic == denied.diagnostic)
+    }
+
     @Test func missingReferencedKnowledgeNeverReturnsCachedHits() async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(); try configure(chat, session: id)

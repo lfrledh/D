@@ -812,8 +812,7 @@ public enum ChatGenerationPhase: String, Sendable {
             } catch is CancellationError { throw CancellationError() }
             catch {
                 if let old = indexed.removeValue(forKey: document.id) { index.remove(source: old.material.reference) }
-                let issue = WorkflowIssue.presentation(for: error)
-                issues.append(.init(sourceID: document.id, name: document.material.name, diagnostic: error.localizedDescription, code: issue?.code, arguments: issue?.arguments ?? [:]))
+                issues.append(.init(sourceID: document.id, name: document.material.name, readFailure: error))
             }
         }
         let search = Task.detached(priority: .userInitiated) { [index, indexed, valid] in

@@ -66,6 +66,24 @@ public struct ChatKnowledgeSourceIssue: Sendable, Equatable, Hashable {
     public let diagnostic: String
     public let code: String?
     public let arguments: [String: String]
+
+    init(sourceID: UUID, name: String, readFailure: any Error) {
+        self.sourceID = sourceID
+        self.name = name
+        diagnostic = readFailure.localizedDescription
+        if let owned = WorkflowIssue.presentation(for: readFailure), let key = owned.code {
+            code = key
+            arguments = owned.arguments ?? [:]
+        } else {
+            code = "files.issue." + AssetFileOperationFailure.classify(readFailure).rawValue
+            if let failure = readFailure as? AssetFileOperationFailure {
+                arguments = failure.presentationArguments
+            } else {
+                let system = readFailure as NSError
+                arguments = ["domain": system.domain, "systemCode": String(system.code)]
+            }
+        }
+    }
 }
 
 public struct ChatKnowledgeSearchResult: Sendable {
