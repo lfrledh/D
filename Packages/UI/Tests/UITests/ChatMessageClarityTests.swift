@@ -136,16 +136,43 @@ struct ChatMessageClarityTests {
         attempt.status = .partial
         attempt.response = .init(rawText: "reasoning", reasoningText: "reasoning", finishReason: .length)
         attempt.languageEnd = .init(.length)
+        attempt.node.parameters["maximumOutputTokens"] = .integer(512)
+        attempt.issue = "length"
+        attempt.issueCode = "partial.length"
         let length = ChatMessageNotices.answerNotice(attempt)
         #expect(length?.emptyAnswer == true)
         #expect(length?.keys.first == "chat.notice.noAnswer")
         let keys = ChatMessageNotices.keys(attempt: attempt, edited: false, pendingSave: true)
         #expect(!keys.contains("emptyBody") && !keys.contains("length") && keys.contains("notSaved"))
 
+        #expect(length?.keys.contains("chat.notice.outputLimitDuringThinking") == true)
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == nil)
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: false) == "length")
+        #expect(attempt.issue == "length" && ChatMessageNotices.finishKey(attempt) == "partial.length")
+
+        var independent = attempt
+        independent.issueArguments = ["reason": "file unavailable"]
+        #expect(ChatMessageNotices.footerIssue(independent, emptyNoticeInBubble: true) == "length")
+        independent.issueArguments = nil
+        independent.issue = "result could not be saved"
+        independent.issueCode = "workflow.failure.resultSaveIncomplete"
+        #expect(ChatMessageNotices.footerIssue(independent, emptyNoticeInBubble: true) == independent.issue)
+        independent.issueCode = nil
+        #expect(ChatMessageNotices.footerIssue(independent, emptyNoticeInBubble: true) == independent.issue)
+
         attempt.languageEnd = .init(.stopped)
         #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["partial.stoppedReasoning"])
+        attempt.issue = "stopped"
+        attempt.issueCode = "partial.stopped"
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == nil)
         attempt.languageEnd = .init(.executionError)
         #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["partial.interruptedReasoning"])
+        attempt.issueCode = "partial.interrupted"
+        attempt.issue = "executionError"
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == nil)
+        attempt.languageEnd = .init(.executionError, diagnostic: "decoder read failed")
+        attempt.issue = "decoder read failed"
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == attempt.issue)
         attempt.response = .init(rawText: "", finishReason: .stop)
         attempt.languageEnd = .init(.completed)
         #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["chat.notice.noAnswer", "chat.notice.noAnswerAfterStop"])
@@ -154,9 +181,14 @@ struct ChatMessageClarityTests {
             effectiveThinkingBudgetTokens: 17, reasoningTokenCount: 17, reasoningEnd: .budget)
         let exhausted = ChatMessageNotices.answerNotice(attempt)
         #expect(exhausted?.keys == ["chat.notice.noAnswer", "chat.notice.noAnswerAfterBudget"] && exhausted?.limit == 17)
+        attempt.languageEnd = .init(.length)
+        attempt.issueCode = "partial.length"
+        attempt.issue = "length"
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == "length")
         attempt.response = .init(rawText: "raw", finalText: "answer", finishReason: .stop,
             effectiveThinkingBudgetTokens: 17, reasoningTokenCount: 17, reasoningEnd: .budget)
         #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["chat.notice.thinkingBudgetReached"])
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == "length")
         attempt.response = nil
         attempt.rawText = "unfinished raw"
         #expect(ChatMessageNotices.answerNotice(attempt) == nil)

@@ -256,6 +256,18 @@ enum ChatMessageNotices {
             hasUnseparatedContent: attempt.response == nil && !attempt.rawText.isEmpty)
     }
 
+    static func footerIssue(_ attempt: ChatAttempt, emptyNoticeInBubble: Bool) -> String? {
+        // A terminal-only failure carries its stable cause as the raw issue.
+        // Keep any separate diagnostic, even when it has the same presentation code.
+        guard emptyNoticeInBubble, let end = attempt.languageEnd,
+              attempt.issueCode == end.noticeKey(), attempt.issue == end.cause.rawValue,
+              end.diagnostic == nil, attempt.issueArguments?.isEmpty != false,
+              let notice = answerNotice(attempt), notice.emptyAnswer else { return attempt.issue }
+        let showsCause = notice.keys.contains(end.noticeKey()) || notice.keys.contains(end.noticeKey(reasoningOnly: true))
+            || (end.cause == .length && notice.keys.contains("chat.notice.outputLimitDuringThinking"))
+        return showsCause ? nil : attempt.issue
+    }
+
     static func revisionKey(_ origin: ChatTextRevision.Origin?) -> String {
         switch origin { case .edited: "edited"; case .partialAccepted: "partialSelected"; case nil: "versionSelected" }
     }
@@ -313,7 +325,7 @@ struct ChatMessageNoticeView: View {
                             outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
                             .foregroundStyle(.secondary)
                     }
-                    if let issue = attempt.issue {
+                    if let issue = ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: emptyNoticeInBubble) {
                         Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
                             .foregroundStyle(.red)
                     }
