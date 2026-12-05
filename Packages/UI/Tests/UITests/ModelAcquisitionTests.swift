@@ -51,6 +51,7 @@ import DWorkbench
         let localized = ModelNodeUILocalization.display(source, language: en)
         #expect(localized.summary == en.text("workflow.operation.d.model.qwen35-9b.detail", fallback: "MISSING"))
         #expect(localized.summary != source.summary)
+        // Approved wording in D-UI-TEXT-04-rewrite.tsv, line 468.
         #expect(ModelNodeUILocalization.display(source, language: zh).summary ==
             zh.text("workflow.operation.d.model.qwen35-9b.detail", fallback: "MISSING"))
         #expect(localized.id == source.id && localized.modelIdentity == source.modelIdentity && localized.revision == source.revision)

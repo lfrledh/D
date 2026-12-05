@@ -734,6 +734,7 @@ extension WorkflowWorkspacePresentationTests {
         #expect(SharedLibraryBrowserLogic.insertionIssue(for: entry, controller: f.controller, language: language) == nil)
         #expect(language.text("workflow.node.prepare.notReady", fallback: "missing").contains(locale == "en" ? "not ready" : "未就绪"))
         #expect(language.text("workflow.node.prepare.download", fallback: "missing") == (locale == "en" ? "Download Model" : "下载模型"))
+        // Approved wording in D-UI-TEXT-04-rewrite.tsv, line 458.
         let mismatch = locale == "en"
             ? "This model can’t be used with this node. Nothing was changed."
             : "这个模型不能用于此节点。未做任何更改。"

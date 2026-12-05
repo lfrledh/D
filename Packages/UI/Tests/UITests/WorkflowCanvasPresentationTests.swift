@@ -123,6 +123,7 @@ struct WorkflowCanvasPresentationTests {
         #expect(WorkflowCanvasPresentation.portDetail(required, language: nil) == "文字/图像 · 必选")
         #expect(WorkflowCanvasPresentation.portDetail(optional, language: nil) == "图像 · 可选")
         #expect(WorkflowCanvasPresentation.kind(.images, language: nil) == "图像集合")
+        // Approved wording in D-UI-TEXT-04-rewrite.tsv, line 442.
         #expect(WorkflowCanvasPresentation.kind(.receipt, language: nil) == "导出记录")
         let universal = WorkflowPortDefinition("input", "材料", kinds: WorkflowDataKind.allCases)
         #expect(WorkflowCanvasPresentation.portSummary(universal, language: nil) == "所有已支持类型 · 必选")
