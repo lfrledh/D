@@ -77,6 +77,15 @@ struct WorkflowHostView: View {
                     .environment(\.workflowPreparingModels, library?.preparingNodeIdentities ?? [])
                     .environment(\.workflowModelPreparation, library?.nodePreparationPresentation)
                     .environment(\.workflowModelInstallations, installations)
+                    #if DEBUG
+                    .background {
+                        if let request = owner.finderFrameRequest {
+                            FinderCanvasDrawMarker {
+                                owner.recordFinderCanvasDraw(request: request, opening: openingID)
+                            }.id(request).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    #endif
                     .onAppear { model.viewers.library=metadata }
                     .onChange(of:controller.mediaPreviewReference) { _,reference in
                         guard let reference,model.projectSession.workflow === controller else { return }
@@ -374,3 +383,29 @@ private struct WorkflowMediaPreviewPanel: View {
         .onDisappear { session.endWorkflowPreview(reference, requestID: requestID) }
     }
 }
+
+#if DEBUG
+/// Records AppKit's first paint pass inside the live canvas, not a SwiftUI appearance or a display scanout.
+private struct FinderCanvasDrawMarker: NSViewRepresentable {
+    let record: @MainActor () -> Void
+
+    final class Marker: NSView {
+        var record: (@MainActor () -> Void)?
+        override func draw(_ dirtyRect: NSRect) {
+            super.draw(dirtyRect)
+            guard let window, window.isVisible, !isHiddenOrHasHiddenAncestor,
+                  visibleRect.intersects(dirtyRect), let record else { return }
+            self.record = nil
+            record()
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Marker {
+        let view = Marker()
+        view.record = record
+        return view
+    }
+    func updateNSView(_ nsView: Marker, context: Context) {}
+}
+#endif

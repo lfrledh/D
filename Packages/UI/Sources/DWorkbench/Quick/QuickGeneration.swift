@@ -464,7 +464,18 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         state = next; scheduleSave()
         return copy.id
     }
+    private var editGeneration: UInt64 = 0
+    private var persistedEditGeneration: UInt64 = 0
+    var hasUnwrittenChanges: Bool { editGeneration != persistedEditGeneration }
+    func pauseProjectSwitchAutosave() { debounce?.cancel(); debounce = nil }
+    func waitForAdmittedWrites() async { _ = await writeTail?.result }
+    func resumeProjectSwitchAutosave() { if hasUnwrittenChanges { schedulePendingSave() } }
+
     private func scheduleSave() {
+        editGeneration &+= 1
+        schedulePendingSave()
+    }
+    private func schedulePendingSave() {
         debounce?.cancel()
         debounce = Task { [weak self] in
             do {
@@ -482,12 +493,14 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let preceding = writeTail
         let task = Task { @MainActor [self] in
             _ = try? await preceding?.value
+            let generation = editGeneration
             var value = state
             guard diskRevision < UInt64.max else { throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit") }
             value.revision = diskRevision + 1
             guard let writeToken else { throw WorkflowIssue("快速记录没有有效的保存身份。", code: "quick.failure.recordSaveIdentityInvalid") }
             let saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision, token: writeToken)
             self.writeToken = saved
+            persistedEditGeneration = generation
             diskRevision = saved.revision; state.revision = saved.revision; saveIssue = nil
         }
         writeTail = task
@@ -647,10 +660,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         await runTask?.value
         if isImporting { await withCheckedContinuation { inputDrainWaiters.append($0) } }
     }
-    public func prepareForTermination() async throws {
+    public func prepareForTermination(discardEdits: Bool = false) async throws {
         // A rejected sidecar is read-only: no edits were admitted and its bytes must remain intact.
         guard isLoaded else { return }
         guard !isRunning, !isImporting, pendingSaveRunID == nil else { throw WorkflowIssue("快速生成仍有导入、运行或待保存结果。", code: "quick.failure.importRunOrSavePending") }
-        try await flush()
+        if !discardEdits { try await flush() }
     }
 }

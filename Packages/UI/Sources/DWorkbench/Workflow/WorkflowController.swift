@@ -310,10 +310,12 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             selectedGraphID = graphs.first?.id; selectedNodeID = graph?.nodes.first?.id
         } catch { readOnlyReason = error.localizedDescription; readOnlyCode = WorkflowIssue.presentation(for: error)?.code; readOnlyArguments = WorkflowIssue.presentation(for: error)?.arguments; reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.readOnly.loadFailed")) }
     }
-    public func prepareForClose() async throws {
+    var hasUnwrittenChanges: Bool { readOnlyReason == nil && contentGeneration != savedContentGeneration }
+
+    public func prepareForClose(discardEdits: Bool = false) async throws {
         guard !isRunning, !toolPublicationBusy, !collectionWriting, !collectingAssets, !services.hasPendingSaves else { throw WorkflowIssue("请先取消运行或恢复待保存结果。", code: "workflow.issue.cancelOrRecoverSave") }
         closing = true
-        do { if readOnlyReason == nil { try await persist() } }
+        do { if readOnlyReason == nil && !discardEdits { try await persist() } }
         catch { closing = false; throw error }
     }
     public func cancelClosing() { closing = false }

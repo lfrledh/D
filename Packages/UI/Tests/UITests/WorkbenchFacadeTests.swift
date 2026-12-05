@@ -62,6 +62,78 @@ struct WorkbenchFacadeTests {
         #expect(await facade.requestClose())
     }
 
+    enum SwitchCase: CaseIterable { case save, discard, cancel, saveFailure, clean }
+
+    @Test(arguments: SwitchCase.allCases)
+    func finderSwitchProtectsNamedProject(_ scenario: SwitchCase) async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = root.appendingPathComponent("A.dproject"), b = root.appendingPathComponent("B.dproject")
+        let relocated = root.appendingPathComponent("Unavailable.dproject")
+        let second = try await ProjectStore.create(at: b, name: "B")
+        try await second.close()
+        let service = session(gate: PresentationOutcomeGate())
+        let facade = WorkbenchModel(projectSession: service)
+        await facade.createProject(at: a)
+        let first = try #require(service.currentStore)
+        let original = service.prompt
+        let document = try #require(service.activeDocumentID)
+        if scenario != .clean { facade.prompt = "Unsaved change" }
+        var prompted = 0
+        let opened = await facade.openProject(at: b, confirmUnsaved: {
+            prompted += 1
+            #expect(service.currentStore === first)
+            #expect(service.activeDocumentID == document)
+            // A remains exclusively owned; B has not been acquired. A long-running
+            // sheet must not silently save changes during the usual 400ms debounce.
+            #expect(Self.lockHeld(at: a) == true)
+            #expect(Self.lockHeld(at: b) == false)
+            try? await Task.sleep(for: .milliseconds(450))
+            #expect(await first.snapshot().documents.first(where: { $0.id == document })?.draft.prompt == original)
+            switch scenario {
+            case .discard: return .discard
+            case .cancel, .clean: return .cancel
+            case .saveFailure:
+                do { try FileManager.default.moveItem(at: a, to: relocated) }
+                catch { Issue.record(error) }
+                return .save
+            case .save: return .save
+            }
+        })
+        #expect(prompted == (scenario == .clean ? 0 : 1))
+        if scenario == .cancel || scenario == .saveFailure {
+            #expect(!opened)
+            #expect(service.currentStore === first)
+            #expect(Self.lockHeld(at: scenario == .saveFailure ? relocated : a) == true)
+            #expect(Self.lockHeld(at: b) == false)
+            #expect(facade.prompt == "Unsaved change")
+            if scenario == .saveFailure {
+                #expect(service.errorCode == "state.context.projectCloseSaveIncomplete")
+                try FileManager.default.moveItem(at: relocated, to: a)
+            }
+        } else {
+            #expect(opened)
+            #expect(service.manifest?.name == "B")
+            #expect(Self.lockHeld(at: b) == true)
+            let reopened = try await ProjectStore.open(at: a)
+            let saved = await reopened.snapshot()
+            #expect(saved.documents.first(where: { $0.id == document })?.draft.prompt ==
+                    (scenario == .save ? "Unsaved change" : original))
+            try await reopened.close()
+        }
+        #expect(await facade.requestClose())
+    }
+
+    private static func lockHeld(at project: URL) -> Bool? {
+        let fd = Darwin.open(project.appendingPathComponent(".project.lock").path, O_RDWR | O_NOFOLLOW)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { _ = flock(fd, LOCK_UN); return false }
+        return errno == EWOULDBLOCK ? true : nil
+    }
+
     @Test func finderCompletionBelongsToItsProjectAndLatestWorkbenchIntent() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)

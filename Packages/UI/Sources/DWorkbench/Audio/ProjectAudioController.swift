@@ -69,8 +69,9 @@ public final class ProjectAudioController {
             || !clipNoteInput.isEmpty || clipRangeInput != nil
     }
     public var isDirty: Bool { hasUnsubmittedInput || isSaving }
-    public var navigationBlockIssue: WorkflowIssue? {
-        if hasUnsubmittedInput {
+    public var navigationBlockIssue: WorkflowIssue? { navigationBlockIssue(discardInputs: false) }
+    private func navigationBlockIssue(discardInputs: Bool) -> WorkflowIssue? {
+        if hasUnsubmittedInput && !discardInputs {
             return WorkflowIssue("原声备注或片段输入尚未提交。请保存，或明确放弃这些输入后再切换。",
                 code: "audio.navigation.unsubmitted")
         }
@@ -490,9 +491,9 @@ public final class ProjectAudioController {
     }
 
     /// Called before generic inference draining so a recording never makes close wait on itself.
-    func prepareForNavigation() async -> Bool {
+    func prepareForNavigation(discardInputs: Bool = false) async -> Bool {
         guard isActive else { return true }
-        if let issue = navigationBlockIssue {
+        if let issue = navigationBlockIssue(discardInputs: discardInputs) {
             present(issue)
             return false
         }
@@ -510,7 +511,7 @@ public final class ProjectAudioController {
         }
         if let task = finalizeTask, !(await awaitFinalize(task)) { admissionsOpen = true; return false }
         await writeTail?.value
-        if let issue = navigationBlockIssue {
+        if let issue = navigationBlockIssue(discardInputs: discardInputs) {
             present(issue)
             admissionsOpen = true
             return false

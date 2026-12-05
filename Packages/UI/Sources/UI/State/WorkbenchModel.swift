@@ -450,15 +450,23 @@ public final class WorkbenchModel {
         viewers.suspend()
         await projectSession.createProject(at: url)
     }
-    @discardableResult public func openProject(at url: URL) async -> Bool {
+    @discardableResult public func openProject(at url: URL,
+        confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         guard !refuseEditorClose(), !isChoosingLocation, !isChangingProject else { return false }
-        return await openSelectedProject(at: url)
+        return await openSelectedProject(at: url, confirmUnsaved: confirmUnsaved)
     }
 
-    private func openSelectedProject(at url: URL) async -> Bool {
+    private func openSelectedProject(at url: URL,
+        confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         projectSession.clearError()
         viewers.suspend()
-        guard let opened = await projectSession.openProject(at: url) else { return false }
+        let intent = navigationIntent
+        guard let opened = await projectSession.openProject(at: url, confirmUnsaved: {
+            let choice: ProjectSwitchDecision
+            if let confirmUnsaved { choice = await confirmUnsaved() }
+            else { choice = await self.chooseProjectSwitchDecision() }
+            return self.navigationIntent == intent ? choice : .cancel
+        }) else { return false }
         return !projectSession.isChangingProject && projectSession.workflowOpeningID == opened && projectSession.errorMessage == nil
     }
     public func closeProject() async { _ = await requestClose() }
@@ -548,6 +556,19 @@ public final class WorkbenchModel {
         panel.allowedContentTypes = [.png]
         guard await panel.begin() == .OK, let url = panel.url else { return }
         await projectSession.export(assetID: id, to: url)
+    }
+
+    private func chooseProjectSwitchDecision() async -> ProjectSwitchDecision {
+        let alert = NSAlert()
+        alert.messageText = workflowText(language, "childPanel.unsaved")
+        alert.addButton(withTitle: workflowText(language, "childPanel.save"))
+        alert.addButton(withTitle: workflowText(language, "childPanel.withoutSaving"))
+        alert.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
+        switch await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertThirdButtonReturn) {
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .cancel
+        }
     }
 
     private static func chooseCloseDecision(language: UILanguageStore? = nil) async -> ProjectCloseDecision {

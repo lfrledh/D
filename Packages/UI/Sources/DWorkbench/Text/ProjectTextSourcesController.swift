@@ -198,6 +198,8 @@ public final class ProjectTextSourcesController {
         let completed = waiters.removeValue(forKey: operation) ?? []; completed.forEach { $0.resume() }
     }
 
+    var hasUnpublishedAnswer: Bool { unsavedCompletedRecord != nil }
+
     public func flush() async throws {
         guard !isSaving else { throw TextSourcesError.busy }
         guard isDirty else { return }

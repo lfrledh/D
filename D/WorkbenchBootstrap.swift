@@ -74,7 +74,14 @@ final class WorkbenchBootstrap {
     private(set) var isTerminating = false
     private var library: ModelLibrary?
     private var loading = false
-    private var pendingFinderProject: (url: URL, intent: UUID?)?
+    private struct FinderOpenRequest {
+        let url: URL
+        let intent: UUID?
+        #if DEBUG
+        let traceID = UUID()
+        #endif
+    }
+    private var pendingFinderProject: FinderOpenRequest?
     private var openingFinderProject = false
     private let launchContext: Result<WorkbenchLaunchContext, Error>
     private var reviewLease: WorkbenchReviewLease?
@@ -412,7 +419,11 @@ final class WorkbenchBootstrap {
                 continue
             }
             // One named project owns the workbench. A newer request supersedes a pending one.
-            pendingFinderProject = (url, model?.beginNavigationIntent())
+            let request = FinderOpenRequest(url: url, intent: model?.beginNavigationIntent())
+            #if DEBUG
+            FinderOpenTiming.record("open-received", request: request.traceID)
+            #endif
+            pendingFinderProject = request
             received = true
         }
         guard received else { return }
@@ -436,7 +447,12 @@ final class WorkbenchBootstrap {
                   model.projectSession.currentStore === previous, model.navigationIntent == intent,
                   await allowLeavingAutomaticWorkspace(),
                   model.projectSession.currentStore === previous, model.navigationIntent == intent, !isTerminating else { continue }
-            if await model.openProject(at: request.url) {
+            #if DEBUG
+            let opened = await FinderOpenTiming.$request.withValue(request.traceID) { await model.openProject(at: request.url) }
+            #else
+            let opened = await model.openProject(at: request.url)
+            #endif
+            if opened {
                 model.presentOpenedFinderProject(for: intent)
             }
         }

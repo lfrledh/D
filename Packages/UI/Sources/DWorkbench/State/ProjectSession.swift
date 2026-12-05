@@ -11,6 +11,8 @@ public enum VideoCreationCandidateAction: Sendable {
     case select(UUID?), adopt(UUID?), reject(UUID, Bool)
 }
 
+public enum ProjectSwitchDecision: Sendable { case save, discard, cancel }
+
 public enum ProjectCloseDecision: Sendable {
     case wait, cancel, keepOpen
 }
@@ -120,6 +122,14 @@ public final class ProjectSession {
     public private(set) var activeJobIDs: Set<UUID> = []
     public private(set) var workflow: WorkflowController?
     public private(set) var workflowOpeningID = UUID()
+    #if DEBUG
+    public private(set) var finderFrameRequest: UUID?
+    public func recordFinderCanvasDraw(request: UUID, opening: UUID) {
+        guard finderFrameRequest == request, workflowOpeningID == opening else { return }
+        finderFrameRequest = nil
+        FinderOpenTiming.record("canvas-first-draw", request: request)
+    }
+    #endif
     public private(set) var isOpeningWorkflow = false
     public private(set) var workflowOpenIssue: WorkflowIssue?
     public private(set) var text: ProjectTextController?
@@ -510,7 +520,11 @@ public final class ProjectSession {
     private func scheduleDraftSave() {
         guard !applyingDraft else { return }
         draftEditVersion &+= 1
-        guard let store, let documentID = activeDocumentID, activeDocument?.kind == .image, !isChangingProject, !closePending else { return }
+        guard !isChangingProject, !closePending else { return }
+        scheduleImageDebounce()
+    }
+    private func scheduleImageDebounce() {
+        guard let store, let documentID = activeDocumentID, activeDocument?.kind == .image else { return }
         draftWriter?.cancel()
         let value = draft
         draftWriter = Task { [weak self] in
@@ -669,7 +683,8 @@ public final class ProjectSession {
 
     /// Returns the generation of the physically opened project. A partial recovery can change
     /// the visible store without completing this request.
-    @discardableResult public func openProject(at url: URL) async -> UUID? {
+    @discardableResult public func openProject(at url: URL,
+        confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> UUID? {
         guard !isChangingProject else { return nil }
         isChangingProject = true
         defer { isChangingProject = false }
@@ -707,7 +722,7 @@ public final class ProjectSession {
                 return nil
             }
         }
-        guard await closeForProjectChange() else {
+        guard await closeForProjectChange(confirmUnsaved: confirmUnsaved) else {
             await access.release(lease)
             return nil
         }
@@ -725,6 +740,9 @@ public final class ProjectSession {
     private func completeProjectOpening(_ target: ProjectStore, lease: LocationAccess.Lease) -> UUID? {
         guard store === target, projectLease?.id == lease.id else { return nil }
         advanceWorkflowOpening()
+        #if DEBUG
+        finderFrameRequest = errorMessage == nil ? FinderOpenTiming.request : nil
+        #endif
         return errorMessage == nil ? workflowOpeningID : nil
     }
 
@@ -3105,7 +3123,8 @@ public final class ProjectSession {
     }
 
     // The caller owns isChangingProject through close and any following activation.
-    private func closeForProjectChange(decision: ProjectCloseDecision? = nil) async -> Bool {
+    private func closeForProjectChange(decision: ProjectCloseDecision? = nil,
+        confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         guard !closePending else { return false }
         if isRegisteringTextModel || isRegisteringAudioModel || isRegisteringVideoModel { return false }
         if chat?.pendingSaveAttemptID != nil { reportIssue(WorkflowIssue("聊天仍有待保存结果，请恢复保存后关闭。", code: "state.notice.chatSaveBeforeClose")); return false }
@@ -3117,12 +3136,41 @@ public final class ProjectSession {
         }
         closePending = true
         defer { closePending = false }
-        guard await prepareOwnedAudioNavigation() else {
+        // The old store, its lease and every visible editor stay attached until the choice
+        // is settled. Do not let a debounce silently save the draft behind the sheet.
+        let oldStore = store
+        var asking = false
+        var discardEdits = false
+        defer {
+            if asking, let oldStore, store === oldStore { resumeProjectSwitchAutosaves() }
+        }
+        if let confirmUnsaved, store != nil {
+            asking = true
+            await pauseProjectSwitchAutosaves()
+            if hasUnsavedDocumentEdits || workflow?.hasUnwrittenChanges == true
+                || chat?.hasUnwrittenChanges == true || projectQuick?.hasUnwrittenChanges == true {
+                switch await confirmUnsaved() {
+                case .cancel: return false
+                case .save: break
+                case .discard: discardEdits = true
+                }
+            }
+        }
+        guard await prepareOwnedAudioNavigation(discardInputs: discardEdits) else {
             if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
         }
+        // A run can finish while draining. Its output always follows the normal save path.
+        let drainingWork = isBusy
         guard await drainForClose(decision: decision) else { audio?.resumeAdmissions(); return false }
-        return await closeDrainedProject()
+        if discardEdits && (drainingWork || text?.hasUnpublishedRewrite == true
+            || textSources?.hasUnpublishedAnswer == true || chat?.saveIssue != nil
+            || projectQuick?.saveIssue != nil || workflow?.hasPendingSaves == true) {
+            audio?.resumeAdmissions()
+            reportIssue(WorkflowIssue("请先恢复保存，避免重复计算。", code: "workflow.controller.recoverSaveBeforeCompute"))
+            return false
+        }
+        return await closeDrainedProject(discardEdits: discardEdits)
     }
 
     private func drainForClose(decision: ProjectCloseDecision? = nil) async -> Bool {
@@ -3160,7 +3208,30 @@ public final class ProjectSession {
         return await closeDrainedProject()
     }
 
-    private func closeDrainedProject() async -> Bool {
+    private func pauseProjectSwitchAutosaves() async {
+        draftWriter?.cancel()
+        text?.pauseProjectSwitchAutosave()
+        projectQuick?.pauseProjectSwitchAutosave()
+        chat?.pauseProjectSwitchAutosave()
+        await draftWriter?.value
+        await draftWriteTail?.value
+        await text?.waitForAdmittedWrites()
+        await projectQuick?.waitForAdmittedWrites()
+        await chat?.waitForAdmittedWrites()
+        await audioCreationWriteTail?.value
+        await videoCreationWriteTail?.value
+    }
+
+    private func resumeProjectSwitchAutosaves() {
+        text?.resumeProjectSwitchAutosave()
+        projectQuick?.resumeProjectSwitchAutosave()
+        chat?.resumeProjectSwitchAutosave()
+        if activeDocument?.kind == .image && activeDocument?.draft != draft {
+            scheduleImageDebounce()
+        }
+    }
+
+    private func closeDrainedProject(discardEdits: Bool = false) async -> Bool {
         await drainVideoPreview()
         if text?.hasPendingCandidate == true {
             reportIssue(WorkflowIssue("请先接受或拒绝文字候选，再关闭项目。", code: "state.notice.textDecisionBeforeCloseBrief"))
@@ -3175,10 +3246,16 @@ public final class ProjectSession {
             // A read can finish after close, but an admitted metadata write
             // must finish before its Store and lease are released.
             _ = await workflowOpenTask?.collectionWrite?.value
-            try await workflow?.prepareForClose()
-            try await projectQuick?.prepareForTermination()
-            try await chat?.prepareForTermination()
-            try await flushDraft(to: store)
+            try await workflow?.prepareForClose(discardEdits: discardEdits)
+            try await projectQuick?.prepareForTermination(discardEdits: discardEdits)
+            try await chat?.prepareForTermination(discardEdits: discardEdits)
+            if discardEdits {
+                // Admitted asset/selection writes belong to their owners, even on discard.
+                await selectionWriteTail?.value
+                await metadataWriteTail?.value
+            } else {
+                try await flushDraft(to: store)
+            }
             for (id, outcome) in pendingSaves {
                 try await persist(id: id, outcome: outcome, store: store)
                 pendingSaves.removeValue(forKey: id)
@@ -3290,9 +3367,9 @@ public final class ProjectSession {
 
     /// Audio navigation publishes the recording before releasing this chat's capture owner.
     /// Closing or changing documents must not start recognition as a side effect.
-    private func prepareOwnedAudioNavigation() async -> Bool {
+    private func prepareOwnedAudioNavigation(discardInputs: Bool = false) async -> Bool {
         let capturedID = chatCapture?.id
-        guard await audio?.prepareForNavigation() != false else { return false }
+        guard await audio?.prepareForNavigation(discardInputs: discardInputs) != false else { return false }
         if let capturedID, chatCapture?.id == capturedID {
             chatCapture = nil; chatRecordingSessionID = nil
         }

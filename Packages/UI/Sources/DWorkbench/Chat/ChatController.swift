@@ -291,8 +291,20 @@ public enum ChatGenerationPhase: String, Sendable {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { title = fallback }
         return title + suffix
     }
+    var hasUnwrittenChanges: Bool { mutation != savedMutation }
+    func pauseProjectSwitchAutosave() {
+        debounceGeneration &+= 1
+        debounce?.cancel()
+        debounce = nil
+    }
+    func waitForAdmittedWrites() async { _ = await writeTail?.result }
+    func resumeProjectSwitchAutosave() { if hasUnwrittenChanges { scheduleSave() } }
+
     private func changed(checkpoint: Bool = false) {
         mutation &+= 1
+        scheduleSave(checkpoint: checkpoint)
+    }
+    private func scheduleSave(checkpoint: Bool = false) {
         if checkpoint && debounce != nil { return }
         debounce?.cancel()
         debounceGeneration &+= 1
@@ -1858,10 +1870,10 @@ public enum ChatGenerationPhase: String, Sendable {
             self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error)
         }
     }
-    public func prepareForTermination() async throws {
+    public func prepareForTermination(discardEdits: Bool = false) async throws {
         guard isLoaded else { return }
         guard !isBusy, pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else { throw WorkflowIssue("聊天仍在运行、播放或有待保存结果。", code: "chat.error.chatStillBusy") }
-        try await flush()
+        if !discardEdits { try await flush() }
     }
     /// An explicit endpoint grant is independent of the Wikipedia switch. No auto-connect on load.
     public func connectMCP(endpoint: String, sessionID: UUID, permitted: Bool) async throws {

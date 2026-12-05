@@ -162,6 +162,11 @@ public final class ProjectTextController {
         } catch { present("无法撤销：\(error.localizedDescription)", code: "text.edit.undoFailed", cause: error) }
     }
 
+    func pauseProjectSwitchAutosave() { debounce?.cancel(); debounce = nil }
+    func waitForAdmittedWrites() async { _ = await writeTail?.result }
+    func resumeProjectSwitchAutosave() { if isDirty { scheduleSave() } }
+    var hasUnpublishedRewrite: Bool { pendingRewriteRecord != nil }
+
     private func scheduleSave() {
         debounce?.cancel()
         debounce = Task { [weak self] in

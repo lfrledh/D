@@ -5,6 +5,18 @@ import Foundation
 import ImageIO
 import zlib
 
+#if DEBUG
+/// Monotonic markers for one system open event. No file or project names are recorded.
+public enum FinderOpenTiming {
+    @TaskLocal public static var request: UUID?
+    public static func record(_ stage: String, request id: UUID? = request) {
+        guard let id else { return }
+        NSLog("D_FINDER_OPEN request=%@ stage=%@ uptime_ns=%llu", id.uuidString, stage,
+              DispatchTime.now().uptimeNanoseconds)
+    }
+}
+#endif
+
 /// Internal fault injection points exercise actual durable migration boundaries in CPU tests.
 enum ProjectMigrationCheckpoint: Sendable { case backupDurable, beforePublication, publicationDurable }
 enum ProjectExportCheckpoint: Sendable { case contentDurable(URL), published(URL) }
@@ -140,6 +152,9 @@ public actor ProjectStore {
             }
         }
         lock = try ProjectFiles.lock(in: descriptor)
+        #if DEBUG
+        FinderOpenTiming.record("target-lock-acquired")
+        #endif
         let data = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder()
@@ -196,7 +211,11 @@ public actor ProjectStore {
         let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
         // Ownership of both descriptors has moved to the actor before recovery can throw.
         transferred = true
-        return try await store.recoverOnOpen()
+        let recovered = try await store.recoverOnOpen()
+        #if DEBUG
+        FinderOpenTiming.record("document-loaded")
+        #endif
+        return recovered
     }
 
     public func snapshot() -> ProjectManifest { manifest }
