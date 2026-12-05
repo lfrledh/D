@@ -2,7 +2,9 @@
 
 ## 当前施工线 · D-REL-01 r9
 
-r8 已获用户验收，远端 main 已快进至 `78246706ad0d8c71eb926241cebd2644e310489a`。r9 在同一施工分支实施，完成后由用户审阅再接纳。任务为 [Qwen 首次回答、模型名称和打开项目确认](tasks/D-FIX-04.md)、[546 行文字定稿](tasks/D-UI-TEXT-04.md)、[长聊天 F5](tasks/D-FIX-01.md)及[发布前走查](tasks/D-REL-01.md)。普通试用包仍见下面 r8 记录。麦克风留到 r10，Finder 双击等用户实际试用，I017 按设计方决定留到 1.0 之后。
+r8 已获用户验收，远端 main 已快进至 `78246706ad0d8c71eb926241cebd2644e310489a`。r9 在同一施工分支实施，完成后由用户审阅再接纳。任务为 [Qwen 首次回答、模型名称和打开项目确认](tasks/D-FIX-04.md)、[546 行文字定稿](tasks/D-UI-TEXT-04.md)、[长聊天 F5](tasks/D-FIX-01.md)及[发布前走查](tasks/D-REL-01.md)。普通 Release 的生产源码为 `67ebe7a96168fd779cab3530ef287f1714b79c6b`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用请直接打开[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261205-r9/candidates/67ebe7a96168fd779cab3530ef287f1714b79c6b/D.app)。同目录 Archive 的签名、主程序与七引擎资源已核对。r8 的普通包保留回退。双语截图与模型逐次记录见[本轮审阅页](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261205-r9/review/review.html)。麦克风留到 r10，Finder 双击等用户实际试用，I017 按设计方决定留到 1.0 之后。
+
+r9 中英文各三个从空库开始的真实 Qwen 对话均生成正文并经冷开读回。中英各有一次在自动思考上限后转入正文；两语的推荐设置均可用一次撤销还原整组。I012 的屏外旁白查找仍会卡死。546 行定稿已装入普通包，文字检查仍与一项大小写及两项重复命令冲突。具名材料拖入 Quick 后的错误图仍缺；缺少历史采样字段的旧 Quick 草稿保留原值，补齐推荐按钮需要将 Quick 草稿的写入接口纳入范围。[问题总表](tasks/D-REL-01-issues.tsv)
 
 ## r8 交付时的记录
 
