@@ -159,8 +159,16 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             HostingControlClick.presentKeyWindow(window)
             try await settle()
             let page = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-left-settings" })
-            let advanced = try #require(HostingControlClick.disclosure(
-                label: workflowText(language, "chat.advancedModelSettings"), in: page))
+            let disclosureLabel = workflowText(language, "chat.advancedModelSettings")
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(2))
+            var disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page)
+            while disclosure == nil && clock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+                disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page)
+            }
+            let advanced = try #require(disclosure, "Visible key window: \(window.isVisible && window.isKeyWindow), settings: \(HostingControlClick.displayedStrings(in: page).contains(disclosureLabel))")
             try #require(advanced.performPress() || HostingControlClick.send(to: advanced, in: host))
             try await settle()
             let temperature = try #require(descendants(page).compactMap { $0 as? NSTextField }.first {
