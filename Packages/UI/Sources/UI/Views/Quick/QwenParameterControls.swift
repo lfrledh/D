@@ -1,5 +1,6 @@
 import AppKit
 import DInference
+import Observation
 import DWorkbench
 import SwiftUI
 
@@ -41,10 +42,34 @@ struct QwenBudgetDescription: View {
 /// A numeric field editor owns its own typing undo. Transfer editing only when
 /// applying a recommendation in that same settings group and window.
 @MainActor
+@Observable
 final class QwenSamplingFocus {
-    private let fields = NSMapTable<NSView, NSString>.weakToStrongObjects()
-    private weak var button: NSView?
-    private var owner: String = ""
+    @ObservationIgnored private let fields = NSMapTable<NSView, NSString>.weakToStrongObjects()
+    @ObservationIgnored private weak var button: NSView?
+    @ObservationIgnored private var owner: String = ""
+    private var editGeneration: UInt64 = 0
+
+    /// AppKit may deliver a final setter for an editor after the replacement
+    /// already committed. Only setters built before that replacement expire.
+    func guardingNumericEdit<Value>(_ fieldID: String, _ edit: @escaping (Value) -> Void) -> (Value) -> Void {
+        guard WorkflowQwenSampling.keys.contains(fieldID) else { return edit }
+        let generation = editGeneration
+        return { [weak self] value in
+            guard self?.editGeneration == generation else { return }
+            edit(value)
+        }
+    }
+
+    /// Leaving a number field may echo its formatted display into the new
+    /// binding. Preserve absent raw text unless the user is editing it.
+    func ignoresDisplayEcho(fieldID: String, raw: String?, new: String, displayed: String, editing: Bool) -> Bool {
+        editGeneration > 0 && WorkflowQwenSampling.keys.contains(fieldID) &&
+            raw == nil && !editing && new == displayed
+    }
+
+    func replacedSamplingValues() {
+        editGeneration &+= 1
+    }
 
     func registerField(_ view: NSView, owner: String = "") {
         fields.setObject(owner as NSString, forKey: view)

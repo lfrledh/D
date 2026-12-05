@@ -134,6 +134,74 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         editor.string = ""; accurate()
     }
 
+    @Test func chatSamplingFirstClickReplacesEditedTextAndUndoesAllSix() async throws {
+        var session = ChatSession(title: "Sampling controls")
+        var config = try node()
+        config.parameters.merge([
+            "temperature": .decimal(0.31), "topP": .decimal(0.58), "topK": .integer(8),
+            "minP": .decimal(0.06), "presencePenalty": .decimal(0.4), "repetitionPenalty": .decimal(1.08)
+        ]) { _, value in value }
+        session.configuration = config
+        var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
+        let (chat, model, store, root) = try await fixture(state)
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let view = ChatWorkbenchView(chat: chat, model: model, onChooseModel: {},
+            onSavedAsset: { _ in }, onAssetsChanged: {}, initialSettingsVisible: true)
+        let host = NSHostingView(rootView: view.environment(\.dLanguageStore, language))
+        let window = NSWindow(contentRect: .init(x: 30, y: 30, width: 1100, height: 860),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        @MainActor func settle() async throws {
+            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+        }
+        do {
+            HostingControlClick.presentKeyWindow(window)
+            try await settle()
+            let page = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-left-settings" })
+            let parent = try #require(page as? any NSAccessibilityElementProtocol)
+            let advanced = try #require(HostingControlClick.button(label: workflowText(language, "chat.advancedModelSettings"),
+                inside: .init(native: parent, object: page)))
+            try #require(advanced.performPress() || HostingControlClick.send(to: advanced, in: host))
+            try await settle()
+            let temperature = try #require(descendants(page).compactMap { $0 as? NSTextField }.first {
+                $0.isEditable && $0.stringValue == "0.31"
+            })
+            let beforeModel = try #require(chat.selectedSession?.configuration)
+            let row = try #require(WorkflowQwenSampling.recommended(operationID: config.operationID,
+                thinking: WorkflowQwenSampling.usesThinking(config.parameters)))
+            temperature.selectText(nil)
+            let editor = try #require(temperature.currentEditor() as? NSTextView)
+            try #require(editor === window.firstResponder)
+            editor.insertText("0.3", replacementRange: editor.selectedRange())
+            try await settle()
+            let original = try #require(chat.selectedSession?.configuration?.parameters)
+            let originalText = chat.parameterText
+            try #require(original["temperature"] == .decimal(0.3) && row.count == 6 &&
+                row.allSatisfy { original[$0.key] != $0.value })
+            let button = try #require(HostingControlClick.control("qwen-use-recommended-sampling", in: page))
+            let scroll = try #require(temperature.enclosingScrollView?.documentView)
+            let rect = scroll.convert(window.convertFromScreen(button.frame), from: nil)
+            scroll.scrollToVisible(rect)
+            try await settle()
+            try #require(window.firstResponder === editor)
+            try #require(HostingControlClick.press("qwen-use-recommended-sampling", in: host))
+            try await settle()
+            try #require(row.allSatisfy { chat.selectedSession?.configuration?.parameters[$0.key] == $0.value })
+            let undo = NSSelectorFromString("undo:")
+            try #require(NSApp.sendAction(undo, to: nil, from: NSMenuItem(title: "Undo", action: undo, keyEquivalent: "z")))
+            try await settle()
+            #expect(chat.selectedSession?.configuration?.parameters == original)
+            #expect(chat.parameterText == originalText)
+            #expect(chat.selectedSession?.configuration?.id == beforeModel.id)
+            try await chat.flush()
+        } catch {
+            try await close(store, root: root)
+            throw error
+        }
+        try await close(store, root: root)
+    }
+
     @Test func draftUpdatesDoNotRebuildUnchangedNativeMessageRows() async throws {
         var session = ChatSession(title: "Row isolation")
         for index in 0..<12 {

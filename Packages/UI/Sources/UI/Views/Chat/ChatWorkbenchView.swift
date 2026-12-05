@@ -2359,7 +2359,10 @@ struct ChatWorkbenchView: View {
                     field: field, value: WorkflowParameterPresentation.value(field, node: node),
                     onChange: { value in changeParameter(field.id, value: value, node: node, sessionID: session.id) },
                     raw: raw[field.id],
-                    onRaw: { raw in changeNumeric(field: field, raw: raw, node: node, sessionID: session.id) },
+                    onRaw: samplingFocus.guardingNumericEdit(field.id) { raw in
+                        changeNumeric(field: field, raw: raw, node: node, sessionID: session.id)
+                    },
+                    samplingFocus: samplingFocus,
                     focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
                     focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
                     .id(field.id + "-" + session.id.uuidString)
@@ -2411,6 +2414,7 @@ struct ChatWorkbenchView: View {
                     if replacement.invalid.contains(key) { owner.invalidParameterFields.insert(input) }
                     else { owner.invalidParameterFields.remove(input) }
                 }
+                samplingFocus.replacedSamplingValues()
                 if !owner.invalidParameterFields.contains(where: { $0.hasPrefix(sessionID.uuidString + ":") }) {
                     report(nil, for: sessionID)
                 }
@@ -2803,7 +2807,10 @@ struct ChatWorkbenchView: View {
         if issues[session.id] == nil { newPresetName = "" }
     }
     private func changeParameter(_ key: String, value: WorkflowScalar, node: WorkflowNode, sessionID: UUID) {
-        var copy = node; copy.parameters[key] = value
+        guard chat.selectedSession?.id == sessionID, var copy = chat.selectedSession?.configuration,
+              copy.id == node.id, copy.operationID == node.operationID,
+              copy.parameters["modelID"] == node.parameters["modelID"] else { return }
+        copy.parameters[key] = value
         perform(sessionID: sessionID) { try chat.updateConfiguration(copy, sessionID: sessionID) }
         let fieldKey = sessionID.uuidString + ":" + key
         if issues[sessionID] == nil { chat.invalidParameterFields.remove(fieldKey) }

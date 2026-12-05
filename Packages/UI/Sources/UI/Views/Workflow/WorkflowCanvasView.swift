@@ -2235,7 +2235,10 @@ private struct WorkflowNodeInspector: View {
                                       controller.graph?.nodes.first(where: { $0.id == node.id }) == node else { return }
                                 var edited = node
                                 edited.parameters.merge(row) { _, recommended in recommended }
-                                if edited != node { controller.updateNode(edited, in: graphID) }
+                                if edited != node {
+                                    controller.updateNode(edited, in: graphID)
+                                    samplingFocus.replacedSamplingValues()
+                                }
                             }.disabled(readOnly || !controller.canEditCanvas)
                         }
                     }.workbenchHelp("MODEL-ADVANCED")
@@ -2258,7 +2261,9 @@ private struct WorkflowNodeInspector: View {
             readOnly: readOnly || !controller.canEditCanvas,
             modelChoices: controller.modelChoices.filter { $0.kind == definition.modelKind },
             modelPicker: modelPicker(for: definition.modelKind),
-            onChange: { controller.setParameter(nodeID: node.id, key: field.id, value: $0) })
+            onChange: samplingFocus.guardingNumericEdit(field.id) {
+                controller.setParameter(nodeID: node.id, key: field.id, value: $0)
+            })
             .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
         QwenBudgetDescription(node: node, field: field)
     }

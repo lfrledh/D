@@ -315,7 +315,9 @@ struct QuickGenerationView: View {
                     if let text = snapshot.raw[key] { owner.setFieldText(key, text: text, draftID: draft.id) }
                     owner.setParameter(key, value: value, draftID: draft.id)
                 }
-                return read(owner) == snapshot
+                guard read(owner) == snapshot else { return false }
+                samplingFocus.replacedSamplingValues()
+                return true
             })
     }
 
@@ -324,8 +326,10 @@ struct QuickGenerationView: View {
             modelIdentity: draft.node.parameters["modelID"]?.string, field: field,
             value: WorkflowParameterPresentation.value(field, node: draft.node),
             onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
-            raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
-            sidebarField: true)
+            raw: draft.fieldText[field.id], onRaw: samplingFocus.guardingNumericEdit(field.id) {
+                quick.setFieldText(field.id, text: $0, draftID: draft.id)
+            },
+            samplingFocus: samplingFocus, sidebarField: true)
             .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
         QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
     }
@@ -1004,6 +1008,7 @@ struct QuickParameterField: View {
     let onChange: (WorkflowScalar) -> Void
     let raw: String?
     let onRaw: (String) -> Void
+    var samplingFocus: QwenSamplingFocus? = nil
     var titleOverride: String? = nil
     var hidesTitle = false
     var sidebarField = false
@@ -1022,7 +1027,7 @@ struct QuickParameterField: View {
                 Spacer(minLength: WorkbenchDesign.Space.compactInset)
                 switch field.kind {
                 case .integer, .decimal:
-                    TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) }))
+                    TextField(title, text: numericBinding)
                         .textFieldStyle(.plain).focused($numberFocused)
                         .multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal, WorkbenchDesign.Space.labelInset)
                         .frame(width: WorkbenchDesign.Control.numberFieldWidth, height: WorkbenchDesign.Height.control)
@@ -1097,7 +1102,7 @@ struct QuickParameterField: View {
                 }
             case .flag: Toggle(title, isOn: Binding(get: { if case .flag(let b) = value { b } else { false } }, set: { onChange(.flag($0)) })).labelsHidden()
             case .integer, .decimal:
-                TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) }))
+                TextField(title, text: numericBinding)
                     .textFieldStyle(WorkbenchGlassTextFieldStyle())
                     .focused($numberFocused)
                     .accessibilityIdentifier("quick-field-" + field.id)
@@ -1112,6 +1117,18 @@ struct QuickParameterField: View {
         }
     }
     private var stringBinding: Binding<String> { .init(get: { value.string ?? "" }, set: { onChange(.text($0)) }) }
+    private var numericBinding: Binding<String> {
+        Binding(get: { raw ?? numberString }, set: { text in
+            if let samplingFocus,
+               operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38,
+               samplingFocus.ignoresDisplayEcho(fieldID: field.id, raw: raw, new: text,
+                                                 displayed: numberString, editing: numberFocused) {
+                return
+            }
+            onRaw(text)
+        })
+    }
+
     private var numberString: String { switch value { case .integer(let n): String(n); case .decimal(let n): String(n); default: "" } }
 }
 
