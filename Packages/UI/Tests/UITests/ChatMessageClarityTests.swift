@@ -132,11 +132,12 @@ struct ChatMessageClarityTests {
         #expect(ChatMessageNotices.keys(attempt: value, edited: false, pendingSave: false).contains("invalidFormat"))
     }
     @Test func emptyAnswerNoticeUsesFrozenCauseAndDoesNotRepeatItInTheSummary() {
-        var (_, _, attempt) = fixture()
-        attempt.status = .partial
+        let node = WorkflowNode(operationID: WorkflowModelRoutes.qwen35, title: "Fixture",
+                                parameters: ["maximumOutputTokens": .integer(512)])
+        var attempt = ChatAttempt(sessionID: UUID(), userMessageID: UUID(), assistantMessageID: UUID(),
+            node: node, messagesJSON: "[]", inputs: [:], systemPrompt: "", status: .partial)
         attempt.response = .init(rawText: "reasoning", reasoningText: "reasoning", finishReason: .length)
         attempt.languageEnd = .init(.length)
-        attempt.node.parameters["maximumOutputTokens"] = .integer(512)
         attempt.issue = "length"
         attempt.issueCode = "partial.length"
         let length = ChatMessageNotices.answerNotice(attempt)
