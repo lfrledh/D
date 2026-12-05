@@ -23,13 +23,15 @@ enum WorkflowLanguageOperations {
     static let language = makeLanguage(id: "d.model.language", title: "Qwen2.5 Instruct · 兼容", visual: false)
     static func makeLanguage(id: String, title: String, visual: Bool) -> WorkflowOperation {
         let tokens = tokenDefaults(visual: visual)
+        let sampling = WorkflowQwenSampling.recommended(operationID: id, thinking: true) ?? [:]
         let visualInputs: [WorkflowPortDefinition] = visual ? [
             .init("images", "有序参考图像", kinds: [.image, .list], required: false, assetListKind: .image),
             .init("video", "视频（2 FPS抽帧，无音频理解）", kinds: [.video, .list], required: false, assetListKind: .video)] : []
         let visualFields: [WorkflowFieldDefinition] = visual ? [
-            .init("topK", "Top K", .integer, .integer(0)),
+            .init("thinkingBudgetTokens", "Maximum reasoning tokens", .integer, .integer(0)),
+            .init("topK", "Top K", .integer, sampling["topK"] ?? .integer(0)),
             .init("minP", "Min P", .decimal, .decimal(0)),
-            .init("presencePenalty", "Presence penalty", .decimal, .decimal(0)),
+            .init("presencePenalty", "Presence penalty", .decimal, sampling["presencePenalty"] ?? .decimal(0)),
             .init("repetitionPenalty", "Repetition penalty", .decimal, .decimal(1)),
             .init("minimumPixels", "每图最小像素（0使用模型配置）", .integer, .integer(0)),
             .init("maximumPixels", "每图最大像素（0使用模型配置）", .integer, .integer(0)),
@@ -42,10 +44,16 @@ enum WorkflowLanguageOperations {
             .init("outputMode", "输出", .choice(visual ? ["text", "json", "response"] : ["text", "json"]), .text("text")),
             .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(tokens.input)),
             .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(tokens.output)),
-            .init("temperature", "温度", .decimal, .decimal(0.7)), .init("topP", "Top P", .decimal, .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text),
+            .init("temperature", "温度", .decimal, sampling["temperature"] ?? .decimal(0.7)), .init("topP", "Top P", .decimal, sampling["topP"] ?? .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text),
         validate: { node in
             guard (1...(visual ? 262144 : 32768)).contains(try WorkflowScalarReader.integer("maximumPromptTokens", in: node)),
                   (1...(visual ? 262144 : 8192)).contains(try WorkflowScalarReader.integer("maximumOutputTokens", in: node)) else { throw WorkflowIssue("文字 token 范围无效。", code: "workflow.issue.textTokenRangeInvalid") }
+            if let value = node.parameters["thinkingBudgetTokens"] {
+                guard visual, let budget = value.integer, budget >= 0,
+                      let maximum = node.parameters["maximumOutputTokens"]?.integer, budget <= maximum else {
+                    throw WorkflowIssue("Maximum reasoning tokens must be between zero and the maximum output tokens.", code: "workflow.issue.thinkingBudgetRange")
+                }
+            }
             try WorkflowLimits.nonnegative(WorkflowScalarReader.decimal("temperature", in: node), field: "temperature", node: node)
             guard let mode = node.parameters["outputMode"]?.string, (visual ? ["text", "json", "response"] : ["text", "json"]).contains(mode) else { throw WorkflowIssue("输出模式无效。", code: "workflow.issue.outputModeInvalid") }
             if mode == "json" {

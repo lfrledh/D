@@ -242,6 +242,20 @@ enum ChatMessageNotices {
         return "chat.clarity.notRecorded"
     }
 
+    static func answerNotice(_ attempt: ChatAttempt) -> PartialOutputPresentation.AnswerNotice? {
+        guard attempt.status != .running else { return nil }
+        let terminal = attempt.languageEnd ?? {
+            switch attempt.status {
+            case .cancelled: return WorkflowLanguageEnd(.stopped)
+            case .failed, .interrupted: return WorkflowLanguageEnd(.executionError)
+            default: return nil
+            }
+        }()
+        return PartialOutputPresentation.answerNotice(response: attempt.response, end: terminal,
+            outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer,
+            hasUnseparatedContent: attempt.response == nil && !attempt.rawText.isEmpty)
+    }
+
     static func revisionKey(_ origin: ChatTextRevision.Origin?) -> String {
         switch origin { case .edited: "edited"; case .partialAccepted: "partialSelected"; case nil: "versionSelected" }
     }
@@ -256,11 +270,12 @@ enum ChatMessageNotices {
             case .partial, .interrupted: result.append("partial")
             case .failed: result.append("failed")
             }
-            if attempt.response?.finishReason == .length { result.append("length") }
+            let showsEmptyNotice = !edited && answerNotice(attempt)?.emptyAnswer == true
+            if attempt.response?.finishReason == .length && !showsEmptyNotice { result.append("length") }
             if attempt.response?.finishReason == .incomplete, !result.contains("partial") { result.append("partial") }
             let presentation = ChatChannelPresentation(attempt)
             if revisionOrigin != .edited, presentation.isUnseparatedRaw { result.append(attempt.status == .running ? "preview" : "unparsed") }
-            if attempt.status != .running, revisionOrigin != .edited, !presentation.isUnseparatedRaw, presentation.text.isEmpty { result.append("emptyBody") }
+            if attempt.status != .running, !showsEmptyNotice, revisionOrigin != .edited, !presentation.isUnseparatedRaw, presentation.text.isEmpty { result.append("emptyBody") }
             if presentation.formatReport?.status == .invalid { result.append("invalidFormat") }
             if !(attempt.response?.toolCalls.isEmpty ?? true) { result.append("toolsUnexecuted") }
             if pendingSave || attempt.status == .saving { result.append("notSaved") }
@@ -274,6 +289,7 @@ struct ChatMessageNoticeView: View {
     let attempt: ChatAttempt?
     let keys: [String]
     var reusedSearch: ChatReusedSearchSource? = nil
+    var emptyNoticeInBubble = false
     let openDetails: @MainActor () -> Void
     @Environment(\.dLanguageStore) private var language
     var body: some View {
@@ -291,10 +307,16 @@ struct ChatMessageNoticeView: View {
                 }
                 let summary = keys.map { workflowText(language, ($0.hasPrefix("phase.") ? "chat." : "chat.clarity.") + $0) }.joined(separator: " · ")
                 if let attempt, let end = attempt.languageEnd, end.interrupted {
-                    Text(PartialOutputPresentation.notice(end,
-                        reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
-                        outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
-                        .foregroundStyle(.secondary)
+                    if !emptyNoticeInBubble {
+                        Text(PartialOutputPresentation.notice(end,
+                            reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
+                            outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let issue = attempt.issue {
+                        Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
+                            .foregroundStyle(.red)
+                    }
                     if keys.contains("notSaved") { Text(workflowText(language, "partial.notSaved")).foregroundStyle(.red) }
                 } else if let code = LowMemoryExecutionPresentation.nonExecutionCode(attempt?.executionRecords) {
                     Text(workflowText(language, code)).foregroundStyle(.secondary)

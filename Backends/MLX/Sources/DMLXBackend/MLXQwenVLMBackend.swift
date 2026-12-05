@@ -58,6 +58,14 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
         try QwenVLMModelInventory.validateModel(at: directory, revision: revision)
     }
 
+    static func samplingParameters(for input: TextRequest, seed: UInt64) -> GenerateParameters {
+        GenerateParameters(maxTokens: input.maxTokens, temperature: input.temperature,
+            topP: input.topP, topK: input.topK ?? 0, minP: input.minP ?? 0,
+            repetitionPenalty: input.repetitionPenalty, presencePenalty: input.presencePenalty,
+            presenceContextSize: input.maxTokens, presenceIncludesPrompt: false,
+            normalizedTopKFirst: (input.topK ?? 0) > 0, seed: seed)
+    }
+
     public func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
         try Task.checkCancellation()
         let inventory = try QwenVLMModelInventory.inspect(request, capability: executionCapability)
@@ -226,33 +234,23 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                           input.maxTokens <= inventory.contextLimit - promptTokens else {
                         throw InferenceFailure.invalidRequest("Tokenized visual prompt exceeds configured or model context.")
                     }
-                    let parameters = GenerateParameters(maxTokens: input.maxTokens,
-                                                        temperature: input.temperature, topP: input.topP,
-                                                        topK: input.topK ?? 0, minP: input.minP ?? 0,
-                                                        repetitionPenalty: input.repetitionPenalty,
-                                                        presencePenalty: input.presencePenalty,
-                                                        presenceContextSize: input.maxTokens,
-                                                        presenceIncludesPrompt: false,
-                                                        normalizedTopKFirst: (input.topK ?? 0) > 0,
-                                                        seed: randomSeed)
+                    let parameters = Self.samplingParameters(for: input, seed: randomSeed)
                     await observer(MLXLifecycleEvent(runID: request.id, phase: .generating))
                     try Task.checkCancellation()
+                    let initialBudget = try QwenReasoningBudget.forRequest(input, prepared: prepared,
+                                                                          tokenizer: context.tokenizer)
+                    let layered = input.loadingStrategy == .ssdLayered
+                    let iterator = try initialBudget.iterator(input: prepared, model: context.model,
+                                                              layered: layered, parameters: parameters)
                     let residentStream: AsyncStream<TokenGeneration>?
                     let layeredStream: AsyncThrowingStream<TokenGeneration, Error>?
                     let generationTask: Task<Void, Never>
-                    if input.loadingStrategy == .ssdLayered {
-                        guard let throwingModel = context.model as? any ThrowingLanguageModel else {
-                            throw InferenceFailure.backendFailed("Layered model lacks throwing decode support.")
-                        }
-                        let iterator = try TokenIterator(throwingInput: prepared,
-                            model: throwingModel, parameters: parameters)
+                    if layered {
                         (layeredStream, generationTask) = MLXLMCommon.generateThrowingTokenTask(
                             promptTokenCount: promptTokens, modelConfiguration: context.configuration,
                             tokenizer: context.tokenizer, iterator: iterator)
                         residentStream = nil
                     } else {
-                        let iterator = try TokenIterator(input: prepared, model: context.model,
-                            parameters: parameters)
                         (residentStream, generationTask) = MLXLMCommon.generateTokenTask(
                             promptTokenCount: promptTokens, modelConfiguration: context.configuration,
                             tokenizer: context.tokenizer, iterator: iterator)
@@ -266,14 +264,10 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                             var deliverySeconds: TimeInterval = 0
                             var firstBodyIndex: Int?
                             var firstBodyConsumedUptime: TimeInterval?
-                            guard let openID = context.tokenizer.convertTokenToId("<think>"),
-                                  let closeID = context.tokenizer.convertTokenToId("</think>") else {
-                                throw InferenceFailure.invalidRequest("Qwen tokenizer is missing required response-channel tokens.")
-                            }
+                            var budget = initialBudget
                             var responseStream = QwenResponseStream(
-                                openID: openID, closeID: closeID,
-                                thinking: input.thinking?.enableThinking ?? true,
-                                tools: input.tools)
+                                openID: budget.openID, closeID: budget.closeID,
+                                thinking: budget.inReasoning, tools: input.tools)
                             if let layeredStream {
                               for try await item in layeredStream {
                                 try Task.checkCancellation()
@@ -281,7 +275,7 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                                 case .token(let token):
                                     tokens.append(token)
                                     let parseStarted = ProcessInfo.processInfo.systemUptime
-                                    let partial = try responseStream.acceptPartial(token,
+                                    let partial = try responseStream.acceptPartial(token, hiddenByBudget: budget.record(token),
                                         raw: context.tokenizer.decode(tokenIds: tokens),
                                         decode: { context.tokenizer.decode(tokenIds: $0) })
                                     parsingSeconds += ProcessInfo.processInfo.systemUptime - parseStarted
@@ -305,7 +299,7 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                                 case .token(let token):
                                     tokens.append(token)
                                     let parseStarted = ProcessInfo.processInfo.systemUptime
-                                    let partial = try responseStream.acceptPartial(token,
+                                    let partial = try responseStream.acceptPartial(token, hiddenByBudget: budget.record(token),
                                         raw: context.tokenizer.decode(tokenIds: tokens),
                                         decode: { context.tokenizer.decode(tokenIds: $0) })
                                     parsingSeconds += ProcessInfo.processInfo.systemUptime - parseStarted
@@ -397,10 +391,18 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                             metadata["extraEOSIDs"] = context.configuration.extraEOSTokens.compactMap {
                                 context.tokenizer.convertTokenToId($0)
                             }.sorted().map { String($0) }.joined(separator: ",")
-                            metadata["thinkingOpenTokenID"] = String(openID)
-                            metadata["thinkingCloseTokenID"] = String(closeID)
+                            metadata["thinkingOpenTokenID"] = String(budget.openID)
+                            metadata["thinkingCloseTokenID"] = String(budget.closeID)
                             metadata["effectiveThinking"] = String(input.thinking?.enableThinking ?? true)
-                            return InferenceResult(metadata: metadata, textResponse: finished.response)
+                            let response = finished.response
+                            let end = budget.finalEnd(stopped: stop)
+                            if let limit = budget.limit { metadata["effectiveThinkingBudgetTokens"] = String(limit) }
+                            metadata["reasoningEnd"] = end?.rawValue
+                            return InferenceResult(metadata: metadata, textResponse: TextResponse(
+                                rawText: response.rawText, reasoningText: response.reasoningText,
+                                finalText: response.finalText, toolCalls: response.toolCalls, finishReason: response.finishReason,
+                                effectiveThinkingBudgetTokens: budget.limit, reasoningTokenCount: budget.reasoningCount,
+                                reasoningEnd: end))
                         } catch {
                             generationTask.cancel()
                             await generationTask.value

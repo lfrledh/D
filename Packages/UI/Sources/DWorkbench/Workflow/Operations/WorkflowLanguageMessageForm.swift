@@ -4,7 +4,7 @@ import Foundation
 /// Shared Quick/Canvas form transport. Media are indexes into admitted asset
 /// ports, never arbitrary paths or URLs supplied by a text field.
 enum WorkflowLanguageMessageForm {
-    static let optionalFields: Set<String> = ["messagesJSON", "toolsJSON", "thinking", "reasoningEffort", "preserveThinking", "seed", "memoryBudgetGiB", "loadingStrategy", "chatTemplateOverride", "topK", "minP", "presencePenalty", "repetitionPenalty"]
+    static let optionalFields: Set<String> = ["messagesJSON", "toolsJSON", "thinking", "reasoningEffort", "preserveThinking", "seed", "memoryBudgetGiB", "loadingStrategy", "chatTemplateOverride", "thinkingBudgetTokens", "topK", "minP", "presencePenalty", "repetitionPenalty"]
     static let fields: [WorkflowFieldDefinition] = [
         .init("memoryBudgetGiB", "显式内存预算 GiB（0使用运行时策略）", .integer, .integer(0)),
         .init("loadingStrategy", "加载方式（精度不变）", .choice(["automatic", "resident", "ssdLayered"]), .text("automatic")),
@@ -91,7 +91,9 @@ enum WorkflowLanguageMessageForm {
         let effort: TextReasoningEffort?
         if value == "model" { effort = nil }
         else { guard let parsed = TextReasoningEffort(rawValue: value) else { throw WorkflowIssue("未知的思考强度。", code: "workflow.issue.unknownThinkingEffort") }; effort = parsed }
-        return enabled == nil && preserve == nil && effort == nil ? nil : .init(enableThinking: enabled, reasoningEffort: effort, preserveThinking: preserve)
+        let budget = p["thinkingBudgetTokens"]?.integer
+        guard enabled != nil || preserve != nil || effort != nil || budget != nil else { return nil }
+        return .init(enableThinking: enabled, reasoningEffort: effort, preserveThinking: preserve, thinkingBudgetTokens: budget)
     }
     static func seed(_ p: [String: WorkflowScalar]) throws -> UInt64? {
         let text = p["seed"]?.string ?? ""

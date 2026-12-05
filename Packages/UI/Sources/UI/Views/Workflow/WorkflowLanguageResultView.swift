@@ -1,4 +1,5 @@
 import AppKit
+import DInference
 import DWorkbench
 import SwiftUI
 
@@ -24,6 +25,12 @@ struct WorkflowLanguageResultView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let content {
                 let response = content.response
+                let answerNotice = PartialOutputPresentation.answerNotice(response: response, end: end ?? content.end,
+                    outputLimit: outputLimit, hasUnseparatedContent: response == nil && !content.rawText.isEmpty)
+                if let answerNotice, answerNotice.emptyAnswer {
+                    Label(answerNotice.text(language), systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.primary)
+                }
                 if let answer = response?.finalText, !answer.isEmpty {
                     Text(answer).textSelection(.enabled)
                 } else if content.reasoningOnly, let reasoning = response?.reasoningText {
@@ -33,9 +40,14 @@ struct WorkflowLanguageResultView: View {
                     Text(workflowText(language, "partial.raw")).font(.caption).foregroundStyle(.secondary)
                     Text(content.rawText).textSelection(.enabled)
                 }
+                if let answerNotice, !answerNotice.emptyAnswer {
+                    Text(answerNotice.text(language)).font(.caption).foregroundStyle(.secondary)
+                }
                 if let end = end ?? content.end, end.interrupted {
-                    Text(PartialOutputPresentation.notice(end, reasoningOnly: content.reasoningOnly, outputLimit: outputLimit, language: language))
-                        .font(.caption).foregroundStyle(.secondary)
+                    if answerNotice?.emptyAnswer != true {
+                        Text(PartialOutputPresentation.notice(end, reasoningOnly: content.reasoningOnly, outputLimit: outputLimit, language: language))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(workflowText(language, "partial.contract")).font(.caption).foregroundStyle(.secondary)
                 }
                 if pendingSave { Text(workflowText(language, "partial.notSaved")).font(.caption).foregroundStyle(.red) }
@@ -92,7 +104,8 @@ struct WorkflowCallLanguageResultView: View {
         WorkflowLanguageResultView(store: controller.services.store,
             reference: record.step.outputs["raw"]?.asset,
             transient: value.transient, streaming: value.streaming,
-            end: record.step.languageEnd, pendingSave: value.pendingSave)
+            end: record.step.languageEnd, outputLimit: record.step.node.parameters["maximumOutputTokens"]?.integer,
+            pendingSave: value.pendingSave)
             .id(record.address).id(record.id)
     }
 }
@@ -113,6 +126,51 @@ struct WorkflowCallLanguagePresentation {
 }
 
 enum PartialOutputPresentation {
+    struct AnswerNotice: Equatable {
+        let emptyAnswer: Bool
+        let keys: [String]
+        var limit: Int?
+
+        @MainActor func text(_ language: UILanguageStore?) -> String {
+            let arguments = limit.map { ["limit": String($0)] } ?? [:]
+            return keys.map { workflowText(language, $0, arguments: arguments) }.joined(separator: " ")
+        }
+    }
+
+    static func answerNotice(response: TextResponse?, end: WorkflowLanguageEnd?, outputLimit: Int?,
+                             hasUnseparatedContent: Bool = false) -> AnswerNotice? {
+        guard !hasUnseparatedContent else { return nil }
+        if let answer = response?.finalText, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if response?.reasoningEnd == .budget, let limit = response?.effectiveThinkingBudgetTokens {
+                return AnswerNotice(emptyAnswer: false, keys: ["chat.notice.thinkingBudgetReached"], limit: limit)
+            }
+            return nil
+        }
+        let prefix = "chat.notice.noAnswer"
+        switch end?.cause {
+        case .stopped: return AnswerNotice(emptyAnswer: true, keys: ["partial.stoppedReasoning"])
+        case .executionError: return AnswerNotice(emptyAnswer: true, keys: ["partial.interruptedReasoning"])
+        case .cleanupUnconfirmed, .inputIntegrity, .invalidOutput, .unknown:
+            if let end { return AnswerNotice(emptyAnswer: true, keys: [prefix, end.noticeKey()]) }
+        default: break
+        }
+        if response?.reasoningEnd == .budget, let limit = response?.effectiveThinkingBudgetTokens {
+            return AnswerNotice(emptyAnswer: true, keys: [prefix, "chat.notice.noAnswerAfterBudget"], limit: limit)
+        }
+        if end?.cause == .length || response?.finishReason == .length {
+            if response?.reasoningEnd == .notEnded || (response?.reasoningEnd == nil && response?.reasoningText?.isEmpty == false) {
+                if let outputLimit, outputLimit > 0 {
+                    return AnswerNotice(emptyAnswer: true, keys: [prefix, "chat.notice.outputLimitDuringThinking"], limit: outputLimit)
+                }
+                return AnswerNotice(emptyAnswer: true, keys: [prefix, "partial.lengthReasoning"])
+            }
+            return AnswerNotice(emptyAnswer: true, keys: [prefix, "partial.length"])
+        }
+        if response?.finishReason == .stop || end?.cause == .completed {
+            return AnswerNotice(emptyAnswer: true, keys: [prefix, "chat.notice.noAnswerAfterStop"])
+        }
+        return AnswerNotice(emptyAnswer: true, keys: [prefix])
+    }
     @MainActor static func notice(_ end: WorkflowLanguageEnd, reasoningOnly: Bool,
                                   outputLimit: Int?, language: UILanguageStore?) -> String {
         if end.cause == .length, reasoningOnly, let outputLimit, outputLimit > 0 {

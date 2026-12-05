@@ -23,7 +23,12 @@ public struct TextRequest: Sendable, Codable, Equatable {
     public let messages: [TextMessage]?
     public let tools: [TextToolDefinition]?
     public let thinking: TextThinkingOptions?
+    public var thinkingBudgetTokens: Int? { thinking?.thinkingBudgetTokens }
     public let seed: UInt64?
+    public static func effectiveThinkingBudget(_ requested: Int, maxTokens: Int) -> Int {
+        // Subtraction avoids overflow when called with an unvalidated user-entered integer.
+        requested == 0 ? maxTokens - maxTokens / 4 - (maxTokens % 4 == 0 ? 0 : 1) : requested
+    }
     public internal(set) var loadingStrategy: TextLoadingStrategy?
     /// Literal Jinja template for this request only. Nil selects the installed model default.
     public let chatTemplateOverride: String?
@@ -37,7 +42,7 @@ public struct TextRequest: Sendable, Codable, Equatable {
                 loadingStrategy: TextLoadingStrategy? = nil,
                 chatTemplateOverride: String? = nil,
                 topK: Int? = nil, minP: Float? = nil,
-                presencePenalty: Float? = nil, repetitionPenalty: Float? = nil) {
+                presencePenalty: Float? = nil, repetitionPenalty: Float? = nil, thinkingBudgetTokens: Int? = nil) {
         self.prompt = prompt
         self.maxTokens = maxTokens
         self.temperature = temperature
@@ -52,14 +57,18 @@ public struct TextRequest: Sendable, Codable, Equatable {
         self.visualProcessing = visualProcessing
         self.messages = messages
         self.tools = tools
-        self.thinking = thinking
+        self.thinking = thinkingBudgetTokens.map {
+            TextThinkingOptions(enableThinking: thinking?.enableThinking, reasoningEffort: thinking?.reasoningEffort,
+                                preserveThinking: thinking?.preserveThinking, thinkingBudgetTokens: $0)
+        } ?? thinking
         self.seed = seed
         self.loadingStrategy = loadingStrategy
         self.chatTemplateOverride = chatTemplateOverride
     }
 
     public func validateSampling() throws {
-        guard topK.map({ $0 >= 0 }) ?? true,
+        guard thinkingBudgetTokens.map({ $0 >= 0 && $0 <= maxTokens }) ?? true,
+              topK.map({ $0 >= 0 }) ?? true,
               minP.map({ $0.isFinite && (0...1).contains($0) }) ?? true,
               presencePenalty.map({ $0.isFinite && (-2...2).contains($0) }) ?? true,
               repetitionPenalty.map({ $0.isFinite && $0 > 0 }) ?? true else {

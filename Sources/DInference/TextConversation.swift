@@ -92,14 +92,17 @@ public struct TextThinkingOptions: Sendable, Codable, Equatable {
     public let enableThinking: Bool?
     public let reasoningEffort: TextReasoningEffort?
     public let preserveThinking: Bool?
+    /// Nil keeps the behavior of requests saved before an explicit reasoning budget existed.
+    public let thinkingBudgetTokens: Int?
 
     public init(enableThinking: Bool? = nil, reasoningEffort: TextReasoningEffort? = nil,
-                preserveThinking: Bool? = nil) {
+                preserveThinking: Bool? = nil, thinkingBudgetTokens: Int? = nil) {
         self.enableThinking = enableThinking; self.reasoningEffort = reasoningEffort
-        self.preserveThinking = preserveThinking
+        self.preserveThinking = preserveThinking; self.thinkingBudgetTokens = thinkingBudgetTokens
     }
 }
 
+public enum TextReasoningEnd: String, Sendable, Codable, Equatable { case model, budget, notEnded }
 public enum TextFinishReason: String, Sendable, Codable, Equatable { case stop, length, toolCalls, incomplete }
 public struct TextResponse: Sendable, Codable, Equatable {
     public let rawText: String
@@ -107,10 +110,17 @@ public struct TextResponse: Sendable, Codable, Equatable {
     public let finalText: String?
     public let toolCalls: [TextToolCall]
     public let finishReason: TextFinishReason
+    public let effectiveThinkingBudgetTokens: Int?
+    public let reasoningTokenCount: Int?
+    public let reasoningEnd: TextReasoningEnd?
 
     public init(rawText: String, reasoningText: String? = nil, finalText: String? = nil,
-                toolCalls: [TextToolCall] = [], finishReason: TextFinishReason) {
+                toolCalls: [TextToolCall] = [], finishReason: TextFinishReason,
+                effectiveThinkingBudgetTokens: Int? = nil, reasoningTokenCount: Int? = nil,
+                reasoningEnd: TextReasoningEnd? = nil) {
         self.rawText = rawText; self.reasoningText = reasoningText; self.finalText = finalText
         self.toolCalls = toolCalls; self.finishReason = finishReason
+        self.effectiveThinkingBudgetTokens = effectiveThinkingBudgetTokens
+        self.reasoningTokenCount = reasoningTokenCount; self.reasoningEnd = reasoningEnd
     }
 }

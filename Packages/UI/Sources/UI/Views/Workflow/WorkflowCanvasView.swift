@@ -2228,6 +2228,15 @@ private struct WorkflowNodeInspector: View {
                 if !advanced.isEmpty {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
                         ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition) }
+                        if let graphID = controller.graph?.id {
+                            QwenSamplingControls(node: node) { row in
+                                guard !readOnly, controller.canEditCanvas, controller.graph?.id == graphID,
+                                      controller.graph?.nodes.first(where: { $0.id == node.id }) == node else { return }
+                                var edited = node
+                                edited.parameters.merge(row) { _, recommended in recommended }
+                                if edited != node { controller.updateNode(edited, in: graphID) }
+                            }.disabled(readOnly || !controller.canEditCanvas)
+                        }
                     }.workbenchHelp("MODEL-ADVANCED")
                 }
             } else {
@@ -2241,7 +2250,7 @@ private struct WorkflowNodeInspector: View {
         }
     }
 
-    private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode, definition: WorkflowOperationDefinition) -> some View {
+    @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode, definition: WorkflowOperationDefinition) -> some View {
         WorkflowFieldEditor(field: field, operationID: node.operationID,
             modelIdentity: node.parameters["modelID"]?.string,
             value: WorkflowParameterPresentation.value(field, node: node),
@@ -2249,6 +2258,7 @@ private struct WorkflowNodeInspector: View {
             modelChoices: controller.modelChoices.filter { $0.kind == definition.modelKind },
             modelPicker: modelPicker(for: definition.modelKind),
             onChange: { controller.setParameter(nodeID: node.id, key: field.id, value: $0) })
+        QwenBudgetDescription(node: node, field: field)
     }
 
     @ViewBuilder
@@ -3573,8 +3583,8 @@ enum WorkflowCanvasPresentation {
     }
 
     @MainActor static func fieldHelp(operationID: String, field: WorkflowFieldDefinition, language: UILanguageStore?) -> String? {
-        guard field.id == "referenceAutoFit" else { return nil }
-        return workflowText(language, "workflow.operation.\(operationID).field.referenceAutoFit.help")
+        guard field.id == "referenceAutoFit" || field.id == "thinkingBudgetTokens" else { return nil }
+        return workflowText(language, "workflow.operation.\(operationID).field.\(field.id).help")
     }
 
     @MainActor static func portTitle(

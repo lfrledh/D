@@ -131,6 +131,70 @@ struct ChatMessageClarityTests {
         value.status = .completed; value.outputFormat = .init(kind: .json)
         #expect(ChatMessageNotices.keys(attempt: value, edited: false, pendingSave: false).contains("invalidFormat"))
     }
+    @Test func emptyAnswerNoticeUsesFrozenCauseAndDoesNotRepeatItInTheSummary() {
+        var (_, _, attempt) = fixture()
+        attempt.status = .partial
+        attempt.response = .init(rawText: "reasoning", reasoningText: "reasoning", finishReason: .length)
+        attempt.languageEnd = .init(.length)
+        let length = ChatMessageNotices.answerNotice(attempt)
+        #expect(length?.emptyAnswer == true)
+        #expect(length?.keys.first == "chat.notice.noAnswer")
+        let keys = ChatMessageNotices.keys(attempt: attempt, edited: false, pendingSave: true)
+        #expect(!keys.contains("emptyBody") && !keys.contains("length") && keys.contains("notSaved"))
+
+        attempt.languageEnd = .init(.stopped)
+        #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["partial.stoppedReasoning"])
+        attempt.languageEnd = .init(.executionError)
+        #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["partial.interruptedReasoning"])
+        attempt.response = .init(rawText: "", finishReason: .stop)
+        attempt.languageEnd = .init(.completed)
+        #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["chat.notice.noAnswer", "chat.notice.noAnswerAfterStop"])
+
+        attempt.response = .init(rawText: "raw", finalText: "", finishReason: .stop,
+            effectiveThinkingBudgetTokens: 17, reasoningTokenCount: 17, reasoningEnd: .budget)
+        let exhausted = ChatMessageNotices.answerNotice(attempt)
+        #expect(exhausted?.keys == ["chat.notice.noAnswer", "chat.notice.noAnswerAfterBudget"] && exhausted?.limit == 17)
+        attempt.response = .init(rawText: "raw", finalText: "answer", finishReason: .stop,
+            effectiveThinkingBudgetTokens: 17, reasoningTokenCount: 17, reasoningEnd: .budget)
+        #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["chat.notice.thinkingBudgetReached"])
+        attempt.response = nil
+        attempt.rawText = "unfinished raw"
+        #expect(ChatMessageNotices.answerNotice(attempt) == nil)
+    }
+
+    @Test func reasoningAllocationTracksActualFieldsAndKeepsLegacyBudgetAbsent() {
+        var node = WorkflowNode(operationID: WorkflowModelRoutes.qwen35, title: "model",
+            parameters: ["maximumOutputTokens": .integer(4096), "thinking": .text("model")])
+        #expect(QwenBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.unlimited")
+        #expect(node.parameters["thinkingBudgetTokens"] == nil)
+        node.parameters["thinkingBudgetTokens"] = .integer(0)
+        for (limit, reserve) in [(4096, 1024), (64, 16), (1, 1)] {
+            let value = QwenBudgetDescription.allocation(node: node, raw: ["maximumOutputTokens": String(limit)])
+            #expect(value.arguments == ["reasoning": String(limit - reserve), "answer": String(reserve)])
+        }
+        #expect(QwenBudgetDescription.allocation(node: node, raw: ["thinkingBudgetTokens": "4097"]).key == "workflow.issue.thinkingBudgetRange")
+        node.parameters["thinking"] = .text("off")
+        #expect(QwenBudgetDescription.allocation(node: node, raw: [:]).key == "chat.thinkingBudget.thinkingOff")
+    }
+
+    @Test func recommendedSamplingIsOneReversibleChange() throws {
+        final class Owner { var values: QwenSamplingEdit.Values = ["topP": .decimal(0.75)] }
+        let owner = Owner(), manager = UndoManager()
+        manager.groupsByEvent = false
+        let previous = owner.values
+        let recommended = try #require(WorkflowQwenSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
+        #expect(recommended.count == 6)
+        manager.beginUndoGrouping()
+        QwenSamplingEdit.apply(to: owner, undo: manager, name: "Sampling", before: previous, after: recommended,
+            read: { $0.values }, write: { $0.values = $1; return true })
+        manager.endUndoGrouping()
+        #expect(owner.values == recommended)
+        manager.undo()
+        #expect(owner.values == previous && !manager.canUndo && manager.canRedo)
+        manager.redo()
+        #expect(owner.values == recommended)
+    }
+
     @Test func activeStageDoesNotClaimGenerationWhileWaitingForPermission() {
         var (_, _, attempt) = fixture(); attempt.status = .running; attempt.response = nil; attempt.rawText = ""
         for phase in [ChatGenerationPhase.preparing, .awaitingLowMemoryDecision, .lowMemoryExecution, .stopping, .saving] {

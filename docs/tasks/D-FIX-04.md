@@ -319,4 +319,6 @@ K3 只在组件层核对一件事：当前项目有未保存的改动时，经�
 
 ## 记录
 
-（各项结果与截图写在这里。）
+K1 的推荐值仅用于新建 Qwen3.5/3.8 设置或用户点击推荐按钮。Qwen3.8 的思考行使用存在惩罚 0，关闭思考时用 1.5，依据固定模型说明第 251–253、500–503 行。[固定修订模型说明](https://huggingface.co/Qwen/Qwen3.8-27B/blob/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/README.md)
+
+证据根为 `D-Development/AgentTrials/D-REL-01/run-20261205-r9`。已在真实采样器的常驻与分层两种参数下核对 logits、Top K 和 Min P。通过同一 KV 状态注入收尾的测试在 CPU 上执行，覆盖模型自行结束、关闭思考、额度耗尽、合成文本仅入原始记录等路径。证据为 `tests/sampling-r9.xcresult`、`tests/budget-recheck.xcresult`。

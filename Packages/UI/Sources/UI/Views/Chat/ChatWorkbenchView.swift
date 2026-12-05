@@ -532,6 +532,10 @@ struct ChatWorkbenchView: View {
     @State private var lastBodyWidth: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openWorkbenchSettings) private var openSettings
+    @State private var advancedModelSettingsExpanded = false
+    @State private var limitFocusRequest: UUID?
+    @State private var limitFocusSessionID: UUID?
+    @Environment(\.undoManager) private var samplingUndo
     @State private var contextExpanded = false
     @State private var organizationExpanded = false
     @State private var organizationRequest = 0
@@ -972,6 +976,11 @@ struct ChatWorkbenchView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.onChange(of: organizationRequest) { _, _ in proxy.scrollTo("conversation-organization", anchor: .top) }
+                .onChange(of: limitFocusRequest, initial: true) { _, request in
+                    if request != nil, let owner = limitFocusSessionID, session?.id == owner {
+                        proxy.scrollTo("maximumOutputTokens-" + owner.uuidString, anchor: .center)
+                    }
+                }
         }
     }
 
@@ -2107,7 +2116,14 @@ struct ChatWorkbenchView: View {
         return ChatBubbleLayout(user: message.role == .user) {
             ChatMessageChrome(user: message.role == .user, latestAnswer: latestAnswer) { open in
                 ChatMessageContent(message: message, attempt: attempt,
-                    selectedAnswer: selectedAnswer, onPreview: { present(.preview($0)) })
+                    selectedAnswer: selectedAnswer, onPreview: { present(.preview($0)) }, onAdjustLimits: {
+                        guard chat.state.selectedSessionID == session.id else { return }
+                        preparationTab = .settings
+                        showSidebar = true
+                        advancedModelSettingsExpanded = true
+                        limitFocusSessionID = session.id
+                        limitFocusRequest = UUID()
+                    })
                     .chatMeasured(selectedAnswer?.revisionID != nil
                         ? "adopted-version-\(message.id.uuidString)" : "original-version-\(message.id.uuidString)", probe: layoutProbe)
                     .padding(.horizontal, WorkbenchDesign.Space.wideLabelInset).padding(.vertical, WorkbenchDesign.Chat.bubbleVerticalInset)
@@ -2135,6 +2151,7 @@ struct ChatWorkbenchView: View {
             } footer: {
                 if !noticeKeys.isEmpty || attempt?.issue != nil || attempt?.automaticSearch?.noticeKey != nil || reusedSearch != nil {
                     ChatMessageNoticeView(attempt: attempt, keys: noticeKeys, reusedSearch: reusedSearch,
+                        emptyNoticeInBubble: selectedAnswer?.revisionID == nil && attempt.flatMap(ChatMessageNotices.answerNotice)?.emptyAnswer == true,
                         openDetails: { commands.first { $0.id == "details" }?.action?() })
                         .chatMeasured("attempt-status-\(attempt?.id.uuidString ?? "none")", probe: layoutProbe)
                 }
@@ -2172,6 +2189,12 @@ struct ChatWorkbenchView: View {
                 Divider()
                 LabeledContent(clarity("state"), value: status(attempt))
                 LabeledContent(label("finish", "结束原因"), value: workflowText(language, ChatMessageNotices.finishKey(attempt)))
+                LabeledContent(clarity("reasoningTokens"), value: attempt.response?.reasoningTokenCount.map {
+                    workflowText(language, "chat.clarity.reasoningTokenCount", arguments: ["count": String($0)])
+                } ?? clarity("notRecorded"))
+                LabeledContent(clarity("reasoningEnd"), value: attempt.response?.reasoningEnd.map {
+                    clarity("reasoningEnd." + $0.rawValue)
+                } ?? clarity("notRecorded"))
                 if chat.hasUnsavedResult(attempt.id) || attempt.status == .saving { Text(clarity("notSaved")) }
                 if let issue = attempt.issue { WorkbenchIssueText(raw: issue, key: LowMemoryExecutionPresentation.nonExecutionCode(attempt.executionRecords) ?? attempt.issueCode, arguments: attempt.issueArguments ?? [:]).foregroundStyle(.red).textSelection(.enabled) }
                 if chat.hasUnsavedResult(attempt.id), let issue = chat.saveIssue { WorkbenchIssueText(raw: issue, key: chat.saveIssueCode, arguments: chat.saveIssueArguments ?? [:]).textSelection(.enabled) }
@@ -2225,7 +2248,7 @@ struct ChatWorkbenchView: View {
                     .disclosureGroupStyle(ChatSettingsDisclosureStyle())
                     .id(session.id.uuidString + ":organization").id("conversation-organization")
                 separator
-                DisclosureGroup(newLabel("advancedModelSettings")) {
+                DisclosureGroup(newLabel("advancedModelSettings"), isExpanded: $advancedModelSettingsExpanded) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                         parameterFields(session, definition: definition, advanced: false)
                         parameterFields(session, definition: definition, advanced: true)
@@ -2318,11 +2341,15 @@ struct ChatWorkbenchView: View {
 
     @ViewBuilder private func parameterFields(_ session: ChatSession, definition: WorkflowOperationDefinition?, advanced: Bool) -> some View {
         if let node = session.configuration, let definition {
-            let common = Set(["maximumOutputTokens", "temperature", "topP"])
-            ForEach(definition.fields.filter {
-                !["modelID", "task", "messagesJSON", "outputMode"].contains($0.id)
-                    && (advanced != common.contains($0.id))
-            }) { field in
+            let common = ["thinking", "maximumOutputTokens", "thinkingBudgetTokens", "temperature", "topP"]
+            let fields = advanced ? definition.fields.filter {
+                !["modelID", "task", "messagesJSON", "outputMode"].contains($0.id) && !common.contains($0.id)
+            } : common.compactMap { key in definition.fields.first { $0.id == key } }
+            let prefix = session.id.uuidString + ":"
+            let raw = Dictionary(uniqueKeysWithValues: chat.parameterText.compactMap { key, value -> (String, String)? in
+                key.hasPrefix(prefix) ? (String(key.dropFirst(prefix.count)), value) : nil
+            })
+            ForEach(fields) { field in
                 if field.id == "toolsJSON" {
                     Text(newLabel("customTools")).font(.subheadline)
                     Text(label("toolsUnexecuted", "仅向模型提供声明；此字段尚未接通自动执行。右侧工具仍可手动运行。")).font(.caption).foregroundStyle(.secondary)
@@ -2331,10 +2358,63 @@ struct ChatWorkbenchView: View {
                     modelIdentity: node.parameters["modelID"]?.string,
                     field: field, value: WorkflowParameterPresentation.value(field, node: node),
                     onChange: { value in changeParameter(field.id, value: value, node: node, sessionID: session.id) },
-                    raw: chat.parameterText[session.id.uuidString + ":" + field.id],
-                    onRaw: { raw in changeNumeric(field: field, raw: raw, node: node, sessionID: session.id) })
+                    raw: raw[field.id],
+                    onRaw: { raw in changeNumeric(field: field, raw: raw, node: node, sessionID: session.id) },
+                    focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
+                    focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
+                    .id(field.id + "-" + session.id.uuidString)
+                QwenBudgetDescription(node: node, field: field, raw: raw)
+            }
+            if !advanced {
+                QwenSamplingControls(node: node, raw: raw) { row in
+                    applySampling(row, sessionID: session.id, node: node)
+                }
             }
         }
+    }
+
+    private func applySampling(_ row: [String: WorkflowScalar], sessionID: UUID, node: WorkflowNode) {
+        let keys = Set(row.keys)
+        func current(_ owner: ChatController) -> WorkflowNode? {
+            guard owner.selectedSession?.id == sessionID, let current = owner.selectedSession?.configuration,
+                  current.id == node.id, current.operationID == node.operationID,
+                  current.parameters["modelID"] == node.parameters["modelID"] else { return nil }
+            return current
+        }
+        func read(_ owner: ChatController) -> QwenSamplingEdit.Snapshot? {
+            guard let current = current(owner) else { return nil }
+            var result = QwenSamplingEdit.Snapshot(values: current.parameters.filter { keys.contains($0.key) })
+            for key in keys {
+                let input = sessionID.uuidString + ":" + key
+                result.raw[key] = owner.parameterText[input]
+                if owner.invalidParameterFields.contains(input) { result.invalid.insert(key) }
+            }
+            return result
+        }
+        guard current(chat) == node, let before = read(chat) else { return }
+        QwenSamplingEdit.apply(to: chat, undo: samplingUndo, name: workflowText(language, "chat.sampling.useRecommended"),
+            before: before, after: .init(values: row), read: read,
+            write: { owner, replacement in
+                guard var updated = current(owner) else { return false }
+                for key in keys { updated.parameters[key] = replacement.values[key] }
+                do {
+                    try owner.updateConfiguration(updated, sessionID: sessionID)
+                } catch {
+                    report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error),
+                        arguments: ChatToolIssue.arguments(error) ?? [:])
+                    return false
+                }
+                for key in keys {
+                    let input = sessionID.uuidString + ":" + key
+                    owner.parameterText[input] = replacement.raw[key]
+                    if replacement.invalid.contains(key) { owner.invalidParameterFields.insert(input) }
+                    else { owner.invalidParameterFields.remove(input) }
+                }
+                if !owner.invalidParameterFields.contains(where: { $0.hasPrefix(sessionID.uuidString + ":") }) {
+                    report(nil, for: sessionID)
+                }
+                return true
+            })
     }
 
     private func closedComposer(_ session: ChatSession) -> some View {

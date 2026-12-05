@@ -66,6 +66,7 @@ struct ChatMessageContent: View {
     let attempt: ChatAttempt?
     var selectedAnswer: ChatSelectedAnswer? = nil
     let onPreview: (WorkflowAssetReference) -> Void
+    var onAdjustLimits: (() -> Void)? = nil
 
     @State private var reasoningExpanded = false
     @Environment(\.colorScheme) private var colorScheme
@@ -94,6 +95,12 @@ struct ChatMessageContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            let notice = selectedAnswer?.revisionID == nil ? attempt.flatMap(ChatMessageNotices.answerNotice) : nil
+            if let notice, notice.emptyAnswer {
+                HStack(alignment: .firstTextBaseline, spacing: WorkbenchDesign.Space.block) {
+                    emptyNoticeContent(notice)
+                }
+            }
             if selectedAnswer?.revisionID != nil {
                 ChatMarkdownView(messageID: message.id, text: primaryText,
                                  rawText: primaryText, isStreaming: false)
@@ -102,28 +109,47 @@ struct ChatMessageContent: View {
             }
             if let reasoning = recordedReasoning {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
-                    if attempt?.response?.finalText?.isEmpty != false {
-                        Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
+                    if notice?.emptyAnswer == true {
+                        HStack {
+                            Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
+                            copyReasoningButton(reasoning)
+                        }
                         Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
                     } else {
                         DisclosureGroup(label("reasoning", "思考过程"), isExpanded: $reasoningExpanded) {
                             Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(reasoning, forType: .string)
-                            } label: {
-                                Image(systemName: "doc.on.doc").font(.system(size: WorkbenchDesign.Icon.compactAction))
-                                    .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
-                            }
-                            .buttonStyle(ChatMessageIconStyle()).help(label("copyReasoning", "复制思考内容"))
-                            .accessibilityLabel(label("copyReasoning", "复制思考内容"))
+                            copyReasoningButton(reasoning)
                         }
                     }
                 }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
+            if let notice, !notice.emptyAnswer {
+                Text(notice.text(language)).font(.caption).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("chat-message-content-\(message.id.uuidString)")
+    }
+
+    @ViewBuilder private func emptyNoticeContent(_ notice: PartialOutputPresentation.AnswerNotice) -> some View {
+        Label(notice.text(language), systemImage: "exclamationmark.triangle.fill")
+            .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
+        if let onAdjustLimits {
+            Button(workflowText(language, "chat.notice.adjustLimits"), action: onAdjustLimits)
+                .fixedSize().accessibilityIdentifier("chat-adjust-output-limits")
+        }
+    }
+
+    private func copyReasoningButton(_ reasoning: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(reasoning, forType: .string)
+        } label: {
+            Image(systemName: "doc.on.doc").font(.system(size: WorkbenchDesign.Icon.compactAction))
+                .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+        }
+        .buttonStyle(ChatMessageIconStyle()).help(label("copyReasoning", "复制思考内容"))
+        .accessibilityLabel(label("copyReasoning", "复制思考内容"))
     }
 
     private var sourceContent: some View {

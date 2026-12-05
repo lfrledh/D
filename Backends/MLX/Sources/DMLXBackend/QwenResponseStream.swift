@@ -56,9 +56,11 @@ struct QwenResponseStream {
         return scan(delta)
     }
 
-    mutating func acceptPartial(_ token: Int, raw: String,
+    mutating func acceptPartial(_ token: Int, hiddenByBudget: Bool = false, raw: String,
                                 decode: ([Int]) -> String) throws -> InferenceOutput? {
-        let text = try accept(token, decode: decode) ?? ""
+        // Consume the injected channel marker, but keep the explanatory text
+        // and its surrounding newlines in raw alone.
+        let text = hiddenByBudget && token != closeID ? "" : try accept(token, decode: decode) ?? ""
         return try partial(raw: raw, text: text, final: false, decode: decode)
     }
 

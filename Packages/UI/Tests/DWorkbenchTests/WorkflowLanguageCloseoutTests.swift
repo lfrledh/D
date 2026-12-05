@@ -25,6 +25,40 @@ struct WorkflowLanguageCloseoutTests {
         }
     }
 
+    @Test func reasoningDefaultsAndHistoricalRequests() throws {
+        for (id, thinkingPresence) in [(WorkflowModelRoutes.qwen35, 1.5), (WorkflowModelRoutes.qwen38, 0)] {
+            var node = try #require(WorkflowRegistry.standard.operation(id)).definition.makeNode()
+            let row = try #require(WorkflowQwenSampling.recommended(operationID: id, thinking: true))
+            #expect(row.count == 6)
+            #expect(row.allSatisfy { node.parameters[$0.key] == $0.value })
+            #expect(row["presencePenalty"] == .decimal(thinkingPresence))
+            let off = try #require(WorkflowQwenSampling.recommended(operationID: id, thinking: false))
+            #expect(off["temperature"] == .decimal(0.7) && off["topP"] == .decimal(0.8))
+            #expect(node.parameters["thinkingBudgetTokens"] == .integer(0))
+            #expect(try WorkflowLanguageMessageForm.thinking(node.parameters)?.thinkingBudgetTokens == 0)
+            node.parameters["temperature"] = .decimal(0.7)
+            node.parameters["topK"] = .integer(0)
+            node.parameters["presencePenalty"] = .decimal(0)
+            node.parameters.removeValue(forKey: "thinkingBudgetTokens")
+            let restored = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+            #expect(restored.parameters == node.parameters)
+            #expect(try WorkflowLanguageMessageForm.thinking(restored.parameters)?.thinkingBudgetTokens == nil)
+            try WorkflowRegistry.standard.validate(restored)
+            for budget in [-1, 4097] {
+                node.parameters["thinkingBudgetTokens"] = .integer(budget)
+                do {
+                    try WorkflowRegistry.standard.validate(node)
+                    Issue.record("Out-of-range reasoning budget was accepted")
+                } catch let issue as WorkflowIssue { #expect(issue.code == "workflow.issue.thinkingBudgetRange") }
+            }
+        }
+        for (maximum, limit) in [(4096, 3072), (64, 48), (1, 0)] {
+            #expect(TextRequest.effectiveThinkingBudget(0, maxTokens: maximum) == limit)
+            #expect(TextRequest.effectiveThinkingBudget(maximum, maxTokens: maximum) == maximum)
+        }
+        #expect(WorkflowQwenSampling.recommended(operationID: "d.model.language", thinking: true) == nil)
+    }
+
     @Test func layeredSupportUsesExactProfileAndPreservesSavedChoice() throws {
         let profiles = try TextModelProfiles.registeredVLM()
         #expect(profiles.contains { $0.quantizationBits == 4 })

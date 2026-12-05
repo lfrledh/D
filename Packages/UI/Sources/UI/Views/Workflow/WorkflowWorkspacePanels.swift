@@ -48,6 +48,9 @@ enum WorkflowParameterPresentation {
     /// Project the existing execution fallback without migrating or editing that node.
     static func value(_ field: WorkflowFieldDefinition, node: WorkflowNode) -> WorkflowScalar {
         if let value = node.parameters[field.id] { return value }
+        if field.id == "thinkingBudgetTokens", let output = node.parameters["maximumOutputTokens"] {
+            return output
+        }
         if field.id == "memoryStrategySelection",
            ExternalVideoExecutionProfile.allCases.contains(where: { WorkflowVideoRecipe(profile: $0).operationID == node.operationID }) {
             return .text("fixed")

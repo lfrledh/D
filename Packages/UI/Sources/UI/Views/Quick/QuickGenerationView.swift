@@ -14,6 +14,7 @@ struct QuickGenerationView: View {
         var feedbackValid = true
     }
 
+    @Environment(\.undoManager) private var samplingUndo
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
     @Binding var selectedResults: [QuickCategory: WorkflowAssetReference]
@@ -266,6 +267,9 @@ struct QuickGenerationView: View {
                     }) { field in
                         parameterField(field, draft: draft)
                     }
+                    QwenSamplingControls(node: draft.node, raw: draft.fieldText) { row in
+                        applySampling(row, draft: draft)
+                    }.disabled(!WorkflowQwenSampling.keys.allSatisfy { draft.node.parameters[$0] != nil })
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
                        definition.fields.contains(where: { $0.id == "outputMode" }), draft.node.parameters["outputMode"]?.string == "json" {
                         WorkflowNodeDataEditor(node: Binding(get: { draft.node }, set: {
@@ -281,13 +285,48 @@ struct QuickGenerationView: View {
         }
     }
 
-    private func parameterField(_ field: WorkflowFieldDefinition, draft: QuickDraft) -> some View {
+    private func applySampling(_ row: [String: WorkflowScalar], draft: QuickDraft) {
+        let keys = Set(row.keys)
+        func current(_ owner: QuickGenerationController) -> QuickDraft? {
+            guard let value = owner.draft, value.id == draft.id, value.node.id == draft.node.id,
+                  value.node.operationID == draft.node.operationID,
+                  value.node.parameters["modelID"] == draft.node.parameters["modelID"] else { return nil }
+            return value
+        }
+        func read(_ owner: QuickGenerationController) -> QwenSamplingEdit.Snapshot? {
+            guard let value = current(owner) else { return nil }
+            return .init(values: value.node.parameters.filter { keys.contains($0.key) },
+                         raw: value.fieldText.filter { keys.contains($0.key) })
+        }
+        guard current(quick) == draft, let before = read(quick), before.values.count == row.count else { return }
+        var after = QwenSamplingEdit.Snapshot(values: row)
+        for key in before.raw.keys {
+            switch row[key] {
+            case .integer(let n): after.raw[key] = String(n)
+            case .decimal(let n): after.raw[key] = String(n)
+            default: return
+            }
+        }
+        QwenSamplingEdit.apply(to: quick, undo: samplingUndo, name: workflowText(language, "chat.sampling.useRecommended"),
+            before: before, after: after, read: read,
+            write: { owner, snapshot in
+                guard current(owner) != nil else { return false }
+                for (key, value) in snapshot.values {
+                    if let text = snapshot.raw[key] { owner.setFieldText(key, text: text, draftID: draft.id) }
+                    owner.setParameter(key, value: value, draftID: draft.id)
+                }
+                return read(owner) == snapshot
+            })
+    }
+
+    @ViewBuilder private func parameterField(_ field: WorkflowFieldDefinition, draft: QuickDraft) -> some View {
         QuickParameterField(ownerID: draft.id, operationID: draft.node.operationID,
             modelIdentity: draft.node.parameters["modelID"]?.string, field: field,
             value: WorkflowParameterPresentation.value(field, node: draft.node),
             onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
             raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
             sidebarField: true)
+        QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
     }
 
     private var center: some View {
@@ -967,6 +1006,8 @@ struct QuickParameterField: View {
     var titleOverride: String? = nil
     var hidesTitle = false
     var sidebarField = false
+    var focusRequest: UUID? = nil
+    var focusHandled: ((UUID) -> Void)? = nil
     @FocusState private var numberFocused: Bool
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -1055,7 +1096,17 @@ struct QuickParameterField: View {
                 }
             case .flag: Toggle(title, isOn: Binding(get: { if case .flag(let b) = value { b } else { false } }, set: { onChange(.flag($0)) })).labelsHidden()
             case .integer, .decimal:
-                TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) })).textFieldStyle(WorkbenchGlassTextFieldStyle())
+                TextField(title, text: Binding(get: { raw ?? numberString }, set: { onRaw($0) }))
+                    .textFieldStyle(WorkbenchGlassTextFieldStyle())
+                    .focused($numberFocused)
+                    .accessibilityIdentifier("quick-field-" + field.id)
+                    .task(id: focusRequest) {
+                        guard let request = focusRequest else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        numberFocused = true
+                        focusHandled?(request)
+                    }
             }
         }
     }
