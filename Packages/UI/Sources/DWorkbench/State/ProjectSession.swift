@@ -123,7 +123,7 @@ public final class ProjectSession {
     public private(set) var workflow: WorkflowController?
     public private(set) var workflowOpeningID = UUID()
     #if DEBUG
-    public private(set) var finderFrameRequest: UUID?
+    @ObservationIgnored public private(set) var finderFrameRequest: UUID?
     public func recordFinderCanvasDraw(request: UUID, opening: UUID) {
         guard finderFrameRequest == request, workflowOpeningID == opening else { return }
         finderFrameRequest = nil
@@ -3145,13 +3145,29 @@ public final class ProjectSession {
             if asking, let oldStore, store === oldStore { resumeProjectSwitchAutosaves() }
         }
         if let confirmUnsaved, store != nil {
+            // Resolve an active operation under its existing wait/cancel decision first.
+            // Its immutable result is never part of a later decision to discard editor input.
+            if isBusy {
+                // An unrelated run must not reject editable audio notes merely because
+                // its owner needs draining. Only a live capture must finish before waiting.
+                if (audio?.requiresCaptureDrain == true || chatCapture != nil), !(await prepareOwnedAudioNavigation()) {
+                    if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
+                    return false
+                }
+                guard await drainForClose(decision: decision) else { audio?.resumeAdmissions(); return false }
+                audio?.resumeAdmissions()
+            }
             asking = true
             await pauseProjectSwitchAutosaves()
             if hasUnsavedDocumentEdits || workflow?.hasUnwrittenChanges == true
                 || chat?.hasUnwrittenChanges == true || projectQuick?.hasUnwrittenChanges == true {
                 switch await confirmUnsaved() {
                 case .cancel: return false
-                case .save: break
+                case .save:
+                    if let audio, !(await audio.saveInputBeforeProjectSwitch()) {
+                        if let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
+                        return false
+                    }
                 case .discard: discardEdits = true
                 }
             }
@@ -3160,10 +3176,8 @@ public final class ProjectSession {
             if let audio, let message = audio.errorMessage { reportIssue(.init(message, code: audio.errorCode, arguments: audio.errorArguments)) }
             return false
         }
-        // A run can finish while draining. Its output always follows the normal save path.
-        let drainingWork = isBusy
         guard await drainForClose(decision: decision) else { audio?.resumeAdmissions(); return false }
-        if discardEdits && (drainingWork || text?.hasUnpublishedRewrite == true
+        if discardEdits && (text?.hasUnpublishedRewrite == true
             || textSources?.hasUnpublishedAnswer == true || chat?.saveIssue != nil
             || projectQuick?.saveIssue != nil || workflow?.hasPendingSaves == true) {
             audio?.resumeAdmissions()

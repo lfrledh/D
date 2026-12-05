@@ -113,6 +113,14 @@ struct WorkbenchFacadeTests {
                 #expect(service.errorCode == "state.context.projectCloseSaveIncomplete")
                 try FileManager.default.moveItem(at: relocated, to: a)
             }
+            // Stay in A without an explicit save. The paused writer must resume after
+            // Cancel and after a failed Save once the same QA volume is accessible.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while await first.snapshot().documents.first(where: { $0.id == document })?.draft.prompt != "Unsaved change",
+                  ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            #expect(await first.snapshot().documents.first(where: { $0.id == document })?.draft.prompt == "Unsaved change")
         } else {
             #expect(opened)
             #expect(service.manifest?.name == "B")

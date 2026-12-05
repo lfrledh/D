@@ -467,15 +467,24 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     private var editGeneration: UInt64 = 0
     private var persistedEditGeneration: UInt64 = 0
     var hasUnwrittenChanges: Bool { editGeneration != persistedEditGeneration }
-    func pauseProjectSwitchAutosave() { debounce?.cancel(); debounce = nil }
+    @ObservationIgnored private var switchPausesAutosave = false
+    func pauseProjectSwitchAutosave() {
+        switchPausesAutosave = true
+        debounce?.cancel()
+        debounce = nil
+    }
     func waitForAdmittedWrites() async { _ = await writeTail?.result }
-    func resumeProjectSwitchAutosave() { if hasUnwrittenChanges { schedulePendingSave() } }
+    func resumeProjectSwitchAutosave() {
+        switchPausesAutosave = false
+        if hasUnwrittenChanges { schedulePendingSave() }
+    }
 
     private func scheduleSave() {
         editGeneration &+= 1
         schedulePendingSave()
     }
     private func schedulePendingSave() {
+        guard !switchPausesAutosave else { return }
         debounce?.cancel()
         debounce = Task { [weak self] in
             do {

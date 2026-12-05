@@ -52,10 +52,11 @@ public final class ProjectAudioController {
     public var waveform: [AudioPeak] { inspection?.waveform ?? [] }
     public var metadata: AudioAssetMetadata? { inspection?.metadata }
     public var documentID: UUID? { document?.id }
-    public var isBusy: Bool {
-        isSaving || isInspecting || (isStartingRecording && !permissionRequestDetached) || isFinalizing
+    var requiresCaptureDrain: Bool {
+        (isStartingRecording && !permissionRequestDetached) || isFinalizing
             || transport.state == .requestingPermission || transport.state == .recording
     }
+    public var isBusy: Bool { isSaving || isInspecting || requiresCaptureDrain }
     /// Capture publication creates another document; never admit edits it could replace.
     public var canEdit: Bool {
         isActive && admissionsOpen && (!isStartingRecording || permissionRequestDetached)
@@ -175,6 +176,20 @@ public final class ProjectAudioController {
         clipRangeInput = nil
         editorRevision &+= 1
         errorMessage = nil
+        return true
+    }
+
+    /// The sheet's Save uses the same validated operations as the note and clip editors.
+    func saveInputBeforeProjectSwitch() async -> Bool {
+        guard hasUnsubmittedInput, let document else { return true }
+        let id = document.id
+        let hasClip = clipRangeInput != nil || !clipNameInput.isEmpty || !clipNoteInput.isEmpty
+        if hasClip && clipRangeInput == nil {
+            present(WorkflowIssue("片段范围尚未设置，原声稿没有改变。", code: "media.audio.clipRangeMissing"))
+            return false
+        }
+        if !sameUTF8(noteInput, document.note), !(await saveNote(contextID: contextID, documentID: id)) { return false }
+        if hasClip { return await addClip(contextID: contextID, documentID: id) }
         return true
     }
 

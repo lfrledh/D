@@ -459,7 +459,6 @@ public final class WorkbenchModel {
     private func openSelectedProject(at url: URL,
         confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         projectSession.clearError()
-        viewers.suspend()
         let intent = navigationIntent
         guard let opened = await projectSession.openProject(at: url, confirmUnsaved: {
             let choice: ProjectSwitchDecision
@@ -467,6 +466,7 @@ public final class WorkbenchModel {
             else { choice = await self.chooseProjectSwitchDecision() }
             return self.navigationIntent == intent ? choice : .cancel
         }) else { return false }
+        viewers.reconcile()
         return !projectSession.isChangingProject && projectSession.workflowOpeningID == opened && projectSession.errorMessage == nil
     }
     public func closeProject() async { _ = await requestClose() }

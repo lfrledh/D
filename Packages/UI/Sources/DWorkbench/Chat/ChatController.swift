@@ -292,19 +292,25 @@ public enum ChatGenerationPhase: String, Sendable {
         return title + suffix
     }
     var hasUnwrittenChanges: Bool { mutation != savedMutation }
+    @ObservationIgnored private var switchPausesAutosave = false
     func pauseProjectSwitchAutosave() {
+        switchPausesAutosave = true
         debounceGeneration &+= 1
         debounce?.cancel()
         debounce = nil
     }
     func waitForAdmittedWrites() async { _ = await writeTail?.result }
-    func resumeProjectSwitchAutosave() { if hasUnwrittenChanges { scheduleSave() } }
+    func resumeProjectSwitchAutosave() {
+        switchPausesAutosave = false
+        if hasUnwrittenChanges { scheduleSave() }
+    }
 
     private func changed(checkpoint: Bool = false) {
         mutation &+= 1
         scheduleSave(checkpoint: checkpoint)
     }
     private func scheduleSave(checkpoint: Bool = false) {
+        guard !switchPausesAutosave else { return }
         if checkpoint && debounce != nil { return }
         debounce?.cancel()
         debounceGeneration &+= 1

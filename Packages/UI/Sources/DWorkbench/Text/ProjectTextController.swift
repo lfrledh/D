@@ -162,12 +162,21 @@ public final class ProjectTextController {
         } catch { present("无法撤销：\(error.localizedDescription)", code: "text.edit.undoFailed", cause: error) }
     }
 
-    func pauseProjectSwitchAutosave() { debounce?.cancel(); debounce = nil }
+    @ObservationIgnored private var switchPausesAutosave = false
+    func pauseProjectSwitchAutosave() {
+        switchPausesAutosave = true
+        debounce?.cancel()
+        debounce = nil
+    }
     func waitForAdmittedWrites() async { _ = await writeTail?.result }
-    func resumeProjectSwitchAutosave() { if isDirty { scheduleSave() } }
+    func resumeProjectSwitchAutosave() {
+        switchPausesAutosave = false
+        if isDirty { scheduleSave() }
+    }
     var hasUnpublishedRewrite: Bool { pendingRewriteRecord != nil }
 
     private func scheduleSave() {
+        guard !switchPausesAutosave else { return }
         debounce?.cancel()
         debounce = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
