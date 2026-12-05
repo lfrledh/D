@@ -3,7 +3,7 @@ import Darwin
 import XCTest
 
 /// Native UI exercises use a DEBUG-only isolated settings/library session. Fixture
-/// projects contain CPU-created PNGs and open through the normal NSOpenPanel path.
+/// projects contain CPU-created PNGs and open through the system document URL event.
 final class DUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -211,9 +211,11 @@ final class DUITests: XCTestCase {
         }
         let token = UUID().uuidString
         for _ in 0..<2 {
-            let app = launchWithoutRestoringProject(sessionID: token)
+            let app = configuredApp(sessionID: token)
+            XCTAssertEqual(app.state, .notRunning)
+            app.open(fixture)
             defer { if app.state != .notRunning { app.terminate() } }
-            try openFixture(fixture, in: app)
+            XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
             let file = app.menuBars.firstMatch.menuBarItems.matching(NSPredicate(
                 format: "title IN %@ OR label IN %@", ["File", "文件"], ["File", "文件"])).firstMatch
             XCTAssertTrue(file.waitForExistence(timeout: 8))
@@ -305,60 +307,6 @@ final class DUITests: XCTestCase {
     }
 
     @MainActor
-    private func openFixture(_ url: URL, in app: XCUIApplication) throws {
-        XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
-        app.typeKey("o", modifierFlags: .command)
-        let panel = try nativePanel(in: app, identifier: "open-panel")
-        // First navigate to the runner's temporary directory. The Go To panel
-        // stopped after a prefix of the UUID in the original recording. Select
-        // both remaining path components from the real panel instead.
-        let folder = url.deletingLastPathComponent()
-        let container = folder.deletingLastPathComponent()
-        XCTAssertEqual(container.standardizedFileURL.path, FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path)
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        let goTo = app.descendants(matching: .any).matching(identifier: "GoToWindow").firstMatch
-        let path = goTo.textFields["PathTextField"]
-        XCTAssertTrue(path.waitForExistence(timeout: 8))
-        path.click()
-        app.typeKey("a", modifierFlags: .command)
-        path.typeText(container.path)
-        let completePath = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", container.path), object: path)
-        XCTAssertEqual(XCTWaiter.wait(for: [completePath], timeout: 8), .completed)
-        let suggestion = goTo.descendants(matching: .any).matching(identifier: container.path)
-        XCTAssertEqual(suggestion.count, 1, "The system panel must offer this exact directory.")
-        // The selected breadcrumb belongs to the system Open panel. Confirm via
-        // its focused path field; clicking the breadcrumb can select its text.
-        path.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(goTo.waitForNonExistence(timeout: 8))
-
-        func item(named name: String) -> XCUIElement {
-            panel.descendants(matching: .any).matching(
-                NSPredicate(format: "value == %@ OR label == %@ OR title == %@", name, name, name)
-            ).firstMatch
-        }
-        let directory = item(named: folder.lastPathComponent)
-        XCTAssertTrue(directory.waitForExistence(timeout: 8))
-        directory.doubleClick()
-        // Finder can hide filename extensions. This unique fixture directory
-        // has one visible item, which must be the original project package.
-        let contents = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-        XCTAssertEqual(contents.map(\.lastPathComponent), [url.lastPathComponent])
-        let fullName = item(named: url.lastPathComponent)
-        let package = fullName.exists ? fullName : item(named: FileManager.default.displayName(atPath: url.path))
-        XCTAssertTrue(package.waitForExistence(timeout: 8))
-        package.click()
-        XCTAssertTrue(panel.buttons["OKButton"].isEnabled)
-        panel.buttons["OKButton"].click()
-        guard panel.waitForNonExistence(timeout: 8) else {
-            recordScreenshot(app, name: "Project open panel remained visible")
-            XCTFail("Native project panel did not close.\n\(app.debugDescription)")
-            throw NativePanelError.notFound
-        }
-        XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
-    }
-
-    @MainActor
     private func launchWithUnavailableAutomaticProject() throws -> XCUIApplication {
         let sessionID = UUID().uuidString
         let app = launchWithoutRestoringProject(sessionID: sessionID)
@@ -406,6 +354,13 @@ final class DUITests: XCTestCase {
 
     @MainActor
     private func launchWithoutRestoringProject(sessionID: String = UUID().uuidString) -> XCUIApplication {
+        let app = configuredApp(sessionID: sessionID)
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func configuredApp(sessionID: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["D_UI_TEST_SESSION"] = sessionID
         // Argument-domain overrides do not modify the persistent defaults domain.
@@ -414,7 +369,6 @@ final class DUITests: XCTestCase {
             "-workbench.projectBookmark.v1", "UI-test-no-project",
             "-ApplePersistenceIgnoreState", "YES"
         ]
-        app.launch()
         return app
     }
 
