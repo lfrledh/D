@@ -1826,6 +1826,7 @@ private struct WorkflowFixedToolPresentation: Identifiable {
 }
 
 private struct WorkflowNodeInspector: View {
+    @State private var samplingFocus = QwenSamplingFocus()
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
     var filterInspector: WorkflowFilterInspectorProjection? = nil
@@ -2229,7 +2230,7 @@ private struct WorkflowNodeInspector: View {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
                         ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition) }
                         if let graphID = controller.graph?.id {
-                            QwenSamplingControls(node: node) { row in
+                            QwenSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
                                 guard !readOnly, controller.canEditCanvas, controller.graph?.id == graphID,
                                       controller.graph?.nodes.first(where: { $0.id == node.id }) == node else { return }
                                 var edited = node
@@ -2258,6 +2259,7 @@ private struct WorkflowNodeInspector: View {
             modelChoices: controller.modelChoices.filter { $0.kind == definition.modelKind },
             modelPicker: modelPicker(for: definition.modelKind),
             onChange: { controller.setParameter(nodeID: node.id, key: field.id, value: $0) })
+            .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
         QwenBudgetDescription(node: node, field: field)
     }
 

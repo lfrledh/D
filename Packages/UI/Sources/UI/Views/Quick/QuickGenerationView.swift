@@ -14,7 +14,7 @@ struct QuickGenerationView: View {
         var feedbackValid = true
     }
 
-    @Environment(\.undoManager) private var samplingUndo
+    @State private var samplingFocus = QwenSamplingFocus()
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
     @Binding var selectedResults: [QuickCategory: WorkflowAssetReference]
@@ -267,8 +267,8 @@ struct QuickGenerationView: View {
                     }) { field in
                         parameterField(field, draft: draft)
                     }
-                    QwenSamplingControls(node: draft.node, raw: draft.fieldText) { row in
-                        applySampling(row, draft: draft)
+                    QwenSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
+                        applySampling(row, draft: draft, undo: undo)
                     }.disabled(!WorkflowQwenSampling.keys.allSatisfy { draft.node.parameters[$0] != nil })
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
                        definition.fields.contains(where: { $0.id == "outputMode" }), draft.node.parameters["outputMode"]?.string == "json" {
@@ -285,7 +285,7 @@ struct QuickGenerationView: View {
         }
     }
 
-    private func applySampling(_ row: [String: WorkflowScalar], draft: QuickDraft) {
+    private func applySampling(_ row: [String: WorkflowScalar], draft: QuickDraft, undo: UndoManager) {
         let keys = Set(row.keys)
         func current(_ owner: QuickGenerationController) -> QuickDraft? {
             guard let value = owner.draft, value.id == draft.id, value.node.id == draft.node.id,
@@ -307,7 +307,7 @@ struct QuickGenerationView: View {
             default: return
             }
         }
-        QwenSamplingEdit.apply(to: quick, undo: samplingUndo, name: workflowText(language, "chat.sampling.useRecommended"),
+        QwenSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
             before: before, after: after, read: read,
             write: { owner, snapshot in
                 guard current(owner) != nil else { return false }
@@ -326,6 +326,7 @@ struct QuickGenerationView: View {
             onChange: { quick.setParameter(field.id, value: $0, draftID: draft.id) },
             raw: draft.fieldText[field.id], onRaw: { quick.setFieldText(field.id, text: $0, draftID: draft.id) },
             sidebarField: true)
+            .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
         QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
     }
 

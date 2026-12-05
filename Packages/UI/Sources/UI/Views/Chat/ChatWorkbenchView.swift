@@ -535,7 +535,7 @@ struct ChatWorkbenchView: View {
     @State private var advancedModelSettingsExpanded = false
     @State private var limitFocusRequest: UUID?
     @State private var limitFocusSessionID: UUID?
-    @Environment(\.undoManager) private var samplingUndo
+    @State private var samplingFocus = QwenSamplingFocus()
     @State private var contextExpanded = false
     @State private var organizationExpanded = false
     @State private var organizationRequest = 0
@@ -2363,17 +2363,18 @@ struct ChatWorkbenchView: View {
                     focusRequest: field.id == "maximumOutputTokens" && limitFocusSessionID == session.id ? limitFocusRequest : nil,
                     focusHandled: { request in if limitFocusRequest == request { limitFocusRequest = nil } })
                     .id(field.id + "-" + session.id.uuidString)
+                    .qwenSamplingField(field, operationID: node.operationID, owner: session.id.uuidString, focus: samplingFocus)
                 QwenBudgetDescription(node: node, field: field, raw: raw)
             }
             if !advanced {
-                QwenSamplingControls(node: node, raw: raw) { row in
-                    applySampling(row, sessionID: session.id, node: node)
+                QwenSamplingControls(node: node, raw: raw, owner: session.id.uuidString, focus: samplingFocus) { row, undo in
+                    applySampling(row, sessionID: session.id, node: node, undo: undo)
                 }
             }
         }
     }
 
-    private func applySampling(_ row: [String: WorkflowScalar], sessionID: UUID, node: WorkflowNode) {
+    private func applySampling(_ row: [String: WorkflowScalar], sessionID: UUID, node: WorkflowNode, undo: UndoManager) {
         let keys = Set(row.keys)
         func current(_ owner: ChatController) -> WorkflowNode? {
             guard owner.selectedSession?.id == sessionID, let current = owner.selectedSession?.configuration,
@@ -2392,7 +2393,7 @@ struct ChatWorkbenchView: View {
             return result
         }
         guard current(chat) == node, let before = read(chat) else { return }
-        QwenSamplingEdit.apply(to: chat, undo: samplingUndo, name: workflowText(language, "chat.sampling.useRecommended"),
+        QwenSamplingEdit.apply(to: chat, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
             before: before, after: .init(values: row), read: read,
             write: { owner, replacement in
                 guard var updated = current(owner) else { return false }

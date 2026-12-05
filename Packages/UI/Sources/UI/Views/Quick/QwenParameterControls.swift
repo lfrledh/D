@@ -1,3 +1,4 @@
+import AppKit
 import DInference
 import DWorkbench
 import SwiftUI
@@ -37,10 +38,78 @@ struct QwenBudgetDescription: View {
     }
 }
 
+/// A numeric field editor owns its own typing undo. Transfer editing only when
+/// applying a recommendation in that same settings group and window.
+@MainActor
+final class QwenSamplingFocus {
+    private let fields = NSMapTable<NSView, NSString>.weakToStrongObjects()
+    private weak var button: NSView?
+    private var owner: String = ""
+
+    func registerField(_ view: NSView, owner: String = "") {
+        fields.setObject(owner as NSString, forKey: view)
+    }
+
+    func registerButton(_ view: NSView, owner: String = "") {
+        button = view
+        self.owner = owner
+    }
+
+    @discardableResult
+    func perform(_ action: (UndoManager) -> Void) -> Bool {
+        guard let window = button?.window, let undo = window.undoManager else { return false }
+        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            let control = (editor.delegate as? NSView) ?? editor
+            let rect = control.visibleRect
+            let center = control.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let insideGroup = fields.keyEnumerator().allObjects.contains { item in
+                guard let field = item as? NSView, field.window === window,
+                      fields.object(forKey: field) as String? == owner,
+                      !field.isHiddenOrHasHiddenAncestor else { return false }
+                return field.convert(field.visibleRect, to: nil).contains(center)
+            }
+            if insideGroup {
+                guard !editor.hasMarkedText(), window.makeFirstResponder(nil) else { return false }
+            }
+        }
+        action(undo)
+        return true
+    }
+}
+
+private struct QwenSamplingMarker: NSViewRepresentable {
+    let register: (NSView) -> Void
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { register(view) }
+}
+
+private final class QwenButtonLocation {
+    weak var view: NSView?
+}
+
+extension View {
+    func qwenSamplingField(_ field: WorkflowFieldDefinition, operationID: String,
+                           owner: String, focus: QwenSamplingFocus) -> some View {
+        background {
+            if operationID == WorkflowModelRoutes.qwen35 || operationID == WorkflowModelRoutes.qwen38 {
+                switch field.kind {
+                case .integer, .decimal:
+                    QwenSamplingMarker { focus.registerField($0, owner: owner) }
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                default: EmptyView()
+                }
+            }
+        }
+    }
+}
+
 struct QwenSamplingControls: View {
     let node: WorkflowNode
     var raw: [String: String] = [:]
-    let apply: ([String: WorkflowScalar]) -> Void
+    let owner: String
+    let focus: QwenSamplingFocus
+    let apply: ([String: WorkflowScalar], UndoManager) -> Void
+    @State private var location = QwenButtonLocation()
     @Environment(\.dLanguageStore) private var language
 
     var body: some View {
@@ -53,12 +122,17 @@ struct QwenSamplingControls: View {
                 }
                 Text(workflowText(language, "chat.sampling.recommendedHelp")).font(.caption).foregroundStyle(.secondary)
             }
+            .background { QwenSamplingMarker { location.view = $0 }.allowsHitTesting(false).accessibilityHidden(true) }
         }
     }
 
     @ViewBuilder private func controls(_ thinking: [String: WorkflowScalar], _ ordinary: [String: WorkflowScalar]) -> some View {
         Button(workflowText(language, "chat.sampling.useRecommended")) {
-            apply(WorkflowQwenSampling.usesThinking(node.parameters) ? thinking : ordinary)
+            guard let view = location.view else { return }
+            focus.registerButton(view, owner: owner)
+            focus.perform { undo in
+                apply(WorkflowQwenSampling.usesThinking(node.parameters) ? thinking : ordinary, undo)
+            }
         }.accessibilityIdentifier("qwen-use-recommended-sampling")
         Text(workflowText(language, Self.state(node: node, raw: raw, thinking: thinking, ordinary: ordinary)))
             .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("qwen-sampling-state")

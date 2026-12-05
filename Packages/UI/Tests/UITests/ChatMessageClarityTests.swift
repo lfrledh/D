@@ -195,6 +195,70 @@ struct ChatMessageClarityTests {
         #expect(owner.values == recommended)
     }
 
+    @Test func samplingButtonCommitsFieldAndRoutesOneWindowUndo() throws {
+        final class Owner { var values: QwenSamplingEdit.Values = [
+            "temperature": .decimal(0.31), "topP": .decimal(0.58), "topK": .integer(8),
+            "minP": .decimal(0.06), "presencePenalty": .decimal(0.4), "repetitionPenalty": .decimal(1.08)
+        ] }
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .init(x: 40, y: 40, width: 320, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: .init(x: 400, y: 40, width: 320, height: 160),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        other.isReleasedWhenClosed = false
+        defer { window.close(); other.close() }
+
+        let host = try #require(window.contentView)
+        let input = NSTextField(string: "0.31")
+        input.frame = .init(x: 20, y: 100, width: 100, height: 24)
+        let button = NSButton(title: "Sampling", target: nil, action: nil)
+        button.frame = .init(x: 20, y: 40, width: 150, height: 28)
+        host.addSubview(input)
+        host.addSubview(button)
+        let focus = QwenSamplingFocus()
+        focus.registerField(input)
+        focus.registerButton(button)
+        HostingControlClick.presentKeyWindow(window)
+        try #require(window.isKeyWindow)
+        try #require(window.makeFirstResponder(input))
+        let editor = try #require(input.currentEditor() as? NSTextView)
+        try #require(editor.isFieldEditor && window.firstResponder === editor)
+
+        let owner = Owner()
+        let before = owner.values
+        let row = try #require(WorkflowQwenSampling.recommended(operationID: WorkflowModelRoutes.qwen35, thinking: true))
+        try #require(row.count == 6 && row.allSatisfy { before[$0.key] != $0.value })
+        let manager = try #require(window.undoManager)
+        let otherManager = try #require(other.undoManager)
+        try #require(otherManager !== manager)
+        let otherHadUndo = otherManager.canUndo
+        let applied = focus.perform { actual in
+            #expect(actual === manager)
+            QwenSamplingEdit.apply(to: owner, undo: actual, name: "Sampling", before: before, after: row,
+                read: { $0.values }, write: { $0.values = $1; return true })
+        }
+        try #require(applied && owner.values == row)
+        #expect(window.firstResponder !== editor)
+        let undo = NSMenuItem(title: "Undo", action: NSSelectorFromString("undo:"), keyEquivalent: "z")
+        try #require(NSApp.sendAction(NSSelectorFromString("undo:"), to: nil, from: undo))
+        #expect(owner.values == before && otherManager.canUndo == otherHadUndo)
+        let redo = NSMenuItem(title: "Redo", action: NSSelectorFromString("redo:"), keyEquivalent: "Z")
+        try #require(NSApp.sendAction(NSSelectorFromString("redo:"), to: nil, from: redo))
+        #expect(owner.values == row)
+
+        try #require(window.makeFirstResponder(input))
+        let composing = try #require(input.currentEditor() as? NSTextView)
+        composing.setMarkedText("san", selectedRange: .init(location: 3, length: 0), replacementRange: composing.selectedRange())
+        try #require(composing.hasMarkedText())
+        let marked = composing.markedRange(), selection = composing.selectedRange(), text = composing.string
+        var dispatched = false
+        #expect(!focus.perform { _ in dispatched = true })
+        #expect(!dispatched && window.firstResponder === composing)
+        #expect(composing.hasMarkedText() && composing.markedRange() == marked)
+        #expect(composing.selectedRange() == selection && composing.string == text)
+    }
+
     @Test func activeStageDoesNotClaimGenerationWhileWaitingForPermission() {
         var (_, _, attempt) = fixture(); attempt.status = .running; attempt.response = nil; attempt.rawText = ""
         for phase in [ChatGenerationPhase.preparing, .awaitingLowMemoryDecision, .lowMemoryExecution, .stopping, .saving] {
