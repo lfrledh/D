@@ -1273,6 +1273,21 @@ extension WorkflowWorkspacePresentationTests {
 }
 
 extension WorkflowWorkspacePresentationTests {
+    @Test func chatHeadersUseTheCatalogForKnownModelsAndLocalizedUnknownForOthers() throws {
+        for operation in [WorkflowModelRoutes.qwen35, "d.model.language"] {
+            let entries = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: nil)
+            let choice = try #require(entries.compactMap { entry -> WorkflowModelChoice? in
+                guard case .operation(let op, let id?) = entry.selection, op == operation else { return nil }
+                return WorkflowModelRoutes.draftChoice(operationID: op, modelID: id)
+            }.first)
+            let known = WorkbenchModelCard.chatModelName(operationID: operation, modelID: choice.id, choices: [], language: nil)
+            #expect(known.contains("Qwen"))
+            #expect(!known.contains("text:"))
+        }
+        #expect(WorkbenchModelCard.chatModelName(operationID: WorkflowModelRoutes.qwen35,
+                modelID: "text:unknown", choices: [], language: nil) == workflowText(nil, "chat.model.unrecognized"))
+    }
+
     @Test func catalogDraftsRetainNamesAndExactRoutesWithoutRegistration() async throws {
         let f = try await RenderingWorkspaceFixture.make()
         let entries = SharedLibraryProjection.entries(models: [], readiness: [:], tools: [], projects: [], language: nil)

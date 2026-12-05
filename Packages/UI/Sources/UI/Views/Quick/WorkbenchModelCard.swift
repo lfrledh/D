@@ -16,6 +16,14 @@ struct WorkbenchModelCard: View {
             ModelNodeUILocalization.display($0, language: language).title
         } ?? ModelNodeUILocalization.choiceName(choice, language: language)
     }
+    static func chatModelName(operationID: String, modelID: String, choices: [WorkflowModelChoice],
+                              language: UILanguageStore?) -> String {
+        if let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
+           let name = selectedName(definition: definition, modelID: modelID, choices: choices, language: language),
+           !name.isEmpty, name != modelID { return name }
+        return workflowText(language, "chat.model.unrecognized")
+    }
+
     let definition: WorkflowOperationDefinition
     let modelID: String?
     let choices: [WorkflowModelChoice]

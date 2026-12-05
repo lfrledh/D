@@ -1193,9 +1193,9 @@ struct ChatWorkbenchView: View {
                 Text(newLabel("archivedReadOnly")).help(newLabel("archivedReadOnly"))
             } else if let node = session?.configuration {
                 let id = node.parameters["modelID"]?.string ?? ""
-                let name = model.projectSession.explicitModelChoices.first { $0.id == id }
-                    .map { ModelNodeUILocalization.choiceName($0, language: language) }
-                    ?? (id.isEmpty ? label("chooseModel", "选择模型") : id)
+                let name = id.isEmpty ? label("chooseModel", "选择模型") :
+                    WorkbenchModelCard.chatModelName(operationID: node.operationID, modelID: id,
+                        choices: model.projectSession.explicitModelChoices, language: language)
                 WorkbenchModelStatusText(identity: id, project: model.projectSession, fallback: readiness(id),
                     prefix: name + " · ").help(name + " · " + readiness(id))
             } else if session != nil {
