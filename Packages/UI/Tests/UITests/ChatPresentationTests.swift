@@ -159,9 +159,8 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             HostingControlClick.presentKeyWindow(window)
             try await settle()
             let page = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-left-settings" })
-            let parent = try #require(page as? any NSAccessibilityElementProtocol)
-            let advanced = try #require(HostingControlClick.button(label: workflowText(language, "chat.advancedModelSettings"),
-                inside: .init(native: parent, object: page)))
+            let advanced = try #require(HostingControlClick.disclosure(
+                label: workflowText(language, "chat.advancedModelSettings"), in: page))
             try #require(advanced.performPress() || HostingControlClick.send(to: advanced, in: host))
             try await settle()
             let temperature = try #require(descendants(page).compactMap { $0 as? NSTextField }.first {
