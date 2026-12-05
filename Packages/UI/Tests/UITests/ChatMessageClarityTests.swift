@@ -168,11 +168,12 @@ struct ChatMessageClarityTests {
         #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == nil)
         attempt.languageEnd = .init(.executionError)
         #expect(ChatMessageNotices.answerNotice(attempt)?.keys == ["partial.interruptedReasoning"])
-        attempt.issueCode = "partial.interrupted"
         attempt.issue = "executionError"
+        attempt.issueCode = "partial.interrupted"
         #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == nil)
         attempt.languageEnd = .init(.executionError, diagnostic: "decoder read failed")
         attempt.issue = "decoder read failed"
+        attempt.issueCode = "partial.interrupted"
         #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == attempt.issue)
         attempt.response = .init(rawText: "", finishReason: .stop)
         attempt.languageEnd = .init(.completed)
@@ -183,8 +184,8 @@ struct ChatMessageClarityTests {
         let exhausted = ChatMessageNotices.answerNotice(attempt)
         #expect(exhausted?.keys == ["chat.notice.noAnswer", "chat.notice.noAnswerAfterBudget"] && exhausted?.limit == 17)
         attempt.languageEnd = .init(.length)
-        attempt.issueCode = "partial.length"
         attempt.issue = "length"
+        attempt.issueCode = "partial.length"
         #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: true) == "length")
         attempt.response = .init(rawText: "raw", finalText: "answer", finishReason: .stop,
             effectiveThinkingBudgetTokens: 17, reasoningTokenCount: 17, reasoningEnd: .budget)
