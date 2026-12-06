@@ -196,19 +196,96 @@ extension WorkflowCanvasTransfer {
     }
 }
 
-extension View {
-    // Keep SwiftUI's hit testing and previews. Internal copy/grouping gestures
-    // have no external file export; real export commands use their existing path.
-    func workflowLocalDrag(_ provider: @escaping () -> NSItemProvider) -> some View {
-        onDrag(provider).dragConfiguration(.init(
-            operationsWithinApp: .init(allowCopy: true),
-            operationsOutsideApp: .init(allowCopy: false)))
+// SwiftUI's onDrag bridge advertises file promises even for a process-local
+// data-only NSItemProvider. Give AppKit the actual bytes for just our formats.
+@MainActor private final class WorkflowDragSource: NSObject, NSDraggingSource {
+    weak var marker: NSView?
+    private var capture: Task<Void, Never>?
+    private var tracking = false
+
+    func start(provider: () -> NSItemProvider, image: @escaping @MainActor () -> NSImage?) {
+        guard !tracking, let marker, let window = marker.window,
+              let event = NSApp.currentEvent, event.window === window,
+              event.type == .leftMouseDragged, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        tracking = true
+        let source = provider()
+        let types = [UTType.workflowCanvasItem, .utf8PlainText].filter {
+            source.hasItemConformingToTypeIdentifier($0.identifier)
+        }
+        capture = Task { @MainActor [weak self, weak marker, weak window] in
+            guard let self, let marker, let window, !types.isEmpty else { return }
+            let item = NSPasteboardItem()
+            do {
+                for type in types {
+                    let bytes = try await WorkflowCanvasTransfer.loadData(source, type: type)
+                    try Task.checkCancellation()
+                    guard item.setData(bytes, forType: .init(type.identifier)) else { return }
+                }
+            } catch { return }
+            guard marker.window === window, window.isKeyWindow, NSEvent.pressedMouseButtons & 1 != 0,
+                  let preview = image(), preview.size.width > 0, preview.size.height > 0 else { return }
+            let dragging = NSDraggingItem(pasteboardWriter: item)
+            let cursor = marker.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let size = preview.size
+            dragging.setDraggingFrame(NSRect(x: cursor.x - size.width / 2, y: cursor.y - size.height / 2,
+                                              width: size.width, height: size.height), contents: preview)
+            marker.beginDraggingSession(with: [dragging], event: event, source: self)
+        }
     }
 
+    func finish() {
+        capture?.cancel()
+        capture = nil
+        tracking = false
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .copy : []
+    }
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        finish()
+    }
+}
+
+private struct WorkflowDragMarker: NSViewRepresentable {
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    let source: WorkflowDragSource
+    func makeNSView(context: Context) -> Marker {
+        let marker = Marker()
+        source.marker = marker
+        return marker
+    }
+    func updateNSView(_ view: Marker, context: Context) { source.marker = view }
+}
+
+private struct WorkflowDragGesture<Preview: View>: ViewModifier {
+    let provider: () -> NSItemProvider
+    let preview: () -> Preview
+    @State private var source = WorkflowDragSource()
+    @Environment(\.self) private var environment
+
+    func body(content: Content) -> some View {
+        content
+            .background(WorkflowDragMarker(source: source).accessibilityHidden(true))
+            .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
+                source.start(provider: provider) {
+                    let renderer = ImageRenderer(content: preview().environment(\.self, environment).fixedSize())
+                    renderer.scale = source.marker?.window?.backingScaleFactor ?? 1
+                    return renderer.nsImage
+                }
+            }.onEnded { _ in source.finish() })
+            .onDisappear { source.finish() }
+    }
+}
+
+extension View {
+    func workflowLocalDrag(_ provider: @escaping () -> NSItemProvider) -> some View {
+        modifier(WorkflowDragGesture(provider: provider, preview: { self }))
+    }
     func workflowLocalDrag<Preview: View>(_ provider: @escaping () -> NSItemProvider,
-                                         @ViewBuilder preview: () -> Preview) -> some View {
-        onDrag(provider, preview: preview).dragConfiguration(.init(
-            operationsWithinApp: .init(allowCopy: true),
-            operationsOutsideApp: .init(allowCopy: false)))
+                                         @ViewBuilder preview: @escaping () -> Preview) -> some View {
+        modifier(WorkflowDragGesture(provider: provider, preview: preview))
     }
 }
