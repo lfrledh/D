@@ -20,17 +20,19 @@ struct ChatFileDropTests {
         let drag = FileDropInfo(urls: [])
         defer { drag.draggingPasteboard.releaseGlobally() }
         let type = NSPasteboard.PasteboardType("org.d-workbench.canvas-item")
-        let mixed = NSPasteboardItem()
-        mixed.setString("file:///fixture/must-not-import.png", forType: .fileURL)
-        mixed.setString("operation:d.value.list", forType: .string)
-        mixed.setData(try transfer.encoded(), forType: type)
-        drag.draggingPasteboard.writeObjects([mixed])
+        func writePayload(_ data: Data) {
+            let mixed = NSPasteboardItem()
+            mixed.setString("file:///fixture/must-not-import.png", forType: .fileURL)
+            mixed.setString("operation:d.value.list", forType: .string)
+            mixed.setData(data, forType: type)
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.writeObjects([mixed])
+        }
+        writePayload(try transfer.encoded())
         #expect(view.draggingEntered(drag) == .copy)
         #expect(view.prepareForDragOperation(drag) && view.performDragOperation(drag))
         #expect(items == [transfer] && files == 0)
-        drag.draggingPasteboard.clearContents()
-        mixed.setData(Data("malformed".utf8), forType: type)
-        drag.draggingPasteboard.writeObjects([mixed])
+        writePayload(Data("malformed".utf8))
         #expect(!view.performDragOperation(drag))
         view.onCanvasDrop = nil
         #expect(view.draggingEntered(drag).isEmpty)
