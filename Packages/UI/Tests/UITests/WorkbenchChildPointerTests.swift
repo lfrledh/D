@@ -91,6 +91,29 @@ import Testing
         #expect(background.downs == 0 && background.ups == 0)
     }
 
+    @Test func childMenuRemainsAboveUpdatedPanelAndConsumesItsOutsideClick() throws {
+        let (window, panel, host, root) = try fixture()
+        defer { panel.close(); window.close(); try? FileManager.default.removeItem(at: root) }
+        let surface = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+        let popup = try #require(WorkbenchPopupOverlay.present(from: host, contextID: "child-material",
+            title: "Material", items: [.init(id: "glass", title: "Glass", action: {})],
+            style: .init(owner: nil, palette: .defaultLight, strength: 0.55, drawsGlass: true,
+                         legacyFill: nil, readability: .init()), validContext: { true }))
+        #expect(popup.superview === surface && surface.subviews.last === popup)
+        panel.setTitle("Updated panel")
+        window.setContentSize(.init(width: 1200, height: 800))
+        window.contentView?.layoutSubtreeIfNeeded()
+        surface.layoutSubtreeIfNeeded()
+        #expect(host.superview === surface && window.firstResponder === popup)
+        #expect(popup.convert(popup.bounds, to: nil) == surface.convert(surface.bounds, to: nil))
+        let outside = surface.convert(CGPoint(x: 4, y: 4), to: nil)
+        let hit = try route(outside, window: window)
+        #expect(hit === popup && !WorkbenchPopupOverlay.isPresented(on: window))
+        #expect(panel.isVisible && !host.closeGate.asksToClose)
+        let background = try #require(window.contentView as? ChildBackgroundReceiver)
+        #expect(background.downs == 0 && background.ups == 0)
+    }
+
     @Test func foreignWindowAndOwnedMenuDoNotCloseParent() throws {
         let (window, panel, host, root) = try fixture()
         let other = NSWindow(contentRect:window.frame,styleMask:[.titled],backing:.buffered,defer:false)

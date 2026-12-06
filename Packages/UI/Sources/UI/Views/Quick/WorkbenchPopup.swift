@@ -487,11 +487,17 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         opened.object(forKey: window)?.cancel(restoreFocus: false)
         let popup = WorkbenchPopupOverlay(trigger: trigger, contextID: contextID, title: title, items: items, style: style, validContext: validContext, previousFocus: focus, restoreKeyboardTrigger: restoreKeyboardTrigger, didClose: didClose)
         popup.presentationWindow = window
-        // NSHostingView owns its generated rendering children. Keep AppKit's
-        // popup outside that managed subtree, in the same window above content.
-        popup.frame = content.convert(content.bounds, to: container)
         popup.autoresizingMask = [.width, .height]
-        container.addSubview(popup, positioned: .above, relativeTo: WorkbenchChildPanels.frontmostSurface(on: window) ?? content)
+        if let panel = WorkbenchChildPanels.frontmostSurface(on: window), trigger.isDescendant(of: panel) {
+            // The panel's full-window AppKit backdrop owns its SwiftUI host.
+            // Mount the menu beside that host so a child content update preserves it.
+            popup.frame = panel.bounds
+            panel.addSubview(popup, positioned: .above, relativeTo: nil)
+        } else {
+            // The main hosting view manages its own rendering children.
+            popup.frame = content.convert(content.bounds, to: container)
+            container.addSubview(popup, positioned: .above, relativeTo: content)
+        }
         opened.setObject(popup, forKey: window); popup.addPane(popup.entries, parent: nil)
         guard window.makeFirstResponder(popup) else { popup.cancel(restoreFocus: false); return nil }
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] { NotificationCenter.default.addObserver(popup, selector: #selector(windowUnavailable), name: name, object: window) }
