@@ -587,12 +587,8 @@ public struct DualWorkbenchView: View {
                                                 await valueToCanvas(.record(schema: schema, fields: fields), from: destination)
                                             } else { await valueToCanvas(value, from: chat.store) }
                                         },
-                                        onResolveSharedAsset: { projectID, instanceID, assetID in
-                                            let source = try await store(for: projectID, instanceID: instanceID)
-                                            let manifest = await source.snapshot()
-                                            guard let asset = manifest.assets.first(where: { $0.id == assetID }) else { throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2") }
-                                            let reference = try await source.pinWorkflowAsset(assetID)
-                                            return (source, reference, asset.name)
+                                        onResolveSharedAsset: { projectID, instanceID in
+                                            try await store(for: projectID, instanceID: instanceID)
                                         }, textWorkspaceActions: { AnyView(textWorkspaceMenu(importConversation: $0)) })
                                         .environment(\.workflowModelPreparation, library.nodePreparationPresentation)
                                         .environment(\.workflowModelInstallations, quickModelIdentity.flatMap { identity in

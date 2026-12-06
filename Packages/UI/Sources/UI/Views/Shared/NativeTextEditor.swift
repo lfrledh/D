@@ -16,7 +16,7 @@ struct NativeTextEditor: NSViewRepresentable {
     var onSubmit: (() -> Void)? = nil
     var onFileDrop: (([URL]) -> Void)? = nil
     var onFileHover: ((Bool) -> Void)? = nil
-    var onCanvasDrop: ((WorkflowCanvasTransfer) -> Void)? = nil
+    var onCanvasDrop: (([WorkflowCanvasTransfer]) -> Void)? = nil
     // Opt-in for the chat composer. Other native editors keep their existing sizing.
     var contentHeight: ClosedRange<CGFloat>? = nil
     var transparentBackground = true
@@ -385,7 +385,7 @@ struct NativeTextEditor: NSViewRepresentable {
         didSet { updateDragTypeRegistration() }
     }
 
-    var onCanvasDrop: ((WorkflowCanvasTransfer) -> Void)? {
+    var onCanvasDrop: (([WorkflowCanvasTransfer]) -> Void)? {
         didSet { updateDragTypeRegistration() }
     }
     private static let canvasType = NSPasteboard.PasteboardType(UTType.workflowCanvasItem.identifier)
@@ -473,9 +473,10 @@ struct NativeTextEditor: NSViewRepresentable {
         onFileHover?(false)
         if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) {
             guard canReceiveCanvas(sender),
-                  let data = sender.draggingPasteboard.data(forType: Self.canvasType),
-                  let value = try? WorkflowCanvasTransfer.decode(data) else { return false }
-            onCanvasDrop?(value)
+                  let items = sender.draggingPasteboard.pasteboardItems, !items.isEmpty else { return false }
+            let bytes = items.compactMap { $0.data(forType: Self.canvasType) }
+            guard bytes.count == items.count, let transfers = try? bytes.map(WorkflowCanvasTransfer.decode) else { return false }
+            onCanvasDrop?(transfers)
             return true
         }
         let urls = files(sender.draggingPasteboard)

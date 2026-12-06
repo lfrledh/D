@@ -814,6 +814,31 @@ struct ChatTests {
         try await chat.flush(); try await store.close()
     }
 
+    @Test func droppedGroupPreservesOrderAndNeverAttachesOnlyItsFirstValidMember() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession()
+        let a = try await store.publishWorkflowAsset(data: Data("alpha".utf8), mediaType: "text/plain",
+            name: "A", operationID: "fixture").record.reference
+        let b = try await store.publishWorkflowAsset(data: Data("beta".utf8), mediaType: "text/plain",
+            name: "B", operationID: "fixture").record.reference
+        let changed = WorkflowAssetReference(projectID: b.projectID, assetID: b.assetID, kind: b.kind, sha256: b.sha256)
+        await #expect(throws: (any Error).self) {
+            try await chat.addDroppedAttachments([(a, store, "A"), (changed, store, "B")], sessionID: id) { true }
+        }
+        #expect(chat.selectedSession?.attachments.isEmpty == true)
+        await #expect(throws: CancellationError.self) {
+            try await chat.addDroppedAttachments([(a, store, "A"), (b, store, "B")], sessionID: id) { false }
+        }
+        #expect(chat.selectedSession?.attachments.isEmpty == true)
+        try await chat.addDroppedAttachments([(a, store, "A"), (b, store, "B")], sessionID: id) {
+            chat.state.selectedSessionID == id
+        }
+        #expect(chat.selectedSession?.attachments.map(\.reference) == [a, b])
+        #expect(chat.selectedSession?.attachments.compactMap(\.textSnapshot) == ["alpha", "beta"])
+        #expect(await engine.requests.isEmpty)
+        try await chat.flush(); try await store.close()
+    }
+
     @Test func explicitSharedAttachmentsCopyOrderAndProtectSourceAndFrozenRequests() async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(); try configure(chat, session: id)

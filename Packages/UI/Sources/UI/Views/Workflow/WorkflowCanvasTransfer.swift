@@ -44,6 +44,81 @@ enum WorkflowCanvasTransfer: Codable, Transferable, Equatable, Sendable {
         default: return nil
         }
     }
+    /// An input can name an asset by its legacy ID or carry the exact identity
+    /// captured by the project asset library. Runtime values belong to the canvas.
+    struct ManagedSelection {
+        enum Member {
+            case current(UUID)
+            case pinned(WorkflowAssetReference)
+            case original(ProjectReadOnlyAsset)
+
+            var id: UUID {
+                switch self {
+                case .current(let id): return id
+                case .pinned(let ref): return ref.assetID
+                case .original(let token): return token.assetID
+                }
+            }
+
+            var kind: WorkflowDataKind? {
+                switch self {
+                case .current: return nil
+                case .pinned(let ref): return ref.kind
+                case .original(let token): return token.kind
+                }
+            }
+
+            func resolve(in store: ProjectStore) async throws -> WorkflowAssetReference {
+                switch self {
+                case .current(let id):
+                    return try await store.pinWorkflowAsset(id)
+                case .pinned(let reference):
+                    _ = try await store.workflowData(reference)
+                    return reference
+                case .original(let token):
+                    return try await store.pinWorkflowAsset(token.assetID, expected: token)
+                }
+            }
+        }
+
+        let project: UUID
+        let instance: UUID?
+        let members: [Member]
+
+        init(_ transfer: WorkflowCanvasTransfer) throws {
+            switch try transfer.validated() {
+            case .asset(let project, let asset):
+                self.project = project; instance = nil; members = [.current(asset)]
+            case .assetInstance(let project, let instance, let asset):
+                self.project = project; self.instance = instance; members = [.current(asset)]
+            default:
+                guard let payload = transfer.libraryPayload else {
+                    throw WorkflowIssue("只能拖入项目素材。", code: "quick.input.issue.projectAssetOnly")
+                }
+                project = payload.owner.projectID
+                instance = payload.owner.instanceID
+                var seen = Set<UUID>()
+                members = try payload.items.map { item in
+                    let member: Member
+                    switch item {
+                    case .source(.asset(let ref)):
+                        guard ref.projectID == payload.owner.projectID, ref.sha256.allSatisfy({ $0.isHexDigit }) else {
+                            throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                        }
+                        member = .pinned(ref)
+                    case .original(let token): member = .original(token)
+                    case .source(.runtime):
+                        throw WorkflowIssue("只能拖入项目素材。", code: "quick.input.issue.projectAssetOnly")
+                    }
+                    guard seen.insert(member.id).inserted else {
+                        throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                    }
+                    return member
+                }
+            }
+        }
+    }
+
     private static let maximumEncodedBytes = 64 * 1_024
     private static let maximumIdentifierCharacters = 256
     private static let maximumModelIdentifierCharacters = 2_048

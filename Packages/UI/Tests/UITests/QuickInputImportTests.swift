@@ -209,6 +209,74 @@ struct QuickInputImportTests {
         try await quick.flush(); try await store.close()
     }
 
+    @Test(arguments: [false, true])
+    func projectLibrarySelectionBindsBothCapturedImagesInOrder(readOnlyMember: Bool) async throws {
+        let root = try folder()
+        let (store, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        let first = try await store.importWorkflowPNG(png(), name: "first.png").record.reference
+        let second = try await store.importWorkflowPNG(png(), name: "second.png").record.reference
+        let manifest = await store.snapshot()
+        let owner = WorkflowAssetLibraryOwner(projectID: manifest.id, instanceID: manifest.effectiveInstanceID)
+        let transfer: WorkflowCanvasTransfer
+        if readOnlyMember {
+            let token = try await store.readOnlyAsset(id: first.assetID).token
+            transfer = .libraryItems(owner: owner, items: [.original(token), .source(.asset(second))])
+        } else {
+            transfer = .library(owner: owner, sources: [.asset(first), .asset(second)])
+        }
+        let decoded = try WorkflowCanvasTransfer.decode(transfer.encoded())
+        let result = await QuickInputImport.run([.managed(decoded)], quick: quick,
+            draft: try #require(quick.draft), port: port)
+        #expect(result.failures.isEmpty && result.bound == 2 && result.copied == 0)
+        let references = try port.resolveAssets(#require(quick.draft?.inputs[port.id]))
+        #expect(references == [first, second])
+        #expect((await store.snapshot()).assets == manifest.assets && quick.visibleRuns.isEmpty)
+        try await quick.flush(); try await store.close()
+    }
+
+    @Test func invalidProjectLibraryMemberRejectsWholeSelection() async throws {
+        let root = try folder()
+        let (store, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        let draft = try #require(quick.draft)
+        let a = try await store.importWorkflowPNG(png(), name: "a.png").record.reference
+        let b = try await store.importWorkflowPNG(png(), name: "b.png").record.reference
+        let manifest = await store.snapshot()
+        let owner = WorkflowAssetLibraryOwner(projectID: manifest.id, instanceID: manifest.effectiveInstanceID)
+        let otherInstance = WorkflowAssetLibraryOwner(projectID: manifest.id, instanceID: UUID())
+        let changedVersion = WorkflowAssetReference(projectID: b.projectID, assetID: b.assetID, kind: b.kind, sha256: b.sha256)
+        let changedKind = WorkflowAssetReference(projectID: b.projectID, assetID: b.assetID, version: b.version, kind: .audio, sha256: b.sha256)
+        let changedBytes = WorkflowAssetReference(projectID: b.projectID, assetID: b.assetID, version: b.version, kind: b.kind, sha256: String(repeating: "0", count: 64))
+        let foreign = WorkflowAssetReference(projectID: UUID(), assetID: b.assetID, version: b.version, kind: b.kind, sha256: b.sha256)
+        let runtime = try WorkflowRuntimeAssetSource(call: .init(address: .init(runID: UUID(), path: [.node(UUID())]), stepID: UUID()),
+            port: "output", value: .data(.text("runtime output")))
+        let batches: [WorkflowCanvasTransfer] = [
+            .library(owner: owner, sources: [.asset(a), .asset(changedVersion)]),
+            .library(owner: owner, sources: [.asset(a), .asset(changedKind)]),
+            .library(owner: owner, sources: [.asset(a), .asset(changedBytes)]),
+            .library(owner: owner, sources: [.asset(a), .asset(foreign)]),
+            .library(owner: otherInstance, sources: [.asset(a)]),
+            .libraryItems(owner: owner, items: [.source(.asset(a)), .source(.runtime(runtime))]),
+            .operation(id: "d.value.input", modelID: nil)
+        ]
+        for batch in batches {
+            let result = await QuickInputImport.run([.managed(batch)], quick: quick, draft: draft, port: port,
+                resolveSharedAsset: { _, _ in store })
+            #expect(result.bound == 0 && result.copied == 0 && result.failures.count == 1)
+            #expect(quick.draft?.inputs == draft.inputs)
+        }
+        let stored = try #require(manifest.assets.first { $0.id == b.assetID })
+        let file = root.appendingPathComponent("Quick.dproject").appendingPathComponent(stored.relativePath)
+        let initial = try Data(contentsOf: file)
+        try (initial + Data([0])).write(to: file)
+        let changedFile = WorkflowCanvasTransfer.library(owner: owner, sources: [.asset(a), .asset(b)])
+        let outcome = await QuickInputImport.run([.managed(changedFile)], quick: quick, draft: draft, port: port)
+        #expect(outcome.bound == 0 && outcome.failures.count == 1 && quick.draft?.inputs == draft.inputs)
+        #expect((await store.snapshot()).assets == manifest.assets && quick.visibleRuns.isEmpty)
+        try await quick.flush(); try await store.close()
+    }
+
     @Test func legacySameProjectDropMustResolveInstanceAmbiguity() async throws {
         let root = try folder()
         let (store, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)

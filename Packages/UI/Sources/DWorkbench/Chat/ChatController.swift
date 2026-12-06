@@ -577,6 +577,42 @@ public enum ChatGenerationPhase: String, Sendable {
         return try await addAttachment(copied, name: name, sessionID: sessionID)
     }
 
+    /// Attach one captured drag to its destination conversation in source order.
+    /// Files already copied into the project remain available if a later member fails.
+    public func addDroppedAttachments(_ items: [(reference: WorkflowAssetReference, source: ProjectStore, name: String)],
+                                      sessionID: UUID, isCurrent: @MainActor () -> Bool) async throws {
+        func checkDestination() throws {
+            try Task.checkCancellation()
+            guard isCurrent() else { throw CancellationError() }
+            try requireEditableAttachments(sessionID)
+            let current = try index(sessionID)
+            guard items.count <= 32 - state.sessions[current].attachments.count else {
+                throw WorkflowIssue("一次最多32个附件。", code: "chat.error.attachmentLimit")
+            }
+        }
+        guard !items.isEmpty else { return }
+        try checkDestination()
+        if let unsupported = items.first(where: { ![.text, .image, .video, .document].contains($0.reference.kind) }) {
+            if unsupported.source === store { throw WorkflowIssue("附件类型或名称无效。", code: "chat.error.invalidAttachment") }
+            throw WorkflowIssue("This attachment needs an explicit conversion first.", code: "chat.error.attachmentNeedsConversion")
+        }
+        let activity = try beginExternalActivity()
+        defer { endExternalActivity(activity) }
+        var captured: [ChatAttachment] = []
+        for item in items {
+            try checkDestination()
+            let local: WorkflowAssetReference
+            if item.source === store { local = item.reference }
+            else { local = try await store.copyWorkflowAsset(item.reference, from: item.source) }
+            try checkDestination()
+            captured.append(try await captureAttachment(local, name: item.name, ocr: false))
+        }
+        try checkDestination()
+        let i = try index(sessionID)
+        state.sessions[i].attachments.append(contentsOf: captured)
+        changed()
+    }
+
     public func addPastedPNG(_ data: Data, sessionID: UUID) async throws -> UUID {
         try requireEditableAttachments(sessionID)
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }

@@ -15,7 +15,7 @@ struct ChatFileDropTests {
         let selection = view.selectedRange()
         var files = 0, items: [WorkflowCanvasTransfer] = []
         view.onFileDrop = { _ in files += 1 }
-        view.onCanvasDrop = { items.append($0) }
+        view.onCanvasDrop = { items.append(contentsOf: $0) }
         let transfer = WorkflowCanvasTransfer.assetInstance(projectID: UUID(), instanceID: UUID(), assetID: UUID())
         let drag = FileDropInfo(urls: [])
         defer { drag.draggingPasteboard.releaseGlobally() }
@@ -39,6 +39,32 @@ struct ChatFileDropTests {
         #expect(!view.prepareForDragOperation(drag) && !view.performDragOperation(drag))
         #expect(view.string == "Keep draft" && view.selectedRange() == selection)
         #expect(items == [transfer] && files == 0)
+    }
+
+    @Test func nativeComposerDeliversWholeInternalBatchOrNoMember() throws {
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
+        view.delegate = coordinator
+        coordinator.update(view, value: "Original draft", isEditable: true, onEdit: { _ in Issue.record("Unexpected edit") })
+        let drag = FileDropInfo(urls: [])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let type = NSPasteboard.PasteboardType("org.d-workbench.canvas-item")
+        let a = WorkflowCanvasTransfer.assetInstance(projectID: UUID(), instanceID: UUID(), assetID: UUID())
+        let b = WorkflowCanvasTransfer.assetInstance(projectID: UUID(), instanceID: UUID(), assetID: UUID())
+        func writeBatch(_ values: [Data]) {
+            drag.draggingPasteboard.clearContents()
+            drag.draggingPasteboard.writeObjects(values.map { bytes in
+                let item = NSPasteboardItem()
+                item.setData(bytes, forType: type)
+                return item
+            })
+        }
+        var received: [[WorkflowCanvasTransfer]] = []
+        view.onCanvasDrop = { received.append($0) }
+        writeBatch(try [a.encoded(), b.encoded()])
+        #expect(view.performDragOperation(drag) && received == [[a, b]])
+        writeBatch([try a.encoded(), Data("invalid".utf8)])
+        #expect(!view.performDragOperation(drag) && received == [[a, b]])
+        #expect(view.string == "Original draft")
     }
 
     @Test func hiddenReceiverRejectsAStartedFileDragWithoutAWindow() {

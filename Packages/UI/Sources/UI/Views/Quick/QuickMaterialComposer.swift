@@ -716,16 +716,17 @@ private struct QuickMaterialAssetChip: View {
         // can describe the item before release without importing or pinning it.
         let pasteboard = NSPasteboard(name: .drag)
         if info.hasItemsConforming(to: [.workflowCanvasItem]) {
-            let transfers = pasteboard.pasteboardItems?.compactMap { item in
-                item.data(forType: .init(UTType.workflowCanvasItem.identifier)).flatMap { try? WorkflowCanvasTransfer.decode($0) }
-            } ?? []
-            guard transfers.allSatisfy({ ManagedAsset($0) != nil }) else { return }
-            if transfers.isEmpty {
+            let type = NSPasteboard.PasteboardType(UTType.workflowCanvasItem.identifier)
+            let items = pasteboard.pasteboardItems ?? []
+            let bytes = items.compactMap { $0.data(forType: type) }
+            if bytes.count != items.count || items.isEmpty {
+                // A lazy provider can withhold data until release. Never admit a
+                // subset here; the release will decode and validate every provider.
                 drop.destinations = ports
             } else {
-                let assets = transfers.compactMap(ManagedAsset.init)
+                guard let selections = try? bytes.map({ try WorkflowCanvasTransfer.ManagedSelection(WorkflowCanvasTransfer.decode($0)) }) else { return }
                 drop.hoverTask = Task {
-                    let candidates = compatiblePorts(await managedKinds(assets))
+                    let candidates = compatiblePorts(await managedKinds(selections), requireAll: true)
                     guard !Task.isCancelled, current, drop.hoverScope == scope else { return }
                     drop.destinations = candidates
                 }
@@ -778,10 +779,9 @@ private struct QuickMaterialAssetChip: View {
             let items: [QuickInputImport.Item]
             let kinds: [WorkflowDataKind?]
             if type == .workflowCanvasItem {
-                let transfers = bytes.compactMap { try? WorkflowCanvasTransfer.decode($0) }
-                let assets = transfers.compactMap(ManagedAsset.init)
-                guard assets.count == bytes.count else { return }
-                kinds = await managedKinds(assets)
+                let transfers = try bytes.map(WorkflowCanvasTransfer.decode)
+                let selections = try transfers.map(WorkflowCanvasTransfer.ManagedSelection.init)
+                kinds = await managedKinds(selections)
                 items = transfers.map(QuickInputImport.Item.managed)
             } else {
                 let urls = bytes.compactMap { URL(dataRepresentation: $0, relativeTo: nil) }.filter(\.isFileURL)
@@ -790,7 +790,7 @@ private struct QuickMaterialAssetChip: View {
                 kinds = urls.map(Self.fileKind)
             }
             guard !Task.isCancelled, current else { return }
-            let candidates = compatiblePorts(kinds)
+            let candidates = compatiblePorts(kinds, requireAll: type == .workflowCanvasItem)
             let port = target.flatMap { id in candidates.first { $0.id == id } }
                 ?? (target == nil && candidates.count == 1 ? candidates.first : nil)
             if let port { _ = applyItems(items, port, draft) }
@@ -798,7 +798,7 @@ private struct QuickMaterialAssetChip: View {
     }
 
     private func beginRelease(_ providers: [NSItemProvider], type: UTType,
-                              receive: @escaping @MainActor ([Data]) async -> Void) -> Bool {
+                              receive: @escaping @MainActor ([Data]) async throws -> Void) -> Bool {
         guard !providers.isEmpty else { return false }
         let id = UUID()
         drop.releaseID = id
@@ -820,7 +820,7 @@ private struct QuickMaterialAssetChip: View {
                     bytes.append(data)
                 }
                 guard drop.releaseID == id, current, !Task.isCancelled else { return }
-                await receive(bytes)
+                try await receive(bytes)
             } catch {
                 guard drop.releaseID == id, current, !Task.isCancelled else { return }
                 reportFailure(error)
@@ -867,38 +867,28 @@ private struct QuickMaterialAssetChip: View {
         return true
     }
 
-    private struct ManagedAsset {
-        let project: UUID
-        let instance: UUID?
-        let asset: UUID
-
-        init?(_ transfer: WorkflowCanvasTransfer) {
-            switch transfer {
-            case .asset(let project, let asset): self.project = project; instance = nil; self.asset = asset
-            case .assetInstance(let project, let instance, let asset):
-                self.project = project; self.instance = instance; self.asset = asset
-            default: return nil
+    private func managedKinds(_ selections: [WorkflowCanvasTransfer.ManagedSelection]) async -> [WorkflowDataKind?] {
+        let manifest = await quick.store.snapshot()
+        return selections.flatMap { selection in
+            selection.members.map { member -> WorkflowDataKind? in
+                if let kind = member.kind { return kind }
+                guard selection.project == manifest.id, selection.instance == manifest.effectiveInstanceID else { return nil }
+                return manifest.assets.first { $0.id == member.id }?.workflowContentKind
             }
         }
     }
 
-    private func managedKinds(_ assets: [ManagedAsset]) async -> [WorkflowDataKind?] {
-        let manifest = await quick.store.snapshot()
-        return assets.map { asset in
-            guard asset.project == manifest.id,
-                  asset.instance == manifest.effectiveInstanceID else { return nil }
-            return manifest.assets.first { $0.id == asset.asset }?.workflowContentKind
-        }
-    }
-
-    private func compatiblePorts(_ kinds: [WorkflowDataKind?]) -> [WorkflowPortDefinition] {
+    private func compatiblePorts(_ kinds: [WorkflowDataKind?], requireAll: Bool = false) -> [WorkflowPortDefinition] {
         ports.filter { port in
-            kinds.contains { kind in
-                // Older and cross-project managed transfers can carry only IDs.
-                // The owner's ingest resolves the source and verifies its type.
+            let accepts: (WorkflowDataKind?) -> Bool = { kind in
+                // The owner resolves the kind of ID-only transfers at import.
                 guard let kind else { return true }
                 return port.assetListKind.map { $0 == kind } ?? port.kinds.contains(kind)
             }
+            if requireAll {
+                return !kinds.isEmpty && (kinds.count == 1 || port.assetListKind != nil) && kinds.allSatisfy(accepts)
+            }
+            return kinds.contains(where: accepts)
         }
     }
 

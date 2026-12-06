@@ -539,7 +539,7 @@ struct ChatWorkbenchView: View {
     let onRetainTemporary: ((WorkflowAssetReference, Bool, UUID) async throws -> Void)?
     let onAssetsChanged: () -> Void
     let onSavedValue: ((WorkflowDatum, UUID) async throws -> Void)?
-    let onResolveSharedAsset: ((UUID, UUID?, UUID) async throws -> (ProjectStore, WorkflowAssetReference, String))?
+    let onResolveSharedAsset: ((UUID, UUID?) async throws -> ProjectStore)?
 
     @Environment(\.dLanguageStore) private var language
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -630,7 +630,7 @@ struct ChatWorkbenchView: View {
          onRetainTemporary: ((WorkflowAssetReference, Bool, UUID) async throws -> Void)? = nil,
          onAssetsChanged: @escaping () -> Void,
          onSavedValue: ((WorkflowDatum, UUID) async throws -> Void)? = nil,
-         onResolveSharedAsset: ((UUID, UUID?, UUID) async throws -> (ProjectStore, WorkflowAssetReference, String))? = nil,
+         onResolveSharedAsset: ((UUID, UUID?) async throws -> ProjectStore)? = nil,
          textWorkspaceActions: @escaping (WorkbenchGenerationCommand) -> AnyView = { _ in AnyView(EmptyView()) },
          initialPreparationTab: String = "settings",
          initialInspectorVisible: Bool = false,
@@ -2577,9 +2577,9 @@ struct ChatWorkbenchView: View {
                     onFileDrop: { urls in
                         let owner = session.id
                         Task { await importURLs(urls, sessionID: owner) }
-                    }, onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { item in
+                    }, onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
                         let owner = session.id
-                        Task { await importSharedAssets([item], sessionID: owner) }
+                        Task { await importSharedAssets(items, sessionID: owner) }
                     }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
                     foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
                     placeholder: chat.saveIssue == nil
@@ -2631,6 +2631,7 @@ struct ChatWorkbenchView: View {
             // One representation per gesture. Never ask URL Transferable to
             // inspect an internal item (even if its payload later fails).
             let custom = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier) }
+            guard custom.isEmpty || custom.count == providers.count else { return false }
             let selected = custom.isEmpty ? providers : custom
             let owner = session.id
             let controller = chat
@@ -3000,9 +3001,12 @@ struct ChatWorkbenchView: View {
         reportImportFailures(failures, for: sessionID)
     }
     private func importSharedAssets(_ items: [WorkflowCanvasTransfer], sessionID: UUID) async {
-        guard !items.isEmpty else { return }
-        guard items.contains(where: { if case .asset = $0 { return true }; if case .assetInstance = $0 { return true }; return false }) else {
-            report(label("unsupportedDrop", "只能拖入项目素材。"), for: chat.state.selectedSessionID); return
+        guard !items.isEmpty, composerIsCurrent(sessionID) else { return }
+        let selections: [WorkflowCanvasTransfer.ManagedSelection]
+        do { selections = try items.map(WorkflowCanvasTransfer.ManagedSelection.init) }
+        catch {
+            report(label("unsupportedDrop", "只能拖入项目素材。"), for: chat.state.selectedSessionID, code: "chat.unsupportedDrop")
+            return
         }
         let resolved: UUID?
         do { resolved = try composerOwner(sessionID, creating: true) }
@@ -3011,47 +3015,66 @@ struct ChatWorkbenchView: View {
         let owner = chat, store = chat.store
         guard let activity = try? owner.beginExternalActivity() else { return }
         defer { owner.endExternalActivity(activity) }
+        func checkOwner() throws {
+            try Task.checkCancellation()
+            guard importOwnerIsCurrent(owner, sessionID: sessionID), owner.store === store else { throw CancellationError() }
+        }
+        var itemName = ""
         do {
             let manifest = await store.snapshot()
             let state = try await store.workflowState()
-            guard owner === chat, store === chat.store else { return }
+            try checkOwner()
             guard let archive = state.archive else { throw WorkflowIssue(state.readOnlyReason ?? "Asset record is unreadable.", code: state.readOnlyCode ?? "workflow.readOnly.workflow", arguments: state.readOnlyArguments ?? [:]) }
-            var failures: [AttachmentImportFailure] = []
-            for item in items {
-                guard owner === chat, store === chat.store, chat.isLoaded,
-                      chat.state.sessions.contains(where: { $0.id == sessionID }) else { break }
-                let projectID: UUID, instanceID: UUID?, assetID: UUID
-                switch item {
-                case .asset(let project, let asset): (projectID, instanceID, assetID) = (project, nil, asset)
-                case .assetInstance(let project, let instance, let asset): (projectID, instanceID, assetID) = (project, instance, asset)
-                default:
-                    failures.append(.init(name: "", raw: "", code: "chat.unsupportedDrop"))
-                    continue
+            var attachments: [(reference: WorkflowAssetReference, source: ProjectStore, name: String)] = []
+            for selection in selections {
+                let source: ProjectStore
+                let local = ChatAssetDropScope.accepts(projectID: selection.project, instanceID: selection.instance,
+                    manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID)
+                if local { source = store }
+                else {
+                    guard let onResolveSharedAsset else { throw WorkflowIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
+                    source = try await onResolveSharedAsset(selection.project, selection.instance)
                 }
-                do {
-                    if !ChatAssetDropScope.accepts(projectID: projectID, instanceID: instanceID,
-                        manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID) {
-                        guard let onResolveSharedAsset else { throw WorkflowIssue("请从资料库重新拖入具有明确项目实例的素材。", code: "consistency.ownedIssue.e28") }
-                        let (source, reference, name) = try await onResolveSharedAsset(projectID, instanceID, assetID)
-                        try Task.checkCancellation()
-                        guard owner === chat, store === chat.store else { throw CancellationError() }
-                        _ = try await owner.addSharedAttachment(reference, from: source, name: name, sessionID: sessionID)
-                        onAssetsChanged(); continue
-                    }
-                    guard ChatAssetDropScope.accepts(projectID: projectID, instanceID: instanceID,
-                        manifestProjectID: manifest.id, manifestInstanceID: manifest.effectiveInstanceID),
-                          let asset = manifest.assets.first(where: { $0.id == assetID }),
-                          let reference = archive.assets.first(where: { $0.reference.assetID == assetID })?.reference else {
+                let sourceManifest = await source.snapshot()
+                try checkOwner()
+                guard sourceManifest.id == selection.project,
+                      selection.instance == nil || selection.instance == sourceManifest.effectiveInstanceID else {
+                    throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
+                }
+                for member in selection.members {
+                    itemName = String(member.id.uuidString.prefix(8))
+                    guard let asset = sourceManifest.assets.first(where: { $0.id == member.id }) else {
                         throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
                     }
-                    try await chat.addAttachment(reference, name: asset.name, sessionID: sessionID)
-                } catch {
-                    failures.append(.init(name: String(assetID.uuidString.prefix(8)), raw: error.localizedDescription, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]))
+                    itemName = asset.name
+                    let reference: WorkflowAssetReference
+                    if local, case .current = member {
+                        // Legacy local chat drops require an already registered version.
+                        guard let record = archive.assets.first(where: { $0.reference.assetID == member.id }) else {
+                            throw WorkflowIssue(label("dropScope", "拖入素材不属于此聊天项目，或缺少受管理的版本。"), code: "chat.dropScope")
+                        }
+                        reference = record.reference
+                    } else { reference = try await member.resolve(in: source) }
+                    try checkOwner()
+                    attachments.append((reference, source, asset.name))
                 }
             }
-            reportImportFailures(failures, for: sessionID)
-        } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
+            itemName = ""
+            try await owner.addDroppedAttachments(attachments, sessionID: sessionID) {
+                importOwnerIsCurrent(owner, sessionID: sessionID)
+            }
+            try checkOwner()
+            if attachments.contains(where: { $0.source !== store }) { onAssetsChanged() }
+            reportImportFailures([], for: sessionID)
+        } catch is CancellationError {
+            // A closed or replaced destination has no new visible attachment or failure.
+        } catch {
+            guard importOwnerIsCurrent(owner, sessionID: sessionID) else { return }
+            reportImportFailures([.init(name: itemName, raw: error.localizedDescription, code: ChatToolIssue.code(error),
+                arguments: ChatToolIssue.arguments(error) ?? [:])], for: sessionID)
+        }
     }
+
     private func importOwnerIsCurrent(_ owner: ChatController, sessionID: UUID?) -> Bool {
         workspaceVisible && model.projectSession.chat === owner && chat === owner && chat.state.selectedSessionID == sessionID
             && owner.isLoaded && !owner.isDiscarding && owner.saveIssue == nil && !model.projectSession.isChangingProject

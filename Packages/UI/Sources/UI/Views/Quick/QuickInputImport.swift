@@ -106,27 +106,24 @@ import Foundation
             }
             do {
                 try quick.checkInputActivity(activity)
-                let reference: WorkflowAssetReference
+                var admitted: [(reference: WorkflowAssetReference, label: ItemLabel)] = []
                 switch item {
                 case .file, .stagedFile:
                     guard let url = item.fileURL, url.isFileURL else { throw WorkflowIssue("只接受本地文件URL。", code: "quick.input.issue.localFileOnly") }
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    reference = try await destination.importWorkflowMediaFile(at: url).record.reference
+                    let reference = try await destination.importWorkflowMediaFile(at: url).record.reference
+                    admitted.append((reference, label))
                     result.published += 1
                     try quick.checkInputActivity(activity)
                 case .png(let data):
-                    reference = try await destination.importWorkflowPNG(data, name: "Clipboard PNG").record.reference
+                    let reference = try await destination.importWorkflowPNG(data, name: "Clipboard PNG").record.reference
+                    admitted.append((reference, label))
                     result.published += 1
                     try quick.checkInputActivity(activity)
                 case .managed(let transfer):
-                    let projectID: UUID, instanceID: UUID?, assetID: UUID
-                    switch try transfer.validated() {
-                    case .asset(let project, let asset): (projectID, instanceID, assetID) = (project, nil, asset)
-                    case .assetInstance(let project, let instance, let asset):
-                        (projectID, instanceID, assetID) = (project, instance, asset)
-                    default: throw WorkflowIssue("只能拖入项目素材。", code: "quick.input.issue.projectAssetOnly")
-                    }
+                    let selection = try WorkflowCanvasTransfer.ManagedSelection(transfer)
+                    let projectID = selection.project, instanceID = selection.instance
                     let manifest = await destination.snapshot()
                     try quick.checkInputActivity(activity)
                     let source: ProjectStore
@@ -144,30 +141,45 @@ import Foundation
                     guard sourceManifest.id == projectID, instanceID == nil || sourceManifest.effectiveInstanceID == instanceID else {
                         throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
                     }
-                    guard let asset = sourceManifest.assets.first(where: { $0.id == assetID }) else {
-                        throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
-                    }
-                    if !asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        label = .owned("quick.input.issue.assetNamed", ["name": asset.name])
-                    }
-                    let pinned = try await source.pinWorkflowAsset(assetID)
-                    guard pinned.assetID == assetID && pinned.projectID == projectID else {
-                        throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
-                    }
-                    if source === destination { reference = pinned }
-                    else {
+                    var resolved: [(reference: WorkflowAssetReference, label: ItemLabel)] = []
+                    for member in selection.members {
                         try quick.checkInputActivity(activity)
-                        reference = try await destination.copyWorkflowAsset(pinned, from: source)
-                        result.copied += 1
+                        guard let asset = sourceManifest.assets.first(where: { $0.id == member.id }) else {
+                            throw WorkflowIssue("源素材已不存在。", code: "consistency.ownedIssue.e2")
+                        }
+                        label = asset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? .owned("quick.input.issue.asset", ["id": String(member.id.uuidString.prefix(8))])
+                            : .owned("quick.input.issue.assetNamed", ["name": asset.name])
+                        let pinned = try await member.resolve(in: source)
+                        guard pinned.assetID == member.id, pinned.projectID == projectID else {
+                            throw WorkflowIssue("来源项目或素材身份已改变。", code: "quick.input.issue.sourceChanged")
+                        }
+                        resolved.append((pinned, label))
                     }
-                    result.published += 1
+                    for member in resolved {
+                        try quick.checkInputActivity(activity)
+                        label = member.label
+                        let reference: WorkflowAssetReference
+                        if source === destination { reference = member.reference }
+                        else {
+                            reference = try await destination.copyWorkflowAsset(member.reference, from: source)
+                            result.copied += 1
+                        }
+                        result.published += 1
+                        admitted.append((reference, label))
+                    }
                     try quick.checkInputActivity(activity)
                 }
-                if port.assetListKind.map({ $0 == reference.kind }) ?? port.kinds.contains(reference.kind) {
-                    compatible.append(reference)
-                } else {
+
+                let mismatches = admitted.filter { member in
+                    !(port.assetListKind.map { $0 == member.reference.kind } ?? port.kinds.contains(member.reference.kind))
+                }
+                if mismatches.isEmpty {
+                    compatible.append(contentsOf: admitted.map(\.reference))
+                }
+                for member in mismatches {
                     var failure = Failure(raw: "The asset was saved in the library but does not match this port.", key: "quick.input.issue.incompatible", arguments: [:])
-                    failure.label = label
+                    failure.label = member.label
                     failure.labelIsNameArgument = true
                     result.failures.append(failure)
                 }
