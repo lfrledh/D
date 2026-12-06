@@ -428,6 +428,29 @@ struct ChatReadingPoint {
     }
 }
 
+/// VoiceOver Find may inspect virtual rows far beyond the clip view. Limit discovery
+/// to the viewport and a screen of context in each direction as the reader scrolls.
+private struct ChatVoiceOverRange: ViewModifier {
+    let enabled: Bool
+    @State private var inRange = false
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(true, isEnabled: enabled && !inRange)
+            .background {
+                if enabled {
+                    Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+                        .onGeometryChange(for: Bool.self) { row in
+                            guard let clip = row.bounds(of: .scrollView), clip.height > 0 else { return false }
+                            return CGRect(origin: .zero, size: row.size)
+                                .intersects(clip.insetBy(dx: 0, dy: -clip.height))
+                        } action: { inRange = $0 }
+                        .onDisappear { inRange = false }
+                }
+            }
+    }
+}
+
 private struct ChatReadingMarker: NSViewRepresentable {
     let owner: ChatReadingMarkers
     let sessionID: UUID
@@ -1277,6 +1300,7 @@ struct ChatWorkbenchView: View {
                                 }.equatable()
                                 .modifier(ChatMessageEntrance(accepted: enteringMessages.contains(message.id)))
                                 .background(ChatReadingMarker(owner: readingMarkers, sessionID: session.id, messageID: message.id))
+                                .modifier(ChatVoiceOverRange(enabled: voiceOverEnabled))
                                 .id(message.id)
                                 .chatMeasured("message-\(message.id.uuidString)", probe: layoutProbe)
                         }
