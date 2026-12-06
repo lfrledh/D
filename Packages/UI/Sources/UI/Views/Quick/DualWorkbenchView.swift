@@ -512,6 +512,8 @@ public struct DualWorkbenchView: View {
     private var shellPalette: WorkbenchPalette {
         automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.palette(for: shellScheme)
     }
+    @State private var assetNavigationTarget = WorkflowAssetDragButton.Target()
+
     private var modeSwitcher: some View {
         HStack(spacing: WorkbenchDesign.Space.segmentGap) {
             ForEach(Entry.allCases, id: \.self) { mode in
@@ -525,6 +527,7 @@ public struct DualWorkbenchView: View {
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).help(title).accessibilityLabel(title)
                 .accessibilityAddTraits(entry == mode ? .isSelected : [])
                 .accessibilityIdentifier("workbench-entry-" + mode.rawValue)
+                .background { if mode == .quick { WorkflowAssetDragButton(target: assetNavigationTarget).accessibilityHidden(true) } }
             }
         }
         .animation(reduceShellMotion || automaticQuickModel.chatDisplaySettings.preferences.resolvedAppearance.motion == 0 ? nil : WorkbenchDesign.Motion.select, value: entry)
@@ -997,6 +1000,9 @@ public struct DualWorkbenchView: View {
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil)
                 .headerActionsOnly(headerOnly, entries: sourceEntries)
                 .environment(\.workflowLibraryInsertionController, canvasModel.projectSession.workflow)
+                .environment(\.workflowAssetDragNavigation, { marker in
+                    assetDragNavigation(from: marker, expanded: !compact && !headerOnly)
+                })
         } else {
             VStack(alignment: .leading) {
                 Button(baselineText(language, "label.back"), systemImage: "chevron.left") {
@@ -1007,6 +1013,39 @@ public struct DualWorkbenchView: View {
             }.padding()
         }
     }
+    private func assetDragNavigation(from marker: NSView, expanded: Bool) -> WorkflowAssetDragMove? {
+        guard let window = marker.window, window === commandScope.window, modelPickerCategory == nil,
+              !quickOwnerIsChanging, !canvasModel.projectSession.isChangingProject else { return nil }
+        let releasePanel = expanded ? WorkbenchChildPanels.libraryDragExit(from: marker) : nil
+        guard !expanded || (libraryVisible && releasePanel != nil) else { return nil }
+        let originStore = canvasModel.projectSession.currentStore
+        let destination = quick, targetStore = quickModel.projectSession.currentStore
+        let targetCategory = destination.category, targetTextMode = destination.textPresentation
+        let targetDraft = destination.draft?.id, targetChat = chat, sessionID = chat?.state.selectedSessionID
+        let intent = navigationIntent
+        return { [weak window] screen, activate in
+            guard let window, window.isKeyWindow, window === commandScope.window, window.attachedSheet == nil,
+                  NSApp.modalWindow == nil, !WorkbenchPopupOverlay.isPresented(on: window),
+                  NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber,
+                  !quickOwnerIsChanging, !canvasModel.projectSession.isChangingProject, navigationIntent == intent,
+                  originStore === canvasModel.projectSession.currentStore, targetStore === quickModel.projectSession.currentStore,
+                  destination === quick, destination.category == targetCategory, destination.textPresentation == targetTextMode,
+                  destination.draft?.id == targetDraft, chat === targetChat, chat?.state.selectedSessionID == sessionID,
+                  let content = window.contentView,
+                  content.bounds.contains(content.convert(window.convertPoint(fromScreen: screen), from: nil)) else { return false }
+            if let releasePanel {
+                guard releasePanel(screen) else { return false }
+            } else if WorkbenchChildPanels.isPresented(on: window) { return false }
+
+            guard entry == .workflow, assetNavigationTarget.contains(screen, in: window) else { return false }
+            if activate {
+                guard !WorkbenchChildPanels.isPresented(on: window), !libraryVisible, controlsEnabled else { return false }
+                navigate(to: .quick)
+            }
+            return true
+        }
+    }
+
     private var workspaceAssetEntries:[SharedLibraryBrowserEntry] {
         guard let controller = canvasModel.projectSession.workflow else { return [] }
         let saved = libraryEntries(forCanvas: true).filter { $0.item.kind == .asset && $0.metadataSnapshot?.projectID == controller.projectID && $0.metadataSnapshot?.instanceID == controller.projectInstanceID }

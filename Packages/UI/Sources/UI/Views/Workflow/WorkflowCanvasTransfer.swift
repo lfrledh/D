@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ObjectiveC
 import CoreTransferable
 import DWorkbench
 import Foundation
@@ -283,14 +284,52 @@ extension WorkflowCanvasTransfer {
     }
 }
 
+/// Geometry only. The real button continues to own clicks, focus and accessibility.
+@MainActor struct WorkflowAssetDragButton: NSViewRepresentable {
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    @MainActor final class Target {
+        weak var view: NSView?
+        func contains(_ screen: NSPoint, in window: NSWindow) -> Bool {
+            guard let view, view.window === window, !view.isHiddenOrHasHiddenAncestor else { return false }
+            return view.bounds.contains(view.convert(window.convertPoint(fromScreen: screen), from: nil))
+        }
+    }
+    let target: Target
+    func makeNSView(context: Context) -> Marker {
+        let view = Marker()
+        target.view = view
+        return view
+    }
+    func updateNSView(_ view: Marker, context: Context) { target.view = view }
+}
+
+typealias WorkflowAssetDragMove = @MainActor (_ pointer: NSPoint, _ activate: Bool) -> Bool
+private struct WorkflowAssetDragNavigationKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (NSView) -> WorkflowAssetDragMove?)? = nil
+}
+extension EnvironmentValues {
+    var workflowAssetDragNavigation: (@MainActor (NSView) -> WorkflowAssetDragMove?)? {
+        get { self[WorkflowAssetDragNavigationKey.self] }
+        set { self[WorkflowAssetDragNavigationKey.self] = newValue }
+    }
+}
+
 // SwiftUI's onDrag bridge advertises file promises even for a process-local
 // data-only NSItemProvider. Give AppKit the actual bytes for just our formats.
 @MainActor private final class WorkflowDragSource: NSObject, NSDraggingSource {
     weak var marker: NSView?
     private var capture: Task<Void, Never>?
     private var tracking = false
+    private weak var activeSession: NSDraggingSession?
+    private var navigation: WorkflowAssetDragMove?
+    private var hoverTimer: Timer?
+    private var didActivate = false
+    private static var sessionOwnerKey: UInt8 = 0
 
-    func start(provider: () -> NSItemProvider, image: @escaping @MainActor () -> NSImage?) {
+    func start(provider: () -> NSItemProvider, navigation beginNavigation: (@MainActor (NSView) -> WorkflowAssetDragMove?)?,
+               image: @escaping @MainActor () -> NSImage?) {
         guard !tracking, let marker, let window = marker.window,
               let event = NSApp.currentEvent, event.window === window,
               event.type == .leftMouseDragged, NSEvent.pressedMouseButtons & 1 != 0 else { return }
@@ -307,6 +346,11 @@ extension WorkflowCanvasTransfer {
                     let bytes = try await WorkflowCanvasTransfer.loadData(source, type: type)
                     try Task.checkCancellation()
                     guard item.setData(bytes, forType: .init(type.identifier)) else { return }
+                    if type == .workflowCanvasItem, let beginNavigation,
+                       let transfer = try? WorkflowCanvasTransfer.decode(bytes),
+                       (try? WorkflowCanvasTransfer.ManagedSelection(transfer)) != nil {
+                        navigation = beginNavigation(marker)
+                    }
                 }
             } catch { return }
             guard marker.window === window, window.isKeyWindow, NSEvent.pressedMouseButtons & 1 != 0,
@@ -321,6 +365,13 @@ extension WorkflowCanvasTransfer {
     }
 
     func finish() {
+        // Switching mode or closing the clean source panel may remove the row
+        // while AppKit is still delivering this very same native gesture.
+        guard activeSession == nil else { return }
+        navigation = nil
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        didActivate = false
         capture?.cancel()
         capture = nil
         tracking = false
@@ -329,7 +380,36 @@ extension WorkflowCanvasTransfer {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? .copy : []
     }
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        guard navigation != nil else { return }
+        activeSession = session
+        // AppKit can outlive the source row. Retention is scoped to this native
+        // session, even when the hosting view that started it leaves the hierarchy.
+        objc_setAssociatedObject(session, &Self.sessionOwnerKey, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        guard activeSession === session, let navigation, !didActivate else { return }
+        guard navigation(NSEvent.mouseLocation, false) else {
+            hoverTimer?.invalidate(); hoverTimer = nil
+            return
+        }
+        guard hoverTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self, weak session] _ in
+            MainActor.assumeIsolated {
+                guard let self, let session, self.activeSession === session else { return }
+                self.hoverTimer = nil
+                guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+                self.didActivate = navigation(NSEvent.mouseLocation, true)
+            }
+        }
+        hoverTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        activeSession = nil
+        objc_setAssociatedObject(session, &Self.sessionOwnerKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         finish()
     }
 }
@@ -352,12 +432,13 @@ private struct WorkflowDragGesture<Preview: View>: ViewModifier {
     let preview: () -> Preview
     @State private var source = WorkflowDragSource()
     @Environment(\.self) private var environment
+    @Environment(\.workflowAssetDragNavigation) private var navigation
 
     func body(content: Content) -> some View {
         content
             .background(WorkflowDragMarker(source: source).accessibilityHidden(true))
             .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
-                source.start(provider: provider) {
+                source.start(provider: provider, navigation: navigation) {
                     let renderer = ImageRenderer(content: preview().environment(\.self, environment).fixedSize())
                     renderer.scale = source.marker?.window?.backingScaleFactor ?? 1
                     return renderer.nsImage

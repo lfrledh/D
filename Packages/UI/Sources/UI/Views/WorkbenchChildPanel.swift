@@ -196,6 +196,31 @@ public struct WorkbenchChildPanelSize: Equatable {
         guard let window else { return nil }
         return registry.mounted.reversed().compactMap(\.view).first { $0.window === window && !$0.isHidden }
     }
+    /// Release only the source library surface after a local asset drag leaves it.
+    /// Other sheets and dirty/busy editors consume the gesture as before.
+    static func libraryDragExit(from marker: NSView) -> (@MainActor (NSPoint) -> Bool)? {
+        guard let window = marker.window, let origin = top(on: window),
+              marker.isDescendant(of: origin.host) else { return nil }
+        var closing = false
+        return { [weak origin, weak window] screen in
+            guard let window, window.isKeyWindow, window.attachedSheet == nil, NSApp.modalWindow == nil,
+                  !WorkbenchPopupOverlay.isPresented(on: window) else { return false }
+            guard let presented = top(on: window) else { return closing }
+            guard let origin, presented === origin, origin.gate.isCurrentSurface(),
+                  !origin.gate.asksToClose, !origin.gate.dirty, !origin.gate.busy, !origin.gate.saving,
+                  !origin.gate.hasCloseWaiter, origin.gate.afterClose == nil else { return false }
+            let point = window.convertPoint(fromScreen: screen)
+            guard let content = window.contentView,
+                  content.bounds.contains(content.convert(point, from: nil)),
+                  !origin.host.bounds.contains(origin.host.convert(point, from: nil)) else { return false }
+            if !closing {
+                closing = true
+                origin.gate.requestClose()
+            }
+            return true
+        }
+    }
+
     public static func isPresented(on window: NSWindow?) -> Bool { top(on: window) != nil }
     /// System navigation is explicit. Close all layers in order, and execute only
     /// after their own draft gates have accepted. Cancelling a gate cancels intent.
