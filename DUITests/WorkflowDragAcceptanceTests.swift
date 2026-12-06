@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import XCTest
 
 /// D-FIX-05 r1 L1 / J11. Opt-in, ordinary Release only; no DEBUG launch hooks.
@@ -90,13 +91,14 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
                 sourceRoot = window
             }
             let source = try point(plan.source, in: sourceRoot)
-            attachScreen("\(index + 1)-before-drag")
+            attachScreen("\(index + 1)-before-drag", in: sourceRoot)
+            try fixture.requireNeutralInput()
             // macOS's mouse equivalent of press(forDuration:thenDragTo:).
             source.click(forDuration: 0.25, thenDragTo: destination)
             records.append("drag-\(index + 1)\tmouse-released")
             try fixture.requireOwner()
             try observe(drag.after, in: window)
-            attachScreen("\(index + 1)-drop-result")
+            attachScreen("\(index + 1)-drop-result", in: window)
             records.append("drag-\(index + 1)\tvisible-result-confirmed")
             // No activate(), resize, menu command, or keyboard recovery before
             // these clicks: those actions could conceal the reported failure.
@@ -104,11 +106,12 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
                 try fixture.requireOwner(); try fixture.requireForeground()
                 try observe(click.before, in: window)
                 let target = try point(click.target, in: window)
+                try fixture.requireNeutralInput()
                 target.click()
                 try observe(click.after, in: window)
                 records.append("drag-\(index + 1)\tclick-\(clickIndex + 1)\tchanged-visible-state")
             }
-            attachScreen("\(index + 1)-after-ten-clicks")
+            attachScreen("\(index + 1)-after-ten-clicks", in: window)
         }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
         guard logger.isRunning else { throw J11Failure("Log capture stopped during the route") }
@@ -131,7 +134,7 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
             if expected.matches(in: root) { return }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         } while Date() < deadline
-        attachScreen("failed-observation")
+        attachScreen("failed-observation", in: root)
         throw J11Failure("Expected visible result was not observed: \(expected)")
     }
 
@@ -145,8 +148,8 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
         return coordinate
     }
 
-    @MainActor private func attachScreen(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    @MainActor private func attachScreen(_ name: String, in window: XCUIElement) {
+        let attachment = XCTAttachment(screenshot: window.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
@@ -171,6 +174,9 @@ private struct J11Query: Decodable, Equatable {
         let type = elementType.flatMap { XCUIElement.ElementType(rawValue: $0) } ?? .any
         let all = root.descendants(matching: type)
         if let id { return all.matching(identifier: id) }
+        if prefix == "workflow-node-" {
+            return all.matching(NSPredicate(format: "identifier MATCHES %@", "workflow-node-[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"))
+        }
         if let prefix { return all.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)) }
         return all.matching(NSPredicate(format: "label == %@", label ?? ""))
     }
@@ -219,6 +225,16 @@ private struct J11Observation: Decodable, Equatable {
         let candidates = NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.resolvingSymlinksInPath().path == expectedPath }
         guard candidates.count == 1, let candidate = candidates.first else { throw J11Failure("Start exactly one specified QA candidate first") }
         pid = candidate.processIdentifier
+    }
+    func requireNeutralInput() throws {
+        for source in [CGEventSourceStateID.hidSystemState, .combinedSessionState] {
+            let modifiers: CGEventFlags = [.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskSecondaryFn]
+            guard CGEventSource.flagsState(source).intersection(modifiers).isEmpty,
+                  !(0..<128).contains(where: { CGEventSource.keyState(source, key: CGKeyCode($0)) }),
+                  ![CGMouseButton.left, .right, .center].contains(where: { CGEventSource.buttonState(source, button: $0) }) else {
+                throw J11Failure("User input is active; no synthetic input sent")
+            }
+        }
     }
     func requireForeground() throws {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw J11Failure("D lost foreground; no further input") }
