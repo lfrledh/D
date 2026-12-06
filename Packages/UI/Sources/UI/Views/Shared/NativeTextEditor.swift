@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Keeps unfinished input-method text out of SwiftUI's authoritative-value
 /// writeback. The caller owns the authoritative value.
@@ -15,6 +16,7 @@ struct NativeTextEditor: NSViewRepresentable {
     var onSubmit: (() -> Void)? = nil
     var onFileDrop: (([URL]) -> Void)? = nil
     var onFileHover: ((Bool) -> Void)? = nil
+    var onCanvasDrop: ((WorkflowCanvasTransfer) -> Void)? = nil
     // Opt-in for the chat composer. Other native editors keep their existing sizing.
     var contentHeight: ClosedRange<CGFloat>? = nil
     var transparentBackground = true
@@ -34,9 +36,10 @@ struct NativeTextEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         // Only submit/attachment composers opt in. Other question/system editors
         // keep NSTextView's normal text/paste/drag behavior.
-        let editor: NSTextView = onFileDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
+        let editor: NSTextView = onFileDrop == nil && onCanvasDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
         (editor as? FileDropTextView)?.onFileHover = onFileHover
+        (editor as? FileDropTextView)?.onCanvasDrop = onCanvasDrop
         editor.isRichText = false
         editor.allowsUndo = true
         editor.isSelectable = true
@@ -107,6 +110,7 @@ struct NativeTextEditor: NSViewRepresentable {
         (scroll as? ComposerTextScrollView)?.acceptsWhitespaceInput = context.environment.isEnabled && isEditable
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
         (editor as? FileDropTextView)?.onFileHover = onFileHover
+        (editor as? FileDropTextView)?.onCanvasDrop = onCanvasDrop
         if editor.accessibilityLabel() != accessibilityLabel { editor.setAccessibilityLabel(accessibilityLabel) }
         context.coordinator.update(editor, value: liveValue?.wrappedValue ?? value, isEditable: isEditable, onEdit: onEdit,
             pointSize: pointSize, sendsOnReturn: sendsOnReturn, onSubmit: onSubmit)
@@ -118,6 +122,7 @@ struct NativeTextEditor: NSViewRepresentable {
         (scroll.documentView as? NSTextView)?.delegate = nil
         (scroll.documentView as? FileDropTextView)?.onFileDrop = nil
         (scroll.documentView as? FileDropTextView)?.onFileHover = nil
+        (scroll.documentView as? FileDropTextView)?.onCanvasDrop = nil
         coordinator.typingUndo.removeAllActions()
         coordinator.onSubmit = nil
         coordinator.onEdit = nil
@@ -336,8 +341,8 @@ struct NativeTextEditor: NSViewRepresentable {
 }
 
 /// NSTextView consumes Finder drops before a surrounding SwiftUI dropDestination
-/// can see them. Intercept only file URLs at the native destination; do not turn
-/// ordinary pasted path strings into file access or change text dragging.
+/// can see them. Intercept file URLs and explicit D references at the native
+/// destination; do not turn ordinary pasted path strings into file access.
 @MainActor final class FileDropTextView: NSTextView {
     // Command-Return has no default AppKit insertNewline binding. The visible
     // composer owns it; do not install a global menu shortcut on retained pages.
@@ -380,6 +385,11 @@ struct NativeTextEditor: NSViewRepresentable {
         didSet { updateDragTypeRegistration() }
     }
 
+    var onCanvasDrop: ((WorkflowCanvasTransfer) -> Void)? {
+        didSet { updateDragTypeRegistration() }
+    }
+    private static let canvasType = NSPasteboard.PasteboardType(UTType.workflowCanvasItem.identifier)
+
     override func updateDragTypeRegistration() {
         super.updateDragTypeRegistration()
         // NSTextView unregisters drag types for plain-text editors. Our file
@@ -388,16 +398,24 @@ struct NativeTextEditor: NSViewRepresentable {
         // The native refresh can leave this subclass's extra registration in
         // place; explicitly clear it before recomputing plain-text acceptance.
         if !isRichText { unregisterDraggedTypes() }
-        if isEditable, onFileDrop != nil { registerForDraggedTypes([.fileURL]) }
+        if isEditable {
+            var attachments: [NSPasteboard.PasteboardType] = []
+            if onFileDrop != nil { attachments.append(.fileURL) }
+            if onCanvasDrop != nil { attachments.append(Self.canvasType) }
+            if !attachments.isEmpty { registerForDraggedTypes(attachments) }
+        }
     }
 
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        let types = super.acceptableDragTypes
-        return types.contains(.fileURL) ? types : types + [.fileURL]
+        var types = super.acceptableDragTypes
+        if !types.contains(.fileURL) { types.append(.fileURL) }
+        if onCanvasDrop != nil, !types.contains(Self.canvasType) { types.append(Self.canvasType) }
+        return types
     }
 
     private func files(_ pasteboard: NSPasteboard) -> [URL] {
-        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !WorkflowCanvasTransfer.isInternal(pasteboard) else { return [] }
+        return (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
     private func canReceive(_ sender: NSDraggingInfo) -> Bool {
@@ -405,10 +423,20 @@ struct NativeTextEditor: NSViewRepresentable {
             sender.draggingSourceOperationMask.contains(.copy)
     }
 
+    private func canReceiveCanvas(_ sender: NSDraggingInfo) -> Bool {
+        !isHiddenOrHasHiddenAncestor && isEditable && !hasMarkedText() && onCanvasDrop != nil && delegate != nil &&
+            sender.draggingSourceOperationMask.contains(.copy)
+    }
+
     // Attachments belong to the composer, not to a text insertion position.
     // Decide file-only acceptance directly at the destination entry points,
     // independently of caret/selection. Preserve native text drag handling.
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) {
+            let accepts = canReceiveCanvas(sender)
+            onFileHover?(accepts)
+            return accepts ? .copy : []
+        }
         guard !files(sender.draggingPasteboard).isEmpty else { return super.draggingEntered(sender) }
         let accepts = canReceive(sender)
         onFileHover?(accepts)
@@ -421,17 +449,20 @@ struct NativeTextEditor: NSViewRepresentable {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) { return canReceiveCanvas(sender) ? .copy : [] }
         guard !files(sender.draggingPasteboard).isEmpty else { return super.draggingUpdated(sender) }
         return canReceive(sender) ? .copy : []
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) { return canReceiveCanvas(sender) }
         guard !files(sender.draggingPasteboard).isEmpty else { return super.prepareForDragOperation(sender) }
         return canReceive(sender)
     }
 
     override func dragOperation(for draggingInfo: NSDraggingInfo,
                                 type: NSPasteboard.PasteboardType) -> NSDragOperation {
+        if WorkflowCanvasTransfer.isInternal(draggingInfo.draggingPasteboard) { return canReceiveCanvas(draggingInfo) ? .copy : [] }
         guard !files(draggingInfo.draggingPasteboard).isEmpty else {
             return super.dragOperation(for: draggingInfo, type: type)
         }
@@ -440,6 +471,13 @@ struct NativeTextEditor: NSViewRepresentable {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         onFileHover?(false)
+        if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) {
+            guard canReceiveCanvas(sender),
+                  let data = sender.draggingPasteboard.data(forType: Self.canvasType),
+                  let value = try? WorkflowCanvasTransfer.decode(data) else { return false }
+            onCanvasDrop?(value)
+            return true
+        }
         let urls = files(sender.draggingPasteboard)
         guard !urls.isEmpty else { return super.performDragOperation(sender) }
         // Bypass native insertion only for file drops, before it can replace

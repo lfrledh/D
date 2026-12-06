@@ -167,7 +167,7 @@ enum WorkflowLibraryDropAdmission: Equatable {
     func dropExited(info: DropInfo) { preview.clear() }
     func performDrop(info: DropInfo) -> Bool {
         guard preview.consume(scope: scope) else { return false }
-        return perform(info.itemProviders(for: [.workflowCanvasItem, .fileURL]), info.location)
+        return perform(WorkflowCanvasTransfer.dropProviders(info), info.location)
     }
 }
 

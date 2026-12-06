@@ -385,7 +385,7 @@ struct ContainerProjectionIdentity: Equatable {
                 HStack(spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                     Text(t("selected") + " \(chosen.count) / \(rows.count)")
                         .font(cardCaption()).foregroundStyle(palette.secondaryColor)
-                        .monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                        .monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }
                     Spacer(minLength: 0)
                     Button { submit() } label: {
                         Text(primaryTitle).font(cardCaption(.semibold))
@@ -400,7 +400,7 @@ struct ContainerProjectionIdentity: Equatable {
                     Button(t("selectAll")) { selectAll() }.disabled(review && !mutable)
                     Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
                     Spacer(minLength: 0)
-                    Text(t("selected") + " \(chosen.count)").monospacedDigit().onDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                    Text(t("selected") + " \(chosen.count)").monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
@@ -505,7 +505,7 @@ struct ContainerProjectionIdentity: Equatable {
             .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor))
             .onTapGesture(count: 2) { open(item) }
             .onTapGesture { currentItem = item.id; if !unavailable { toggle(item) } }
-            .onDrag { provider([item]) } preview: { dragPreview([item]) }
+            .workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) }
             .focusable().focusEffectDisabled()
             .onKeyPress(.space) {
                 guard item.value != nil else { return .ignored }
@@ -557,7 +557,7 @@ struct ContainerProjectionIdentity: Equatable {
                         WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
                             try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
                         }, exactVersion: reference.sha256).frame(minWidth: grid ? 140 * scale : nil, minHeight: grid ? 105 * scale : 38 * scale, maxHeight: grid ? 105 * scale : 38 * scale)
-                            .onDrag { provider([item]) } preview: { dragPreview([item]) }
+                            .workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) }
                         if reference.kind == .audio { audioControls(reference) }
                         else if reference.kind == .video {
                             Button { open(item) } label: { Label(workspaceText(language, "play"), systemImage: "play.fill") }
@@ -582,7 +582,7 @@ struct ContainerProjectionIdentity: Equatable {
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 4 * scale) {
                 Image(systemName: "hand.draw").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
-                    .contentShape(Rectangle()).onDrag { provider([item]) } preview: { dragPreview([item]) }
+                    .contentShape(Rectangle()).workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) }
                     .help(t("dragAsset")).accessibilityLabel(t("dragAsset"))
             Button { open(item) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale) }
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(t("viewFullContent")).help(t("viewFullContent.help")).disabled(item.value == nil)
@@ -642,10 +642,7 @@ struct ContainerProjectionIdentity: Equatable {
     private func provider(_ items: [ContainerItem]) -> NSItemProvider {
         guard let owner = controller.assetLibraryOwner else { return NSItemProvider() }
         let sources = transferSources(items)
-        guard let data = try? WorkflowCanvasTransfer.library(owner: owner, sources: sources).encoded() else { return NSItemProvider() }
-        let result = NSItemProvider(); result.suggestedName = t("selected") + " \(sources.count)"
-        result.registerDataRepresentation(forTypeIdentifier: UTType.workflowCanvasItem.identifier, visibility: .ownProcess) { completion in completion(data, nil); return nil }
-        return result
+        return WorkflowCanvasTransfer.library(owner: owner, sources: sources).itemProvider()
     }
     private func name(_ item: ContainerItem) -> String {
         item.displayName(assets: controller.availableAssets, metadata: library?.metadata, fallback: CommonText.asset.text(language) + " \(item.ordinal)")

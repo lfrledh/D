@@ -139,7 +139,7 @@ struct SharedModelVariantCard: View {
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
                 }.padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
                     .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused, tracksHover: false))
-                    .onDrag { drag(definition.id) }
+                    .workflowLocalDrag { drag(definition.id) }
             }
             if functions.count > 3 {
                 Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }
@@ -163,6 +163,6 @@ struct SharedModelVariantCard: View {
                 .buttonStyle(WorkbenchIconButtonStyle()).disabled(reason != nil)
                 .help(reason ?? primaryTitle + " · " + title).accessibilityLabel(primaryTitle + " · " + title)
         }.padding(.vertical, 4).contentShape(Rectangle())
-        if selectingQuickModel { row } else { row.onDrag { drag(definition.id) } }
+        if selectingQuickModel { row } else { row.workflowLocalDrag { drag(definition.id) } }
     }
 }

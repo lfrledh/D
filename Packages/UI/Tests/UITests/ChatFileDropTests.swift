@@ -7,6 +7,38 @@ import Testing
 /// not replace Finder hit-testing or sandbox import/save/reopen acceptance.
 @Suite("Chat file drop boundary", .serialized) @MainActor
 struct ChatFileDropTests {
+    @Test func internalPayloadWinsOverURLAndMalformedPayloadDoesNotInsertText() throws {
+        let view = FileDropTextView(), coordinator = NativeTextEditor.Coordinator()
+        view.delegate = coordinator
+        coordinator.update(view, value: "Keep draft", isEditable: true, onEdit: { _ in Issue.record("Unexpected edit") })
+        view.setSelectedRange(NSRange(location: 0, length: 4))
+        let selection = view.selectedRange()
+        var files = 0, items: [WorkflowCanvasTransfer] = []
+        view.onFileDrop = { _ in files += 1 }
+        view.onCanvasDrop = { items.append($0) }
+        let transfer = WorkflowCanvasTransfer.assetInstance(projectID: UUID(), instanceID: UUID(), assetID: UUID())
+        let drag = FileDropInfo(urls: [])
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let type = NSPasteboard.PasteboardType("org.d-workbench.canvas-item")
+        let mixed = NSPasteboardItem()
+        mixed.setString("file:///fixture/must-not-import.png", forType: .fileURL)
+        mixed.setString("operation:d.value.list", forType: .string)
+        mixed.setData(try transfer.encoded(), forType: type)
+        drag.draggingPasteboard.writeObjects([mixed])
+        #expect(view.draggingEntered(drag) == .copy)
+        #expect(view.prepareForDragOperation(drag) && view.performDragOperation(drag))
+        #expect(items == [transfer] && files == 0)
+        drag.draggingPasteboard.clearContents()
+        mixed.setData(Data("malformed".utf8), forType: type)
+        drag.draggingPasteboard.writeObjects([mixed])
+        #expect(!view.performDragOperation(drag))
+        view.onCanvasDrop = nil
+        #expect(view.draggingEntered(drag).isEmpty)
+        #expect(!view.prepareForDragOperation(drag) && !view.performDragOperation(drag))
+        #expect(view.string == "Keep draft" && view.selectedRange() == selection)
+        #expect(items == [transfer] && files == 0)
+    }
+
     @Test func hiddenReceiverRejectsAStartedFileDragWithoutAWindow() {
         let parent = NSView(), view = FileDropTextView()
         let coordinator = NativeTextEditor.Coordinator()

@@ -261,6 +261,8 @@ public struct WorkbenchChildPanelSize: Equatable {
               target.isDescendant(of: self), !target.isHiddenOrHasHiddenAncestor,
               target.bounds.contains(target.convert(sender.draggingLocation, from: nil)),
               sender.draggingSourceOperationMask.contains(.copy), target.enabled else { return nil }
+        // Internal references must never reach AppKit's URL/file-promise reader.
+        guard !WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) else { return nil }
         let urls = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard urls.count == 1, let file = (urls[0] as NSURL).filePathURL else { return nil }

@@ -383,17 +383,10 @@ struct SharedLibraryBrowserRenameDrafts {
         case .operation, .tool: allowsCanvas = insertionIssue(for: current, controller: controller, language: nil) == nil
         default: allowsCanvas = true // Assets also serve independent Quick/Chat destinations.
         }
-        let provider = NSItemProvider(object: current.id as NSString)
-        if allowsCanvas, let transfer = canvasTransfer(for: current),
-           let payload = try? transfer.encoded() {
-            provider.registerDataRepresentation(
-                forTypeIdentifier: UTType.workflowCanvasItem.identifier, visibility: .ownProcess
-            ) { completion in
-                completion(payload, nil)
-                return nil
-            }
+        guard allowsCanvas, let transfer = canvasTransfer(for: current) else {
+            return WorkflowCanvasTransfer.keyProvider(current.id)
         }
-        return provider
+        return transfer.itemProvider(libraryKey: current.id)
     }
 
     @MainActor static func insertionFailure(for entry: SharedLibraryBrowserEntry,
@@ -931,7 +924,7 @@ public struct SharedLibraryBrowser: View {
         }
         .help(workflowText(language, "canvas.assets.hint"))
         .workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { actions }
-        .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+        .workflowLocalDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(entry.item.title)
         .accessibilityActions {
@@ -969,7 +962,7 @@ public struct SharedLibraryBrowser: View {
                         .onTapGesture(count: 2) { dispatch(.preview, key: entry.id) }
                         .onTapGesture { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id }
                         .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled().onKeyPress(.space) { dispatch(.preview, key: entry.id); return .handled }
-                        .workbenchContextMenu(shape: .rounded(12), beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                        .workbenchContextMenu(shape: .rounded(12), beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.workflowLocalDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                         .accessibilityElement(children: .combine).accessibilityIdentifier("shared-library-entry-" + entry.id)
                 }
             }
@@ -1066,7 +1059,7 @@ public struct SharedLibraryBrowser: View {
                 .modifier(WorkflowLibraryRowFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, tracksHover: false))
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
-                .onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+                .workflowLocalDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .accessibilityIdentifier("shared-library-entry-" + entry.id)
             assignedTagButtons(entry)
         }
@@ -1464,7 +1457,7 @@ public struct SharedLibraryBrowser: View {
         }
         .accessibilityIdentifier("shared-library-entry-" + entry.id)
         VStack(alignment: .leading, spacing: 4) {
-            row.workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.onDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
+            row.workbenchContextMenu(shape: .block, beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }.workflowLocalDrag { dragProvider(for: entry.id) } preview: { dragPreview(for: entry.id) }
                 .onTapGesture(count:2) { if entry.item.kind == .asset,canPreview(entry) { dispatch(.preview,key:entry.id) } }
                 .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
                 .onKeyPress(.space) { guard entry.item.kind == .asset,canPreview(entry) else { return .ignored }; dispatch(.preview,key:entry.id);return .handled }
@@ -2139,7 +2132,7 @@ public struct SharedLibraryBrowser: View {
                 guard controller.assetLibraryOwner == owner else { throw WorkflowIssue(workflowText(language, "container.stale"), code: "container.stale") }
                 return try WorkflowCanvasTransfer.libraryItems(owner: owner, items: items).encoded()
             }
-            let provider = NSItemProvider(); provider.suggestedName = selected.count == 1 ? current.item.title : workflowText(language, "container.selected") + " \(selected.count)"
+            let provider = NSItemProvider()
             provider.registerDataRepresentation(forTypeIdentifier: UTType.workflowCanvasItem.identifier, visibility: .ownProcess) { completion in
                 let progress = Progress(totalUnitCount: 1)
                 progress.cancellationHandler = { capture.cancel() }

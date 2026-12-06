@@ -799,6 +799,8 @@ extension WorkflowWorkspacePresentationTests {
             onUse: { _ in }, onAdd: { _ in }, onPreview: { _ in }, onPrepare: { _ in },
             onImport: {}, onClose: {})
         let provider = browser.dragProvider(for: entry.id, using: c)
+        #expect(provider.registeredTypeIdentifiers == [UTType.workflowCanvasItem.identifier])
+        #expect(provider.suggestedName == nil, "Async collection captures are internal data, never promised files")
         let payload: WorkflowCanvasTransfer = try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadTransferable(type: WorkflowCanvasTransfer.self) { continuation.resume(with: $0) }
         }

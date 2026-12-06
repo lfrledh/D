@@ -117,7 +117,10 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         .coordinateSpace(name: drop.space)
         .onDrop(of: [.workflowCanvasItem, .fileURL], delegate: MaterialDropDelegate(
             drop: drop, quick: quick, scope: scope, ports: ports, enabled: editable,
-            applyItems: applyItems))
+            applyItems: applyItems, reportFailure: { error in
+                guard let draft, isCurrent(draft) else { return }
+                edit { throw error }
+            }))
         .onChange(of: scope) { _, _ in drop.reset() }
         .onChange(of: editable) { _, value in if !value { drop.reset() } }
         .onDisappear { drop.reset() }
@@ -685,6 +688,7 @@ private struct QuickMaterialAssetChip: View {
     let ports: [WorkflowPortDefinition]
     let enabled: Bool
     let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
+    let reportFailure: (Error) -> Void
 
     private var current: Bool {
         enabled && quick.isLoaded && ObjectIdentifier(quick) == scope.controller &&
@@ -721,8 +725,12 @@ private struct QuickMaterialAssetChip: View {
                 }
             }
         } else {
-            let urls = (pasteboard.readObjects(forClasses: [NSURL.self],
-                options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            // Hover only reads already advertised URL strings. It must not
+            // instantiate NSFilePromiseReceiver or materialize a promised file.
+            guard !WorkflowCanvasTransfer.isInternal(pasteboard) else { return }
+            let urls = pasteboard.pasteboardItems?.compactMap { item in
+                item.string(forType: .fileURL).flatMap(URL.init(string:))
+            }.filter(\.isFileURL) ?? []
             drop.destinations = urls.isEmpty ? ports : compatiblePorts(urls.map(Self.fileKind))
         }
         updateHover(info)
@@ -748,7 +756,7 @@ private struct QuickMaterialAssetChip: View {
         guard drop.hoverScope == scope else { return false }
         let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
         let type: UTType = info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : .fileURL
-        return beginRelease(info.itemProviders(for: [type]), type: type) { bytes in
+        return beginRelease(WorkflowCanvasTransfer.dropProviders(info), type: type) { bytes in
             let items: [QuickInputImport.Item]
             let kinds: [WorkflowDataKind?]
             if type == .workflowCanvasItem {
@@ -779,9 +787,11 @@ private struct QuickMaterialAssetChip: View {
         // Call the provider APIs synchronously at the SwiftUI admission boundary.
         // Each stream gets one callback and remembers its order in the source batch.
         let reads = providers.map { provider in
-            AsyncStream<Data?> { continuation in
-                _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-                    continuation.yield(data)
+            AsyncStream<Result<Data, Error>> { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
+                    if let error { continuation.yield(.failure(error)) }
+                    else if let data { continuation.yield(.success(data)) }
+                    else { continuation.yield(.failure(CocoaError(.fileReadUnknown))) }
                     continuation.finish()
                 }
             }
@@ -796,8 +806,12 @@ private struct QuickMaterialAssetChip: View {
             var bytes: [Data] = []
             for read in reads {
                 var iterator = read.makeAsyncIterator()
-                guard let next = await iterator.next(), let data = next, !Task.isCancelled else { return }
-                bytes.append(data)
+                guard let next = await iterator.next(), !Task.isCancelled,
+                      drop.releaseID == id, current else { return }
+                switch next {
+                case .success(let data): bytes.append(data)
+                case .failure(let error): reportFailure(error); return
+                }
             }
             guard drop.releaseID == id, current, !Task.isCancelled else { return }
             await receive(bytes)

@@ -293,6 +293,14 @@ extension WorkbenchChildPanelTests {
         let many = ChildFileDropInfo(urls: [URL(fileURLWithPath: "/tmp/a"), URL(fileURLWithPath: "/tmp/b")])
         many.draggingDestinationWindow = window; many.draggingLocation = info.draggingLocation
         #expect(host.draggingEntered(many).isEmpty)
+        // Even a mixed legacy item must not reach NSURL / NSFilePromiseReceiver.
+        info.draggingPasteboard.clearContents()
+        let mixed = NSPasteboardItem()
+        mixed.setString("file:///tmp/controlled-model", forType: .fileURL)
+        mixed.setData(Data("invalid internal payload".utf8), forType: .init("org.d-workbench.canvas-item"))
+        info.draggingPasteboard.writeObjects([mixed])
+        #expect(host.draggingEntered(info).isEmpty && !host.prepareForDragOperation(info))
+        #expect(!host.performDragOperation(info) && received.count == 1)
         target.detach(); target.removeFromSuperview(); panel.close()
         #expect(host.fileDropTarget == nil && received.count == 1)
     }

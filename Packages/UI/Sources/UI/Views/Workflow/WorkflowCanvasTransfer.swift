@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import CoreTransferable
 import DWorkbench
 import Foundation
@@ -141,4 +143,72 @@ extension UTType {
 private enum WorkflowCanvasTransferError: Error {
     case payloadTooLarge
     case invalidIdentifier
+}
+
+// D-FIX-05 L1: do not ask NSString/Transferable to infer alternate representations.
+// In particular, "operation:d.value.list" is a URI to NSString's item-provider
+// bridge. Internal references are neither URLs nor promised files.
+extension WorkflowCanvasTransfer {
+    func itemProvider(libraryKey: String? = nil) -> NSItemProvider {
+        let provider = Self.keyProvider(libraryKey)
+        if let bytes = try? encoded() {
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.workflowCanvasItem.identifier,
+                                                visibility: .ownProcess) { completion in
+                completion(bytes, nil)
+                return nil
+            }
+        }
+        return provider
+    }
+
+    static func keyProvider(_ key: String?) -> NSItemProvider {
+        let provider = NSItemProvider()
+        if let key {
+            let bytes = Data(key.utf8)
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier,
+                                                visibility: .ownProcess) { completion in
+                completion(bytes, nil)
+                return nil
+            }
+        }
+        // No suggestedName: the existing SwiftUI preview supplies the visible name.
+        return provider
+    }
+
+    static func isInternal(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.types?.contains(NSPasteboard.PasteboardType(UTType.workflowCanvasItem.identifier)) == true
+    }
+
+    /// Select before asking SwiftUI to materialize URL/file representations.
+    /// A malformed internal payload must fail locally, never fall back to a URL.
+    static func dropProviders(_ info: DropInfo, external: UTType = .fileURL) -> [NSItemProvider] {
+        info.itemProviders(for: [info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : external])
+    }
+
+    @MainActor static func loadData(_ provider: NSItemProvider, type: UTType) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { bytes, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let bytes { continuation.resume(returning: bytes) }
+                else { continuation.resume(throwing: CocoaError(.fileReadUnknown)) }
+            }
+        }
+    }
+}
+
+extension View {
+    // Keep SwiftUI's hit testing and previews. Internal copy/grouping gestures
+    // have no external file export; real export commands use their existing path.
+    func workflowLocalDrag(_ provider: @escaping () -> NSItemProvider) -> some View {
+        onDrag(provider).dragConfiguration(.init(
+            operationsWithinApp: .init(allowCopy: true),
+            operationsOutsideApp: .init(allowCopy: false)))
+    }
+
+    func workflowLocalDrag<Preview: View>(_ provider: @escaping () -> NSItemProvider,
+                                         @ViewBuilder preview: () -> Preview) -> some View {
+        onDrag(provider, preview: preview).dragConfiguration(.init(
+            operationsWithinApp: .init(allowCopy: true),
+            operationsOutsideApp: .init(allowCopy: false)))
+    }
 }

@@ -369,11 +369,15 @@ struct SharedLibraryBrowserTests {
         )
     }
 
-    @Test func nativeDragProviderPreservesCanvasPayloadAndLibraryKey() async throws {
-        let current = entry("operation:d.text.input", title: "文字输入",
-                            selection: .operation(id: "d.text.input", modelID: nil))
+    @Test(arguments: ["d.text.input", "d.value.list"])
+    func nativeDragProviderPreservesCanvasPayloadAndLibraryKey(operation: String) async throws {
+        let current = entry("operation:" + operation, title: "拖放测试",
+                            selection: .operation(id: operation, modelID: nil))
         let provider = SharedLibraryBrowserLogic.dragProvider(for: current)
-        print("NATIVE_PROVIDER_TYPES=\(provider.registeredTypeIdentifiers)")
+        #expect(Set(provider.registeredTypeIdentifiers) == Set([UTType.utf8PlainText.identifier, UTType.workflowCanvasItem.identifier]))
+        #expect(provider.suggestedName == nil)
+        #expect(!provider.hasItemConformingToTypeIdentifier(UTType.url.identifier))
+        #expect(!provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
         let data: Data = try await withCheckedThrowingContinuation { continuation in
             provider.loadDataRepresentation(forTypeIdentifier: "org.d-workbench.canvas-item") { data, error in
                 if let error { continuation.resume(throwing: error) }
@@ -381,7 +385,7 @@ struct SharedLibraryBrowserTests {
                 else { continuation.resume(throwing: CocoaError(.fileReadCorruptFile)) }
             }
         }
-        let expected = WorkflowCanvasTransfer.operation(id: "d.text.input", modelID: nil)
+        let expected = WorkflowCanvasTransfer.operation(id: operation, modelID: nil)
         #expect(try WorkflowCanvasTransfer.decode(data) == expected)
         let actual: WorkflowCanvasTransfer = try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadTransferable(type: WorkflowCanvasTransfer.self) { continuation.resume(with: $0) }

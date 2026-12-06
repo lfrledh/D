@@ -1,6 +1,7 @@
 import AppKit
 import DWorkbench
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Search labels describe registered capabilities; they are never parsed as execution rules.
 struct WorkflowLibraryEntry: Identifiable {
@@ -100,7 +101,7 @@ struct WorkflowLibraryEntry: Identifiable {
                         }
                         .padding(9).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-                        .draggable(entry.transfer)
+                        .workflowLocalDrag { entry.transfer.itemProvider() }
                         .help(entry.operation.id)
                         .accessibilityIdentifier("canvas-library-" + entry.id)
                     }
@@ -246,7 +247,7 @@ struct WorkflowLibraryFilters: View {
                             }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
                         }.padding(9).frame(maxWidth: .infinity, alignment: .leading)
                         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-                        .draggable(WorkflowCanvasTransfer.asset(projectID: controller.projectID ?? UUID(), assetID: asset.id))
+                        .workflowLocalDrag { WorkflowCanvasTransfer.asset(projectID: controller.projectID ?? UUID(), assetID: asset.id).itemProvider() }
                         .accessibilityIdentifier("canvas-asset-" + asset.id.uuidString)
                     }
                     if controller.availableAssets.isEmpty {
@@ -256,9 +257,23 @@ struct WorkflowLibraryFilters: View {
                 }
             }
         }.padding(12).workbenchPanel(cornerRadius: 12)
-        .dropDestination(for: URL.self) { urls, _ in
-            guard urls.count == 1, let url = urls.first, url.isFileURL, controller.canEditCanvas else { return false }
-            return onDropFile(url)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers, _ in
+            guard providers.count == 1, let provider = providers.first,
+                  !provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier),
+                  controller.canEditCanvas else { return false }
+            let owner = controller.assetLibraryOwner
+            Task { @MainActor in
+                do {
+                    let bytes = try await WorkflowCanvasTransfer.loadData(provider, type: .fileURL)
+                    guard controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
+                    guard let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+                    _ = onDropFile(url)
+                } catch {
+                    guard controller.assetLibraryOwner == owner else { return }
+                    controller.reportIssue(WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed"))
+                }
+            }
+            return true
         }
         .workbenchPopover(item: $edited, title: workflowText(language, "childPanel.name.tags")) { asset in
             if let metadata, let project = controller.projectID {
