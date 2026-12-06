@@ -648,7 +648,7 @@ public struct WorkflowCanvasView: View {
                 WorkbenchSidebar(leading: true, expanded: shown.inspector,
                     title: workspaceText(languageStore, "operations"), identifier: "canvas-inspector-toggle",
                     hostIdentifier: "canvas-inspector-host", toggle: {
-                        showInspector = !shown.inspector; narrowLibrary = false
+                        showInspector.toggle(); narrowLibrary = false
                     }, header: { AnyView(preparationTabs) }) { preparationPanel }
                     .frame(width: shown.inspector ? panelWidths.leading : WorkbenchDesign.Shell.dropletSize, alignment: .leading)
                     // The sidebar clips its own content; this layout slot must
@@ -658,7 +658,7 @@ public struct WorkflowCanvasView: View {
                 WorkbenchSidebar(leading: false, expanded: shown.library,
                     title: layoutText(languageStore, "assetLibrary"), identifier: "canvas-library-toggle",
                     hostIdentifier: "canvas-library-host", toggle: {
-                        showLibrary = !shown.library; narrowLibrary = true
+                        showLibrary.toggle(); narrowLibrary = true
                     }, actions: { AnyView(resourceActions) }) { resourcePanel }
                     .frame(width: shown.library ? panelWidths.trailing : WorkbenchDesign.Shell.dropletSize, alignment: .trailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
