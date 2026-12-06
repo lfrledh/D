@@ -305,6 +305,9 @@ public actor InferenceRuntime: InferenceEngine {
                 result = try await planner.execute(chosenPlan, for: executionRequest, emit: emit)
             } else { result = try await entry.backend.execute(executionRequest, emit: emit) }
             try checkCancellation(id)
+            // Inputs and all generated output are complete. A later system warning
+            // during diagnostic collection must not retroactively stop this result.
+            pressureMonitoredToken = nil
             var measured = result.metadata.filter { ["mlxPeakBytes", "promptTokens", "generationTokens"].contains($0.key) }
             if selectedEstimate.safetyMarginBytes > 0 {
                 measured["decodeTokensPerSecond"] = result.metadata["decodeTokensPerSecond"]
