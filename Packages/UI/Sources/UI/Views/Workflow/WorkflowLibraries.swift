@@ -262,14 +262,15 @@ struct WorkflowLibraryFilters: View {
                   !provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier),
                   controller.canEditCanvas else { return false }
             let owner = controller.assetLibraryOwner
+            let read = WorkflowCanvasTransfer.beginDataRead(provider, type: .fileURL)
             Task { @MainActor in
                 do {
-                    let bytes = try await WorkflowCanvasTransfer.loadData(provider, type: .fileURL)
+                    let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
                     guard controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
                     guard let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
                     _ = onDropFile(url)
                 } catch {
-                    guard controller.assetLibraryOwner == owner else { return }
+                    guard !Task.isCancelled, controller.assetLibraryOwner == owner, controller.canEditCanvas else { return }
                     controller.reportIssue(WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed"))
                 }
             }

@@ -8,8 +8,17 @@ import Foundation
 
     enum Item {
         case file(URL)
+        case stagedFile(QuickStagedDropFile)
         case png(Data)
         case managed(WorkflowCanvasTransfer)
+
+        var fileURL: URL? {
+            switch self {
+            case .file(let url): return url
+            case .stagedFile(let file): return file.url
+            default: return nil
+            }
+        }
     }
 
     enum ItemLabel {
@@ -72,6 +81,8 @@ import Foundation
 
     static func run(_ items: [Item], quick: QuickGenerationController, draft: QuickDraft,
                     port: WorkflowPortDefinition, resolveSharedAsset: SharedAssetResolver? = nil, language: UILanguageStore? = nil) async -> Result {
+        // Keep staged-file leases alive through every Store await and final binding.
+        defer { withExtendedLifetime(items) {} }
         var result = Result()
         let activity: UUID
         do { activity = try quick.beginInputActivity() }
@@ -83,7 +94,9 @@ import Foundation
         for (index, item) in items.enumerated() {
             var label: ItemLabel
             switch item {
-            case .file(let url): label = url.lastPathComponent.isEmpty ? .owned("quick.input.issue.file", ["index": String(index + 1)]) : .original(url.lastPathComponent)
+            case .file, .stagedFile:
+                let name = item.fileURL?.lastPathComponent ?? ""
+                label = name.isEmpty ? .owned("quick.input.issue.file", ["index": String(index + 1)]) : .original(name)
             case .png: label = .original("PNG \(index + 1)")
             case .managed(let transfer):
                 switch transfer {
@@ -95,8 +108,8 @@ import Foundation
                 try quick.checkInputActivity(activity)
                 let reference: WorkflowAssetReference
                 switch item {
-                case .file(let url):
-                    guard url.isFileURL else { throw WorkflowIssue("只接受本地文件URL。", code: "quick.input.issue.localFileOnly") }
+                case .file, .stagedFile:
+                    guard let url = item.fileURL, url.isFileURL else { throw WorkflowIssue("只接受本地文件URL。", code: "quick.input.issue.localFileOnly") }
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     reference = try await destination.importWorkflowMediaFile(at: url).record.reference

@@ -293,14 +293,10 @@ struct WorkflowGraphSurface: View {
                             y: location.y / effectiveZoom - edge.height), graph: graph, geometry: geometry,
                             centers: measuredPortCenters, sizes: cardSizes)
                         let custom = provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
+                        let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
                         Task { @MainActor in
                             do {
-                                let bytes: Data = try await withCheckedThrowingContinuation { continuation in
-                                    provider.loadDataRepresentation(forTypeIdentifier: custom ? UTType.workflowCanvasItem.identifier : UTType.fileURL.identifier) { data, error in
-                                        if let data { continuation.resume(returning: data) }
-                                        else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-                                    }
-                                }
+                                let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
                                 guard controller.isCurrent(target) else { throw WorkflowIssue("Drop target changed.", code: "container.stale") }
                                 if custom {
                                     let value = try WorkflowCanvasTransfer.decode(bytes)
@@ -318,6 +314,7 @@ struct WorkflowGraphSurface: View {
                                     _ = acceptFileDrop([url], at: raw, scope: scope)
                                 } else { throw CocoaError(.fileReadUnsupportedScheme) }
                             } catch {
+                                guard !Task.isCancelled, controller.isCurrent(target) else { return }
                                 let issue = WorkflowIssue(presenting: error, fallbackCode: "container.issue.actionFailed")
                                 controller.reportIssue(issue)
                                 libraryDropIssues.report(issue.reason, code: issue.code, arguments: issue.arguments ?? [:], scope: scope, token: issueToken)

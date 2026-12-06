@@ -57,6 +57,11 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         let draft = quick.draft
         let ports = self.ports
         let scope = QuickMaterialDropState.Scope(controller: ObjectIdentifier(quick), category: category, draft: draft)
+        let delegate = MaterialDropDelegate(drop: drop, quick: quick, scope: scope, ports: ports, enabled: editable,
+            applyItems: applyItems, reportFailure: { error in
+                guard let draft, isCurrent(draft) else { return }
+                edit { throw error }
+            })
         let shape = RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.composer, style: .continuous)
         VStack(spacing: WorkbenchDesign.Space.compactInset) {
             if let draft, editable, drop.destinations.count > 1 {
@@ -115,12 +120,13 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         }
         .contentShape(Rectangle())
         .coordinateSpace(name: drop.space)
-        .onDrop(of: [.workflowCanvasItem, .fileURL], delegate: MaterialDropDelegate(
-            drop: drop, quick: quick, scope: scope, ports: ports, enabled: editable,
-            applyItems: applyItems, reportFailure: { error in
-                guard let draft, isCurrent(draft) else { return }
-                edit { throw error }
-            }))
+        .onDrop(of: [.workflowCanvasItem, .fileURL, .image], delegate: delegate)
+        .background {
+            QuickFilePromiseDrop(enabled: editable && !ports.isEmpty,
+                hover: delegate.promiseHover, leave: { drop.leave() },
+                receive: delegate.receiveFiles, failure: delegate.reportFailure)
+                .accessibilityHidden(true)
+        }
         .onChange(of: scope) { _, _ in drop.reset() }
         .onChange(of: editable) { _, value in if !value { drop.reset() } }
         .onDisappear { drop.reset() }
@@ -697,7 +703,7 @@ private struct QuickMaterialAssetChip: View {
 
     func validateDrop(info: DropInfo) -> Bool {
         guard current, !ports.isEmpty, drop.releaseID == nil else { return false }
-        return info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL])
+        return info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL, .image])
     }
 
     func dropEntered(info: DropInfo) {
@@ -731,7 +737,9 @@ private struct QuickMaterialAssetChip: View {
             let urls = pasteboard.pasteboardItems?.compactMap { item in
                 item.string(forType: .fileURL).flatMap(URL.init(string:))
             }.filter(\.isFileURL) ?? []
-            drop.destinations = urls.isEmpty ? ports : compatiblePorts(urls.map(Self.fileKind))
+            drop.destinations = urls.isEmpty
+                ? (info.hasItemsConforming(to: [.image]) ? compatiblePorts([.image]) : ports)
+                : compatiblePorts(urls.map(Self.fileKind))
         }
         updateHover(info)
     }
@@ -755,6 +763,16 @@ private struct QuickMaterialAssetChip: View {
         guard validateDrop(info: info), let draft = scope.draft else { return false }
         guard drop.hoverScope == scope else { return false }
         let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
+        if !info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL]), info.hasItemsConforming(to: [.image]) {
+            let providers = info.itemProviders(for: [.image])
+            let types = providers.compactMap { QuickDropFileRead.imageType($0.registeredTypeIdentifiers) }
+            guard !providers.isEmpty, types.count == providers.count else { return false }
+            do {
+                let directory = try QuickDropStagingDirectory()
+                let reads = zip(providers, types).map { QuickDropFileRead.begin($0.0, type: $0.1, directory: directory) }
+                return receiveFiles(reads, at: info.location)
+            } catch { reportFailure(error); return false }
+        }
         let type: UTType = info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : .fileURL
         return beginRelease(WorkflowCanvasTransfer.dropProviders(info), type: type) { bytes in
             let items: [QuickInputImport.Item]
@@ -786,16 +804,7 @@ private struct QuickMaterialAssetChip: View {
         drop.releaseID = id
         // Call the provider APIs synchronously at the SwiftUI admission boundary.
         // Each stream gets one callback and remembers its order in the source batch.
-        let reads = providers.map { provider in
-            AsyncStream<Result<Data, Error>> { continuation in
-                _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, error in
-                    if let error { continuation.yield(.failure(error)) }
-                    else if let data { continuation.yield(.success(data)) }
-                    else { continuation.yield(.failure(CocoaError(.fileReadUnknown))) }
-                    continuation.finish()
-                }
-            }
-        }
+        let reads = providers.map { WorkflowCanvasTransfer.beginDataRead($0, type: type) }
         drop.releaseTask = Task {
             defer {
                 if drop.releaseID == id {
@@ -803,18 +812,57 @@ private struct QuickMaterialAssetChip: View {
                     drop.releaseTask = nil
                 }
             }
-            var bytes: [Data] = []
-            for read in reads {
-                var iterator = read.makeAsyncIterator()
-                guard let next = await iterator.next(), !Task.isCancelled,
-                      drop.releaseID == id, current else { return }
-                switch next {
-                case .success(let data): bytes.append(data)
-                case .failure(let error): reportFailure(error); return
+            do {
+                var bytes: [Data] = []
+                for read in reads {
+                    let data = try await WorkflowCanvasTransfer.consumeDataRead(read)
+                    guard drop.releaseID == id, current else { return }
+                    bytes.append(data)
                 }
+                guard drop.releaseID == id, current, !Task.isCancelled else { return }
+                await receive(bytes)
+            } catch {
+                guard drop.releaseID == id, current, !Task.isCancelled else { return }
+                reportFailure(error)
             }
-            guard drop.releaseID == id, current, !Task.isCancelled else { return }
-            await receive(bytes)
+        }
+        return true
+    }
+
+    func promiseHover(at point: CGPoint) -> Bool {
+        guard current, scope.draft != nil, drop.releaseID == nil else { return false }
+        drop.hoverScope = scope
+        drop.order = nil
+        drop.destinations = compatiblePorts([.image])
+        drop.hoveredPort = drop.destinations.count > 1 ? drop.port(at: point) : nil
+        return !drop.destinations.isEmpty && (drop.destinations.count == 1 || drop.hoveredPort != nil)
+    }
+
+    func receiveFiles(_ reads: [QuickDropFileRead], at point: CGPoint) -> Bool {
+        guard current, drop.releaseID == nil, let draft = scope.draft,
+              drop.hoverScope == scope, !reads.isEmpty else { return false }
+        let candidates = compatiblePorts([.image])
+        let target = candidates.count > 1 ? drop.port(at: point) : nil
+        guard let port = target.flatMap({ id in candidates.first { $0.id == id } })
+            ?? (candidates.count == 1 ? candidates.first : nil) else { return false }
+        let id = UUID()
+        drop.releaseID = id
+        drop.releaseTask = Task {
+            defer {
+                if drop.releaseID == id { drop.releaseID = nil; drop.releaseTask = nil }
+            }
+            do {
+                let files = try await QuickDropFileRead.consume(reads) { drop.releaseID == id && current }
+                guard drop.releaseID == id, current, !Task.isCancelled else { return }
+                // applyItems starts the existing asynchronous input action. Each
+                // item owns its temporary file until that action completes.
+                _ = applyItems(files.map(QuickInputImport.Item.stagedFile), port, draft)
+            } catch is CancellationError {
+                // Owner loss is not an error belonging to the newly visible draft.
+            } catch {
+                guard drop.releaseID == id, current, !Task.isCancelled else { return }
+                reportFailure(error)
+            }
         }
         return true
     }

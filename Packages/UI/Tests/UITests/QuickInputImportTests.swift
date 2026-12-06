@@ -115,6 +115,34 @@ struct QuickInputImportTests {
         #expect(actual == image)
     }
 
+    @Test func stagedPromiseUsesExistingFileImportAndSurvivesUntilBindingCompletes() async throws {
+        let root = try folder()
+        let (store, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        let draft = try #require(quick.draft)
+        let original = root.appendingPathComponent("Promised image.png")
+        try png().write(to: original)
+        let stagingRoot = try await importStaged(original, root: root, quick: quick, draft: draft, port: port)
+        #expect(!FileManager.default.fileExists(atPath: stagingRoot.path))
+        let references = try port.resolveAssets(#require(quick.draft?.inputs[port.id]))
+        let reference = try #require(references.first)
+        #expect(reference.kind == .image && references.count == 1)
+        let metadata = try await store.assetMetadataSnapshot(id: reference.assetID, reference: reference)
+        #expect(metadata.asset.name == "Promised image.png")
+        #expect(FileManager.default.fileExists(atPath: original.path))
+        #expect(quick.visibleRuns.isEmpty)
+        try await quick.flush(); try await store.close()
+    }
+
+    private func importStaged(_ original: URL, root: URL, quick: QuickGenerationController,
+                              draft: QuickDraft, port: WorkflowPortDefinition) async throws -> URL {
+        let directory = try QuickDropStagingDirectory(parent: root)
+        let item = try directory.stage(original)
+        let result = await QuickInputImport.run([.stagedFile(item)], quick: quick, draft: draft, port: port)
+        #expect(result.published == 1 && result.bound == 1 && result.failures.isEmpty)
+        return directory.root
+    }
+
     @Test func mixedFileBatchReportsBadFileAndBindsGoodImagesInOrder() async throws {
         let root = try folder()
         let (store, quick) = try await quick(at: root, operation: WorkflowModelRoutes.qwen35)

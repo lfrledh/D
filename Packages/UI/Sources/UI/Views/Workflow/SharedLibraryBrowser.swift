@@ -703,27 +703,25 @@ public struct SharedLibraryBrowser: View {
             let capturedScope = scope, capturedOwner = insertionController?.assetLibraryOwner
             let command = custom ? nil : captureFileImport?()
             guard custom || command != nil else { return false }
+            let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
             Task { @MainActor in
                 do {
-                    let load: () async throws -> Data = {
-                        try await withCheckedThrowingContinuation { continuation in
-                            provider.loadDataRepresentation(forTypeIdentifier: custom ? UTType.workflowCanvasItem.identifier : UTType.fileURL.identifier) { data, error in
-                                if let data { continuation.resume(returning: data) }
-                                else { continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown)) }
-                            }
-                        }
-                    }
                     if custom {
-                        let bytes = try await load()
+                        let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
                         guard contentVisible, scope == capturedScope, insertionController?.assetLibraryOwner == capturedOwner else { throw SharedLibraryError.staleAnnotation }
                         guard acceptCollectionDrop([try WorkflowCanvasTransfer.decode(bytes)], into: capturedScope) else { throw SharedLibraryError.staleAnnotation }
                     } else if let command {
                         _ = try await command.perform {
-                            guard let url = URL(dataRepresentation: try await load(), relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+                            guard let url = URL(dataRepresentation: try await WorkflowCanvasTransfer.consumeDataRead(read), relativeTo: nil), url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
                             return (url, .copy)
                         }
                     }
-                } catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+                } catch {
+                    guard !Task.isCancelled, contentVisible, scope == capturedScope,
+                          insertionController?.assetLibraryOwner == capturedOwner,
+                          command?.isCurrent() != false else { return }
+                    errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                }
             }
             return true
         }

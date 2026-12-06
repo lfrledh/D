@@ -2627,30 +2627,35 @@ struct ChatWorkbenchView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, WorkbenchDesign.Space.composerSide).padding(.top, WorkbenchDesign.Space.block)
         .onDrop(of: [.workflowCanvasItem, .url], isTargeted: $composerAssetTargeted) { providers, _ in
-            guard !providers.isEmpty else { return false }
+            guard workspaceVisible, !providers.isEmpty else { return false }
             // One representation per gesture. Never ask URL Transferable to
             // inspect an internal item (even if its payload later fails).
             let custom = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier) }
             let selected = custom.isEmpty ? providers : custom
             let owner = session.id
+            let controller = chat
+            let reads = selected.map { provider in
+                let type: UTType = custom.isEmpty
+                    ? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : .url)
+                    : .workflowCanvasItem
+                return WorkflowCanvasTransfer.beginDataRead(provider, type: type)
+            }
             Task { @MainActor in
                 do {
                     var items: [WorkflowCanvasTransfer] = [], urls: [URL] = []
-                    for provider in selected {
-                        let type: UTType = custom.isEmpty
-                            ? (provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) ? .fileURL : .url)
-                            : .workflowCanvasItem
-                        let bytes = try await WorkflowCanvasTransfer.loadData(provider, type: type)
+                    for read in reads {
+                        let bytes = try await WorkflowCanvasTransfer.consumeDataRead(read)
+                        guard model.projectSession.chat === controller, !controller.isDiscarding, composerIsCurrent(owner) else { return }
                         if custom.isEmpty {
                             guard let url = URL(dataRepresentation: bytes, relativeTo: nil) else { throw CocoaError(.fileReadCorruptFile) }
                             urls.append(url)
                         } else { items.append(try WorkflowCanvasTransfer.decode(bytes)) }
                     }
-                    guard !Task.isCancelled, composerIsCurrent(owner) else { return }
+                    guard !Task.isCancelled, model.projectSession.chat === controller, !controller.isDiscarding, composerIsCurrent(owner) else { return }
                     if custom.isEmpty { await importURLs(urls, sessionID: owner) }
                     else { await importSharedAssets(items, sessionID: owner) }
                 } catch {
-                    guard composerIsCurrent(owner) else { return }
+                    guard !Task.isCancelled, model.projectSession.chat === controller, !controller.isDiscarding, composerIsCurrent(owner) else { return }
                     report(error.localizedDescription, for: owner, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:])
                 }
             }

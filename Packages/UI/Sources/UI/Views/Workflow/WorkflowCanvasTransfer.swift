@@ -185,14 +185,26 @@ extension WorkflowCanvasTransfer {
         info.itemProviders(for: [info.hasItemsConforming(to: [.workflowCanvasItem]) ? .workflowCanvasItem : external])
     }
 
-    @MainActor static func loadData(_ provider: NSItemProvider, type: UTType) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
+    /// Start on the native drop stack; a Task must only consume the result.
+    @MainActor static func beginDataRead(_ provider: NSItemProvider, type: UTType) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
             provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { bytes, error in
-                if let error { continuation.resume(throwing: error) }
-                else if let bytes { continuation.resume(returning: bytes) }
-                else { continuation.resume(throwing: CocoaError(.fileReadUnknown)) }
+                if let error { continuation.finish(throwing: error) }
+                else if let bytes { continuation.yield(bytes); continuation.finish() }
+                else { continuation.finish(throwing: CocoaError(.fileReadUnknown)) }
             }
         }
+    }
+
+    @MainActor static func consumeDataRead(_ read: AsyncThrowingStream<Data, Error>) async throws -> Data {
+        var iterator = read.makeAsyncIterator()
+        guard let bytes = try await iterator.next() else { throw CancellationError() }
+        try Task.checkCancellation()
+        return bytes
+    }
+
+    @MainActor static func loadData(_ provider: NSItemProvider, type: UTType) async throws -> Data {
+        try await consumeDataRead(beginDataRead(provider, type: type))
     }
 }
 
