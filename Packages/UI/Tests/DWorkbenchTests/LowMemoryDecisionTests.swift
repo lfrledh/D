@@ -6,6 +6,39 @@ import Testing
 
 @Suite("Low-memory consent owner and persisted scope") @MainActor
 struct LowMemoryDecisionTests {
+    @Test func pressureRetryRequiresOneFreshClickEvenWhenAllowed() async throws {
+        let owner = LowMemoryDecisionStore(settings: try settings()), p = try proposal()
+        owner.setPreference(.allow)
+        var record = InferenceExecutionRecord(request: p.original, backend: p.backend, budget: p.budget)
+        record.state = .failed; record.reason = "pressureStopped"; record.executionStarted = true
+        let retry = LowMemoryDecisionStore.PressureRetry(request: p.original, record: record)
+        let task = Task { try await owner.decidePressureRetry(retry) }
+        for _ in 0..<100 where owner.pendingPressureRetry == nil { await Task.yield() }
+        #expect(owner.pendingPressureRetry == retry)
+        #expect(LowMemoryExecutionPresentation.nonExecutionCode([record]) == "memory.pressureStopped")
+        #expect(!owner.resolvePressureRetry(proposalID: retry.id, entryToken: UUID(), retry: true))
+        #expect(owner.resolvePressureRetry(proposalID: retry.id, entryToken: record.submissionID, retry: true))
+        #expect(!owner.resolvePressureRetry(proposalID: retry.id, entryToken: record.submissionID, retry: true))
+        #expect(try await task.value)
+        #expect(owner.preference == .allow)
+        #expect(WorkflowIssue.presentation(for: InferenceFailure.memoryPressureStopped)?.code == "memory.pressureStopped")
+        #expect(WorkflowLanguageEnd(.pressureStopped).noticeKey(reasoningOnly: true) == "memory.pressureStopped")
+    }
+
+    @Test func cancelledPressureDecisionCannotDispatchFromLateClick() async throws {
+        let owner = LowMemoryDecisionStore(settings: try settings()), p = try proposal()
+        var record = InferenceExecutionRecord(request: p.original, backend: p.backend, budget: p.budget)
+        record.state = .failed; record.reason = "pressureStopped"
+        let retry = LowMemoryDecisionStore.PressureRetry(request: p.original, record: record)
+        let task = Task { try await owner.decidePressureRetry(retry) }
+        for _ in 0..<100 where owner.pendingPressureRetry == nil { await Task.yield() }
+        task.cancel()
+        #expect(!owner.resolvePressureRetry(proposalID: retry.id, entryToken: record.submissionID, retry: true))
+        do { _ = try await task.value; Issue.record("Cancelled retry received consent") }
+        catch { #expect(error is CancellationError) }
+        #expect(owner.pendingPressureRetry == nil)
+    }
+
     private func proposal(id: UUID = UUID(), token: UUID = UUID()) throws -> LowMemoryProposal {
         let request = InferenceRequest(model: .init(directory: URL(fileURLWithPath: "/exact")),
             input: .text(.init(prompt: "original")), loadingSelection: .automatic)

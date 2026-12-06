@@ -19,6 +19,13 @@ public struct LowMemoryDecisionPresenter: ViewModifier {
     public init(owner: LowMemoryDecisionStore?) { self.owner = owner }
     public func body(content: Content) -> some View {
         content.environment(\.lowMemoryDecisions, owner)
+            .workbenchSheet(item: Binding(get: { owner?.pendingPressureRetry }, set: { value in
+                if value == nil, let pending = owner?.pendingPressureRetry {
+                    owner?.resolvePressureRetry(proposalID: pending.id, entryToken: pending.record.submissionID, retry: false)
+                }
+            }), title: workflowText(language, "memory.confirmTitle"), size: .init(width: 600, height: 380)) { proposal in
+                if let owner { MemoryPressureRetryPanel(owner: owner, proposal: proposal) }
+            }
             .workbenchSheet(item: Binding(get: { owner?.pending }, set: { value in
                 if value == nil, let pending = owner?.pending {
                     owner?.resolve(proposalID: pending.id, entryToken: pending.entryToken, allow: false)
@@ -33,6 +40,32 @@ public struct LowMemoryDecisionPresenter: ViewModifier {
             }), title: workflowText(language, "modelManagement.local.usage"), size: .init(width: 640, height: 620)) { proposal in
                 if let owner { ModelFileCopyDecisionPanel(owner: owner, proposal: proposal) }
             }
+    }
+}
+
+private struct MemoryPressureRetryPanel: View {
+    let owner: LowMemoryDecisionStore
+    let proposal: LowMemoryDecisionStore.PressureRetry
+    @Environment(\.dLanguageStore) private var language
+    private func text(_ key: String) -> String { workflowText(language, "memory." + key) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(text("pressureStopped")).fixedSize(horizontal: false, vertical: true)
+            if let estimate = proposal.record.preferredEstimate {
+                LabeledContent(text("estimate"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: estimate.peakBytes), countStyle: .memory))
+            }
+            LabeledContent(text("budget"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: proposal.record.budget), countStyle: .memory))
+            Spacer(minLength: 4)
+            HStack {
+                Button(text("stop")) { resolve(false) }.buttonStyle(WorkbenchGlassButtonStyle())
+                Spacer()
+                Button(text("run")) { resolve(true) }.buttonStyle(WorkbenchGlassButtonStyle())
+                    .accessibilityIdentifier("memory-pressure-retry")
+            }
+        }.padding(20).id(proposal.id)
+    }
+    private func resolve(_ retry: Bool) {
+        owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: retry)
     }
 }
 
@@ -123,7 +156,7 @@ struct LowMemoryExecutionDetails: View {
                             Text(text(decision == .userStopped ? "stopped" : decision == .denyByPreference ? "denied" : decision.rawValue))
                         }
                         if let reason = record.reason {
-                            Text(text(reason == "noSupportedPlan" ? "unsupported" : reason == "noSupportedPlanWithinBudget" ? "allOverBudget" : "fixedOverBudget"))
+                            Text(text(reason == "pressureStopped" ? "pressureStopped" : reason == "noSupportedPlan" ? "unsupported" : reason == "noSupportedPlanWithinBudget" ? "allOverBudget" : "fixedOverBudget"))
                         }
                         LabeledContent(text("budget"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: record.budget), countStyle: .memory))
                         if let estimate = record.lowMemoryEstimate ?? record.preferredEstimate {

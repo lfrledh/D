@@ -596,6 +596,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     guard let self, self.isRunning, self.activeRunID == id, stepID == id else { return }
                     self.streamingText = text
                 }
+                service.languageRetryStarted = { [weak self] stepID in
+                    guard let self, self.activeRunID == id, stepID == id,
+                          let index = self.state.runs.firstIndex(where: { $0.id == id }) else { return }
+                    self.presentedLanguageResult = nil
+                    self.state.runs[index].languageEnd = nil
+                }
                 service.languageContentChanged = { [weak self] stepID, content in
                     guard let self, self.activeRunID == id, stepID == id,
                           let index = self.state.runs.firstIndex(where: { $0.id == id }) else { return }

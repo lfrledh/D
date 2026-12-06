@@ -4,7 +4,7 @@ import Foundation
 /// Terminal execution facts are separate from parsed channels and disk state.
 /// Optional fields on existing records keep old projects readable.
 public struct WorkflowLanguageEnd: Codable, Sendable, Equatable {
-    public enum Cause: String, Codable, Sendable { case completed, length, stopped, executionError, invalidOutput, inputIntegrity, cleanupUnconfirmed, unknown }
+    public enum Cause: String, Codable, Sendable { case completed, length, stopped, pressureStopped, executionError, invalidOutput, inputIntegrity, cleanupUnconfirmed, unknown }
     public let cause: Cause
     public let diagnostic: String?
     public init(_ cause: Cause, diagnostic: String? = nil) { self.cause = cause; self.diagnostic = diagnostic }
@@ -15,6 +15,7 @@ public struct WorkflowLanguageEnd: Codable, Sendable, Equatable {
         switch cause {
         case .length: return "partial.length" + suffix
         case .stopped: return "partial.stopped" + suffix
+        case .pressureStopped: return "memory.pressureStopped"
         case .executionError: return "partial.interrupted" + suffix
         case .invalidOutput: return "partial.validation"
         case .inputIntegrity: return "partial.integrity"

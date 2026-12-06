@@ -9,6 +9,8 @@ public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedErro
     case runtimeClosed
     case invalidResourceEstimate
     case lowMemoryDecisionRequired
+    /// Cooperative pressure stop, resolved only after execution drains and releases.
+    case memoryPressureStopped
     case memoryBudgetExceeded(required: UInt64, limit: UInt64)
     case consumerTooSlow
     case backendFailed(String)
@@ -30,6 +32,7 @@ public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedErro
         case .runtimeClosed: "The inference runtime has been shut down."
         case .invalidResourceEstimate: "The backend did not provide a positive memory estimate."
         case .lowMemoryDecisionRequired: "This request needs a low-memory execution decision."
+        case .memoryPressureStopped: "System memory pressure stopped this run."
         case .memoryBudgetExceeded(let required, let limit): "Estimated memory \(required) exceeds budget \(limit)."
         case .consumerTooSlow: "Output buffer is full; inference stopped to avoid silently losing output."
         case .backendFailed(let reason): reason

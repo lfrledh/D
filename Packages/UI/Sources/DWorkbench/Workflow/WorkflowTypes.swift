@@ -320,6 +320,7 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         case .runtimeClosed: code = "runtimeClosed"
         case .invalidResourceEstimate: code = "invalidResourceEstimate"
         case .lowMemoryDecisionRequired: return .init(error.localizedDescription, code: "memory.waiting")
+        case .memoryPressureStopped: return .init(error.localizedDescription, code: "memory.pressureStopped")
         case .memoryBudgetExceeded(let required, let limit):
             code = "memoryBudgetExceeded"; arguments = ["required": String(required), "limit": String(limit)]
         case .consumerTooSlow: code = "consumerTooSlow"

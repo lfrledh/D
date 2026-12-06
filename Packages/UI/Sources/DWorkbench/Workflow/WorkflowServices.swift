@@ -55,6 +55,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private let registry: WorkflowRegistry
     private var bindings: [UUID: WorkflowModelBinding] = [:]
     private var activeRun: InferenceRun?
+    private var pressureRetryToken: UUID?
     private var recordedExecutionStep: UUID?
     private var recordedExecutions: [InferenceExecutionRecord] = []
     public func executionRecords(for stepID: UUID) -> [InferenceExecutionRecord] {
@@ -115,6 +116,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     public var languageContentChanged: @MainActor (UUID, WorkflowLanguageContent) -> Void = { _, _ in }
     public var languagePreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
+    public var languageRetryStarted: @MainActor (UUID) -> Void = { _ in }
     public var candidatesChanged: @MainActor (UUID, [WorkflowCandidate]) async throws -> Void = { _, _ in }
     public var destination: URL?
     private struct Publication {
@@ -238,6 +240,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     public func cancel() async {
         cancelled = true
+        if let pressureRetryToken { session.lowMemoryDecisions?.cancelPressureRetry(entryToken: pressureRetryToken) }
         activity.update(phase: "cancelling")
         activeOperation?.cancel()
         if let textSession { await textSession.cancel() }
@@ -419,7 +422,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         terminal?(measured, text, outcome, failure)
         if case .failed(let authoritativeFailure) = outcome {
             switch authoritativeFailure {
-            case .inputIntegrityChanged, .resourceCleanupUnconfirmed: throw authoritativeFailure
+            case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw authoritativeFailure
             default: break
             }
         }
@@ -436,6 +439,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let binding = try model(for: context)
         reportProgress(.init("preparingContext"))
         let request = try await languageRequest(task: task, content: content, context: context, binding: binding)
+        return try await generateLanguage(request: request, binding: binding, context: context, preserved: [])
+    }
+    /// Shared by Quick, workflow and chat. A retry retains the exact frozen
+    /// request, including seed/context/files, and changes residency only.
+    private func generateLanguage(request: InferenceRequest, binding: WorkflowModelBinding,
+                                  context: WorkflowExecutionContext,
+                                  preserved: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
         languagePreview = ""; lastLanguageContent = nil
         languagePreviewChanged(context.stepID, "")
         var terminalContent: WorkflowLanguageContent?
@@ -449,7 +459,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 case .cancelled: end = .init(collectorError == nil || collectorError is CancellationError ? .stopped : .executionError, diagnostic: collectorError?.localizedDescription)
                 case .failed(let error):
                     let cause: WorkflowLanguageEnd.Cause
-                    switch error { case .inputIntegrityChanged: cause = .inputIntegrity; case .resourceCleanupUnconfirmed: cause = .cleanupUnconfirmed; default: cause = .executionError }
+                    switch error { case .inputIntegrityChanged: cause = .inputIntegrity; case .resourceCleanupUnconfirmed: cause = .cleanupUnconfirmed; case .memoryPressureStopped: cause = .pressureStopped; default: cause = .executionError }
                     end = .init(cause, diagnostic: error.localizedDescription)
                 case .completed:
                     if let collectorError { end = .init(.executionError, diagnostic: collectorError.localizedDescription) }
@@ -461,20 +471,41 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 terminalContent = .init(rawText: raw, response: result?.textResponse, end: end)
             }
         } catch { failure = error }
-        guard let terminalContent, !terminalContent.rawText.isEmpty else {
-            if let failure { throw failure }
-            throw WorkflowIssue("未生成内容。", code: "partial.empty")
+        var published: WorkflowAssetReference?
+        if let terminalContent, !terminalContent.rawText.isEmpty {
+            // The exact caller takes over display before persistence or transient clearing.
+            lastLanguageContent = (context.stepID, terminalContent)
+            languageContentChanged(context.stepID, terminalContent)
+            let details = terminalMetadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity,
+                "outputValidation": "raw model response retained; final-only parsing is separate"]) { _, new in new }
+            pending[context.stepID] = Publication(id: UUID(), data: Data(),
+                mediaType: WorkflowTextResponseFile.mediaType, metadata: .init(),
+                parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] } + preserved, request: request, details: details, languageContent: terminalContent)
+            do { published = try await publish(context) }
+            catch var error as WorkflowSaveFailure { error.languageEnd = terminalContent.end; throw error }
         }
-        // The exact caller takes over display before persistence or transient clearing.
-        lastLanguageContent = (context.stepID, terminalContent)
-        languageContentChanged(context.stepID, terminalContent)
-        let details = terminalMetadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity,
-            "outputValidation": "raw model response retained; final-only parsing is separate"]) { _, new in new }
-        pending[context.stepID] = Publication(id: UUID(), data: Data(),
-            mediaType: WorkflowTextResponseFile.mediaType, metadata: .init(),
-            parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }, request: request, details: details, languageContent: terminalContent)
-        do { return try await publish(context) }
-        catch var error as WorkflowSaveFailure { error.languageEnd = terminalContent.end; throw error }
+        // This point is after runtime release AND successful partial publication.
+        // A failed save never opens a retry or repeats inference on save recovery.
+        if failure as? InferenceFailure == .memoryPressureStopped,
+           request.explicitLowMemoryMethod == nil,
+           let owner = session.lowMemoryDecisions,
+           let record = recordedExecutions.last, record.reason == "pressureStopped",
+           !cancelled, !Task.isCancelled {
+            let proposal = LowMemoryDecisionStore.PressureRetry(request: request, record: record)
+            pressureRetryToken = record.submissionID
+            defer { pressureRetryToken = nil }
+            let retry = try await owner.decidePressureRetry(proposal)
+            try checkCancellation()
+            if retry {
+                let lowMemoryRequest = try request.lowMemoryRequest(method: .layered)
+                languageRetryStarted(context.stepID)
+                return try await generateLanguage(request: lowMemoryRequest, binding: binding, context: context,
+                    preserved: preserved + (published.map { [$0] } ?? []))
+            }
+        }
+        if let published { return published }
+        if let failure { throw failure }
+        throw WorkflowIssue("未生成内容。", code: "partial.empty")
     }
     private func languageRequest(task: String, content: String?, context: WorkflowExecutionContext,
                                  binding: WorkflowModelBinding) async throws -> InferenceRequest {

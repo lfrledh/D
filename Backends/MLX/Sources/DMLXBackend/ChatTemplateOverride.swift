@@ -444,6 +444,10 @@ public enum ChatTemplatePreviewProvider {
             maximumOutputTokens: max(8_192, request.maxTokens), profile: TextExecutionCapability.qwen35VLMProfile)
         let inventory = try QwenVLMModelInventory.inspect(
             InferenceRequest(model: model, input: .text(request)), capability: capability)
+        return try await preview(inventory: inventory, request: request)
+    }
+
+    static func preview(inventory: QwenVLMModelInventory, request: TextRequest) async throws -> TextTemplatePreview {
         let tokenizer = try await LocalTokenizerLoader(fileSet: inventory.fileSet,
             chatTemplateOverride: request.chatTemplateOverride,
             hasTools: !(request.tools ?? []).isEmpty).loadLocal(from: inventory.directory)

@@ -149,6 +149,7 @@ enum PartialOutputPresentation {
         let prefix = "chat.notice.noAnswer"
         switch end?.cause {
         case .stopped: return AnswerNotice(emptyAnswer: true, keys: ["partial.stoppedReasoning"])
+        case .pressureStopped: return AnswerNotice(emptyAnswer: true, keys: ["memory.pressureStopped"])
         case .executionError: return AnswerNotice(emptyAnswer: true, keys: ["partial.interruptedReasoning"])
         case .cleanupUnconfirmed, .inputIntegrity, .invalidOutput, .unknown:
             if let end { return AnswerNotice(emptyAnswer: true, keys: [prefix, end.noticeKey()]) }

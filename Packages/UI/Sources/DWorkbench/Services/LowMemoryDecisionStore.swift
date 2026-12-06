@@ -11,6 +11,17 @@ import Synchronization
     public private(set) var preference: Preference
     public private(set) var pending: LowMemoryProposal?
     public private(set) var pendingFiles: ModelFilePreparationProposal?
+    public struct PressureRetry: Sendable, Equatable, Identifiable {
+        public let id: UUID
+        public let request: InferenceRequest
+        public let record: InferenceExecutionRecord
+        public init(request: InferenceRequest, record: InferenceExecutionRecord) {
+            id = UUID(); self.request = request; self.record = record
+        }
+    }
+    public private(set) var pendingPressureRetry: PressureRetry?
+    @ObservationIgnored private var pressureTicket: Ticket?
+    @ObservationIgnored private var pressureContinuation: CheckedContinuation<Bool, Error>?
     @ObservationIgnored private var fileTicket: Ticket?
     @ObservationIgnored private var fileContinuation: CheckedContinuation<ModelFilePreparationProposal?, Error>?
     public var configureFileLocation: (@MainActor (URL, ModelFilePreparationProposal) async throws -> ModelFilePreparationProposal)?
@@ -32,6 +43,42 @@ import Synchronization
     public func setPreference(_ value: Preference) {
         preference = value
         settings.set(value.rawValue, forKey: Self.preferenceKey)
+    }
+    /// A pressure stop always requires a fresh click, including with saved Allow.
+    /// The caller has already drained/released and published any partial content.
+    public func decidePressureRetry(_ proposal: PressureRetry) async throws -> Bool {
+        try Task.checkCancellation()
+        guard pendingPressureRetry == nil, pressureContinuation == nil,
+              proposal.record.reason == "pressureStopped", proposal.record.state == .failed,
+              proposal.record.requestID == proposal.request.id,
+              proposal.request.explicitLowMemoryMethod == nil else {
+            throw InferenceFailure.invalidRequest("No matching pressure-stopped request is available for retry.")
+        }
+        let ticket = Ticket()
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { reply in
+                guard !Task.isCancelled else { reply.resume(throwing: CancellationError()); return }
+                pendingPressureRetry = proposal; pressureTicket = ticket; pressureContinuation = reply
+            }
+        } onCancel: { [weak self] in
+            ticket.cancel()
+            Task { @MainActor in self?.cancelPressureRetry(entryToken: proposal.record.submissionID) }
+        }
+    }
+    @discardableResult public func resolvePressureRetry(proposalID: UUID, entryToken: UUID, retry: Bool) -> Bool {
+        guard pendingPressureRetry?.id == proposalID,
+              pendingPressureRetry?.record.submissionID == entryToken,
+              let reply = pressureContinuation else { return false }
+        guard pressureTicket?.claim() == true else { cancelPressureRetry(entryToken: entryToken); return false }
+        pendingPressureRetry = nil; pressureTicket = nil; pressureContinuation = nil
+        reply.resume(returning: retry)
+        return true
+    }
+    public func cancelPressureRetry(entryToken: UUID) {
+        guard pendingPressureRetry?.record.submissionID == entryToken, let reply = pressureContinuation else { return }
+        pressureTicket?.cancel(); pendingPressureRetry = nil; pressureTicket = nil; pressureContinuation = nil
+        reply.resume(throwing: CancellationError())
     }
     public func decide(_ proposal: LowMemoryProposal) async throws -> LowMemoryDecision {
         try Task.checkCancellation()
@@ -118,7 +165,9 @@ import Synchronization
 /// Presentation derives from the saved decision; old cancellation diagnostics stay intact.
 public enum LowMemoryExecutionPresentation {
     public static func nonExecutionCode(_ records: [InferenceExecutionRecord]?) -> String? {
-        guard let record = records?.last, record.executionStarted == false else { return nil }
+        guard let record = records?.last else { return nil }
+        if record.state == .failed, record.reason == "pressureStopped" { return "memory.pressureStopped" }
+        guard record.executionStarted == false else { return nil }
         if record.state == .failed {
             switch record.reason {
             case "noSupportedPlan": return "memory.unsupported"

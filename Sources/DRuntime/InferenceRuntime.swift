@@ -24,6 +24,7 @@ public actor InferenceRuntime: InferenceEngine {
         let events: BoundedInferenceEvents
         let completion: RunCompletion
         var cancellationRequested = false
+        var pressureStopped = false
     }
 
     private let configuration: RuntimeConfiguration
@@ -38,10 +39,13 @@ public actor InferenceRuntime: InferenceEngine {
     private var worker: Task<Void, Never>?
     private var isClosed = false
     private var lowMemoryMethod: LowMemoryMethod?
+    private let observeMemoryPressure: RuntimeMemoryPressureObservation
+    private var pressureMonitoredToken: UUID?
 
     public init(backends: [any InferenceBackend], configuration: RuntimeConfiguration,
                 decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)? = nil,
-                prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)? = nil) throws {
+                prepareModelFiles: (@Sendable (InferenceRequest, UUID) async throws -> PreparedInferenceModel?)? = nil,
+                observeMemoryPressure: @escaping RuntimeMemoryPressureObservation = RuntimeMemoryPressure.observe) throws {
         var registry: [String: any InferenceBackend] = [:]
         for backend in backends {
             let id = backend.descriptor.id
@@ -54,6 +58,7 @@ public actor InferenceRuntime: InferenceEngine {
         self.configuration = configuration
         self.decideLowMemory = decideLowMemory
         self.prepareModelFiles = prepareModelFiles
+        self.observeMemoryPressure = observeMemoryPressure
     }
 
     public func submit(_ request: InferenceRequest, backendID: String) throws -> InferenceRun {
@@ -162,6 +167,7 @@ public actor InferenceRuntime: InferenceEngine {
         var outcome: RunOutcome
         var record: InferenceExecutionRecord?
         var preparedModel: PreparedInferenceModel?
+        var stopPressureObservation: (@Sendable () async -> Void)?
         do {
             try checkCancellation(id)
             let budget = try configuration.budget(for: entry.request)
@@ -174,7 +180,7 @@ public actor InferenceRuntime: InferenceEngine {
             record = assessment
             var chosenPlan: InferenceExecutionPlan?
             var selectedEstimate = estimate
-            if estimate.peakBytes > budget {
+            if estimate.fit(within: budget) == .overBudget {
                 guard entry.request.loadingSelection == .automatic,
                       entry.request.explicitLowMemoryMethod == nil,
                       let planner = entry.backend as? any InferenceExecutionPlanning else {
@@ -281,6 +287,14 @@ public actor InferenceRuntime: InferenceEngine {
             reservedBytes = selectedEstimate.peakBytes
             lowMemoryMethod = assessment.method
             phase = .running
+            if selectedEstimate.fit(within: budget) == .pressureMonitored,
+               chosenPlan == nil, executionRequest.explicitLowMemoryMethod == nil {
+                pressureMonitoredToken = entry.token
+                stopPressureObservation = await observeMemoryPressure { [weak self] in
+                    await self?.stopForMemoryPressure(id, token: entry.token)
+                }
+                try checkCancellation(id)
+            }
             let emit: @Sendable (InferenceOutput) async throws -> Void = { output in
                 try await self.emit(output, for: id, token: entry.token)
             }
@@ -291,7 +305,11 @@ public actor InferenceRuntime: InferenceEngine {
                 result = try await planner.execute(chosenPlan, for: executionRequest, emit: emit)
             } else { result = try await entry.backend.execute(executionRequest, emit: emit) }
             try checkCancellation(id)
-            let measured = result.metadata.filter { ["mlxPeakBytes", "promptTokens", "generationTokens"].contains($0.key) }
+            var measured = result.metadata.filter { ["mlxPeakBytes", "promptTokens", "generationTokens"].contains($0.key) }
+            if selectedEstimate.safetyMarginBytes > 0 {
+                measured["decodeTokensPerSecond"] = result.metadata["decodeTokensPerSecond"]
+                measured["decodeIntervalSeconds"] = result.metadata["decodeIntervalSeconds"]
+            }
             if !measured.isEmpty { record?.measurements = measured }
             let events = await entry.events.snapshot()
             try checkCancellation(id)
@@ -314,13 +332,20 @@ public actor InferenceRuntime: InferenceEngine {
         }
 
         // No next run may start while cleanup is suspended, even if cancellation arrives again.
+        pressureMonitoredToken = nil
         phase = .releasing
+        await stopPressureObservation?()
         await entry.backend.release()
         // Unknown provider lifetime keeps both source and prepared installation leases.
         if case .failed(.resourceCleanupUnconfirmed) = outcome {} else {
             await preparedModel?.release()
         }
-        if entries[id]?.cancellationRequested == true {
+        if entries[id]?.pressureStopped == true {
+            switch outcome {
+            case .failed(.inputIntegrityChanged), .failed(.resourceCleanupUnconfirmed): break
+            default: outcome = .failed(.memoryPressureStopped); record?.reason = "pressureStopped"
+            }
+        } else if entries[id]?.cancellationRequested == true {
             // Cancellation may supersede ordinary errors, but never conceal a
             // independently verified mutation of protected input.
             switch outcome {
@@ -370,8 +395,21 @@ public actor InferenceRuntime: InferenceEngine {
     }
 
     private func checkCancellation(_ id: UUID) throws {
+        if entries[id]?.pressureStopped == true { throw InferenceFailure.memoryPressureStopped }
         try Task.checkCancellation()
         guard entries[id]?.cancellationRequested == false else { throw CancellationError() }
+    }
+
+    private func stopForMemoryPressure(_ id: UUID, token: UUID) async {
+        guard activeRunID == id, pressureMonitoredToken == token,
+              var entry = entries[id], entry.token == token,
+              !entry.cancellationRequested, !entry.pressureStopped else { return }
+        entry.pressureStopped = true
+        entries[id] = entry
+        phase = .cancelling
+        worker?.cancel()
+        // Wake blocked producers without dropping already accepted output.
+        await entry.events.cancelProduction()
     }
 
     private func emit(_ output: InferenceOutput, for id: UUID, token: UUID) async throws {

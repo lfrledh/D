@@ -72,7 +72,20 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
         guard case .text(let input) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
         }
-        let prompt = UInt64(try executionCapability.resolvedPromptTokens(for: input))
+        let promptLimit = try executionCapability.resolvedPromptTokens(for: input)
+        let measuredResident = input.loadingStrategy != .ssdLayered && input.allImages.isEmpty
+            && input.allVideos.isEmpty && QwenLayeredResourceEstimate.hasResidentCalibration(inventory)
+        let prompt: UInt64
+        if measuredResident {
+            let preview = try await ChatTemplatePreviewProvider.preview(inventory: inventory, request: input)
+            try Task.checkCancellation()
+            guard !preview.templateTokenIDs.isEmpty, preview.templateTokenIDs.count <= promptLimit else {
+                throw InferenceFailure.invalidRequest("Tokenized prompt exceeds the configured limit or is empty.")
+            }
+            prompt = UInt64(preview.templateTokenIDs.count)
+        } else {
+            prompt = UInt64(promptLimit)
+        }
         let tokens = prompt + UInt64(input.maxTokens)
         let minimumPixels = UInt64(input.visualProcessing?.minimumPixels ?? inventory.minimumPixels)
         let maximumPixels = UInt64(input.visualProcessing?.maximumPixels ?? inventory.maximumPixels)
@@ -104,9 +117,13 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                 visualPixels: visualPixels, cacheLimit: configuration.cacheLimitBytes)
         } else {
             peak = try QwenLayeredResourceEstimate.residentPeak(inventory: inventory, tokens: tokens,
-                promptTokens: prompt, visualPixels: visualPixels, cacheLimit: configuration.cacheLimitBytes)
+                promptTokens: prompt, visualPixels: visualPixels, cacheLimit: configuration.cacheLimitBytes,
+                calibratedLoad: measuredResident)
         }
-        return ResourceEstimate(peakBytes: peak, confidence: .estimated)
+        // Extra operating headroom determines when to monitor pressure; it does not
+        // increase the user's budget or reduce the estimated prefill/decoding work.
+        return ResourceEstimate(peakBytes: peak, confidence: .estimated,
+                                safetyMarginBytes: measuredResident ? 1024 * 1024 * 1024 : 0)
     }
 
     public func execute(_ request: InferenceRequest,

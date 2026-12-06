@@ -7,9 +7,17 @@ import Testing
 private actor MemoryRecordBackend: InferenceExecutionPlanning {
     nonisolated let descriptor = BackendDescriptor(id: "memory.fixture", version: "1", capabilities: [.textGeneration])
     var calls = 0
+    var requests: [InferenceRequest] = []
+    var releases = 0
+    var residentMargin: UInt64 = 0
+    var residentWarning: (@Sendable () async -> Void)?
+    func pressure(_ warning: @escaping @Sendable () async -> Void) { residentMargin = 20; residentWarning = warning }
     var action: (@Sendable () async throws -> Void)?
     func setAction(_ value: @escaping @Sendable () async throws -> Void) { action = value }
-    func estimate(_ request: InferenceRequest) -> ResourceEstimate { .init(peakBytes: request.explicitLowMemoryMethod == nil ? 100 : 30) }
+    func estimate(_ request: InferenceRequest) -> ResourceEstimate {
+        .init(peakBytes: request.explicitLowMemoryMethod == nil ? 100 : 30,
+              safetyMarginBytes: request.explicitLowMemoryMethod == nil ? residentMargin : 0)
+    }
     func lowMemoryPlans(for request: InferenceRequest) throws -> [InferenceExecutionPlan] {
         [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered, strategyVersion: 1, modelIdentityToken: "fixture-fixed-weights")]
     }
@@ -19,11 +27,25 @@ private actor MemoryRecordBackend: InferenceExecutionPlanning {
         try validate(plan, for: original); return try await execute(plan.request, emit: emit)
     }
     func execute(_ request: InferenceRequest, emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        calls += 1; try await action?()
+        calls += 1; requests.append(request); try await action?()
+        if request.explicitLowMemoryMethod == nil, let residentWarning {
+            try await emit(.textPartial(raw: "preserved partial", reasoning: "", text: "preserved partial"))
+            await residentWarning()
+            try Task.checkCancellation()
+        }
         try await emit(.textDelta("fixture output"))
         return .init(textResponse: .init(rawText: "fixture output", finalText: "fixture output", finishReason: .stop))
     }
-    func release() {}
+    func release() { releases += 1 }
+}
+
+private actor WorkflowPressureProbe {
+    var warning: (@Sendable () async -> Void)?
+    func observe(_ warning: @escaping @Sendable () async -> Void) -> (@Sendable () async -> Void) {
+        self.warning = warning
+        return {}
+    }
+    func warn() async { await warning?() }
 }
 
 @Suite("Low-memory record through service, checkpoint and project reopen") @MainActor
@@ -83,9 +105,9 @@ struct LowMemoryWorkflowTests {
         value.parameters["loadingStrategy"] = .text("automatic")
         return value
     }
-    private func service(store: ProjectStore, runtime: InferenceRuntime) -> WorkflowServices {
+    private func service(store: ProjectStore, runtime: InferenceRuntime, owner: LowMemoryDecisionStore? = nil) -> WorkflowServices {
         let session = WorkbenchSession(engine: runtime, backendID: "memory.fixture",
-            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in }, lowMemoryDecisions: owner)
         return WorkflowServices(store: store, session: session) { _, identity in
             .init(identity: identity, reference: .init(directory: store.rootURL, revision: "fixture"), backendID: "memory.fixture", operationID: WorkflowModelRoutes.qwen35,
                 textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024, profile: TextExecutionCapability.qwen35VLMProfile))
@@ -94,6 +116,137 @@ struct LowMemoryWorkflowTests {
     private func root() throws -> URL {
         let directory = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         return URL(fileURLWithPath: directory).appendingPathComponent("B5-memory-" + UUID().uuidString + ".dproject")
+    }
+
+    @Test(arguments: [false, true]) func pressurePublishesBeforePromptAndRetryUsesExactRequest(_ retry: Bool) async throws {
+        let url = try root(), store = try await ProjectStore.create(at: url, name: "Pressure retry")
+        let preferences = try #require(UserDefaults(suiteName: "D.Pressure.Workflow." + UUID().uuidString))
+        let owner = LowMemoryDecisionStore(settings: preferences)
+        owner.setPreference(.allow)
+        let backend = MemoryRecordBackend(), probe = WorkflowPressureProbe()
+        await backend.pressure { await probe.warn() }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { await probe.observe($0) })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
+        try service.beginPlan()
+        let task = Task { try await service.executeCall(context) }
+        for _ in 0..<1000 where owner.pendingPressureRetry == nil { try await Task.sleep(for: .milliseconds(1)) }
+        let proposal = try #require(owner.pendingPressureRetry)
+        #expect(await backend.calls == 1)
+        #expect(await backend.releases == 1)
+        #expect(await runtime.snapshot().activeRunID == nil)
+        let partials = try await store.workflowAssets(forStepID: context.stepID)
+        let partial = try #require(partials.first)
+        let content = try await store.workflowLanguageContent(partial)
+        #expect(content.rawText == "preserved partial" && content.end?.cause == .pressureStopped)
+        #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: retry))
+        #expect(!owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
+        do {
+            _ = try await task.value
+            #expect(retry)
+        } catch {
+            #expect(!retry)
+            #expect((error as? WorkflowOutputValidationFailure)?.end.cause == .pressureStopped)
+        }
+        let requests = await backend.requests
+        #expect(requests.count == (retry ? 2 : 1))
+        #expect(requests.first == proposal.request)
+        if retry { #expect(requests.last == (try proposal.request.lowMemoryRequest(method: .layered))) }
+        let records = service.executionRecords(for: context.stepID)
+        #expect(records.count == (retry ? 2 : 1) && records.first?.reason == "pressureStopped")
+        if retry { #expect(records.last?.submissionID != records.first?.submissionID) }
+        #expect(try await store.workflowLanguageContent(partial) == content)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: url)
+        #expect(try await reopened.workflowLanguageContent(partial) == content)
+        try await reopened.close(); await runtime.shutdown()
+    }
+
+    @Test func quickPressureSaveRecoveryNeverAutomaticallyRetriesInference() async throws {
+        let store = try await ProjectStore.create(at: root(), name: "Pressure save recovery")
+        let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Save." + UUID().uuidString)))
+        let backend = MemoryRecordBackend(), probe = WorkflowPressureProbe()
+        await backend.pressure { await probe.warn() }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { await probe.observe($0) })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let quick = QuickGenerationController(store: store) { service }
+        await quick.load()
+        quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:fixture")
+        let draft = try #require(quick.draft)
+        quick.setParameter("maximumOutputTokens", value: .integer(256), draftID: draft.id)
+        #expect(quick.canStart)
+        service.publicationCheckpoint = { stage in
+            if case .assetDurable = stage { throw ProjectStoreError.io("controlled pressure publication failure") }
+        }
+        quick.start(); await quick.waitForCompletion()
+        #expect(quick.pendingSaveRunID != nil && service.hasPendingSaves)
+        #expect(owner.pendingPressureRetry == nil)
+        #expect(await backend.calls == 1)
+        service.publicationCheckpoint = nil
+        await quick.retrySave()
+        #expect(!service.hasPendingSaves && quick.pendingSaveRunID == nil)
+        #expect(quick.state.runs.last?.languageEnd?.cause == .pressureStopped)
+        #expect(owner.pendingPressureRetry == nil)
+        #expect(await backend.calls == 1)
+        try await quick.prepareForTermination(); try await store.close(); await runtime.shutdown()
+    }
+
+    @Test func pressureBeforeLoadCanBeDismissedWithoutDispatchOrLosingRequest() async throws {
+        let store = try await ProjectStore.create(at: root(), name: "Loading pressure")
+        let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Load." + UUID().uuidString)))
+        let backend = MemoryRecordBackend()
+        await backend.pressure {} // calibrated reserve; warning arrives before execute
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { warning in await warning(); return {} })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
+        try service.beginPlan()
+        let task = Task { try await service.executeCall(context) }
+        for _ in 0..<1000 where owner.pendingPressureRetry == nil { try await Task.sleep(for: .milliseconds(1)) }
+        let proposal = try #require(owner.pendingPressureRetry)
+        #expect(proposal.request.id == context.stepID && proposal.record.executionStarted == false)
+        #expect(await backend.calls == 0)
+        #expect(await backend.releases == 1)
+        #expect(try await store.workflowAssets(forStepID: context.stepID).isEmpty)
+        await service.cancel()
+        do { _ = try await task.value; Issue.record("Cancelled decision ran") }
+        catch { #expect(error is CancellationError) }
+        #expect(!owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
+        #expect(await backend.calls == 0)
+        try await store.close(); await runtime.shutdown()
+    }
+
+    @Test func chatExplicitPressureRetryKeepsPrefixAndBothSubmissionRecords() async throws {
+        let store = try await ProjectStore.create(at: root(), name: "Chat pressure retry")
+        let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Chat." + UUID().uuidString)))
+        let backend = MemoryRecordBackend(), probe = WorkflowPressureProbe()
+        await backend.pressure { await probe.warn() }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { await probe.observe($0) })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let chat = ChatController(store: store) { service }
+        await chat.load()
+        let sessionID = try chat.newSession()
+        try chat.updateConfiguration(node(), sessionID: sessionID)
+        try chat.updateDraft("Keep exact question", sessionID: sessionID)
+        try await chat.send(sessionID: sessionID)
+        for _ in 0..<1000 where owner.pendingPressureRetry == nil { try await Task.sleep(for: .milliseconds(1)) }
+        let proposal = try #require(owner.pendingPressureRetry)
+        let attemptID = try #require(chat.selectedSession?.attempts.last?.id)
+        let partial = try #require(try await store.workflowAssets(forStepID: attemptID).first)
+        #expect(chat.selectedSession?.attempts.last?.rawText == "preserved partial")
+        #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
+        await chat.waitForCompletion()
+        let attempt = try #require(chat.selectedSession?.attempts.last)
+        #expect(attempt.status == .completed && attempt.rawText == "fixture output")
+        #expect(attempt.executionRecords?.count == 2)
+        #expect(attempt.executionRecords?.first?.reason == "pressureStopped")
+        #expect(try await store.workflowLanguageContent(partial).rawText == "preserved partial")
+        let requests = await backend.requests
+        #expect(requests.count == 2 && requests.last == (try proposal.request.lowMemoryRequest(method: .layered)))
+        try await chat.flush(); try await store.close(); await runtime.shutdown()
     }
     @Test func rejectedCallThenExplicitRetryKeepsBothDecisionsAcrossStoreReopen() async throws {
         let url = try root()

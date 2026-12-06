@@ -4994,6 +4994,7 @@
     "memory.precision": "Weight precision / quantization",
     "memory.version": "Model version",
     "memory.method": "Execution method for this run",
+    "memory.pressureStopped": "The system ran low on memory, so D stopped this run. Nothing was changed. You can retry with a low-memory method.",
     "memory.run": "Run with a Low-Memory Method",
     "memory.stop": "Stop This Run",
     "memory.remember": "Automatically use a low-memory method when future runs exceed the memory budget",

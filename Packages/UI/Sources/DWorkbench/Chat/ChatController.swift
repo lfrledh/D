@@ -1693,6 +1693,19 @@ public enum ChatGenerationPhase: String, Sendable {
                     self.state.sessions[si].attempts[ai].status = .saving
                     self.changed()
                 }
+                service.languageRetryStarted = { [weak self] stepID in
+                    guard let self, stepID == attemptID, self.activeAttemptID == attemptID, !self.isCancelling,
+                          let si = self.state.sessions.firstIndex(where: { $0.id == sessionID }),
+                          let ai = self.state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) else { return }
+                    // The stopped prefix is already a durable asset. Reopen the
+                    // stream projection for this explicitly authorized submission.
+                    self.state.sessions[si].attempts[ai].status = .running
+                    self.state.sessions[si].attempts[ai].rawText = ""
+                    self.state.sessions[si].attempts[ai].response = nil
+                    self.state.sessions[si].attempts[ai].languageEnd = nil
+                    self.displayPhase = .preparing
+                    self.changed()
+                }
                 if isCancelling { throw CancellationError() }
                 try service.beginPlan()
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
@@ -1709,7 +1722,7 @@ public enum ChatGenerationPhase: String, Sendable {
                    let ai = state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) {
                     state.sessions[si].attempts[ai].executionRecords = services?.executionRecords(for: attemptID)
                     let refs = (try? await store.workflowAssets(forStepID: attemptID)) ?? []
-                    if let raw = refs.first, let content = try? await store.workflowLanguageContent(raw) {
+                    if let raw = (error as? WorkflowOutputValidationFailure)?.raw ?? refs.last, let content = try? await store.workflowLanguageContent(raw) {
                         state.sessions[si].attempts[ai].output = raw
                         state.sessions[si].attempts[ai].response = content.response
                         state.sessions[si].attempts[ai].rawText = content.rawText
@@ -1858,7 +1871,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 if let si = state.sessions.firstIndex(where: { $0.attempts.contains(where: { $0.id == id }) }),
                    let ai = state.sessions[si].attempts.firstIndex(where: { $0.id == id }) {
                     let refs = (try? await store.workflowAssets(forStepID: id)) ?? []
-                    if let raw = refs.first, let content = try? await store.workflowLanguageContent(raw) {
+                    if let raw = (error as? WorkflowOutputValidationFailure)?.raw ?? refs.last, let content = try? await store.workflowLanguageContent(raw) {
                         state.sessions[si].attempts[ai].output = raw
                         state.sessions[si].attempts[ai].response = content.response
                         state.sessions[si].attempts[ai].rawText = content.rawText

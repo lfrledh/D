@@ -16,10 +16,31 @@ public struct ResourceEstimate: Sendable, Codable, Equatable {
     public enum Confidence: String, Sendable, Codable { case estimated, measured }
     public let peakBytes: UInt64
     public let confidence: Confidence
+    /// Calibration hook: the per-model resident upper estimate is `peakBytes`;
+    /// this additional reserve controls pressure monitoring, not fallback.
+    /// Qwen's estimate producer (MLXQwenVLMBackend.estimate) supplies this only
+    /// for a calibrated model/revision. Uncalibrated and layered requests use 0.
+    public let safetyMarginBytes: UInt64
 
-    public init(peakBytes: UInt64, confidence: Confidence = .estimated) {
+    public init(peakBytes: UInt64, confidence: Confidence = .estimated, safetyMarginBytes: UInt64 = 0) {
         self.peakBytes = peakBytes
         self.confidence = confidence
+        self.safetyMarginBytes = safetyMarginBytes
+    }
+
+    public enum Fit: Sendable, Equatable { case comfortable, pressureMonitored, overBudget }
+    public func fit(within budget: UInt64) -> Fit {
+        guard peakBytes <= budget else { return .overBudget }
+        // Subtraction avoids overflowing when a calibrated reserve is large.
+        return safetyMarginBytes <= budget - peakBytes ? .comfortable : .pressureMonitored
+    }
+
+    private enum CodingKeys: String, CodingKey { case peakBytes, confidence, safetyMarginBytes }
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        peakBytes = try values.decode(UInt64.self, forKey: .peakBytes)
+        confidence = try values.decode(Confidence.self, forKey: .confidence)
+        safetyMarginBytes = try values.decodeIfPresent(UInt64.self, forKey: .safetyMarginBytes) ?? 0
     }
 }
 

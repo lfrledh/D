@@ -4994,6 +4994,7 @@
     "memory.precision": "权重精度／量化",
     "memory.version": "模型版本",
     "memory.method": "本次运行方式",
+    "memory.pressureStopped": "系统内存紧张，D 已停止本次运行，没有更改任何内容。可以改用低内存方式重试。",
     "memory.run": "使用低内存方式运行",
     "memory.stop": "停止本次运行",
     "memory.remember": "以后遇到内存预算不足时，自动使用低内存方式",

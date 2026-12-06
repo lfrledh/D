@@ -148,12 +148,20 @@ enum QwenLayeredResourceEstimate {
             promptWorkspace: workspace, allocatorCache: UInt64(cacheLimit))
     }
 
+    // D-FIX-05 WP4: this exact 4-bit installation measured at most 249 MiB
+    // above its weight bytes while loading in four separate resident processes.
+    static func hasResidentCalibration(_ inventory: QwenVLMModelInventory) -> Bool {
+        inventory.fileSet?.revision == "8b2b98c00a6b4d291155e4890773ca8f769aee53"
+            && inventory.size == "9B" && inventory.quantized && inventory.weightBytes == 5_950_221_072
+    }
+
     static func residentPeak(inventory: QwenVLMModelInventory, tokens: UInt64, promptTokens: UInt64,
-                             visualPixels: UInt64, cacheLimit: Int) throws -> UInt64 {
+                             visualPixels: UInt64, cacheLimit: Int, calibratedLoad: Bool = false) throws -> UInt64 {
         let state = try stateBudget(inventory: inventory, tokens: tokens, projectionRows: promptTokens, cacheLimit: cacheLimit)
-        // 2W remains a conservative loading transient bound, not measured duplication.
-        // Loading precedes prefill; do not add its entire allowance to live inference state.
-        let load = adding(multiplying(inventory.weightBytes, 2), adding(state.allocatorCache, state.reserve))
+        // Loading and inference peaks occur at different times. Preserve the original
+        // conservative transient for unmeasured installations and visual requests.
+        let transient = calibratedLoad ? UInt64(256 * 1024 * 1024) : inventory.weightBytes
+        let load = [inventory.weightBytes, transient, state.allocatorCache, state.reserve].reduce(0, adding)
         // Resident prepare projects the whole prompt; layered prepare uses 512-token chunks.
         let inference = adding(inventory.weightBytes, adding(state.total, multiplying(visualPixels, 24)))
         return max(load, inference)
