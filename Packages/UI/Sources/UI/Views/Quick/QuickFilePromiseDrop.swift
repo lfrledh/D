@@ -93,7 +93,13 @@ struct QuickDropFileRead {
     // Public pasteboard types from the installed HIServices Pasteboard.h.
     static let promisedURL = NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-url")
     static let promisedContent = NSPasteboard.PasteboardType("com.apple.pasteboard.promised-file-content-type")
-    static let legacyFiles = NSPasteboard.PasteboardType.filePromise
+    // NSPasteboardItem accepts UTI names. Older providers declare the legacy
+    // pasteboard tag; AppKit exposes its data-conforming UTI when reading items.
+    static let legacyFiles = UTType(tag: NSPasteboard.PasteboardType.filePromise.rawValue,
+        tagClass: UTTagClass(rawValue: "com.apple.nspboard-type"), conformingTo: .data)
+        .map { NSPasteboard.PasteboardType($0.identifier) } ?? .filePromise
+    private static let receiverTypes = Set(NSFilePromiseReceiver.readableDraggedTypes)
+        .subtracting([promisedContent.rawValue, legacyFiles.rawValue])
 
     static func accepts(_ pasteboard: NSPasteboard, external: Bool) -> Bool {
         guard external, !WorkflowCanvasTransfer.isInternal(pasteboard),
@@ -105,7 +111,8 @@ struct QuickDropFileRead {
                   !item.types.contains(.fileURL) else { return false }
             let types: [String]
             let legacy: Bool
-            if item.types.contains(promisedURL), item.types.contains(promisedContent),
+            let hasPromise = item.types.contains(promisedURL) || item.types.contains { receiverTypes.contains($0.rawValue) }
+            if hasPromise, item.types.contains(promisedContent),
                let type = item.string(forType: promisedContent) {
                 types = [type]; legacy = false
             } else if item.types.contains(legacyFiles), let promised = item.propertyList(forType: legacyFiles) as? [String] {
