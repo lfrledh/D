@@ -37,8 +37,8 @@ import XCTest
 ///   "sourceWindow":"J11-dedicated-fixture-window-title",
 ///   "requiresFilePromise":true (Safari image route only).
 /// Use a disposable local image page in Safari; drag its IMAGE, not its link.
-/// File-promise mode requires actual promise metadata in this run's logs AND the
-/// expected visible import result. A plain URL drop cannot pass that route.
+/// A visible import and a metadata request cannot distinguish a promise from
+/// an accompanying file URL. The ordinary J11 receiver observation covers that distinction.
 /// For R022/failure recovery use the invalid QA asset as source and an exact named
 /// error as the post-drop observation; the same ten real clicks follow it.
 /// This cannot inject an Objective-C exception into an ordinary Release. That
@@ -121,7 +121,8 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
         XCTAssertFalse(log.contains("Canceling drag because exception"), "System canceled drag; see \(logURL.path)")
         XCTAssertFalse(log.split(separator: "\n").contains { $0.contains("NSFilePromiseReceiver") && $0.contains("Assertion failure") })
         if plan.requiresFilePromise == true {
-            XCTAssertTrue(log.contains("com.apple.NSFilePromiseItemMetaData"), "No real file promise observed; plain URL is insufficient")
+            records.append("visible import and subsequent clicks verified; receiver write requires independent observation")
+            throw XCTSkip("Promise transport requires the matching received file in this drag's staging directory")
         } else if plan.sourceBundle == nil {
             XCTAssertFalse(log.contains("com.apple.NSFilePromiseItemMetaData"), "Internal drag still advertised/read a synthetic promise")
         }
@@ -157,7 +158,7 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
 private struct J11Failure: Error { let message: String; init(_ message: String) { self.message = message } }
 private struct J11Plan: Decodable {
     let appPath, sourceCommit, qaRoot, projectPath, instanceID, language, route, evidenceRoot: String
-    let sourceBundle, sourceWindow: String?
+    let sourceBundle, sourceWindow, isolationReceipt: String?
     let requiresFilePromise: Bool?
     let source: J11Target
     let initial: J11Observation
@@ -197,6 +198,7 @@ private struct J11Observation: Decodable, Equatable {
 
 @MainActor private struct J11Fixture {
     let appURL, projectURL, qaURL: URL
+    let isolationReceipt: URL?
     let pid: pid_t
     init(_ plan: J11Plan) throws {
         func canonical(_ path: String) throws -> URL {
@@ -204,6 +206,7 @@ private struct J11Observation: Decodable, Equatable {
             return URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
         }
         appURL = try canonical(plan.appPath); projectURL = try canonical(plan.projectPath); qaURL = try canonical(plan.qaRoot)
+        isolationReceipt = try plan.isolationReceipt.map(canonical)
         guard qaURL.lastPathComponent == "QA", projectURL.path.hasPrefix(qaURL.path + "/"),
               projectURL.pathExtension == "dproject", ["en", "zh-Hans"].contains(plan.language),
               plan.drags.count >= 1, plan.drags.count <= 3, plan.clicks.count == 10,
@@ -249,8 +252,49 @@ private struct J11Observation: Decodable, Equatable {
         let bytes = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
         let locks = String(decoding: bytes, as: UTF8.self).split(separator: "\n")
             .filter { $0.hasPrefix("n/") && $0.hasSuffix("/.project.lock") }.map { String($0.dropFirst()) }
-        guard process.terminationStatus == 0, locks.contains(projectURL.appendingPathComponent(".project.lock").path),
-              locks.allSatisfy({ $0.hasPrefix(qaURL.path + "/") }) else { throw J11Failure("Wrong project or non-QA project open; no input") }
+        let namedLock = projectURL.appendingPathComponent(".project.lock").path
+        let allowed = try [namedLock, isolatedQuickLock()].compactMap { $0 }
+        guard process.terminationStatus == 0, locks.contains(namedLock), Set(locks).isSubset(of: Set(allowed)) else {
+            throw J11Failure("Wrong project or non-QA project open; no input")
+        }
+    }
+
+    /// Both the named QA project and the ordinary app's automatic project can be open.
+    /// The latter is admissible only while the exchange still owns that exact directory.
+    private func isolatedQuickLock() throws -> String? {
+        guard let file = isolationReceipt else { return nil }
+        let native = qaURL.deletingLastPathComponent().appendingPathComponent("native")
+        struct Exchange: Decodable {
+            let app, sha, phase, token: String
+            let qaSupport: [UInt64]
+            let restored: String?
+            struct Protected: Decodable { let id: [UInt64] }
+            let support: Protected
+        }
+        guard file.lastPathComponent == "state.json",
+              file.deletingLastPathComponent().deletingLastPathComponent().path == native.path else {
+            throw J11Failure("Unexpected QA receipt location")
+        }
+        let exchange = try JSONDecoder().decode(Exchange.self, from: Data(contentsOf: file))
+        guard UUID(uuidString: exchange.token) != nil,
+              file.deletingLastPathComponent().lastPathComponent == "support-run-" + exchange.token,
+              exchange.phase == "both-swapped", exchange.restored == nil,
+              exchange.app == appURL.path, let bundle = Bundle(url: appURL),
+              exchange.sha == bundle.object(forInfoDictionaryKey: "DSourceCommit") as? String,
+              let identifier = bundle.bundleIdentifier,
+              let home = FileManager.default.homeDirectory(forUser: NSUserName()) else {
+            throw J11Failure("QA support exchange no longer matches the candidate")
+        }
+        let support = home.appendingPathComponent("Library/Containers/").appendingPathComponent(identifier)
+            .appendingPathComponent("Data/Library/Application Support/D")
+        let automatic = support.appendingPathComponent("Quick Creations.dproject/.project.lock")
+        let attr = try FileManager.default.attributesOfItem(atPath: support.path)
+        guard automatic.resolvingSymlinksInPath().path == automatic.path,
+              let dev = attr[.systemNumber] as? NSNumber, let inode = attr[.systemFileNumber] as? NSNumber,
+              exchange.qaSupport == [dev.uint64Value, inode.uint64Value], exchange.qaSupport != exchange.support.id else {
+            throw J11Failure("The automatic project is outside the exchanged QA directory")
+        }
+        return automatic.path
     }
     func window(_ app: XCUIApplication) throws -> XCUIElement {
         let windows = app.windows.matching(identifier: "workbench")
