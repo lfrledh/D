@@ -18,19 +18,54 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
                 memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
             let preparation = try await library.preparationIdentity(for: lease)
             let run = try await base.submit(executionRequest, backendID: backendID)
-            let cursor = ModelLibraryEventCursor(run.events)
-            let completion = Task {
-                let result = await run.outcome()
-                if case .failed(.resourceCleanupUnconfirmed) = result { return result }
-                await library.release(lease)
-                return result
-            }
-            return .init(id: run.id, nextEvent: { try await cursor.next() },
-                cancel: { await run.cancel() }, outcome: { await completion.value },
-                executionRecord: {
-                    await run.executionRecord()?.retainingSource(request.model, execution: actualModel, preparation: preparation)
-                })
+            return wrap(run, lease: lease, original: request, execution: executionRequest, preparation: preparation)
         } catch { await library.release(lease); throw error }
+    }
+
+    private func wrap(_ run: InferenceRun, lease: ModelUsageLease, original: InferenceRequest,
+                      execution: InferenceRequest, preparation: String?) -> InferenceRun {
+        let cursor = ModelLibraryEventCursor(run.events)
+        let completion = Task {
+            let result = await run.outcome()
+            if case .failed(.resourceCleanupUnconfirmed) = result { return result }
+            await library.release(lease)
+            return result
+        }
+        return .init(id: run.id, nextEvent: { try await cursor.next() },
+            cancel: { await run.cancel() }, outcome: { await completion.value },
+            executionRecord: {
+                await run.executionRecord()?.retainingSource(original.model, execution: execution.model, preparation: preparation)
+            }, pressureRetry: {
+                guard case .failed(.memoryPressureStopped) = await completion.value,
+                      let sealed = await run.pressureRetry(),
+                      (try? sealed.plan.validateSemantics(original: execution)) != nil,
+                      let sourceRequest = try? original.lowMemoryRequest(method: sealed.plan.method) else { return nil }
+                // Present the original model to the caller. The backend retains the exact
+                // execution request and file seal that it checked before the resident run.
+                let plan = InferenceExecutionPlan(request: sourceRequest, method: sealed.plan.method,
+                    strategyVersion: sealed.plan.strategyVersion, modelIdentityToken: sealed.plan.modelIdentityToken)
+                return InferencePressureRetry(plan: plan) {
+                    try Task.checkCancellation()
+                    guard let renewed = try await library.acquireKnownResource(original.model) else {
+                        throw ModelLibraryError.unavailable("The model installation record has changed or been removed.",
+                            presentationCode: "state.failure.modelInstallationChangedOrRemoved")
+                    }
+                    do {
+                        guard renewed.modelID == lease.modelID, renewed.reference == lease.reference,
+                              try await library.preparationIdentity(for: renewed) == preparation else {
+                            throw ModelLibraryError.unavailable("The model installation record has changed or been removed.",
+                            presentationCode: "state.failure.modelInstallationChangedOrRemoved")
+                        }
+                        try Task.checkCancellation()
+                        let retry = try await sealed.start()
+                        return wrap(retry, lease: renewed, original: sourceRequest,
+                                    execution: sealed.plan.request, preparation: preparation)
+                    } catch {
+                        await library.release(renewed)
+                        throw error
+                    }
+                }
+            })
     }
 }
 private actor ModelLibraryEventCursor {

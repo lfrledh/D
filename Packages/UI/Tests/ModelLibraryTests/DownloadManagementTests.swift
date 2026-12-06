@@ -545,14 +545,55 @@ extension DownloadManagementTests {
             try await library.shutdown()
         }
     }
+
+    @Test(arguments: [false, true])
+    func managedPressureRetryReacquiresTheSameInstallation(removed: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library()
+        let id = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let reference = try await library.resolve(id)
+        let request = InferenceRequest(model: reference, input: .text(.init(prompt: "fixture")),
+                                       loadingSelection: .automatic)
+        let base = FixtureInferenceEngine(offersPressureRetry: true)
+        let engine = ModelLibraryInferenceEngine(base: base, library: library)
+        let first = try await engine.submit(request, backendID: "fixture")
+        await base.finish(.failed(.memoryPressureStopped))
+        #expect(await first.outcome() == .failed(.memoryPressureStopped))
+        let retry = try #require(await first.pressureRetry())
+        try retry.plan.validateSemantics(original: request)
+        if removed {
+            try await library.unregister(id)
+            await #expect(throws: ModelLibraryError.self) { _ = try await retry.start() }
+            #expect(await base.submissions == 1)
+        } else {
+            let second = try await retry.start()
+            #expect(await library.snapshot().records[0].activeLeaseCount == 1)
+            await #expect(throws: ModelLibraryError.self) { try await library.unregister(id) }
+            await base.finish(.cancelled)
+            #expect(await second.outcome() == .cancelled)
+            #expect(await library.snapshot().records[0].activeLeaseCount == 0)
+        }
+        try await library.shutdown()
+    }
 }
 private actor FixtureInferenceEngine: InferenceEngine {
+    let offersPressureRetry: Bool
+    init(offersPressureRetry: Bool = false) { self.offersPressureRetry = offersPressureRetry }
     var submissions = 0
     var outcome: RunOutcome?
     var waiters: [CheckedContinuation<RunOutcome, Never>] = []
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         submissions += 1
-        return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {}, outcome: { await self.result() })
+        outcome = nil
+        let plan: InferenceExecutionPlan? = offersPressureRetry && submissions == 1
+            ? .init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
+                    strategyVersion: 1, modelIdentityToken: "fixture-seal") : nil
+        return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {},
+                     outcome: { await self.result() }, pressureRetry: {
+            plan.map { plan in
+                InferencePressureRetry(plan: plan) { try await self.submit(plan.request, backendID: backendID) }
+            }
+        })
     }
     func result() async -> RunOutcome {
         if let outcome { return outcome }
