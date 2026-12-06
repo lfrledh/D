@@ -54,6 +54,10 @@ actor WorkflowEventCollector {
                 }
             }
             return nil
+        } catch InferenceFailure.memoryPressureStopped {
+            // This terminal event is sent after backend release. Calling cancel again
+            // would revoke the user's sealed option to retry with low memory.
+            return InferenceFailure.memoryPressureStopped
         } catch {
             await run.cancel()
             return error
