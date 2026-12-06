@@ -145,9 +145,13 @@ struct QuickFilePromiseDropTests {
     @Test func promiseOnlyAdmissionRejectsInternalMixedOrdinaryURLAndNonImageData() throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
-        let promise = NSPasteboardItem()
-        promise.setString("", forType: QuickFilePromiseAdmission.promisedURL)
-        promise.setString(UTType.png.identifier, forType: QuickFilePromiseAdmission.promisedContent)
+        func imagePromise() -> NSPasteboardItem {
+            let item = NSPasteboardItem()
+            item.setString("", forType: QuickFilePromiseAdmission.promisedURL)
+            item.setString(UTType.png.identifier, forType: QuickFilePromiseAdmission.promisedContent)
+            return item
+        }
+        let promise = imagePromise()
         board.writeObjects([promise])
         #expect(QuickFilePromiseAdmission.accepts(board, external: true))
         #expect(!promise.types.contains(.fileURL) && !promise.types.contains(.png))
@@ -155,7 +159,7 @@ struct QuickFilePromiseDropTests {
         #expect(throws: (any Error).self) { try QuickFilePromiseAdmission.begin(board, external: false) }
         let internalItem = NSPasteboardItem()
         internalItem.setData(Data("malformed".utf8), forType: .init(UTType.workflowCanvasItem.identifier))
-        board.clearContents(); board.writeObjects([promise, internalItem])
+        board.clearContents(); board.writeObjects([imagePromise(), internalItem])
         #expect(!QuickFilePromiseAdmission.accepts(board, external: true))
         #expect(throws: (any Error).self) { try QuickFilePromiseAdmission.begin(board, external: true) }
         board.clearContents()
