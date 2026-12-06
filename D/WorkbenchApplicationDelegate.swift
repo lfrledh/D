@@ -350,25 +350,33 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
 struct WorkbenchWindowConnection: NSViewRepresentable {
     let delegate: WorkbenchApplicationDelegate
     let model: WorkbenchModel
+    let projectURL: URL?
     let prepareLibraryForTermination: @MainActor () async -> Bool
     var prepareQuickForTermination: @MainActor () async -> Bool = { true }
     var cancelTermination: @MainActor () -> Void = {}
 
     func makeNSView(context: Context) -> WindowConnectionView {
-        WindowConnectionView { window in
+        WindowConnectionView(projectURL: projectURL) { window in
             delegate.connect(window: window, model: model,
                              prepareLibraryForTermination: prepareLibraryForTermination,
                              prepareQuickForTermination: prepareQuickForTermination, cancelTermination: cancelTermination)
         }
     }
 
-    func updateNSView(_ nsView: WindowConnectionView, context: Context) {}
+    func updateNSView(_ nsView: WindowConnectionView, context: Context) {
+        nsView.projectURL = projectURL
+    }
 }
 
 final class WindowConnectionView: NSView {
     private let connect: @MainActor (NSWindow) -> Void
 
-    init(connect: @escaping @MainActor (NSWindow) -> Void) {
+    var projectURL: URL? {
+        didSet { if let window { updateDocument(in: window) } }
+    }
+
+    init(projectURL: URL?, connect: @escaping @MainActor (NSWindow) -> Void) {
+        self.projectURL = projectURL
         self.connect = connect
         super.init(frame: .zero)
     }
@@ -377,6 +385,15 @@ final class WindowConnectionView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window { connect(window) }
+        if let window {
+            connect(window)
+            updateDocument(in: window)
+        }
+    }
+
+    private func updateDocument(in window: NSWindow) {
+        let title = projectURL?.deletingPathExtension().lastPathComponent ?? "D"
+        if window.representedURL != projectURL { window.representedURL = projectURL }
+        if window.title != title { window.title = title }
     }
 }

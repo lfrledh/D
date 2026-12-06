@@ -44,7 +44,7 @@ struct DApp: App {
                 } else if let model = bootstrap.model, let library = bootstrap.libraryModel,
                           let quickModel = bootstrap.quickModel, let quick = bootstrap.quick, let nodeTags = bootstrap.nodeTags {
                     DualWorkbenchView(model: model, quickModel: quickModel, quick: quick, library: library, nodeTags: nodeTags, metadata: bootstrap.sharedLibrary, metadataIssue: bootstrap.sharedLibraryIssue, settingsRequest: $settingsRequest, windowHasSheet: applicationDelegate.hasPresentedSheet)
-                        .background(WorkbenchWindowConnection(delegate: applicationDelegate, model: model,
+                        .background(WorkbenchWindowConnection(delegate: applicationDelegate, model: model, projectURL: model.projectURL,
                             prepareLibraryForTermination: bootstrap.prepareLibraryForTermination,
                             prepareQuickForTermination: bootstrap.prepareQuickForTermination, cancelTermination: bootstrap.cancelTermination))
                 } else if let model = bootstrap.model, let library = bootstrap.libraryModel, let tags = bootstrap.nodeTags {
@@ -64,7 +64,7 @@ struct DApp: App {
                         // Recover only the explicitly opened named project. Never
                         // rewrite the unavailable automatic Quick store.
                         if model.manifest != nil { await model.projectSession.enableProjectQuick() }
-                    }.background(WorkbenchWindowConnection(delegate: applicationDelegate, model: model,
+                    }.background(WorkbenchWindowConnection(delegate: applicationDelegate, model: model, projectURL: model.projectURL,
                         prepareLibraryForTermination: bootstrap.prepareLibraryForTermination,
                         prepareQuickForTermination: bootstrap.prepareQuickForTermination, cancelTermination: bootstrap.cancelTermination))
                 } else if let error = bootstrap.startupError {
