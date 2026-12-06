@@ -395,9 +395,11 @@ extension EnvironmentValues {
             return
         }
         guard hoverTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self, weak session] _ in
+        let sessionID = ObjectIdentifier(session)
+        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let session, self.activeSession === session else { return }
+                guard let self, let activeSession = self.activeSession,
+                      ObjectIdentifier(activeSession) == sessionID else { return }
                 self.hoverTimer = nil
                 guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
                 self.didActivate = navigation(NSEvent.mouseLocation, true)
