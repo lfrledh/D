@@ -1552,6 +1552,20 @@
   "exceptions": [
     {
       "rule": "duplicate_command",
+      "reason": "同一动作在不同面板的就地按钮，按 TEXT-04 统一译法",
+      "entries": [
+        [
+          "chat.organization.defaults.discard",
+          "chat.artifactEditor.discardEdits"
+        ],
+        [
+          "chat.outputFormatPanel.discardFormatEdits",
+          "chat.artifactEditor.discardEdits"
+        ]
+      ]
+    },
+    {
+      "rule": "duplicate_command",
       "reason": "一个动作把选定项目资产加到对话草稿，另一处处理已准备的结果或附件；来源与授权不同。",
       "entries": [
         ["chat.projectAttachmentSheet.addToDraft", "chat.projectAttachmentSheet.addToCurrentChatDraft"],

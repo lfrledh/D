@@ -4922,7 +4922,7 @@
     "workflow.status.missingUpstream": "No matching upstream output yet",
     "workflow.status.missingUpstream.help": "No usable upstream output matches the current settings. The content from the previous run is still shown.",
     "workflow.status.comparisonFailed": "Unable to compare the current settings with the existing output. See details.",
-    "workflow.language.control.openMap": "View Per-Item Steps",
+    "workflow.language.control.openMap": "View Steps for Each Item",
     "workflow.language.control.openLoop": "View Loop Steps",
     "workflow.language.control.conditionMet": "Condition met",
     "workflow.language.control.conditionNotMet": "Condition not met",
