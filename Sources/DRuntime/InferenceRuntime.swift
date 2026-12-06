@@ -23,6 +23,7 @@ public actor InferenceRuntime: InferenceEngine {
         let backend: any InferenceBackend
         let events: BoundedInferenceEvents
         let completion: RunCompletion
+        let approvedPressurePlan: InferenceExecutionPlan?
         var cancellationRequested = false
         var pressureStopped = false
     }
@@ -62,6 +63,11 @@ public actor InferenceRuntime: InferenceEngine {
     }
 
     public func submit(_ request: InferenceRequest, backendID: String) throws -> InferenceRun {
+        try submit(request, backendID: backendID, approvedPressurePlan: nil)
+    }
+
+    private func submit(_ request: InferenceRequest, backendID: String,
+                        approvedPressurePlan: InferenceExecutionPlan?) throws -> InferenceRun {
         try Task.checkCancellation()
         guard !isClosed else { throw InferenceFailure.runtimeClosed }
         try request.validate()
@@ -80,16 +86,27 @@ public actor InferenceRuntime: InferenceEngine {
         let token = UUID()
         entries[id] = Entry(token: token, submittedUptime: ProcessInfo.processInfo.systemUptime,
                             request: request, backend: backend,
-                            events: events, completion: completion)
+                            events: events, completion: completion, approvedPressurePlan: approvedPressurePlan)
         if request.priority != .background,
            let background = queue.firstIndex(where: { entries[$0]?.request.priority == .background }) {
             queue.insert(id, at: background)
         } else { queue.append(id) }
         startNextIfIdle()
         return InferenceRun(id: id, nextEvent: { try await events.next() },
-                            cancel: { [weak self] in await self?.cancel(id, token: token) },
+                            cancel: { [weak self] in
+                                await completion.invalidatePressureRetry()
+                                await self?.cancel(id, token: token)
+                            },
                             outcome: { await completion.wait() },
-                            executionRecord: { await completion.record() })
+                            executionRecord: { await completion.record() },
+                            pressureRetry: { [weak self] in
+                                guard let plan = await completion.pressureRetry() else { return nil }
+                                return InferencePressureRetry(plan: plan) { [weak self] in
+                                    try await completion.consumePressureRetry()
+                                    guard let self else { throw InferenceFailure.runtimeClosed }
+                                    return try await self.submit(request, backendID: backendID, approvedPressurePlan: plan)
+                                }
+                            })
     }
 
     public func snapshot() -> RuntimeSnapshot {
@@ -178,9 +195,29 @@ public actor InferenceRuntime: InferenceEngine {
             guard estimate.peakBytes > 0 else { throw InferenceFailure.invalidResourceEstimate }
             assessment.preferredEstimate = estimate
             record = assessment
-            var chosenPlan: InferenceExecutionPlan?
+            var chosenPlan = entry.approvedPressurePlan
             var selectedEstimate = estimate
-            if estimate.fit(within: budget) == .overBudget {
+            if let plan = chosenPlan {
+                guard let planner = entry.backend as? any InferenceExecutionPlanning else {
+                    throw InferenceFailure.lowMemoryDecisionRequired
+                }
+                try plan.validateSemantics(original: entry.request)
+                try await planner.validate(plan, for: entry.request)
+                try checkCancellation(id)
+                selectedEstimate = try await entry.backend.estimate(plan.request)
+                try checkCancellation(id)
+                guard selectedEstimate.peakBytes > 0 else { throw InferenceFailure.invalidResourceEstimate }
+                guard selectedEstimate.peakBytes <= budget else {
+                    throw InferenceFailure.memoryBudgetExceeded(required: selectedEstimate.peakBytes, limit: budget)
+                }
+                assessment.method = plan.method
+                assessment.lowMemoryEstimate = selectedEstimate
+                assessment.strategyVersion = plan.strategyVersion
+                assessment.modelIdentityToken = plan.modelIdentityToken
+                assessment.decision = .allowOnce
+                assessment.explicitlySelected = true
+                record = assessment
+            } else if estimate.fit(within: budget) == .overBudget {
                 guard entry.request.loadingSelection == .automatic,
                       entry.request.explicitLowMemoryMethod == nil,
                       let planner = entry.backend as? any InferenceExecutionPlanning else {
@@ -243,7 +280,9 @@ public actor InferenceRuntime: InferenceEngine {
                 }
             }
             var executionRequest = entry.request
-            if let prepareModelFiles {
+            // A pressure retry retains the original installation; it cannot prepare,
+            // purchase, relocate, or replace files after the user's decision.
+            if let prepareModelFiles, entry.approvedPressurePlan == nil {
                 // This hook sees the actual selected organization, including
                 // explicit low-memory requests. Low-memory consent is not file consent.
                 preparedModel = try await prepareModelFiles(chosenPlan?.request ?? entry.request, entry.token)
@@ -289,6 +328,23 @@ public actor InferenceRuntime: InferenceEngine {
             phase = .running
             if selectedEstimate.fit(within: budget) == .pressureMonitored,
                chosenPlan == nil, executionRequest.explicitLowMemoryMethod == nil {
+                // Speculative planning is limited to the calibrated pressure path.
+                // Do not offer a retry for a transient prepared installation whose
+                // runtime lease is released below. The application retains source leases.
+                if preparedModel == nil, let planner = entry.backend as? any InferenceExecutionPlanning {
+                    let plans = try await planner.lowMemoryPlans(for: executionRequest)
+                    try checkCancellation(id)
+                    guard plans.count <= 4 else { throw InferenceFailure.invalidResourceEstimate }
+                    if let plan = plans.first(where: { $0.method == .layered }) {
+                        try plan.validateSemantics(original: executionRequest)
+                        try await planner.validate(plan, for: executionRequest)
+                        try checkCancellation(id)
+                        await entry.completion.offerPressureRetry(plan)
+                        assessment.modelIdentityToken = plan.modelIdentityToken
+                        record = assessment
+                    }
+                }
+                try checkCancellation(id)
                 pressureMonitoredToken = entry.token
                 stopPressureObservation = await observeMemoryPressure { [weak self] in
                     await self?.stopForMemoryPressure(id, token: entry.token)

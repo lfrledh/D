@@ -363,9 +363,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             throw WorkflowIssue("模型身份与此节点的能力契约不匹配；不会静默改用其他实现。", code: "workflow.issue.modelCapabilityMismatch")
         }
     }
-    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?) -> Void)? = nil) async throws -> (InferenceResult, String) {
+    private func infer(_ request: InferenceRequest, binding: WorkflowModelBinding, pressureRetry: InferencePressureRetry? = nil, terminal: ((InferenceResult?, String, RunOutcome, (any Error)?, InferenceRun) -> Void)? = nil) async throws -> (InferenceResult, String) {
         try request.validate(); try checkCancellation()
-        let run = try await session.engine.submit(request, backendID: binding.backendID)
+        let run: InferenceRun
+        if let pressureRetry { run = try await pressureRetry.start() }
+        else { run = try await session.engine.submit(request, backendID: binding.backendID) }
         activeRun = run
         activity.update(requestID: request.id, phase: "preparing")
         if cancelled || Task.isCancelled { await run.cancel() }
@@ -419,7 +421,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             "application.stream.seconds": String(Double(duration.seconds) + Double(duration.attoseconds) / 1e18)]
         let measured = InferenceResult(artifacts: original?.artifacts ?? [],
             metadata: (original?.metadata ?? [:]).merging(metrics) { _, measured in measured }, textResponse: original?.textResponse ?? final.partialResponse)
-        terminal?(measured, text, outcome, failure)
+        terminal?(measured, text, outcome, failure, run)
         if case .failed(let authoritativeFailure) = outcome {
             switch authoritativeFailure {
             case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw authoritativeFailure
@@ -445,14 +447,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// request, including seed/context/files, and changes residency only.
     private func generateLanguage(request: InferenceRequest, binding: WorkflowModelBinding,
                                   context: WorkflowExecutionContext,
-                                  preserved: [WorkflowAssetReference]) async throws -> WorkflowAssetReference {
+                                  preserved: [WorkflowAssetReference], pressureRetry: InferencePressureRetry? = nil) async throws -> WorkflowAssetReference {
         languagePreview = ""; lastLanguageContent = nil
         languagePreviewChanged(context.stepID, "")
         var terminalContent: WorkflowLanguageContent?
         var terminalMetadata: [String: String] = [:]
         var failure: (any Error)?
+        var stoppedRun: InferenceRun?
         do {
-            _ = try await infer(request, binding: binding) { result, prefix, outcome, collectorError in
+            _ = try await infer(request, binding: binding, pressureRetry: pressureRetry) { result, prefix, outcome, collectorError, run in
+                stoppedRun = run
                 let raw = result?.textResponse?.rawText ?? prefix
                 let end: WorkflowLanguageEnd
                 switch outcome {
@@ -489,18 +493,33 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if failure as? InferenceFailure == .memoryPressureStopped,
            request.explicitLowMemoryMethod == nil,
            let owner = session.lowMemoryDecisions,
+           let stoppedRun, let sealedRetry = await stoppedRun.pressureRetry(),
            let record = recordedExecutions.last, record.reason == "pressureStopped",
            !cancelled, !Task.isCancelled {
+            try sealedRetry.plan.validateSemantics(original: request)
+            let project = await store.snapshot()
+            try checkCancellation()
             let proposal = LowMemoryDecisionStore.PressureRetry(request: request, record: record)
             pressureRetryToken = record.submissionID
             defer { pressureRetryToken = nil }
             let retry = try await owner.decidePressureRetry(proposal)
             try checkCancellation()
             if retry {
-                let lowMemoryRequest = try request.lowMemoryRequest(method: .layered)
+                let currentProject = await store.snapshot()
+                let sameLocation = try await store.matchesLocation(store.rootURL)
+                try checkCancellation()
+                guard pressureRetryToken == record.submissionID,
+                      recordedExecutions.last?.submissionID == record.submissionID,
+                      currentProject.id == project.id,
+                      currentProject.effectiveInstanceID == project.effectiveInstanceID, sameLocation,
+                      let captured = bindings[context.node.id], captured.identity == binding.identity,
+                      captured.reference == binding.reference, captured.backendID == binding.backendID,
+                      let original = publicationContexts[context.stepID], original.node == context.node,
+                      original.inputs == context.inputs, original.address == context.address,
+                      original.graphID == context.graphID else { throw CancellationError() }
                 languageRetryStarted(context.stepID)
-                return try await generateLanguage(request: lowMemoryRequest, binding: binding, context: context,
-                    preserved: preserved + (published.map { [$0] } ?? []))
+                return try await generateLanguage(request: sealedRetry.plan.request, binding: binding, context: context,
+                    preserved: preserved + (published.map { [$0] } ?? []), pressureRetry: sealedRetry)
             }
         }
         if let published { return published }

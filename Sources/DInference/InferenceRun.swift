@@ -48,6 +48,17 @@ public enum RunOutcome: Sendable, Equatable {
     case failed(InferenceFailure)
 }
 
+/// A one-shot retry of the original run, using the model seal captured before pressure.
+/// The caller must retain its original request/installation lease through start and drain.
+public struct InferencePressureRetry: Sendable {
+    public let plan: InferenceExecutionPlan
+    private let startOperation: @Sendable () async throws -> InferenceRun
+    public init(plan: InferenceExecutionPlan, start: @escaping @Sendable () async throws -> InferenceRun) {
+        self.plan = plan; self.startOperation = start
+    }
+    public func start() async throws -> InferenceRun { try await startOperation() }
+}
+
 /// Single-consumer output stream. Runtime production awaits bounded capacity without losing deltas.
 /// Consume events while awaiting completion; an unconsumed full stream pauses production.
 /// Backend errors follow the already accepted prefix. Historical overflow failures remain decodable.
@@ -60,29 +71,36 @@ public struct InferenceRun: Sendable {
     private let outcomeOperation: @Sendable () async -> RunOutcome
     private let executionRecordOperation: @Sendable () async -> InferenceExecutionRecord?
 
+    private let pressureRetryOperation: @Sendable () async -> InferencePressureRetry?
+
     public init(id: UUID, events: AsyncThrowingStream<InferenceOutput, Error>,
                 cancel: @escaping @Sendable () async -> Void,
                 outcome: @escaping @Sendable () async -> RunOutcome,
-                executionRecord: @escaping @Sendable () async -> InferenceExecutionRecord? = { nil }) {
+                executionRecord: @escaping @Sendable () async -> InferenceExecutionRecord? = { nil },
+                pressureRetry: @escaping @Sendable () async -> InferencePressureRetry? = { nil }) {
         self.id = id
         self.events = InferenceEvents(stream: events, cancel: cancel)
         self.cancelOperation = cancel
         self.outcomeOperation = outcome
         self.executionRecordOperation = executionRecord
+        self.pressureRetryOperation = pressureRetry
     }
 
     /// Pull-based delivery lets the runtime await bounded capacity without an extra stream buffer.
     public init(id: UUID, nextEvent: @escaping @Sendable () async throws -> InferenceOutput?,
                 cancel: @escaping @Sendable () async -> Void,
                 outcome: @escaping @Sendable () async -> RunOutcome,
-                executionRecord: @escaping @Sendable () async -> InferenceExecutionRecord? = { nil }) {
+                executionRecord: @escaping @Sendable () async -> InferenceExecutionRecord? = { nil },
+                pressureRetry: @escaping @Sendable () async -> InferencePressureRetry? = { nil }) {
         self.id = id
         self.events = InferenceEvents(pull: nextEvent, cancel: cancel)
         self.cancelOperation = cancel
         self.outcomeOperation = outcome
         self.executionRecordOperation = executionRecord
+        self.pressureRetryOperation = pressureRetry
     }
 
+    public func pressureRetry() async -> InferencePressureRetry? { await pressureRetryOperation() }
     public func cancel() async { await cancelOperation() }
     public func outcome() async -> RunOutcome { await outcomeOperation() }
     public func executionRecord() async -> InferenceExecutionRecord? { await executionRecordOperation() }

@@ -9,6 +9,16 @@ private actor MemoryRecordBackend: InferenceExecutionPlanning {
     var calls = 0
     var requests: [InferenceRequest] = []
     var releases = 0
+    var planned: [InferenceExecutionPlan] = []
+    var executedPlans: [InferenceExecutionPlan] = []
+    var sealFile: URL?
+    func useSealFile(_ url: URL) { sealFile = url }
+    private func modelSeal() throws -> String {
+        guard let sealFile else { return "fixture-fixed-weights" }
+        // Tiny CPU fixture only. Production planning uses ModelExecutionSeal.
+        let attributes = try FileManager.default.attributesOfItem(atPath: sealFile.path)
+        return "\(sealFile.path):\(attributes[.systemFileNumber]!):" + (try Data(contentsOf: sealFile).base64EncodedString())
+    }
     var residentMargin: UInt64 = 0
     var residentWarning: (@Sendable () async -> Void)?
     func pressure(_ warning: @escaping @Sendable () async -> Void) { residentMargin = 20; residentWarning = warning }
@@ -19,12 +29,22 @@ private actor MemoryRecordBackend: InferenceExecutionPlanning {
               safetyMarginBytes: request.explicitLowMemoryMethod == nil ? residentMargin : 0)
     }
     func lowMemoryPlans(for request: InferenceRequest) throws -> [InferenceExecutionPlan] {
-        [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered, strategyVersion: 1, modelIdentityToken: "fixture-fixed-weights")]
+        let plan = InferenceExecutionPlan(request: try request.lowMemoryRequest(method: .layered), method: .layered,
+            strategyVersion: 1, modelIdentityToken: try modelSeal())
+        planned.append(plan)
+        return [plan]
     }
-    func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) throws { try plan.validateSemantics(original: original) }
+    func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) throws {
+        try plan.validateSemantics(original: original)
+        guard try plan.modelIdentityToken == modelSeal() else {
+            throw InferenceFailure.inputIntegrityChanged("Fixture model identity changed.")
+        }
+    }
     func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
                  emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try validate(plan, for: original); return try await execute(plan.request, emit: emit)
+        try validate(plan, for: original)
+        executedPlans.append(plan)
+        return try await execute(plan.request, emit: emit)
     }
     func execute(_ request: InferenceRequest, emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
         calls += 1; requests.append(request); try await action?()
@@ -161,6 +181,57 @@ struct LowMemoryWorkflowTests {
         let reopened = try await ProjectStore.open(at: url)
         #expect(try await reopened.workflowLanguageContent(partial) == content)
         try await reopened.close(); await runtime.shutdown()
+    }
+
+    @Test(arguments: ["unchanged", "sameLengthEdit", "sameLengthReplacement"])
+    func pressureRetryRetainsModelSealAcrossDecision(_ mutation: String) async throws {
+        let store = try await ProjectStore.create(at: root(), name: "Sealed pressure retry")
+        let modelDirectory = store.rootURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: modelDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: modelDirectory) }
+        let file = modelDirectory.appendingPathComponent("weights.fixture")
+        try Data("AAAA".utf8).write(to: file)
+        let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Seal." + UUID().uuidString)))
+        let backend = MemoryRecordBackend(), probe = WorkflowPressureProbe()
+        await backend.useSealFile(file)
+        await backend.pressure { await probe.warn() }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { await probe.observe($0) })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let context = WorkflowExecutionContext(node: try node(), stepID: UUID(), inputs: [:])
+        try service.beginPlan()
+        let task = Task { try await service.executeCall(context) }
+        for _ in 0..<1000 where owner.pendingPressureRetry == nil { try await Task.sleep(for: .milliseconds(1)) }
+        let proposal = try #require(owner.pendingPressureRetry)
+        let plans = await backend.planned
+        let sealed = try #require(plans.first)
+        #expect(plans.count == 1 && proposal.record.modelIdentityToken == sealed.modelIdentityToken)
+        #expect(await backend.calls == 1)
+        #expect(await backend.releases == 1)
+        let partial = try #require(try await store.workflowAssets(forStepID: context.stepID).first)
+        let preserved = try await store.workflowLanguageContent(partial)
+        if mutation == "sameLengthEdit" {
+            try Data("BBBB".utf8).write(to: file)
+        } else if mutation == "sameLengthReplacement" {
+            try FileManager.default.moveItem(at: file, to: modelDirectory.appendingPathComponent("original.fixture"))
+            try Data("AAAA".utf8).write(to: file)
+        }
+        #expect(try Data(contentsOf: file).count == 4)
+        #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
+        #expect(!owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
+        do {
+            _ = try await task.value
+            #expect(mutation == "unchanged")
+        } catch {
+            #expect(mutation != "unchanged")
+            #expect(error as? InferenceFailure == .inputIntegrityChanged("Fixture model identity changed."))
+        }
+        #expect(await backend.planned == plans) // No new baseline after pressure or consent.
+        #expect(await backend.executedPlans == (mutation == "unchanged" ? [sealed] : []))
+        #expect(await backend.calls == (mutation == "unchanged" ? 2 : 1))
+        #expect(service.executionRecords(for: context.stepID).last?.executionStarted == (mutation == "unchanged"))
+        #expect(try await store.workflowLanguageContent(partial) == preserved)
+        try await store.close(); await runtime.shutdown()
     }
 
     @Test func quickPressureSaveRecoveryNeverAutomaticallyRetriesInference() async throws {
