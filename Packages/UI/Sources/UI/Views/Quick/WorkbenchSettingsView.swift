@@ -128,7 +128,7 @@ public struct WorkbenchSettingsView: View {
                                     Text(text("wheelSpeed")).workbenchHelp("WORKSPACE-ZOOM-SPEED")
                                     Spacer()
                                     Text(workflowText(language, "common.format.multiplier", arguments: [
-                                        "value": String(format: "%.2f", model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1)
+                                        "value": String(format: "%.2f", model.chatDisplaySettings.preferences.canvasNavigation?.wheelSpeed ?? 1.0)
                                     ]))
                                         .monospacedDigit()
                                 }

@@ -394,7 +394,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     var didClose: (() -> Void)?
     var isVisible: Bool { overlay.superview != nil }
     init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .init(width: 800, height: 640)) {
-        guard let root = owner.contentView, let parent = root.superview else { return nil }
+        guard let root = owner.contentView else { return nil }
         self.content = content; self.title = title
         let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
         visualContext = visual
@@ -402,8 +402,8 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
         overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader, tint: size.tint).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
         gate.commit = { [weak self] in self?.close() }
         overlay.captureFocus(owner)
-        overlay.frame = root.convert(root.bounds, to: parent)
-        parent.addSubview(overlay, positioned: .above, relativeTo: nil)
+        overlay.frame = root.bounds
+        root.addSubview(overlay, positioned: .above, relativeTo: nil)
         WorkbenchChildPanels.add(overlay); overlay.needsLayout = true
         observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: owner, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.close() }
@@ -620,7 +620,7 @@ private struct ChildPresentation: NSViewRepresentable {
             }
         }
         private func apply() {
-            guard let window, let contentRoot = window.contentView, let root = contentRoot.superview else { return }
+            guard let window, let root = window.contentView else { return }
             if currentID != nextID { remove(); currentID = nextID }
             guard nextID != nil, let nextContent else { return }
             let gate = overlay?.gate ?? WorkbenchChildCloseGate()
@@ -636,7 +636,7 @@ private struct ChildPresentation: NSViewRepresentable {
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
                 let panel = WorkbenchChildOverlay(content: surface, gate: gate, size: nextSize)
-                panel.captureFocus(window); panel.frame = contentRoot.convert(contentRoot.bounds, to: root)
+                panel.captureFocus(window); panel.frame = root.bounds
                 overlay = panel; root.addSubview(panel, positioned: .above, relativeTo: nil)
                 WorkbenchChildPanels.add(panel); panel.needsLayout = true
                 // Defer responder traversal, as with RetainedContentHost visibility.
