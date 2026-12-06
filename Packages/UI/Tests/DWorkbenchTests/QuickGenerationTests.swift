@@ -105,6 +105,40 @@ struct QuickGenerationTests {
         #expect(saved.imageSettings.executionProfile == ImageExecutionCapability.verified512.profile)
     }
 
+    @Test func oldQuickSamplingRestoresAbsentKeysAndRawValuesAfterReopen() async throws {
+        let (store, _, quick, _) = try await fixture()
+        quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:fixture")
+        let draft = try #require(quick.draft)
+        try await quick.flush()
+
+        var legacy = try await store.quickCreationState()
+        let index = try #require(legacy.drafts.firstIndex { $0.id == draft.id })
+        let oldValues: [String: WorkflowScalar] = ["temperature": .decimal(0.7), "topP": .decimal(0.95)]
+        let oldText = ["temperature": "0.700"]
+        for key in WorkflowQwenSampling.keys {
+            legacy.drafts[index].node.parameters[key] = oldValues[key]
+            legacy.drafts[index].fieldText[key] = oldText[key]
+        }
+        legacy.drafts[index].fieldText["maximumOutputTokens"] = "256"
+        try await store.saveQuickCreationState(legacy, expectedRevision: legacy.revision)
+        let editor = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        await editor.load()
+        let original = try #require(editor.draft)
+        let recommended = try #require(WorkflowQwenSampling.recommended(operationID: original.node.operationID, thinking: true))
+        #expect(editor.replaceSampling(recommended, fieldText: [:], draftID: original.id, nodeID: original.node.id))
+        try await editor.flush()
+        let applied = try #require(editor.draft)
+        #expect(applied.node.parameters.filter { WorkflowQwenSampling.keys.contains($0.key) } == recommended)
+        #expect(applied.fieldText["maximumOutputTokens"] == "256")
+
+        #expect(editor.replaceSampling(oldValues, fieldText: oldText, draftID: original.id, nodeID: original.node.id))
+        try await editor.flush()
+        let reopened = QuickGenerationController(store: store) { throw WorkflowIssue("No inference") }
+        await reopened.load()
+        #expect(reopened.draft == original)
+        #expect(reopened.state.runs == legacy.runs)
+    }
+
     @Test func newDraftUsesCreationLanguageButExistingDraftKeepsItsTitle() async throws {
         let (_, _, quick, _) = try await fixture()
         quick.creationText = { _, _ in "New model draft" }
