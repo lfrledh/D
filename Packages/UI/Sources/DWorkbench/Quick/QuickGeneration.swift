@@ -299,6 +299,22 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }), key != "modelID" else { return }
         state.drafts[index].node.parameters[key] = value; scheduleSave()
     }
+    /// Replace only this captured draft's six sampler fields and their numeric editor text.
+    /// Missing values stay absent on undo of a legacy draft.
+    @discardableResult public func replaceSampling(_ values: [String: WorkflowScalar], fieldText: [String: String],
+                                                  draftID: String, nodeID: UUID) -> Bool {
+        let keys = WorkflowQwenSampling.keys
+        guard isLoaded, state.selectedDraftID == draftID,
+              let index = state.drafts.firstIndex(where: { $0.id == draftID && $0.node.id == nodeID }),
+              WorkflowQwenSampling.recommended(operationID: state.drafts[index].node.operationID, thinking: true) != nil,
+              values.keys.allSatisfy(keys.contains), fieldText.keys.allSatisfy(keys.contains) else { return false }
+        for key in keys {
+            state.drafts[index].node.parameters[key] = values[key]
+            state.drafts[index].fieldText[key] = fieldText[key]
+        }
+        scheduleSave()
+        return true
+    }
     public func setAudioDurationSeconds(_ text: String, draftID: String) {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }),
               QuickAudioPresentation.form(for: state.drafts[index]) == .mrt2Text else { return }

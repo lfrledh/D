@@ -269,7 +269,7 @@ struct QuickGenerationView: View {
                     }
                     QwenSamplingControls(node: draft.node, raw: draft.fieldText, owner: draft.id, focus: samplingFocus) { row, undo in
                         applySampling(row, draft: draft, undo: undo)
-                    }.disabled(!WorkflowQwenSampling.keys.allSatisfy { draft.node.parameters[$0] != nil })
+                    }
                     if WorkflowModelRoutes.isLanguage(draft.node.operationID),
                        definition.fields.contains(where: { $0.id == "outputMode" }), draft.node.parameters["outputMode"]?.string == "json" {
                         WorkflowNodeDataEditor(node: Binding(get: { draft.node }, set: {
@@ -298,24 +298,13 @@ struct QuickGenerationView: View {
             return .init(values: value.node.parameters.filter { keys.contains($0.key) },
                          raw: value.fieldText.filter { keys.contains($0.key) })
         }
-        guard current(quick) == draft, let before = read(quick), before.values.count == row.count else { return }
-        var after = QwenSamplingEdit.Snapshot(values: row)
-        for key in before.raw.keys {
-            switch row[key] {
-            case .integer(let n): after.raw[key] = String(n)
-            case .decimal(let n): after.raw[key] = String(n)
-            default: return
-            }
-        }
+        guard current(quick) == draft, let before = read(quick) else { return }
         QwenSamplingEdit.apply(to: quick, undo: undo, name: workflowText(language, "chat.sampling.useRecommended"),
-            before: before, after: after, read: read,
+            before: before, after: .init(values: row), read: read,
             write: { owner, snapshot in
-                guard current(owner) != nil else { return false }
-                for (key, value) in snapshot.values {
-                    if let text = snapshot.raw[key] { owner.setFieldText(key, text: text, draftID: draft.id) }
-                    owner.setParameter(key, value: value, draftID: draft.id)
-                }
-                guard read(owner) == snapshot else { return false }
+                guard current(owner) != nil,
+                      owner.replaceSampling(snapshot.values, fieldText: snapshot.raw,
+                                            draftID: draft.id, nodeID: draft.node.id) else { return false }
                 samplingFocus.replacedSamplingValues()
                 return true
             })
