@@ -683,6 +683,7 @@ struct WorkbenchCanvasModifier: ViewModifier {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             .onAppear {
+                prepare()
                 if state.preferences.appearance?.local?.wallpaper != nil && state.wallpaperURL() == nil {
                     state.markWallpaperUnavailable()
                 }

@@ -301,7 +301,9 @@ final class WorkbenchBootstrap {
                     await library.configureDownloadPreparation(validate: validator)
                     await MainActor.run { observer.preparedValidator = validator }
                     return created
-                }, settings: settings, modelLibrary: library, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
+                }, settings: settings, modelLibrary: library,
+                    appearanceDirectory: libraryDirectory.deletingLastPathComponent().appendingPathComponent("Appearance", isDirectory: true),
+                    audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
                 observer.inventoryProvider = { [weak self] in try self?.model?.projectSession.modelInventoryConfigurations() ?? [] }
                 observer.explicitRegistration = { [weak self] url, kind in
                     guard let owner = self?.model?.projectSession else { throw WorkflowIssue("Workspace unavailable.", code: "state.failure.workspaceClosed") }

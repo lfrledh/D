@@ -58,6 +58,10 @@ public struct ProjectChooserView: View {
                             title: CommonText.modelLibrary.text(language)) {
                 ModelLibraryView(model: library)
             }
+            .workbenchTheme(paintsCanvas: false)
+            .modifier(WorkbenchCanvasModifier(state: model.chatDisplaySettings, stylesWindowTitlebar: true))
+            .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
+            .preferredColorScheme(model.chatDisplaySettings.preferences.preferredColorScheme)
     }
 
     public var body: some View {
