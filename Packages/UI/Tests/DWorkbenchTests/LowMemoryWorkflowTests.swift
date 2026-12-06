@@ -316,7 +316,8 @@ struct LowMemoryWorkflowTests {
         #expect(attempt.executionRecords?.first?.reason == "pressureStopped")
         #expect(try await store.workflowLanguageContent(partial).rawText == "preserved partial")
         let requests = await backend.requests
-        #expect(requests.count == 2 && requests.last == (try proposal.request.lowMemoryRequest(method: .layered)))
+        let expectedRetry = try proposal.request.lowMemoryRequest(method: .layered)
+        #expect(requests.count == 2 && requests.last == expectedRetry)
         try await chat.flush(); try await store.close(); await runtime.shutdown()
     }
     @Test func rejectedCallThenExplicitRetryKeepsBothDecisionsAcrossStoreReopen() async throws {
