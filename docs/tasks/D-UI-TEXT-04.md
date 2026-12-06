@@ -97,3 +97,14 @@ TEXT-03 实装后，设计方用脚本把两份语言包的全部 key 扫了一�
 前两份普通包的对照继续保存在 `evidence/bundle-text-verified.json` 和 `evidence/workers/backend9/native/by-source/f257490fd32e4c233158d04b5c408524f4020937/`。第三个过时的中文测试预期及修后读回见 [D-TEST-01](D-TEST-01.md#r9--具名项目的两次冷开)。
 
 交付普通包 `67ebe7a9` 的中英各 546 行已从签名包内逐字核过。图像节点的“模型”、资产详情的校验值、开始下载与加入队列、工作流记录共 14 张中英原图，均从窗口对应区域读到规定文字。下载仅到确认页。另六张属于 R013/R022 界面，全部 20 张均通过相应区域的像素文字读回。见 `evidence/workers/backend9/native/by-source/67ebe7a96168fd779cab3530ef287f1714b79c6b/verified-results.json`。工作流底栏实际显示“记录 / Records”，同一入口的功能指南显示“运行记录 / Run History”，均保留实际名称。
+
+### 设计方结论 · 2026-12-06（r9 回执之后）
+
+546 行实装通过。文字检查报的三项冲突，设计方裁定如下：
+
+| key | 处理 |
+|---|---|
+| `chat.organization.defaults.discard`、`chat.artifactEditor.discardEdits`、`chat.outputFormatPanel.discardFormatEdits` | 三处都是"放弃修改 / Discard Changes"，分在不同面板，同名是有意统一。在检查脚本的例外表里登记这一组，理由写"同一动作在不同面板的就地按钮，按 TEXT-04 统一译法" |
+| `workflow.language.control.openMap` | en 改为 "View Steps for Each Item"，zh 不变 |
+
+改完后，全量测试的文字检查必须通过。
