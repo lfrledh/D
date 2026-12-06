@@ -124,7 +124,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         .background {
             QuickFilePromiseDrop(enabled: editable && !ports.isEmpty,
                 hover: delegate.promiseHover, leave: { drop.leave() },
-                receive: delegate.receiveFiles, failure: delegate.reportFailure)
+                receive: delegate.receiveFiles, failure: { error in delegate.reportFailure(error) })
                 .accessibilityHidden(true)
         }
         .onChange(of: scope) { _, _ in drop.reset() }
