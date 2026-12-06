@@ -163,8 +163,9 @@ struct QuickFilePromiseDropTests {
         #expect(!QuickFilePromiseAdmission.accepts(board, external: true))
         #expect(throws: (any Error).self) { try QuickFilePromiseAdmission.begin(board, external: true) }
         board.clearContents()
-        promise.setData(Data("internal".utf8), forType: .init(UTType.workflowCanvasItem.identifier))
-        board.writeObjects([promise])
+        let mixed = imagePromise()
+        mixed.setData(Data("internal".utf8), forType: .init(UTType.workflowCanvasItem.identifier))
+        board.writeObjects([mixed])
         #expect(!QuickFilePromiseAdmission.accepts(board, external: true))
         board.clearContents(); board.writeObjects([URL(fileURLWithPath: "/fixture/image.png") as NSURL])
         #expect(!QuickFilePromiseAdmission.accepts(board, external: true))
