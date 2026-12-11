@@ -381,3 +381,89 @@ D 运行中，在访达里用"打开方式 › 其他…"明确指定本轮的 D
 | long-cal1 | 全程 | 12.935 | 8.804 | 0.188 | 13.380 | 危急 |
 
 分阶段占用为约 50 ms 采样最大值。全程物理占用取内核进程生命周期峰值；MLX 峰值为分配器累计读数，不能与物理占用相加。长请求触发取消至释放后补采间隔约 71.6 秒，该段只有累计峰值，无逐时归属。原始 request、样本、生命周期、结果和 xcresult 在 `D-Development/AgentTrials/D-REL-01/run-20261206-r10/evidence/memory/{short-cal1,short-cal2,short-cal3,long-cal1}/`。
+
+### r10 · 拖放、侧栏、聊天准入及项目恢复
+
+证据根为 `D-Development/AgentTrials/D-REL-01/run-20261206-r10/`。r9 已按授权快进到 main 的 `c321caa61934381846070c5132a2da3eb8cef9d3`。本批在原施工分支交审。
+
+| 项 | 改动及可复核的因果证据 |
+|---|---|
+| L1 | r9 中连续三次从程序节点主行向画布拖动，三次均被系统取消。改用 SwiftUI 的数据 provider 后仍失败。改为 AppKit 拖动源，直接向同一个 pasteboard item 写入 D 类型后，普通候选 6e03e911 三次分别新增不同 UUID 的节点，之后四次边栏点击均生效。见 `evidence/gesture-{174359,181001,181812}/`。随后 83ddc495 的英文和简中均用三次按下、拖动、松开分别建成三个新节点，解除后四次边栏操作均生效，见 `gesture-185336`、`gesture-185415`。接收端在松手回调内开始取数，异步完成后再核对项目和草稿。Quick 对外部承诺文件单独判断并保留临时文件直到导入完成。 |
+| L2 | 画布两侧按钮现在反转点击瞬间的展开状态。r9 实测画布和 Quick 的左右开关均能在测试的最大化和恢复序列中再次响应，未重现用户报告的每次缩放后只成功一下。实测条件见 `evidence/native-before-fix-en-607459a5f9/`。 |
+| L3 | 11 次格式错误定位到滚轮速度默认值，传参已改为浮点。两个面板插入点均改挂内容视图，3 项指针回归见 `tests/l3-child-pointer.log`。原日志另外六次系统玻璃窗口主窗口警告、两次焦点延迟、四次 Security 主线程提示未取得足以指向 D 自有调用的证据。 |
+| L4 | 仅对准确 Qwen3.5-9B Q4 的文字请求按实测估算，保留原权重与输出额度。边缘预算下监听系统压力，停止后以原请求及原安装身份提供一次显式分层重试；即使同大小替换文件也须重新校验。模型库重新取得使用权，工作流分别保存压力停止和用户重试的结果。测量见本文件 WP4 与 `evidence/memory/`；组件见 `tests/components-r10-7.log`（38＋2＋16 项）、`tests/l4-foundation.log`（XCTest 15 项、Swift Testing 126 项）。 |
+| L5 | 仅在启用旁白时，对话行在可见区域上下各一屏以外暂不参与系统查找。阅读位置、保存及原有按需列表沿用。原来的 sample30 反例靠近可见区边缘，是否通过须以同一反例实测为准。 |
+| L6 | 具名错误已有双语组件覆盖；普通 App 必须以一次实际投递和画面上的材料名称取证。 |
+| L7 | 老 Quick 文稿的推荐操作能补齐六个采样值，撤销按同一草稿及节点身份还原原值、缺省键和数值框原文。 |
+| L8／L9 | 背景图使用应用外观所属的全局状态，并在打开项目与选择项目界面恢复。具名项目向系统提供当前窗口标题及文件 URL，未选择项目时为 D。项目名保持文件名。 |
+| L10 | 旧 PID 26589 已定位到较早的调试包，来源见 `preflight/pid26589-path.txt`。用户对 r9“打开方式”的实测单独保留；双击系统实际选中的程序另验。 |
+
+
+在项目资产库中，拖出条目可以带项目、实例和文件版本。Quick 与对话现共用同一解析过程；提交前后分别核对目标、资产身份、版本、类型及摘要。单值输入拒绝多项，聊天附件按原顺序整组接收。原件的跨项目访问及保存沿用原有授权。用户持续拖动本应用的材料时可以离开只读资源库，并在 Quick 切换按钮上停留约 0.45 秒后继续拖向目的处。取消、其他窗口、未保存或忙碌的面板以及外部文件不触发此切换。相应源码为 `3ca51933`、`a44daae1`；来源、数量、草稿切换和完整性组件回执在 `tests/chat-quick-library-component.log`。实际鼠标投递按 J11 各行单列。
+
+#### 其他模型的准入估算
+
+r9 `c321caa6` → `83ddc495` 的源码核对。下表估算以字节提交准入，GiB = 2³⁰ B、MiB = 2²⁰ B。仅固定 Qwen3.5-9B Q4 纯文字常驻分支采用新加载估算；其他配置沿用 r9。本表未重跑模型；固定余量是否造成某个请求误拒，需由同请求分阶段实测判断。下列 MLX 文件均在 `Backends/MLX/Sources/DMLXBackend/`。
+| 型号 | 准入估算、余量与依据 |
+|---|---|
+| Qwen2.5 四档 Q4；其他 Qwen3.5／3.8 | `LocalModelInventory.swift` 常驻按 2×权重、F32 KV、512 MiB 和分配器缓存，上限上下文参与 KV。其余 Qwen VLM 常驻保留整份临时权重，分层按共享权重与最大层、状态及工作区；见 `QwenLayeredResourceEstimate.swift`。本次的 256 MiB 加载余量未推广至这些配置或多模态请求。 |
+| FLUX.2 Klein Q8／BF16、Dev BF16 | `Sources/DInference/ImageExecutionCapability.swift` 在 512² 给 Klein 8 GiB、Dev 128 GiB 基准，并按输出及参考图面积加工作区；Klein BF16 常驻另取实际权重＋8 GiB 的较大值。分层按实际阶段及图像工作区，见 `LocalImageModelInventory.swift`、`LocalFluxDevInventory.swift`。 |
+| Wan2.1 | `Sources/DInference/VideoExecutionCapability.swift` 常驻至少 13 GiB；FP32 解码在 832×480 或 512² 且不超过 17 帧时按 28 KiB/像素＋1 GiB，其他形状或帧数沿用 48 KiB/像素＋1 GiB。分层取 T5、DiT、解码三阶段最大值，见 `MLXVideoBackend.swift`。 |
+| H3 BF16、LTX2.5 BF16、LTX2.3 BF16／Q8 | `ExternalVideoBackend.swift` 按宽×高×帧×96 B 加常驻基准（H3 72 GiB、LTX Q8 28 GiB、其他 LTX 52 GiB），流式基准分别为 H3 10 GiB、LTX 8 GiB。LTX2.3 还单算文字阶段取大值，流式 connector 包括全部 49 份状态及 2 GiB 余量。 |
+| ACE 1.5 XL F32 | `ACEModelInventory.swift` 常驻按 2×清单文件字节＋8 GiB，反映转换期两种运行时持有权重；`ACEResourceEstimate.swift` 分层按 F32 文件头、双 VAE、最大层、掩码和条件 KV，并留 2 GiB 激活与分配空间。 |
+| Stable Audio Small Music | `AudioModelInventory.swift` 按 2×最大阶段权重＋1 GiB＋每向上取整秒 64 MiB；普通路线取最大权重文件，分层则取实际 F16 T5/DiT 共享部分加单层、或 F32 codec 的较大值。 |
+| MRT2 small/export-v1 | `MRT2ModelInventory.swift` 固定图按 3 GiB＋3×输出 PCM 字节；沿用 4 秒、100 帧报告的准入 3,225,833,472 B 和受控进程 RSS 峰 857,227,264 B，这个样本不能决定其他时长的安全下限。 |
+| SwiftF0 CPU | `PitchAnalysisBackend.swift` 按 256 MiB＋每个输入样本 256 B；120 秒输入历史 provider RSS 峰 641,695,744 B，对应预算 759,955,456 B。三项音频实测边界及其他具名样本见现有 `docs/RELEASE_MODEL_MATRIX.zh-CN.md`。 |
+
+#### Qwen 首次回答与冷开
+
+同一台 16 GiB Mac、默认 12 GiB 预算，准确的 Qwen3.5-9B Q4 使用常驻路线。中英各三个独立新对话均自然停止并留下正文；41807726 正常退出再打开后按请求 ID 和正文摘要逐条读回。表中时间从发起请求到完成，解码速度取后端连续 token 的生产时间。
+
+| 界面 | 题序 | 请求生产版本 | 生成 token | 解码 token/s | 全程秒 | 正文字符 |
+|---|---:|---|---:|---:|---:|---:|
+| en | 1 | `83ddc495` | 798 | 13.38 | 66.0 | 984 |
+| en | 2 | `83ddc495` | 3185 | 11.15 | 293.5 | 342 |
+| en | 3 | `41807726` | 1428 | 12.99 | 116.5 | 312 |
+| zh-Hans | 1 | `83ddc495` | 811 | 13.49 | 69.6 | 1182 |
+| zh-Hans | 2 | `83ddc495` | 3353 | 13.45 | 255.1 | 416 |
+| zh-Hans | 3 | `83ddc495` | 3158 | 13.43 | 241.3 | 114 |
+
+六条已保存请求的普通 App 回执分别在 `normal/en/R10 first en 0f5bf11e/` 和 `normal/zh-Hans/R10 first zh-Hans 0424a0fc/`。五条请求在 83ddc495 首次执行，英文第三题在 41807726 执行。41807726 对六条回答完成冷开检查。内存压力停止与随后改用分层方式的验收另计。
+
+#### 材质菜单的窗口警告
+
+在 41807726 的四场设置菜单操作中，各有一次 `NSThemeFrame._didAddUnknownSubview`。每次回溯含三个相关栈帧。符号定位到 `WorkbenchMenuAnchor.Coordinator.open`，这条路径把子面板内的材质菜单加到了系统窗口框架。feded0da 将前台子面板发起的菜单挂到此面板自己的 AppKit 背板，处于 SwiftUI 内容上方。覆盖菜单焦点、大小改变、点击空白及主编辑器所有权的五项组件用例通过。原始对照在 `review/r031-ordinary.json`、`tests/r031-child-and-root.log`。
+
+主工作台的菜单仍放在根内容视图之外。历史 4e777037 与现有组件保留了编辑器、输入和菜单焦点在 SwiftUI 更新过程中的所有权；把所有菜单直接挂回根内容视图会改变这项约定。主工作台整窗 AppKit 宿主的迁移须另验合成、焦点和菜单点击。子面板的结果只覆盖本次改动的挂载路径。
+
+#### r10 补验与恢复
+
+恢复施工时工作分支已推至 `feded0da`，四份交付文档尚未全部登记。旧执行中有额度中断记录，输入资格、未完成的操作和实际失败按各自回执单列。接回遗留的专属打开面板时先核对进程与项目，取消后正常退出，原资料已归位。只读核验、逐场记录及图在证据根 `review/resume.html`；未将私有原始日志放入 Git。
+
+**本次补修**
+
+- `d3e9e2ef`。L7、L6 和 L2 的 Quick 场次均未能进入目标页面。引入内存余量的 `50ed0392` 对缺少该键的历史估算重新编码时补写了 0。两份旧 Quick 数据本身可解码、校验通过，但与 ProjectStore 严格核对的重新编码不相等。修补保留缺键、显式零值和非零值三种原始形态，预算仍把缺键读作 0。未修改历史文件或放松未知字段保护。使用原有 ProjectStore 在隔离项目读取并重开两份 Quick（3,173 / 66,535 字节，分别 1 / 22 条运行）与一份聊天（56,532 字节、8 个会话），原件和副本字节未变。见 `tests/resume-quick-read/{receipt,after-receipt}.json`。基础层 15＋127 项、Quick 及低内存 57 项通过，见 `tests/resume-{foundation,workbench}.log`。仍需普通包进入 Quick、应用推荐及撤销、拖入不适用的具名材料。
+- `5a7f90d4`。L3 补验在英文节点拖入后打开设置，约 101 ms 后出现 SwiftUI 不支持向 NSHostingController.view 加子视图的警告（`evidence/native-journey-j11-en-08b06b7726/system.log` 第 275285 行）。下一击未切换语言页。警告与漏击的因果关系未证实。改为由主窗口声明专属 AppKit 层，空白区域允许点击穿过，子面板菜单仍归最上层面板。原组件构造中，背景菜单未随新面板消失、后台能重开并抢焦点等五个断言失败。修补在新面板捕获焦点前关闭旧菜单，拒绝来自下层的触发器。六组 72 项定向测试通过，包括模拟键盘焦点窗口中编辑器选区恢复及面板重排。见 `tests/resume-host-{counter,focus}.log`。另一次扩大测试未得到完整结束记录，聊天采样宿主未取得前台窗口，在读取高级设置处失败（`tests/resume-host-verified.log`），独立原生点击测试也未启用。保留普通包真实点击、焦点和日志验收。
+- `review/r031-ordinary-fed*.json` 的五个非空日志段均未命中原文件承诺断言和拖放取消异常。三场 R022 每场两次系统玻璃窗口警告，发生在菜单选择前，未取得 D 的致因栈。另五场边栏日志为空，不能据此计零。详细路线与十击结果见 [J11 补验](D-REL-01.md#r10--j11-补验)。
+
+**L4 读回**
+
+真实 Qwen3.5-9B Q4 记录见 `review/resume-readback.json` 与 `normal/{en,zh-Hans}/`。上述 41807726 表保留原场次。feded0da 另有英文第三题（请求 91A2FBA0，770 token，14.23 token/s，60.3 秒，338 字符），另五题来自 83ddc495。六条均为常驻，正常停止、有正文，feded0da 冷开按请求和内容摘要读回。未将重开记为新推理。
+
+- 对 17 个输入及 4,096 输出 token，r9 把输入预留至 8,192，峰值估算 16.47 GiB。两倍权重的加载项本身约 11.65 GiB，仍低于 12 GiB。按实际输入和修订后的加载工作集估算为 6.81 GiB。真实 8,192 输入的估算仍为 16.47 GiB。r9 与 5a7f90d4 的另外 19 个配置按 28 组输入、每组 8 个预算点逐项一致，46 行数值与分档和 feded0da 同一测试完全相同。见 `tests/resume-admission/README.md` 与 `tests/resume-admission-5a7f90d4/receipt.json`，仅为生产算术片段 CPU 比较。
+- 临界档选定准确模型后，在设置输出上限处遇到输入中止。两路均持续读到左键按下，测试进程退出后仍如此，未代发全局松开。没有提交请求或分配施压缓冲。专属项目正常退出并恢复原资料，见 `normal/l4-pressure/L4 pressure 10ee1601/receipt.json`、`native/support-run-a619ab0b-cf8d-4daa-b255-f5004f0fa6c4/state.json`。仍需在独立环境验证保留已生成内容、压力提示及一次明确选择的分层重试。长输入校准的危急记录不能代替这一步。
+
+**仍缺的普通操作**
+
+| 项 | 有效结果与下一个条件 |
+|---|---|
+| L1、L2、L6、L7 | 见 J11。feded0da 玻璃/实色各两语共 522 次状态读回相符，其中 180 次满足完整检查条件，目标 1,200。Quick、快速节奏及动画中反向未齐。见 `tools/l2-followup/four-runs.json`。恢复输入后先重做第六击及 Quick，再测拖放、逐路十击、独立异常恢复和两语各 20 分钟连续操作。 |
+| L5 | `evidence/f5/feded*/{en,zh-Hans}/offscreen/exact-tail-once/`。1464 × 683、滚至尾部，sample30 在可见范围内，按资格要求未发 Find。两场正常退出约 0.89 / 0.87 秒。前版 41807726 关闭旁白的 304 条首尾、查找和编号回归有效，见 `evidence/workers/k3andtest/history304/`。屏外有效场次两语均 0/3，仍需用相同历史确认屏外目标、查找后 CPU 与退出、旁白滚至首条以及关闭旁白对照。 |
+| L8、L9 | feded0da 的 Visual Studio 标题及文件 URL 已读回，见 `evidence/native-title-en-8610748027/`。仍缺 A、B、关闭项目的窗口和程序坞菜单，以及六步壁纸两语对照。 |
+| L10 | `preflight/pid26589-path.txt` 指向 Xcode DerivedData 下 Debug/D.app，arm64 UUID 为 1324C323-5747-3E9F-9AC7-3BB4A24A58BC，缺少 DSourceCommit，不能反推源码。第 0 段 open 复用进程，后续两份 QA 文件登记曾读回 feded0da。Finder B 的文件引用已独立核实（`review/finder-B-readback.json`）。新包登记见下。仍缺前台实际双击、未保存确认和取消的中英复验。R034 依原决定只记录。 |
+
+**补修候选与文件关联**
+
+`candidates/5a7f90d46481d78099f56a553862433e8f0b8296/` 内的普通 D.app 和 D.xcarchive 已核签名、沙盒、主程序、两种架构 dSYM、七引擎、零第三方模型权重和六项配对结果。见 `review/resume-release.json`。构建脚本没有运行模型。另以原有空库隔离流程从 LaunchServices 后台启动普通包，不发按键、鼠标或项目打开事件。读回两个独立的项目与模型库锁、空模型库、前台进程不变，正常退出后恢复原目录及偏好，见 `native/support-run-b5d0d23c-1c85-449c-9501-0b9ee5b0d776/state.json`。
+
+处理登记时仅注销已核旧 r10 候选 feded0da 和构建产物 6e03e911 的登记。系统一度选中 Dec1 的 66301163，保留其现有登记和桌面别名。新包后台启动退出后，两份 QA 文件的默认应用均读回 5a7f90d4。见 `preflight/handler-5a7*.json` 和 `preflight/handler-after-background.json`。未删除应用。后台启动和关联读回不计作鼠标双击或窗口交互验收。

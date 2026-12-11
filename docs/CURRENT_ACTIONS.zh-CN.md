@@ -1,6 +1,14 @@
 # 当前行动与接手点
 
-## 当前施工线 · D-REL-01 r9
+## 当前施工线 · D-REL-01 r10
+
+r9 已获接纳，远端 main 读回 `c321caa61934381846070c5132a2da3eb8cef9d3`。本批沿 `codex/ui-consolidated-20261020` 施工，用户审阅后再同步 main。改动集中在实际鼠标拖放、画布边栏、Qwen3.5-9B Q4 文字请求的内存估算、旧 Quick 草稿及项目外观和系统窗口标题。[任务与测量](tasks/D-FIX-05.md#记录) · [逐项状态](tasks/D-REL-01-issues.tsv)
+
+本轮补修生产源码为 `5a7f90d46481d78099f56a553862433e8f0b8296`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。[普通 Release](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261206-r10/candidates/5a7f90d46481d78099f56a553862433e8f0b8296/D.app) · [补验与原始回执](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261206-r10/review/resume.html) · [J11 逐行结果](tasks/D-REL-01.md#r10--j11-补验)。上次实跑包 `feded0da` 和 r9 回退 `67ebe7a9` 均保留。普通包与 Archive 已核配对。新包已从隔离空库后台启动并正常退出，Finder 对两个测试项目均读回新包。桌面旧别名仍指向 66301163，未替换。
+
+已修正历史 Quick 与聊天记录缺内存余量字段时的读取失败，以及弹窗与后台菜单之间的点击遮挡。通过项目读回与组件检查，新包的前台交互仍缺。此前 6 条 Qwen 常驻请求均有正文，5 条由 `83ddc495` 生成，1 条由 `feded0da` 生成，6 条均在 `feded0da` 冷开读回。英文拖入节点已保存，随后的第六击未切页。补测遇到两路左键持续按下，已退出测试窗口、恢复原资料。输入恢复后先核第六击与旧 Quick，再补拖放、边栏、压力重试、旁白、壁纸和双击。见 [D-FIX-05](tasks/D-FIX-05.md#r10-补验与恢复)。
+
+## r9 交付时的记录
 
 r8 已获用户验收，远端 main 已快进至 `78246706ad0d8c71eb926241cebd2644e310489a`。r9 在同一施工分支实施，完成后由用户审阅再接纳。任务为 [Qwen 首次回答、模型名称和打开项目确认](tasks/D-FIX-04.md)、[546 行文字定稿](tasks/D-UI-TEXT-04.md)、[长聊天 F5](tasks/D-FIX-01.md)及[发布前走查](tasks/D-REL-01.md)。普通 Release 的生产源码为 `67ebe7a96168fd779cab3530ef287f1714b79c6b`，引擎资源为 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。试用请直接打开[本轮 D.app](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261205-r9/candidates/67ebe7a96168fd779cab3530ef287f1714b79c6b/D.app)。同目录 Archive 的签名、主程序与七引擎资源已核对。r8 的普通包保留回退。双语截图与模型逐次记录见[本轮审阅页](/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261205-r9/review/review.html)。麦克风留到 r10，Finder 双击等用户实际试用，I017 按设计方决定留到 1.0 之后。
 
