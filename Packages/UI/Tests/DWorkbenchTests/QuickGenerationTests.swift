@@ -681,6 +681,44 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test func historicalEstimateKeepsItsWireShapeAfterQuickEditAndReopen() async throws {
+        let (store, _, quick, _) = try await fixture()
+        try await quick.flush()
+        let draft = try #require(quick.draft)
+        let request = InferenceRequest(model: .init(directory: store.rootURL), input: .text(.init(prompt: "test")))
+        var record = InferenceExecutionRecord(request: request,
+            backend: .init(id: "test", version: "1", capabilities: [.textGeneration]), budget: 100)
+        record.preferredEstimate = .init(peakBytes: 80)
+        var run = QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .failed,
+                                 outputs: [:], candidates: [], issue: nil)
+        run.executionRecords = [record]
+        var state = quick.state
+        state.runs = [run]
+        let bytes = try JSONEncoder().encode(state)
+        let text = String(decoding: bytes, as: UTF8.self)
+        let legacy = text.replacingOccurrences(of: #","safetyMarginBytes":0"#, with: "")
+            .replacingOccurrences(of: #""safetyMarginBytes":0,"#, with: "")
+        #expect(legacy != text)
+        let root = store.rootURL
+        let file = root.appendingPathComponent("quick-creation.json")
+        try await store.close()
+        try Data(legacy.utf8).write(to: file)
+        let reopened = try await ProjectStore.open(at: root)
+        let loaded = try await reopened.loadQuickCreationStateForWriting()
+        #expect(loaded.state.runs == [run])
+        var edited = loaded.state
+        edited.textPresentation = .single
+        _ = try await reopened.saveQuickCreationState(edited, expectedRevision: loaded.state.revision,
+                                                       token: loaded.token, afterPublication: nil)
+        try await reopened.close()
+        let saved = try String(contentsOf: file, encoding: .utf8)
+        #expect(!saved.contains("safetyMarginBytes"))
+        let cold = try await ProjectStore.open(at: root)
+        let restored = try await cold.quickCreationState()
+        #expect(restored.textPresentation == .single && restored.runs == [run])
+        try await cold.close()
+    }
+
     @Test func unknownStateAndSameRevisionExternalEditNeverOverwritten() async throws {
         let (store, _, quick, canvas) = try await fixture()
         try await quick.flush()

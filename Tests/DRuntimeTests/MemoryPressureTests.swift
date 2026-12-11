@@ -71,6 +71,20 @@ struct MemoryPressureTests {
         #expect(try JSONDecoder().decode(ResourceEstimate.self, from: JSONEncoder().encode(estimate)) == estimate)
     }
 
+    @Test func savedEstimatesPreserveMissingAndExplicitMargins() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for margin in [nil, UInt64(0), UInt64(1_073_741_824)] {
+            var fields: [String: Any] = ["confidence": "estimated", "peakBytes": UInt64(12_504_421_920)]
+            if let margin { fields["safetyMarginBytes"] = margin }
+            let bytes = try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+            let saved = try JSONDecoder().decode(ResourceEstimate.self, from: bytes)
+            #expect(try encoder.encode(saved) == bytes)
+            #expect(saved == ResourceEstimate(peakBytes: 12_504_421_920, safetyMarginBytes: margin ?? 0))
+            #expect(saved.fit(within: 12_504_421_920) == ((margin ?? 0) == 0 ? .comfortable : .pressureMonitored))
+        }
+    }
+
     @Test(arguments: [0, 1, 2, 3]) func admissionUsesCoreForFallbackAndReserveForListener(_ route: Int) async throws {
         let backend = PressureBackend(peak: route == 2 ? 101 : 80, margin: route == 3 ? 0 : 20)
         let probe = PressureProbe()

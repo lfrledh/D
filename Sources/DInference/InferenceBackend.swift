@@ -20,12 +20,16 @@ public struct ResourceEstimate: Sendable, Codable, Equatable {
     /// this additional reserve controls pressure monitoring, not fallback.
     /// Qwen's estimate producer (MLXQwenVLMBackend.estimate) supplies this only
     /// for a calibrated model/revision. Uncalibrated and layered requests use 0.
-    public let safetyMarginBytes: UInt64
+    public var safetyMarginBytes: UInt64 { recordedSafetyMarginBytes ?? 0 }
+
+    // Quick checks a lossless JSON round trip before accepting a saved draft.
+    // Missing in older records and explicitly zero in newer ones are distinct on disk.
+    private let recordedSafetyMarginBytes: UInt64?
 
     public init(peakBytes: UInt64, confidence: Confidence = .estimated, safetyMarginBytes: UInt64 = 0) {
         self.peakBytes = peakBytes
         self.confidence = confidence
-        self.safetyMarginBytes = safetyMarginBytes
+        self.recordedSafetyMarginBytes = safetyMarginBytes
     }
 
     public enum Fit: Sendable, Equatable { case comfortable, pressureMonitored, overBudget }
@@ -35,12 +39,14 @@ public struct ResourceEstimate: Sendable, Codable, Equatable {
         return safetyMarginBytes <= budget - peakBytes ? .comfortable : .pressureMonitored
     }
 
-    private enum CodingKeys: String, CodingKey { case peakBytes, confidence, safetyMarginBytes }
-    public init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        peakBytes = try values.decode(UInt64.self, forKey: .peakBytes)
-        confidence = try values.decode(Confidence.self, forKey: .confidence)
-        safetyMarginBytes = try values.decodeIfPresent(UInt64.self, forKey: .safetyMarginBytes) ?? 0
+    private enum CodingKeys: String, CodingKey {
+        case peakBytes, confidence
+        case recordedSafetyMarginBytes = "safetyMarginBytes"
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.peakBytes == rhs.peakBytes && lhs.confidence == rhs.confidence
+            && lhs.safetyMarginBytes == rhs.safetyMarginBytes
     }
 }
 
