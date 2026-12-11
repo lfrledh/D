@@ -146,6 +146,38 @@ public struct WorkbenchChildPanelSize: Equatable {
     }
 }
 
+// A stable AppKit sibling of the workbench, installed through SwiftUI. Neither
+// the system frame nor NSHostingController.view permits adding our own subviews.
+private struct WorkbenchPanelLayer: NSViewRepresentable {
+    @MainActor final class Surface: NSView {
+        override func viewWillMove(toWindow next: NSWindow?) {
+            if let window, window !== next, WorkbenchChildPanels.layers.object(forKey: window) === self {
+                WorkbenchChildPanels.layers.removeObject(forKey: window)
+            }
+            super.viewWillMove(toWindow: next)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { WorkbenchChildPanels.layers.setObject(self, forKey: window) }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let hit = super.hitTest(point)
+            return hit === self ? nil : hit
+        }
+    }
+
+    func makeNSView(context: Context) -> Surface { Surface(frame: .zero) }
+    func updateNSView(_ view: Surface, context: Context) {}
+}
+
+public extension View {
+    func workbenchPanelLayer() -> some View {
+        overlay { WorkbenchPanelLayer().ignoresSafeArea() }
+    }
+}
+
 /// Only mounted panels are registered. No global click monitor or background poll.
 @MainActor public enum WorkbenchChildPanels {
     // Menu availability observes the same mounted surfaces used for admission.
@@ -156,6 +188,14 @@ public struct WorkbenchChildPanelSize: Equatable {
     }
     private static let registry = Registry()
     private static let owners = NSHashTable<NSWindow>.weakObjects()
+    fileprivate static let layers = NSMapTable<NSWindow, NSView>.weakToWeakObjects()
+
+    static func panelContainer(on window: NSWindow) -> NSView? {
+        if let layer = layers.object(forKey: window), layer.window === window { return layer }
+        // Standalone AppKit hosts supply their own content view. Never attach
+        // directly to the SwiftUI root of a registered workbench window.
+        return isOwner(window) ? nil : window.contentView
+    }
     private static var escapeMonitor: Any?
     public static func registerOwner(_ window: NSWindow) { owners.add(window) }
     static func isOwner(_ window: NSWindow) -> Bool { owners.contains(window) }
@@ -421,13 +461,14 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     var didClose: (() -> Void)?
     var isVisible: Bool { overlay.superview != nil }
     init?(owner: NSWindow, title: String, content: AnyView, preferences: ChatDisplayPreferencesState, language: UILanguageStore?, size: WorkbenchChildPanelSize = .init(width: 800, height: 640)) {
-        guard let root = owner.contentView else { return nil }
+        guard let root = WorkbenchChildPanels.panelContainer(on: owner) else { return nil }
         self.content = content; self.title = title
         let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
         overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader, tint: size.tint).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
         gate.commit = { [weak self] in self?.close() }
+        WorkbenchPopupOverlay.dismissForNewPanel(on: owner)
         overlay.captureFocus(owner)
         overlay.frame = root.bounds
         root.addSubview(overlay, positioned: .above, relativeTo: nil)
@@ -647,7 +688,7 @@ private struct ChildPresentation: NSViewRepresentable {
             }
         }
         private func apply() {
-            guard let window, let root = window.contentView else { return }
+            guard let window, let root = WorkbenchChildPanels.panelContainer(on: window) else { return }
             if currentID != nextID { remove(); currentID = nextID }
             guard nextID != nil, let nextContent else { return }
             let gate = overlay?.gate ?? WorkbenchChildCloseGate()
@@ -663,6 +704,7 @@ private struct ChildPresentation: NSViewRepresentable {
             if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
                 let panel = WorkbenchChildOverlay(content: surface, gate: gate, size: nextSize)
+                WorkbenchPopupOverlay.dismissForNewPanel(on: window)
                 panel.captureFocus(window); panel.frame = root.bounds
                 overlay = panel; root.addSubview(panel, positioned: .above, relativeTo: nil)
                 WorkbenchChildPanels.add(panel); panel.needsLayout = true

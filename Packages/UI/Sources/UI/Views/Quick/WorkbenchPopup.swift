@@ -421,6 +421,10 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
 
 @MainActor final class WorkbenchPopupOverlay: NSView {
     private static let opened = NSMapTable<NSWindow, WorkbenchPopupOverlay>.weakToWeakObjects()
+    static func dismissForNewPanel(on window: NSWindow) {
+        // The panel captures focus next. Hand it the editor, not a detached menu.
+        opened.object(forKey: window)?.cancel()
+    }
     static func isPresented(on window: NSWindow) -> Bool {
         guard let popup = opened.object(forKey: window) else { return false }
         return !popup.closed && popup.window === window && popup.superview != nil
@@ -482,19 +486,24 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
               let content = window.contentView, let container = content.superview,
               !trigger.isHiddenOrHasHiddenAncestor else { return nil }
         if let owner = style.owner { guard owner.root?.window === window else { return nil } }
+        let panel = WorkbenchChildPanels.frontmostSurface(on: window)
+        if let panel, !trigger.isDescendant(of: panel) { return nil }
         let focus = previousFocus ?? focusBeforeOpening(from: trigger, in: window, event: NSApp.currentEvent)
         guard focus.window === window else { return nil }
         opened.object(forKey: window)?.cancel(restoreFocus: false)
         let popup = WorkbenchPopupOverlay(trigger: trigger, contextID: contextID, title: title, items: items, style: style, validContext: validContext, previousFocus: focus, restoreKeyboardTrigger: restoreKeyboardTrigger, didClose: didClose)
         popup.presentationWindow = window
         popup.autoresizingMask = [.width, .height]
-        if let panel = WorkbenchChildPanels.frontmostSurface(on: window), trigger.isDescendant(of: panel) {
+        if let panel {
             // The panel's full-window AppKit backdrop owns its SwiftUI host.
             // Mount the menu beside that host so a child content update preserves it.
             popup.frame = panel.bounds
             panel.addSubview(popup, positioned: .above, relativeTo: nil)
+        } else if let layer = WorkbenchChildPanels.panelContainer(on: window), layer !== content {
+            popup.frame = layer.bounds
+            layer.addSubview(popup, positioned: .above, relativeTo: nil)
         } else {
-            // The main hosting view manages its own rendering children.
+            guard !WorkbenchChildPanels.isOwner(window) else { return nil }
             popup.frame = content.convert(content.bounds, to: container)
             container.addSubview(popup, positioned: .above, relativeTo: content)
         }

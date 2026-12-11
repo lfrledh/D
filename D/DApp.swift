@@ -113,6 +113,7 @@ struct DApp: App {
                 WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
             }
             .modifier(FinderWindowPresentation(bootstrap: bootstrap, delegate: applicationDelegate))
+            .workbenchPanelLayer()
         }
         .defaultLaunchBehavior(.presented)
         .defaultSize(width: 1280, height: 820)

@@ -6,6 +6,103 @@ import Testing
 /// Actual hosted surface, layout-derived coordinates and AppKit responder routing.
 /// These are test-process events, not evidence of OS mouse delivery to the signed app.
 @Suite(.serialized) @MainActor struct WorkbenchChildPointerTests {
+    private struct Underlay: NSViewRepresentable {
+        let control: NSButton
+        func makeNSView(context: Context) -> NSButton { control }
+        func updateNSView(_ view: NSButton, context: Context) {}
+    }
+
+    @Test func hostedWindowMountsPanelsAndMenusOutsideManagedChildren() async throws {
+        let control = NSButton(title: "Background", target: nil, action: nil)
+        let prefs = ChatDisplayPreferencesState()
+        func root(_ show: Bool, _ label: String) -> some View {
+            Underlay(control: control)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .workbenchSheet(isPresented: .constant(show), title: "Settings") { Text(label) }
+                .environment(\.workbenchAppearanceState, prefs)
+                .workbenchPanelLayer()
+        }
+        let controller = NSHostingController(rootView: root(false, "A"))
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        WorkbenchChildPanels.registerOwner(window)
+        window.setContentSize(.init(width: 1080, height: 740))
+        func layout() async {
+            for _ in 0..<8 { controller.view.layoutSubtreeIfNeeded(); await Task.yield() }
+        }
+        await layout()
+        let layer = try #require(WorkbenchChildPanels.panelContainer(on: window))
+        #expect(layer !== controller.view && layer.isDescendant(of: controller.view))
+        func hit() -> NSView? {
+            let center = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: controller.view.superview)
+            return controller.view.hitTest(center)
+        }
+        #expect(hit() === control)
+        func openMenu() -> WorkbenchPopupOverlay? {
+            WorkbenchPopupOverlay.present(from: control, contextID: "main", title: "Menu",
+                items: [.init(id: "choice", title: "Choice", action: {})],
+                style: .init(owner: nil, palette: .defaultLight, strength: 0.55, drawsGlass: true,
+                             legacyFill: nil, readability: .init()), validContext: { true })
+        }
+        let backgroundMenu = try #require(openMenu())
+        controller.rootView = root(true, "A")
+        await layout()
+        let panel = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+        #expect(panel.superview === layer)
+        #expect(backgroundMenu.superview == nil && !WorkbenchPopupOverlay.isPresented(on: window))
+        let previous = window.firstResponder
+        #expect(openMenu() == nil)
+        #expect(window.firstResponder === previous)
+        controller.rootView = root(true, "B")
+        window.setContentSize(.init(width: 1250, height: 800))
+        await layout()
+        #expect(WorkbenchChildPanels.frontmostSurface(on: window) === panel)
+        #expect(panel.superview === layer && panel.frame == layer.bounds)
+        #expect(layer.bounds.size == controller.view.bounds.size)
+        #expect(hit()?.isDescendant(of: panel) == true)
+        controller.rootView = root(false, "B")
+        await layout()
+        #expect(panel.superview == nil && hit() === control)
+        let popup = try #require(openMenu())
+        #expect(popup.superview === layer)
+        popup.cancel(restoreFocus: false)
+        #expect(hit() === control)
+    }
+
+    private final class FocusWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
+    @Test func replacingMenuWithPanelPreservesEditorSelection() async throws {
+        let window = FocusWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 740),
+                                 styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = try #require(window.contentView)
+        let editor = NSTextView(frame: content.bounds)
+        content.addSubview(editor)
+        editor.string = "Keep the selection"
+        try #require(window.makeFirstResponder(editor))
+        let range = NSRange(location: 5, length: 3)
+        editor.setSelectedRange(range)
+        let popup = try #require(WorkbenchPopupOverlay.present(from: editor, contextID: "editor", title: "Menu",
+            items: [.init(id: "choice", title: "Choice", action: {})],
+            style: .init(owner: nil, palette: .defaultLight, strength: 0.55, drawsGlass: true,
+                         legacyFill: nil, readability: .init()), validContext: { true }))
+        try #require(window.firstResponder === popup)
+        let panel = try #require(WorkbenchChildPanelHandle(owner: window, title: "Settings",
+            content: AnyView(Text("Settings")), preferences: ChatDisplayPreferencesState(), language: nil))
+        await Task.yield()
+        #expect(popup.superview == nil)
+        panel.close()
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        #expect(window.firstResponder === editor)
+        #expect(editor.selectedRange() == range)
+    }
+
     private func fixture() throws -> (NSWindow, WorkbenchChildPanelHandle, WorkbenchChildHostingView, URL) {
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1080, height: 740),
             styleMask: [.titled, .resizable], backing: .buffered, defer: false)
