@@ -107,6 +107,53 @@ struct WorkflowCanvasViewportTests {
         #expect(phases.count == 2, "Subthreshold feedback must not add a drag or activation")
     }
 
+    @Test func containerRowsObserveOnlyDragsWhileKeepingClicksAndControlOwnership() {
+        let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 480),
+                                         styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let scroll = NSScrollView(frame: .init(x: 0, y: 0, width: 640, height: 480))
+        let document = CursorFixtureDocument(frame: .init(x: 0, y: 0, width: 900, height: 700))
+        scroll.documentView = document
+        window.contentView = scroll
+        let probe = WorkflowCanvasViewportInput.ProbeView(frame: document.bounds)
+        document.addSubview(probe)
+        defer { probe.stopMonitoring(); window.close() }
+        scroll.layoutSubtreeIfNeeded()
+        let origin = scroll.contentView.bounds.origin
+        let list = NSScrollView(frame: .init(x: origin.x + 20, y: origin.y + 20, width: 300, height: 190))
+        list.documentView = CursorFixtureDocument(frame: .init(x: 0, y: 0, width: 300, height: 500))
+        document.addSubview(list)
+        list.layoutSubtreeIfNeeded()
+        let id = UUID()
+        var target = WorkflowCanvasPointerTarget.containerBody(id)
+        probe.navigationAllowed = { true }
+        probe.pointerTarget = { _, _, _ in target }
+        var phases: [WorkflowCanvasPointerUpdate.Phase] = []
+        probe.onPointer = { phases.append($0.phase) }
+        func deliver(_ kind: NSEvent.EventType, _ x: CGFloat) {
+            let point = list.convert(CGPoint(x: x, y: 60), to: nil)
+            let event = CursorFixtureEvent(type: kind, owner: window, point: point)
+            #expect(!probe.routePointer(event))
+        }
+        deliver(.leftMouseDown, 70)
+        deliver(.leftMouseUp, 70)
+        #expect(phases.isEmpty)
+        for hit in [WorkflowCanvasPointerTarget.control, .node(id), .containerBody(id)] {
+            target = hit
+            deliver(.leftMouseDown, 70)
+            deliver(.leftMouseDragged, 90)
+            deliver(.leftMouseUp, 90)
+            if hit == .containerBody(id) { #expect(phases == [.began, .ended]) }
+            else { #expect(phases.isEmpty) }
+        }
+        let caption = list.convert(CGPoint(x: 70, y: 60), to: nil)
+        list.removeFromSuperview()
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            #expect(probe.routePointer(CursorFixtureEvent(type: kind, owner: window, point: caption)))
+        }
+        #expect(phases == [.began, .ended, .clicked])
+    }
+
     @Test(arguments: [false, true])
     func newPressRecoversNodeDragWhoseReleaseWasLost(overControl: Bool) throws {
         let window = CursorFixtureWindow(contentRect: .init(x: 0, y: 0, width: 640, height: 480),

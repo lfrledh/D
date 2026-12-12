@@ -654,6 +654,11 @@ struct WorkflowGraphSurface: View {
                         if tool == .pointer, measuredPortCenters.contains(where: {
                             $0.key.nodeID == node.id && WorkflowNodePortLayout.containsHit(delta: CGPoint(x: display.x - $0.value.x, y: display.y - $0.value.y), collapsed: geometry.graph.layout.first(where: { $0.nodeID == node.id })?.collapsed == true)
                         }) { return .control }
+                        if WorkflowAssetContainer.isContainer(node.operationID),
+                           geometry.graph.layout.first(where: { $0.nodeID == node.id })?.collapsed != true,
+                           display.y >= center.y + WorkflowNodePortLayout.titleHeight / 2 + WorkbenchDesign.Space.inset {
+                            return .containerBody(node.id)
+                        }
                         return .node(node.id)
                     }
                 }
@@ -669,7 +674,7 @@ struct WorkflowGraphSurface: View {
                 guard scope.isCurrent(in: controller) else { return }
                 switch update.target {
                 case .control: break
-                case .node(let id):
+                case .node(let id), .containerBody(let id):
                     switch update.phase {
                     case .began:
                         beginDrag(sessionID: update.sessionID, nodeID: id,

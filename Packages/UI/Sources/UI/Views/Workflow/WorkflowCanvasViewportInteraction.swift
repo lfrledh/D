@@ -95,6 +95,13 @@ struct WorkflowCanvasPanSession: Equatable {
 /// turn a blank pan into a node move, or a node move into a pan.
 enum WorkflowCanvasPointerTarget: Equatable {
     case control, node(UUID), blank
+    // Observe the drag without stealing row clicks from the embedded list.
+    case containerBody(UUID)
+
+    var observesContainerRow: Bool {
+        if case .containerBody = self { return true }
+        return false
+    }
 }
 
 struct WorkflowCanvasPointerUpdate {
@@ -411,23 +418,24 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 // lock can reject ownership of the new target (including controls).
                 cancelPointer()
                 if canvasHit(event) != nil { wheelZoom?.cancel(); layoutAnchor.cancel() }
-                guard window?.isKeyWindow == true, accepts(event), navigationAllowed(),
+                guard window?.isKeyWindow == true, navigationAllowed(),
                       let clip = enclosingScrollView?.contentView else { return false }
                 let point = viewportPoint(event, in: clip)
-                let target = pointerTarget(point, clip.bounds.origin, clip.bounds.size)
-                guard target != .control else { return false }
+                let proposed = pointerTarget(point, clip.bounds.origin, clip.bounds.size)
+                guard let target = acceptedTarget(proposed, at: event) else { return false }
+                let row = target.observesContainerRow
                 takeOverNavigation()
-                // This monitor consumes owned mouseDown before SwiftUI sees it.
+                // Except for container rows this consumes the mouseDown before SwiftUI.
                 // Focus the existing workspace boundary once, never the probe or
                 // a control/text/port surface, and never on each drag/scroll tick.
-                onRequestKeyboardFocus()
+                if !row { onRequestKeyboardFocus() }
                 pointerSession = PointerSession(target: target, tool: tool,
                     windowStart: event.locationInWindow, point: point, offset: clip.bounds.origin,
                     viewport: clip.bounds.size, shift: event.modifierFlags.contains(.shift),
                     pointer: onPointer, pan: onPan, observesNodePress: !event.modifierFlags.contains(.control))
                 if case .node(let id) = target, !event.modifierFlags.contains(.control) { setPressedNode(id) }
                 setHandPressed(tool == .hand)
-                return true
+                return !row
             }
             guard var session = pointerSession else { return false }
             guard event.window === window, window?.isKeyWindow == true,
@@ -438,12 +446,13 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 guard session.moved || hypot(session.translation.width, session.translation.height) >= 5 else {
                     if session.observesNodePress, case .node(let id) = session.target {
                         let inside: Bool
-                        if accepts(event), let clip = enclosingScrollView?.contentView {
-                            inside = pointerTarget(viewportPoint(event, in: clip), clip.bounds.origin, clip.bounds.size) == session.target
+                        if let clip = enclosingScrollView?.contentView {
+                            let proposed = pointerTarget(viewportPoint(event, in: clip), clip.bounds.origin, clip.bounds.size)
+                            inside = acceptedTarget(proposed, at: event) == session.target
                         } else { inside = false }
                         setPressedNode(inside ? id : nil)
                     }
-                    return true
+                    return !session.target.observesContainerRow
                 }
                 setPressedNode(nil)
                 let began = !session.moved
@@ -467,10 +476,12 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
                 setPressedNode(nil)
                 if session.target == .blank, session.tool == .hand {
                     if session.moved { finishPan(session) } else { session.update(.clicked) }
-                } else { session.update(session.moved ? .ended : .clicked) }
+                } else if session.moved || !session.target.observesContainerRow {
+                    session.update(session.moved ? .ended : .clicked)
+                }
                 setHandPressed(false)
             }
-            return true
+            return !session.target.observesContainerRow
         }
 
         private func viewportPoint(_ event: NSEvent, in clip: NSClipView) -> CGPoint {
@@ -609,18 +620,21 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
             return root.hitTest(root.superview?.convert(location, from: nil) ?? location)
         }
 
-        private func accepts(_ event: NSEvent) -> Bool {
-            guard let window, event.window === window || event.windowNumber == window.windowNumber else { return false }
-            return accepts(at: event.locationInWindow)
-        }
-        private func accepts(at location: CGPoint) -> Bool {
-            guard let hit = canvasHit(at: location), let scroll = enclosingScrollView else { return false }
+        private func acceptedTarget(_ target: WorkflowCanvasPointerTarget, at event: NSEvent) -> WorkflowCanvasPointerTarget? {
+            guard target != .control, let hit = canvasHit(event), let scroll = enclosingScrollView else { return nil }
+            var nested = false
             var view: NSView? = hit
             while let current = view, current !== scroll {
-                if current is NSControl || current is NSTextView || current is NSScrollView || current is WorkflowPortDragView || current is WorkflowConnectionHitView { return false }
+                if current is NSControl || current is NSTextView || current is WorkflowPortDragView || current is WorkflowConnectionHitView { return nil }
+                if current is NSScrollView { nested = true }
                 view = current.superview
             }
-            return view === scroll
+            guard view === scroll else { return nil }
+            // Only the embedded asset list owns its clicks. Keep normal node
+            // selection on the surrounding captions and on empty containers.
+            if nested { return target.observesContainerRow ? target : nil }
+            if case .containerBody(let id) = target { return .node(id) }
+            return target
         }
 
         @discardableResult

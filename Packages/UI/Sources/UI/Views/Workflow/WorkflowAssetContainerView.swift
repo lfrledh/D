@@ -377,9 +377,9 @@ struct ContainerProjectionIdentity: Equatable {
                 } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
                     LazyVGrid(columns: [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)], spacing: 8 * scale) {
-                        ForEach(rows) { row($0).workflowNodeControl(node.id) }
+                        ForEach(rows) { row($0) }
                     }
-                } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0).workflowNodeControl(node.id) } } }
+                } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
             }.frame(maxHeight: .infinity)
                 .allowsHitTesting(!compactNode || !rows.isEmpty)
             if compactNode && review {
@@ -539,6 +539,7 @@ struct ContainerProjectionIdentity: Equatable {
                 Image(systemName: selected(item) ? "checkmark.square.fill" : "square")
                     .font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
             }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
+                .workflowNodeControl(node.id)
                 .accessibilityRepresentation {
                     Toggle(name(item), isOn: Binding(
                         get: { selected(item) },
@@ -548,20 +549,28 @@ struct ContainerProjectionIdentity: Equatable {
                 }
                 .disabled(item.value == nil || item.failure != nil || (review && (!mutable || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true)))
             VStack(alignment: .leading, spacing: 5 * scale) {
-                Text(name(item)).fontWeight(.medium).lineLimit(2).textSelection(.enabled)
+                if compactNode {
+                    Text(name(item)).fontWeight(.medium).lineLimit(2)
+                } else {
+                    Text(name(item)).fontWeight(.medium).lineLimit(2).textSelection(.enabled)
+                }
                 if let value = item.value {
                     if let reference = value.asset {
                         if ![WorkflowDataKind.image, .video, .audio, .text, .document].contains(reference.kind) {
                             WorkflowContainerStructuredAssetInfo(reference: reference, controller: controller)
                         } else {
                         let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString, title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind, readiness: .available), selection: .unavailable(""))
-                        WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
+                        let preview = WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(300 * scale), load: {
                             try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
                         }, exactVersion: reference.sha256).frame(minWidth: grid ? 140 * scale : nil, minHeight: grid ? 105 * scale : 38 * scale, maxHeight: grid ? 105 * scale : 38 * scale)
-                            .workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) }
-                        if reference.kind == .audio { audioControls(reference) }
+                        // On the canvas the thumbnail moves the card. The hand
+                        // remains the asset drag source in both presentations.
+                        if compactNode { preview }
+                        else { preview.workflowLocalDrag { provider([item]) } preview: { dragPreview([item]) } }
+                        if reference.kind == .audio { audioControls(reference).workflowNodeControl(node.id) }
                         else if reference.kind == .video {
                             Button { open(item) } label: { Label(workspaceText(language, "play"), systemImage: "play.fill") }
+                                .workflowNodeControl(node.id)
                                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                         }
                         }
@@ -587,7 +596,7 @@ struct ContainerProjectionIdentity: Equatable {
                     .help(t("dragAsset")).accessibilityLabel(t("dragAsset"))
             Button { open(item) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale) }
                 .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(t("viewFullContent")).help(t("viewFullContent.help")).disabled(item.value == nil)
-            }
+            }.workflowNodeControl(node.id)
         }.padding(4 * scale)
             .background(currentItem == item.id ? Color.accentColor.opacity(0.08) : .clear, in: shape)
             .modifier(WorkbenchGestureFeedback(shape: shape, ink: palette.foregroundColor))
