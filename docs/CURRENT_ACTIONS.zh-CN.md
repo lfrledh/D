@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前施工线 · D-FIX-06
+## 当前施工线 · D-RUN-01
+
+工作分支 `codex/ui-consolidated-20261020` 从 `239f4def` 接续，旧版已退出。先核 P7、P8、P16、P18，再按[任务单](tasks/D-RUN-01.md)实跑 W1–W10，最后核验 Release 和项目默认打开程序。证据目录为 `D-Development/AgentTrials/D-REL-01/run-20261212-run01`。不合 main，不接入节点外观分支。
+
+## D-FIX-06 交付时的记录
 
 从 `6e3c3e20` 接续。试用工作分支 `codex/ui-consolidated-20261020`，普通 Release **D 1.0 · 2026.12.12-1500**，生产 `c0734fbb30e63ed78ce6f00d33eba5a59464e75d`。入口 `D-Development/AgentTrials/D-REL-01/run-20261212-fix06/candidates/c0734fbb30e63ed78ce6f00d33eba5a59464e75d/D.app`。打开后核对设置底部版本。已调用系统默认打开登记。旧普通版仍运行，两份 .dproject 的系统查询仍返回 5a7f90d4。先保存并退出旧版，直接打开上述候选；复核默认关联和 P7 后再依赖双击。
 [本批规格与记录](tasks/D-FIX-06.md#交付记录) · [R036–R052](tasks/D-REL-01-issues.tsv)。独立卡片样式 `codex/node-card-20261212` @ `3ceb221c` 只交审，未合入。保留旧包 `5a7f90d4`。原试用 10–18 由用户复试，不扩做 r10 矩阵、下一批布局或 main 整合。
