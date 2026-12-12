@@ -259,7 +259,27 @@ struct ContainerProjectionIdentity: Equatable {
     private var submission: WorkflowContainerSubmission? {
         controller.containerSubmissions.first { $0.scope == selectedScope }
     }
-    private var rows: [ContainerItem] { get { presentation.rows } nonmutating set { presentation.rows = newValue } }
+    // Project files are already part of the saved node. Their cover must not
+    // depend on a run or on the retained host starting an asynchronous refresh.
+    private var rows: [ContainerItem] {
+        get {
+            guard controller.canReadLibraryMetadata else { return [] }
+            if node.assetReference != nil, node.librarySources == nil {
+                return projectedRows()
+            }
+            if let sources = node.librarySources,
+               sources.allSatisfy({ if case .asset = $0 { return true }; return false }) {
+                if presentation.projectedIdentity?.node == node, !presentation.rows.isEmpty { return presentation.rows }
+                return sources.enumerated().compactMap { index, source in
+                    guard case .asset(let ref) = source else { return nil }
+                    return .init(id: source.key, itemID: source.key, value: .asset(ref),
+                                 record: nil, source: source, failure: nil, ordinal: index + 1)
+                }
+            }
+            return presentation.rows
+        }
+        nonmutating set { presentation.rows = newValue }
+    }
     private func projectedRows() -> [ContainerItem] {
         if let snapshot, node.assetReference == nil && node.operationID != WorkflowAssetContainer.sourceID {
             return snapshot.calls.enumerated().flatMap { ordinal, record -> [ContainerItem] in
@@ -337,7 +357,7 @@ struct ContainerProjectionIdentity: Equatable {
                 readiness: .available), selection: .unavailable(""))
             WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(640 * scale), load: {
                 try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
-            }, exactVersion: reference.sha256, nodeCover: true)
+            }, exactVersion: reference.sha256, coverNodeID: node.id)
         } else if case .data(.text(let text))? = item.value {
             Text(String(text.prefix(600))).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -373,7 +393,6 @@ struct ContainerProjectionIdentity: Equatable {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { presentation.expanded = true }
         .help(arrivalSummary)
     }
 

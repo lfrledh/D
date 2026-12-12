@@ -302,9 +302,9 @@ struct WorkflowGraphSurface: View {
                               !readOnly, let target = controller.canvasInsertionTarget(),
                               let issueToken = libraryDropIssues.token(for: scope) else { return false }
                         let raw = geometry.rawPoint(forDisplayPoint: CGPoint(
-                            x: location.x / effectiveZoom - edge.width, y: location.y / effectiveZoom - edge.height))
-                        let destination = WorkflowLibraryDropTarget.hit(CGPoint(x: location.x / effectiveZoom - edge.width,
-                            y: location.y / effectiveZoom - edge.height), graph: graph, geometry: geometry,
+                            x: location.x / renderZoom - edge.width, y: location.y / renderZoom - edge.height))
+                        let destination = WorkflowLibraryDropTarget.hit(CGPoint(x: location.x / renderZoom - edge.width,
+                            y: location.y / renderZoom - edge.height), graph: graph, geometry: geometry,
                             centers: measuredPortCenters, sizes: cardSizes)
                         let custom = provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
                         if !custom {
@@ -331,7 +331,7 @@ struct WorkflowGraphSurface: View {
                                         }
                                     } else {
                                         if value.libraryPayload != nil, destination == .blocked { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
-                                        let insertion = origin?.insertionPoint(raw, bytes: bytes, value: value, zoom: effectiveZoom) ?? raw
+                                        let insertion = origin?.insertionPoint(raw, bytes: bytes, value: value, zoom: renderZoom) ?? raw
                                         _ = acceptSurfaceDrop([value], at: insertion, scope: scope)
                                     }
                                 }

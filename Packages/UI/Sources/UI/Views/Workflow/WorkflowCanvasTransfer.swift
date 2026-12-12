@@ -414,7 +414,10 @@ struct WorkflowNodeDragOrigin {
     }
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
         guard navigation != nil || nodeOrigin != nil else { return }
-        if nodeOrigin != nil { Self.currentSource = self }
+        if nodeOrigin != nil {
+            Self.currentSource = self
+            session.draggingFormation = .none
+        }
         activeSession = session
         // AppKit can outlive the source row. Retention is scoped to this native
         // session, even when the hosting view that started it leaves the hierarchy.
@@ -477,9 +480,15 @@ private struct WorkflowDragGesture<Preview: View>: ViewModifier {
                 source.start(provider: provider, nodeOffset: nodeCard ? gesture.startLocation : nil, navigation: navigation) {
                     if nodeCard, let marker = source.marker {
                         let size = marker.bounds.size
-                        let renderer = ImageRenderer(content: preview().environment(\.self, environment)
+                        // A native drag leaves the glass sidebar. Composite its panel behind
+                        // the same plate before applying opacity, also in a dark workspace.
+                        let palette = environment.chatDisplayPreferences.resolvedAppearance.palette(for: environment.colorScheme)
+                        let renderer = ImageRenderer(content: preview()
+                            .foregroundStyle(palette.foregroundColor)
+                            .environment(\.self, environment)
                             .frame(width: size.width, height: size.height)
-                            .opacity(0.92).shadow(color: Color.primary.opacity(0.18), radius: 24, y: 8)
+                            .background(palette.panelColor, in: WorkbenchControlShape.rounded(12))
+                            .opacity(0.92).shadow(color: palette.ink(0.18), radius: 24, y: 8)
                             .padding(WorkflowNodeDragOrigin.margin))
                         renderer.scale = marker.window?.backingScaleFactor ?? 1
                         return renderer.nsImage

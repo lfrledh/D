@@ -132,7 +132,8 @@ struct WorkflowLibraryPreview: View {
     let load: @MainActor @Sendable () async throws -> ProjectReadOnlyContent
     var exactVersion: String? = nil
     var imageMode: ContentMode = .fit
-    var nodeCover = false
+    var coverNodeID: UUID? = nil
+    private var nodeCover: Bool { coverNodeID != nil }
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
@@ -185,7 +186,10 @@ struct WorkflowLibraryPreview: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             else if failure != nil {
-                Button { retry += 1 } label: { Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise") }.font(.caption).help(failure.map { workbenchIssueSummary($0, language: language) } ?? "")
+                let action = Button { retry += 1 } label: {
+                    Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise")
+                }.font(.caption).help(failure.map { workbenchIssueSummary($0, language: language) } ?? "")
+                if let coverNodeID { action.workflowNodeControl(coverNodeID) } else { action }
             } else { Image(systemName: entry.item.contentKind == .video ? "film" : entry.item.contentKind == .text ? "text.alignleft" : "photo").foregroundStyle(.secondary) }
         }
         .task(id: identity) {
