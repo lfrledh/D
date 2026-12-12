@@ -184,12 +184,14 @@ public struct DualWorkbenchView: View {
         modelPickerCategory = category; libraryVisible = true
         let owner = selectionModel.projectSession
         let conversation = category == .text && quick.textPresentation == .chat
-        let pending = owner.explicitModelChoices.compactMap { choice -> String? in
-            guard let operation = WorkflowModelRoutes.operation(for: choice),
-                  owner.supportsQuick(operationID: operation, identity: choice.id, category: category, conversation: conversation),
-                  owner.explicitModelReadiness[choice.id] != .available,
-                  library.snapshot?.runnableResources(identity: choice.id).count == 1 else { return nil }
-            return choice.id
+        let pending = libraryEntries(forCanvas: false).compactMap { entry -> String? in
+            guard case .operation(_, let id?) = entry.selection,
+                  owner.explicitModelReadiness[id] != .available,
+                  library.snapshot?.uniqueRunnableResource(identity: id) != nil,
+                  SharedModelLibraryCard.functions(entry).contains(where: {
+                      owner.supportsQuick(operationID: $0.id, identity: id, category: category, conversation: conversation)
+                  }) else { return nil }
+            return id
         }
         if !pending.isEmpty { Task { await owner.checkExplicitModelReadiness(for: Set(pending)) } }
     }
@@ -297,8 +299,10 @@ public struct DualWorkbenchView: View {
         let owner = selectionModel.projectSession, temporary = usesTemporaryChat, controller = quick
         func route(_ choice: WorkflowModelChoice) -> String? {
             guard let requested else { return WorkflowModelRoutes.operation(for: choice) }
-            guard expectedIdentity == choice.id, owner.supportsQuick(operationID: requested, identity: choice.id,
-                    category: controller.category, conversation: controller.category == .text && controller.textPresentation == .chat) else { return nil }
+            guard expectedIdentity == choice.id,
+                  let destination = WorkflowRegistry.standard.operation(requested)?.definition.quickCategory,
+                  owner.supportsQuick(operationID: requested, identity: choice.id, category: destination,
+                    conversation: destination == .text && controller.textPresentation == .chat) else { return nil }
             return requested
         }
         let store = owner.currentStore
@@ -995,9 +999,11 @@ public struct DualWorkbenchView: View {
                 let candidates = libraryProjection(forCanvas: forCanvas).selection(canvasMode: canvasMode, family: nil)
                 guard !forCanvas, let family = modelPickerCategory else { return candidates }
                 return candidates.filter { value in
-                    guard case .operation(let operation, let identity) = value.selection, let identity else { return false }
-                    return selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity,
-                        category: family, conversation: family == .text && quick.textPresentation == .chat)
+                    guard case .operation(_, let identity?) = value.selection else { return false }
+                    return SharedModelLibraryCard.functions(value).contains { definition in
+                        selectionModel.projectSession.supportsQuick(operationID: definition.id, identity: identity,
+                            category: family, conversation: family == .text && quick.textPresentation == .chat)
+                    }
                 }
             }
             let collectAction: (([SharedLibraryBrowserEntry], Bool) -> Void)? = !forCanvas || canvasMode?.resourceCategory == nil ? nil : { values, collect in collectLibraryEntries(values, collect) }
@@ -1020,6 +1026,15 @@ public struct DualWorkbenchView: View {
                 annotationSave: libraryAnnotationSave)
                 .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
+                    preferred: quick.category == .text && quick.textPresentation == .chat
+                        ? chat?.selectedSession?.configuration?.operationID : quick.draft?.node.operationID,
+                    download: { op, identity in
+                        guard let snapshot = library.snapshot,
+                              let catalog = ModelLibraryModel.nodeDownloadEntry(operationID: op, identity: identity,
+                                  catalog: snapshot.catalog) else { return false }
+                        return !snapshot.resources.contains { $0.record.catalogID == catalog.id }
+                            && selectionModel.projectSession.explicitModelReadiness[identity] != .available
+                    },
                     accepts: { op, identity in
                         guard !forCanvas, let family = modelPickerCategory else { return true }
                         return selectionModel.projectSession.supportsQuick(operationID: op, identity: identity,

@@ -527,24 +527,39 @@ public struct SharedLibraryBrowser: View {
     private var headerOnly = false
     private var selectingQuickModel = false
 
+    private var downloadNeeded: (String, String) -> Bool = { _, _ in false }
     private var pickerIdentity: String?
+    private var preferredOperation: String?
     private var acceptsFunction: (String, String) -> Bool = { _, _ in true }
     private var requiresFiles: (String) -> Bool = { _ in false }
     func quickModelSelection(_ value: Bool, current: String? = nil,
+                             preferred: String? = nil,
+                             download: @escaping (String, String) -> Bool = { _, _ in false },
                              accepts: @escaping (String, String) -> Bool = { _, _ in true },
                              needsFiles: @escaping (String) -> Bool = { _ in false }) -> Self {
         var copy = self
         copy.selectingQuickModel = value
-        if value { copy.pickerIdentity = current; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
+        if value { copy.downloadNeeded = download; copy.pickerIdentity = current; copy.preferredOperation = preferred; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
         return copy
     }
 
     private func modelFunctions(_ entry: SharedLibraryBrowserEntry) -> [WorkflowOperationDefinition] {
         guard case .operation(_, let id?) = entry.selection else { return [] }
-        return SharedModelLibraryCard.functions(entry).filter { acceptsFunction($0.id, id) }
+        var functions = SharedModelLibraryCard.functions(entry).filter { acceptsFunction($0.id, id) }
+        if let preferredOperation, let i = functions.firstIndex(where: { $0.id == preferredOperation }), i != 0 {
+            let preferred = functions.remove(at: i)
+            functions.insert(preferred, at: 0)
+        }
+        return functions
     }
 
+    private func needsDownload(_ entry: SharedLibraryBrowserEntry) -> Bool {
+        guard selectingQuickModel, entry.item.readiness != .available,
+              case .operation(let op, let id?) = entry.selection else { return false }
+        return downloadNeeded(op, id)
+    }
     private func useTitle(_ entry: SharedLibraryBrowserEntry) -> String {
+        if needsDownload(entry) { return workflowText(language, "workflow.node.prepare.download") }
         if case .operation(_, let id?) = entry.selection, requiresFiles(id) || entry.item.readiness != .available {
             return workflowText(language, "library.locateModel")
         }
@@ -2146,7 +2161,7 @@ public struct SharedLibraryBrowser: View {
         }
         if case .add = action {
             if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }; onAdd(current)
-        } else if case .use = action { onUse(current) }
+        } else if case .use = action { if needsDownload(current) { onPrepare(current) } else { onUse(current) } }
     }
     private func dispatch(_ action: SharedLibraryBrowserAction, key: String) {
         guard let current = SharedLibraryBrowserLogic.currentEntry(
@@ -2156,7 +2171,7 @@ public struct SharedLibraryBrowser: View {
             return
         }
         switch action {
-        case .use: onUse(current)
+        case .use: if needsDownload(current) { onPrepare(current) } else { onUse(current) }
         case .add:
             if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }
             onAdd(current)
