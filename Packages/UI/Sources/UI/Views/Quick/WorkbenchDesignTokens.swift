@@ -277,8 +277,6 @@ extension WorkbenchDesign {
         static let gridPitch: CGFloat = 20
         static let gridDotOrigin: CGFloat = (gridPitch - WorkbenchDesign.Stroke.hairline) / 2
         static let portDiameter: CGFloat = 10
-        static let selectionRadiusOffset: CGFloat = 3
-        static let selectionOuterInset: CGFloat = 5
         static let portLabelInset: CGFloat = 14
         static let handControl: CGFloat = 36
         static let runDisclosureWidth: CGFloat = 30

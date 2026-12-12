@@ -1613,9 +1613,8 @@ private struct WorkflowNodeCard: View {
         }
         .overlay {
             if selected {
-                RoundedRectangle(cornerRadius: (WorkbenchDesign.Radius.panel + WorkbenchDesign.Workflow.selectionRadiusOffset) * scale, style: .continuous)
+                WorkflowConnectionGeometry.plateShape(scale: scale)
                     .strokeBorder(palette.accentColor, lineWidth: WorkbenchDesign.Stroke.selection * scale)
-                    .padding(-WorkbenchDesign.Workflow.selectionOuterInset * scale)
                     .frame(width: cardWidth * scale).allowsHitTesting(false)
             }
         }
