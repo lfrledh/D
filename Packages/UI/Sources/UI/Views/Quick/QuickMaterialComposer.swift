@@ -376,13 +376,13 @@ private func materialFont(_ size: CGFloat, _ preferences: ChatDisplayPreferences
     .system(size: size * CGFloat(preferences.textPointSize) / WorkbenchDesign.Font.body)
 }
 
-private struct QuickMaterialStrip<Content: View>: View {
+struct WorkbenchHorizontalStrip<Content: View>: View {
     private struct Fades: Equatable {
         var leading = false
         var trailing = false
     }
 
-    let drop: QuickMaterialDropState
+    let height: CGFloat
     @ViewBuilder let content: () -> Content
     @State private var fades = Fades()
 
@@ -391,7 +391,7 @@ private struct QuickMaterialStrip<Content: View>: View {
             HStack(spacing: WorkbenchDesign.Space.iconLabelGap, content: content)
         }
         .scrollIndicators(.hidden)
-        .frame(height: WorkbenchDesign.Height.composerControl)
+        .frame(height: height)
         .onScrollGeometryChange(for: Fades.self) { geometry in
             Fades(leading: geometry.visibleRect.minX > 1, trailing: geometry.visibleRect.maxX < geometry.contentSize.width - 1)
         } action: { _, value in
@@ -408,6 +408,14 @@ private struct QuickMaterialStrip<Content: View>: View {
                 }
             }
         }
+    }
+}
+
+private struct QuickMaterialStrip<Content: View>: View {
+    let drop: QuickMaterialDropState
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        WorkbenchHorizontalStrip(height: WorkbenchDesign.Height.composerControl, content: content)
         .onGeometryChange(for: CGRect.self) { [space = drop.space] in $0.frame(in: .named(space)) } action: {
             drop.stripFrame = $0
         }

@@ -2492,7 +2492,7 @@ struct ChatWorkbenchView: View {
         let editorLimit = min(nativeEditorHeight(lines: WorkbenchDesign.Chat.maximumInputLines, font: font), heightLimit)
         let speechLimit = min(180, max(72, availableHeight * 0.24))
         let singleLineHeight = NativeTextEditor.fittedHeight(text: "", font: font, width: 320, range: 0...editorLimit)
-        let shape = ChatComposerShape(multiline: composerEditorHeight > singleLineHeight + 1 || session.draft.contains("\n"))
+        let shape = ChatComposerShape(multiline: !session.attachments.isEmpty || composerEditorHeight > singleLineHeight + 1 || session.draft.contains("\n"))
         let extensionShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         return VStack(alignment: .leading, spacing: 8) {
@@ -2501,11 +2501,6 @@ struct ChatWorkbenchView: View {
                     Text(newLabel("assistanceRunning")).font(.caption)
                     Spacer()
                     Button(newLabel("stopAssistance")) { Task { await chat.cancelAssistance() } }
-                }
-            }
-            if !session.attachments.isEmpty {
-                Button(newLabel("openInputMaterials") + " (\(session.attachments.count))") {
-                    preparationTab = .assets; showSidebar = true
                 }
             }
             RetainedContentHost(content:
@@ -2552,44 +2547,54 @@ struct ChatWorkbenchView: View {
                 Text(label("awaitingReply", "所选路径止于用户消息；请点“生成回复”，或选已完成路径。"))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
-                composerAttachmentMenu(session)
-                NativeTextEditor(value: session.draft, editEpoch: 0,
-                    isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
-                    accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
-                    accessibilityLabel: newLabel("messageDraft"),
-                    onEdit: { value in editComposer(value, captured: session.id) },
-                    pointSize: CGFloat(model.chatDisplaySettings.preferences.textPointSize),
-                    sendsOnReturn: model.chatDisplaySettings.preferences.sendShortcut == .return,
-                    onSubmit: { submitFromComposer(session.id) },
-                    onFileDrop: { urls in
-                        let owner = session.id
-                        Task { await importURLs(urls, sessionID: owner) }
-                    }, onImagePromise: { receiveComposerImages($0, owner: session.id) },
-                    onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
-                        let owner = session.id
-                        Task { await importSharedAssets(items, sessionID: owner) }
-                    }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
-                    foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
-                    placeholder: chat.saveIssue == nil
-                        ? refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
-                        : newLabel("draftSaveBlocked"),
-                    focusRequest: composerFocusRequest,
-                    liveValue: Binding(get: {
-                        guard let id = try? composerOwner(session.id, creating: false),
-                              let current = chat.state.sessions.first(where: { $0.id == id }) else { return session.draft }
-                        return current.draft
-                    }, set: { editComposer($0, captured: session.id) }))
-                    .id(session.id.uuidString + ":draft")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerEditorHeight = $0 }
-                    .chatMeasured("composer-editor", probe: layoutProbe)
-                    .help(model.chatDisplaySettings.preferences.sendShortcut == .return
-                        ? refinement("returnHint", "Return sends; Shift–Return adds a line. Input method conversion takes priority.", "回车发送，Shift–回车换行；输入法选字优先。")
-                        : refinement("commandHint", "Command–Return sends; Return adds a line. Drop files here to attach them.", "Command–回车发送，回车换行。拖入文件即可添加附件。"))
-                    .frame(minHeight: WorkbenchDesign.Height.composerControl)
-                composerSpeechButton
-                composerSubmitButton(session)
+            VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
+                if !session.attachments.isEmpty {
+                    WorkbenchHorizontalStrip(height: 28) {
+                        ForEach(session.attachments) { item in
+                            attachmentChip(item, sessionID: session.id)
+                        }
+                    }
+                    .accessibilityIdentifier("chat-attachment-strip")
+                }
+                HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
+                    composerAttachmentMenu(session)
+                    NativeTextEditor(value: session.draft, editEpoch: 0,
+                        isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
+                        accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
+                        accessibilityLabel: newLabel("messageDraft"),
+                        onEdit: { value in editComposer(value, captured: session.id) },
+                        pointSize: CGFloat(model.chatDisplaySettings.preferences.textPointSize),
+                        sendsOnReturn: model.chatDisplaySettings.preferences.sendShortcut == .return,
+                        onSubmit: { submitFromComposer(session.id) },
+                        onFileDrop: { urls in
+                            let owner = session.id
+                            Task { await importURLs(urls, sessionID: owner) }
+                        }, onImagePromise: { receiveComposerImages($0, owner: session.id) },
+                        onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
+                            let owner = session.id
+                            Task { await importSharedAssets(items, sessionID: owner) }
+                        }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
+                        foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
+                        placeholder: chat.saveIssue == nil
+                            ? refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
+                            : newLabel("draftSaveBlocked"),
+                        focusRequest: composerFocusRequest,
+                        liveValue: Binding(get: {
+                            guard let id = try? composerOwner(session.id, creating: false),
+                                  let current = chat.state.sessions.first(where: { $0.id == id }) else { return session.draft }
+                            return current.draft
+                        }, set: { editComposer($0, captured: session.id) }))
+                        .id(session.id.uuidString + ":draft")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerEditorHeight = $0 }
+                        .chatMeasured("composer-editor", probe: layoutProbe)
+                        .help(model.chatDisplaySettings.preferences.sendShortcut == .return
+                            ? refinement("returnHint", "Return sends; Shift–Return adds a line. Input method conversion takes priority.", "回车发送，Shift–回车换行；输入法选字优先。")
+                            : refinement("commandHint", "Command–Return sends; Return adds a line. Drop files here to attach them.", "Command–回车发送，回车换行。拖入文件即可添加附件。"))
+                        .frame(minHeight: WorkbenchDesign.Height.composerControl)
+                    composerSpeechButton
+                    composerSubmitButton(session)
+                }
             }
             .padding(WorkbenchDesign.Space.block)
             .background {
@@ -2827,23 +2832,63 @@ struct ChatWorkbenchView: View {
         Task { await run(sessionID: sessionID) { try await chat.send(sessionID: sessionID) } }
     }
 
+    private func attachmentIcon(_ item: ChatAttachment) -> String {
+        WorkflowResourceCategory.libraryKind(item.reference.kind).symbol
+    }
+
+    private func removeAttachment(_ item: ChatAttachment, _ owner: UUID) {
+        perform(sessionID: owner) { try chat.removeAttachment(item.id, sessionID: owner) }
+    }
+
+    @WorkbenchMenuBuilder private func attachmentActions(_ item: ChatAttachment, _ owner: UUID) -> WorkbenchMenuRows {
+        let items = chat.state.sessions.first(where: { $0.id == owner })?.attachments ?? []
+        WorkbenchMenuAction(newLabel("attachmentEarlier")) {
+            perform(sessionID: owner) { try chat.moveAttachment(item.id, by: -1, sessionID: owner) }
+        }.disabled(items.first?.id == item.id)
+        WorkbenchMenuAction(newLabel("attachmentLater")) {
+            perform(sessionID: owner) { try chat.moveAttachment(item.id, by: 1, sessionID: owner) }
+        }.disabled(items.last?.id == item.id)
+        WorkbenchMenuDivider()
+        WorkbenchMenuAction(label("remove", "移除"), role: .destructive) { removeAttachment(item, owner) }
+    }
+
+    private func attachmentChip(_ item: ChatAttachment, sessionID: UUID) -> some View {
+        let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
+        return HStack(spacing: 4) {
+            Button { present(.preview(item.reference)) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: attachmentIcon(item)).font(.system(size: 12))
+                    Text(item.name).font(.caption).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
+                }.frame(height: 28).contentShape(Capsule())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: 0)).help(item.name)
+            Button { removeAttachment(item, sessionID) } label: {
+                Image(systemName: "xmark").font(.caption2).frame(width: 16, height: 16)
+            }.buttonStyle(ChatChromeIconStyle(diameter: 16)).help(label("remove", "移除")).accessibilityLabel(label("remove", "移除"))
+                .accessibilityIdentifier("chat-attachment-remove-" + item.id.uuidString)
+        }
+        .padding(.leading, 10).padding(.trailing, 6).frame(height: 28)
+        .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule())
+        .modifier(WorkbenchGestureFeedback(shape: WorkbenchControlShape.capsule, ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
+        .workbenchContextMenu(shape: .capsule) { attachmentActions(item, sessionID) }
+    }
+
     private func attachmentRow(_ item: ChatAttachment, removable: Bool, sessionID: UUID) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: item.reference.kind == .image ? "photo" : item.reference.kind == .video ? "film" : "doc.text")
-            Text(item.name).lineLimit(1)
-            Text(attachmentKind(item.reference.kind)).font(.caption).foregroundStyle(.secondary)
-            Button(label("preview", "预览")) { present(.preview(item.reference)) }
+        let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
+        let more = clarity("more")
+        return HStack(spacing: 0) {
+            Image(systemName: attachmentIcon(item)).font(.system(size: 14)).frame(width: 14).padding(.trailing, 8)
+            Text(item.name).font(.body).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading).help(item.name).padding(.trailing, 6)
+            Text(attachmentKind(item.reference.kind)).font(.caption).foregroundStyle(palette.ink(0.55))
+                .lineLimit(1).fixedSize().padding(.trailing, 8)
+            Button { present(.preview(item.reference)) } label: { Image(systemName: "eye") }
+                .buttonStyle(ChatChromeIconStyle(diameter: 28)).accessibilityLabel(label("preview", "预览")).help(label("preview", "预览"))
             if removable {
-                let items = chat.state.sessions.first(where: { $0.id == sessionID })?.attachments ?? []
-                Button(newLabel("attachmentEarlier")) {
-                    perform(sessionID: sessionID) { try chat.moveAttachment(item.id, by: -1, sessionID: sessionID) }
-                }.disabled(items.first?.id == item.id)
-                Button(newLabel("attachmentLater")) {
-                    perform(sessionID: sessionID) { try chat.moveAttachment(item.id, by: 1, sessionID: sessionID) }
-                }.disabled(items.last?.id == item.id)
-                Button(label("remove", "移除")) { perform(sessionID: sessionID) { try chat.removeAttachment(item.id, sessionID: sessionID) } }
+                WorkbenchMenu(more) { attachmentActions(item, sessionID) } label: { Image(systemName: "ellipsis") }
+                    .buttonStyle(ChatChromeIconStyle(diameter: 28)).accessibilityLabel(more).help(more).padding(.leading, 4)
             }
-        }.font(.caption).padding(6).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        }.frame(height: 36)
+            .modifier(WorkbenchGestureFeedback(shape: WorkbenchControlShape.block, ink: palette.foregroundColor, hoverOpacity: WorkbenchDesign.Ink.hover))
             .chatMeasured("attachment-\(item.id.uuidString)", probe: layoutProbe)
     }
 
