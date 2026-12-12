@@ -206,7 +206,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
     /// A preview borrows one installation at a time, never the execution bindings.
     /// Execution will resolve it again because files may change after confirmation.
-    func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind) async throws {
+    func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind, hasReference: Bool) async throws {
         let identity = node.parameters["modelID"]?.string ?? ""
         guard !identity.isEmpty else {
             throw WorkflowIssue("Model selection required", code: "state.failure.installedModelRequiredForNode")
@@ -220,8 +220,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             try validate(binding: binding, node: node)
             if let capability = binding.imageRecipe?.capability, WorkflowModelRoutes.isImage(node.operationID) {
                 let p = node.parameters
+                let envelope = !hasReference && p["projectImageProfile"]?.string == ImageExecutionCapability.verified512.profile.identifier
+                    ? ImageExecutionCapability.verified512 : capability
                 do {
-                    try capability.validateParameters(width: p["width"]?.integer ?? 512, height: p["height"]?.integer ?? 512,
+                    try envelope.validateParameters(width: p["width"]?.integer ?? 512, height: p["height"]?.integer ?? 512,
                         steps: p["steps"]?.integer ?? capability.steps, guidanceScale: Float(p["guidance"]?.decimal ?? 1))
                 } catch {
                     if capability != .flux2Dev, p["steps"]?.integer != capability.steps {

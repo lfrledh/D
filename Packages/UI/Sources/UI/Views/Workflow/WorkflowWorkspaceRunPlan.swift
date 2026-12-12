@@ -17,8 +17,10 @@ import SwiftUI
     private struct CheckID: Equatable {
         let draft: UUID
         let batch: Bool
+        let attempt: Int
     }
-    private var checkID: CheckID { CheckID(draft: draft.id, batch: options.batch) }
+    @State private var attempt = 0
+    private var checkID: CheckID { CheckID(draft: draft.id, batch: options.batch, attempt: attempt) }
     @State private var checked: CheckID?
     @State private var blocker: WorkflowIssue?
     private var ready: Bool { current && checked == checkID && blocker == nil }
@@ -47,15 +49,18 @@ import SwiftUI
                     }
                     if current && checked != checkID {
                         Text(workflowText(language, "state.model.checkingFiles"))
-                    } else if let blocker, let id = blocker.nodeID {
-                        Label(name(id), systemImage: "exclamationmark.triangle")
-                        if let port = blocker.port, blocker.code == "workflow.plan.connectInput" {
+                    } else if let blocker {
+                        if let id = blocker.nodeID {
+                            Label(name(id), systemImage: "exclamationmark.triangle")
+                        }
+                        if let id = blocker.nodeID, let port = blocker.port, blocker.code == "workflow.plan.connectInput" {
                             let label = WorkflowHumanPresentation.port(port, nodeID: id, graph: draft.graph,
                                 controller: controller, input: true, language: language)
                             Text(workflowText(language, "workflow.plan.connectInput", arguments: ["port": label]))
                         } else {
                             WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
                         }
+                        Button(workflowText(language, "workflow.host.retry")) { attempt += 1 }
                         if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
                             Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
                         }

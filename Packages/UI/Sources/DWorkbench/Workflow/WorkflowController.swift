@@ -1453,46 +1453,72 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             $0.node.id == nodeID && $0.signature == signature && [.completed, .partial].contains($0.status) && (inputs == nil || $0.inputs == inputs)
         }
     }
-    /// Inspect only calls selected by the scope. Branches, iterations and tools
-    /// retain their execution-time binding; a cached result needs no model lease.
+    /// Check the selected calls and unconditional invocations, without entering
+    /// unselected branches or assuming that a map has a nonempty input.
     public func previewIssue(in slice: WorkflowScopeSlice, allowReuse: Bool) async -> WorkflowIssue? {
         guard let graph = rootGraph else { return WorkflowIssue("No graph", code: "workflow.issue.workflowRequired") }
-        // A range boundary is a connection too. Its historical value is selected
-        // separately; do not validate a fabricated empty value for a wired port.
-        for step in slice.plan.steps {
+        let plan: WorkflowPlan
+        do {
+            plan = try WorkflowPlanBinding.freeze(slice.plan, defaults: services.capturedModelDefaults(), registry: registry)
+        } catch {
+            return (error as? WorkflowIssue) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")
+        }
+        let frozen = services.freezeModels(in: graph)
+        var outputs: [UUID: [String: WorkflowValue]] = [:]
+        var pending: [(WorkflowPlannedStep, UUID)] = []
+        func collect(_ step: WorkflowPlannedStep, owner: UUID) {
+            pending.append((step, owner))
+            if case .invoke(_, let body) = step.kind {
+                for inner in body.steps { collect(inner, owner: owner) }
+            }
+        }
+        // The compiler supplies dependency order. Reuse is safe to predict only
+        // if all upstream versions are already known, including a shared diamond.
+        for step in plan.steps {
+            if allowReuse, !runs.isEmpty, case .call = step.kind {
+                var inputs: [String: WorkflowValue] = [:]
+                for edge in step.inputs { inputs[edge.port] = outputs[edge.sourceNode]?[edge.sourcePort] }
+                if inputs.count == step.inputs.count,
+                   let cached = reusable(nodeID: step.id, graph: frozen, inputs: inputs), cached.node == step.node {
+                    outputs[step.id] = cached.outputs
+                    continue
+                }
+            }
+            collect(step, owner: step.id)
+        }
+        for (step, owner) in pending {
             let node = step.node
-            let ports = Set(graph.connections.lazy.filter { $0.targetNode == node.id }.map(\.targetPort))
-            if let input = registry.definition(for: node, tools: tools)?.inputs.first(where: { $0.required && !ports.contains($0.id) }) {
-                return WorkflowIssue("Missing required connection", nodeID: node.id, port: input.id,
+            let ports = Set(step.inputs.map(\.port))
+            if let port = registry.definition(for: node, tools: tools)?.inputs.first(where: { $0.required && !ports.contains($0.id) }) {
+                return WorkflowIssue("Missing required connection", nodeID: owner, port: port.id,
                                      code: "workflow.plan.connectInput")
             }
-            if case .call = step.kind, ports.isEmpty {
-                do { try registry.operation(node.operationID)?.validateResolvedInputs(node, [:]) }
-                catch {
-                    var issue = (error as? WorkflowIssue) ?? WorkflowIssue(error.localizedDescription, code: "workflow.validation.boundInputNotReady")
-                    issue.nodeID = node.id
-                    return issue
-                }
+            switch node.operationID {
+            case "d.asset.reference" where node.assetReference == nil:
+                return WorkflowIssue("Missing asset", nodeID: owner, code: "workflow.validation.projectAssetNotSelected")
+            case "d.text.rewrite" where !ports.contains("input") && node.parameters["fallbackText"]?.string?.isEmpty != false:
+                return WorkflowIssue("Missing rewrite input", nodeID: owner, code: "workflow.validation.rewriteTextEmpty")
+            case WorkflowModelRoutes.ace where !ports.contains("source") && ["cover", "repaint"].contains(node.parameters["mode"]?.string ?? ""):
+                return WorkflowIssue("Missing source audio", nodeID: owner, code: "workflow.input.aceSourceRequired")
+            default: break
+            }
+            if ["d.asset.export", "d.value.export"].contains(node.operationID), services.destination == nil {
+                return WorkflowIssue("Missing export destination", nodeID: owner, code: "workflow.issue.exportGrantRequired")
             }
             if WorkflowModelRoutes.isImage(node.operationID), !ports.contains("prompt"),
                node.parameters["promptText"]?.string?.isEmpty != false {
-                return WorkflowIssue("Missing prompt", nodeID: node.id, port: "prompt", code: "workflow.input.promptRequired")
+                return WorkflowIssue("Missing prompt", nodeID: owner, port: "prompt", code: "workflow.input.promptRequired")
             }
         }
-        let frozen = services.freezeModels(in: graph)
-        for step in slice.plan.steps {
-            guard case .call = step.kind,
-                  let kind = registry.operation(step.node.operationID)?.definition.modelKind,
-                  let node = frozen.nodes.first(where: { $0.id == step.id }) else { continue }
-            if allowReuse, let cached = reusable(nodeID: step.id, graph: frozen, inputs: nil),
-               cached.node == node, !isStale(cached) { continue }
+        for (step, owner) in pending {
+            guard case .call = step.kind, let kind = registry.operation(step.node.operationID)?.definition.modelKind else { continue }
             do {
                 try Task.checkCancellation()
-                try await services.checkPlannedModel(node, kind: kind)
+                try await services.checkPlannedModel(step.node, kind: kind, hasReference: step.inputs.contains { $0.port == "ref" })
             } catch {
                 var issue = (error as? WorkflowIssue) ?? WorkflowIssue.presentation(for: error)
                     ?? WorkflowIssue(error.localizedDescription, code: "state.model.installationUnavailable")
-                issue.nodeID = node.id
+                issue.nodeID = owner
                 return issue
             }
         }

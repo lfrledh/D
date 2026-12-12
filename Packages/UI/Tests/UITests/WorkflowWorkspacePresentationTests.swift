@@ -882,6 +882,31 @@ extension WorkflowWorkspacePresentationTests {
         try await f.close()
     }
 
+    @Test func previewRejectsMissingConnectionsAndMissingModelsWithoutStarting() async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(name: "Preview")
+        c.addNode(operationID: "d.image.resize")
+        let resize = try #require(c.graph?.nodes.last?.id)
+        c.addNode(operationID: "d.image.generate")
+        let image = try #require(c.graph?.nodes.last?.id)
+        func check(_ target: UUID) async throws -> WorkflowIssue? {
+            let draft = try WorkflowWorkspaceRunDraft(controller: c, target: target, mode: 0)
+            return await c.previewIssue(in: draft.slice, allowReuse: true)
+        }
+        let wire = try await check(resize)
+        #expect(wire?.nodeID == resize && wire?.port == "input" && wire?.code == "workflow.plan.connectInput")
+        #expect(try await check(image)?.code == "workflow.input.promptRequired")
+        c.addNode(operationID: "d.text.input")
+        let text = try #require(c.graph?.nodes.last?.id)
+        c.connect(source: text, sourcePort: "output", target: image, targetPort: "prompt")
+        let missing = try await check(image)
+        #expect(missing?.nodeID == image && missing?.code == "state.failure.installedModelRequiredForNode")
+        #expect(try await check(text) == nil)
+        #expect(c.runs.isEmpty)
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
     @Test(arguments:[0,1,2,3]) func workspaceDraftUsesRealBranchesWithoutChangingOwners(mode:Int) async throws {
         let f=try await RenderingWorkspaceFixture.make(), c=f.controller
         c.addExample("template")
@@ -890,6 +915,7 @@ extension WorkflowWorkspacePresentationTests {
         let before=await f.store.snapshot(),runs=c.runs,graphs=c.graphs,undo=c.canUndo
         let draft=try WorkflowWorkspaceRunDraft(controller:c,target:target,mode:mode)
         let expected:Set<UUID> = mode == 0 ? Set(graph.nodes.prefix(3).map(\.id)) : mode == 1 ? [target] : mode == 2 ? [target,graph.nodes[3].id] : [graph.nodes[3].id]
+        #expect(await c.previewIssue(in: draft.slice, allowReuse: mode == 0) == nil)
         #expect(Set(draft.slice.plan.steps.map(\.id)) == expected)
         #expect(draft.slice.boundaries.count == [0,2,2,1][mode])
         #expect(expected.isSubset(of:Set(draft.marks.keys)))
