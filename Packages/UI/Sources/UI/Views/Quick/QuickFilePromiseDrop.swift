@@ -85,7 +85,8 @@ struct QuickDropFileRead {
     @MainActor static func beginImages(_ providers: [NSItemProvider]) throws -> [Self]? {
         guard !providers.isEmpty, providers.allSatisfy({
             !$0.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
-            && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            && (!$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+                || $0.registeredTypeIdentifiers.contains(UTType.url.identifier))
             && $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
         }) else { return nil }
         let directory = try QuickDropStagingDirectory()
@@ -107,6 +108,10 @@ struct QuickDropFileRead {
                         guard let data, !data.isEmpty else { throw CocoaError(.fileReadUnknown) }
                         let file = directory.root.appendingPathComponent(UUID().uuidString)
                             .appendingPathExtension(type == UTType.png.identifier ? "png" : "jpg")
+                        let space = try directory.root.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+                        if let available = space.volumeAvailableCapacity, data.count >= available {
+                            throw CocoaError(.fileWriteOutOfSpace)
+                        }
                         try data.write(to: file, options: .withoutOverwriting)
                         sink.yield(QuickStagedDropFile(url: file, directory: directory))
                         sink.finish()
@@ -158,7 +163,7 @@ struct QuickDropFileRead {
         // internal/mixed D transfer must never reach NSFilePromiseReceiver.
         return items.allSatisfy { item in
             guard !item.types.contains(.init(UTType.workflowCanvasItem.identifier)),
-                  !item.types.contains(.fileURL) else { return false }
+                  !item.types.contains(.fileURL) || item.types.contains(promisedURL) else { return false }
             let types: [String]
             let legacy: Bool
             let hasPromise = item.types.contains(promisedURL) || item.types.contains { receiverTypes.contains($0.rawValue) }

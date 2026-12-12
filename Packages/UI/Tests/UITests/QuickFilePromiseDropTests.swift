@@ -157,6 +157,10 @@ struct QuickFilePromiseDropTests {
         #expect(!promise.types.contains(.fileURL) && !promise.types.contains(.png))
         #expect(!QuickFilePromiseAdmission.accepts(board, external: false))
         #expect(throws: (any Error).self) { try QuickFilePromiseAdmission.begin(board, external: false) }
+        let dual = imagePromise()
+        dual.setString("", forType: .fileURL)
+        board.clearContents(); board.writeObjects([dual])
+        #expect(QuickFilePromiseAdmission.accepts(board, external: true))
         let internalItem = NSPasteboardItem()
         internalItem.setData(Data("malformed".utf8), forType: .init(UTType.workflowCanvasItem.identifier))
         board.clearContents(); board.writeObjects([imagePromise(), internalItem])

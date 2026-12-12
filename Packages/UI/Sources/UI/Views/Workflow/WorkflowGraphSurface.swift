@@ -946,10 +946,10 @@ struct WorkflowGraphSurface: View {
         Task { @MainActor in
             do {
                 let files = try await QuickDropFileRead.consume(reads) {
-                    controller.isCurrent(target) && libraryDropIssues.token(for: scope) == token
+                    controller.isCurrent(target)
                 }
                 defer { withExtendedLifetime(files) {} }
-                guard !Task.isCancelled, controller.isCurrent(target), libraryDropIssues.token(for: scope) == token else { return }
+                guard !Task.isCancelled, controller.isCurrent(target) else { return }
                 _ = await acceptFileDrop(files.map(\.url), at: raw, scope: scope)
             } catch is CancellationError { return }
             catch {
