@@ -2,7 +2,9 @@
 
 ## 当前施工线 · D-RUN-01
 
-工作分支 `codex/ui-consolidated-20261020` 从 `239f4def` 接续，旧版已退出。先核 P7、P8、P16、P18，再按[任务单](tasks/D-RUN-01.md)实跑 W1–W10，最后核验 Release 和项目默认打开程序。证据目录为 `D-Development/AgentTrials/D-REL-01/run-20261212-run01`。不合 main，不接入节点外观分支。
+工作分支 `codex/ui-consolidated-20261020` 从 `239f4def` 接续。普通 Release **D 1.0 · 2026.12.13-0036**，生产 `34db5a6ff2d3b0eed9930e3d972a3b4ae0b7437c`。试用入口 `D-Development/AgentTrials/D-REL-01/run-20261212-run01/candidates/34db5a6ff2d3b0eed9930e3d972a3b4ae0b7437c/D.app`。系统查询的中英两份 .dproject 默认打开路径均为该包。旧包 c0734fbb 保留。
+
+[实跑矩阵与证据](tasks/D-RUN-01.md#交付矩阵) · [问题表](tasks/D-REL-01-issues.tsv)。P7、P8、P16、P18 已处理。隔离原生工作台跑到十个示例终点，九个达到目标，E02 的两个主题重复。保留 R060–065，实图及原始输出在本次 run 目录的 `review.html`。停在用户试用和独立审查。不合 main，不接入节点外观分支。
 
 ## D-FIX-06 交付时的记录
 
