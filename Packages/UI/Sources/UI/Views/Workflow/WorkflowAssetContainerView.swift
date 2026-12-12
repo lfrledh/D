@@ -53,7 +53,35 @@ import UniformTypeIdentifiers
     }
 }
 
+/// A retained canvas can be attached to an already open window without
+/// receiving a new SwiftUI appearance. Reconcile its rows on native update,
+/// after the current render, and discard superseded or detached callbacks.
+private struct ContainerRefresh: NSViewRepresentable {
+    let identity: ContainerRefreshIdentity
+    let refresh: @MainActor () -> Void
+
+    @MainActor final class Coordinator {
+        var requested: ContainerRefreshIdentity?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        guard coordinator.requested != identity else { return }
+        coordinator.requested = identity
+        DispatchQueue.main.async { [weak coordinator, identity, refresh] in
+            guard coordinator?.requested == identity else { return }
+            refresh()
+        }
+    }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.requested = nil
+    }
+}
+
 private struct ContainerRefreshIdentity: Equatable {
+    let presentation: ObjectIdentifier
     let owner: WorkflowAssetLibraryOwner?
     let graph: UUID?
     let path: [WorkflowBodyLocation]
@@ -419,10 +447,14 @@ struct ContainerProjectionIdentity: Equatable {
         }.font(.system(size: 11 * scale))
             .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)
             .contentShape(Rectangle())
-            .task(id: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
-                graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
-                revisions: controller.containerDisplayRevision(for: node), language: language?.effectiveLanguageIdentifier, languageRevision: language?.presentationContentRevision,
-                readable: controller.canReadLibraryMetadata)) { refresh() }
+            .background {
+                ContainerRefresh(identity: ContainerRefreshIdentity(presentation: ObjectIdentifier(presentation), owner: controller.assetLibraryOwner,
+                    graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
+                    revisions: controller.containerDisplayRevision(for: node), language: language?.effectiveLanguageIdentifier,
+                    languageRevision: language?.presentationContentRevision, readable: controller.canReadLibraryMetadata),
+                    refresh: refresh)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             .onChange(of: contentVisible) { _, visible in if !visible { presentation.playback.stop() } }
             .onDisappear { presentation.playback.stop() }
             .workbenchSheet(isPresented: settingsPresented, title: t("collectionSettings")) {
