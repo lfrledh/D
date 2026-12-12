@@ -204,6 +204,25 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         return values
     }
 
+    /// A preview borrows one installation at a time, never the execution bindings.
+    /// Execution will resolve it again because files may change after confirmation.
+    func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind) async throws {
+        let identity = node.parameters["modelID"]?.string ?? ""
+        guard !identity.isEmpty else {
+            throw WorkflowIssue("Model selection required", code: "state.failure.installedModelRequiredForNode")
+        }
+        let binding = try await resolveModel(kind, identity)
+        let check = Result {
+            try Task.checkCancellation()
+            guard binding.identity == identity else {
+                throw WorkflowIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
+            }
+            try validate(binding: binding, node: node)
+        }
+        await binding.release()
+        try check.get()
+    }
+
     public func prepare(_ graph: WorkflowGraph, nodes: [UUID]) async throws -> WorkflowGraph {
         guard bindings.isEmpty else { throw WorkflowIssue("上一运行的模型使用权尚未释放。", code: "workflow.issue.previousModelInUse") }
         cancelled = false

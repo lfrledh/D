@@ -14,6 +14,14 @@ import SwiftUI
     private func text(_ key: String) -> String { workspaceText(language, key) }
     private func key(_ boundary:WorkflowScopeBoundary)->String { boundary.destinationNodeID.uuidString+":"+boundary.destinationPort }
     private var current:Bool { draft.isCurrent(in:controller) }
+    private struct CheckID: Equatable {
+        let draft: UUID
+        let batch: Bool
+    }
+    private var checkID: CheckID { CheckID(draft: draft.id, batch: options.batch) }
+    @State private var checked: CheckID?
+    @State private var blocker: WorkflowIssue?
+    private var ready: Bool { current && checked == checkID && blocker == nil }
     private var pins:[WorkflowHistoricalInput] {
         draft.slice.boundaries.compactMap { boundary in
             guard let choice=options.choices[key(boundary)],controller.historicalCalls(for:boundary).contains(where:{$0.address == choice.address && $0.id == choice.stepID}) else { return nil }
@@ -37,6 +45,15 @@ import SwiftUI
                     if draft.mode >= 1 || options.batch {
                         ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
                     }
+                    if current && checked != checkID {
+                        Text(workflowText(language, "state.model.checkingFiles"))
+                    } else if let blocker, let id = blocker.nodeID {
+                        Label(name(id), systemImage: "exclamationmark.triangle")
+                        WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
+                        if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
+                            Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
+                        }
+                    }
                     DisclosureGroup(workflowText(language, "workflow.dock.steps")) {
                     let layers=WorkflowWorkspaceRunDraft.layers(draft.slice.plan)
                     ForEach(layers.indices,id:\.self) { index in
@@ -50,9 +67,10 @@ import SwiftUI
                                         .help(mark.kind == .mayReuse ? text("mayReuse.help") : mark.title(language))
                                 }
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
-                                    let modelID=step.node.parameters["modelID"]?.string ?? draft.defaults[kind.rawValue]
+                                    let selected = step.node.parameters["modelID"]?.string ?? ""
+                                    let modelID = selected.isEmpty ? draft.defaults[kind.rawValue] : selected
                                     WorkbenchModelCard(definition:definition,modelID:modelID,choices:controller.modelChoices,
-                                        status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:step.node.parameters["modelID"]?.string == nil)
+                                        status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:selected.isEmpty)
                                 }
                             }
                         }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
@@ -67,7 +85,7 @@ import SwiftUI
                 Button(workflowText(language, "workflow.dock.settings"), action: settings)
                 Spacer()
                 Button(options.batch ? text("batchStart") + " ×\(options.repetitions)" : text("submit"),systemImage:"play.fill") {
-                    guard current else { return }
+                    guard ready else { return }
                     let inputs=pins, isBatch=options.batch, count=options.repetitions, selectedSeed=options.seedStrategy
                     guard (!options.batch && draft.mode == 0) || inputs.count == draft.slice.boundaries.count else { return }
                     close()
@@ -83,10 +101,19 @@ import SwiftUI
                         else { await controller.runScoped(draft.selection,pins:inputs,expectedGraphID:draft.graph.id,expectedRevision:draft.graph.revision) }
                     }
                 }.buttonStyle(WorkbenchPrimaryButtonStyle())
-                    .disabled(!current || !controller.canEditCanvas || controller.isRunning || ((draft.mode >= 1 || options.batch) && pins.count != draft.slice.boundaries.count))
+                    .disabled(!ready || !controller.canEditCanvas || controller.isRunning || ((draft.mode >= 1 || options.batch) && pins.count != draft.slice.boundaries.count))
                     .accessibilityIdentifier("workflow-run-preview-submit")
             }.environment(\.workbenchActionHeight, 36)
         }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle())
+            .task(id: checkID) {
+                let id = checkID
+                checked = nil
+                guard current else { return }
+                let issue = await controller.previewIssue(in: draft.slice, allowReuse: draft.mode == 0 && !id.batch)
+                guard !Task.isCancelled, current, id == checkID else { return }
+                blocker = issue
+                checked = id
+            }
             .onChange(of:options.choices, initial: true) { _,_ in
                 var labels:[UUID:String]=[:]
                 for boundary in draft.slice.boundaries {

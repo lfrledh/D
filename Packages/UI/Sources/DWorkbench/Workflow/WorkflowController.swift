@@ -1453,6 +1453,30 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             $0.node.id == nodeID && $0.signature == signature && [.completed, .partial].contains($0.status) && (inputs == nil || $0.inputs == inputs)
         }
     }
+    /// Inspect only calls selected by the scope. Branches, iterations and tools
+    /// retain their execution-time binding; a cached result needs no model lease.
+    public func previewIssue(in slice: WorkflowScopeSlice, allowReuse: Bool) async -> WorkflowIssue? {
+        guard let graph = rootGraph else { return WorkflowIssue("No graph", code: "workflow.issue.workflowRequired") }
+        let frozen = services.freezeModels(in: graph)
+        for step in slice.plan.steps {
+            guard case .call = step.kind,
+                  let kind = registry.operation(step.node.operationID)?.definition.modelKind,
+                  let node = frozen.nodes.first(where: { $0.id == step.id }) else { continue }
+            if allowReuse, let cached = reusable(nodeID: step.id, graph: frozen, inputs: nil),
+               cached.node == node, !isStale(cached) { continue }
+            do {
+                try Task.checkCancellation()
+                try await services.checkPlannedModel(node, kind: kind)
+            } catch {
+                var issue = (error as? WorkflowIssue) ?? WorkflowIssue.presentation(for: error)
+                    ?? WorkflowIssue(error.localizedDescription, code: "state.model.installationUnavailable")
+                issue.nodeID = node.id
+                return issue
+            }
+        }
+        return nil
+    }
+
     public func plan(target: UUID, only: Bool) throws -> [String] {
         guard bodyPath.isEmpty else { throw WorkflowIssue("局部流程是编辑模板；请返回外层运行，或在运行详情选择具体调用。", code: "workflow.issue.localGraphTemplateOnly") }
         guard let graph else { throw WorkflowIssue("请先创建流程。", code: "workflow.issue.workflowRequired") }
