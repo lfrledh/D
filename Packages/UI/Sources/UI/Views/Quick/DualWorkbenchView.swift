@@ -753,7 +753,7 @@ public struct DualWorkbenchView: View {
         }
         .onChange(of: libraryVisible) { _, shown in if shown { model.beginNavigationIntent() } }
         .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : CommonText.library.text(language),
-            size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), onDismiss: finishLibraryDismissal) {
+            size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), positionID: modelPickerCategory == nil ? "library" : "picker", onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
                     Text(t("checkingModel"))
@@ -862,7 +862,7 @@ public struct DualWorkbenchView: View {
     }
     private var presentedWorkspace: some View {
         workspacePanels
-        .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), onDismiss: restoreLibraryIfNeeded) {
+        .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), positionID: library.workspace == "downloads" ? "downloads" : "models", onDismiss: restoreLibraryIfNeeded) {
             ModelLibraryView(model: library)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }

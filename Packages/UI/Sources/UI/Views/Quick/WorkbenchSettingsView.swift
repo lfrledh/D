@@ -222,6 +222,7 @@ public struct WorkbenchSettingsView: View {
                     Text(title(selected)).workbenchSheetFont(WorkbenchDesign.Font.sheetTitle, weight: .semibold)
                     Spacer()
                     WorkbenchFeatureGuideButton(store: featureHelp)
+                        .background(WorkbenchPanelTitleControl())
                 }.padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 if chat != nil && !isChatContextValid() {
                     Text(text("targetChanged2")).foregroundStyle(.red).padding(.horizontal, WorkbenchDesign.Sheet.headingInset)

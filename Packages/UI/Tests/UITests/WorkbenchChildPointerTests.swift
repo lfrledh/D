@@ -117,10 +117,10 @@ import Testing
         host.layoutSubtreeIfNeeded()
         return (window, panel, host, root)
     }
-    private func event(_ point: CGPoint, window: NSWindow, type: NSEvent.EventType = .leftMouseDown) throws -> NSEvent {
+    private func event(_ point: CGPoint, window: NSWindow, type: NSEvent.EventType = .leftMouseDown, clicks: Int = 1) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-            context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            context: nil, eventNumber: 1, clickCount: clicks, pressure: type == .leftMouseDown ? 1 : 0))
     }
     private func route(_ point: CGPoint, window: NSWindow) throws -> NSView {
         let frame = try #require(window.contentView?.superview)
@@ -128,6 +128,50 @@ import Testing
         hit.mouseDown(with: try event(point, window: window))
         hit.mouseUp(with: try event(point, window: window, type: .leftMouseUp))
         return hit
+    }
+
+    @Test func titleDragClampsRemembersAndDoubleClickCenters() throws {
+        let (window, panel, host, root) = try fixture()
+        defer { panel.close(); window.close(); try? FileManager.default.removeItem(at: root) }
+        let surface = try #require(host.superview)
+        func titlePoint(_ view: NSView) throws -> CGPoint {
+            let parent = try #require(view.superview)
+            return parent.convert(CGPoint(x: view.frame.midX, y: view.frame.minY + 22), to: nil)
+        }
+        func target(_ point: CGPoint) throws -> NSView {
+            let parent = try #require(surface.superview)
+            return try #require(surface.hitTest(parent.convert(point, from: nil)))
+        }
+        for dx in [-1.0, 1.0] { for dy in [-1.0, 1.0] {
+            let start = try titlePoint(host)
+            let destination = surface.convert(CGPoint(x: dx * 3000, y: dy * 3000), to: nil)
+            let hit = try target(start)
+            #expect(hit === surface)
+            hit.mouseDown(with: try event(start, window: window))
+            hit.mouseDragged(with: try event(destination, window: window, type: .leftMouseDragged))
+            hit.mouseUp(with: try event(destination, window: window, type: .leftMouseUp))
+            #expect((dx < 0 ? host.frame.minX : surface.bounds.width - host.frame.maxX) == 8)
+            #expect((dy < 0 ? host.frame.minY : surface.bounds.height - host.frame.maxY) == 8)
+        } }
+        let close = surface.convert(CGPoint(x: host.frame.maxX - 32, y: host.frame.minY + 26), to: nil)
+        let closeTarget = try target(close)
+        #expect(closeTarget !== surface)
+        let saved = host.frame.origin
+        panel.close()
+        let next = try #require(WorkbenchChildPanelHandle(owner: window, title: "Second", content: AnyView(Text("Second")),
+            preferences: ChatDisplayPreferencesState(appearanceDirectory: root), language: nil))
+        defer { next.close() }
+        let mounted = try #require(WorkbenchChildPanels.frontmostSurface(on: window))
+        mounted.layoutSubtreeIfNeeded()
+        let child = try #require(mounted.subviews.compactMap { $0 as? WorkbenchChildHostingView }.first)
+        child.layoutSubtreeIfNeeded()
+        #expect(child.frame.origin == saved)
+        window.setContentSize(CGSize(width: 900, height: 680))
+        window.contentView?.layoutSubtreeIfNeeded(); mounted.layoutSubtreeIfNeeded()
+        #expect(mounted.bounds.insetBy(dx: 8, dy: 8).contains(child.frame))
+        let point = try titlePoint(child)
+        mounted.mouseDown(with: try event(point, window: window, clicks: 2))
+        #expect(child.frame.midX == mounted.bounds.midX && child.frame.midY == mounted.bounds.midY)
     }
 
     @Test func visibleBlankAreasAndForwardedEventsAreInternalAfterResize() throws {

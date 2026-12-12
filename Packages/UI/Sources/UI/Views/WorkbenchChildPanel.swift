@@ -398,12 +398,35 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.detach(); view.receive = { _ in false } }
 }
 
+/// Mirrors the title button's actual frame without becoming an event target.
+struct WorkbenchPanelTitleControl: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let panel = view as? WorkbenchChildOverlay { panel.controls.add(self); return }
+                ancestor = view.superview
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
 /// B is a native hit-test barrier. AppKit keeps the entire mouse gesture here,
 /// including a drag out of the parent. C never reaches this view.
 @MainActor private final class WorkbenchChildOverlay: NSView {
     let gate: WorkbenchChildCloseGate
     let host: WorkbenchChildHostingView
     var size: WorkbenchChildPanelSize
+    private static var positions: [String: CGPoint] = [:]
+    let controls = NSHashTable<NSView>.weakObjects()
+    var positionID = "viewer" { didSet { if oldValue != positionID { drag = nil; needsLayout = true } } }
+    private var positionKey: String { contentIsSettings || size.includesNavigationHeader ? "settings" : positionID }
+    private var drag: (point: CGPoint, origin: CGPoint)?
     var contentIsSettings = false { didSet { if oldValue != contentIsSettings { needsLayout = true } } }
     weak var previousResponder: NSResponder?
     weak var previousEditorDelegate: AnyObject?
@@ -427,14 +450,50 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     override func layout() {
         super.layout()
         let resolved = (contentIsSettings ? WorkbenchChildPanelSize.settings : size).resolve(in: bounds.size)
-        host.frame = .init(x: (bounds.width - resolved.width) / 2, y: (bounds.height - resolved.height) / 2,
-                           width: resolved.width, height: resolved.height)
+        let center = CGPoint(x: bounds.midX - resolved.width / 2, y: bounds.midY - resolved.height / 2)
+        let remembered = Self.positions[positionKey]
+        let origin = clamped(remembered ?? center, size: resolved)
+        host.frame = CGRect(origin: origin, size: resolved)
+        if remembered != nil && bounds.width >= 16 && bounds.height >= 16 { Self.positions[positionKey] = origin }
+    }
+    private func clamped(_ point: CGPoint, size: CGSize) -> CGPoint {
+        let dx = min(8, max(0, (bounds.width - size.width) / 2))
+        let dy = min(8, max(0, (bounds.height - size.height) / 2))
+        return CGPoint(x: max(bounds.minX + dx, min(point.x, bounds.maxX - size.width - dx)),
+                       y: max(bounds.minY + dy, min(point.y, bounds.maxY - size.height - dy)))
+    }
+    private var canMovePanel: Bool {
+        guard let window else { return false }
+        return gate.isCurrentSurface() && !gate.asksToClose && !gate.saving && !WorkbenchPopupOverlay.isPresented(on: window)
+    }
+    private func onTitle(_ point: CGPoint) -> Bool {
+        guard host.frame.contains(point), point.y < host.frame.minY + 44 else { return false }
+        let live = controls.allObjects.filter { $0.window === window && $0.isDescendant(of: host) && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty }
+        guard !live.isEmpty else { return false }
+        return !live.contains { $0.bounds.contains($0.convert(point, from: self)) }
+    }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        guard hit === self || hit === host || hit.isDescendant(of: host), canMovePanel,
+              onTitle(convert(point, from: superview)) else { return hit }
+        return self
     }
     override func mouseDown(with event: NSEvent) {
+        drag = nil
         guard let window, event.window === window,
               window.attachedSheet == nil, NSApp.modalWindow == nil, !(NSApp.keyWindow is NSSavePanel),
               WorkbenchChildPanels.top(on: window) === self,
               !WorkbenchPopupOverlay.isPresented(on: window) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if event.type == .leftMouseDown, canMovePanel, onTitle(point) {
+            if event.clickCount == 2 {
+                Self.positions.removeValue(forKey: positionKey)
+                needsLayout = true
+                layoutSubtreeIfNeeded()
+            } else { drag = (point, host.frame.origin) }
+            return
+        }
         // SwiftUI's noninteractive title/padding can hit this barrier directly,
         // or an inner NSView can forward an unhandled mouseDown here. Neither is
         // an outside click. Use the current hosting surface, not the child hit,
@@ -445,8 +504,15 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
     }
     override func rightMouseDown(with event: NSEvent) { mouseDown(with: event) }
     override func otherMouseDown(with event: NSEvent) { mouseDown(with: event) }
-    override func mouseDragged(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) {}
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = drag, event.window === window, canMovePanel else { drag = nil; return }
+        let point = convert(event.locationInWindow, from: nil)
+        let origin = clamped(CGPoint(x: start.origin.x + point.x - start.point.x,
+                                     y: start.origin.y + point.y - start.point.y), size: host.frame.size)
+        Self.positions[positionKey] = origin
+        host.setFrameOrigin(origin)
+    }
+    override func mouseUp(with event: NSEvent) { drag = nil }
     override func scrollWheel(with event: NSEvent) {}
 }
 
@@ -467,6 +533,7 @@ struct WorkbenchChildFileDrop: NSViewRepresentable {
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
         overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader, tint: size.tint).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
+        overlay.positionID = size.tint == .standard ? "alert" : "viewer"
         gate.commit = { [weak self] in self?.close() }
         WorkbenchPopupOverlay.dismissForNewPanel(on: owner)
         overlay.captureFocus(owner)
@@ -530,6 +597,7 @@ private struct WorkbenchChildSurface: View {
                     .buttonStyle(WorkbenchIconButtonStyle(diameter: WorkbenchDesign.Height.control))
                     .accessibilityLabel(title.isEmpty ? CommonText.closePanel.text(language) : t("closeNamed").replacingOccurrences(of: "{name}", with: title))
                     .help(CommonText.closePanel.text(language)).accessibilityIdentifier("child-panel-close")
+                    .background(WorkbenchPanelTitleControl())
                 }
                 .padding(.horizontal, WorkbenchDesign.Sheet.headingInset)
                 .padding(.bottom, WorkbenchDesign.Space.block)
@@ -649,6 +717,7 @@ private struct ChildProtection: NSViewRepresentable {
 }
 
 private struct ChildPresentation: NSViewRepresentable {
+    let positionID: String
     let identity: AnyHashable?
     let content: AnyView?
     let title: String
@@ -657,12 +726,14 @@ private struct ChildPresentation: NSViewRepresentable {
     let onDismiss: (() -> Void)?
     func makeNSView(context: Context) -> Marker { Marker() }
     func updateNSView(_ marker: Marker, context: Context) {
+        marker.positionID = positionID
         marker.configure(identity: identity, content: content, title: title, size: size,
                          environment: context.environment, close: close, onDismiss: onDismiss)
     }
     static func dismantleNSView(_ marker: Marker, coordinator: ()) { DispatchQueue.main.async { marker.invalidate() } }
     @MainActor final class Marker: NSView {
         private var overlay: WorkbenchChildOverlay?
+        var positionID = ""
         private var currentID: AnyHashable?
         private var nextID: AnyHashable?
         private var nextContent: AnyView?
@@ -701,10 +772,11 @@ private struct ChildPresentation: NSViewRepresentable {
                     current.contentIsSettings = value
                 })
                 .modifier(WorkbenchVisualBridge(context: visual)))
-            if let overlay { overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
+            if let overlay { overlay.positionID = positionID; overlay.host.rootView = surface; overlay.size = nextSize; overlay.needsLayout = true }
             else {
                 let panel = WorkbenchChildOverlay(content: surface, gate: gate, size: nextSize)
                 WorkbenchPopupOverlay.dismissForNewPanel(on: window)
+                panel.positionID = positionID
                 panel.captureFocus(window); panel.frame = root.bounds
                 overlay = panel; root.addSubview(panel, positioned: .above, relativeTo: nil)
                 WorkbenchChildPanels.add(panel); panel.needsLayout = true
@@ -761,16 +833,16 @@ extension View {
     func workbenchCloseProtection(isDirty: Bool, isSaving: Bool = false, allowsDiscard: Bool = true, save: (() async throws -> Void)? = nil) -> some View {
         background(ChildProtection(dirty: isDirty, busy: isSaving, allowsDiscard: allowsDiscard, save: save).frame(width: 0, height: 0))
     }
-    public func workbenchSheet<Content: View>(isPresented: Binding<Bool>, title: String = "", size: WorkbenchChildPanelSize = .init(),
+    public func workbenchSheet<Content: View>(isPresented: Binding<Bool>, title: String = "", size: WorkbenchChildPanelSize = .init(), positionID: String? = nil,
                                       onDismiss: (() -> Void)? = nil, @ViewBuilder content: () -> Content) -> some View {
-        background(ChildPresentation(identity: isPresented.wrappedValue ? AnyHashable(true) : nil,
+        background(ChildPresentation(positionID: positionID ?? String(reflecting: Content.self), identity: isPresented.wrappedValue ? AnyHashable(true) : nil,
             content: isPresented.wrappedValue ? AnyView(content()) : nil, title: title, size: size,
             close: { isPresented.wrappedValue = false }, onDismiss: onDismiss).frame(width: 0, height: 0))
     }
-    public func workbenchSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", size: WorkbenchChildPanelSize = .init(),
+    public func workbenchSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, title: String = "", size: WorkbenchChildPanelSize = .init(), positionID: String? = nil,
                                                          onDismiss: (() -> Void)? = nil, @ViewBuilder content: (Item) -> Content) -> some View {
         let capturedID = item.wrappedValue?.id
-        return background(ChildPresentation(identity: item.wrappedValue.map { AnyHashable($0.id) },
+        return background(ChildPresentation(positionID: positionID ?? String(reflecting: Content.self), identity: item.wrappedValue.map { AnyHashable($0.id) },
             content: item.wrappedValue.map { AnyView(content($0)) }, title: title, size: size,
             close: { if item.wrappedValue?.id == capturedID { item.wrappedValue = nil } }, onDismiss: onDismiss).frame(width: 0, height: 0))
     }
