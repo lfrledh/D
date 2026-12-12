@@ -14,6 +14,45 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         return false
     }
 
+    @MainActor func testQuickMediaSidebarRoundTrips() throws {
+        continueAfterFailure = false
+        for language in ["en", "zh-Hans"] {
+            let app = XCUIApplication()
+            app.launchEnvironment["D_UI_TEST_SESSION"] = UUID().uuidString
+            app.launchArguments = ["-workbench.projectBookmark.v1", "UI-test-no-project", "-ApplePersistenceIgnoreState", "YES", "-D.UILanguage.Selection", language]
+            app.launch()
+            defer { app.terminate() }
+            let window = app.windows.matching(identifier: "workbench").firstMatch
+            let items = window.descendants(matching: .any)
+            XCTAssertTrue(items["workbench-entry-quick"].waitForExistence(timeout: 15))
+            items["workbench-entry-quick"].click()
+            for category in ["image", "video", "audio"] {
+                items["quick-category-" + category].click()
+                for name in ["quick-settings-toggle", "quick-assets-toggle"] {
+                    let toggle = items[name].firstMatch, plate = items[name + "-plate"].firstMatch
+                    XCTAssertTrue(plate.waitForExistence(timeout: 5))
+                    @MainActor func check(_ open: Bool) {
+                        XCTAssertTrue(awaitValue { toggle.isEnabled && toggle.isHittable && toggle.value as? String == (language == "en" ? (open ? "Expanded" : "Collapsed") : (open ? "已展开" : "已收起")) },
+                                      "\(language) \(category) \(name) open=\(open) \(plate.frame)")
+                    }
+                    if toggle.value as? String == (language == "en" ? "Collapsed" : "已收起") { toggle.click(); check(true) }
+                    for _ in 0..<(language == "en" ? 10 : 3) {
+                        for next in [false, true, false, true] { toggle.click(); check(next) }
+                    }
+                    if language == "en" {
+                        // The location of the two centres remains fixed across the transition.
+                        let point = toggle.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+                        for i in 0..<20 {
+                            point.click()
+                            RunLoop.main.run(until: Date().addingTimeInterval(i.isMultiple(of: 2) ? 0.08 : 0.36))
+                            check(!i.isMultiple(of: 2))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor func testNativeSidebarAndNavigationGeometry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

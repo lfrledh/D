@@ -485,11 +485,8 @@ struct QuickGenerationView: View {
             let stopping = quick.isRunning
             let retry = !stopping && (quick.pendingSaveRunID != nil || quick.saveIssue != nil)
             let name = stopping ? CommonText.stopGeneration.text(language) : retry ? CommonText.retrySaving.text(language) : workflowText(language, "quick.action.generate")
-            Button {
-                if stopping { Task { await quick.cancel() } }
-                else if retry { Task { await quick.retrySave() } }
-                else { submitDraft() }
-            } label: {
+            let canPerform = stopping || retry || quick.canStart
+            let plate =
                 ZStack {
                     actionLabel(workflowText(language, "quick.action.generate"), symbol: "sparkles", size: WorkbenchDesign.Icon.tool, shortcut: true).hidden()
                     actionLabel(name, symbol: stopping ? "stop.fill" : retry ? "arrow.clockwise" : "sparkles",
@@ -497,8 +494,21 @@ struct QuickGenerationView: View {
                 }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Control.rowControl)
                     .foregroundStyle(stopping ? palette.foregroundColor : palette.canvasColor)
                     .background(stopping ? palette.ink(WorkbenchDesign.Ink.iconHover) : palette.accentColor, in: WorkbenchControlShape.capsule)
-            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).disabled(!stopping && !retry && !quick.canStart)
-                .opacity(!stopping && !retry && !quick.canStart ? WorkbenchDesign.Ink.disabled : 1)
+            // Keep the unavailable action out of the retained host's live button tree.
+            // The disabled accessibility representation still describes it to VoiceOver.
+            Group {
+                if canPerform {
+                    Button {
+                        if stopping { Task { await quick.cancel() } }
+                        else if retry { Task { await quick.retrySave() } }
+                        else if quick.canStart { submitDraft() }
+                    } label: { plate }
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                } else {
+                    plate.opacity(WorkbenchDesign.Ink.disabled)
+                        .accessibilityRepresentation { Button(name) {}.disabled(true) }
+                }
+            }
                 .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
                 .help(visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
         }.frame(height: WorkbenchDesign.Control.rowControl)
