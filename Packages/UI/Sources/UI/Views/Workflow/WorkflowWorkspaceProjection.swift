@@ -154,6 +154,8 @@ struct WorkflowWorkspaceRunOptions: Equatable {
 
 struct WorkflowWorkspaceRunDraft: Identifiable {
     let id = UUID()
+    var checkedBatch: Bool?
+    var blocker: WorkflowIssue?
     let owner: ObjectIdentifier
     let project: UUID?
     let instance: UUID?

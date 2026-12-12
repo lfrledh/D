@@ -754,7 +754,8 @@ public struct WorkflowCanvasView: View {
             if let draft = workspaceDraft {
                 WorkflowWorkspaceRunPlan(controller: controller, draft: draft, close: { workspaceDraft = nil },
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
-                    options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true })
+                    options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true },
+                    recheck: { presentWorkspacePlan(draft.target, mode: draft.mode) })
                     .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
                     .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous), tint: .runPlan)
             } else if runSettingsVisible {
@@ -1804,7 +1805,23 @@ public struct WorkflowCanvasView: View {
     }
     private func presentWorkspacePlan(_ node:UUID,mode:Int) {
         guard !isReadOnly else { return }
-        do { planInputLabels=[:];workspaceDraft=try .init(controller:controller,target:node,mode:mode);activityVisible=false;runSettingsVisible=false }
+        do {
+            // Opening a plan is an explicit action. A retained host can switch
+            // projects without delivering another appearance callback.
+            let draft = try WorkflowWorkspaceRunDraft(controller: controller, target: node, mode: mode)
+            let batch = runOptions.batch
+            planInputLabels = [:]
+            workspaceDraft = draft
+            activityVisible = false
+            runSettingsVisible = false
+            Task { @MainActor in
+                guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller) else { return }
+                let issue = await controller.previewIssue(in: draft.slice, allowReuse: mode == 0 && !batch)
+                guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller), batch == runOptions.batch else { return }
+                workspaceDraft?.blocker = issue
+                workspaceDraft?.checkedBatch = batch
+            }
+        }
         catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")); workspaceDraft=nil; activityVisible=true; recordsDetail=false; runSettingsVisible=false }
     }
     private func openValue(_ value:WorkflowValue,_ call:WorkflowCallReference,_ title:String, port: String? = nil, side: WorkflowViewerValueSide = .output) {

@@ -14,16 +14,8 @@ import SwiftUI
     private func text(_ key: String) -> String { workspaceText(language, key) }
     private func key(_ boundary:WorkflowScopeBoundary)->String { boundary.destinationNodeID.uuidString+":"+boundary.destinationPort }
     private var current:Bool { draft.isCurrent(in:controller) }
-    private struct CheckID: Equatable {
-        let draft: UUID
-        let batch: Bool
-        let attempt: Int
-    }
-    @State private var attempt = 0
-    private var checkID: CheckID { CheckID(draft: draft.id, batch: options.batch, attempt: attempt) }
-    @State private var checked: CheckID?
-    @State private var blocker: WorkflowIssue?
-    private var ready: Bool { current && checked == checkID && blocker == nil }
+    let recheck: () -> Void
+    private var ready: Bool { current && draft.checkedBatch == options.batch && draft.blocker == nil }
     private var pins:[WorkflowHistoricalInput] {
         draft.slice.boundaries.compactMap { boundary in
             guard let choice=options.choices[key(boundary)],controller.historicalCalls(for:boundary).contains(where:{$0.address == choice.address && $0.id == choice.stepID}) else { return nil }
@@ -47,9 +39,9 @@ import SwiftUI
                     if draft.mode >= 1 || options.batch {
                         ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
                     }
-                    if current && checked != checkID {
+                    if current && draft.checkedBatch != options.batch {
                         Text(workflowText(language, "state.model.checkingFiles"))
-                    } else if let blocker {
+                    } else if let blocker = draft.blocker {
                         if let id = blocker.nodeID {
                             Label(name(id), systemImage: "exclamationmark.triangle")
                         }
@@ -60,7 +52,7 @@ import SwiftUI
                         } else {
                             WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
                         }
-                        Button(workflowText(language, "workflow.host.retry")) { attempt += 1 }
+                        Button(workflowText(language, "workflow.host.retry"), action: recheck)
                         if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
                             Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
                         }
@@ -116,15 +108,6 @@ import SwiftUI
                     .accessibilityIdentifier("workflow-run-preview-submit")
             }.environment(\.workbenchActionHeight, 36)
         }.padding(WorkbenchDesign.Space.contentInset).buttonStyle(WorkbenchGlassButtonStyle())
-            .task(id: checkID) {
-                let id = checkID
-                checked = nil
-                guard current else { return }
-                let issue = await controller.previewIssue(in: draft.slice, allowReuse: draft.mode == 0 && !id.batch)
-                guard !Task.isCancelled, current, id == checkID else { return }
-                blocker = issue
-                checked = id
-            }
             .onChange(of:options.choices, initial: true) { _,_ in
                 var labels:[UUID:String]=[:]
                 for boundary in draft.slice.boundaries {
