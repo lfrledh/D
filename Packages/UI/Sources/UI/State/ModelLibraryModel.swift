@@ -484,16 +484,17 @@ public final class ModelLibraryModel {
     }
 
     public func chooseLocalFiles(catalogID: String? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {
-        guard !isChoosingLocation, globalOperation == nil else { return }
-        isChoosingLocation = true; clearLocalDraft(); errorMessage = nil
+        guard !isChoosingLocation, acceptsResult(), let intent = beginLocalInspection() else { return }
+        isChoosingLocation = true
         let panel = NSOpenPanel()
         panel.title = managementText("local.title")
         panel.message = managementText("importExternalMessage")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         let response = await panel.begin()
         defer { isChoosingLocation = false }
-        guard response == .OK, let url = panel.url else { return }
-        await chooseLocalFiles(at: url, catalogID: catalogID, acceptsResult: acceptsResult)
+        guard response == .OK, let url = panel.url, !Task.isCancelled,
+              isCurrentLocalInspection(intent), acceptsResult() else { return }
+        await chooseLocalFiles(at: url, catalogID: catalogID, inspectionID: intent, acceptsResult: acceptsResult)
     }
     func chooseLocalFiles(at url: URL, catalogID: String? = nil, revision: String? = nil,
                           inspectionID: UUID? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {

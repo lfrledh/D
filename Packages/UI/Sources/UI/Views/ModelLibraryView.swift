@@ -182,8 +182,12 @@ public struct ModelLibraryView: View {
             ModelAcquisitionView(model: model, request: request)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
-            ModelLocalFilesForm(model: model, copyingModelID: copyingModelID, initialStorage: importInitialStorage) { _ in importVisible = false }
-                .id(importPresentationID)
+            let presentation = importPresentationID
+            ModelLocalFilesForm(model: model, copyingModelID: copyingModelID, initialStorage: importInitialStorage,
+                                isCurrentPresentation: { importVisible && importPresentationID == presentation }) { _ in
+                if importPresentationID == presentation { importVisible = false }
+            }
+            .id(presentation)
         }
         .workbenchSheet(item: $deletingTask, title: workflowText(language, "childPanel.name.delete")) { task in deleteConfirmation(task) }
         .workbenchConfirmation(text("confirm", "确认操作"), isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { action in

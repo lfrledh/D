@@ -10,7 +10,11 @@ struct ModelLocalFilesForm: View {
     let copyingModelID: ModelID?
     var onComplete: (ModelResourceID) -> Void
     @Environment(\.dLanguageStore) private var language
-    @State private var surfaceActive = false
+    // A retained child can be visible after a project switch without a new
+    // onAppear. The library owns the presentation lifetime, not the file panel.
+    private let isCurrentPresentation: (@MainActor () -> Bool)?
+    @State private var appeared = false
+    private var surfaceActive: Bool { isCurrentPresentation?() ?? appeared }
     @State private var initialInspectionID: UUID?
     @State private var dropGeneration = UUID()
     @State private var space: ModelFileSpace?
@@ -23,8 +27,10 @@ struct ModelLocalFilesForm: View {
     }
     init(model: ModelLibraryModel, knownSource: ProjectRestoredModel? = nil,
          copyingModelID: ModelID? = nil, initialStorage: ModelStorageKind = .external,
+         isCurrentPresentation: (@MainActor () -> Bool)? = nil,
          onComplete: @escaping (ModelResourceID) -> Void) {
         self.model = model; self.knownSource = knownSource; self.copyingModelID = copyingModelID
+        self.isCurrentPresentation = isCurrentPresentation
         self.onComplete = onComplete; _storage = State(initialValue: initialStorage)
     }
     private struct InitialInspectionContext: Equatable {
@@ -161,9 +167,9 @@ struct ModelLocalFilesForm: View {
                     acceptsResult: { surfaceActive && initialInspectionID == owner })
             }
         }
-        .onAppear { surfaceActive = true }
+        .onAppear { appeared = true }
         .onChange(of: model.isChoosingLocation) { _, choosing in if choosing { dropGeneration = UUID() } }
-        .onDisappear { surfaceActive = false; initialInspectionID = nil; dropGeneration = UUID() }
+        .onDisappear { appeared = false; initialInspectionID = nil; dropGeneration = UUID() }
         .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
     }
     static func droppedFileURL(_ bytes: Data) throws -> URL {
