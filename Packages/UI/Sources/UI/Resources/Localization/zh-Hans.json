@@ -3,6 +3,7 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "library.nodeContainer": "容器",
     "library.characters": "{count} 字",
     "library.organizeGroup": "容器",
     "library.modelGroup": "模型与构件",

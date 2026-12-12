@@ -318,7 +318,29 @@ extension EnvironmentValues {
 
 // SwiftUI's onDrag bridge advertises file promises even for a process-local
 // data-only NSItemProvider. Give AppKit the actual bytes for just our formats.
+struct WorkflowNodeDragOrigin {
+    let data: Data
+    let offset: CGPoint
+    static let margin: CGFloat = 40
+
+    @MainActor func insertionPoint(_ point: CGPoint, bytes: Data, value: WorkflowCanvasTransfer, zoom: CGFloat) -> CGPoint {
+        guard data == bytes, zoom > 0 else { return point }
+        let width: CGFloat
+        switch value {
+        case .operation(let id, _): width = WorkflowAssetContainer.isContainer(id) ? 360 : WorkflowCanvasLayoutPolicy.nodeWidth
+        case .tool: width = WorkflowCanvasLayoutPolicy.nodeWidth
+        default: return point
+        }
+        return CGPoint(x: point.x - offset.x / zoom + width / 2,
+                       y: point.y - offset.y / zoom + WorkflowNodePortLayout.titleHeight / 2)
+    }
+    @MainActor static var current: Self? { WorkflowDragSource.currentOrigin }
+}
+
 @MainActor private final class WorkflowDragSource: NSObject, NSDraggingSource {
+    static weak var currentSource: WorkflowDragSource?
+    static var currentOrigin: WorkflowNodeDragOrigin? { currentSource?.nodeOrigin }
+    private var nodeOrigin: WorkflowNodeDragOrigin?
     weak var marker: NSView?
     private var capture: Task<Void, Never>?
     private var tracking = false
@@ -328,7 +350,7 @@ extension EnvironmentValues {
     private var didActivate = false
     private static var sessionOwnerKey: UInt8 = 0
 
-    func start(provider: () -> NSItemProvider, navigation beginNavigation: (@MainActor (NSView) -> WorkflowAssetDragMove?)?,
+    func start(provider: () -> NSItemProvider, nodeOffset: CGPoint?, navigation beginNavigation: (@MainActor (NSView) -> WorkflowAssetDragMove?)?,
                image: @escaping @MainActor () -> NSImage?) {
         guard !tracking, let marker, let window = marker.window,
               let event = NSApp.currentEvent, event.window === window,
@@ -346,6 +368,9 @@ extension EnvironmentValues {
                     let bytes = try await WorkflowCanvasTransfer.loadData(source, type: type)
                     try Task.checkCancellation()
                     guard item.setData(bytes, forType: .init(type.identifier)) else { return }
+                    if type == .workflowCanvasItem, let nodeOffset {
+                        nodeOrigin = .init(data: bytes, offset: nodeOffset)
+                    }
                     if type == .workflowCanvasItem, let beginNavigation,
                        let transfer = try? WorkflowCanvasTransfer.decode(bytes),
                        (try? WorkflowCanvasTransfer.ManagedSelection(transfer)) != nil {
@@ -358,8 +383,13 @@ extension EnvironmentValues {
             let dragging = NSDraggingItem(pasteboardWriter: item)
             let cursor = marker.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             let size = preview.size
-            dragging.setDraggingFrame(NSRect(x: cursor.x - size.width / 2, y: cursor.y - size.height / 2,
-                                              width: size.width, height: size.height), contents: preview)
+            var origin = CGPoint(x: cursor.x - size.width / 2, y: cursor.y - size.height / 2)
+            if let offset = nodeOrigin?.offset {
+                let margin = WorkflowNodeDragOrigin.margin
+                origin.x = cursor.x - margin - offset.x
+                origin.y = marker.isFlipped ? cursor.y - margin - offset.y : cursor.y - size.height + margin + offset.y
+            }
+            dragging.setDraggingFrame(NSRect(origin: origin, size: size), contents: preview)
             marker.beginDraggingSession(with: [dragging], event: event, source: self)
         }
     }
@@ -368,6 +398,8 @@ extension EnvironmentValues {
         // Switching mode or closing the clean source panel may remove the row
         // while AppKit is still delivering this very same native gesture.
         guard activeSession == nil else { return }
+        if Self.currentSource === self { Self.currentSource = nil }
+        nodeOrigin = nil
         navigation = nil
         hoverTimer?.invalidate()
         hoverTimer = nil
@@ -381,7 +413,8 @@ extension EnvironmentValues {
         context == .withinApplication ? .copy : []
     }
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        guard navigation != nil else { return }
+        guard navigation != nil || nodeOrigin != nil else { return }
+        if nodeOrigin != nil { Self.currentSource = self }
         activeSession = session
         // AppKit can outlive the source row. Retention is scoped to this native
         // session, even when the hosting view that started it leaves the hierarchy.
@@ -432,6 +465,7 @@ private struct WorkflowDragMarker: NSViewRepresentable {
 private struct WorkflowDragGesture<Preview: View>: ViewModifier {
     let provider: () -> NSItemProvider
     let preview: () -> Preview
+    var nodeCard = false
     @State private var source = WorkflowDragSource()
     @Environment(\.self) private var environment
     @Environment(\.workflowAssetDragNavigation) private var navigation
@@ -439,8 +473,17 @@ private struct WorkflowDragGesture<Preview: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(WorkflowDragMarker(source: source).accessibilityHidden(true))
-            .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { _ in
-                source.start(provider: provider, navigation: navigation) {
+            .simultaneousGesture(DragGesture(minimumDistance: 5).onChanged { gesture in
+                source.start(provider: provider, nodeOffset: nodeCard ? gesture.startLocation : nil, navigation: navigation) {
+                    if nodeCard, let marker = source.marker {
+                        let size = marker.bounds.size
+                        let renderer = ImageRenderer(content: preview().environment(\.self, environment)
+                            .frame(width: size.width, height: size.height)
+                            .opacity(0.92).shadow(color: Color.primary.opacity(0.18), radius: 24, y: 8)
+                            .padding(WorkflowNodeDragOrigin.margin))
+                        renderer.scale = marker.window?.backingScaleFactor ?? 1
+                        return renderer.nsImage
+                    }
                     let renderer = ImageRenderer(content: preview().environment(\.self, environment).fixedSize())
                     renderer.scale = source.marker?.window?.backingScaleFactor ?? 1
                     return renderer.nsImage
@@ -451,6 +494,9 @@ private struct WorkflowDragGesture<Preview: View>: ViewModifier {
 }
 
 extension View {
+    func workflowNodeCardDrag(_ provider: @escaping () -> NSItemProvider) -> some View {
+        modifier(WorkflowDragGesture(provider: provider, preview: { self }, nodeCard: true))
+    }
     func workflowLocalDrag(_ provider: @escaping () -> NSItemProvider) -> some View {
         modifier(WorkflowDragGesture(provider: provider, preview: { self }))
     }

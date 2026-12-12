@@ -326,8 +326,60 @@ struct ContainerProjectionIdentity: Equatable {
         Binding(get: { presentation.rejectAll && presentation.expanded == expandedPresentation },
                 set: { if !$0 { presentation.rejectAll = false } })
     }
+    private var showCover: Bool {
+        compactNode && !review && !rows.isEmpty && rows.allSatisfy { $0.failure == nil }
+    }
+
+    @ViewBuilder private func coverTile(_ item: ContainerItem) -> some View {
+        if let reference = item.value?.asset {
+            let entry = SharedLibraryBrowserEntry(item: .init(key: reference.assetID.uuidString,
+                title: name(item), detail: "", kind: .asset, role: "container", contentKind: reference.kind,
+                readiness: .available), selection: .unavailable(""))
+            WorkflowLibraryPreview(entry: entry, cache: cache, pixels: Int(640 * scale), load: {
+                try await controller.services.store.readOnlyAsset(id: reference.assetID, reference: reference)
+            }, exactVersion: reference.sha256, nodeCover: true)
+        } else if case .data(.text(let text))? = item.value {
+            Text(String(text.prefix(600))).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(name(item)).lineLimit(4)
+        }
+    }
+
+    private var nodeCover: some View {
+        GeometryReader { proxy in
+            let columns = rows.count == 1 ? 1 : 2
+            let gap: CGFloat = 4 * scale
+            let width = max(1, (proxy.size.width - gap * CGFloat(columns - 1)) / CGFloat(columns))
+            let height = max(1, (proxy.size.height - gap * CGFloat(columns - 1)) / CGFloat(columns))
+            VStack(spacing: gap) {
+                ForEach(0..<columns, id: \.self) { row in
+                    HStack(spacing: gap) {
+                        ForEach(0..<columns, id: \.self) { col in
+                            let index = row * columns + col
+                            if rows.indices.contains(index) {
+                                let item = rows[index]
+                                coverTile(item).frame(width: width, height: height).clipped()
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if index == 3 && rows.count > 4 {
+                                            Text("+\(rows.count - 4)").font(cardCaption(.semibold))
+                                                .padding(5).foregroundStyle(.white).background(.black.opacity(0.65), in: Capsule())
+                                        }
+                                    }
+                                    .help(name(item))
+                            } else { Color.clear.frame(width: width, height: height) }
+                        }
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { presentation.expanded = true }
+        .help(arrivalSummary)
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
+            if !showCover || !scopes.isEmpty {
             HStack(spacing: 6 * scale) {
                 Text(t(review ? "manual" : "preview")).foregroundStyle(.secondary)
                 if !scopes.isEmpty {
@@ -342,6 +394,7 @@ struct ContainerProjectionIdentity: Equatable {
                 Spacer(minLength: 0)
                 Text(arrivalSummary).monospacedDigit().lineLimit(2)
 
+            }
             }
             if let otherWaitingCall {
                 Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.secondary)
@@ -362,6 +415,9 @@ struct ContainerProjectionIdentity: Equatable {
                 }.workflowNodeControl(node.id) }
             }
             if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
+            if showCover {
+                nodeCover
+            } else {
             WorkbenchScrollView {
                 if compactNode && review {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
@@ -415,6 +471,7 @@ struct ContainerProjectionIdentity: Equatable {
                             .help(continueHelp)
                     }
                 }
+            }
             }
         }.font(.system(size: 11 * scale))
             .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)

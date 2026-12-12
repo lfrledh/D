@@ -317,6 +317,7 @@ struct WorkflowGraphSurface: View {
                                 return true
                             }
                         }
+                        let origin = WorkflowNodeDragOrigin.current
                         let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
                         Task { @MainActor in
                             do {
@@ -330,7 +331,8 @@ struct WorkflowGraphSurface: View {
                                         }
                                     } else {
                                         if value.libraryPayload != nil, destination == .blocked { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
-                                        _ = acceptSurfaceDrop([value], at: raw, scope: scope)
+                                        let insertion = origin?.insertionPoint(raw, bytes: bytes, value: value, zoom: effectiveZoom) ?? raw
+                                        _ = acceptSurfaceDrop([value], at: insertion, scope: scope)
                                     }
                                 }
                                 else if let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL {
@@ -1530,7 +1532,16 @@ private struct WorkflowNodeCard: View {
                 } else { Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9 * scale)).allowsHitTesting(false) }
                 VStack(alignment: .leading, spacing: scale) {
                     let title = WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)
-                    if let modelName = collapsedModelTitle, let definition {
+                    if isContainer {
+                        HStack(spacing: 5 * scale) {
+                            Image(systemName: "square.stack").font(nodeFont(14))
+                            Text(title).font(nodeFont(WorkbenchDesign.Font.caption)).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(workflowText(languageStore, "library.nodeContainer")).font(nodeFont(10))
+                                .padding(.horizontal, 5 * scale).frame(height: 12 * scale)
+                                .background(palette.ink(WorkbenchDesign.Ink.block), in: Capsule()).fixedSize()
+                        }.help(title + " · " + subtitle)
+                    } else if let modelName = collapsedModelTitle, let definition {
                         let function = WorkflowCanvasPresentation.operationTitle(definition, language: languageStore)
                         let precision = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore).precisionValue
                         ViewThatFits(in: .vertical) {
@@ -1544,11 +1555,11 @@ private struct WorkflowNodeCard: View {
                     } else {
                         Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
                     }
-                    if !collapsed {
+                    if !collapsed && !isContainer {
                         Text(subtitle).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
                             .lineLimit(1).help(subtitle)
                     }
-                }.allowsHitTesting(collapsedModelTitle != nil)
+                }.allowsHitTesting(isContainer || collapsedModelTitle != nil)
                 Spacer(minLength: 0)
                 if let status = controller.presentationStatus(for: node.id) {
                     let live = (status.status == .running || status.status == .cancelling)

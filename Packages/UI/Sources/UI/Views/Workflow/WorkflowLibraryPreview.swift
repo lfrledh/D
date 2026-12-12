@@ -114,7 +114,7 @@ actor WorkflowLibraryPreviewCache {
             guard inspection.contentSHA256 == token.sha256 else { throw WorkflowIssue("Audio preview identity changed.", code: "viewer.audioIdentityChanged") }
             result.waveform = inspection.waveform
             result.duration = Double(inspection.format.frameCount) / inspection.format.sampleRate
-        } else if let text = content.text { result.characters = text.count; result.excerpt = String(text.prefix(300)).replacingOccurrences(of: "\n", with: " ") }
+        } else if let text = content.text { result.characters = text.count; result.excerpt = String(text.prefix(300)) }
         try Task.checkCancellation()
         if let key { entries[key] = .init(preview: result, used: tick) }
         while entries.count > 64 || entries.values.reduce(0, { $0 + $1.preview.cost }) > 32 * 1_024 * 1_024 {
@@ -132,6 +132,7 @@ struct WorkflowLibraryPreview: View {
     let load: @MainActor @Sendable () async throws -> ProjectReadOnlyContent
     var exactVersion: String? = nil
     var imageMode: ContentMode = .fit
+    var nodeCover = false
     @Environment(\.workbenchContentVisible) private var visible
     @Environment(\.dLanguageStore) private var language
     @State private var preview: WorkflowLibraryPreviewCache.Preview?
@@ -158,6 +159,8 @@ struct WorkflowLibraryPreview: View {
                         .background(.black.opacity(0.65), in: Capsule()).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
+            } else if nodeCover, let seconds = preview?.duration {
+                Label(WorkbenchDisplayFormat.seconds(seconds, decimals: 1, language: language), systemImage: "waveform")
             } else if let peaks = preview?.waveform {
                 VStack(spacing: 2) {
                     Canvas { context, size in
@@ -174,10 +177,11 @@ struct WorkflowLibraryPreview: View {
                 }
             } else if let excerpt = preview?.excerpt {
                 VStack(alignment: .leading, spacing: 1) {
-                    if let count = preview?.characters {
+                    if !nodeCover, let count = preview?.characters {
                         Text(workflowText(language, "library.characters", arguments: ["count": String(count)])).font(.caption2).foregroundStyle(.secondary)
                     }
-                    Text(excerpt).font(.caption).lineLimit(1)
+                    Text(nodeCover ? excerpt : excerpt.replacingOccurrences(of: "\n", with: " "))
+                        .font(.caption).lineLimit(nodeCover ? 4 : 1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             else if failure != nil {

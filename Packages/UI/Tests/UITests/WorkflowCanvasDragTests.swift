@@ -7,6 +7,22 @@ import Testing
 
 @Suite @MainActor
 struct WorkflowCanvasDragTests {
+    @Test(arguments: [CGFloat(0.5), 1, 2])
+    func nodePreviewUsesPointerAnchorOnlyForMatchingLocalOperation(zoom: CGFloat) {
+        let bytes = Data([4, 2])
+        let origin = WorkflowNodeDragOrigin(data: bytes, offset: CGPoint(x: 88, y: 34))
+        let point = CGPoint(x: -40, y: 78)
+        for (operation, width) in [("d.value.list", CGFloat(240)), ("d.asset.group", CGFloat(360))] {
+            let value = WorkflowCanvasTransfer.operation(id: operation, modelID: nil)
+            let placed = origin.insertionPoint(point, bytes: bytes, value: value, zoom: zoom)
+            #expect((point.x - placed.x + width / 2) * zoom == 88)
+            #expect((point.y - placed.y + WorkflowNodePortLayout.titleHeight / 2) * zoom == 34)
+            #expect(origin.insertionPoint(point, bytes: Data([8]), value: value, zoom: zoom) == point)
+        }
+        let asset = WorkflowCanvasTransfer.asset(projectID: UUID(), assetID: UUID())
+        #expect(origin.insertionPoint(point, bytes: bytes, value: asset, zoom: zoom) == point)
+    }
+
     @Test(arguments: [CGFloat(0.02), 0.65, 1, 1.8])
     func wireDrawingBackingIsViewportBoundAndKeepsFarTopology(zoom: CGFloat) throws {
         let window = NSWindow(contentRect: .init(x: 0,y: 0,width: 640,height: 480),

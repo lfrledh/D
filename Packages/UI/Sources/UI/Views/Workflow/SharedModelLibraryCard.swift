@@ -2,6 +2,46 @@ import AppKit
 import DWorkbench
 import SwiftUI
 
+/// The native drag renderer captures this same plate at its measured sidebar size.
+struct WorkflowMiniNodeLabel: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 16)).frame(width: 16)
+                Text(title).font(.system(size: WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1)
+            }
+            Text(detail).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(palette.ink(0.55)).lineLimit(1)
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+    }
+}
+
+struct WorkflowMiniNodeAppearance: ViewModifier {
+    let selected: Bool
+    let focused: Bool
+    @Environment(\.chatDisplayPreferences) private var preferences
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.workbenchKeyboardFocusVisible) private var focusVisible
+    @State private var hovering = false
+    @GestureState private var pressing = false
+    func body(content: Content) -> some View {
+        let palette = preferences.resolvedAppearance.palette(for: scheme)
+        let shape = WorkbenchControlShape.rounded(12)
+        content.padding(.horizontal, 10).frame(minHeight: 52)
+            .background(palette.ink(hovering ? WorkbenchDesign.Ink.hover : selected ? WorkbenchDesign.Ink.listSelected : WorkbenchDesign.Ink.block), in: shape)
+            .overlay { shape.strokeBorder(focused && focusVisible ? palette.accentColor : palette.ink(WorkbenchDesign.Ink.divider), lineWidth: 1).allowsHitTesting(false) }
+            .contentShape(shape)
+            .onHover { hovering = $0 }
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating($pressing) { _, active, _ in active = true })
+            .scaleEffect(pressing ? 0.98 : 1)
+    }
+}
+
 /// Functions are executable routes, not descriptive recipe IDs or a model-kind cross product.
 @MainActor enum SharedModelLibraryCard {
     static func descriptor(_ entry: SharedLibraryBrowserEntry) -> ModelNodeDescriptor? {
@@ -151,8 +191,7 @@ struct SharedModelVariantCard: View {
         let precision = SharedModelLibraryCard.descriptor(entry).map {
             ModelNodeUILocalization.owned($0.precision, language: language, arguments: $0.localizationArguments)
         }
-        let caption = [entry.item.title, precision].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
+        return VStack(alignment: .leading, spacing: 6) {
             if functions.isEmpty {
                 Button(action: info) {
                     VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
@@ -168,16 +207,14 @@ struct SharedModelVariantCard: View {
                 let issue = insertionIssue(definition.id)
                 HStack(spacing: WorkbenchDesign.Space.segmentGap) {
                     Button { choose(); add(definition.id) } label: {
-                        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
-                            Text(title).font(sidebarFont(WorkbenchDesign.Font.body))
-                            Text(caption).font(sidebarFont(WorkbenchDesign.Font.caption)).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        WorkflowMiniNodeLabel(symbol: "cube", title: title + " · " + entry.item.title,
+                                              detail: precision?.isEmpty == false ? precision ?? readiness : readiness)
                     }.buttonStyle(WorkflowLibraryRowButtonStyle()).disabled(issue != nil).help(issue ?? primaryTitle + " · " + title)
                     Button(action: info) { Image(systemName: "info.circle") }
                         .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
-                }.padding(.vertical, WorkbenchDesign.Space.block).padding(.horizontal, WorkbenchDesign.Space.contentInset)
-                    .modifier(WorkflowLibraryRowFeedback(selected: selected, focused: focused, tracksHover: false))
-                    .workflowLocalDrag { drag(definition.id) }
+                }
+                    .modifier(WorkflowMiniNodeAppearance(selected: selected, focused: focused))
+                    .workflowNodeCardDrag { drag(definition.id) }
             }
             if functions.count > 3 {
                 Button(t(expanded ? "fewer" : "more"), systemImage: expanded ? "chevron.up" : "chevron.down") { expanded.toggle() }

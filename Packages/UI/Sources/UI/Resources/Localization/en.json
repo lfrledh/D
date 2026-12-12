@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "library.nodeContainer": "Container",
     "library.characters": "{count} characters",
     "library.organizeGroup": "Collections",
     "library.modelGroup": "Models and Components",
