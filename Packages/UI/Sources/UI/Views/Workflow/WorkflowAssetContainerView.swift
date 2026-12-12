@@ -337,7 +337,7 @@ struct ContainerProjectionIdentity: Equatable {
                         }
                     } label: {
                         Text(batchTitle(selectedScope))
-                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                    }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover)).workflowNodeControl(node.id)
                 }
                 Spacer(minLength: 0)
                 Text(arrivalSummary).monospacedDigit().lineLimit(2)
@@ -345,7 +345,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
             if let otherWaitingCall {
                 Text(t(submission != nil && !controller.hasPendingSaves ? "otherGates.saved" : "otherGates.pending")).font(.caption).foregroundStyle(.secondary)
-                Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.font(.caption)
+                Button(t("otherGates")) { navigation?.source(otherWaitingCall) }.workflowNodeControl(node.id).font(.caption)
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             }
             if let snapshot, !snapshot.collectionComplete { Text(t("collecting")).foregroundStyle(.secondary) }
@@ -353,19 +353,19 @@ struct ContainerProjectionIdentity: Equatable {
                 if let request = controller.collectionRequests.first(where: { !$0.completed && $0.error != nil }), let raw = request.error {
                     WorkbenchIssueText(raw: raw, key: request.errorCode, arguments: request.errorArguments ?? [:]).foregroundStyle(.red)
                 }
-                Button(t("retryCollection")) { Task { await retryCollection() } }
+                Button(t("retryCollection")) { Task { await retryCollection() } }.workflowNodeControl(node.id)
             }
             if let location = presentation.collectionLocation, location.isCurrent(in: controller) {
                 HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
                     guard location.isCurrent(in: controller) else { error = .init("Container target changed.", code: "container.stale"); return }
                     navigation?.reveal(location)
-                } }
+                }.workflowNodeControl(node.id) }
             }
             if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
             WorkbenchScrollView {
                 if compactNode && review {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: WorkbenchDesign.Space.iconLabelGap * scale), count: WorkbenchDesign.Workflow.candidateColumns), spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
-                        ForEach(rows) { item in square(item) }
+                        ForEach(rows) { item in square(item).workflowNodeControl(node.id) }
                         if rows.isEmpty {
                             ForEach(0..<3, id: \.self) { _ in
                                 RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block * scale).fill(palette.ink(WorkbenchDesign.Ink.block))
@@ -377,15 +377,16 @@ struct ContainerProjectionIdentity: Equatable {
                 } else if rows.isEmpty { Text(t("empty")).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80 * scale) }
                 else if grid {
                     LazyVGrid(columns: [.init(.adaptive(minimum: 228 * scale), spacing: 8 * scale)], spacing: 8 * scale) {
-                        ForEach(rows) { row($0) }
+                        ForEach(rows) { row($0).workflowNodeControl(node.id) }
                     }
-                } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0) } } }
+                } else { LazyVStack(spacing: 8 * scale) { ForEach(rows) { row($0).workflowNodeControl(node.id) } } }
             }.frame(maxHeight: .infinity)
+                .allowsHitTesting(!compactNode || !rows.isEmpty)
             if compactNode && review {
                 HStack(spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
                     Text(t("selected") + " \(chosen.count) / \(rows.count)")
                         .font(cardCaption()).foregroundStyle(palette.secondaryColor)
-                        .monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                        .monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }.workflowNodeControl(node.id)
                     Spacer(minLength: 0)
                     Button { submit() } label: {
                         Text(primaryTitle).font(cardCaption(.semibold))
@@ -393,18 +394,18 @@ struct ContainerProjectionIdentity: Equatable {
                             .foregroundStyle(palette.canvasColor)
                             .background(palette.accentColor, in: WorkbenchControlShape.capsule)
                     }
-                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).disabled(continueDisabled).help(continueHelp)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).disabled(continueDisabled).help(continueHelp).workflowNodeControl(node.id)
                 }.padding(.leading, WorkbenchDesign.Space.iconLabelGap * scale).frame(height: WorkbenchDesign.Control.rowControl * scale)
             } else {
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
-                    Button(t("selectAll")) { selectAll() }.disabled(review && !mutable)
-                    Button(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
+                    Button(t("selectAll")) { selectAll() }.workflowNodeControl(node.id).disabled(review && !mutable)
+                    Button(t("clear")) { selectAll(clear: true) }.workflowNodeControl(node.id).disabled(review && !mutable)
                     Spacer(minLength: 0)
-                    Text(t("selected") + " \(chosen.count)").monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }
+                    Text(t("selected") + " \(chosen.count)").monospacedDigit().workflowLocalDrag { provider(chosen) } preview: { dragPreview(chosen) }.workflowNodeControl(node.id)
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
-                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.disabled(chosen.isEmpty)
+                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.workflowNodeControl(node.id).disabled(chosen.isEmpty)
                         .buttonStyle(WorkbenchGlassButtonStyle())
                         .help(t("library.add.help"))
                     Spacer(minLength: 0)
@@ -417,7 +418,7 @@ struct ContainerProjectionIdentity: Equatable {
             }
         }.font(.system(size: 11 * scale))
             .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)
-            .contentShape(Rectangle()).workflowNodeControl(node.id)
+            .contentShape(Rectangle())
             .task(id: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
                 graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
                 revisions: controller.containerDisplayRevision(for: node), language: language?.effectiveLanguageIdentifier, languageRevision: language?.presentationContentRevision,

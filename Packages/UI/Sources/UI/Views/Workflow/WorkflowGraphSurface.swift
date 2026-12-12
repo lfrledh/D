@@ -1576,7 +1576,7 @@ private struct WorkflowNodeCard: View {
                 .frame(height: WorkflowNodePortLayout.titleHeight * scale)
                 .padding(.horizontal, WorkbenchDesign.Space.block * scale)
             if let definition {
-                if isContainer { portGrid(definition).workflowNodeControl(node.id) } else { portGrid(definition) }
+                portGrid(definition)
             }
             if let status = controller.presentationStatus(for: node.id), status.comparison != .matching {
                 Text(WorkflowOutputComparisonText.title(status.comparison, language: languageStore))
@@ -1588,7 +1588,7 @@ private struct WorkflowNodeCard: View {
             }
             if isContainer && collapsed {
                 Text(containerCollapsedSummary).font(.system(size: 10 * scale)).foregroundStyle(.secondary)
-                    .lineLimit(2).padding(.horizontal, 12 * scale).frame(height: 28 * scale).workflowNodeControl(node.id)
+                    .lineLimit(2).padding(.horizontal, 12 * scale).frame(height: 28 * scale).allowsHitTesting(false)
             }
             if isContainer && !collapsed {
                 container
