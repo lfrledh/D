@@ -11,6 +11,21 @@ import UniformTypeIdentifiers
 
 @Suite @MainActor
 struct SharedLibraryBrowserTests {
+    @Test func currentInstanceIsVisibleBeforeLibraryDetailsReturn() {
+        let a = ProjectManifest(name: "A")
+        var backup = a
+        backup.instanceID = UUID()
+        backup.revision += 5
+        let b = ProjectManifest(name: "B")
+        var newer = b
+        newer.revision += 1
+        #expect(SharedLibraryProjection.currentProjects([a], cached: []) == [a])
+        #expect(SharedLibraryProjection.currentProjects([a, b], cached: [backup]) == [a, b])
+        #expect(SharedLibraryProjection.currentProjects([b, b], cached: [a, newer]) == [newer])
+        #expect(SharedLibraryProjection.currentProjects([newer], cached: [b]) == [newer])
+        #expect(SharedLibraryProjection.currentProjects([], cached: [a]) == [])
+    }
+
     @Test func legacyLibraryTypesUseIdentifiersAndNeverOverrideAKnownKind() {
         let cases: [(String, String, WorkflowResourceCategory)] = [
             ("image/png", "dat", .image), ("video/mp4", "dat", .video), ("audio/wav", "dat", .audio),

@@ -5,6 +5,22 @@ import UniformTypeIdentifiers
 
 /// Read-only facts come from registered operations and exact model identities. User tags do not enter this projection.
 @MainActor enum SharedLibraryProjection {
+    // An open project's committed files are visible even before the separate
+    // metadata refresh finishes. An old copy must not survive a project switch.
+    static func currentProjects(_ active: [ProjectManifest], cached: [ProjectManifest]) -> [ProjectManifest] {
+        var result: [ProjectManifest] = []
+        for manifest in active {
+            let matches: (ProjectManifest) -> Bool = {
+                $0.id == manifest.id && $0.effectiveInstanceID == manifest.effectiveInstanceID
+            }
+            let candidate = cached.first(where: matches).flatMap { $0.revision > manifest.revision ? $0 : nil } ?? manifest
+            if let index = result.firstIndex(where: matches) {
+                if candidate.revision > result[index].revision { result[index] = candidate }
+            } else { result.append(candidate) }
+        }
+        return result
+    }
+
     // A type for display only. It cannot authorize an asset for an operation.
     static func libraryKind(_ known: WorkflowDataKind?, mediaType: String, path: String) -> WorkflowDataKind? {
         if let known { return known }
@@ -134,7 +150,9 @@ import UniformTypeIdentifiers
             for asset in project.assets {
                 let kind = asset.workflowContentKind
                 let activityID = "asset-instance:" + project.effectiveInstanceID.uuidString + ":" + asset.id.uuidString
-                let snapshot = metadata[activityID] ?? ProjectAssetMetadataSnapshot(project: project, asset: asset, record: nil,
+                let snapshot = metadata[activityID].flatMap {
+                    $0.projectID == project.id && $0.instanceID == project.effectiveInstanceID && $0.asset == asset ? $0 : nil
+                } ?? ProjectAssetMetadataSnapshot(project: project, asset: asset, record: nil,
                     job: nil, occurrences: nil, sourceIssue: "Source not indexed", sourceIssueCode: "metadata.panel.sourceNotIndexed")
                 let receivers = Set(registry.definitions.filter { definition in
                     guard let kind else { return false }

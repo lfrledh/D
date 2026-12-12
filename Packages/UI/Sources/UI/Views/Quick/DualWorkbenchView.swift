@@ -56,7 +56,11 @@ public struct DualWorkbenchView: View {
     let nodeTags: ModelNodeTagStore
     let metadata: SharedLibraryStore?
     let metadataIssue: WorkflowIssue?
-    @State private var projects: [ProjectManifest] = []
+    @State private var cachedProjects: [ProjectManifest] = []
+    private var projects: [ProjectManifest] {
+        SharedLibraryProjection.currentProjects([automaticQuickModel.manifest, model.manifest].compactMap { $0 },
+                                                cached: cachedProjects)
+    }
     @State private var libraryMetadata: [String: ProjectAssetMetadataSnapshot] = [:]
     @State private var libraryRefreshGeneration = UUID()
     @State private var fullLibraryState = SharedLibraryBrowserState()
@@ -175,6 +179,7 @@ public struct DualWorkbenchView: View {
         } else { fullLibraryState.scope = .assets(.all) }
         expandedLibraryMode = mode; expandedLibraryForCanvas = forCanvas
         modelPickerCategory = nil; libraryVisible = true
+        Task { await refreshLibrary(checkModels: false) }
     }
     private func openModelChoices(_ category: QuickCategory) {
         expandedLibraryMode = .nodes; expandedLibraryForCanvas = false; expandedLibraryContext = nil; clearExpandedContext = {}
@@ -901,7 +906,10 @@ public struct DualWorkbenchView: View {
         .onChange(of: quick.pendingSaveRunID) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
-        .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in useProjectQuick = true; model.viewers.reconcile() }
+        .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in
+            useProjectQuick = true; model.viewers.reconcile()
+            Task { await refreshLibrary(checkModels: false) }
+        }
         .onChange(of: automaticQuickModel.manifest?.effectiveInstanceID) { _,_ in automaticQuickModel.viewers.reconcile() }
         .workbenchConfirmation(workspaceText(language, "pinLegacy"),isPresented:Binding(get:{pendingLegacyPreview != nil},set:{if !$0 {pendingLegacyPreview=nil}})) {
             if let value=pendingLegacyPreview {
@@ -1216,7 +1224,7 @@ public struct DualWorkbenchView: View {
         guard !Task.isCancelled, libraryRefreshGeneration == generation, model.projectSession.currentStore === otherStore else { return }
         // This projection owns at most the currently open project and automatic quick project.
         // A newer refresh, project switch, or closing instance replaces the entire map.
-        projects = snapshots; libraryMetadata = projected
+        cachedProjects = snapshots; libraryMetadata = projected
 
     }
     private var quickSurface: some View {
