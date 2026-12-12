@@ -59,6 +59,9 @@ struct SharedModelVariantCard: View {
     let query: String
     var selectingQuickModel = false
     var canvasSidebar = false
+    var currentModel = false
+    var pickerTitle = ""
+    var permitted: [WorkflowOperationDefinition]? = nil
     @Binding var expanded: Bool
     let choose: () -> Void
     let info: () -> Void
@@ -68,7 +71,7 @@ struct SharedModelVariantCard: View {
     let prepare: () -> Void
     let prepareTitle: String?
     @Environment(\.dLanguageStore) private var language
-    private var functions: [WorkflowOperationDefinition] { SharedModelLibraryCard.functions(entry) }
+    private var functions: [WorkflowOperationDefinition] { permitted ?? SharedModelLibraryCard.functions(entry) }
     private var shown: [WorkflowOperationDefinition] {
         if expanded { return functions }
         return functions.enumerated().filter { index, function in
@@ -77,7 +80,42 @@ struct SharedModelVariantCard: View {
     }
     private func t(_ key: String) -> String { workflowText(language, "modelLibrary.cards." + key) }
     var body: some View {
-        if canvasSidebar { sidebarCard } else { detailedCard }
+        if canvasSidebar { sidebarCard } else if selectingQuickModel { pickerCard } else { detailedCard }
+    }
+
+    private var pickerCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Button {
+                    if let first = functions.first, insertionIssue(first.id) == nil { add(first.id) }
+                    else { info() }
+                } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.item.title).font(.headline)
+                        if currentModel {
+                            Label(workflowText(language, "library.currentModel"), systemImage: "checkmark")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: .caption)
+                        Text(readiness).font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block))
+                Button(action: info) { Image(systemName: "info.circle") }
+                    .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
+            }
+            ForEach(functions, id: \.id) { function in
+                HStack {
+                    if functions.count > 1 { Text(WorkflowCanvasPresentation.operationTitle(function, language: language)).font(.callout) }
+                    Spacer(minLength: 0)
+                    Button(pickerTitle) { add(function.id) }
+                        .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(insertionIssue(function.id) != nil)
+                        .accessibilityIdentifier("use-model-" + entry.id + "-" + function.id)
+                }
+            }
+            if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
+        }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
+            .accessibilityElement(children: .contain).accessibilityIdentifier("model-variant-card-" + entry.id)
     }
     private var detailedCard: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -149,7 +187,7 @@ struct SharedModelVariantCard: View {
             if case .unavailable(let reason) = entry.selection { Text(reason).font(.caption).foregroundStyle(.secondary) }
         }.accessibilityIdentifier("model-variant-card-" + entry.id)
     }
-    private var primaryTitle: String { selectingQuickModel ? workflowText(language, "workflow.action.chooseModel") : t("add") }
+    private var primaryTitle: String { selectingQuickModel ? pickerTitle : t("add") }
     @ViewBuilder private func functionRow(_ definition: WorkflowOperationDefinition) -> some View {
         let title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
         let reason = insertionIssue(definition.id)

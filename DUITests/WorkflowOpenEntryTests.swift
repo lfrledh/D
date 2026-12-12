@@ -195,7 +195,7 @@ private struct F3Project {
 
     func warmAutomaticWindow(_ app: XCUIApplication) throws -> Int {
         let workbench = try window(app)
-        let chooser = workbench.descendants(matching: .any)["chat-composer-model-picker"].firstMatch
+        let chooser = workbench.descendants(matching: .any)["chat-model-picker"].firstMatch
         let workflow = workbench.descendants(matching: .any)["workbench-entry-workflow"].firstMatch
         try wait(12) {
             guard chooser.exists && chooser.isHittable && workflow.exists && workflow.isHittable else { return false }

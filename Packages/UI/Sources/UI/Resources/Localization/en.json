@@ -3,6 +3,9 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "library.locateModel": "Choose Model Files…",
+    "library.currentModel": "Current",
+    "library.useModel": "Use This Model",
     "build.settings": "D {version} · {build}",
     "build.version": "Version {version} ({build})",
     "chat.model.unrecognized": "Unrecognized Model",
@@ -1127,7 +1130,6 @@
     "baseline02.library.outputs": "Produces",
     "baseline02.library.content": "Content type",
     "baseline02.library.facts": "Capability Facts",
-    "baseline02.library.quickUse": "Use in Quick Generation",
     "baseline02.library.draftOnly": "Selects a draft without running it. Its status is shown above.",
     "baseline02.library.preview": "Preview",
     "baseline02.library.none": "None",

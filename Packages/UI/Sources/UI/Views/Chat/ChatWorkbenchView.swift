@@ -991,7 +991,7 @@ struct ChatWorkbenchView: View {
                             WorkbenchModelBlockLabel(symbol: "text.bubble", title: title) { Text(change) }
                         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover))
                             .disabled(!chat.isLoaded || session?.contextChoices?.deletedAt != nil)
-                            .help(change).accessibilityLabel(change)
+                            .help(change).accessibilityLabel(change).accessibilityIdentifier("chat-model-picker")
                     }
                     if let session {
                         settings(session).id(session.id.uuidString + ":settings")
@@ -1215,15 +1215,14 @@ struct ChatWorkbenchView: View {
                 Text(newLabel("deletedReadOnly")).help(newLabel("deletedReadOnly"))
             } else if session?.archived == true {
                 Text(newLabel("archivedReadOnly")).help(newLabel("archivedReadOnly"))
-            } else if let node = session?.configuration {
-                let id = node.parameters["modelID"]?.string ?? ""
-                let name = id.isEmpty ? label("chooseModel", "选择模型") :
-                    WorkbenchModelCard.chatModelName(operationID: node.operationID, modelID: id,
-                        choices: model.projectSession.explicitModelChoices, language: language)
+            } else if let node = session?.configuration,
+                      let id = node.parameters["modelID"]?.string, !id.isEmpty {
+                let name = WorkbenchModelCard.chatModelName(operationID: node.operationID, modelID: id,
+                    choices: model.projectSession.explicitModelChoices, language: language)
                 WorkbenchModelStatusText(identity: id, project: model.projectSession, fallback: readiness(id),
                     prefix: name + " · ").help(name + " · " + readiness(id))
-            } else if session != nil {
-                let status = workflowText(language, "refinement.chat.nextModel")
+            } else {
+                let status = workflowText(language, "chat.noModel")
                 Text(status).help(status)
             }
         } actions: {
@@ -1313,11 +1312,6 @@ struct ChatWorkbenchView: View {
                                     ? refinement("beginModel", "Choose a local model, then write your first message.", "先选择本地模型，再写下你的第一条消息。")
                                     : refinement("beginReady", "Write a thought, ask a question, or add reference materials.", "写下想法、提出问题，或加入参考资料。"))
                                     .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                                if session.configuration == nil {
-                                    Button(label("chooseModel", "选择模型"), systemImage: "cpu", action: onChooseModel)
-                                        .buttonStyle(WorkbenchPrimaryButtonStyle())
-                                        .accessibilityIdentifier("chat-empty-model-picker")
-                                }
                             }.frame(maxWidth: .infinity).padding(.vertical, 44)
                             // Only empty conversations use this fallback target.
                             // With messages, an extra row adds trailing stack spacing.
@@ -2536,17 +2530,11 @@ struct ChatWorkbenchView: View {
                     if speechExpanded { Color.clear.workbenchPanel(in: extensionShape) }
                 }
                 .workbenchMotion(value: speechExpanded)
-            if session.configuration == nil || chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
+            if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
                 HStack(spacing: WorkbenchDesign.Space.block) {
-                    if session.configuration == nil {
-                        Button(label("chooseModel", "选择模型"), action: onChooseModel)
-                            .accessibilityIdentifier("chat-composer-model-picker")
-                    }
-                    if chat.pendingSaveAttemptID != nil || chat.saveIssue != nil {
                         Button(CommonText.retrySaving.text(language)) { Task { await chat.retrySave() } }
                             .help(clarity("retrySaveHelp"))
                             .disabled(chat.isRunning)
-                    }
                 }
             }
             if let failure = importFailureText(for: session.id) { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }

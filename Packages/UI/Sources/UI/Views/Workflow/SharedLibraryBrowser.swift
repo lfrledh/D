@@ -484,8 +484,28 @@ public struct SharedLibraryBrowser: View {
     private var headerOnly = false
     private var selectingQuickModel = false
 
-    func quickModelSelection(_ value: Bool) -> Self {
-        var copy = self; copy.selectingQuickModel = value; return copy
+    private var pickerIdentity: String?
+    private var acceptsFunction: (String, String) -> Bool = { _, _ in true }
+    private var requiresFiles: (String) -> Bool = { _ in false }
+    func quickModelSelection(_ value: Bool, current: String? = nil,
+                             accepts: @escaping (String, String) -> Bool = { _, _ in true },
+                             needsFiles: @escaping (String) -> Bool = { _ in false }) -> Self {
+        var copy = self
+        copy.selectingQuickModel = value
+        if value { copy.pickerIdentity = current; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
+        return copy
+    }
+
+    private func modelFunctions(_ entry: SharedLibraryBrowserEntry) -> [WorkflowOperationDefinition] {
+        guard case .operation(_, let id?) = entry.selection else { return [] }
+        return SharedModelLibraryCard.functions(entry).filter { acceptsFunction($0.id, id) }
+    }
+
+    private func useTitle(_ entry: SharedLibraryBrowserEntry) -> String {
+        if case .operation(_, let id?) = entry.selection, requiresFiles(id) || entry.item.readiness != .available {
+            return workflowText(language, "library.locateModel")
+        }
+        return workflowText(language, "library.useModel")
     }
 
     @Environment(\.dLanguageStore) private var language
@@ -684,9 +704,11 @@ public struct SharedLibraryBrowser: View {
                 GeometryReader { geometry in
                     ScrollView(.horizontal) {
                         HStack(spacing: 0) {
-                            sidebar.frame(width: 190)
-                            Divider()
-                            results.frame(width: max(300, geometry.size.width - 462))
+                            if !selectingQuickModel {
+                                sidebar.frame(width: 190)
+                                Divider()
+                            }
+                            results.frame(width: max(300, geometry.size.width - (selectingQuickModel ? 271 : 462)))
                             Divider()
                             detailPane.frame(width: 270)
                         }
@@ -971,7 +993,7 @@ public struct SharedLibraryBrowser: View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
         let modes = state.modelGroupsCache.tree(models, language: language)
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
-            modelTypeFilter
+            if !selectingQuickModel { modelTypeFilter }
             ForEach(modes) { mode in
                 if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
                 ForEach(mode.children?.contains(where: { $0.entry != nil }) == true ? [mode] : mode.children ?? []) { group in
@@ -1011,8 +1033,11 @@ public struct SharedLibraryBrowser: View {
            measurementScope: "shared-library-model-filter")
     }
     private func modelCard(_ entry: SharedLibraryBrowserEntry) -> some View {
-        SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
+        let identity: String? = { if case .operation(_, let id) = entry.selection { return id }; return nil }()
+        return SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
             readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
+            currentModel: pickerIdentity != nil && pickerIdentity == identity,
+            pickerTitle: useTitle(entry), permitted: modelFunctions(entry),
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
             choose: { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id },
             info: { selectedKeys = [entry.id]; focusedKey = entry.id; compactDetailKey = entry.id },
@@ -1538,13 +1563,13 @@ public struct SharedLibraryBrowser: View {
             Text(entry.item.detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
             Divider()
-            let functions = entry.item.kind == .model ? SharedModelLibraryCard.functions(entry) : []
+            let functions = entry.item.kind == .model ? modelFunctions(entry) : []
             if functions.count > 1 {
                 ForEach(functions, id: \.id) { function in
                     HStack {
                         Text(WorkflowCanvasPresentation.operationTitle(function, language: language))
                         Spacer()
-                        Button(word("quickUse", "快速用")) { dispatchFunction(.use, entry: entry, function: function.id) }
+                        Button(useTitle(entry)) { dispatchFunction(.use, entry: entry, function: function.id) }
                             .disabled(!canUse(entry))
                         if !selectingQuickModel {
                             Button(consistencyText(language, "LIB-ENTRY-ADD")) { dispatchFunction(.add, entry: entry, function: function.id) }
@@ -1554,10 +1579,10 @@ public struct SharedLibraryBrowser: View {
                 }
             }
             if functions.count <= 1, canUse(entry) {
-                Button(word("quickUse", "快速用")) { dispatch(.use, key: entry.id) }
+                Button(useTitle(entry)) { dispatch(.use, key: entry.id) }
                     .accessibilityIdentifier("shared-library-use")
                 if entry.item.readiness != .available {
-                    Text(word("draftOnly", "快速用仅选择草稿，不会执行；就绪状态仍如上所示。"))
+                    Text(workflowText(language, "baseline02.library.draftOnly"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -2027,7 +2052,8 @@ public struct SharedLibraryBrowser: View {
         catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed"); return false }
     }
     private func dispatchFunction(_ action: SharedLibraryBrowserAction, entry: SharedLibraryBrowserEntry, function: String) {
-        guard let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries),
+        guard modelFunctions(entry).contains(where: { $0.id == function }),
+              let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries),
               SharedLibraryBrowserLogic.allows(action, entry: current) else {
             errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry"); return
         }

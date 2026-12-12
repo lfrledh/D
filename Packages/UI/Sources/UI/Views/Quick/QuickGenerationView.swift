@@ -281,7 +281,6 @@ struct QuickGenerationView: View {
         } else {
             ContentUnavailableView(baselineText(language, "label.startWithAModel"), systemImage: "square.stack.3d.up",
                 description: Text(baselineText(language, "label.chooseAModelToSeeItsSupportedInputsAndSettings")))
-            Button(workflowText(language, "quick.action.chooseModel"), action: onChooseModel)
         }
     }
 
