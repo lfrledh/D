@@ -6,7 +6,7 @@ import SwiftUI
     metadataText(language, "workspace." + key, zh, en)
 }
 
-public enum WorkflowResourceCategory: String, CaseIterable, Hashable {
+public enum WorkflowResourceCategory: String, CaseIterable, Hashable, Sendable {
     case all, image, video, text, audio, data
     static let libraryOrder: [Self] = [.all, .image, .text, .audio, .video, .data]
     static func libraryKind(_ kind: WorkflowDataKind?) -> Self {
