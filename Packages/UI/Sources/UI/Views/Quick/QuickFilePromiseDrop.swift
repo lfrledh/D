@@ -1,4 +1,5 @@
 import AppKit
+import DWorkbench
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -81,6 +82,55 @@ struct QuickDropFileRead {
         return files
     }
 
+    @MainActor static func beginImages(_ providers: [NSItemProvider]) throws -> [Self]? {
+        guard !providers.isEmpty, providers.allSatisfy({
+            !$0.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
+            && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+            && $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }) else { return nil }
+        let directory = try QuickDropStagingDirectory()
+        return try providers.map { provider in
+            let types = provider.registeredTypeIdentifiers
+            guard let type = types.first(where: { $0 == UTType.png.identifier || $0 == UTType.jpeg.identifier }) else {
+                guard let image = imageType(types) else {
+                    throw WorkflowIssue("Missing image data", code: "viewer.imageUnreadable")
+                }
+                return begin(provider, type: image, directory: directory)
+            }
+            // Browser items can also offer a web address. Copy the actual image before
+            // the provider goes away. Never fetch the URL or rename a different format.
+            if !types.contains(UTType.url.identifier) { return begin(provider, type: type, directory: directory) }
+            let stream = AsyncThrowingStream<QuickStagedDropFile, Error> { sink in
+                provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+                    do {
+                        if let error { throw error }
+                        guard let data, !data.isEmpty else { throw CocoaError(.fileReadUnknown) }
+                        let file = directory.root.appendingPathComponent(UUID().uuidString)
+                            .appendingPathExtension(type == UTType.png.identifier ? "png" : "jpg")
+                        try data.write(to: file, options: .withoutOverwriting)
+                        sink.yield(QuickStagedDropFile(url: file, directory: directory))
+                        sink.finish()
+                    } catch { sink.finish(throwing: error) }
+                }
+            }
+            return Self(count: 1, results: stream)
+        }
+    }
+
+    static func receivePromised(_ url: URL, error: Error?, directory: QuickDropStagingDirectory,
+                                continuation: AsyncThrowingStream<QuickStagedDropFile, Error>.Continuation) {
+        do {
+            if let error { throw error }
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            guard resolved.deletingLastPathComponent() == directory.incoming.resolvingSymlinksInPath().standardizedFileURL else {
+                throw CocoaError(.fileReadUnsupportedScheme)
+            }
+            // AppKit coordinates this callback. Copy before relinquishing
+            // its read; the existing importer consumes the private copy later.
+            continuation.yield(try directory.stage(url))
+        } catch { continuation.finish(throwing: error) }
+    }
+
     static func imageType(_ identifiers: [String]) -> String? {
         identifiers.first {
             guard let type = UTType($0) else { return false }
@@ -140,16 +190,7 @@ struct QuickDropFileRead {
             // Must run on performDragOperation's stack, before returning to AppKit.
             // All receivers share this destination (NSFilePromiseReceiver.h).
             receiver.receivePromisedFiles(atDestination: directory.incoming, options: [:], operationQueue: queue) { @Sendable url, error in
-                do {
-                    if let error { throw error }
-                    let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-                    guard resolved.deletingLastPathComponent() == directory.incoming.resolvingSymlinksInPath().standardizedFileURL else {
-                        throw CocoaError(.fileReadUnsupportedScheme)
-                    }
-                    // AppKit coordinates this callback. Copy before relinquishing
-                    // its read; the existing importer consumes the private copy later.
-                    continuation.yield(try directory.stage(url))
-                } catch { continuation.finish(throwing: error) }
+                QuickDropFileRead.receivePromised(url, error: error, directory: directory, continuation: continuation)
             }
             // fileTypes is NOT a file count for legacy promises. The SDK documents
             // fileNames as populated after receivePromisedFiles calls in the promise.

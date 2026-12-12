@@ -49,14 +49,12 @@ struct WorkflowHostView: View {
                     }, onDropCanvasFile: { url, point in
                         guard model.projectSession.workflow === controller, !model.isChangingProject,
                               let owner = controller.assetLibraryOwner, let target = controller.canvasInsertionTarget() else { return false }
-                        Task {
-                            let scoped = url.startAccessingSecurityScopedResource()
-                            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                            do {
-                                let inserted = try await controller.importCanvasFile(url, owner: owner, target: target, x: point.x, y: point.y)
-                                if !inserted { controller.reportIssue(.init("The asset was saved but the target changed before insertion.", code: "container.importedTargetChanged")) }
-                            } catch { controller.reportIssue(.init(presenting: error, fallbackCode: "container.issue.actionFailed")) }
-                        }
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        do {
+                            let inserted = try await controller.importCanvasFile(url, owner: owner, target: target, x: point.x, y: point.y)
+                            if !inserted { controller.reportIssue(.init("The asset was saved but the target changed before insertion.", code: "container.importedTargetChanged")) }
+                        } catch { controller.reportIssue(.init(presenting: error, fallbackCode: UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? "viewer.imageUnreadable" : "container.issue.actionFailed")) }
                         return true
                     }, onQuickUse: onQuickUse, libraryContent: libraryContent, libraryHeaderContent: libraryHeaderContent, libraryProjectName: model.manifest?.name ?? "",
                     onSharedAssetDrop: onSharedAssetDrop, acceptsLegacyAsset: acceptsLegacyAsset, captureControls:AnyView(captureControls),

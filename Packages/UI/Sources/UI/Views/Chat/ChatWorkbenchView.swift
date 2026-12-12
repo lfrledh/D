@@ -2565,7 +2565,8 @@ struct ChatWorkbenchView: View {
                     onFileDrop: { urls in
                         let owner = session.id
                         Task { await importURLs(urls, sessionID: owner) }
-                    }, onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
+                    }, onImagePromise: { receiveComposerImages($0, owner: session.id) },
+                    onFileHover: { composerFileTargeted = $0 }, onCanvasDrop: { items in
                         let owner = session.id
                         Task { await importSharedAssets(items, sessionID: owner) }
                     }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
@@ -2614,12 +2615,25 @@ struct ChatWorkbenchView: View {
         .workbenchMotion(value: session.attachments.map(\.id))
         .frame(maxWidth: .infinity)
         .padding(.horizontal, WorkbenchDesign.Space.composerSide).padding(.top, WorkbenchDesign.Space.block)
-        .onDrop(of: [.workflowCanvasItem, .url], isTargeted: $composerAssetTargeted) { providers, _ in
+        .background {
+            QuickFilePromiseDrop(enabled: workspaceVisible && !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
+                hover: { _ in composerAssetTargeted = true; return true }, leave: { composerAssetTargeted = false },
+                receive: { reads, _ in receiveComposerImages(.success(reads), owner: session.id) },
+                failure: { _ = receiveComposerImages(.failure($0), owner: session.id) })
+        }
+        .onDrop(of: [.workflowCanvasItem, .url, .image], isTargeted: $composerAssetTargeted) { providers, _ in
             guard workspaceVisible, !providers.isEmpty else { return false }
             // One representation per gesture. Never ask URL Transferable to
             // inspect an internal item (even if its payload later fails).
             let custom = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier) }
             guard custom.isEmpty || custom.count == providers.count else { return false }
+            if custom.isEmpty {
+                do {
+                    if let reads = try QuickDropFileRead.beginImages(providers) {
+                        return receiveComposerImages(.success(reads), owner: session.id)
+                    }
+                } catch { return receiveComposerImages(.failure(error), owner: session.id) }
+            }
             let selected = custom.isEmpty ? providers : custom
             let owner = session.id
             let controller = chat
@@ -2650,6 +2664,30 @@ struct ChatWorkbenchView: View {
             }
             return true
         }
+    }
+
+    private func receiveComposerImages(_ result: Result<[QuickDropFileRead], Error>, owner: UUID) -> Bool {
+        let controller = chat
+        let current = {
+            workspaceVisible && model.projectSession.chat === controller && !controller.isDiscarding &&
+                controller.saveIssue == nil && composerIsCurrent(owner) &&
+                !controller.state.sessions.contains { $0.id == owner && ($0.archived || $0.contextChoices?.deletedAt != nil) }
+        }
+        guard current() else { return false }
+        Task { @MainActor in
+            do {
+                let files = try await QuickDropFileRead.consume(result.get(), isCurrent: current)
+                defer { withExtendedLifetime(files) {} }
+                guard !Task.isCancelled, current() else { return }
+                await importURLs(files.map(\.url), sessionID: owner)
+            } catch is CancellationError { return }
+            catch {
+                guard !Task.isCancelled, current() else { return }
+                let issue = WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
+                report(issue.reason, for: owner, code: issue.code, arguments: issue.arguments ?? [:])
+            }
+        }
+        return true
     }
 
     private func composerOwner(_ captured: UUID, creating: Bool) throws -> UUID? {

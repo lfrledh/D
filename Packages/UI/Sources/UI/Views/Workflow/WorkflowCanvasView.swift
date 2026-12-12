@@ -137,7 +137,7 @@ public struct WorkflowCanvasView: View {
     private let onRecord: (UUID) -> Void
     private let onImportAsset: () -> Void
     private let onDropFile: (URL) -> Bool
-    private let onDropCanvasFile: (URL, CGPoint) -> Bool
+    private let onDropCanvasFile: @MainActor (URL, CGPoint) async -> Bool
     private let onQuickUse: ((WorkflowNode) -> Void)?
     private let libraryContent: ((WorkflowCanvasLibraryMode, @escaping () -> CGPoint?, @escaping () -> Void) -> AnyView)?
     private let libraryHeaderContent: ((WorkflowCanvasLibraryMode) -> AnyView)?
@@ -257,7 +257,7 @@ public struct WorkflowCanvasView: View {
         metadata: SharedLibraryStore? = nil,
         onImportAsset: @escaping () -> Void = {},
         onDropFile: @escaping (URL) -> Bool = { _ in false },
-        onDropCanvasFile: @escaping (URL, CGPoint) -> Bool = { _, _ in false },
+        onDropCanvasFile: @escaping @MainActor (URL, CGPoint) async -> Bool = { _, _ in false },
         onQuickUse: ((WorkflowNode) -> Void)? = nil,
         libraryContent: ((WorkflowCanvasLibraryMode, @escaping () -> CGPoint?, @escaping () -> Void) -> AnyView)? = nil,
         libraryHeaderContent: ((WorkflowCanvasLibraryMode) -> AnyView)? = nil,

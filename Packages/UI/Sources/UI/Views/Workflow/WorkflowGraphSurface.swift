@@ -51,7 +51,7 @@ struct WorkflowGraphSurface: View {
     var onScrollObservation: (WorkflowCanvasViewContext, WorkflowCanvasScrollObservation) -> Void = { _, _ in }
     var onNavigationTakeover: () -> Void = {}
     var onDropItem: (WorkflowCanvasTransfer, CGPoint) -> Bool = { _, _ in false }
-    var onDropCanvasFile: (URL, CGPoint) -> Bool = { _, _ in false }
+    var onDropCanvasFile: @MainActor (URL, CGPoint) async -> Bool = { _, _ in false }
     var onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool = { _, _, _, _ in false }
     var onInspect: (UUID) -> Void = { _ in }
     var onClearSelection: () -> Void = {}
@@ -276,7 +276,21 @@ struct WorkflowGraphSurface: View {
                            height: (contentSize.height + edge.height * 2) * effectiveZoom)
                     .coordinateSpace(name: WorkflowCanvasCoordinateSpace.name)
                     .contentShape(Rectangle())
-                    .onDrop(of: [.workflowCanvasItem, .fileURL], delegate: WorkflowLibrarySurfaceDrop(preview: libraryDropPreview, scope: scope,
+                    .background {
+                        QuickFilePromiseDrop(enabled: !readOnly && controller.canEditCanvas,
+                            hover: { _ in controller.canEditCanvas && controller.readOnlyReason == nil },
+                            leave: { libraryDropPreview.clear() },
+                            receive: { reads, location in
+                                let point = CGPoint(x: location.x / renderZoom - edge.width, y: location.y / renderZoom - edge.height)
+                                let destination = WorkflowLibraryDropTarget.hit(point, graph: graph, geometry: geometry,
+                                    centers: measuredPortCenters, sizes: cardSizes)
+                                return receiveCanvasImages(reads, at: geometry.rawPoint(forDisplayPoint: point),
+                                    destination: destination, scope: scope)
+                            }, failure: { error in
+                                reportImageDrop(error, scope: scope, token: libraryDropIssues.begin(scope: scope))
+                            })
+                    }
+                    .onDrop(of: [.workflowCanvasItem, .fileURL, .image], delegate: WorkflowLibrarySurfaceDrop(preview: libraryDropPreview, scope: scope,
                         makeHit: {
                             libraryDropIssues.begin(scope: scope)
                             let map = WorkflowLibraryDropHitMap(graph: graph, geometry: geometry, centers: measuredPortCenters, sizes: cardSizes)
@@ -293,6 +307,16 @@ struct WorkflowGraphSurface: View {
                             y: location.y / effectiveZoom - edge.height), graph: graph, geometry: geometry,
                             centers: measuredPortCenters, sizes: cardSizes)
                         let custom = provider.hasItemConformingToTypeIdentifier(UTType.workflowCanvasItem.identifier)
+                        if !custom {
+                            do {
+                                if let reads = try QuickDropFileRead.beginImages(providers) {
+                                    return receiveCanvasImages(reads, at: raw, destination: destination, scope: scope)
+                                }
+                            } catch {
+                                reportImageDrop(error, scope: scope, token: issueToken)
+                                return true
+                            }
+                        }
                         let read = WorkflowCanvasTransfer.beginDataRead(provider, type: custom ? .workflowCanvasItem : .fileURL)
                         Task { @MainActor in
                             do {
@@ -311,7 +335,7 @@ struct WorkflowGraphSurface: View {
                                 }
                                 else if let url = URL(dataRepresentation: bytes, relativeTo: nil), url.isFileURL {
                                     guard destination == .canvas else { throw WorkflowIssue("Drop target does not accept this source.", code: "container.dropTarget") }
-                                    _ = acceptFileDrop([url], at: raw, scope: scope)
+                                    _ = await acceptFileDrop([url], at: raw, scope: scope)
                                 } else { throw CocoaError(.fileReadUnsupportedScheme) }
                             } catch {
                                 guard !Task.isCancelled, controller.isCurrent(target) else { return }
@@ -347,21 +371,7 @@ struct WorkflowGraphSurface: View {
                 }
                 .overlayPreferenceValue(WorkflowNodeToolbarAnchor.self) { toolbar in
                     GeometryReader { proxy in
-                        if let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed, !scrollTracking.isPanning, marquee == nil {
-                            let plate = proxy[toolbar.bounds]
-                            if operationRect.intersects(plate) {
-                                let below = plate.maxY + WorkbenchDesign.Space.gap
-                                let top = below + WorkbenchDesign.Height.bar <= operationRect.maxY - WorkbenchDesign.Workflow.toolbarBottomReserve ? below : plate.minY - WorkbenchDesign.Workflow.actionClearance
-                                toolbar.content.offset(x: plate.minX, y: top)
-                            }
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
-                        WorkflowLibraryDropIssueView(message: issue.message, code: issue.code, arguments: issue.arguments) { libraryDropIssues.clear() }
-                            .frame(width: operationRect.width, height: operationRect.height, alignment: .bottom)
-                            .position(x: operationRect.midX, y: operationRect.midY)
+                        dropOverlays(toolbar, in: proxy, area: operationRect, scope: scope)
                     }
                 }
                 .scrollIndicators(.never)
@@ -897,7 +907,60 @@ struct WorkflowGraphSurface: View {
         controller.moveNodes(layouts, target: target)
     }
 
-    func acceptFileDrop(_ urls: [URL], at rawPoint: CGPoint, scope: WorkflowCanvasScope) -> Bool {
+    private func dropOverlays(_ toolbar: WorkflowNodeToolbarAnchor.Payload?, in proxy: GeometryProxy,
+                              area: CGRect, scope: WorkflowCanvasScope) -> some View {
+        let origin: CGPoint? = {
+            guard let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed,
+                  !scrollTracking.isPanning, marquee == nil else { return nil }
+            let plate = proxy[toolbar.bounds]
+            guard area.intersects(plate) else { return nil }
+            let below = plate.maxY + WorkbenchDesign.Space.gap
+            let top = below + WorkbenchDesign.Height.bar <= area.maxY - WorkbenchDesign.Workflow.toolbarBottomReserve
+                ? below : plate.minY - WorkbenchDesign.Workflow.actionClearance
+            return CGPoint(x: plate.minX, y: top)
+        }()
+        return WorkflowDropOverlayLayout(area: area, toolbarOrigin: origin) {
+            if origin != nil, let toolbar { toolbar.content }
+            if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
+                WorkflowLibraryDropIssueView(message: issue.message, code: issue.code, arguments: issue.arguments) { libraryDropIssues.clear() }
+            }
+        }
+    }
+
+    private func reportImageDrop(_ error: Error, scope: WorkflowCanvasScope, token: UUID) {
+        guard libraryDropIssues.token(for: scope) == token else { return }
+        let issue = WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")
+        controller.reportIssue(issue)
+        libraryDropIssues.report(issue.reason, code: issue.code, arguments: issue.arguments ?? [:], scope: scope, token: token)
+    }
+
+    private func receiveCanvasImages(_ reads: [QuickDropFileRead], at raw: CGPoint,
+                                     destination: WorkflowLibraryDropTarget, scope: WorkflowCanvasScope) -> Bool {
+        guard !readOnly, controller.canEditCanvas, let target = controller.canvasInsertionTarget() else { return false }
+        let token = libraryDropIssues.begin(scope: scope)
+        guard destination == .canvas, reads.count == 1, reads.first?.count == 1 else {
+            reportImageDrop(WorkflowIssue("Drop a single image on blank canvas.", code: "container.dropTarget"),
+                            scope: scope, token: token)
+            return true
+        }
+        Task { @MainActor in
+            do {
+                let files = try await QuickDropFileRead.consume(reads) {
+                    controller.isCurrent(target) && libraryDropIssues.token(for: scope) == token
+                }
+                defer { withExtendedLifetime(files) {} }
+                guard !Task.isCancelled, controller.isCurrent(target), libraryDropIssues.token(for: scope) == token else { return }
+                _ = await acceptFileDrop(files.map(\.url), at: raw, scope: scope)
+            } catch is CancellationError { return }
+            catch {
+                guard !Task.isCancelled, controller.isCurrent(target) else { return }
+                reportImageDrop(error, scope: scope, token: token)
+            }
+        }
+        return true
+    }
+
+    func acceptFileDrop(_ urls: [URL], at rawPoint: CGPoint, scope: WorkflowCanvasScope) async -> Bool {
         guard urls.count == 1, let url = urls.first, url.isFileURL,
               !readOnly, controller.canEditCanvas, controller.readOnlyReason == nil,
               controller.graph == nil || scope.isCurrent(in: controller) else { return false }
@@ -905,7 +968,7 @@ struct WorkflowGraphSurface: View {
             controller.reportIssue(WorkflowIssue("Drop target changed", code: "container.dropTarget"))
             return true
         }
-        return onDropCanvasFile(url, rawPoint)
+        return await onDropCanvasFile(url, rawPoint)
     }
     private func intersectsNode(_ rawPoint: CGPoint) -> Bool {
         guard let graph = self.graph else { return false }

@@ -154,7 +154,7 @@ enum WorkflowLibraryDropAdmission: Equatable {
     let makeHit: () -> (CGPoint) -> WorkflowLibraryDropTarget
     let assess: (WorkflowCanvasTransfer?, WorkflowPortIdentity) -> WorkflowLibraryDropAdmission
     let perform: ([NSItemProvider], CGPoint) -> Bool
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL]) }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL, .image]) }
     func dropEntered(info: DropInfo) {
         preview.begin(info.itemProviders(for: [.workflowCanvasItem]).first, scope: scope, hit: makeHit(), assess: assess)
         preview.move(to: info.location)
@@ -167,7 +167,8 @@ enum WorkflowLibraryDropAdmission: Equatable {
     func dropExited(info: DropInfo) { preview.clear() }
     func performDrop(info: DropInfo) -> Bool {
         guard preview.consume(scope: scope) else { return false }
-        return perform(WorkflowCanvasTransfer.dropProviders(info), info.location)
+        let external: UTType = info.hasItemsConforming(to: [.fileURL]) ? .fileURL : .image
+        return perform(WorkflowCanvasTransfer.dropProviders(info, external: external), info.location)
     }
 }
 
@@ -212,6 +213,39 @@ struct WorkflowLibraryDropIssue: Equatable {
     func clear() { token = nil; scope = nil; issue = nil }
 }
 
+struct WorkflowDropOverlayLayout: Layout {
+    let area: CGRect
+    let toolbarOrigin: CGPoint?
+
+    static func issueOrigin(in area: CGRect, size: CGSize, avoiding toolbar: CGRect?) -> CGPoint {
+        let gap = WorkbenchDesign.Space.gap
+        var frame = CGRect(x: area.midX - size.width / 2, y: max(area.minY, area.maxY - 72 - size.height),
+                           width: size.width, height: size.height)
+        if let toolbar, frame.intersects(toolbar.insetBy(dx: -gap, dy: -gap)) {
+            let above = toolbar.minY - gap - size.height
+            frame.origin.y = above >= area.minY ? above : toolbar.maxY + gap
+        }
+        return frame.origin
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let region = area.offsetBy(dx: bounds.minX, dy: bounds.minY)
+        var bar: CGRect?
+        if let toolbarOrigin, let toolbar = subviews.first {
+            let point = CGPoint(x: bounds.minX + toolbarOrigin.x, y: bounds.minY + toolbarOrigin.y)
+            bar = CGRect(origin: point, size: toolbar.sizeThatFits(.unspecified))
+            toolbar.place(at: point, anchor: .topLeading, proposal: .unspecified)
+        }
+        guard let issue = subviews.dropFirst(bar == nil ? 0 : 1).first else { return }
+        let proposed = ProposedViewSize(width: region.width, height: nil)
+        let point = Self.issueOrigin(in: region, size: issue.sizeThatFits(proposed), avoiding: bar)
+        issue.place(at: point, anchor: .topLeading, proposal: proposed)
+    }
+}
+
 struct WorkflowLibraryDropIssueView: View {
     let message: String
     var code: String? = nil
@@ -225,7 +259,7 @@ struct WorkflowLibraryDropIssueView: View {
             Button(CommonText.closePanel.text(language), systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly).buttonStyle(WorkbenchGlassButtonStyle(compact: true))
         }.font(.caption).padding(10).frame(maxWidth: 420)
-            .workbenchPanel(cornerRadius: 10).padding(.horizontal, 20).padding(.bottom, 72)
+            .workbenchPanel(cornerRadius: 10).padding(.horizontal, 20)
             .accessibilityIdentifier("workflow-asset-drop-issue")
     }
 }

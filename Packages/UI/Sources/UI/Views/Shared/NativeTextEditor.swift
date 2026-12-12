@@ -15,6 +15,7 @@ struct NativeTextEditor: NSViewRepresentable {
     var sendsOnReturn = false
     var onSubmit: (() -> Void)? = nil
     var onFileDrop: (([URL]) -> Void)? = nil
+    var onImagePromise: ((Result<[QuickDropFileRead], Error>) -> Bool)? = nil
     var onFileHover: ((Bool) -> Void)? = nil
     var onCanvasDrop: (([WorkflowCanvasTransfer]) -> Void)? = nil
     // Opt-in for the chat composer. Other native editors keep their existing sizing.
@@ -38,6 +39,7 @@ struct NativeTextEditor: NSViewRepresentable {
         // keep NSTextView's normal text/paste/drag behavior.
         let editor: NSTextView = onFileDrop == nil && onCanvasDrop == nil && onSubmit == nil ? NSTextView() : FileDropTextView()
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
+        (editor as? FileDropTextView)?.onImagePromise = onImagePromise
         (editor as? FileDropTextView)?.onFileHover = onFileHover
         (editor as? FileDropTextView)?.onCanvasDrop = onCanvasDrop
         editor.isRichText = false
@@ -109,6 +111,7 @@ struct NativeTextEditor: NSViewRepresentable {
         applyAppearance(scroll, editor: editor)
         (scroll as? ComposerTextScrollView)?.acceptsWhitespaceInput = context.environment.isEnabled && isEditable
         (editor as? FileDropTextView)?.onFileDrop = onFileDrop
+        (editor as? FileDropTextView)?.onImagePromise = onImagePromise
         (editor as? FileDropTextView)?.onFileHover = onFileHover
         (editor as? FileDropTextView)?.onCanvasDrop = onCanvasDrop
         if editor.accessibilityLabel() != accessibilityLabel { editor.setAccessibilityLabel(accessibilityLabel) }
@@ -121,6 +124,7 @@ struct NativeTextEditor: NSViewRepresentable {
         // A removed document must not receive a late input-method callback.
         (scroll.documentView as? NSTextView)?.delegate = nil
         (scroll.documentView as? FileDropTextView)?.onFileDrop = nil
+        (scroll.documentView as? FileDropTextView)?.onImagePromise = nil
         (scroll.documentView as? FileDropTextView)?.onFileHover = nil
         (scroll.documentView as? FileDropTextView)?.onCanvasDrop = nil
         coordinator.typingUndo.removeAllActions()
@@ -381,6 +385,15 @@ struct NativeTextEditor: NSViewRepresentable {
     }
 
     var onFileHover: ((Bool) -> Void)?
+    var onImagePromise: ((Result<[QuickDropFileRead], Error>) -> Bool)? {
+        didSet { updateDragTypeRegistration() }
+    }
+    private var promisedTypes: [NSPasteboard.PasteboardType] {
+        onImagePromise == nil ? [] : NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    }
+    private func isImagePromise(_ sender: NSDraggingInfo) -> Bool {
+        onImagePromise != nil && QuickFilePromiseAdmission.accepts(sender.draggingPasteboard, external: sender.draggingSource == nil)
+    }
     var onFileDrop: (([URL]) -> Void)? {
         didSet { updateDragTypeRegistration() }
     }
@@ -399,7 +412,7 @@ struct NativeTextEditor: NSViewRepresentable {
         // place; explicitly clear it before recomputing plain-text acceptance.
         if !isRichText { unregisterDraggedTypes() }
         if isEditable {
-            var attachments: [NSPasteboard.PasteboardType] = []
+            var attachments = promisedTypes
             if onFileDrop != nil { attachments.append(.fileURL) }
             if onCanvasDrop != nil { attachments.append(Self.canvasType) }
             if !attachments.isEmpty { registerForDraggedTypes(attachments) }
@@ -407,7 +420,7 @@ struct NativeTextEditor: NSViewRepresentable {
     }
 
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-        var types = super.acceptableDragTypes
+        var types = super.acceptableDragTypes + promisedTypes
         if !types.contains(.fileURL) { types.append(.fileURL) }
         if onCanvasDrop != nil, !types.contains(Self.canvasType) { types.append(Self.canvasType) }
         return types
@@ -437,7 +450,7 @@ struct NativeTextEditor: NSViewRepresentable {
             onFileHover?(accepts)
             return accepts ? .copy : []
         }
-        guard !files(sender.draggingPasteboard).isEmpty else { return super.draggingEntered(sender) }
+        guard isImagePromise(sender) || !files(sender.draggingPasteboard).isEmpty else { return super.draggingEntered(sender) }
         let accepts = canReceive(sender)
         onFileHover?(accepts)
         return accepts ? .copy : []
@@ -450,20 +463,20 @@ struct NativeTextEditor: NSViewRepresentable {
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) { return canReceiveCanvas(sender) ? .copy : [] }
-        guard !files(sender.draggingPasteboard).isEmpty else { return super.draggingUpdated(sender) }
+        guard isImagePromise(sender) || !files(sender.draggingPasteboard).isEmpty else { return super.draggingUpdated(sender) }
         return canReceive(sender) ? .copy : []
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
         if WorkflowCanvasTransfer.isInternal(sender.draggingPasteboard) { return canReceiveCanvas(sender) }
-        guard !files(sender.draggingPasteboard).isEmpty else { return super.prepareForDragOperation(sender) }
+        guard isImagePromise(sender) || !files(sender.draggingPasteboard).isEmpty else { return super.prepareForDragOperation(sender) }
         return canReceive(sender)
     }
 
     override func dragOperation(for draggingInfo: NSDraggingInfo,
                                 type: NSPasteboard.PasteboardType) -> NSDragOperation {
         if WorkflowCanvasTransfer.isInternal(draggingInfo.draggingPasteboard) { return canReceiveCanvas(draggingInfo) ? .copy : [] }
-        guard !files(draggingInfo.draggingPasteboard).isEmpty else {
+        guard isImagePromise(draggingInfo) || !files(draggingInfo.draggingPasteboard).isEmpty else {
             return super.dragOperation(for: draggingInfo, type: type)
         }
         return canReceive(draggingInfo) ? .copy : []
@@ -478,6 +491,12 @@ struct NativeTextEditor: NSViewRepresentable {
             guard bytes.count == items.count, let transfers = try? bytes.map(WorkflowCanvasTransfer.decode) else { return false }
             onCanvasDrop?(transfers)
             return true
+        }
+        if isImagePromise(sender) {
+            guard canReceive(sender), let onImagePromise else { return false }
+            do {
+                return onImagePromise(.success(try QuickFilePromiseAdmission.begin(sender.draggingPasteboard, external: sender.draggingSource == nil)))
+            } catch { return onImagePromise(.failure(error)) }
         }
         let urls = files(sender.draggingPasteboard)
         guard !urls.isEmpty else { return super.performDragOperation(sender) }

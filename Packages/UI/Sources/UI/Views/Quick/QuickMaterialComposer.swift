@@ -124,7 +124,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         .background {
             QuickFilePromiseDrop(enabled: editable && !ports.isEmpty,
                 hover: delegate.promiseHover, leave: { drop.leave() },
-                receive: delegate.receiveFiles, failure: { error in delegate.reportFailure(error) })
+                receive: delegate.receiveFiles, failure: { error in delegate.reportFailure(WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable")) })
                 .accessibilityHidden(true)
         }
         .onChange(of: scope) { _, _ in drop.reset() }
@@ -766,11 +766,8 @@ private struct QuickMaterialAssetChip: View {
         let target = drop.destinations.count > 1 ? drop.port(at: info.location) : nil
         if !info.hasItemsConforming(to: [.workflowCanvasItem, .fileURL]), info.hasItemsConforming(to: [.image]) {
             let providers = info.itemProviders(for: [.image])
-            let types = providers.compactMap { QuickDropFileRead.imageType($0.registeredTypeIdentifiers) }
-            guard !providers.isEmpty, types.count == providers.count else { return false }
             do {
-                let directory = try QuickDropStagingDirectory()
-                let reads = zip(providers, types).map { QuickDropFileRead.begin($0.0, type: $0.1, directory: directory) }
+                guard let reads = try QuickDropFileRead.beginImages(providers) else { return false }
                 return receiveFiles(reads, at: info.location)
             } catch { reportFailure(error); return false }
         }
@@ -861,7 +858,7 @@ private struct QuickMaterialAssetChip: View {
                 // Owner loss is not an error belonging to the newly visible draft.
             } catch {
                 guard drop.releaseID == id, current, !Task.isCancelled else { return }
-                reportFailure(error)
+                reportFailure(WorkflowIssue(presenting: error, fallbackCode: "viewer.imageUnreadable"))
             }
         }
         return true

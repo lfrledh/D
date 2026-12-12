@@ -209,6 +209,53 @@ struct QuickFilePromiseDropTests {
         // Ordinary click hit testing only; actual AppKit drag routing remains J11.
     }
 
+    @Test func imageBeatsWebAddress() async throws {
+        let source = DeferredDropProvider()
+        for type in [UTType.url, .png] {
+            source.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { _ in nil }
+        }
+        let reads = try #require(try QuickDropFileRead.beginImages([source]))
+        #expect(source.requested == [UTType.png.identifier])
+        let bytes = Data([1, 2, 3])
+        source.finishData(bytes)
+        let files = try await QuickDropFileRead.consume(reads, isCurrent: { true })
+        let file = try #require(files.first)
+        #expect(try Data(contentsOf: file.url) == bytes)
+    }
+
+    @Test func promisedFilesSurviveHandoffButNotCancellationOrFailure() async throws {
+        let parent = try folder()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let directory = try QuickDropStagingDirectory(parent: parent)
+        let file = directory.incoming.appendingPathComponent("fixture.png")
+        let bytes = Data([3, 5, 8])
+        try bytes.write(to: file)
+        func read(_ error: Error? = nil) -> QuickDropFileRead {
+            let (stream, continuation) = AsyncThrowingStream<QuickStagedDropFile, Error>.makeStream()
+            QuickDropFileRead.receivePromised(file, error: error, directory: directory, continuation: continuation)
+            return QuickDropFileRead(count: 1, results: stream)
+        }
+        let success = read(), abandoned = read(), failed = read(CocoaError(.fileReadCorruptFile))
+        try FileManager.default.removeItem(at: file)
+        let files = try await QuickDropFileRead.consume([success], isCurrent: { true })
+        let copy = try #require(files.first)
+        #expect(try Data(contentsOf: copy.url) == bytes)
+        do { _ = try await QuickDropFileRead.consume([abandoned], isCurrent: { false }); Issue.record("Stale owner accepted") }
+        catch { #expect(error is CancellationError) }
+        do { _ = try await QuickDropFileRead.consume([failed], isCurrent: { true }); Issue.record("Missing provider failure") }
+        catch { #expect((error as NSError).code == CocoaError.fileReadCorruptFile.rawValue) }
+    }
+
+    @Test func bannerAvoidsSelectedNode() {
+        let area = CGRect(x: 32, y: 0, width: 600, height: 550), size = CGSize(width: 420, height: 48)
+        let toolbar = CGRect(x: 150, y: 440, width: 240, height: 36)
+        let initial = WorkflowDropOverlayLayout.issueOrigin(in: area, size: size, avoiding: nil)
+        #expect(initial.y == 430)
+        let moved = WorkflowDropOverlayLayout.issueOrigin(in: area, size: size, avoiding: toolbar)
+        #expect(!CGRect(origin: moved, size: size).intersects(toolbar))
+        #expect(area.contains(CGRect(origin: moved, size: size)))
+    }
+
     private func folder() throws -> URL {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let parent = URL(fileURLWithPath: base).appendingPathComponent("drop-" + UUID().uuidString)
