@@ -49,7 +49,13 @@ import SwiftUI
                         Text(workflowText(language, "state.model.checkingFiles"))
                     } else if let blocker, let id = blocker.nodeID {
                         Label(name(id), systemImage: "exclamationmark.triangle")
-                        WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
+                        if let port = blocker.port, blocker.code == "workflow.plan.connectInput" {
+                            let label = WorkflowHumanPresentation.port(port, nodeID: id, graph: draft.graph,
+                                controller: controller, input: true, language: language)
+                            Text(workflowText(language, "workflow.plan.connectInput", arguments: ["port": label]))
+                        } else {
+                            WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
+                        }
                         if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
                             Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
                         }

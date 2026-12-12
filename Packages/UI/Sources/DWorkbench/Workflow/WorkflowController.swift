@@ -1457,6 +1457,28 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     /// retain their execution-time binding; a cached result needs no model lease.
     public func previewIssue(in slice: WorkflowScopeSlice, allowReuse: Bool) async -> WorkflowIssue? {
         guard let graph = rootGraph else { return WorkflowIssue("No graph", code: "workflow.issue.workflowRequired") }
+        // A range boundary is a connection too. Its historical value is selected
+        // separately; do not validate a fabricated empty value for a wired port.
+        for step in slice.plan.steps {
+            let node = step.node
+            let ports = Set(graph.connections.lazy.filter { $0.targetNode == node.id }.map(\.targetPort))
+            if let input = registry.definition(for: node, tools: tools)?.inputs.first(where: { $0.required && !ports.contains($0.id) }) {
+                return WorkflowIssue("Missing required connection", nodeID: node.id, port: input.id,
+                                     code: "workflow.plan.connectInput")
+            }
+            if case .call = step.kind, ports.isEmpty {
+                do { try registry.operation(node.operationID)?.validateResolvedInputs(node, [:]) }
+                catch {
+                    var issue = (error as? WorkflowIssue) ?? WorkflowIssue(error.localizedDescription, code: "workflow.validation.boundInputNotReady")
+                    issue.nodeID = node.id
+                    return issue
+                }
+            }
+            if WorkflowModelRoutes.isImage(node.operationID), !ports.contains("prompt"),
+               node.parameters["promptText"]?.string?.isEmpty != false {
+                return WorkflowIssue("Missing prompt", nodeID: node.id, port: "prompt", code: "workflow.input.promptRequired")
+            }
+        }
         let frozen = services.freezeModels(in: graph)
         for step in slice.plan.steps {
             guard case .call = step.kind,

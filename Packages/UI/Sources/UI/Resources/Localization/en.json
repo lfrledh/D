@@ -550,6 +550,7 @@
     "workflow.plan.rerunTitle": "Confirm Run Only This Node",
     "workflow.plan.runTitle": "Confirm Run Through This Node",
     "workflow.plan.description": "The execution coordinator supplied this plan. The interface displays it unchanged and does not infer or rewrite execution, reuse, or waiting states.",
+    "workflow.plan.connectInput": "Connect the required input “{port}” before running.",
     "workflow.plan.empty": "The Plan Is Empty",
     "workflow.plan.submit": "Explicitly Submit Run",
     "workflow.example.text": "Text",

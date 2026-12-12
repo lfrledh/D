@@ -1805,7 +1805,7 @@ public struct WorkflowCanvasView: View {
     private func presentWorkspacePlan(_ node:UUID,mode:Int) {
         guard !isReadOnly else { return }
         do { planInputLabels=[:];workspaceDraft=try .init(controller:controller,target:node,mode:mode);activityVisible=false;runSettingsVisible=false }
-        catch { controller.errorMessage=error.localizedDescription; workspaceDraft=nil; activityVisible=true; recordsDetail=false; runSettingsVisible=false }
+        catch { controller.reportIssue(error as? WorkflowIssue ?? WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")); workspaceDraft=nil; activityVisible=true; recordsDetail=false; runSettingsVisible=false }
     }
     private func openValue(_ value:WorkflowValue,_ call:WorkflowCallReference,_ title:String, port: String? = nil, side: WorkflowViewerValueSide = .output) {
         guard let viewerModel,viewerModel.projectSession.workflow === controller else { return }
