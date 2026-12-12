@@ -75,6 +75,36 @@ public struct SharedLibraryBrowserEntry: Identifiable, Equatable {
     }
 }
 
+/// Observe input modality in the owning window. Never consume the event or
+/// move logical focus when changing only the keyboard indication.
+private struct LibraryNavigationObserver: NSViewRepresentable {
+    var update: (Bool) -> Void
+    final class Marker: NSView {
+        var monitor: Any?
+        var update: ((Bool) -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            detach()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, !self.isHiddenOrHasHiddenAncestor else { return event }
+                if event.type != .keyDown { self.update?(false) }
+                else if event.keyCode == 48 && event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                    self.update?(true)
+                }
+                return event
+            }
+        }
+        func detach() {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        }
+    }
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ nsView: Marker, context: Context) { nsView.update = update }
+    static func dismantleNSView(_ nsView: Marker, coordinator: ()) { nsView.detach(); nsView.update = nil }
+}
+
 public enum SharedLibraryBrowserScope: Hashable {
     case all, kind(SharedLibraryItemKind), tag(UUID), folder(UUID), saved(UUID)
 }
@@ -431,6 +461,7 @@ struct WorkflowLibraryRowButtonStyle: ButtonStyle {
 struct WorkflowLibraryRowFeedback: ViewModifier {
     let selected: Bool
     let focused: Bool
+    @Environment(\.workbenchKeyboardFocusVisible) private var keyboardFocusVisible
     var tracksHover = true
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.colorScheme) private var scheme
@@ -443,7 +474,7 @@ struct WorkflowLibraryRowFeedback: ViewModifier {
                 hoverOpacity: tracksHover ? WorkbenchDesign.Ink.hover : 0, focusOverride: focused,
                 observesPress: tracksHover))
             .overlay(alignment: .leading) {
-                if focused { Capsule().fill(palette.accentColor).frame(width: WorkbenchDesign.Control.focusMarkerWidth, height: WorkbenchDesign.Control.labelIndicatorHeight).allowsHitTesting(false) }
+                if focused && keyboardFocusVisible { Capsule().fill(palette.accentColor).frame(width: WorkbenchDesign.Control.focusMarkerWidth, height: WorkbenchDesign.Control.labelIndicatorHeight).allowsHitTesting(false) }
             }
     }
 }
@@ -548,7 +579,7 @@ public struct SharedLibraryBrowser: View {
     @State private var selectedTagID: UUID?
     @State private var selectedFolderID: UUID?
     @FocusState private var searchFocused: Bool
-    @FocusState private var selectionFocused: Bool
+    @State private var keyboardNavigation = false
     @FocusState private var entryKeyboardFocus: String?
     @State private var showTags = false
     @State private var tagSearch = ""
@@ -748,13 +779,14 @@ public struct SharedLibraryBrowser: View {
             return true
         }
         .background(WorkbenchCommandWindow(scope: commandScope))
-        .focusable(!headerOnly).focusEffectDisabled().focused($selectionFocused)
+        .environment(\.workbenchKeyboardFocusVisible, keyboardNavigation)
+        .background(LibraryNavigationObserver { keyboardNavigation = $0 })
         .focusedValue(\.workbenchAssetExport, headerOnly ? nil : exportMenuCommand)
         .onChange(of: entryKeyboardFocus) { _, value in
             if let value, visible.contains(where: { $0.id == value }) { focusedKey = value }
         }
         .onKeyPress(.space) {
-            guard selectionFocused, !searchFocused, contentVisible, commandScope.permitsCommands,
+            guard !headerOnly, !searchFocused, contentVisible, commandScope.permitsCommands,
                   let entry = selectedEntry, visible.contains(where: { $0.id == entry.id }), canPreview(entry) else { return .ignored }
             dispatch(.preview, key: entry.id); return .handled
         }

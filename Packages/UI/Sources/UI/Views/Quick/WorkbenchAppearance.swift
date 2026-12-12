@@ -766,7 +766,12 @@ struct WorkbenchRowButtonStyle: ButtonStyle {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var workbenchKeyboardFocusVisible: Bool = true
+}
+
 struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
+    @Environment(\.workbenchKeyboardFocusVisible) private var keyboardFocusVisible
     let shape: S
     let isPressed: Bool
     var ink: Color = .primary
@@ -780,7 +785,7 @@ struct WorkbenchButtonFeedback<S: InsettableShape>: ViewModifier {
     @State private var hovering = false
 
     func body(content: Content) -> some View {
-        let showsFocus = isEnabled && (focusOverride ?? focused)
+        let showsFocus = isEnabled && keyboardFocusVisible && (focusOverride ?? focused)
         let motion = !reduceMotion && preferences.resolvedAppearance.motion > 0 && !preferences.resolvedAppearance.lightweight
         content
             .overlay {
@@ -984,6 +989,7 @@ extension View {
 
 // Item-local feedback: hover changes only this surface, never a sidebar host.
 struct WorkbenchItemFeedback: ViewModifier {
+    @Environment(\.workbenchKeyboardFocusVisible) private var keyboardFocusVisible
     let selected: Bool
     let focused: Bool
     let shape: WorkbenchControlShape
@@ -992,7 +998,7 @@ struct WorkbenchItemFeedback: ViewModifier {
             .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: shape)
             .modifier(WorkbenchGestureFeedback(shape: shape, hoverOpacity: 0.05, focusOverride: focused))
             .overlay(alignment: .leading) {
-                if focused { Capsule().fill(Color.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
+                if focused && keyboardFocusVisible { Capsule().fill(Color.accentColor).frame(width: 3, height: 20).allowsHitTesting(false) }
             }
     }
 }
