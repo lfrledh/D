@@ -451,6 +451,20 @@ struct SharedLibraryBrowserTests {
         }
     }
 
+    @Test func assetAndProgramFiltersNeverGrantModelUse() throws {
+        let store = try SharedLibraryStore()
+        let program = entry("op", title: "Operation", kind: .program)
+        let image = SharedLibraryBrowserEntry(item: .init(key: "img", title: "Image", kind: .asset,
+            contentKind: .image, readiness: .available), selection: .unavailable(""))
+        let data = entry("data", title: "Other", kind: .asset)
+        let rows = [program, image, data]
+        #expect(!SharedLibraryBrowserLogic.allows(.use, entry: program))
+        #expect(SharedLibraryBrowserLogic.allows(.add, entry: program))
+        #expect(try SharedLibraryBrowserLogic.visibleEntries(rows, store: store, query: .init(), scope: .assets(.image)).map(\.id) == [image.id])
+        #expect(try SharedLibraryBrowserLogic.visibleEntries(rows, store: store, query: .init(), scope: .assets(.all)).map(\.id) == [image.id, data.id])
+        #expect(try SharedLibraryBrowserLogic.visibleEntries(rows, store: store, query: .init(), scope: .kind(.program)).map(\.id) == [program.id])
+    }
+
     @Test func assetScopesDoNotInheritHiddenCollectedFilterAndSortOnlyPresentation() throws {
         let store = try SharedLibraryStore()
         var z = entry("asset:z", title: "Zebra", kind: .asset), a = entry("asset:a", title: "Alpha", kind: .asset)

@@ -1058,7 +1058,7 @@ public struct DualWorkbenchView: View {
         }
     }
     private func assetDragNavigation(from marker: NSView, expanded: Bool) -> WorkflowAssetDragMove? {
-        guard let window = marker.window, window === commandScope.window, modelPickerCategory == nil,
+        guard let window = marker.window, window === commandScope.window, (!libraryVisible || modelPickerCategory == nil),
               !quickOwnerIsChanging, !canvasModel.projectSession.isChangingProject else { return nil }
         let releasePanel = expanded ? WorkbenchChildPanels.libraryDragExit(from: marker) : nil
         guard !expanded || (libraryVisible && releasePanel != nil) else { return nil }

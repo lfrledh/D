@@ -368,6 +368,7 @@ struct SharedLibraryBrowserRenameDrafts {
         switch entry.selection {
         case .operation(let operationID, let modelID):
             guard !operationID.isEmpty else { return false }
+            if action == .use && (entry.item.kind != .model || modelID?.isEmpty != false) { return false }
             let selectable = entry.item.readiness == .available
                 || (modelID?.isEmpty == false
                     && (entry.item.readiness == .unprepared || entry.item.readiness == .unknown
@@ -1365,7 +1366,21 @@ public struct SharedLibraryBrowser: View {
                         WorkbenchMenuAction(CommonText.savedToProjectAssetLibrary.text(language)) { state.collectedOnly = true; selectScope(.all) }
                         WorkbenchMenuAction(workflowText(language, "container.library.all")) { state.collectedOnly = false; selectScope(.all) }
                     } else { WorkbenchMenuAction(word("all", "全部")) { selectScope(.all) } }
-                    if onCollect == nil { WorkbenchMenuForEach(SharedLibraryItemKind.allCases, id: \.self) { kind in WorkbenchMenuAction(kindName(kind)) { selectScope(.kind(kind)) } } }
+                    if canvasMode == nil || canvasMode?.resourceCategory == .all {
+                        WorkbenchMenuForEach(WorkflowResourceCategory.libraryOrder, id: \.self) { type in
+                            WorkbenchMenuAction(type.libraryTitle(language)) { selectScope(.assets(type)) }
+                        }
+                    }
+                    if canvasMode == nil || canvasMode == .nodes {
+                        WorkbenchMenuForEach([SharedLibraryItemKind.model, .component], id: \.self) { kind in
+                            WorkbenchMenuAction(kindName(kind)) { selectScope(.kind(kind)) }
+                        }
+                    }
+                    if canvasMode == nil || canvasMode == .programs {
+                        WorkbenchMenuForEach([SharedLibraryItemKind.program, .tool], id: \.self) { kind in
+                            WorkbenchMenuAction(kindName(kind)) { selectScope(.kind(kind)) }
+                        }
+                    }
                     WorkbenchMenuForEach(folders) { folder in WorkbenchMenuAction(folder.name) { selectScope(.folder(folder.id)) } }
                     WorkbenchMenuForEach(saved) { saved in WorkbenchMenuAction(saved.name) { selectScope(.saved(saved.id)) } }
                 }.font(.caption)
