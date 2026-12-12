@@ -231,6 +231,9 @@ private struct WorkbenchCommands: Commands {
         }
     }
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button(label("tips.about")) { WorkbenchBuildInfo.showAbout(label("build.version")) }
+        }
         CommandGroup(replacing: .appSettings) {
             Button(label("refinement.settings.title", "设置") + "…") { WorkbenchChildPanels.navigate(on: NSApp.keyWindow) { requestSettings(); openWindow(id: "workbench") } }
                 .keyboardShortcut(",", modifiers: .command).disabled(navigationBlocked)

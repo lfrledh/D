@@ -3,6 +3,8 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "build.settings": "D {version} · {build}",
+    "build.version": "Version {version} ({build})",
     "chat.model.unrecognized": "Unrecognized Model",
     "workflow.operation.d.model.qwen38-27b.field.thinkingBudgetTokens.help": "0 means automatic: three quarters of the maximum output tokens. When reasoning reaches this limit, D asks the model to stop reasoning and start answering. Set it equal to the maximum output tokens to never end reasoning early.",
     "workflow.operation.d.model.qwen38-27b.field.thinkingBudgetTokens": "Maximum reasoning tokens",

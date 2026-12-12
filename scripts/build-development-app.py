@@ -1336,6 +1336,12 @@ def _prepared_info(source: Path, production: str, delivery: str) -> dict[str, An
         if key in value and value[key] != expected:
             raise BuildError("stale source Info marker: " + key)
         value[key] = expected
+    from datetime import datetime, timedelta, timezone
+    epoch = subprocess.check_output(
+        ["git", "-C", str(source.parent), "show", "-s", "--format=%ct", production], text=True)
+    stamp = datetime.fromtimestamp(int(epoch), timezone(timedelta(hours=9)))
+    value["CFBundleVersion"] = value["DBuildLabel"] = stamp.strftime("%Y.%m.%d-%H%M")
+    value["CFBundleShortVersionString"] = "1.0"
     value["DDeliveryChannel"] = "local-preview"
     value["CFBundleDisplayName"] = "D 最新版"
     for declaration in value.get("CFBundleDocumentTypes", []):
@@ -1509,7 +1515,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
         built = archive / "Products/Applications/D.app" if archive else derived / "Build/Products" / cfg["configuration"] / "D.app"
         _reject_test_artifacts(built)
         actual_info = plistlib.loads((built / "Contents/Info.plist").read_bytes())
-        for key in ["DSourceCommit", "DDeliveryCommit", "DProductInputSHA256", "DResourceManifestSHA256", "DBuildConfiguration"]:
+        for key in ["DBuildLabel", "CFBundleVersion", "CFBundleShortVersionString", "DSourceCommit", "DDeliveryCommit", "DProductInputSHA256", "DResourceManifestSHA256", "DBuildConfiguration"]:
             if actual_info.get(key) != info[key]: raise BuildError("built identity mismatch: " + key)
         if actual_info.get("CFBundleIdentifier") != cfg["bundleID"]: raise BuildError("built bundle identity mismatch")
         engines = built / "Contents/Resources/Engines"

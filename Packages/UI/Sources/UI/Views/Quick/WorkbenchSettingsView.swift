@@ -2,6 +2,32 @@ import AppKit
 import DWorkbench
 import SwiftUI
 
+public enum WorkbenchBuildInfo {
+    public static func formatted(_ pattern: String) -> String {
+        let info = Bundle.main.infoDictionary
+        return pattern.replacingOccurrences(of: "{version}", with: info?["CFBundleShortVersionString"] as? String ?? "—")
+            .replacingOccurrences(of: "{build}", with: info?["DBuildLabel"] as? String ?? "—")
+    }
+
+    @MainActor public static func showAbout(_ pattern: String) {
+        guard let revision = Bundle.main.infoDictionary?["DSourceCommit"] as? String else {
+            NSApp.orderFrontStandardAboutPanel(nil)
+            return
+        }
+        let credits = NSMutableAttributedString(string: formatted(pattern) + "\n", attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.labelColor
+        ])
+        credits.append(NSAttributedString(string: String(revision.prefix(8)), attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.45)
+        ]))
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        credits.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: credits.length))
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: "", .version: "", .credits: credits])
+    }
+}
+
 /// Application preferences have one owner; project actions use the captured
 /// destination shown here and are dispatched only after this sheet dismisses.
 public struct WorkbenchSettingsView: View {
@@ -171,6 +197,11 @@ public struct WorkbenchSettingsView: View {
             Spacer(minLength: WorkbenchDesign.Space.compactInset)
             if let searchTargetLabel {
                 Text(searchTargetLabel).font(.caption).foregroundStyle(.secondary).padding(.horizontal, WorkbenchDesign.Space.labelInset)
+            }
+            if Bundle.main.infoDictionary?["DBuildLabel"] != nil {
+                Text(verbatim: WorkbenchBuildInfo.formatted(workflowText(language, "build.settings")))
+                    .font(.caption).foregroundStyle(ink.opacity(0.45)).textSelection(.enabled)
+                    .lineLimit(1).minimumScaleFactor(0.85).accessibilityIdentifier("settings-build-label")
             }
             if contentClosesSheet {
                 Button(text("done"), action: dismiss)

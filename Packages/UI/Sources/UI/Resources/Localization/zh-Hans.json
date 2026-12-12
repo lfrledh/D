@@ -3,6 +3,8 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "build.settings": "D {version} · {build}",
+    "build.version": "版本 {version}（{build}）",
     "chat.model.unrecognized": "未识别的模型",
     "workflow.operation.d.model.qwen38-27b.field.thinkingBudgetTokens.help": "0 为自动：输出 token 上限的四分之三。思考用到这个数时，D 会让模型停止思考、开始回答。设为与输出 token 上限相同，就不会提前结束思考。",
     "workflow.operation.d.model.qwen38-27b.field.thinkingBudgetTokens": "思考 token 上限",
