@@ -551,6 +551,8 @@
     "workflow.plan.runTitle": "Confirm Run Through This Node",
     "workflow.plan.description": "The execution coordinator supplied this plan. The interface displays it unchanged and does not infer or rewrite execution, reuse, or waiting states.",
     "workflow.plan.connectInput": "Connect the required input “{port}” before running.",
+    "workflow.plan.imageSteps": "Set the step count to {count} for this model.",
+    "workflow.plan.imageParameters": "Check the image dimensions and guidance for this model before running.",
     "workflow.plan.empty": "The Plan Is Empty",
     "workflow.plan.submit": "Explicitly Submit Run",
     "workflow.example.text": "Text",

@@ -218,6 +218,19 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 throw WorkflowIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
+            if let capability = binding.imageRecipe?.capability, WorkflowModelRoutes.isImage(node.operationID) {
+                let p = node.parameters
+                do {
+                    try capability.validateParameters(width: p["width"]?.integer ?? 512, height: p["height"]?.integer ?? 512,
+                        steps: p["steps"]?.integer ?? capability.steps, guidanceScale: Float(p["guidance"]?.decimal ?? 1))
+                } catch {
+                    if capability != .flux2Dev, p["steps"]?.integer != capability.steps {
+                        throw WorkflowIssue(error.localizedDescription, code: "workflow.plan.imageSteps",
+                                            arguments: ["count": String(capability.steps)])
+                    }
+                    throw WorkflowIssue(error.localizedDescription, code: "workflow.plan.imageParameters")
+                }
+            }
         }
         await binding.release()
         try check.get()

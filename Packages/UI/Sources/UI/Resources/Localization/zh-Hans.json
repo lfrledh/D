@@ -553,6 +553,8 @@
     "workflow.plan.runTitle": "确认运行到此节点",
     "workflow.plan.description": "以下计划由运行协调器提供；界面原样显示，不推断或改写执行、复用与等待状态。",
     "workflow.plan.connectInput": "请先连接必填输入“{port}”。",
+    "workflow.plan.imageSteps": "请将此模型的步数设为 {count}。",
+    "workflow.plan.imageParameters": "请按此模型的要求检查图像尺寸和引导值。",
     "workflow.plan.empty": "计划为空",
     "workflow.plan.submit": "明确提交运行",
     "workflow.example.text": "文字",

@@ -17,6 +17,7 @@ public struct WorkflowModelChoice: Identifiable, Sendable, Equatable {
 /// The selected adapter supplies its request recipe. Generic services do not guess a
 /// reference profile from a visible page or another model's capability.
 public struct WorkflowImageRecipe: Sendable {
+    private(set) var capability: ImageExecutionCapability?
     private let make: @Sendable (WorkflowNode, String, UInt64, [ImageReference]) throws -> ImageRequest
     /// Compatibility for existing one-image adapters. Never silently drops extra references.
     public init(make: @escaping @Sendable (WorkflowNode, String, UInt64, ImageReference?) throws -> ImageRequest) {
@@ -35,7 +36,7 @@ public struct WorkflowImageRecipe: Sendable {
     public static func klein(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: false) }
     public static func fluxDev(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: true) }
     private static func flux(capability: ImageExecutionCapability, dev: Bool) -> Self {
-        Self(ordered: { node, prompt, seed, references in
+        var recipe = Self(ordered: { node, prompt, seed, references in
             let p = node.parameters
             let rawLoading = p["loadingStrategy"]?.string ?? "staged"
             guard let loading = ImageLoadingStrategy(rawValue: rawLoading == "automatic" ? "staged" : rawLoading) else {
@@ -62,6 +63,8 @@ public struct WorkflowImageRecipe: Sendable {
             try capability.validate(value)
             return value
         })
+        recipe.capability = capability
+        return recipe
     }
 }
 

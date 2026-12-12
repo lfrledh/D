@@ -116,17 +116,24 @@ public struct ImageExecutionCapability: Sendable, Equatable {
         } else if self != .flux2Dev && !references.isEmpty {
             throw InferenceFailure.invalidRequest("A reference image requires the referenceKlein4B profile.")
         }
-        _ = try validatedPixelCount(width: request.width, height: request.height)
+        if self == .flux2Dev && request.executionProfile != Self.flux2Dev.profile {
+            throw InferenceFailure.invalidRequest("FLUX.2-dev requires its exact execution profile.")
+        }
+        try validateParameters(width: request.width, height: request.height,
+                               steps: request.steps, guidanceScale: request.guidanceScale)
+    }
+
+    /// Check the known fields before upstream prompts or reference pixels exist.
+    /// A complete request still requires profile, reference and budget validation.
+    public func validateParameters(width: Int, height: Int, steps count: Int, guidanceScale scale: Float) throws {
+        _ = try validatedPixelCount(width: width, height: height)
         if self == .flux2Dev {
-            guard request.executionProfile == Self.flux2Dev.profile,
-                  request.steps >= 1, request.guidanceScale.isFinite,
-                  request.guidanceScale >= 0 else {
+            guard count >= 1, scale.isFinite, scale >= 0 else {
                 throw InferenceFailure.invalidRequest("FLUX.2-dev requires at least one step and finite nonnegative guidance.")
             }
             return
         }
-        guard request.steps == steps, request.guidanceScale.isFinite,
-              request.guidanceScale == guidanceScale else {
+        guard count == steps, scale.isFinite, scale == guidanceScale else {
             if self == .verified512 {
                 throw InferenceFailure.invalidRequest(
                     "This image backend supports only 512 x 512, 4 steps, guidance 1.")
