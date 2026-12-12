@@ -660,6 +660,8 @@ public struct DualWorkbenchView: View {
                     .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences),
                     visible: entry == .workflow, identifier: "workflow-retained-surface",
                     fallbackSize: CGSize(width: 760, height: 500), inheritsWindowSafeArea: false)
+                    // Keep the host across mode switches, but start a new view lifecycle for a new controller.
+                    .id(canvasModel.projectSession.workflow.map(ObjectIdentifier.init))
                     .transaction { $0.animation = nil }
                     .accessibilityHidden(entry != .workflow)
             }

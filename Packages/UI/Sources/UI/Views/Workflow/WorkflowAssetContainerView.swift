@@ -419,12 +419,10 @@ struct ContainerProjectionIdentity: Equatable {
         }.font(.system(size: 11 * scale))
             .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)
             .contentShape(Rectangle())
-            // The canvas can switch projects inside a retained native host. Project
-            // rows from the actual owner/revision change, independent of task appearance.
-            .onChange(of: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
+            .task(id: ContainerRefreshIdentity(owner: controller.assetLibraryOwner,
                 graph: controller.selectedGraphID, path: controller.bodyPath, node: node, forcedStep: forcedStepID,
                 revisions: controller.containerDisplayRevision(for: node), language: language?.effectiveLanguageIdentifier, languageRevision: language?.presentationContentRevision,
-                readable: controller.canReadLibraryMetadata), initial: true) { _, _ in refresh() }
+                readable: controller.canReadLibraryMetadata)) { refresh() }
             .onChange(of: contentVisible) { _, visible in if !visible { presentation.playback.stop() } }
             .onDisappear { presentation.playback.stop() }
             .workbenchSheet(isPresented: settingsPresented, title: t("collectionSettings")) {
