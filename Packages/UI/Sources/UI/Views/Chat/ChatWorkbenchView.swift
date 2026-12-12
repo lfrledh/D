@@ -1016,7 +1016,7 @@ struct ChatWorkbenchView: View {
                         Button(layoutText(language, "importAsset"), action: onImportAsset).help(importTargetTitle)
                         Button(layoutText(language, "expandAssets"), action: onOpenLibrary)
                     }
-                    attachmentButtons(session)
+                    HStack(spacing: WorkbenchDesign.Space.block) { attachmentButtons(session) }
                     ForEach(session.attachments) { item in attachmentRow(item, removable: true, sessionID: session.id) }
                     DisclosureGroup(newLabel("importOptions")) {
                         Toggle(newLabel("importOCR"), isOn: $ocrImport).font(.caption)
