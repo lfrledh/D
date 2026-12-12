@@ -75,6 +75,24 @@ import SwiftUI
                                     WorkbenchModelCard(definition:definition,modelID:modelID,choices:controller.modelChoices,
                                         status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:selected.isEmpty)
                                 }
+                                let nested = WorkflowWorkspaceRunDraft.nestedSteps(step)
+                                ForEach(nested.indices, id: \.self) { i in
+                                    let row = nested[i]
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(workflowText(language, row.context)).font(.caption).foregroundStyle(.secondary)
+                                        Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
+                                        if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
+                                            let explicit = row.node.parameters["modelID"]?.string ?? ""
+                                            let id = explicit.isEmpty ? draft.defaults[kind.rawValue] : explicit
+                                            if let title = WorkbenchModelCard.selectedName(definition: operation, modelID: id,
+                                                choices: controller.modelChoices, language: language) {
+                                                Text(title).font(.caption)
+                                            } else if id?.isEmpty != false {
+                                                Text(workflowText(language, "workflow.validation.nodeModelSelectionRequired")).font(.caption)
+                                            }
+                                        }
+                                    }.padding(.leading, CGFloat(min(row.depth, 4)) * 12)
+                                }
                             }
                         }.padding(8).frame(maxWidth:.infinity,alignment:.leading)
                     }

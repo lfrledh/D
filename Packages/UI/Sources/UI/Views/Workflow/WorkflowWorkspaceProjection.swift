@@ -194,6 +194,39 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         }
         return result
     }
+    struct NestedStep {
+        let node: WorkflowNode
+        let siblings: [WorkflowNode]
+        let context: String
+        let depth: Int
+    }
+
+    /// The plan already contains tool bodies and both conditional branches.
+    /// Describe them without predicting a branch, an iteration count or a cache hit.
+    static func nestedSteps(_ step: WorkflowPlannedStep) -> [NestedStep] {
+        var rows: [NestedStep] = []
+        func append(_ kind: WorkflowPlanStepKind, depth: Int) {
+            func body(_ plan: WorkflowPlan, _ key: String) {
+                let siblings = plan.steps.map(\.node)
+                for child in plan.steps {
+                    rows.append(.init(node: child.node, siblings: siblings, context: key, depth: depth))
+                    append(child.kind, depth: depth + 1)
+                }
+            }
+            switch kind {
+            case .call: break
+            case .map(let plan, _): body(plan, "workflow.plan.each")
+            case .loop(let plan, _, _, _): body(plan, "workflow.plan.iteration")
+            case .invoke(_, let plan): body(plan, "workflow.plan.internal")
+            case .branch(_, let yes, let no):
+                body(yes, "workflow.plan.match")
+                body(no, "workflow.plan.otherwise")
+            }
+        }
+        append(step.kind, depth: 1)
+        return rows
+    }
+
     var marks: [UUID:WorkflowPlanMark] { marks(batch: false) }
     func marks(batch: Bool) -> [UUID:WorkflowPlanMark] {
         var values=Dictionary(uniqueKeysWithValues:slice.plan.steps.map { ($0.id, WorkflowPlanMark(kind:mode == 0 && !batch ? .mayReuse : .recompute,human:$0.effect == .human)) })
