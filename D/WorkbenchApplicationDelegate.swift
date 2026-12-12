@@ -394,6 +394,14 @@ final class WindowConnectionView: NSView {
     private func updateDocument(in window: NSWindow) {
         let title = projectURL?.deletingPathExtension().lastPathComponent ?? "D"
         if window.representedURL != projectURL { window.representedURL = projectURL }
+        if window.isExcludedFromWindowsMenu { window.isExcludedFromWindowsMenu = false }
         if window.title != title { window.title = title }
+        if let menu = NSApp.windowsMenu {
+            if let item = menu.items.first(where: { ($0.target as? NSWindow) === window }) {
+                if item.title != title { NSApp.changeWindowsItem(window, title: title, filename: false) }
+            } else if window.isVisible {
+                NSApp.addWindowsItem(window, title: title, filename: false)
+            }
+        }
     }
 }

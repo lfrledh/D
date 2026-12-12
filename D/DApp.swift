@@ -34,7 +34,8 @@ struct DApp: App {
     }
 
     var body: some Scene {
-        Window("D", id: "workbench") {
+        let projectTitle = bootstrap.model?.projectURL?.deletingPathExtension().lastPathComponent ?? "D"
+        Window(Text(verbatim: projectTitle), id: "workbench") {
             Group {
                 if Self.deploymentProbeEnabled {
                     #if DEBUG
@@ -90,6 +91,7 @@ struct DApp: App {
                         .modifier(DOpaqueNoticePlate())
                 }
             }
+            .navigationTitle(Text(verbatim: projectTitle))
             .disabled(bootstrap.isTerminating)
             .onAppear { consumeFallbackSettings() }
             .onChange(of: settingsRequest) { _, _ in consumeFallbackSettings() }
