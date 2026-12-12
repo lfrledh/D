@@ -1504,6 +1504,13 @@ private struct WorkflowNodeCard: View {
         .system(size: size * scale * CGFloat(displayPreferences.textPointSize) / WorkbenchDesign.Font.body, weight: weight)
     }
 
+    private var collapsedModelTitle: String? {
+        guard collapsed, let definition, definition.modelKind != nil, !modelIdentity.isEmpty else { return nil }
+        if let descriptor = modelDescriptor { return ModelNodeUILocalization.display(descriptor, language: languageStore).title }
+        return WorkbenchModelCard.selectedName(definition: definition, modelID: modelIdentity,
+            choices: controller.modelChoices, language: languageStore) ?? modelIdentity
+    }
+
     private var subtitle: String {
         guard definition?.modelKind != nil else { return identitySummary }
         let specification = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore)
@@ -1523,12 +1530,25 @@ private struct WorkflowNodeCard: View {
                 } else { Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9 * scale)).allowsHitTesting(false) }
                 VStack(alignment: .leading, spacing: scale) {
                     let title = WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)
-                    Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
+                    if let modelName = collapsedModelTitle, let definition {
+                        let function = WorkflowCanvasPresentation.operationTitle(definition, language: languageStore)
+                        let precision = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore).precisionValue
+                        ViewThatFits(in: .vertical) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(modelName).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1)
+                                Text(function).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor).lineLimit(1)
+                            }.fixedSize(horizontal: false, vertical: true)
+                            Text(modelName).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1)
+                        }
+                        .help([function, modelName, precision].filter { !$0.isEmpty }.joined(separator: " · "))
+                    } else {
+                        Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
+                    }
                     if !collapsed {
                         Text(subtitle).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
                             .lineLimit(1).help(subtitle)
                     }
-                }.allowsHitTesting(false)
+                }.allowsHitTesting(collapsedModelTitle != nil)
                 Spacer(minLength: 0)
                 if let status = controller.presentationStatus(for: node.id) {
                     let live = (status.status == .running || status.status == .cancelling)
