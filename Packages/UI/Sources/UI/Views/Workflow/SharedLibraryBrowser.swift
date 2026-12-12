@@ -106,7 +106,7 @@ private struct LibraryNavigationObserver: NSViewRepresentable {
 }
 
 public enum SharedLibraryBrowserScope: Hashable {
-    case all, kind(SharedLibraryItemKind), tag(UUID), folder(UUID), saved(UUID)
+    case all, assets(WorkflowResourceCategory), kind(SharedLibraryItemKind), tag(UUID), folder(UUID), saved(UUID)
 }
 
 enum SharedLibraryAssetSort: String, CaseIterable { case source, nameAscending, nameDescending }
@@ -169,7 +169,7 @@ public final class SharedLibraryBrowserState {
 
     public func selectScope(_ requested: SharedLibraryBrowserScope, using store: SharedLibraryStore) throws {
         switch requested {
-        case .all, .kind:
+        case .all, .assets, .kind:
             scope = requested
         case .tag(let id):
             guard store.metadata.tags[id] != nil else { throw SharedLibraryError.missingTag }
@@ -261,6 +261,15 @@ struct SharedLibraryBrowserRenameDrafts {
             break
         case .saved(let id):
             guard store.metadata.savedQueries[id] != nil else { throw SharedLibraryError.missingQuery }
+        case .assets(let category):
+            guard saved.kinds.isEmpty || saved.kinds.contains(.asset) else { throw SharedLibraryBrowserIssue.conflictingKindScope }
+            saved.kinds = [.asset]
+            if category != .all {
+                let kinds = Set(WorkflowDataKind.allCases.filter { category.contains($0) })
+                if saved.contentKinds.isEmpty { saved.contentKinds = kinds }
+                else { saved.contentKinds.formIntersection(kinds) }
+                guard !saved.contentKinds.isEmpty else { throw SharedLibraryBrowserIssue.conflictingKindScope }
+            }
         case .kind(let kind):
             if !saved.kinds.isEmpty && !saved.kinds.contains(kind) {
                 throw SharedLibraryBrowserIssue.conflictingKindScope
@@ -282,7 +291,7 @@ struct SharedLibraryBrowserRenameDrafts {
     ) throws -> [SharedLibraryBrowserEntry] {
         let scopeKeys: Set<String>
         switch scope {
-        case .all, .kind, .saved:
+        case .all, .assets, .kind, .saved:
             if case .saved(let id) = scope, store.metadata.savedQueries[id] == nil {
                 throw SharedLibraryError.missingQuery
             }
@@ -297,6 +306,9 @@ struct SharedLibraryBrowserRenameDrafts {
         let result = entries.filter { entry in
             if scope == .all && collectedOnly && !entry.collected { return false }
             guard scopeKeys.contains(entry.id), store.matches(entry.item, query: query, context: context) else { return false }
+            if case .assets(let type) = scope {
+                return entry.item.kind == .asset && (!collectedOnly || entry.collected) && type.contains(entry.item.contentKind)
+            }
             if case .kind(let kind) = scope { return entry.item.kind == kind }
             return true
         }
@@ -1008,7 +1020,7 @@ public struct SharedLibraryBrowser: View {
                                 .frame(height: state.thumbnailSize * 0.68).frame(maxWidth: .infinity)
                         }
                         Text(entry.item.title).font(.callout.weight(.medium)).lineLimit(2)
-                        Text(readinessName(entry.item.readiness)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        assetSummary(entry)
                     }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
                         .modifier(WorkbenchItemFeedback(selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id, shape: .rounded(12)))
                         .onTapGesture(count: 2) { dispatch(.preview, key: entry.id) }
@@ -1156,10 +1168,27 @@ public struct SharedLibraryBrowser: View {
     private var sidebar: some View {
         WorkbenchScrollView {
             VStack(alignment: .leading, spacing: 5) {
-                scopeButton(word("all", "全部"), icon: "square.grid.2x2", value: .all)
-                Text(word("kind", "类别")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
-                ForEach(SharedLibraryItemKind.allCases, id: \.self) { kind in
-                    scopeButton(kindName(kind), icon: icon(kind), value: .kind(kind))
+                if canvasMode == nil || canvasMode?.resourceCategory != nil {
+                    Text(kindName(.asset)).font(.caption).foregroundStyle(.primary.opacity(0.55))
+                    ForEach(WorkflowResourceCategory.libraryOrder, id: \.self) { type in
+                        if canvasMode?.resourceCategory == nil || canvasMode?.resourceCategory == .all || canvasMode?.resourceCategory == type {
+                            scopeButton(type.libraryTitle(language), icon: type.symbol, value: .assets(type))
+                        }
+                    }
+                    Divider()
+                }
+                if canvasMode?.resourceCategory == nil {
+                    Text(workflowText(language, "library.modelGroup")).font(.caption).foregroundStyle(.primary.opacity(0.55))
+                    ForEach([SharedLibraryItemKind.model, .component, .program, .tool], id: \.self) { kind in
+                        if canvasMode == nil || (canvasMode == .nodes && (kind == .model || kind == .component))
+                            || (canvasMode == .programs && (kind == .program || kind == .tool)) {
+                            scopeButton(kindName(kind), icon: icon(kind), value: .kind(kind))
+                        }
+                    }
+                    Divider()
+                }
+                if !tags.isEmpty || !folderTree.isEmpty || !saved.isEmpty {
+                    Text(workflowText(language, "library.organizeGroup")).font(.caption).foregroundStyle(.primary.opacity(0.55))
                 }
                 Text(word("myTags", "我的标签")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 8)
                 ForEach(tags) { tag in
@@ -1208,7 +1237,7 @@ public struct SharedLibraryBrowser: View {
             searchControls
             Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
             bulkControls
-            if canvasMode == .nodes {
+            if (canvasMode == .nodes && scope != .kind(.component)) || (canvasMode == nil && scope == .kind(.model)) {
                 WorkbenchScrollView { modelGroups.padding(.bottom, 16) }.scrollPosition(navigationScroll)
             } else if canvasMode == .programs, query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 WorkbenchScrollView { operationNavigation.padding(.bottom, 16) }.scrollPosition(navigationScroll)
@@ -1217,7 +1246,7 @@ public struct SharedLibraryBrowser: View {
             } else if visible.isEmpty {
                 ContentUnavailableView(word("empty", "没有符合条件的条目"), systemImage: "square.stack")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if canvasMode == .image || canvasMode == .video || (canvasMode == nil && query.contentKinds.count == 1 && (query.contentKinds.contains(.image) || query.contentKinds.contains(.video))) {
+            } else if scope == .assets(.image) || scope == .assets(.video) || canvasMode == .image || canvasMode == .video || (canvasMode == nil && query.contentKinds.count == 1 && (query.contentKinds.contains(.image) || query.contentKinds.contains(.video))) {
                 WorkbenchScrollView { resourceGrid.padding(.bottom, 16) }
                     .scrollPosition(navigationScroll).accessibilityIdentifier("shared-library-results")
             } else {
@@ -1242,6 +1271,7 @@ public struct SharedLibraryBrowser: View {
     private var scopeTitle: String {
         switch scope {
         case .all: word("registered", "已登记条目")
+        case .assets(let category): category.libraryTitle(language)
         case .kind(let value): kindName(value)
         case .tag(let id): word("myTags", "我的标签") + ": " + (store.metadata.tags[id]?.name ?? "—")
         case .folder(let id): word("folders", "分类") + ": " + (store.metadata.folders[id]?.name ?? "—")
@@ -1312,7 +1342,10 @@ public struct SharedLibraryBrowser: View {
             }
 
             HStack {
-                WorkbenchMenu(onCollect != nil && scope == .all ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle) {
+                if selectingQuickModel {
+                    Text(kindName(.model)).font(.caption)
+                } else {
+                WorkbenchMenu(onCollect != nil && (scope == .all || scope == .assets(.all)) ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle) {
                     if onCollect != nil {
                         WorkbenchMenuAction(CommonText.savedToProjectAssetLibrary.text(language)) { state.collectedOnly = true; selectScope(.all) }
                         WorkbenchMenuAction(workflowText(language, "container.library.all")) { state.collectedOnly = false; selectScope(.all) }
@@ -1321,6 +1354,7 @@ public struct SharedLibraryBrowser: View {
                     WorkbenchMenuForEach(folders) { folder in WorkbenchMenuAction(folder.name) { selectScope(.folder(folder.id)) } }
                     WorkbenchMenuForEach(saved) { saved in WorkbenchMenuAction(saved.name) { selectScope(.saved(saved.id)) } }
                 }.font(.caption)
+                }
                 if onCollect != nil { tagSearchControl }
                 Spacer(minLength: 0)
                 if onCollect != nil {
@@ -1446,12 +1480,33 @@ public struct SharedLibraryBrowser: View {
         }.font(.caption).environment(\.workbenchMenuContext, "bulk:\(ObjectIdentifier(store)):\(ObjectIdentifier(state)):\(capturedSelection.sorted()):\(capturedKeys.sorted())")
     }
 
+    private func assetSummary(_ entry: SharedLibraryBrowserEntry) -> some View {
+        let type = WorkflowResourceCategory.libraryKind(entry.item.contentKind)
+        let metadata = entry.metadataSnapshot?.asset.metadata
+        return HStack(spacing: 5) {
+            Label(type.libraryTitle(language), systemImage: type.symbol)
+            if type == .image, let width = metadata?.width, let height = metadata?.height {
+                Text(verbatim: "\(width) × \(height)")
+            } else if let audio = metadata?.audio?.format, audio.sampleRate > 0 {
+                Text(WorkbenchDisplayFormat.seconds(Double(audio.frameCount) / audio.sampleRate, decimals: 1, language: language))
+            } else if let video = metadata?.video, video.durationDenominator > 0 {
+                Text(WorkbenchDisplayFormat.seconds(Double(video.durationNumerator) / Double(video.durationDenominator), decimals: 1, language: language))
+            }
+        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
     @ViewBuilder private func entryRow(_ entry: SharedLibraryBrowserEntry, compact: Bool) -> some View {
         let addIssue = insertionIssue(entry)
         let row = HStack(alignment: .top, spacing: 7) {
-            Image(systemName: icon(entry.item.kind)).foregroundStyle(.secondary)
+            if entry.item.kind == .asset, let readPreview, entry.item.contentKind == .image || entry.item.contentKind == .video {
+                WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) })
+                    .frame(width: 84, height: 62)
+            } else if entry.item.kind != .asset {
+                Image(systemName: icon(entry.item.kind)).foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.item.title).font(.callout.weight(.medium)).lineLimit(2)
+                if entry.item.kind == .asset { assetSummary(entry) }
                 if entry.item.kind == .asset, entry.item.contentKind == .text, let readPreview {
                     WorkflowLibraryPreview(entry: entry, cache: state.previewCache, pixels: 160, load: { try await readPreview(entry) }).frame(height: 34)
                 } else { Text(entry.item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2) }

@@ -11,6 +11,21 @@ import UniformTypeIdentifiers
 
 @Suite @MainActor
 struct SharedLibraryBrowserTests {
+    @Test func legacyLibraryTypesUseIdentifiersAndNeverOverrideAKnownKind() {
+        let cases: [(String, String, WorkflowResourceCategory)] = [
+            ("image/png", "dat", .image), ("video/mp4", "dat", .video), ("audio/wav", "dat", .audio),
+            ("text/plain", "dat", .text), ("application/json", "json", .data),
+            ("application/octet-stream", "jpeg", .image), ("public.movie", "mp4", .video),
+            ("", "wav", .audio), ("", "txt", .text), ("", "unknown", .data)]
+        for i in 0..<50 {
+            let (type, suffix, expected) = cases[i % cases.count]
+            let kind = SharedLibraryProjection.libraryKind(nil, mediaType: type, path: "asset-\(i).\(suffix)")
+            #expect(WorkflowResourceCategory.libraryKind(kind) == expected)
+            #expect(WorkflowResourceCategory.libraryOrder.filter { $0.contains(kind) } == [.all, expected])
+            #expect(SharedLibraryProjection.libraryKind(.audio, mediaType: type, path: "old.png") == .audio)
+        }
+    }
+
     @Test func translatedModelDescriptionsDoNotChangeTreeGroups() throws {
         var identities: [String: String] = [:]
         for locale in ["en", "zh-Hans"] {

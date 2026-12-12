@@ -1,9 +1,25 @@
 import DWorkbench
 import DInference
 import Foundation
+import UniformTypeIdentifiers
 
 /// Read-only facts come from registered operations and exact model identities. User tags do not enter this projection.
 @MainActor enum SharedLibraryProjection {
+    // A type for display only. It cannot authorize an asset for an operation.
+    static func libraryKind(_ known: WorkflowDataKind?, mediaType: String, path: String) -> WorkflowDataKind? {
+        if let known { return known }
+        let mime = mediaType.split(separator: ";").first.map(String.init) ?? mediaType
+        for type in [UTType(mimeType: mime), UTType(mime), UTType(filenameExtension: (path as NSString).pathExtension)].compactMap({ $0 }) {
+            if type.conforms(to: .image) { return .image }
+            if type.conforms(to: .audio) { return .audio }
+            if type.conforms(to: .movie) { return .video }
+            if type.conforms(to: .pdf) { return .document }
+            if type.conforms(to: .json) || type.conforms(to: .xml) { return nil }
+            if type.conforms(to: .text) { return .text }
+        }
+        return nil
+    }
+
     static func resolvedInstanceID(projectID: UUID, instanceID: UUID?, projects: [ProjectManifest]) -> UUID? {
         let matches = projects.filter { $0.id == projectID }
         if let instanceID { return matches.first(where: { $0.effectiveInstanceID == instanceID })?.effectiveInstanceID }
@@ -128,7 +144,8 @@ import Foundation
                 let facts = SharedLibraryFactConditions(concepts: concepts, producers: snapshot.record.map { [$0.operationID] } ?? [], consumers: receivers, formats: [asset.mediaType])
                 result.append(.init(item: .init(key: "asset:" + project.id.uuidString + ":" + asset.id.uuidString,
                     title: asset.name, detail: project.name, kind: .asset, role: asset.role.rawValue,
-                    contentKind: kind, readiness: .unknown, assetFacts: snapshot.facts,
+                    contentKind: libraryKind(kind ?? snapshot.record?.reference.kind,
+                        mediaType: asset.mediaType, path: asset.relativePath), readiness: .unknown, assetFacts: snapshot.facts,
                     facts: facts), selection: .assetInstance(projectID: project.id,
                         instanceID: project.effectiveInstanceID, assetID: asset.id),
                     facts: [asset.mediaType, consistencyText(language, "copy.verifyAssetAccess")],

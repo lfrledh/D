@@ -6,8 +6,25 @@ import SwiftUI
     metadataText(language, "workspace." + key, zh, en)
 }
 
-enum WorkflowResourceCategory: String, CaseIterable, Hashable {
+public enum WorkflowResourceCategory: String, CaseIterable, Hashable {
     case all, image, video, text, audio, data
+    static let libraryOrder: [Self] = [.all, .image, .text, .audio, .video, .data]
+    static func libraryKind(_ kind: WorkflowDataKind?) -> Self {
+        libraryOrder.dropFirst().first(where: { $0.contains(kind) }) ?? .data
+    }
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .image: "photo"
+        case .text: "text.alignleft"
+        case .audio: "waveform"
+        case .video: "film"
+        case .data: "doc"
+        }
+    }
+    @MainActor func libraryTitle(_ language: UILanguageStore?) -> String {
+        workflowText(language, "consistency.help.WORKSPACE-RESOURCE-" + rawValue.uppercased() + ".name")
+    }
     var mode: WorkflowCanvasLibraryMode {
         switch self { case .all: .assets; case .text: .text; case .image: .image; case .video: .video; case .audio: .audio; case .data: .data }
     }

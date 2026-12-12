@@ -9,6 +9,7 @@ actor WorkflowLibraryPreviewCache {
     struct Preview: Sendable {
         var image: CGImage?
         var excerpt: String?
+        var characters: Int?
         var duration: Double?
         var waveform: [AudioPeak]?
         var cost: Int { (image.map { $0.bytesPerRow * $0.height } ?? 0) + (waveform?.count ?? 0) * 8 + (excerpt?.utf8.count ?? 0) }
@@ -87,6 +88,8 @@ actor WorkflowLibraryPreviewCache {
             try content.data.write(to: url, options: .withoutOverwriting)
             let asset = AVURLAsset(url: url)
             let generator = AVAssetImageGenerator(asset: asset)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
             generator.maximumSize = CGSize(width: pixels, height: pixels); generator.appliesPreferredTrackTransform = true
             defer { generator.cancelAllCGImageGeneration() }
             let posterID = UUID(); posterGenerators[posterID] = generator
@@ -111,7 +114,7 @@ actor WorkflowLibraryPreviewCache {
             guard inspection.contentSHA256 == token.sha256 else { throw WorkflowIssue("Audio preview identity changed.", code: "viewer.audioIdentityChanged") }
             result.waveform = inspection.waveform
             result.duration = Double(inspection.format.frameCount) / inspection.format.sampleRate
-        } else if let text = content.text { result.excerpt = String(text.prefix(300)).replacingOccurrences(of: "\n", with: " ") }
+        } else if let text = content.text { result.characters = text.count; result.excerpt = String(text.prefix(300)).replacingOccurrences(of: "\n", with: " ") }
         try Task.checkCancellation()
         if let key { entries[key] = .init(preview: result, used: tick) }
         while entries.count > 64 || entries.values.reduce(0, { $0 + $1.preview.cost }) > 32 * 1_024 * 1_024 {
@@ -169,7 +172,14 @@ struct WorkflowLibraryPreview: View {
                     }
                     if let duration = preview?.duration { Text(WorkbenchDisplayFormat.seconds(duration, decimals: 1, language: language)).font(.caption.monospacedDigit()) }
                 }
-            } else if let excerpt = preview?.excerpt { Text(excerpt).font(.caption).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
+            } else if let excerpt = preview?.excerpt {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let count = preview?.characters {
+                        Text(workflowText(language, "library.characters", arguments: ["count": String(count)])).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text(excerpt).font(.caption).lineLimit(1)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             else if failure != nil {
                 Button { retry += 1 } label: { Label(workflowText(language, "workflow.preview.retry"), systemImage: "arrow.clockwise") }.font(.caption).help(failure.map { workbenchIssueSummary($0, language: language) } ?? "")
             } else { Image(systemName: entry.item.contentKind == .video ? "film" : entry.item.contentKind == .text ? "text.alignleft" : "photo").foregroundStyle(.secondary) }

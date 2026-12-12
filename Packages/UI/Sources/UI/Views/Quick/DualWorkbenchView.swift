@@ -169,6 +169,10 @@ public struct DualWorkbenchView: View {
     }
     private func openLibrary(_ mode: WorkflowCanvasLibraryMode?, forCanvas: Bool, context: WorkflowLibraryContext? = nil, clearContext: @escaping () -> Void = {}) {
         expandedLibraryContext = context; clearExpandedContext = clearContext
+        if let mode, let state = canvasLibraryStates[mode] {
+            if let type = mode.resourceCategory { state.scope = .assets(type) }
+            else { state.scope = .kind(mode == .nodes ? .model : .program) }
+        } else { fullLibraryState.scope = .assets(.all) }
         expandedLibraryMode = mode; expandedLibraryForCanvas = forCanvas
         modelPickerCategory = nil; libraryVisible = true
     }

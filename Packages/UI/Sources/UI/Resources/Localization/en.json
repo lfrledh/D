@@ -3,6 +3,9 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "library.characters": "{count} characters",
+    "library.organizeGroup": "Collections",
+    "library.modelGroup": "Models and Components",
     "library.locateModel": "Choose Model Files…",
     "library.currentModel": "Current",
     "library.useModel": "Use This Model",

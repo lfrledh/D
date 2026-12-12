@@ -3,6 +3,9 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "library.characters": "{count} 字",
+    "library.organizeGroup": "容器",
+    "library.modelGroup": "模型与构件",
     "library.locateModel": "选择模型文件…",
     "library.currentModel": "当前",
     "library.useModel": "使用此模型",
