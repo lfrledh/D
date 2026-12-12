@@ -1469,6 +1469,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
     for value in [str(signing), str(resources), str(info_path)]:
         if any(c in value for c in ['\n', '\r', '"', '$']): raise BuildError("unsafe xcconfig path")
     xcconfig.write_text(f'#include "{signing}"\nD_DEVELOPMENT_RESOURCES = {resources}\n'
+                        f'CURRENT_PROJECT_VERSION = {info["DBuildLabel"]}\n'
                         f'PRODUCT_BUNDLE_IDENTIFIER = {cfg["bundleID"]}\nINFOPLIST_FILE = {info_path}\n')
     if "buildCacheRoot" in cfg:
         cache_root = _absolute(cfg["buildCacheRoot"], "buildCacheRoot")
