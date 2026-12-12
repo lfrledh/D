@@ -466,8 +466,15 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
         guard let window else { return false }
         return gate.isCurrentSurface() && !gate.asksToClose && !gate.saving && !WorkbenchPopupOverlay.isPresented(on: window)
     }
+    // The hosting view can extend beneath the native title bar. SwiftUI places
+    // its header below that inset, so use the visible origin for both the hit
+    // band and the first drag delta.
+    private var visibleOrigin: CGPoint {
+        CGPoint(x: host.frame.minX, y: host.frame.minY + host.safeAreaInsets.top)
+    }
     private func onTitle(_ point: CGPoint) -> Bool {
-        guard host.frame.contains(point), point.y < host.frame.minY + 44 else { return false }
+        let top = visibleOrigin.y
+        guard host.frame.contains(point), point.y >= top, point.y < top + 44 else { return false }
         let live = controls.allObjects.filter { $0.window === window && $0.isDescendant(of: host) && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty }
         guard !live.isEmpty else { return false }
         return !live.contains { $0.bounds.contains($0.convert(point, from: self)) }
@@ -491,7 +498,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
                 Self.positions.removeValue(forKey: positionKey)
                 needsLayout = true
                 layoutSubtreeIfNeeded()
-            } else { drag = (point, host.frame.origin) }
+            } else { drag = (point, visibleOrigin) }
             return
         }
         // SwiftUI's noninteractive title/padding can hit this barrier directly,
