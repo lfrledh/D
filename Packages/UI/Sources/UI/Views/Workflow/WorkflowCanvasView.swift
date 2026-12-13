@@ -1107,7 +1107,11 @@ public struct WorkflowCanvasView: View {
                         ForEach(record.step.outputs.keys.sorted(),id:\.self) { port in
                             if let value=record.step.outputs[port] {
                                 HStack {
-                                    Button(WorkflowCanvasPresentation.portTitle(operationID:record.step.node.operationID,portID:port,fallback:port,input:false,language:languageStore),systemImage:"arrow.up.right.square") {
+                                    let node = record.step.node
+                                    let definition = controller.registry.definition(for: node, tools: controller.tools)
+                                    let title = WorkflowCanvasPresentation.resultTitle(node: node, definition: definition,
+                                        port: port, status: record.step.status, language: languageStore)
+                                    Button(title, systemImage: "arrow.up.right.square") {
                                         openValue(value,.init(address:record.address,stepID:record.id),record.step.node.title, port: port)
                                     }
                                     if let ref=value.asset,ref.kind == .text {
@@ -1173,9 +1177,8 @@ public struct WorkflowCanvasView: View {
                         ForEach(WorkflowHumanPresentation.outputs(run)) { output in
                             let node = output.call.step.node
                             let definition = controller.registry.definition(for: node, tools: controller.tools)
-                            let title = WorkflowCanvasPresentation.portTitle(operationID: node.operationID,
-                                portID: output.port, fallback: definition?.outputs.first { $0.id == output.port }?.title ?? output.port,
-                                input: false, language: languageStore)
+                            let title = WorkflowCanvasPresentation.resultTitle(node: node, definition: definition,
+                                port: output.port, status: output.call.step.status, language: languageStore)
                             Button(WorkflowHumanPresentation.name(node, in: WorkflowHumanPresentation.nodes(in: run),
                                 language: languageStore) + " · " + title, systemImage: "arrow.up.right.square") {
                                 openValue(output.value,.init(address:output.call.address,stepID:output.call.id),output.call.step.node.title, port: output.port)
@@ -3623,6 +3626,20 @@ enum WorkflowCanvasPresentation {
     @MainActor static func fieldHelp(operationID: String, field: WorkflowFieldDefinition, language: UILanguageStore?) -> String? {
         guard field.id == "referenceAutoFit" || field.id == "thinkingBudgetTokens" else { return nil }
         return workflowText(language, "workflow.operation.\(operationID).field.\(field.id).help")
+    }
+
+    /// The executor publishes a temporary review value outside declared ports.
+    /// Declared labels, including a custom tool's own "preview" output, win.
+    @MainActor static func resultTitle(node: WorkflowNode, definition: WorkflowOperationDefinition?,
+                                       port: String, status: WorkflowStepStatus, language: UILanguageStore?) -> String {
+        let declared = definition?.outputs.first { $0.id == port }
+        if port == "preview", declared == nil, status == .waiting || status == .rejected,
+           let interaction = definition?.interaction,
+           [.textReview, .candidateReview, .containerReview].contains(interaction) {
+            return workflowText(language, "baseline02.library.preview")
+        }
+        return portTitle(operationID: node.operationID, portID: port, fallback: declared?.title ?? port,
+                         input: false, language: language)
     }
 
     @MainActor static func portTitle(

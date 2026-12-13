@@ -169,6 +169,25 @@ struct WorkflowLocalizationTests {
     }
 
 
+    @Test func temporaryReviewOutputsUseLocalizedNamesAndRespectDeclaredPorts() throws {
+        for locale in ["en", "zh-Hans"] {
+            let language = UILanguageStore(preferredLanguages: [locale])
+            try language.select(locale)
+            for id in ["d.text.confirm", "d.asset.choose", WorkflowAssetContainer.filterID] {
+                let definition = try #require(WorkflowRegistry.standard.operation(id)?.definition)
+                for status in [WorkflowStepStatus.waiting, .rejected] {
+                    let name = WorkflowCanvasPresentation.resultTitle(node: definition.makeNode(), definition: definition,
+                        port: "preview", status: status, language: language)
+                    #expect(name == (locale == "en" ? "Preview" : "预览"))
+                }
+            }
+            let tool = WorkflowOperationDefinition(id: "d.control.invoke", title: "T", detail: "", inputs: [],
+                outputs: [.init("preview", "Rough cut", kinds: [.text])])
+            #expect(WorkflowCanvasPresentation.resultTitle(node: tool.makeNode(), definition: tool,
+                port: "preview", status: .waiting, language: language) == "Rough cut")
+        }
+    }
+
     @Test
     func missingEnvironmentUsesOriginalChineseFallbacks() {
         let definition = WorkflowOperationDefinition(
