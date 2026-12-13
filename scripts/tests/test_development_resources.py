@@ -48,13 +48,16 @@ CONTRACTS = {
     ),
 }
 
+GEMMA3_FILES = ("provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
+                "provider/Patches/ltx23-gemma3-streaming.patch")
+
 CONTRACTS["ExternalVideoEngine.dengine"] = (
     "d-external-video-engine", "provider/app_video_driver.py", "native",
     ("python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
      "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal",
      "native/ffmpeg", "native/ffprobe", "provider/Resources/h3-fl2va-bf16.json",
      "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json", "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
-     "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch"),
+     "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch", *GEMMA3_FILES),
 )
 
 CONTRACTS["ACEMusicEngine.dengine"] = (
@@ -347,18 +350,38 @@ class DevelopmentResourceTests(unittest.TestCase):
         self.assert_failure(rejected)
         self.assertFalse((self.root / "must not exist").exists())
 
+    def test_external_video_requires_each_gemma3_file(self) -> None:
+        name = "ExternalVideoEngine.dengine"
+        external = write_engine(self.inputs, name)
+        self.write_config({**{key: str(value) for key, value in self.engines.items()}, name: str(external)})
+        for relative in GEMMA3_FILES:
+            with self.subTest(missing=relative):
+                path = external / relative
+                original = path.read_bytes()
+                path.unlink()
+                try:
+                    rewrite_engine_manifest(external, name)
+                    output, result = self.prepare()
+                    self.assertIn(f"{name} engine manifest lacks required file: {relative}", self.assert_failure(result)["error"])
+                    self.assertFalse(output.exists())
+                finally:
+                    path.write_bytes(original)
+                    rewrite_engine_manifest(external, name)
+
     def test_prepared_external_dependency_cannot_bypass_notice_gate_with_a_valid_manifest(self) -> None:
         name = "ExternalVideoEngine.dengine"
         external = write_engine(self.inputs, name)
         unknown = external / "native/libs/libav-unknown.dylib"
         unknown.parent.mkdir(); unknown.write_bytes(b"controlled native dependency fixture")
         origin = external / "runtime-origin.json"
-        origin.write_text(json.dumps({"nativeLibraries": [{"name": unknown.name, "sourceSHA256": digest(unknown)}]}))
+        metadata = json.loads(origin.read_text())
+        metadata["nativeLibraries"] = [{"name": unknown.name, "sourceSHA256": digest(unknown)}]
+        origin.write_text(json.dumps(metadata))
         rewrite_engine_manifest(external, name)
         self.write_config({**{key: str(value) for key, value in self.engines.items()}, name: str(external)})
         output, result = self.prepare()
-        self.assert_failure(result)
-        self.assertIn("not registered", result.stderr)
+        self.assertIn("native provenance differs: native notice is not registered: libav-unknown.dylib",
+                      self.assert_failure(result)["error"])
         self.assertFalse(output.exists())
 
     def test_reuse_rejects_changed_input_even_when_config_is_unchanged(self) -> None:

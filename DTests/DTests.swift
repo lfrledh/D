@@ -82,6 +82,27 @@ struct AudioDeploymentIsolationTests {
         await session.shutdown()
     }
 
+    @Test(arguments: ["provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json",
+                      "provider/Patches/ltx23-gemma3-streaming.patch"])
+    func externalVideoVerifiesGemma3BeforeUse(missing: String) throws {
+        let fixture = try TinyBundledEngine(family: .externalVideo)
+        defer { fixture.remove() }
+        let resources = fixture.root.appendingPathComponent("Resources")
+        let bundle = resources.appendingPathComponent("ExternalVideoEngine.dengine")
+        let manifest = bundle.appendingPathComponent("engine.json")
+        var header = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+        let files = try #require(header["files"] as? [[String: Any]])
+        header["files"] = files.filter { $0["path"] as? String != missing }
+        try JSONSerialization.data(withJSONObject: header).write(to: manifest)
+        try FileManager.default.removeItem(at: bundle.appendingPathComponent(missing))
+        do {
+            _ = try BundledAudioEngine.resolve(resourceDirectory: resources, family: .externalVideo)
+            Issue.record("Incomplete video engine was accepted")
+        } catch {
+            #expect(error.localizedDescription.contains("required engine file is absent from engine.json: " + missing))
+        }
+    }
+
     @Test func groupedAndLegacyEnginesAreExplicitAndNeverAmbiguouslyChosen() throws {
         let fixture = try TinyBundledEngine()
         defer { fixture.remove() }
@@ -160,9 +181,16 @@ private struct TinyBundledEngine {
         try FileManager.default.createDirectory(at: root.appendingPathComponent("tasks"), withIntermediateDirectories: true)
         let resources = root.appendingPathComponent("Resources")
         let music = family == .mrt2Music
-        let bundle = resources.appendingPathComponent(music ? "MRT2MusicEngine.dengine" : "AudioEngine.dengine")
-        let provider = music ? "provider/d_audio_mrt2_backend.py" : "provider/d_audio_backend.py"
-        let files = music
+        let bundle = resources.appendingPathComponent(family.directory)
+        let provider = family.script
+        let files = family == .externalVideo ? [
+            "python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
+            "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal", "native/ffmpeg", "native/ffprobe",
+            "provider/Resources/h3-fl2va-bf16.json", "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",
+            "provider/Resources/ltx25-bf16.json", "model-manifests/ltx25-bf16.json",
+            "provider/Patches/ltx25-gemma4-streaming.json", "provider/Patches/ltx25-gemma4-streaming.patch",
+            "provider/d_ltx_gemma3.py", "provider/Patches/ltx23-gemma3-streaming.json", "provider/Patches/ltx23-gemma3-streaming.patch"
+        ] : music
             ? ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_access.py",
                "provider/d_audio_mrt2_contract.py", "provider/d_mrt2_export.py", "model-manifests/mrt2-small.json", "vendor/example"]
             : ["python/bin/python3", provider, "provider/d_audio_contract.py", "provider/d_audio_sa3.py",
@@ -178,9 +206,9 @@ private struct TinyBundledEngine {
                             "sha256": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
                             "executable": path == "python/bin/python3"])
         }
-        let manifest: [String: Any] = ["schemaVersion": 1, "kind": music ? "d-mrt2-music-engine" : "d-audio-engine", "pythonABI": "3.12",
+        let manifest: [String: Any] = ["schemaVersion": 1, "kind": family.kind, "pythonABI": "3.12",
             "pythonExecutable": "python/bin/python3", "providerScript": provider,
-            "vendorDirectory": "vendor", "modelManifestsDirectory": "model-manifests", "files": records]
+            "vendorDirectory": family.vendor, "modelManifestsDirectory": "model-manifests", "files": records]
         try JSONSerialization.data(withJSONObject: manifest).write(to: bundle.appendingPathComponent("engine.json"))
         let resolved = try BundledAudioEngine.resolve(resourceDirectory: resources, family: family)
         engine = try #require(resolved)
