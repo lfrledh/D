@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前施工线 · D-RUN-01
+## 当前施工线 · D 1.0 产品级修复
+
+沿 `codex/ui-consolidated-20261020` 快进至 `e68916f82624fe6da52e978da8b122269a74d889`。按[计划 §9](tasks/D-1.0-plan.zh-CN.md)与[36 项清单](tasks/D-1.0-acceptance.zh-CN.xlsx)执行。先固定 A，优先 B/C 的真实执行、保存失败与退出，同步检查 D 扩展契约。旧试用包和独立外观分支保留，禁止用历史实跑替代 F 同包验证。不合 main。商店、许可与外部账号由产品方处理。
+
+## D-RUN-01 交付时的记录
 
 工作分支 `codex/ui-consolidated-20261020` 从 `239f4def` 接续。普通 Release **D 1.0 · 2026.12.13-0036**，生产 `34db5a6ff2d3b0eed9930e3d972a3b4ae0b7437c`。试用入口 `D-Development/AgentTrials/D-REL-01/run-20261212-run01/candidates/34db5a6ff2d3b0eed9930e3d972a3b4ae0b7437c/D.app`。系统查询的中英两份 .dproject 默认打开路径均为该包。旧包 c0734fbb 保留。
 
