@@ -17,6 +17,74 @@ struct WorkflowValidatedReadTests {
         return (store, archive)
     }
 
+    @Test func exactWorkflowBytesAndCapacityRecovery() async throws {
+        let (store, base) = try await fixture()
+        var candidate = base
+        let limit = 32 * 1024 * 1024
+        candidate.graphs[0].name = "/"
+        let length = try ProjectStore.workflowBytes(candidate).count
+        candidate.graphs[0].name += String(repeating: "a", count: limit - length - 1)
+        let below = try await store.saveWorkflow(graphs: candidate.graphs, runs: [], expectedRevision: base.revision)
+        #expect(await store.snapshot().workflowSnapshot?.byteCount == limit - 1)
+        candidate.graphs[0].name.append("x")
+        let full = try await store.saveWorkflow(graphs: candidate.graphs, runs: [], expectedRevision: below.revision)
+        #expect(await store.snapshot().workflowSnapshot?.byteCount == limit)
+        candidate.graphs[0].name.append("y")
+        await #expect(throws: WorkflowIssue.self) {
+            _ = try await store.saveWorkflow(graphs: candidate.graphs, runs: [], expectedRevision: full.revision)
+        }
+        #expect(try await store.workflowState().archive?.revision == full.revision)
+        let reduced = try await store.saveWorkflow(graphs: base.graphs, runs: [], expectedRevision: full.revision)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await reopened.workflowState().archive == reduced)
+        try await reopened.close()
+    }
+
+    @Test func archivedNodeCountIncludesRecordedGraphs() throws {
+        let op = try #require(WorkflowRegistry.standard.operation("d.text.input"))
+        let block = (0..<256).map { _ in op.definition.makeNode() }
+        var archive = WorkflowArchive(graphs: (0..<256).map { _ in WorkflowGraph(nodes: block) })
+        let last = archive.graphs[255].nodes.removeLast()
+        try ProjectStore.validateWorkflowLimits(archive) // 65535
+        archive.graphs[255].nodes.append(last)
+        try ProjectStore.validateWorkflowLimits(archive) // 65536
+        archive.runs = [.init(graph: .init(nodes: [last]), targetNodeID: last.id, status: .completed)]
+        do {
+            try ProjectStore.validateWorkflowLimits(archive)
+            Issue.record("Accepted 65537 stored nodes")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "workflow.issue.storedWorkflowNodeBudget")
+        }
+    }
+
+    @Test func onlyRetireOwnVerifiedSupersededSnapshots() async throws {
+        let (initial, archive) = try await fixture()
+        let root = initial.rootURL
+        let inherited = try #require(await initial.snapshot().workflowSnapshot)
+        try await initial.close()
+        let store = try await ProjectStore.open(at: root)
+        let unknown = root.appendingPathComponent("Workflows/" + UUID().uuidString + ".json")
+        try Data("external".utf8).write(to: unknown)
+        var current = archive
+        var urls: [URL] = []
+        for i in 0...4 {
+            current.graphs[0].name = "edit-" + String(i)
+            current = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+            let pointer = try #require(await store.snapshot().workflowSnapshot)
+            urls.append(root.appendingPathComponent(pointer.relativePath))
+            if i == 1 { try Data("external edit".utf8).write(to: urls[0]) }
+            _ = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+            #expect(await store.snapshot().workflowSnapshot == pointer)
+        }
+        #expect(try Data(contentsOf: unknown) == Data("external".utf8))
+        #expect(try Data(contentsOf: urls[0]) == Data("external edit".utf8))
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(inherited.relativePath).path))
+        #expect(urls.map { FileManager.default.fileExists(atPath: $0.path) } == [true, false, false, true, true])
+        #expect(try await store.workflowState().archive == current)
+        try await store.close()
+    }
+
     @Test func immediatePostSaveCacheStillRejectsChangedSnapshotBeforeWarmRead() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("validated-immediate-\(UUID()).dproject")

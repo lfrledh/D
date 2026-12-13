@@ -1704,9 +1704,37 @@ struct ChatTests {
         try chat.updateDraft("kept", sessionID: id)
         try await chat.flush()
         try await chat.prepareForBackup()
+        try await chat.prepareForTermination()
         #expect(chat.saveIssue == nil && !chat.hasUnwrittenChanges)
         #expect(try await store.chatState().sessions.last?.draft == "kept")
         #expect(await engine.requests.isEmpty)
+        try await store.close()
+    }
+
+    @Test func admissionRejectsOversizedFrozenRequestWithoutLosingDraft() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession(initialDraft: "Please keep this draft")
+        try configure(chat, session: id)
+        var filled = chat.state
+        let block = String(repeating: "x", count: 1_048_576)
+        filled.sessions += (0..<16).map { _ in ChatSession(title: "History") }
+        for index in 1...15 { filled.sessions[index].draft = block }
+        let used = try ProjectStore.chatWrite(filled, after: 0).bytes.count
+        filled.sessions[16].draft = String(block.prefix(ProjectStore.maximumChatStateBytes - used))
+        try await chat.flush()
+        _ = try await store.saveChatState(filled, expectedRevision: chat.state.revision)
+        let reopened = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await reopened.load()
+        do {
+            try await reopened.send(sessionID: id)
+            Issue.record("Admitted an unsavable request")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "project.failure.chatRecordSizeLimit")
+        }
+        #expect(reopened.selectedSession?.draft == "Please keep this draft")
+        #expect(reopened.selectedSession?.attempts.isEmpty == true && !reopened.hasUnwrittenChanges)
+        #expect(await engine.requests.isEmpty)
+        try await reopened.prepareForTermination()
         try await store.close()
     }
 

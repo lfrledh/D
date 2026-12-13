@@ -72,6 +72,13 @@ public actor ProjectStore {
         let archive: WorkflowArchive
     }
     private var validatedWorkflowRead: ValidatedWorkflowRead?
+    // Only successful commits made by this open store are eligible for
+    // retirement. A directory scan or a generation UUID is not ownership.
+    private struct OwnedWorkflowSnapshot {
+        let pointer: WorkflowSnapshotPointer
+        let identity: AssetFileFingerprint
+    }
+    private var recentWorkflowWrites: [OwnedWorkflowSnapshot] = []
     private let quickStoreID = UUID()
     private let quickLegacyOwnerID = UUID()
     private var quickLegacyWriteToken: QuickCreationWriteToken?
@@ -3526,8 +3533,16 @@ extension ProjectStore {
 
     /// Draft configuration and execution history are saved together; Store retains all published asset records.
     public func saveWorkflow(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
-        let archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: expectedRevision,
+        var archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: expectedRevision,
             tools: tools, batchStages: batchStages, containerSubmissions: containerSubmissions, collectionRequests: collectionRequests)
+        // workflowCandidate has already verified the manifest, the expected
+        // revision and the snapshot on disk. Compare actual encoded bytes too:
+        // Swift String equality alone would lose Unicode normalization edits.
+        if let current = validatedWorkflowRead, current.pointer == manifest.workflowSnapshot,
+           current.archive == archive, try Self.workflowBytes(archive) == current.bytes {
+            return current.archive
+        }
+        archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets)
         return archive
     }
@@ -3535,8 +3550,8 @@ extension ProjectStore {
     private func workflowCandidate(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID?, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
         var archive = try editableWorkflow()
         guard expectedRevision == nil || archive.revision == expectedRevision else { throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave") }
-        archive.graphs = graphs; archive.runs = runs; archive.revision = UUID()
-        if let tools { archive.tools = tools }
+        archive.graphs = graphs; archive.runs = runs
+        if let tools, !tools.isEmpty || archive.tools != nil { archive.tools = tools }
         if let batchStages { archive.batchStages = batchStages }
         if let containerSubmissions { archive.containerSubmissions = containerSubmissions }
         if let collectionRequests { archive.collectionRequests = collectionRequests }
@@ -3708,6 +3723,36 @@ extension ProjectStore {
         return data
     }
 
+    /// Keep the current generation and a complete predecessor. Project backups
+    /// capture their own inline snapshot. Never follow links, adopt existing
+    /// files, or retire anything across a gap in this store's own commits.
+    private func trackWorkflowCommit(_ pointer: WorkflowSnapshotPointer,
+                                     previous: WorkflowSnapshotPointer?, directory: Int32) {
+        func fingerprint(_ item: WorkflowSnapshotPointer) -> AssetFileFingerprint? {
+            var info = stat()
+            guard fstatat(directory, item.generation.uuidString + ".json", &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size == item.byteCount else { return nil }
+            return .init(info)
+        }
+        guard let identity = fingerprint(pointer) else { recentWorkflowWrites = []; return }
+        if recentWorkflowWrites.last?.pointer != previous { recentWorkflowWrites = [] }
+        recentWorkflowWrites.append(.init(pointer: pointer, identity: identity))
+        guard recentWorkflowWrites.count > 2 else { return }
+        let oldest = recentWorkflowWrites.removeFirst()
+        guard pendingManifest == nil, manifest.workflowSnapshot == pointer,
+              (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
+        for entry in [oldest] + recentWorkflowWrites {
+            let item = entry.pointer
+            guard entry.identity == fingerprint(item),
+                  let bytes = try? ProjectFiles.read(relative: item.relativePath, in: rootFD, limit: item.byteCount),
+                  bytes.count == item.byteCount, Self.workflowHash(bytes) == item.sha256 else { return }
+        }
+        guard oldest.pointer != pointer, oldest.pointer != previous,
+              fingerprint(oldest.pointer) == oldest.identity,
+              unlinkat(directory, oldest.pointer.generation.uuidString + ".json", 0) == 0 else { return }
+        _ = fsync(directory)
+    }
+
     private func commitWorkflow(_ archive: WorkflowArchive, assets: [ProjectAsset],
                                 checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)? = nil) throws {
         var archive = archive
@@ -3723,6 +3768,7 @@ extension ProjectStore {
             try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
         }
         try checkpoint?(.snapshotDurable)
+        let previous = manifest.workflowSnapshot
         var candidate = manifest; candidate.workflowSnapshot = pointer; candidate.assets = assets
         try checkpoint?(.beforeManifest)
         try commit(candidate, afterRename: { try checkpoint?(.manifestPublished) })
@@ -3730,6 +3776,7 @@ extension ProjectStore {
         // workflowState(). Cache only the pure archive validation that just succeeded,
         // and only after the manifest has durably published this exact encoding.
         validatedWorkflowRead = .init(pointer: pointer, bytes: data, assets: manifest.assets, archive: archive)
+        trackWorkflowCommit(pointer, previous: previous, directory: directory)
     }
 
     public func publishWorkflowAsset(data: Data, mediaType: String, metadata: MediaMetadata = .init(),
