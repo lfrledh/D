@@ -41,6 +41,24 @@ enum WorkflowCanvasViewportNavigationGate {
 
 /// A view operation: the rectangle is measured in raw graph coordinates.
 enum WorkflowCanvasFit {
+    static func bounds(geometry: WorkflowGraphGeometry, sizes: [UUID: CGSize]) -> CGRect {
+        // Use the same measured or configured plate bounds as the wires and hit tests.
+        let frames = WorkflowConnectionGeometry.nodeFrames(geometry: geometry, sizes: sizes)
+        let display = frames.values.reduce(CGRect.null) { $0.union($1) }
+        return display.offsetBy(dx: -geometry.translation.width, dy: -geometry.translation.height)
+    }
+
+    static func view(for bounds: CGRect, clip: CGSize, visible: CGRect)
+        -> (zoom: CGFloat, center: CGPoint)? {
+        let area = visible.intersection(CGRect(origin: .zero, size: clip))
+        guard !area.isEmpty, let fit = view(for: bounds, viewport: area.size) else { return nil }
+        // Navigation targets the full clip's center. Offset in graph coordinates
+        // so the cards themselves land at the center of the unobscured area.
+        return (fit.zoom, CGPoint(
+            x: fit.center.x + (clip.width / 2 - area.midX) / fit.zoom,
+            y: fit.center.y + (clip.height / 2 - area.midY) / fit.zoom))
+    }
+
     static func view(for bounds: CGRect, viewport: CGSize, margin: CGFloat = 28)
         -> (zoom: CGFloat, center: CGPoint)? {
         guard !bounds.isNull, bounds.width.isFinite, bounds.height.isFinite,
@@ -373,6 +391,9 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
         // Cursor appearance belongs to the actual SwiftUI hit surfaces. This
         // transparent event probe never installs rectangles or writes NSCursor;
         // doing so competes with the host's cursor reset during every zoom.
+        // A stale graph's asynchronous callback can be discarded. Deliver once
+        // to the new owner even when the native scroll view did not resize.
+        private var reportedScope: WorkflowCanvasScope?
         private var reportedSize: WorkflowCanvasViewportMeasurement?
         private weak var observedScroll: NSScrollView?
         private weak var observedDocument: NSView?
@@ -548,7 +569,8 @@ struct WorkflowCanvasViewportInput: NSViewRepresentable {
             applyWheelOffset()
             queueNavigation()
             guard measured.clip.width > 0, measured.clip.height > 0,
-                  reportedSize != measured else { return }
+                  reportedSize != measured || reportedScope != interactionScope else { return }
+            reportedScope = interactionScope
             reportedSize = measured
             onViewportSize(measured)
         }

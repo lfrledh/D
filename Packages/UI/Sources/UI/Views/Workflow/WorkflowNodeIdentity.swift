@@ -117,8 +117,12 @@ struct WorkflowCanvasViewMemory: Codable, Equatable {
         guard Self.valid(state) else { return }
         let changed = values[context] != state || (makeCurrent && recency.last != context)
         values[context] = state
-        if makeCurrent || !recency.contains(context) {
+        if makeCurrent {
             recency.removeAll { $0 == context }; recency.append(context)
+        } else if !recency.contains(context) {
+            // An old gesture can finish after another graph mounted. Its first
+            // ever sample must not promote that graph over the active one.
+            recency.insert(context, at: 0)
         }
         while recency.count > capacity { values.removeValue(forKey: recency.removeFirst()) }
         guard changed, settings != nil, !invalidStoredRecord, Self.persistable(context) else { return }
@@ -128,6 +132,11 @@ struct WorkflowCanvasViewMemory: Codable, Equatable {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             self?.flush()
         }
+    }
+
+    func activate(_ context: WorkflowCanvasViewContext, initial: WorkflowCanvasViewMemory) {
+        guard Self.persistable(context) else { return }
+        save(values[context] ?? initial, for: context)
     }
 
     func capture(zoom: CGFloat, rawVisibleCenter: CGPoint,

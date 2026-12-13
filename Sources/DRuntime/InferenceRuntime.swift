@@ -385,6 +385,9 @@ public actor InferenceRuntime: InferenceEngine {
         } catch is CancellationError {
             outcome = .cancelled
         } catch let failure as InferenceFailure {
+            // Entering execute() precedes taking the process-wide MLX lease.
+            // A rejected acquisition has not started the selected computation.
+            if case .executionBusy = failure { record?.executionStarted = false }
             outcome = .failed(failure)
         } catch {
             outcome = .failed(.backendFailed(error.localizedDescription))

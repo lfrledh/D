@@ -4,6 +4,23 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct CopyBatch01Tests {
+    @Test func acquisitionSeparatesDefaultsFromEditsAndIdleFromPause() {
+        let initial = ["a", "b"]
+        #expect(!ModelAcquisitionPresentation.hasEdits(["b", "a"], initial: initial, useTarget: false))
+        #expect(ModelAcquisitionPresentation.hasEdits([], initial: initial, useTarget: false))
+        #expect(ModelAcquisitionPresentation.hasEdits(["a", "b"], initial: initial, useTarget: true))
+        #expect(ModelAcquisitionPresentation.queueLabel(.running, hasWork: false) == "modelManagement.queue.idle")
+        #expect(ModelAcquisitionPresentation.queueLabel(.running, hasWork: true) == "modelManagement.queue.running")
+        #expect(ModelAcquisitionPresentation.queueLabel(.paused, hasWork: false) == "modelManagement.queue.paused")
+    }
+
+    @Test func lowMemoryProgressUsesOnlyReportedSteps() {
+        #expect(QuickRunStatus.lowMemory("low", progress: "11/50") == "low · 11/50")
+        for invalid in ["", "warming", "1/0", "51/50", "-1/4", "1/2/3"] {
+            #expect(QuickRunStatus.lowMemory("low", progress: invalid) == "low")
+        }
+    }
+
     @Test func taskCopyDistinguishesTransferFromQueuePauseAndVerification() {
         let cases: [(ModelDownloadState, String)] = [(.downloading, "downloading"), (.queued, "queued"), (.paused, "paused")]
         for (state, suffix) in cases {

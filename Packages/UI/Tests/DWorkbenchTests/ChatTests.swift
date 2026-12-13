@@ -1675,6 +1675,14 @@ struct ChatTests {
         try await chat.flush(); try await store.close()
     }
 
+    @Test func computeContentionRetainsTheOwnerReason() {
+        for preparing in [true, false] {
+            let issue = WorkflowIssue.presentation(for: InferenceFailure.executionBusy(preparingModel: preparing))
+            #expect(issue?.code == (preparing ? "workflow.failure.modelPreparationBusy" : "workflow.failure.executionBusy"))
+        }
+        #expect(WorkflowIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
+    }
+
     @Test func chatByteLimitKeepsDraftRecoverable() async throws {
         let (store, engine, _) = try await fixture()
         var value = ChatState()

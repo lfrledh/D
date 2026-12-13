@@ -13,6 +13,7 @@ public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedErro
     case memoryPressureStopped
     case memoryBudgetExceeded(required: UInt64, limit: UInt64)
     case consumerTooSlow
+    case executionBusy(preparingModel: Bool)
     case backendFailed(String)
     /// Verified input modification is a protection failure even when the caller
     /// also cancelled. Backends must retain the original stop/error context.
@@ -35,6 +36,8 @@ public enum InferenceFailure: Error, Sendable, Codable, Equatable, LocalizedErro
         case .memoryPressureStopped: "System memory pressure stopped this run."
         case .memoryBudgetExceeded(let required, let limit): "Estimated memory \(required) exceeds budget \(limit)."
         case .consumerTooSlow: "Output buffer is full; inference stopped to avoid silently losing output."
+        case .executionBusy(let preparing):
+            preparing ? "Model preparation still owns the process execution lease." : "Another MLX backend still owns the process execution lease."
         case .backendFailed(let reason): reason
         case .inputIntegrityChanged(let reason): reason
         case .resourceCleanupUnconfirmed(let reason): reason

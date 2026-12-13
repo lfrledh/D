@@ -3,6 +3,16 @@ import SwiftUI
 
 /// Wording follows the ledger phase, not the existence of a nonterminal task.
 enum ModelAcquisitionPresentation {
+    static func hasEdits(_ selection: Set<String>, initial: [String], useTarget: Bool) -> Bool {
+        useTarget || selection != Set(initial)
+    }
+    static func queueLabel(_ state: ModelDownloadQueueState?, hasWork: Bool) -> String {
+        switch state {
+        case .running: hasWork ? "modelManagement.queue.running" : "modelManagement.queue.idle"
+        case .paused: "modelManagement.queue.paused"
+        case .waitingForResume, nil: "modelManagement.queue.waitingForResume"
+        }
+    }
     static func taskMessageKey(_ state: ModelDownloadState) -> String {
         switch state {
         case .downloading: "existingTask.downloading"
@@ -24,6 +34,12 @@ enum ModelAcquisitionPresentation {
 struct ModelAcquisitionView: View {
     @Bindable var model: ModelLibraryModel
     let request: ModelLibraryModel.AcquisitionRequest
+    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest) {
+        self.model = model
+        self.request = request
+        _selection = State(initialValue: Set(request.catalogIDs))
+        _confirming = State(initialValue: !request.catalogIDs.isEmpty)
+    }
     @Environment(\.dLanguageStore) private var language
     @State private var selection: Set<String> = []
     @State private var search = ""
@@ -123,12 +139,11 @@ struct ModelAcquisitionView: View {
         .buttonStyle(WorkbenchGlassButtonStyle())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("model-acquisition-confirmation")
-        .workbenchCloseProtection(isDirty: !selection.isEmpty || useTarget, isSaving: pending)
+        .workbenchCloseProtection(isDirty: ModelAcquisitionPresentation.hasEdits(selection, initial: request.catalogIDs, useTarget: useTarget), isSaving: pending)
         .workbenchSheet(isPresented: $tokenVisible, title: workflowText(language, "modelManagement.accessToken"), size: .init(width: 600, height: 380)) {
             ModelAccessTokenEditor(model: model)
         }
         .onChange(of: tokenVisible) { _, visible in if !visible { accessible = [] } }
-        .onAppear { selection = Set(request.catalogIDs); confirming = !request.catalogIDs.isEmpty }
     }
     private var storage: some View {
         VStack(alignment: .leading, spacing: 8) {

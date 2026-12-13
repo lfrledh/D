@@ -4,6 +4,15 @@ import Testing
 
 @Suite("B5 selected text and immutable search identity")
 struct ChatB5Tests {
+    @Test func thinkingOnlyOverlaysActiveGeneration() {
+        #expect(ChatGenerationPhase.generating.showingReasoning(true) == .reasoning)
+        #expect(ChatGenerationPhase.lowMemoryExecution.showingReasoning(true) == .lowMemoryReasoning)
+        #expect(ChatGenerationPhase.lowMemoryExecution.showingReasoning(false) == .lowMemoryExecution)
+        for stage in [ChatGenerationPhase.awaitingLowMemoryDecision, .stopping, .saving, .failed, .stopped] {
+            #expect(stage.showingReasoning(true) == stage)
+        }
+    }
+
     private func fixture() -> (ChatSession, ChatMessage, ChatTextRevision) {
         var session = ChatSession(title: "Review")
         let message = ChatMessage(parentID: nil, role: .assistant, text: "original needle")

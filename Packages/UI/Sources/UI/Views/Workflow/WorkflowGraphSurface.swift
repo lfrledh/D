@@ -523,9 +523,11 @@ struct WorkflowGraphSurface: View {
                     .frame(width: operationRect.width, height: operationRect.height, alignment: .topLeading)
                     .position(x: operationRect.midX, y: operationRect.midY)
                 }
-                if self.graph == nil {
-                    WorkflowEmptyCanvasMessage(title: workflowText(languageStore, "workflow.canvas.empty"),
-                        detail: workflowText(languageStore, "workflow.canvas.emptyDescription"))
+                if self.graph == nil || (self.graph?.nodes.isEmpty == true && !readOnly) {
+                    WorkflowEmptyCanvasMessage(title: workflowText(languageStore,
+                        self.graph == nil ? "workflow.canvas.empty" : "workflow.canvas.noNodes"),
+                        detail: workflowText(languageStore,
+                            self.graph == nil ? "workflow.canvas.emptyDescription" : "workflow.canvas.addFirstNode"))
                         .frame(width: operationRect.width, height: operationRect.height)
                         .position(x: operationRect.midX, y: operationRect.midY)
                         .allowsHitTesting(false)

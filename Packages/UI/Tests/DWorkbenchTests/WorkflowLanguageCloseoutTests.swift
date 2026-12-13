@@ -396,6 +396,7 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         return .init(id: request.id, events: pair.stream,
             cancel: { await self.end(.cancelled) }, outcome: { await self.outcome() })
     }
+    func think() { continuation?.yield(.textPartial(raw: "intermediate", reasoning: "intermediate", text: "")) }
     func send(_ text: String) { continuation?.yield(.textDelta(text)) }
     func end(_ value: RunOutcome) { completed = value; continuation?.finish(); continuation = nil }
     private func outcome() -> RunOutcome { completed }
@@ -418,17 +419,29 @@ private actor PreviewCloseoutEngine: InferenceEngine {
             var node = try smallFixtureNode()
             node.parameters["modelID"] = .text("text:fixture"); node.parameters["outputMode"] = .text("text")
             let id = UUID(); var received: [(UUID, String)] = []
+            var reasoning: [Bool] = []
+            service.languageReasoningChanged = { step, active in
+                #expect(step == id)
+                reasoning.append(active)
+            }
             service.languagePreviewChanged = { received.append(($0, $1)) }
             try service.beginPlan()
             let task = Task { try await service.executeCall(.init(node: node, stepID: id, inputs: [:])) }
             for _ in 0..<500 { if await engine.ready { break }; try await Task.sleep(for: .milliseconds(5)) }
             guard await engine.ready else { task.cancel(); Issue.record("No submitted run"); continue }
+            if end == "success" {
+                await engine.think()
+                for _ in 0..<500 { if reasoning.last == true { break }; try await Task.sleep(for: .milliseconds(5)) }
+                #expect(reasoning == [true])
+                #expect(received.allSatisfy { $0.1.isEmpty })
+            }
             if end != "empty" { await engine.send("你好🌍") }
             if end != "empty" { for _ in 0..<500 { if received.last?.1 == "你好🌍" { break }; try await Task.sleep(for: .milliseconds(5)) } }
             #expect(received.last?.0 == id && received.last?.1 == (end == "empty" ? "" : "你好🌍"))
             #expect((try await store.workflowState().archive?.assets ?? []).isEmpty)
+            if end == "success" { #expect(reasoning == [true, false]) }
             switch end {
-            case "success": await engine.end(.completed(.init(textResponse: .init(rawText: "你好🌍", finalText: "你好🌍", finishReason: .stop))))
+            case "success": await engine.end(.completed(.init(textResponse: .init(rawText: "intermediate你好🌍", reasoningText: "intermediate", finalText: "你好🌍", finishReason: .stop))))
             case "failure", "empty": await engine.end(.failed(.backendFailed("controlled failure")))
             case "integrity": await engine.end(.failed(.inputIntegrityChanged("controlled file change")))
             case "cleanup": await engine.end(.failed(.resourceCleanupUnconfirmed("controlled cleanup")))
@@ -460,7 +473,8 @@ private actor PreviewCloseoutEngine: InferenceEngine {
                 }
             }
             #expect(received.last?.0 == id && received.last?.1 == (end == "empty" ? "" : "你好🌍"))
-            #expect(service.retainedLanguageContent(stepID: id)?.rawText == (end == "empty" ? nil : "你好🌍"))
+            let expectedRaw: String? = end == "empty" ? nil : (end == "success" ? "intermediate你好🌍" : "你好🌍")
+            #expect(service.retainedLanguageContent(stepID: id)?.rawText == expectedRaw)
             #expect(service.activity.current?.phase == (end == "success" ? "completed" : end == "cancel" ? "cancelled" : "failed"))
             #expect(service.activity.current?.finished == true)
             try await store.close()

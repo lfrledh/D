@@ -11,6 +11,24 @@ import Testing
 
 @Suite("Qwen3.5 VLM metadata contract")
 struct QwenVLMContractTests {
+    @Test func contentionReportsCurrentOwnerAndWaitsForRealRelease() async throws {
+        let gate = MLXExecutionLease()
+        for preparing in [true, false] {
+            let first = UUID(), second = UUID()
+            try await gate.acquire(first, preparingModel: preparing)
+            await gate.relinquish(second)
+            do {
+                try await gate.acquire(second, preparingModel: !preparing)
+                Issue.record("Acquired an occupied execution lease")
+            } catch let failure as InferenceFailure {
+                #expect(failure == .executionBusy(preparingModel: preparing))
+            }
+            await gate.relinquish(first)
+            try await gate.acquire(second)
+            await gate.relinquish(second)
+        }
+    }
+
     @Test func generatedPresenceExcludesPromptRetainsDistantTokensAndCountsOnce() {
         var processor = PresencePenaltyContext(presencePenalty: 1.5,
             presenceContextSize: 64, includesPrompt: false)

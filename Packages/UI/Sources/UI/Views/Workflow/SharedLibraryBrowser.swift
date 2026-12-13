@@ -1337,19 +1337,24 @@ public struct SharedLibraryBrowser: View {
                 TextField(word("search", "搜索名称、说明或我的标签"), text: searchTextBinding)
                     .textFieldStyle(.plain).focused($searchFocused).onSubmit { submitSearch() }
                     .accessibilityIdentifier("shared-library-search").workbenchHelp("LIB-SEARCH")
-                filterMenu
-                if onCollect == nil { tagSearchControl }
+                if !canvasNodeList {
+                    filterMenu
+                    if onCollect == nil { tagSearchControl }
+                }
                 Button { submitSearch() } label: { Image(systemName: "magnifyingglass").padding(6) }
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).accessibilityLabel(word("searchNow", "搜索"))
-                if onCollect == nil { searchMore }
+                if !canvasNodeList && onCollect == nil { searchMore }
             }.padding(.horizontal, WorkbenchDesign.Space.captionInset).padding(.vertical, canvasNodeList ? 0 : WorkbenchDesign.Space.captionInset).workbenchInputSurface()
     }
 
     private var searchControls: some View {
         VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
-            if canvasNodeList, let nodeLibraryActions {
+            if canvasNodeList {
+                browserSearchField.frame(height: WorkbenchDesign.Height.control)
                 HStack(spacing: WorkbenchDesign.Space.segmentGap) {
-                    browserSearchField.frame(height: WorkbenchDesign.Height.control)
+                    filterMenu
+                    if onCollect == nil { tagSearchControl; searchMore }
+                    Spacer(minLength: 0)
                     nodeLibraryActions
                 }
             } else { browserSearchField }
@@ -1435,7 +1440,10 @@ public struct SharedLibraryBrowser: View {
                 if case .failure = visibleResult {
                     Text(metadataText(language, "countUnavailable")).font(.caption2)
                 } else {
-                    Text("\(visible.count)/\(entries.count) " + word("locations", "结果位置")).font(.caption2).foregroundStyle(.secondary)
+                    let count = visible.count, total = entries.count
+                    Text("\(count)/\(total) " + word("locations", "结果位置")).font(.caption2).foregroundStyle(.secondary)
+                        .help(workflowText(language, "library.filter.matchCount",
+                            arguments: ["count": String(count), "total": String(total)]))
                 }
                 Spacer(minLength: 0)
                 WorkbenchFeatureGuideButton(store: featureHelp)

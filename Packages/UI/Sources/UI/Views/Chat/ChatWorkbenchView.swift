@@ -1257,7 +1257,7 @@ struct ChatWorkbenchView: View {
                     ProgressView().controlSize(.small)
                     Text(owner.title + " · " + workflowText(language, "chat.phase." + chat.displayPhase.rawValue))
                         .font(.caption).lineLimit(2)
-                        .help(chat.displayPhase == .lowMemoryExecution ? workflowText(language, "memory.runningHelp") : "")
+                        .help([.lowMemoryExecution, .lowMemoryReasoning].contains(chat.displayPhase) ? workflowText(language, "memory.runningHelp") : "")
                     Spacer()
                 }.padding(.horizontal, 16).padding(.vertical, 8)
             }
@@ -2098,6 +2098,7 @@ struct ChatWorkbenchView: View {
         case .raw: clarity("raw")
         case .searchHit: label("lexicalResults", "搜索结果")
         case .message: clarity("detailsTitle")
+        case .projectAttachments: workflowText(language, "chat.projectAttachmentSheet.projectAssets")
         case .conversationImport: workflowText(language, "chat.conversationImportSheet.importConversation")
         default: workflowText(language, "childPanel.name.messages")
         }
@@ -2585,9 +2586,7 @@ struct ChatWorkbenchView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerEditorHeight = $0 }
                         .chatMeasured("composer-editor", probe: layoutProbe)
-                        .help(model.chatDisplaySettings.preferences.sendShortcut == .return
-                            ? refinement("returnHint", "Return sends; Shift–Return adds a line. Input method conversion takes priority.", "回车发送，Shift–回车换行；输入法选字优先。")
-                            : refinement("commandHint", "Command–Return sends; Return adds a line. Drop files here to attach them.", "Command–回车发送，回车换行。拖入文件即可添加附件。"))
+                        .help(composerShortcutHint)
                         .frame(minHeight: WorkbenchDesign.Height.composerControl)
                     composerSpeechButton
                     composerSubmitButton(session)
@@ -2718,6 +2717,11 @@ struct ChatWorkbenchView: View {
         } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }
 
+    private var composerShortcutHint: String {
+        workflowText(language, model.chatDisplaySettings.preferences.sendShortcut == .return
+            ? "refinement.chat.returnHint" : "refinement.chat.commandHint")
+    }
+
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
         if chat.canStopGeneration {
             Button {
@@ -2740,7 +2744,8 @@ struct ChatWorkbenchView: View {
             }
                 .buttonStyle(ChatComposerButtonStyle())
                 .accessibilityLabel(label("send", "发送"))
-                .help(label("send", "发送"))
+                .help(composerShortcutHint)
+                .accessibilityHint(composerShortcutHint)
                 .disabled(!ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                     hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
                     invalidFields: chat.invalidParameterFields))

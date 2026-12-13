@@ -115,6 +115,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         lastLanguageContent?.id == stepID ? lastLanguageContent?.content : nil
     }
     public var languageContentChanged: @MainActor (UUID, WorkflowLanguageContent) -> Void = { _, _ in }
+    /// A stage transition, never the private reasoning text or an estimated token count.
+    public var languageReasoningChanged: @MainActor (UUID, Bool) -> Void = { _, _ in }
     public var languagePreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
     public var languageRetryStarted: @MainActor (UUID) -> Void = { _ in }
     public var candidatesChanged: @MainActor (UUID, [WorkflowCandidate]) async throws -> Void = { _, _ in }
@@ -414,8 +416,14 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         var displayedProgress: String?
         let collectionStarted = ContinuousClock.now
         let display = Task { @MainActor [weak self] in
+            var reasoning = false
             while !Task.isCancelled {
                 let snapshot = await collector.snapshot()
+                let thinking = snapshot.text.isEmpty && snapshot.partialResponse?.reasoningText?.isEmpty == false
+                if thinking != reasoning {
+                    reasoning = thinking
+                    self?.languageReasoningChanged(request.id, thinking)
+                }
                 // Stage is observable before the first event; numeric progress is
                 // still meaningful for image/audio/video calls using this bridge.
                 let progressText = snapshot.progress ?? ""
@@ -444,6 +452,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let final = await collector.snapshot()
         let text = final.text
         languagePreview = text
+        languageReasoningChanged(request.id, false)
         languagePreviewChanged(request.id, text)
         let outcome = await run.outcome(); activeRun = nil
         await retainExecutionRecord(run)

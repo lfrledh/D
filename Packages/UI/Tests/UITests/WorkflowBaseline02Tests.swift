@@ -67,6 +67,31 @@ struct WorkflowBaseline02Tests {
         #expect(changed.title == "任务注释" && changed.detail?.contains("未识别的工具") == true)
     }
 
+    @Test func switchingBackWithoutPanningPersistsActiveGraphEvenAfterLateScroll() throws {
+        let suite = "D.CanvasSwitch.Test." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let project = UUID(), instance = UUID()
+        func context() -> WorkflowCanvasViewContext {
+            .init(projectID: project, rootGraphID: UUID(), bodyPath: [], instanceID: instance)
+        }
+        let first = context(), second = context(), stale = context()
+        let saved = WorkflowCanvasViewMemory(zoom: 1.5, rawVisibleCenter: .init(x: 15, y: 94), selectedNodeID: UUID())
+        let fresh = WorkflowCanvasViewMemory(zoom: 1, rawVisibleCenter: .zero, selectedNodeID: nil)
+        let store = WorkflowCanvasViewStateStore(settings: settings)
+        store.activate(first, initial: saved)
+        store.activate(second, initial: fresh)
+        #expect(store.lastContext(projectID: project, instanceID: instance) == second)
+        store.activate(first, initial: fresh)
+        store.save(fresh, for: stale, makeCurrent: false)
+        store.flush()
+        let reopened = WorkflowCanvasViewStateStore(settings: settings)
+        #expect(reopened.lastContext(projectID: project, instanceID: instance) == first)
+        #expect(reopened.state(for: first) == saved)
+        #expect(reopened.state(for: stale) == fresh)
+        #expect(reopened.lastContext(projectID: project, instanceID: UUID()) == nil)
+    }
+
     @Test func canvasViewsPersistBoundedExactInstancesWithoutPerEventWrites() throws {
         let suite = "D.CanvasViews.Test." + UUID().uuidString
         let settings = try #require(UserDefaults(suiteName: suite))

@@ -98,7 +98,7 @@ public actor WanModelPreparation {
         _ = try AudioFileSystem.readRegularFile(configuration.providerScript,
             label: "Wan preparation provider", maximumBytes: 1_048_576)
         let token = UUID()
-        try await MLXExecutionLease.shared.acquire(token)
+        try await MLXExecutionLease.shared.acquire(token, preparingModel: true)
         permit = token
         try Task.checkCancellation()
         for url in [source, parent] where url.startAccessingSecurityScopedResource() {

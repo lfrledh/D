@@ -18,6 +18,54 @@ struct QwenVLMRealTests {
         func append(_ value: MLXLifecycleEvent) { events.append(value) }
         func forRun(_ id: UUID) -> [MLXLifecycleEvent] { events.filter { $0.runID == id } }
     }
+    /// One saved first-turn configuration. Run only with an explicitly supplied QA image.
+    @Test(.timeLimit(.minutes(60)),
+          .enabled(if: ProcessInfo.processInfo.environment["D_TEST_QWEN_TRIAL_IMAGE"] != nil))
+    func automaticImageAfterPreparation() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let image = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_TRIAL_IMAGE"]))
+        let bytes = try Data(contentsOf: image)
+        let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+        let frame = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let asset = TextImageReference(url: image, width: frame.width, height: frame.height,
+            byteCount: UInt64(bytes.count), contentSHA256: digest)
+        let root = URL(fileURLWithPath: try #require(env["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let model = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
+        let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: root))
+        let runtime = try InferenceRuntime(backends: [backend],
+            configuration: try RuntimeConfiguration(memoryBudgetBytes: 12 << 30),
+            decideLowMemory: { proposal in
+                #expect(proposal.preferredEstimate.peakBytes > proposal.budget)
+                #expect(proposal.estimate.peakBytes <= proposal.budget)
+                return .allowOnce
+            })
+        let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
+            execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
+            visualProcessing: .init(maximumVideoFrames: 64),
+            messages: [.init(role: .user, parts: [.image(asset), .text("这张图里有什么？一句话回答。")])],
+            thinking: .init(thinkingBudgetTokens: 0), seed: 6_769_813_561_541_011_228,
+            loadingStrategy: .resident, topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
+        let request = InferenceRequest(model: .init(directory: model, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
+            input: .text(input), loadingSelection: .automatic)
+        let run = try await runtime.submit(request, backendID: backend.descriptor.id)
+        var body = ""
+        for try await event in run.events { body += event.safeTextDelta ?? "" }
+        let outcome = await run.outcome()
+        let record = await run.executionRecord()
+        await runtime.shutdown()
+        #expect(record?.method == .layered)
+        #expect(record?.decision == .allowOnce)
+        guard case .completed(let result) = outcome else { Issue.record("Visual response did not complete"); return }
+        let response = try #require(result.textResponse)
+        #expect(response.finishReason == .stop)
+        #expect(!body.isEmpty && body == response.finalText)
+        print("D_IMAGE_TRIAL", digest, frame.width, frame.height, response.finishReason, body.utf8.count)
+        try JSONEncoder().encode(response).write(to: root.appendingPathComponent("response.json"), options: .withoutOverwriting)
+    }
+
     /// A separate entry avoids regenerating the already-validated text, image and
     /// tool samples when only timestamped, multi-frame video coverage is missing.
     @Test(.timeLimit(.minutes(120)),

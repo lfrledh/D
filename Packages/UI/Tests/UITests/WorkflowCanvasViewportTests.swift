@@ -440,6 +440,54 @@ struct WorkflowCanvasViewportTests {
         #expect(!wheel.consumeScaleChange(to: 1), "An explicit toolbar scale still uses its own center rule")
     }
 
+    @Test func sameSizeViewportReachesANewGraphOnce() {
+        let scroll = NSScrollView(frame: .init(x: 0, y: 0, width: 600, height: 400))
+        let document = NSView(frame: .init(x: 0, y: 0, width: 1800, height: 1200))
+        scroll.documentView = document
+        let probe = WorkflowCanvasViewportInput.ProbeView(frame: document.bounds)
+        document.addSubview(probe)
+        scroll.layoutSubtreeIfNeeded()
+        probe.reportViewportSize()
+        var samples: [WorkflowCanvasViewportMeasurement] = []
+        probe.onViewportSize = { samples.append($0) }
+        for count in 1...2 {
+            let root = UUID()
+            probe.interactionScope = .init(rootGraphID: root, rootRevision: UUID(), graphID: root, bodyPath: [])
+            probe.reportViewportSize()
+            probe.reportViewportSize()
+            #expect(samples.count == count)
+            #expect(samples.last?.clip == scroll.contentView.bounds.size)
+        }
+    }
+
+    @Test func fitIncludesResizedContainersAndUsesRealCardFrames() {
+        let node = WorkflowNode(operationID: WorkflowAssetContainer.previewID, title: "Wide")
+        let graph = WorkflowGraph(nodes: [node], layout: [
+            .init(nodeID: node.id, x: -900, y: -500, width: 900, height: 640)
+        ])
+        let geometry = WorkflowGraphGeometry(graph: graph)
+        let bounds = WorkflowCanvasFit.bounds(geometry: geometry, sizes: [:])
+        #expect(bounds.midX == -900 && bounds.minY == -500 - WorkflowNodePortLayout.titleHeight / 2)
+        #expect(bounds.width == 900 && bounds.height == 640)
+        let measured = CGSize(width: 1000, height: 710)
+        #expect(WorkflowCanvasFit.bounds(geometry: geometry, sizes: [node.id: measured]).size == measured)
+    }
+
+    @Test func fitReservesBothPanelsAndCompensatesForAnAsymmetricViewport() throws {
+        let clip = CGSize(width: 1048, height: 660)
+        let bounds = CGRect(x: -120, y: 30, width: 1200, height: 780)
+        for visible in [CGRect(x: 256, y: 44, width: 536, height: 540),
+                        CGRect(x: 256, y: 44, width: 756, height: 540)] {
+            let fit = try #require(WorkflowCanvasFit.view(for: bounds, clip: clip, visible: visible))
+            let projected = CGRect(x: clip.width/2 + (bounds.minX - fit.center.x) * fit.zoom,
+                                   y: clip.height/2 + (bounds.minY - fit.center.y) * fit.zoom,
+                                   width: bounds.width * fit.zoom, height: bounds.height * fit.zoom)
+            #expect(visible.insetBy(dx: 27.99, dy: 27.99).contains(projected))
+            #expect(abs(projected.midX - visible.midX) < 0.01)
+            #expect(abs(projected.midY - visible.midY) < 0.01)
+        }
+    }
+
     @Test func viewportProbeObservesAncestorResizeWithoutDocumentLayout() {
         let scroll = NSScrollView(frame: .init(x: 0, y: 0, width: 600, height: 400))
         let document = NSView(frame: .init(x: 0, y: 0, width: 1800, height: 1200))

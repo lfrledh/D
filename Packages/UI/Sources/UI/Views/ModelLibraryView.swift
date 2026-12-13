@@ -47,6 +47,16 @@ public struct ModelLibraryView: View {
     private func text(_ key: String, _ fallback: String = "") -> String {
         workflowText(language, "modelManagement." + key, fallback: fallback)
     }
+    private var hasQueueWork: Bool {
+        model.snapshot?.downloads.contains { task in
+            task.state.isActive || task.state == .queued || task.state == .waitingRetry ||
+                task.preparationRunning == true || (task.state == .completed && task.hasPreparationConsent &&
+                    task.preparedResourceID == nil && task.postActionError == nil)
+        } == true
+    }
+    private var showsQueueControl: Bool {
+        hasQueueWork || model.snapshot?.queueState == .paused || model.snapshot?.queueError != nil
+    }
     private var resources: [ModelResource] {
         (model.snapshot?.resources ?? []).filter { resource in
             let record = resource.record
@@ -179,7 +189,7 @@ public struct ModelLibraryView: View {
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
         .workbenchSheet(item: $model.acquisitionRequest, title: workflowText(language, "modelAcquisition.title"), size: .init(width: 760, height: 600, download: true)) { request in
-            ModelAcquisitionView(model: model, request: request)
+            ModelAcquisitionView(model: model, request: request).id(request.id)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
             let presentation = importPresentationID
@@ -245,13 +255,15 @@ public struct ModelLibraryView: View {
                 }.frame(maxHeight: .infinity)
                 Divider()
                 HStack(spacing: 8) {
-                    Text(text("queue." + (model.snapshot?.queueState.rawValue ?? "waitingForResume"))).lineLimit(2)
+                    Text(workflowText(language, ModelAcquisitionPresentation.queueLabel(model.snapshot?.queueState, hasWork: hasQueueWork))).lineLimit(2)
                     Spacer(minLength: 4)
                     if let speed = rate.bytesPerSecond, speed > 0 { Text(downloadRateText(speed)).monospacedDigit() }
-                    Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
-                        Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
-                    }.disabled(model.rootURL == nil || model.queueCommandPending)
-                        .help(text("background", "关闭面板后，下载继续。"))
+                    if showsQueueControl {
+                        Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
+                            Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
+                        }.disabled(model.rootURL == nil || model.queueCommandPending)
+                            .help(text("background", "关闭面板后，下载继续。"))
+                    }
                 }.font(.caption).buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 8)
             }
         }
@@ -348,7 +360,7 @@ public struct ModelLibraryView: View {
             }
             Button(text("acquire", "新建下载…")) { model.requestAcquisition() }
                 .accessibilityIdentifier("model-manager-acquire")
-            if model.workspace == "downloads" {
+            if model.workspace == "downloads", showsQueueControl {
                 Button(text(model.queueIsRunning ? "pauseQueue" : "resumeQueue")) {
                     Task { if model.queueIsRunning { await model.pauseQueue() } else { await model.resumeQueue() } }
                 }.disabled(model.rootURL == nil || model.queueCommandPending)

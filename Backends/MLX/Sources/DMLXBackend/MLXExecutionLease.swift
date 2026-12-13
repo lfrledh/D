@@ -6,16 +6,16 @@ import Foundation
 /// It cannot coordinate unrelated legacy/third-party MLX callers in the same process.
 actor MLXExecutionLease {
     static let shared = MLXExecutionLease()
-    private var owner: UUID?
+    private var owner: (id: UUID, preparingModel: Bool)?
 
-    func acquire(_ token: UUID) throws {
-        guard owner == nil else {
-            throw InferenceFailure.backendFailed("Another MLX backend still owns the process execution lease.")
+    func acquire(_ token: UUID, preparingModel: Bool = false) throws {
+        if let owner {
+            throw InferenceFailure.executionBusy(preparingModel: owner.preparingModel)
         }
-        owner = token
+        owner = (token, preparingModel)
     }
 
     func relinquish(_ token: UUID) {
-        if owner == token { owner = nil }
+        if owner?.id == token { owner = nil }
     }
 }

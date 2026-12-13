@@ -103,7 +103,8 @@ struct LowMemoryDecisionPanel: View {
             LabeledContent(text("version"), value: proposal.original.model.revision ?? workflowText(language, "model.spec.unrecorded"))
                 .font(.caption).textSelection(.enabled)
             LabeledContent(text("method"), value: text(proposal.plan.method.rawValue))
-            LabeledContent(text("estimate"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: proposal.estimate.peakBytes), countStyle: .memory))
+            LabeledContent(text("preferredPeak"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: proposal.preferredEstimate.peakBytes), countStyle: .memory))
+            LabeledContent(text("lowPeak"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: proposal.estimate.peakBytes), countStyle: .memory))
             LabeledContent(text("budget"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: proposal.budget), countStyle: .memory))
             Toggle(text("remember"), isOn: $remember).help(text("rememberHelp"))
                 .accessibilityIdentifier("low-memory-remember")
@@ -159,8 +160,11 @@ struct LowMemoryExecutionDetails: View {
                             Text(text(reason == "pressureStopped" ? "pressureStopped" : reason == "noSupportedPlan" ? "unsupported" : reason == "noSupportedPlanWithinBudget" ? "allOverBudget" : "fixedOverBudget"))
                         }
                         LabeledContent(text("budget"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: record.budget), countStyle: .memory))
-                        if let estimate = record.lowMemoryEstimate ?? record.preferredEstimate {
-                            LabeledContent(text("estimate"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: estimate.peakBytes), countStyle: .memory))
+                        if let estimate = record.preferredEstimate {
+                            LabeledContent(text(record.lowMemoryEstimate == nil ? "estimate" : "preferredPeak"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: estimate.peakBytes), countStyle: .memory))
+                        }
+                        if let estimate = record.lowMemoryEstimate {
+                            LabeledContent(text("lowPeak"), value: ByteCountFormatter.string(fromByteCount: Int64(clamping: estimate.peakBytes), countStyle: .memory))
                         }
                         WorkflowTechnicalDetails(value: String(data: (try? JSONEncoder().encode(record)) ?? Data(), encoding: .utf8) ?? "")
                     }.font(.caption).textSelection(.enabled)

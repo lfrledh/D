@@ -73,6 +73,20 @@ struct LowMemoryConsentTests {
                         decision: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)? = nil) throws -> InferenceRuntime {
         try .init(backends: [backend], configuration: .init(memoryBudgetBytes: 50), decideLowMemory: decision)
     }
+    @Test(arguments: [true, false]) func ownerConflictPrecedesComputation(busy: Bool) async throws {
+        let backend = PlanningBackend()
+        let failure: InferenceFailure = busy ? .executionBusy(preparingModel: true) : .backendFailed("after start")
+        await backend.failExecution(failure)
+        let runtime = try engine(backend) { _ in .allowOnce }
+        let run = try await runtime.submit(request(), backendID: "planning")
+        #expect(await run.outcome() == .failed(failure))
+        let record = try #require(await run.executionRecord())
+        #expect(record.executionStarted == !busy)
+        #expect(record.decision == .allowOnce && record.state == .failed)
+        #expect(await backend.counts() == (1, 1, 1))
+        await runtime.shutdown()
+    }
+
     @Test func noInteractiveOwnerNeverAssumesConsent() async throws {
         let backend = PlanningBackend()
         let actual = try engine(backend)

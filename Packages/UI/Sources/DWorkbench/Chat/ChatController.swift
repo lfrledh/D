@@ -5,7 +5,16 @@ import Observation
 
 public enum ChatGenerationPhase: String, Sendable {
     case preparing, generating, stopping, saving, completed, length, stopped, failed
-    case awaitingLowMemoryDecision, lowMemoryExecution
+    case awaitingLowMemoryDecision, lowMemoryExecution, reasoning, lowMemoryReasoning
+
+    func showingReasoning(_ active: Bool) -> Self {
+        guard active else { return self }
+        switch self {
+        case .preparing, .generating: return .reasoning
+        case .lowMemoryExecution: return .lowMemoryReasoning
+        default: return self
+        }
+    }
     public static func updated(by code: String, previous: Self, cancelling: Bool) -> Self {
         if cancelling { return .stopping }
         switch code {
@@ -26,7 +35,11 @@ public enum ChatGenerationPhase: String, Sendable {
     public private(set) var isLoaded = false
     public private(set) var isRunning = false
     public private(set) var phase = "" // Raw diagnostic only. UI uses displayPhase.
-    public private(set) var displayPhase: ChatGenerationPhase = .preparing
+    private var showingReasoning = false
+    private var executionPhase: ChatGenerationPhase = .preparing
+    public var displayPhase: ChatGenerationPhase {
+        executionPhase.showingReasoning(showingReasoning && isRunning && !isCancelling)
+    }
     public private(set) var error: String? { didSet { errorCode = nil; errorArguments = nil } }
     public private(set) var errorCode: String?
     public private(set) var errorArguments: [String: String]?
@@ -1728,7 +1741,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try admit(candidate, startingRequest: true)
         state = candidate
-        changed(); isCancelling = false; error = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; phase = "正在保存冻结输入…"; displayPhase = .preparing
+        changed(); isCancelling = false; error = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
         pendingTerminalNotices.insert(attemptID)
         runTask = Task { [self] in
             defer { isRunning = false; isCancelling = false; activeSessionID = nil; activeAttemptID = nil; runTask = nil
@@ -1745,10 +1758,14 @@ public enum ChatGenerationPhase: String, Sendable {
                 }
                 service.progressEvent = { [weak self] message in
                     guard let self, self.activeAttemptID == attemptID, !self.isCancelling else { return }
-                    self.displayPhase = .updated(by: message.code, previous: self.displayPhase, cancelling: self.isCancelling)
+                    self.executionPhase = .updated(by: message.code, previous: self.executionPhase, cancelling: self.isCancelling)
                     if ["phase.running", "phase.generatingRaw"].contains(message.code) {
                         self.markSearchGenerationStarted(sessionID: sessionID, attemptID: attemptID)
                     }
+                }
+                service.languageReasoningChanged = { [weak self] stepID, active in
+                    guard let self, self.activeAttemptID == stepID, stepID == attemptID, self.isRunning else { return }
+                    self.showingReasoning = active
                 }
                 service.languagePreviewChanged = { [weak self] stepID, text in
                     guard let self, self.isRunning, self.activeAttemptID == stepID, !text.isEmpty,
@@ -1781,18 +1798,19 @@ public enum ChatGenerationPhase: String, Sendable {
                     self.state.sessions[si].attempts[ai].rawText = ""
                     self.state.sessions[si].attempts[ai].response = nil
                     self.state.sessions[si].attempts[ai].languageEnd = nil
-                    self.displayPhase = .preparing
+                    self.showingReasoning = false
+                    self.executionPhase = .preparing
                     self.changed()
                 }
                 if isCancelling { throw CancellationError() }
                 try service.beginPlan()
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
                 guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("文字输出缺少已发布原文。", code: "chat.error.missingPublishedText") }
-                displayPhase = .saving
+                executionPhase = .saving
                 try await finishAttempt(sessionID: sessionID, attemptID: attemptID, reference: raw)
                 phase = state.sessions.first(where: { $0.id == sessionID })?.attempts.first(where: { $0.id == attemptID })?.response?.finishReason == .length
                     ? "Length limit · partial answer kept" : "Completed"
-                displayPhase = .saving
+                executionPhase = .saving
                 try await flush()
             } catch {
                 if services?.hasPendingSaves == true { pendingSaveAttemptID = attemptID }
@@ -1813,7 +1831,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 self.error = error is CancellationError ? nil : error.localizedDescription; self.errorCode = error is CancellationError ? nil : ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error)
                 let terminalEnd = services?.retainedLanguageContent(stepID: attemptID)?.end
                 phase = terminalEnd?.cause == .length ? "Length limit · partial answer kept" : error is CancellationError || terminalEnd?.cause == .stopped ? "已停止" : "生成失败"
-                displayPhase = terminalEnd?.cause == .stopped || error is CancellationError ? .stopped : .failed
+                executionPhase = terminalEnd?.cause == .stopped || error is CancellationError ? .stopped : .failed
                 do { try await flush() } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error) }
             }
         }
@@ -1916,7 +1934,7 @@ public enum ChatGenerationPhase: String, Sendable {
         guard let task = runTask else { return }
         if !isCancelling {
             isCancelling = true
-            phase = "正在取消并释放资源…"; displayPhase = .stopping
+            phase = "正在取消并释放资源…"; executionPhase = .stopping
             await services?.cancel()
         }
         // Every caller waits for the same run, even when the signal was already sent.

@@ -8,6 +8,15 @@ import UniformTypeIdentifiers
     workflowText(language, "baseline02.ui." + key, fallback: fallback)
 }
 
+enum QuickRunStatus {
+    static func lowMemory(_ label: String, progress: String) -> String {
+        let parts = progress.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let done = Int(parts[0]), let total = Int(parts[1]),
+              total > 0, (0...total).contains(done) else { return label }
+        return label + " · " + progress
+    }
+}
+
 struct QuickGenerationView: View {
     private struct InputAction {
         let ticket: UUID
@@ -95,7 +104,11 @@ struct QuickGenerationView: View {
     @Environment(\.workbenchNavigationTop) private var navigationTop
     private var runningStatus: String {
         if let phase = quick.executionPhase, ["awaitingLowMemoryDecision", "lowMemoryExecution"].contains(phase) {
-            return workflowProgressText(.init("phase." + phase), language: language)
+            let label = workflowProgressText(.init("phase." + phase), language: language)
+            if phase == "lowMemoryExecution", quick.progressPresentation == nil {
+                return QuickRunStatus.lowMemory(label, progress: quick.phase)
+            }
+            return label
         }
         return quick.progressPresentation.map { workflowProgressText($0, language: language) } ?? quick.phase
     }
@@ -1070,7 +1083,7 @@ struct QuickParameterField: View {
     }
     private var regularField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !hidesTitle { Text(title).font(.subheadline) }
+            if !hidesTitle && !sidebarField { Text(title).font(.subheadline) }
             switch field.kind {
             case .text(let multiline):
                 if multiline {
@@ -1080,6 +1093,7 @@ struct QuickParameterField: View {
                         accessibilityIdentifier: "quick-field-" + field.id,
                         onEdit: { onChange(.text($0)) })
                         .id([ownerID, field.id])
+                        .accessibilityLabel(title)
                         .frame(minHeight: 130).padding(6).workbenchInputSurface()
                 }
                 else { TextField(title, text: stringBinding).textFieldStyle(WorkbenchGlassTextFieldStyle()) }

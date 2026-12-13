@@ -86,11 +86,6 @@ struct ChatProjectAttachmentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.projectAssets")).font(.headline)
-                Spacer()
-                WorkbenchRequestCloseButton(title: CommonText.closePanel.text(copyLanguage), fallback: close).keyboardShortcut(.cancelAction)
-            }
             Text(workflowText(copyLanguage, "chat.projectAttachmentSheet.chooseAPublishedTextImageVideoOrDocumentVersionIt"))
                 .font(.caption).foregroundStyle(.secondary)
             if !loaded { ProgressView() }

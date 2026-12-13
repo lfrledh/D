@@ -556,12 +556,13 @@ public struct WorkflowCanvasView: View {
     @Environment(\.workbenchNavigationTop) private var navigationTop
     @Environment(\.workbenchNavigationModeWidth) private var navigationModeWidth
     @Environment(\.workbenchWindowControlSize) private var windowControlSize
+    private static let canvasInset: CGFloat = 16
     private func panels(height: CGFloat, width: CGFloat) -> some View {
         let shown = (inspector: showInspector, library: showLibrary)
         let shell = WorkbenchShellLayout(viewport: .init(width: width, height: height), navigationTop: navigationTop,
             modeWidth: navigationModeWidth, requested: sidebars.requestedWidths(at: width), leading: showInspector, trailing: showLibrary)
         let panelWidths = shell.widths
-        let targetCanvasWidth = max(1, width - 32) // Sidebars cover this fixed workspace; they never reserve canvas space.
+        let targetCanvasWidth = max(1, width - 2 * Self.canvasInset) // Sidebars cover this fixed workspace; they never reserve canvas space.
         let inspectedNodeID = shown.inspector && panelsState.preparation == .configuration
             && selectedNodes.count == 1 ? selectedNodes.first?.id : nil
         return ZStack(alignment: .bottom) {
@@ -1170,7 +1171,13 @@ public struct WorkflowCanvasView: View {
                     }
                     DisclosureGroup(text("workspace.runAssets", "此运行的已保存结果")) {
                         ForEach(WorkflowHumanPresentation.outputs(run)) { output in
-                            Button(WorkflowHumanPresentation.name(output.call.step.node,in:WorkflowHumanPresentation.nodes(in:run),language:languageStore)+" · "+output.port,systemImage:"arrow.up.right.square") {
+                            let node = output.call.step.node
+                            let definition = controller.registry.definition(for: node, tools: controller.tools)
+                            let title = WorkflowCanvasPresentation.portTitle(operationID: node.operationID,
+                                portID: output.port, fallback: definition?.outputs.first { $0.id == output.port }?.title ?? output.port,
+                                input: false, language: languageStore)
+                            Button(WorkflowHumanPresentation.name(node, in: WorkflowHumanPresentation.nodes(in: run),
+                                language: languageStore) + " · " + title, systemImage: "arrow.up.right.square") {
                                 openValue(output.value,.init(address:output.call.address,stepID:output.call.id),output.call.step.node.title, port: output.port)
                             }
                         }
@@ -1405,10 +1412,10 @@ public struct WorkflowCanvasView: View {
         }
         if !pendingCalls.isEmpty { return dockText("waiting") + " · \(pendingCalls.count)" }
         if let run = recoveryRun, run.planCheckpoint?.state == .paused { return dockText("paused") + " · " + run.graph.name }
+        guard let target = validRunTarget else { return dockText("chooseTarget") }
         if let progress = controller.progressPresentation, progress.code == "runSaved" {
             return workflowProgressText(progress, language: languageStore)
         }
-        guard let target = validRunTarget else { return dockText("chooseTarget") }
         return dockText("range." + String(runRange)) + " · " + target.title
     }
     private func openRecords() {
@@ -1468,7 +1475,9 @@ public struct WorkflowCanvasView: View {
                     }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
                 }.disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
-                    .help(runHelpReason ?? dockText("run")).accessibilityIdentifier("workflow-run")
+                    .help(runHelpReason ?? dockText("run"))
+                    .accessibilityHint(runHelpReason ?? "")
+                    .accessibilityIdentifier("workflow-run")
                 Rectangle().fill(palette.ink(WorkbenchDesign.Ink.listSelected)).frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Workflow.runDividerHeight).accessibilityHidden(true)
                 Button {
                     toggleRunSettings()
@@ -1556,7 +1565,6 @@ public struct WorkflowCanvasView: View {
                                 Button { inspectRun(run) } label: {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(WorkflowHumanPresentation.run(run, in: controller.runs, stages: controller.batchStages, language: languageStore)).font(.subheadline)
-                                        Text(WorkflowHumanPresentation.runStatus(run, language: languageStore) + " · " + run.createdAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
                                         if let seconds = controller.batchStages.lazy.flatMap(\.attempts).first(where: { $0.runID == run.id })?.activeSeconds {
                                             Text(workspaceText(languageStore, "activeTime") + String(format: " %.2f s", seconds)).font(.caption)
                                         }
@@ -1717,17 +1725,14 @@ public struct WorkflowCanvasView: View {
               !graph.nodes.isEmpty else { return }
         let geometry = WorkflowGraphGeometry(graph: graph, tools: controller.tools,
                                              registry: controller.registry)
-        var bounds = CGRect.null
-        for node in graph.nodes {
-            let point = geometry.rawPosition(node.id)
-            let definition = controller.registry.definition(for: node, tools: controller.tools)
-            let height = measuredCardSizes[node.id]?.height ?? CGFloat(WorkflowLayout.cardHeightBudget(
-                inputs: definition?.inputs.count ?? 1, outputs: definition?.outputs.count ?? 1))
-            bounds = bounds.union(CGRect(x: point.x - WorkflowCanvasLayoutPolicy.nodeWidth / 2,
-                                        y: point.y - WorkflowNodePortLayout.titleHeight / 2,
-                                        width: WorkflowCanvasLayoutPolicy.nodeWidth, height: height))
-        }
-        guard let fitted = WorkflowCanvasFit.view(for: bounds, viewport: canvasViewport.clip) else { return }
+        let bounds = WorkflowCanvasFit.bounds(geometry: geometry, sizes: measuredCardSizes)
+        let width = canvasViewport.surfaceWidth + 2 * Self.canvasInset
+        let shell = WorkbenchShellLayout(viewport: .init(width: width, height: canvasViewport.clip.height),
+            navigationTop: navigationTop, modeWidth: navigationModeWidth,
+            requested: sidebars.requestedWidths(at: width), leading: showInspector, trailing: showLibrary)
+        var visible = shell.center.offsetBy(dx: -Self.canvasInset, dy: 0)
+        visible.size.height -= WorkbenchDesign.Height.runDock + WorkbenchDesign.Space.edge
+        guard let fitted = WorkflowCanvasFit.view(for: bounds, clip: canvasViewport.clip, visible: visible) else { return }
         camera.restoringCenter = nil
         camera.zoom = fitted.zoom
         rememberViewContext()
@@ -1784,6 +1789,14 @@ public struct WorkflowCanvasView: View {
         }
         camera.insertionPoint = camera.visibleCenter
         camera.context = context
+        // A graph switch can complete without any scrolling or selection event.
+        // Preserve the saved zoom and center while navigation settles.
+        if camera.restoredOwner == ObjectIdentifier(controller), context == viewContext,
+           let graph = controller.graph {
+            viewStates.activate(context, initial: .init(zoom: camera.zoom,
+                rawVisibleCenter: camera.visibleCenter,
+                selectedNodeID: graph.nodes.first { $0.id == controller.selectedNodeID }?.id))
+        }
     }
 
     private var isReadOnly: Bool {
@@ -2806,7 +2819,8 @@ private struct WorkflowCanvasConnectionInspector: View {
                     let targetName = WorkflowNodeIdentity.resolve(node: target, definition: targetDefinition,
                         modelChoices: controller.modelChoices, assets: controller.availableAssets,
                         tools: controller.tools, language: language).title
-                    Text(sourceName + " · " + WorkflowCanvasPresentation.portTitle(operationID: source.operationID, portID: connection.sourcePort, fallback: sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort })?.title ?? connection.sourcePort, input: false, language: language))
+                    let sourceTitle = WorkflowCanvasPresentation.portTitle(operationID: source.operationID, portID: connection.sourcePort, fallback: sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort })?.title ?? connection.sourcePort, input: false, language: language)
+                    Text(sourceName + " · " + sourceTitle)
                     Image(systemName: "arrow.down").foregroundStyle(.secondary)
                     Text(targetName + " · " + WorkflowCanvasPresentation.portTitle(operationID: target.operationID, portID: connection.targetPort, fallback: targetDefinition?.inputs.first(where: { $0.id == connection.targetPort })?.title ?? connection.targetPort, input: true, language: language))
                     if let port = sourceDefinition?.outputs.first(where: { $0.id == connection.sourcePort }) {
@@ -2820,7 +2834,7 @@ private struct WorkflowCanvasConnectionInspector: View {
                                 : WorkflowOutputComparisonText.title($0.comparison, language: language)
                         } ?? workflowText(language, "canvas.connection.saved"))
                             .font(.caption).foregroundStyle(.secondary)
-                        WorkflowStepValues(title: connection.sourcePort,
+                        WorkflowStepValues(title: sourceTitle,
                             values: [connection.sourcePort: value], operationID: source.operationID,
                             portsAreInputs: false, controller: controller,
                             onReturnText: { _ in }, allowsReturn: false)

@@ -324,6 +324,9 @@ public struct WorkflowIssue: Error, LocalizedError, Codable, Sendable, Equatable
         case .memoryBudgetExceeded(let required, let limit):
             code = "memoryBudgetExceeded"; arguments = ["required": String(required), "limit": String(limit)]
         case .consumerTooSlow: code = "consumerTooSlow"
+        case .executionBusy(let preparing):
+            return .init(error.localizedDescription, code: preparing
+                ? "workflow.failure.modelPreparationBusy" : "workflow.failure.executionBusy")
         case .backendFailed: code = "backendFailed"
         case .inputIntegrityChanged: code = "inputIntegrityChanged"
         case .resourceCleanupUnconfirmed: code = "resourceCleanupUnconfirmed"
