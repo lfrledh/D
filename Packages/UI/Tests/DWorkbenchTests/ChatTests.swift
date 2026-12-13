@@ -1697,6 +1697,9 @@ struct ChatTests {
         #expect(throws: WorkflowIssue.self) { try chat.forkSession(id) }
         #expect(chat.state.selectedSessionID == id && chat.state.sessions.count == 16)
         try chat.updateDraft(value.sessions[15].draft + "!", sessionID: id)
+        #expect(throws: WorkflowIssue.self) { try chat.selectSession(value.sessions[0].id) }
+        #expect(throws: WorkflowIssue.self) { try chat.setDeleted(true, sessionID: id) }
+        #expect(chat.state.selectedSessionID == id)
         await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
         #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(try await store.chatState().revision == atLimit)

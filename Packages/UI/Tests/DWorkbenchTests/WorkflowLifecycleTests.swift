@@ -403,9 +403,13 @@ extension WorkflowLifecycleTests {
         try #require(c.errorMessage == nil)
         #expect(c.runs.first?.status == .completed)
         #expect(c.runs.last == derivative)
-        // Resume may reuse the now-successful matching derivative; it must not deadlock saving provenance.
-        #expect(await engine.requests.count == 2)
-        #expect(c.runs.first?.steps.last?.outputs == derivative.steps.first?.outputs)
+        // Rewrite does not freeze an actual seed. A separate derivative
+        // therefore cannot satisfy the old failed call, even with identical input.
+        #expect(await engine.requests.count == 3)
+        let retried = try #require(c.runs.first?.steps.last)
+        #expect(retried.status == .completed)
+        #expect(!retried.outputs.isEmpty && retried.outputs != derivative.steps.first?.outputs)
+        #expect(try await store.workflowState().archive?.runs == c.runs)
         try await c.close(); try await store.close()
     }
 
@@ -843,6 +847,27 @@ struct WorkflowLifecycleTests {
         #expect(await engine.requests.count == 1)
         await c.resume(runID: try #require(c.runs.last?.id))
         #expect(c.runs.last?.status == .completed)
+        #expect(await engine.requests.count == 1)
+        try await c.close(); try await store.close()
+    }
+
+    @Test func newBatchDoesNotInheritPreviousCancellation() async throws {
+        let release = WorkflowSubmitGate()
+        let (_, store, engine, c) = try await fixture(release: { await release.wait() })
+        c.addExample("text")
+        let graph = try #require(c.graph)
+        let target = graph.nodes[1].id
+        let work = Task { await c.run(target: target, only: false) }
+        for _ in 0..<2000 {
+            if await release.entered { break }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(await release.entered)
+        await c.cancel(); await release.open(); await work.value
+        #expect(c.runs.last?.status == .cancelled)
+        let batch = try await c.createBatchStage(selection: .through(target), pins: [], repetitions: 1,
+            expectedGraphID: graph.id, expectedRevision: graph.revision)
+        #expect(c.batchStages.last?.id == batch && c.runs.last?.status == .queued)
         #expect(await engine.requests.count == 1)
         try await c.close(); try await store.close()
     }

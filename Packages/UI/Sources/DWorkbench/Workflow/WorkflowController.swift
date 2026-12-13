@@ -1617,7 +1617,27 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                            submissions: [WorkflowContainerSubmission]? = nil,
                            requests: [WorkflowAssetCollectionRequest]? = nil) async throws {
         let generation = contentGeneration
-        try await services.store.checkWorkflowCapacity(graphs: graphs, runs: proposed, tools: tools,
+        // The first durable snapshot lacks the future step records. Budget
+        // the known top-level records and compatibility projection in memory
+        // only. Never invent outputs or execute unselected control bodies.
+        var projected = proposed
+        for i in projected.indices {
+            guard i >= runs.count || proposed[i].planCheckpoint != runs[i].planCheckpoint,
+                  var cp = proposed[i].planCheckpoint else { continue }
+            let recorded = Set(cp.records.map(\.address))
+            let lookup = WorkflowBatchSeedLookup(cp.batchSeeds)
+            for step in cp.plan.steps {
+                let address = WorkflowExecutionAddress(runID: cp.runID, path: [.node(step.id)])
+                guard !recorded.contains(address) else { continue }
+                let signature = step.sourceSignature ?? "\(cp.plan.graphID.uuidString.lowercased()):\(cp.plan.graphRevision.uuidString.lowercased())"
+                var record = WorkflowStepRun(node: lookup.applying(to: step.node, at: address), signature: signature)
+                record.inputs = cp.externalInputs[step.id] ?? [:]
+                cp.records.append(.init(address: address, step: record))
+                projected[i].steps.append(record)
+            }
+            projected[i].planCheckpoint = cp
+        }
+        try await services.store.checkWorkflowCapacity(graphs: graphs, runs: proposed, projected: projected, tools: tools,
             batchStages: stages ?? batchStages, submissions: submissions ?? containerSubmissions,
             requests: requests ?? collectionRequests)
         try Task.checkCancellation()
@@ -1686,7 +1706,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               (1...64).contains(repetitions), runs.count + repetitions <= 4_096 else {
             throw WorkflowIssue("批次范围已改变、次数超限或仍有未完成保存。", code: "workflow.issue.batchStartUnavailable")
         }
-        isRunning = true; defer { isRunning = false }
+        isRunning = true; cancelled = false; defer { isRunning = false }
         let frozen = services.freezeModels(in: original), defaults = services.capturedModelDefaults()
         let plan = try WorkflowScopePlanner.rebuild(graph: frozen, selection: selection, modelDefaults: defaults, tools: tools, registry: registry)
         let arguments = try publicArguments(plan, graph: frozen)
@@ -1730,7 +1750,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               parentRunIDs.count <= 256 / repetitions, runs.count + parentRunIDs.count * repetitions <= 4_096 else {
             throw WorkflowIssue("请选择已采用的尝试；每项 1—64 次、单阶段最多 256 次，且先完成保存。", code: "workflow.issue.batchAdoptedSelectionRequired")
         }
-        isRunning = true; defer { isRunning = false }
+        isRunning = true; cancelled = false; defer { isRunning = false }
         let known = Set(batchStages.flatMap(\.attempts).map(\.runID))
         var additions: [WorkflowRun] = []
         for id in parentRunIDs {
@@ -1939,7 +1959,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               let old = runs.first(where: { $0.id == runID }), var cp = old.planCheckpoint else {
             throw WorkflowIssue("此尝试不能重算，或仍需恢复保存。", code: "workflow.issue.attemptCannotRecompute")
         }
-        isRunning = true; defer { isRunning = false }
+        isRunning = true; cancelled = false; defer { isRunning = false }
         var replacement: WorkflowRun
         let parents: [UUID]
         let strategy = batchStages.first(where: { $0.attempts.contains(where: { $0.runID == runID }) })?.seedStrategy ?? .fixed
@@ -2687,7 +2707,6 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         var failure: (any Error)?
         do {
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
-            activeRunID = runID
             let savingFailure = runs[i].status == .saving && runs[i].planCheckpoint?.records.contains {
                 $0.address.path.count == 1 && $0.step.status == .failed
             } == true

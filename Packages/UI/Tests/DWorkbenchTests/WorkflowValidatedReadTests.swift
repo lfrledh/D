@@ -85,6 +85,33 @@ struct WorkflowValidatedReadTests {
         try await store.close()
     }
 
+    @Test func sameBytesReplacementDoesNotGrantOwnership() async throws {
+        let (store, _) = try await fixture()
+        let directory = store.rootURL.appendingPathComponent("Workflows")
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        _ = try await store.publishWorkflowAsset(data: Data("owned".utf8), mediaType: "text/plain", metadata: .init(),
+            name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: UUID(),
+            checkpoint: { point in
+                if case .snapshotDurable = point {
+                    let additions = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+                    let path = directory.appendingPathComponent(try #require(additions.first))
+                    try Data(contentsOf: path).write(to: path, options: .atomic)
+                }
+            })
+        let pointer = try #require(await store.snapshot().workflowSnapshot)
+        let path = store.rootURL.appendingPathComponent(pointer.relativePath)
+        let bytes = try Data(contentsOf: path)
+        let read = try AssetLocationFiles.read(path, maximum: 1024 * 1024)
+        #expect(throws: ProjectStoreError.self) { try AssetLocationFiles.register(path, read: read, role: .externalOriginal) }
+        for index in 0..<3 {
+            var archive = try #require(try await store.workflowState().archive)
+            archive.graphs[0].name = "Update " + String(index)
+            _ = try await store.saveWorkflow(graphs: archive.graphs, runs: [], expectedRevision: archive.revision)
+        }
+        #expect(try Data(contentsOf: path) == bytes)
+        try await store.close()
+    }
+
     @Test func immediatePostSaveCacheStillRejectsChangedSnapshotBeforeWarmRead() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("validated-immediate-\(UUID()).dproject")

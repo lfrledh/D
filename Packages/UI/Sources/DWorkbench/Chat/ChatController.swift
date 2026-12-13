@@ -397,8 +397,10 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func selectSession(_ id: UUID) throws {
         try requireLoaded(); _ = try index(id)
+        var candidate = state; candidate.selectedSessionID = id
+        if hasUnwrittenChanges { try admit(candidate) }
         invalidatePreparingSendForSelection(id)
-        state.selectedSessionID = id; changed()
+        state = candidate; changed()
     }
     private func invalidatePreparingSendForSelection(_ id: UUID) {
         guard preparingSendSessionID != nil, state.selectedSessionID != id else { return }
@@ -414,7 +416,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func archive(_ id: UUID) throws {
         try requireLoaded(); guard activeSessionID != id else { throw WorkflowIssue("当前会话仍在运行，请等待其停止后归档。", code: "chat.error.archiveBusy") }
-        state.sessions[try index(id)].archived = true; cancelToolsForClosedSession(id); changed()
+        try setArchived(true, sessionID: id)
     }
     public func updateDraft(_ text: String, sessionID: UUID) throws {
         if !canEditDraft(sessionID) { try requireLoaded() }
@@ -476,9 +478,11 @@ public enum ChatGenerationPhase: String, Sendable {
               state.sessions[i].draft == captured.draft, state.sessions[i].attachments == captured.attachments else {
             throw WorkflowIssue("草稿或来源已改变；选段已保存在素材中，没有覆盖新输入。", code: "chat.error.quoteDraftChanged")
         }
-        state.sessions[i].draft = draft
-        state.sessions[i].attachments.append(.init(name: name, reference: reference, textSnapshot: quote.text, sourceOnly: true))
-        changed(); try await flush()
+        var next = state
+        next.sessions[i].draft = draft
+        next.sessions[i].attachments.append(.init(name: name, reference: reference, textSnapshot: quote.text, sourceOnly: true))
+        try admit(next)
+        state = next; changed(); try await flush()
     }
 
     public func updateConfiguration(_ node: WorkflowNode, sessionID: UUID) throws {
@@ -514,7 +518,7 @@ public enum ChatGenerationPhase: String, Sendable {
         var candidate = state
         if let i = candidate.presets.firstIndex(where: { $0.id == preset.id }) { candidate.presets[i] = preset }
         else { candidate.presets.append(preset) }
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func removePreset(_ id: UUID) throws { try requireLoaded(); state.presets.removeAll { $0.id == id }; changed() }
     /// Applying copies future settings; later preset edits never mutate this copy.
@@ -545,7 +549,7 @@ public enum ChatGenerationPhase: String, Sendable {
         var candidate = state
         candidate.presets += presets.map { .init(name: $0.name, prompt: $0.prompt,
             configuration: $0.configuration, selectionInstruction: $0.selectionInstruction) }
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     private func captureAttachment(_ reference: WorkflowAssetReference, name: String,
                                    ocr: Bool) async throws -> ChatAttachment {
@@ -579,7 +583,10 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireEditableAttachments(sessionID)
         let i = try index(sessionID)
         guard state.sessions[i].attachments.count < 32 else { throw WorkflowIssue("一次最多32个附件。", code: "chat.error.attachmentLimit") }
-        state.sessions[i].attachments.append(attachment); changed(); return attachment.id
+        var next = state
+        next.sessions[i].attachments.append(attachment)
+        try admit(next)
+        state = next; changed(); return attachment.id
     }
 
     /// The caller resolves only an explicitly opened/authorized project instance.
@@ -628,8 +635,10 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try checkDestination()
         let i = try index(sessionID)
-        state.sessions[i].attachments.append(contentsOf: captured)
-        changed()
+        var next = state
+        next.sessions[i].attachments.append(contentsOf: captured)
+        try admit(next)
+        state = next; changed()
     }
 
     public func addPastedPNG(_ data: Data, sessionID: UUID) async throws -> UUID {
@@ -669,7 +678,7 @@ public enum ChatGenerationPhase: String, Sendable {
         var documents = candidate.knowledgeDocuments ?? []
         documents.removeAll { $0.id == reference.assetID }; documents.append(document)
         candidate.knowledgeDocuments = documents
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
         // Existing frozen messages remain; unsubmitted old-version excerpts are
         // visibly rejected by useKnowledgeExcerpts/prepared until selected again.
     }
@@ -714,7 +723,7 @@ public enum ChatGenerationPhase: String, Sendable {
         _ = try registered.extraction()
         var candidate = destination.state
         candidate.knowledgeDocuments = (candidate.knowledgeDocuments ?? []).filter { $0.id != copied.assetID } + [registered]
-        try candidate.validate(); destination.state = candidate; destination.changed(); try await destination.flush()
+        try destination.admit(candidate); destination.state = candidate; destination.changed(); try await destination.flush()
     }
 
     public func rerankKnowledge(_ excerpts: [ChatKnowledgeExcerpt], query: String, sessionID: UUID,
@@ -829,7 +838,7 @@ public enum ChatGenerationPhase: String, Sendable {
         var records = candidate.sessions[i].knowledgeReranks ?? []
         if let j = records.firstIndex(where: { $0.id == record.id }) { records[j] = record } else { records.append(record) }
         candidate.sessions[i].knowledgeReranks = records
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func cancelKnowledgeRerank() async {
         rerankCancelled = true
@@ -850,7 +859,7 @@ public enum ChatGenerationPhase: String, Sendable {
     public func setKnowledgeScope(_ ids: [UUID], sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
         var candidate = state; candidate.sessions[i].knowledgeScope = ids
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func useKnowledgeExcerpts(_ excerpts: [ChatKnowledgeExcerpt], sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
@@ -865,7 +874,7 @@ public enum ChatGenerationPhase: String, Sendable {
             }
         }
         var candidate = state; candidate.sessions[i].knowledgeExcerpts = excerpts
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func searchKnowledge(_ query: String, sessionID: UUID) async throws -> ChatKnowledgeSearchResult {
         try requireLoaded()
@@ -991,7 +1000,9 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func setArchived(_ archived: Bool, sessionID: UUID) throws {
         try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。", code: "chat.error.waitForStop") }
-        state.sessions[try index(sessionID)].archived = archived
+        var candidate = state; candidate.sessions[try index(sessionID)].archived = archived
+        try admit(candidate)
+        state = candidate
         if archived { cancelToolsForClosedSession(sessionID) }; changed()
     }
     public func setDeleted(_ deleted: Bool, sessionID: UUID) throws {
@@ -999,7 +1010,9 @@ public enum ChatGenerationPhase: String, Sendable {
         let i = try index(sessionID)
         var choices = state.sessions[i].contextChoices ?? .init()
         choices.deletedAt = deleted ? Date() : nil
-        state.sessions[i].contextChoices = choices
+        var candidate = state; candidate.sessions[i].contextChoices = choices
+        try admit(candidate)
+        state = candidate
         if deleted { cancelToolsForClosedSession(sessionID) }; changed()
     }
     @discardableResult public func adoptAnswer(_ messageID: UUID, text: String, sessionID: UUID,
@@ -1671,6 +1684,7 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("正在准备本次请求。", code: "chat.phase.preparing")
         }
         try Task.checkCancellation()
+        try requireLoaded()
         // A replay uses the immutable attempt, never the currently edited fields.
         guard replayedAttemptID != nil || !hasInvalidParameterText(sessionID: sessionID) else {
             throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。", code: "chat.error.invalidAnswerSettings")
@@ -1921,7 +1935,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 try await finishAttempt(sessionID: session.id, attemptID: id, reference: raw)
                 pendingSaveAttemptID = nil; self.services = nil
             }
-            saveIssue = nil; try await flush()
+            try await flush()
             if hadPendingPublication { error = nil }
         } catch {
             var terminalSaveFailure = false
@@ -2283,9 +2297,10 @@ public enum ChatGenerationPhase: String, Sendable {
             session.messages.append(message); parent = message.id
         }
         session.selectedLeafID = parent
-        invalidatePreparingSendForSelection(session.id)
         var candidate = state; candidate.sessions.append(session); candidate.selectedSessionID = session.id
-        try candidate.validate(); state = candidate; changed(); try await flush()
+        try admit(candidate)
+        invalidatePreparingSendForSelection(session.id)
+        state = candidate; changed(); try await flush()
         return session.id
     }
 

@@ -225,6 +225,18 @@ enum AssetLocationFiles {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
     static func register(_ url: URL, read: Read, role: AssetLocationRole) throws -> AssetFileLocation {
+        // A generation in another project's private snapshot store can be
+        // retired while that project is open. It is safe to copy, not to link.
+        if role == .externalOriginal {
+            let path = url.standardizedFileURL
+            let parent = path.deletingLastPathComponent()
+            if parent.lastPathComponent.lowercased() == "workflows",
+               parent.deletingLastPathComponent().pathExtension.lowercased() == "dproject",
+               path.pathExtension.lowercased() == "json",
+               UUID(uuidString: path.deletingPathExtension().lastPathComponent) != nil {
+                throw ProjectStoreError.unsafePath(path.lastPathComponent)
+            }
+        }
         let bookmark = try url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
         let created = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
         // The explicitly selected parent is this registered location's root. Aliases of the

@@ -3561,13 +3561,16 @@ extension ProjectStore {
         return archive
     }
 
-    func checkWorkflowCapacity(graphs: [WorkflowGraph], runs: [WorkflowRun], tools: [WorkflowToolDefinition],
+    func checkWorkflowCapacity(graphs: [WorkflowGraph], runs: [WorkflowRun], projected: [WorkflowRun], tools: [WorkflowToolDefinition],
                                batchStages: [WorkflowBatchStage], submissions: [WorkflowContainerSubmission],
                                requests: [WorkflowAssetCollectionRequest]) throws {
-        let archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: nil, tools: tools,
+        var archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: nil, tools: tools,
             batchStages: batchStages.isEmpty ? nil : batchStages, containerSubmissions: submissions.isEmpty ? nil : submissions,
             collectionRequests: requests.isEmpty ? nil : requests)
         try Self.validateWorkflowLimits(archive)
+        // Synthetic pending records are for byte accounting only. Validating
+        // them as completed history would invalidate a child's parent digest.
+        archive.runs = projected
         // Leave a small terminal checkpoint (status, timestamps and asset
         // pointers) without consuming the margin when actually saving it.
         _ = try Self.workflowBytes(archive, reserve: 4096)
@@ -3726,7 +3729,7 @@ extension ProjectStore {
     /// Keep the current generation and a complete predecessor. Project backups
     /// capture their own inline snapshot. Never follow links, adopt existing
     /// files, or retire anything across a gap in this store's own commits.
-    private func trackWorkflowCommit(_ pointer: WorkflowSnapshotPointer,
+    private func trackWorkflowCommit(_ pointer: WorkflowSnapshotPointer, written: AssetFileFingerprint?,
                                      previous: WorkflowSnapshotPointer?, directory: Int32) {
         func fingerprint(_ item: WorkflowSnapshotPointer) -> AssetFileFingerprint? {
             var info = stat()
@@ -3734,13 +3737,23 @@ extension ProjectStore {
                   info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size == item.byteCount else { return nil }
             return .init(info)
         }
-        guard let identity = fingerprint(pointer) else { recentWorkflowWrites = []; return }
+        guard let identity = fingerprint(pointer), let written,
+              identity.inode == written.inode, identity.device == written.device,
+              identity.byteCount == written.byteCount else { recentWorkflowWrites = []; return }
         if recentWorkflowWrites.last?.pointer != previous { recentWorkflowWrites = [] }
         recentWorkflowWrites.append(.init(pointer: pointer, identity: identity))
         guard recentWorkflowWrites.count > 2 else { return }
         let oldest = recentWorkflowWrites.removeFirst()
         guard pendingManifest == nil, manifest.workflowSnapshot == pointer,
               (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
+        let path = rootURL.appendingPathComponent(oldest.pointer.relativePath).standardizedFileURL
+        for asset in manifest.assets {
+            for location in asset.fileLocations?.locations ?? [] {
+                if location.url?.standardizedFileURL == path ||
+                    (location.fingerprint?.device == oldest.identity.device &&
+                     location.fingerprint?.inode == oldest.identity.inode) { return }
+            }
+        }
         for entry in [oldest] + recentWorkflowWrites {
             let item = entry.pointer
             guard entry.identity == fingerprint(item),
@@ -3764,8 +3777,11 @@ extension ProjectStore {
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: Self.workflowHash(data))
         let directory = try ProjectFiles.openOrCreateDirectory("Workflows", in: rootFD)
         defer { Darwin.close(directory) }
+        var written: AssetFileFingerprint?
         try ProjectFiles.publish(in: directory, name: "\(pointer.generation.uuidString).json", replacing: false) { fd in
             try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+            var info = stat()
+            if fstat(fd, &info) == 0 { written = AssetFileFingerprint(info) }
         }
         try checkpoint?(.snapshotDurable)
         let previous = manifest.workflowSnapshot
@@ -3776,7 +3792,7 @@ extension ProjectStore {
         // workflowState(). Cache only the pure archive validation that just succeeded,
         // and only after the manifest has durably published this exact encoding.
         validatedWorkflowRead = .init(pointer: pointer, bytes: data, assets: manifest.assets, archive: archive)
-        trackWorkflowCommit(pointer, previous: previous, directory: directory)
+        trackWorkflowCommit(pointer, written: written, previous: previous, directory: directory)
     }
 
     public func publishWorkflowAsset(data: Data, mediaType: String, metadata: MediaMetadata = .init(),

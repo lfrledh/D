@@ -905,6 +905,35 @@ extension WorkflowWorkspacePresentationTests {
         try await f.close()
     }
 
+    @Test(arguments: [false, true])
+    func previewChecksOnlyTheChosenLiteralBranch(selected: Bool) async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(name: "Branch")
+        func node(_ id: String) throws -> WorkflowNode {
+            try #require(WorkflowRegistry.standard.operation(id)).definition.makeNode()
+        }
+        func returning(_ value: WorkflowNode) throws -> WorkflowGraph {
+            let output = try node("d.value.return")
+            var body = WorkflowGraph(nodes: [value, output], connections: [.init(sourceNode: value.id, targetNode: output.id)])
+            body.interface = .init(outputs: [.init(name: "result", nodeID: output.id, schema: .text)])
+            return body
+        }
+        var flag = try node("d.value.input"), text = try node("d.value.input")
+        flag.dataConfiguration = .init(value: .boolean(selected))
+        text.dataConfiguration = .init(value: .text("literal"))
+        var branch = try node("d.control.branch")
+        branch.control = .branch(predicate: .init(comparison: .equals, value: .boolean(true)),
+            then: try returning(node("d.model.language")), otherwise: try returning(text))
+        let plan = try WorkflowPlanCompiler().compile(.init(nodes: [flag, branch],
+            connections: [.init(sourceNode: flag.id, targetNode: branch.id)]))
+        let issue = await c.previewIssue(in: .init(plan: plan, boundaries: []), allowReuse: false)
+        if selected { #expect(issue?.nodeID == branch.id && issue?.code == "state.failure.installedModelRequiredForNode") }
+        else { #expect(issue == nil) }
+        #expect(c.runs.isEmpty)
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
     @Test func previewRejectsMissingConnectionsAndMissingModelsWithoutStarting() async throws {
         let f = try await RenderingWorkspaceFixture.make(), c = f.controller
         c.addBlankGraph(name: "Preview")
