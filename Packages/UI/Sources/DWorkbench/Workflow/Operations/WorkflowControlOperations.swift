@@ -6,7 +6,7 @@ enum WorkflowControlOperations {
         control("map", "逐项执行", "逐项调用内部流程，保留每项身份。", input: [.list]),
         control("loop", "重复到满足条件", "有限状态循环，逐轮保存。", input: WorkflowDataKind.allCases),
         control("invoke", "使用自定义工具", "调用固定版本的工具；可展开内部流程。", input: WorkflowDataKind.allCases),
-        WorkflowOperation(definition: .init(id: "d.control.human", title: "等待用户处理", detail: "可选人工任务，不会自动批准。",
+        WorkflowOperation(definition: .init(id: "d.control.human", effect: .human, title: "等待用户处理", detail: "可选人工任务，不会自动批准。",
             inputs: [.init("input", "材料", kinds: WorkflowDataKind.allCases)],
             outputs: [.init("output", "决定", kinds: WorkflowDataKind.allCases)], fields: [
                 .init("kind", "处理方式", .choice(WorkflowHumanTaskKind.allCases.map(\.rawValue)), .text("editText")),

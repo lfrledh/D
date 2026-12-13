@@ -1262,14 +1262,15 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard cache.hasHistory else { return nil }
         if cache.scope != scope || cache.graphGeneration != graphGeneration || cache.toolGeneration != toolGeneration {
             guard let graph else { displaySnapshot = NodeDisplaySnapshot(); return nil }
-            var key = graph
+            let resolved = services.freezeModels(in: graph)
+            var key = resolved
             key.name = ""; key.revision = graph.id; key.layout = []
             for index in key.nodes.indices { key.nodes[index].title = ""; key.nodes[index].collectionRule = nil }
             let layoutIDs = Set(graph.layout.map(\.nodeID))
             let validLayout = layoutIDs.count == graph.layout.count && layoutIDs.isSubset(of: Set(graph.nodes.map(\.id)))
             if cache.scope != scope || cache.semanticGraph != key || cache.toolGeneration != toolGeneration || cache.validLayout != validLayout {
                 do {
-                    let evidence = try registry.signatureEvidence(in: graph, tools: tools)
+                    let evidence = try registry.signatureEvidence(in: resolved, tools: tools)
                     cache.signatures = evidence.values; cache.signatureFailures = evidence.failures
                     cache.analysisFailure = nil
                 } catch {
@@ -1354,8 +1355,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 func normalized(_ node: WorkflowNode) -> WorkflowNode {
                     var copy = node; copy.title = ""; copy.collectionRule = nil
                     if let kind = registry.definition(for: node, tools: tools)?.modelKind,
-                       copy.parameters["modelID"] == nil,
-                       let model = cp.modelDefaults?[kind.rawValue] { copy.parameters["modelID"] = .text(model) }
+                       copy.parameters["modelID"]?.string?.isEmpty != false,
+                       let model = services.capturedModelDefaults()[kind.rawValue] { copy.parameters["modelID"] = .text(model) }
                     return copy
                 }
                 for id in ids {
@@ -1433,7 +1434,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return nil
     }
     public func isStale(_ step: WorkflowStepRun) -> Bool {
-        guard let graph else { return true }
+        guard let editable = graph else { return true }
+        let graph = services.freezeModels(in: editable)
         if (try? registry.signature(step.node.id, in: graph, tools: tools)) != step.signature { return true }
         func upstreamChanged(_ value: WorkflowStepRun, visited: Set<UUID>) -> Bool {
             if visited.contains(value.node.id) { return true }
@@ -1453,6 +1455,30 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             $0.node.id == nodeID && $0.signature == signature && [.completed, .partial].contains($0.status) && (inputs == nil || $0.inputs == inputs)
         }
     }
+    private func reusableResult(node: WorkflowNode, graph: WorkflowGraph,
+                                inputs: [String: WorkflowValue]) async -> WorkflowStepRun? {
+        guard registry.operation(node.operationID)?.definition.permitsResultReuse == true,
+              node.parameters["randomSeed"] != .flag(true),
+              let prior = reusable(nodeID: node.id, graph: graph, inputs: inputs),
+              prior.node == node, prior.status == .completed, prior.languageEnd?.interrupted != true,
+              !prior.outputs.isEmpty else { return nil }
+        // The actual node includes the resolved model, seed and operation recipe.
+        // Recheck versioned assets as well as value equality. Never return a
+        // previous receipt, partial collection or missing file as a new result.
+        do {
+            var seen = Set<WorkflowAssetReference>()
+            for v in Array(inputs.values) + prior.outputs.values {
+                if case .receipt = v { return nil }
+                if case .collection(let items) = v, items.contains(where: { $0.asset == nil }) { return nil }
+                for ref in WorkflowAssetContainer.references(in: v) where seen.insert(ref).inserted {
+                    try Task.checkCancellation()
+                    try await services.verifyAsset(ref)
+                }
+            }
+            return prior
+        } catch { return nil }
+    }
+
     /// Check the selected calls and unconditional invocations, without entering
     /// unselected branches or assuming that a map has a nonempty input.
     public func previewIssue(in slice: WorkflowScopeSlice, allowReuse: Bool) async -> WorkflowIssue? {
@@ -1466,11 +1492,31 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         let frozen = services.freezeModels(in: graph)
         var outputs: [UUID: [String: WorkflowValue]] = [:]
         var pending: [(WorkflowPlannedStep, UUID)] = []
-        func collect(_ step: WorkflowPlannedStep, owner: UUID) {
+        // Only a local, non-public literal is immutable here. An invocation
+        // argument or a scoped boundary can replace the displayed default.
+        func literal(_ step: WorkflowPlannedStep, in plan: WorkflowPlan) -> WorkflowDatum? {
+            guard let input = step.inputs.first(where: { $0.port == "input" }), input.sourcePort == "output",
+                  let source = plan.steps.first(where: { $0.id == input.sourceNode }),
+                  case .call = source.kind, source.node.operationID == "d.value.input",
+                  source.node.parameters["publicName"]?.string?.isEmpty != false,
+                  let value = source.node.dataConfiguration?.value, (try? value.validate()) != nil else { return nil }
+            return value
+        }
+        func collect(_ step: WorkflowPlannedStep, in plan: WorkflowPlan, owner: UUID) {
             pending.append((step, owner))
-            if case .invoke(_, let body) = step.kind {
-                for inner in body.steps { collect(inner, owner: owner) }
+            let required: WorkflowPlan
+            switch step.kind {
+            case .invoke(_, let body): required = body
+            case .map(let body, false):
+                guard case .list(_, let items)? = literal(step, in: plan),
+                      (1...4096).contains(items.count) else { return }
+                required = body
+            case .branch(let predicate, let yes, let no):
+                guard let value = literal(step, in: plan), let choice = try? predicate.matches(value) else { return }
+                required = choice ? yes : no
+            default: return
             }
+            for inner in required.steps { collect(inner, in: required, owner: owner) }
         }
         // The compiler supplies dependency order. Reuse is safe to predict only
         // if all upstream versions are already known, including a shared diamond.
@@ -1479,12 +1525,12 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 var inputs: [String: WorkflowValue] = [:]
                 for edge in step.inputs { inputs[edge.port] = outputs[edge.sourceNode]?[edge.sourcePort] }
                 if inputs.count == step.inputs.count,
-                   let cached = reusable(nodeID: step.id, graph: frozen, inputs: inputs), cached.node == step.node {
+                   let cached = await reusableResult(node: step.node, graph: frozen, inputs: inputs) {
                     outputs[step.id] = cached.outputs
                     continue
                 }
             }
-            collect(step, owner: step.id)
+            collect(step, in: plan, owner: step.id)
         }
         for (step, owner) in pending {
             let node = step.node
@@ -1502,7 +1548,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 return WorkflowIssue("Missing source audio", nodeID: owner, code: "workflow.input.aceSourceRequired")
             default: break
             }
-            if ["d.asset.export", "d.value.export"].contains(node.operationID), services.destination == nil {
+            if step.effect == .externalExport, services.destination == nil {
                 return WorkflowIssue("Missing export destination", nodeID: owner, code: "workflow.issue.exportGrantRequired")
             }
             if WorkflowModelRoutes.isImage(node.operationID), !ports.contains("prompt"),
@@ -1537,8 +1583,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 }
                 return "重新执行 \(node.title)；使用已就绪的上游资产版本，不重算上游。" + (old ? " 注意：包含旧输入结果。" : "")
             }
-            if let step = reusable(nodeID: id, graph: graph, inputs: nil) { return "检查后复用 \(node.title)（\(step.id.uuidString.prefix(8))）；若输入版本不同则重新执行。" }
-            if registry.operation(node.operationID).map { [.textReview, .candidateReview].contains($0.definition.interaction) } == true { return "等待人工确认：\(node.title)；不会自动启动后续生成。" }
+            if registry.operation(node.operationID)?.definition.permitsResultReuse == true, let step = reusable(nodeID: id, graph: services.freezeModels(in: graph), inputs: nil) { return "检查后复用 \(node.title)（\(step.id.uuidString.prefix(8))）；若输入版本不同则重新执行。" }
+            if registry.operation(node.operationID)?.definition.executionEffect == .human { return "等待人工确认：\(node.title)；不会自动启动后续生成。" }
             return "执行：\(node.title)"
         }
     }
@@ -1872,7 +1918,6 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             let defaults = services.capturedModelDefaults()
             let compiled = try WorkflowPlanCompiler(registry: registry).compile(frozen, tools: tools, target: target, only: only)
             let plan = try WorkflowPlanBinding.freeze(compiled, defaults: defaults, registry: registry)
-            if let i = graphs.firstIndex(where: { $0.id == frozen.id }), graphs[i].revision == original.revision { graphs[i] = frozen }
             var arguments: [String: WorkflowDatum] = [:]
             for field in plan.interface.inputs {
                 if let input = frozen.nodes.first(where: { $0.operationID == "d.value.input" && $0.parameters["publicName"]?.string == field.name }), let value = input.dataConfiguration?.value {
@@ -2006,7 +2051,6 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             run.scope = .init(selection: selection, historicalInputs: pins, recomputeSelected: recompute)
             run.planCheckpoint = checkpoint
             try WorkflowArchiveInspection.validateScopeHistory(runs + [run], tools: tools, registry: registry)
-            if let i = graphs.firstIndex(where: { $0.id == frozen.id }), graphs[i].revision == original.revision { graphs[i] = frozen }
             runs.append(run); activeRunID = run.id
             try await persist(); try await executePlan(runID: run.id)
         } catch { failure = error }
@@ -2092,8 +2136,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             let top = context.address?.path.count == 1
             let record = self.activeExecutor?.checkpoint?.records.first { $0.step.id == context.stepID }
             if top, self.runs[ri].scope?.recomputeSelected != true, force != context.node.id, record?.step.repeatRequested != true, record?.step.outputs.isEmpty == true, !services.hasPendingSaves,
-               let cached = self.reusable(nodeID: context.node.id, graph: self.runs[ri].graph, inputs: context.inputs),
-               cached.id != context.stepID, cached.node == context.node {
+               let cached = await self.reusableResult(node: context.node, graph: self.runs[ri].graph, inputs: context.inputs),
+               cached.id != context.stepID {
+                try Task.checkCancellation()
+                guard !self.cancelled else { throw CancellationError() }
                 return .outputs(cached.outputs)
             }
             return try await self.services.executeCall(context)
@@ -2398,7 +2444,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             // An explicit historical boundary is not the latest upstream value.
             // Keep the selected graph frozen and validate the actual source chain,
             // both before publishing and again after the publication suspension.
-            guard rootGraph == run.graph else { return false }
+            guard let editable = rootGraph,
+                  services.freezeModels(in: editable, using: run.planCheckpoint?.modelDefaults) == run.graph else { return false }
             do {
                 try WorkflowArchiveInspection.validateRun(run, tools: tools, registry: registry)
                 try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
@@ -2553,8 +2600,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         if runs[i].scope?.originCall != nil {
             guard belongsToSelectedWorkflow(runs[i]) else { reportIssue(.init("请在原调用所属流程中恢复。", code: "workflow.controller.resumeOriginalWorkflow")); return }
         } else {
-            guard runs[i].graph.id == selectedGraphID, let current = rootGraph,
-                  (runs[i].planCheckpoint?.plan.steps.map(\.node) ?? runs[i].steps.map(\.node)).allSatisfy({ (try? registry.signature($0.id, in: current, tools: tools)) == (try? registry.signature($0.id, in: runs[i].graph, tools: tools)) }) else {
+            // A resume belongs to the captured request, even if the app default changed.
+            let captured = runs[i].planCheckpoint?.modelDefaults
+            let resolved = rootGraph.map { services.freezeModels(in: $0, using: captured) }
+            guard runs[i].graph.id == selectedGraphID, let current = resolved,
+                  (runs[i].planCheckpoint?.plan.steps.map(\.node) ?? runs[i].steps.map(\.node)).allSatisfy({ node in
+                      guard let signature = try? registry.signature(node.id, in: current, tools: tools) else { return false }
+                      return signature == (try? registry.signature(node.id, in: runs[i].graph, tools: tools))
+                  }) else {
                 reportIssue(.init("当前流程已变化；旧运行保留，请运行新的快照。", code: "workflow.controller.changedWorkflowSnapshot")); return
             }
         }

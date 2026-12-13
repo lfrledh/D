@@ -9,7 +9,7 @@ enum WorkflowCandidateList {
         .init("status", .enumeration(["success", "failed"])),
         .init("asset", .optional(.asset(.image))), .init("error", .optional(.text))
     ]
-    static let operation = WorkflowOperation(definition: .init(id: "d.value.candidates", title: "候选转列表",
+    static let operation = WorkflowOperation(definition: .init(id: "d.value.candidates", effect: .pure, title: "候选转列表",
         detail: "完整记录保留所有候选；成功图片另有明确的筛选输出。不等待人工、不重新生成。",
         inputs: [.init("input", "图像候选", kinds: [.images])],
         outputs: [.init("output", "全部候选记录", kinds: [.list]), .init("successful", "仅成功图片", kinds: [.list])]),

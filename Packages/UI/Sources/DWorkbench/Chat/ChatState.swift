@@ -67,7 +67,7 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     public var executionRecords: [InferenceExecutionRecord]?
     public enum Status: String, Codable, Sendable { case running, completed, partial, cancelled, failed, interrupted, saving }
     public let id: UUID
-    public let sessionID: UUID
+    public private(set) var sessionID: UUID
     public let userMessageID: UUID
     public let assistantMessageID: UUID
     public let node: WorkflowNode
@@ -88,6 +88,19 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
     public var issue: String? { didSet { issueCode = nil; issueArguments = nil } }
     public var issueCode: String?
     public var issueArguments: [String: String]?
+    /// Forks own their history but must retain every frozen request and terminal fact.
+    func rebound(to owner: UUID) -> Self {
+        var copy = self
+        copy.sessionID = owner
+        return copy
+    }
+
+    public var permitsAnswerUse: Bool {
+        status != .running && status != .saving && languageEnd?.inspectionOnly != true &&
+        languageEnd?.cause != .unknown && response?.toolCalls.isEmpty != false &&
+        response?.finishReason != .toolCalls && response?.finishReason != .incomplete
+    }
+
     var settledContentStatus: Status {
         if output != nil, languageEnd?.interrupted != true, let response, response.finishReason == .stop, response.toolCalls.isEmpty { return .completed }
         if !rawText.isEmpty { return .partial }

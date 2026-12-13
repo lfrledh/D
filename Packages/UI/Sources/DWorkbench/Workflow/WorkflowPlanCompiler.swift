@@ -287,12 +287,7 @@ private struct CompilerState {
         guard let definition = registry.definition(for: node) else {
             throw WorkflowIssue("未知操作：\(node.operationID)。", nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])
         }
-        if node.operationID == "d.asset.export" { return .externalExport }
-        if definition.interaction != .none { return .human }
-        if definition.modelKind != nil { return .inference }
-        if Self.assetPublicationIDs.contains(node.operationID) { return .assetPublication }
-        if node.operationID == "d.control.human" { return .human }
-        return .pure
+        return definition.executionEffect ?? .pure
     }
 
     private mutating func validateControlExpansion(
@@ -525,10 +520,6 @@ private struct CompilerState {
 
     private static let structuredControlIDs: Set<String> = [
         "d.control.branch", "d.control.map", "d.control.loop", "d.control.invoke",
-    ]
-    private static let assetPublicationIDs: Set<String> = [
-        "d.text.input", "d.text.template", "d.text.removeBlankLines", "d.image.resize",
-        "d.image.convert", "d.asset.reference",
     ]
 }
 

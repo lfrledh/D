@@ -182,11 +182,8 @@ enum ChatContextSessionList {
     }
 
     static func canAdopt(_ attempt: ChatAttempt?, in chat: ChatController) -> Bool {
-        guard let attempt, attempt.status != .running, attempt.status != .saving,
-              !chat.isRunning, chat.pendingSaveAttemptID == nil, chat.saveIssue == nil,
-              attempt.response?.toolCalls.isEmpty != false,
-              attempt.response?.finishReason != .toolCalls,
-              attempt.response?.finishReason != .incomplete else { return false }
+        guard let attempt, attempt.permitsAnswerUse,
+              !chat.isRunning, chat.pendingSaveAttemptID == nil, chat.saveIssue == nil else { return false }
         return !(attempt.response?.finalText ?? attempt.rawText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -217,7 +214,7 @@ enum ChatContextRowStatus: String, Equatable {
         }
         if session.contextChoices?.excludedMessageIDs.contains(message.id) == true { return .excluded }
         if summaryUses.contains(where: { $0.source.coveredMessageIDs.contains(message.id) }) { return .summarized }
-        if session.contextChoices?.adopted[message.id] != nil { return .adopted }
+        if session.selectedAnswer(messageID: message.id)?.revisionID != nil { return .adopted }
         return .included
     }
 
@@ -1963,7 +1960,7 @@ struct ChatWorkbenchView: View {
         let favorite = choices?.favoriteMessageIDs.contains(message.id) == true
         let excluded = choices?.excludedMessageIDs.contains(message.id) == true
         let revisions = choices?.revisions.filter { $0.messageID == message.id } ?? []
-        let adoptedID = revisions.first { choices?.adoptedRevisionIDs.contains($0.id) == true }?.id
+        let adoptedID = session.selectedAnswer(messageID: message.id)?.revisionID
         let answerText = ChatMessageContent.answerText(message: message, attempt: attempt,
             selectedAnswer: session.selectedAnswer(messageID: message.id))
         let canAdopt = session.contextChoices?.deletedAt == nil && ChatContextCommands.canAdopt(attempt, in: chat)

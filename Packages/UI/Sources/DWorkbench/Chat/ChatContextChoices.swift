@@ -77,7 +77,7 @@ extension ChatSession {
         guard let message = messages.first(where: { $0.id == messageID && $0.role == .assistant }) else { return nil }
         let attempt = message.attemptID.flatMap { id in attempts.first { $0.id == id && $0.assistantMessageID == messageID } }
         // A running answer cannot be published, even if a stale UI offers an action.
-        guard attempt?.status != .running, attempt?.status != .saving else { return nil }
+        guard attempt?.permitsAnswerUse != false else { return nil }
         if let choices = contextChoices,
            let revision = choices.revisions.first(where: { $0.messageID == messageID && choices.adoptedRevisionIDs.contains($0.id) }) {
             return .init(text: revision.text, assetID: revision.id, revisionID: revision.id,

@@ -4,7 +4,7 @@ import Foundation
 enum WorkflowTextOperations {
     static let textInput = WorkflowOperation(
         definition: .init(
-            id: "d.text.input", title: "文字输入", detail: "提供可编辑文字。", inputs: [],
+            id: "d.text.input", effect: .assetPublication, title: "文字输入", detail: "提供可编辑文字。", inputs: [],
             outputs: [.init("output", "文字", kinds: [.text])],
             fields: [.init("text", "文字", .text(multiline: true), .text(""))]
         ),
@@ -18,7 +18,7 @@ enum WorkflowTextOperations {
 
     static let textTemplate = WorkflowOperation(
         definition: .init(
-            id: "d.text.template", title: "文字模板", detail: "仅替换命名变量，不执行脚本。",
+            id: "d.text.template", effect: .assetPublication, title: "文字模板", detail: "仅替换命名变量，不执行脚本。",
             inputs: [
                 .init("input", "主要文字", kinds: [.text], required: false),
                 .init("other", "辅助文字", kinds: [.text], required: false),

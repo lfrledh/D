@@ -165,6 +165,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
     let target: UUID
     let mode: Int
     let slice: WorkflowScopeSlice
+    let reusableIDs: Set<UUID>
     let runs: [WorkflowRun]
     var selection: WorkflowGraphSelection { Self.selection(target:target,mode:mode) }
     static func selection(target: UUID, mode: Int) -> WorkflowGraphSelection {
@@ -176,6 +177,11 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         self.graph=graph;tools=controller.tools;defaults=controller.services.capturedModelDefaults()
         self.target=target;self.mode=mode; runs=controller.runs
         slice=try WorkflowScopePlanner.select(graph:graph,selection:Self.selection(target:target,mode:mode),tools:controller.tools,registry:controller.registry)
+        reusableIDs = Set(slice.plan.steps.compactMap { step in
+            guard case .call = step.kind, step.node.parameters["randomSeed"] != .flag(true),
+                  controller.registry.operation(step.node.operationID)?.definition.permitsResultReuse == true else { return nil }
+            return step.id
+        })
     }
     @MainActor func isCurrent(in controller:WorkflowController) -> Bool {
         owner == ObjectIdentifier(controller) && project == controller.projectID && instance == controller.projectInstanceID
@@ -229,7 +235,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
 
     var marks: [UUID:WorkflowPlanMark] { marks(batch: false) }
     func marks(batch: Bool) -> [UUID:WorkflowPlanMark] {
-        var values=Dictionary(uniqueKeysWithValues:slice.plan.steps.map { ($0.id, WorkflowPlanMark(kind:mode == 0 && !batch ? .mayReuse : .recompute,human:$0.effect == .human)) })
+        var values=Dictionary(uniqueKeysWithValues:slice.plan.steps.map { ($0.id, WorkflowPlanMark(kind:mode == 0 && !batch && reusableIDs.contains($0.id) ? .mayReuse : .recompute,human:$0.effect == .human)) })
         for boundary in slice.boundaries where values[boundary.sourceNodeID] == nil { values[boundary.sourceNodeID] = .init(kind:.historicalInput,human:false) }
         return values
     }

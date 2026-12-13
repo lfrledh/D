@@ -77,7 +77,7 @@ enum WorkflowImageOperations {
 
     static let imageResize = WorkflowOperation(
         definition: .init(
-            id: "d.image.resize", title: "调整图像尺寸", detail: "按明确模式调整尺寸。",
+            id: "d.image.resize", effect: .assetPublication, title: "调整图像尺寸", detail: "按明确模式调整尺寸。",
             inputs: [.init("input", "图像", kinds: [.image])],
             outputs: [.init("output", "图像", kinds: [.image])],
             fields: [
@@ -102,7 +102,7 @@ enum WorkflowImageOperations {
 
     static let imageConvert = WorkflowOperation(
         definition: .init(
-            id: "d.image.convert", title: "转换图像", detail: "显式选择编码及背景。",
+            id: "d.image.convert", effect: .assetPublication, title: "转换图像", detail: "显式选择编码及背景。",
             inputs: [.init("input", "图像", kinds: [.image])],
             outputs: [.init("output", "图像", kinds: [.image])],
             fields: [

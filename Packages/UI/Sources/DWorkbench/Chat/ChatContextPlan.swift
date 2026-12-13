@@ -56,10 +56,7 @@ public struct ChatContextPlan: Sendable, Equatable {
             } else {
                 guard let attemptID = entry.attemptID, let attempt = byAttempt[attemptID],
                       attempt.assistantMessageID == entry.id,
-                      attempt.response?.toolCalls.isEmpty != false,
-                      attempt.response?.finishReason != .toolCalls,
-                      attempt.response?.finishReason != .incomplete,
-                      attempt.status != .running, attempt.status != .saving else {
+                      attempt.permitsAnswerUse else {
                     throw WorkflowIssue("所选路径含未完成或待处理工具调用。", code: "chat.error.unfinishedPath")
                 }
                 let selectedText: String

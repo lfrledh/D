@@ -387,13 +387,25 @@ public struct WorkflowOperationDefinition: Sendable, Equatable, Identifiable {
     public var fields: [WorkflowFieldDefinition]
     public var modelKind: WorkflowModelKind?
     public var interaction: WorkflowInteraction
+    /// Only a declared operation may skip work across distinct runs. This
+    /// policy never governs browsing or explicitly pinning a historical input.
+    public let executionEffect: WorkflowEffect?
+    public var permitsResultReuse: Bool {
+        switch executionEffect {
+        case .pure, .assetPublication, .inference: true
+        case .human, .externalExport, nil: false
+        }
+    }
     /// Existing operation declares its Quick task; no separate model whitelist.
     public var quickCategory: QuickCategory?
     /// Current audio form capability; historical quickCategory remains decodable.
     public var quickAudio: QuickAudioPresentation?
-    public init(id: String, version: Int = 1, title: String, detail: String, inputs: [WorkflowPortDefinition],
+    public init(id: String, version: Int = 1, effect: WorkflowEffect? = nil, title: String, detail: String, inputs: [WorkflowPortDefinition],
                 outputs: [WorkflowPortDefinition], fields: [WorkflowFieldDefinition] = [], modelKind: WorkflowModelKind? = nil, interaction: WorkflowInteraction = .none, quickCategory: QuickCategory? = nil, quickAudio: QuickAudioPresentation? = nil) {
         self.id = id; self.version = version; self.title = title; self.detail = detail
+        if interaction != .none && interaction != .assetInput { executionEffect = .human }
+        else if modelKind != nil { executionEffect = .inference }
+        else { executionEffect = effect }
         self.inputs = inputs; self.outputs = outputs; self.fields = fields; self.modelKind = modelKind; self.interaction = interaction; self.quickCategory = quickCategory; self.quickAudio = quickAudio
     }
     public func makeNode(creationText: (String, String) -> String = { _, fallback in fallback }) -> WorkflowNode {

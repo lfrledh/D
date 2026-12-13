@@ -890,6 +890,46 @@ struct ChatTests {
         await controller.load()
         return (store, engine, controller)
     }
+    @Test(arguments: [WorkflowLanguageEnd.Cause.inputIntegrity, .cleanupUnconfirmed])
+    func forkPreservesInspectionOnly(_ cause: WorkflowLanguageEnd.Cause) async throws {
+        let (store, engine, seed) = try await fixture()
+        let sid = try seed.newSession()
+        try configure(seed, session: sid)
+        try await seed.sendAfterDraft("origin", sessionID: sid)
+        try await seed.flush()
+        var snapshot = try await store.chatState()
+        var source = snapshot.sessions[0].attempts[0]
+        source.status = .partial
+        source.languageEnd = .init(cause, diagnostic: "kept")
+        if source.executionRecords == nil { source.executionRecords = [] }
+        snapshot.sessions[0].attempts[0] = source
+        try await store.saveChatState(snapshot, expectedRevision: snapshot.revision)
+        let chat = ChatController(store: store) { throw WorkflowIssue("unexpected") }
+        await chat.load()
+        let fork = try chat.forkSession(sid)
+        let branch = try #require(chat.selectedSession?.attempts.first)
+        #expect(branch.languageEnd == source.languageEnd)
+        #expect(branch.executionRecords == source.executionRecords)
+        #expect(branch.permitsAnswerUse == false)
+        #expect(branch.sessionID == fork && branch.id == source.id)
+        try chat.updateDraft("next", sessionID: fork)
+        try await chat.flush()
+        var old = try await store.chatState()
+        let index = try #require(old.sessions.firstIndex { $0.id == fork })
+        old.sessions[index].attempts[0].languageEnd = nil
+        old.sessions[index].attempts[0].executionRecords = nil
+        try await store.saveChatState(old, expectedRevision: old.revision)
+        let copy = ChatController(store: store) { throw WorkflowIssue("unexpected") }
+        await copy.load()
+        #expect(copy.selectedSession?.attempts.first?.executionRecords == source.executionRecords)
+        #expect(copy.selectedSession?.attempts.first?.languageEnd == source.languageEnd)
+        #expect(throws: WorkflowIssue.self) { try copy.quoteSource(kind: .message, id: source.assistantMessageID, sessionID: fork) }
+        #expect(throws: WorkflowIssue.self) { try copy.adoptAnswer(source.assistantMessageID, text: "manual", sessionID: fork) }
+        #expect(throws: WorkflowIssue.self) { try copy.contextPreview(sessionID: fork) }
+        #expect(await engine.requests.count == 1)
+        try await store.close()
+    }
+
     private func configure(_ controller: ChatController, session: UUID) throws {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["modelID"] = .text("text:fixture")

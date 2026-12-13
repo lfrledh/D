@@ -8,7 +8,7 @@ enum WorkflowDataOperations {
 
     private static let input = WorkflowOperation(
         definition: .init(
-            id: "d.value.input", title: "Data Input", detail: "Provides text, numbers, or other data entered in advance to downstream nodes.", inputs: [],
+            id: "d.value.input", effect: .pure, title: "Data Input", detail: "Provides text, numbers, or other data entered in advance to downstream nodes.", inputs: [],
             outputs: [.init("output", "Value", kinds: WorkflowDataKind.allCases)],
             fields: [.init("publicName", "Public Name", .text(multiline: false), .text(""))]
         ),
@@ -26,7 +26,7 @@ enum WorkflowDataOperations {
 
     private static let template = WorkflowOperation(
         definition: .init(
-            id: "d.value.template", title: "Data Template", detail: "Safely substitutes scalar record fields.",
+            id: "d.value.template", effect: .pure, title: "Data Template", detail: "Safely substitutes scalar record fields.",
             inputs: [.init("fields", "Fields", kinds: [.record], required: false)],
             outputs: [.init("output", "Text", kinds: [.text])],
             fields: [.init("template", "Template", .text(multiline: true), .text(""))]
@@ -62,7 +62,7 @@ enum WorkflowDataOperations {
 
     private static let record = WorkflowOperation(
         definition: .init(
-            id: "d.value.record", title: "Record", detail: "Builds a typed record from configured fields.",
+            id: "d.value.record", effect: .pure, title: "Record", detail: "Builds a typed record from configured fields.",
             inputs: [], outputs: [.init("output", "Record", kinds: [.record])]
         ),
         execute: { context, _ in
@@ -105,7 +105,7 @@ enum WorkflowDataOperations {
 
     private static let field = WorkflowOperation(
         definition: .init(
-            id: "d.value.field", title: "Field", detail: "Reads a typed value at a record path.",
+            id: "d.value.field", effect: .pure, title: "Field", detail: "Reads a typed value at a record path.",
             inputs: [.init("input", "Record", kinds: [.record])],
             outputs: [.init("output", "Value", kinds: WorkflowDataKind.allCases)]
         ),
@@ -128,7 +128,7 @@ enum WorkflowDataOperations {
 
     private static let list = WorkflowOperation(
         definition: .init(
-            id: "d.value.list", title: "List", detail: "Builds or concatenates one level of typed list members.",
+            id: "d.value.list", effect: .pure, title: "List", detail: "Builds or concatenates one level of typed list members.",
             inputs: [], outputs: [.init("output", "List", kinds: [.list])],
             fields: [.init("mode", "Mode", .choice(["items", "concat"]), .text("items"))]
         ),
@@ -175,7 +175,7 @@ enum WorkflowDataOperations {
 
     private static let filter = WorkflowOperation(
         definition: .init(
-            id: "d.value.filter", title: "Filter", detail: "Filters and optionally stably sorts a typed list.",
+            id: "d.value.filter", effect: .pure, title: "Filter", detail: "Filters and optionally stably sorts a typed list.",
             inputs: [.init("input", "List", kinds: [.list])], outputs: [.init("output", "List", kinds: [.list])],
             fields: [
                 .init("ascending", "Ascending", .flag, .flag(true)),
@@ -229,7 +229,7 @@ enum WorkflowDataOperations {
 
     private static let select = WorkflowOperation(
         definition: .init(
-            id: "d.value.select", title: "Select", detail: "Selects an explicit list member by identity or one-based index.",
+            id: "d.value.select", effect: .pure, title: "Select", detail: "Selects an explicit list member by identity or one-based index.",
             inputs: [.init("input", "List", kinds: [.list])], outputs: [.init("output", "Value", kinds: WorkflowDataKind.allCases)],
             fields: [
                 .init("method", "Method", .choice(["id", "index"]), .text("id")),
@@ -268,7 +268,7 @@ enum WorkflowDataOperations {
 
     private static let pair = WorkflowOperation(
         definition: .init(
-            id: "d.value.pair", title: "Pair", detail: "Pairs two record lists by unique scalar keys.",
+            id: "d.value.pair", effect: .pure, title: "Pair", detail: "Pairs two record lists by unique scalar keys.",
             inputs: [
                 .init("left", "Left", kinds: [.list]),
                 .init("right", "Right", kinds: [.list]),
@@ -338,7 +338,7 @@ enum WorkflowDataOperations {
 
     private static let validate = WorkflowOperation(
         definition: .init(
-            id: "d.value.validate", title: "Validate", detail: "Reports typed validation issues or throws in strict mode.",
+            id: "d.value.validate", effect: .pure, title: "Validate", detail: "Reports typed validation issues or throws in strict mode.",
             inputs: [.init("input", "Value", kinds: WorkflowDataKind.allCases)], outputs: [.init("output", "Report", kinds: [.record])],
             fields: [.init("strict", "Strict", .flag, .flag(false)),
                      .init("expectedItemCount", "List item count (-1: unrestricted)", .integer, .integer(-1))]
@@ -407,7 +407,7 @@ enum WorkflowDataOperations {
 
     private static let returnValue = WorkflowOperation(
         definition: .init(
-            id: "d.value.return", title: "Return", detail: "Names and returns a valid workflow value.",
+            id: "d.value.return", effect: .pure, title: "Return", detail: "Names and returns a valid workflow value.",
             inputs: [.init("input", "Value", kinds: WorkflowDataKind.allCases)], outputs: [.init("output", "Value", kinds: WorkflowDataKind.allCases)],
             fields: [.init("name", "Name", .text(multiline: false), .text("result"))]
         ),

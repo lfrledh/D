@@ -66,6 +66,25 @@ public struct WorkflowPlannedStep: Codable, Sendable, Equatable, Identifiable {
     public init(node: WorkflowNode, inputs: [WorkflowPlanInput], kind: WorkflowPlanStepKind = .call, effect: WorkflowEffect = .pure) {
         self.node = node; self.inputs = inputs; self.kind = kind; self.effect = effect
     }
+    // v1 plans predate explicit effects on these three definitions. Read only
+    // the exact old tags. Topology, signatures and frozen calls still compare
+    // against the independently compiled plan. No old project is rewritten.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        node = try c.decode(WorkflowNode.self, forKey: .node)
+        inputs = try c.decode([WorkflowPlanInput].self, forKey: .inputs)
+        kind = try c.decode(WorkflowPlanStepKind.self, forKey: .kind)
+        effect = try c.decode(WorkflowEffect.self, forKey: .effect)
+        sourceSignature = try c.decodeIfPresent(String.self, forKey: .sourceSignature)
+        if node.definitionVersion == 1, case .call = kind {
+            switch (node.operationID, effect) {
+            case ("d.value.export", .pure): effect = .externalExport
+            case ("d.asset.reference", .human), ("d.text.remove-blank-lines", .pure): effect = .assetPublication
+            default: break
+            }
+        }
+    }
+
 }
 /// Frozen data-only IR; App and headless entry use this exact representation/interpreter.
 public struct WorkflowPlan: Codable, Sendable, Equatable {

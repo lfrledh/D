@@ -882,6 +882,29 @@ extension WorkflowWorkspacePresentationTests {
         try await f.close()
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func previewRequiredMap(empty: Bool, continuing: Bool) async throws {
+        let f = try await RenderingWorkspaceFixture.make(), c = f.controller
+        c.addBlankGraph(name: "Map")
+        func node(_ id: String) throws -> WorkflowNode {
+            try #require(WorkflowRegistry.standard.operation(id)).definition.makeNode()
+        }
+        var list = try node("d.value.input")
+        list.dataConfiguration = .init(value: .list(element: .text, items: empty ? [] : [.init(id: "one", value: .text("a"))]))
+        let model = try node("d.model.language"), result = try node("d.value.return")
+        var body = WorkflowGraph(nodes: [model, result], connections: [.init(sourceNode: model.id, targetNode: result.id)])
+        body.interface = .init(outputs: [.init(name: "result", nodeID: result.id, schema: .text)])
+        var map = try node("d.control.map")
+        map.control = .map(body: body, continueOnFailure: continuing)
+        let plan = try WorkflowPlanCompiler().compile(.init(nodes: [list, map], connections: [.init(sourceNode: list.id, targetNode: map.id)]))
+        let issue = await c.previewIssue(in: .init(plan: plan, boundaries: []), allowReuse: false)
+        if empty || continuing { #expect(issue == nil) }
+        else { #expect(issue?.nodeID == map.id && issue?.code == "state.failure.installedModelRequiredForNode") }
+        #expect(c.runs.isEmpty)
+        #expect(await f.engine.submissions == 0)
+        try await f.close()
+    }
+
     @Test func previewRejectsMissingConnectionsAndMissingModelsWithoutStarting() async throws {
         let f = try await RenderingWorkspaceFixture.make(), c = f.controller
         c.addBlankGraph(name: "Preview")

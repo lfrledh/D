@@ -4,7 +4,7 @@ import Foundation
 enum WorkflowAssetOperations {
     static let assetReference = WorkflowOperation(
         definition: .init(
-            id: "d.asset.reference", title: "项目素材", detail: "引用已发布且不可变的项目素材。", inputs: [],
+            id: "d.asset.reference", effect: .assetPublication, title: "项目素材", detail: "引用已发布且不可变的项目素材。", inputs: [],
             outputs: [.init("output", "素材", kinds: [.text, .image, .audio, .video, .notes, .chords, .tempo, .pitch, .document])], interaction: .assetInput
         ),
         execute: { context, services in
@@ -19,7 +19,7 @@ enum WorkflowAssetOperations {
         }
     )
 
-    static let dataExport = WorkflowOperation(definition: .init(id: "d.value.export", title: "导出文件", detail: "导出明确输入的数据或媒体，不覆盖原件；JSON保留D的类型和单位，MIDI仅音符。",
+    static let dataExport = WorkflowOperation(definition: .init(id: "d.value.export", effect: .externalExport, title: "导出文件", detail: "导出明确输入的数据或媒体，不覆盖原件；JSON保留D的类型和单位，MIDI仅音符。",
         inputs: [.init("input", "内容", kinds: WorkflowDataKind.allCases.filter { $0 != .receipt })], outputs: [.init("output", "回执", kinds: [.receipt])],
         fields: [.init("fileName", "文件名", .text(multiline: false), .text("export")), .init("format", "格式", .choice(["auto", "json", "midi"]), .text("auto"))]),
         validate: { node in try assetExport.validate(node) }, execute: { c, s in
@@ -43,7 +43,7 @@ enum WorkflowAssetOperations {
 
     static let assetExport = WorkflowOperation(
         definition: .init(
-            id: "d.asset.export", title: "导出", detail: "媒体与来源清单打包；默认不覆盖、不公开提示词。完整配方仍在项目中可查。",
+            id: "d.asset.export", effect: .externalExport, title: "导出", detail: "媒体与来源清单打包；默认不覆盖、不公开提示词。完整配方仍在项目中可查。",
             inputs: [.init("input", "内容", kinds: [.text, .image, .images])],
             outputs: [.init("output", "回执", kinds: [.receipt])],
             fields: [.init("fileName", "文件名", .text(multiline: false), .text("export"))]

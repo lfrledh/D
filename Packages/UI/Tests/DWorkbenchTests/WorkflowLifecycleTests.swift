@@ -847,6 +847,27 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func retryPublishedExportChecksExistingBytes() async throws {
+        let (root, store, _, c) = try await fixture()
+        let id = UUID()
+        func publish() async throws -> WorkflowExportReceipt {
+            try await store.exportWorkflowDatum(.text("original"), format: "json", name: "retry", exportID: id, directory: root)
+        }
+        let first = try await publish()
+        // Simulate a caller interrupted after publishing but before recording the receipt.
+        let repeated = try await publish()
+        #expect(first == repeated)
+        let bundles = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "dexport" }
+        #expect(bundles.count == 1)
+        let file = try #require(bundles.first).appendingPathComponent(try #require(first.names.first))
+        let changed = Data("external".utf8)
+        try changed.write(to: file)
+        await #expect(throws: (any Error).self) { _ = try await publish() }
+        #expect(try Data(contentsOf: file) == changed)
+        try await c.close(); try await store.close()
+    }
+
     @Test func onlyRetryIntentSurvivesInitialSaveFailure() async throws {
         let (_, store, engine, c) = try await fixture()
         c.addExample("text"); let target = try #require(c.graph?.nodes[1].id)
@@ -1223,6 +1244,87 @@ struct WorkflowLifecycleTests {
         try await store.close()
     }
 
+    @Test(arguments: [false, true])
+    func exportUsesThisDestinationAndThisCall(dataOnly: Bool) async throws {
+        let (root, store, engine, c) = try await fixture()
+        let first = root.appendingPathComponent("A"), next = root.appendingPathComponent("B")
+        for directory in [first, next] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false) }
+        if dataOnly {
+            c.addBlankGraph(); c.addNode(operationID: "d.value.input")
+            let input = try #require(c.graph?.nodes.first?.id)
+            c.setDataConfiguration(nodeID: input, value: .init(value: .text("sample")))
+            c.addNode(operationID: "d.value.export")
+            c.connect(source: input, sourcePort: "output", target: try #require(c.graph?.nodes.last?.id), targetPort: "input")
+        } else {
+            let file = root.appendingPathComponent("source.png")
+            try workflowFixturePNG().write(to: file)
+            c.addExample("file")
+            await c.importFile(file, nodeID: try #require(c.graph?.nodes.first?.id))
+        }
+        let target = try #require(c.graph?.nodes.last?.id)
+        var receiptIDs = Set<UUID>()
+        for directory in [first, next] {
+            c.setDestination(directory)
+            await c.run(target: target, only: false)
+            let step = try #require(c.runs.last?.steps.last)
+            #expect(c.runs.last?.status == .completed)
+            guard case .receipt(let receipt)? = step.outputs["output"] else { Issue.record("missing receipt"); return }
+            #expect(receipt.id == step.id)
+            #expect(receiptIDs.insert(receipt.id).inserted)
+            let exports = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter { $0.pathExtension == "dexport" }
+            #expect(exports.count == 1)
+            let bundle = try #require(exports.first)
+            let saved = try JSONDecoder().decode(WorkflowExportReceipt.self, from: Data(contentsOf: bundle.appendingPathComponent("receipt.json")))
+            #expect(saved == receipt)
+            #expect(saved.names.count == 2)
+            for (name, digest) in zip(saved.names, saved.hashes) {
+                let bytes = try Data(contentsOf: bundle.appendingPathComponent(name))
+                #expect(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined() == digest)
+            }
+        }
+        #expect(await engine.requests.isEmpty)
+        try await c.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let other = WorkflowController(services: WorkflowServices(store: reopened, session: session) { _, _ in throw WorkflowIssue("no model") })
+        await other.load()
+        let slice = try WorkflowScopePlanner.select(graph: #require(other.graph), selection: .through(target), tools: other.tools, registry: other.registry)
+        let error = await other.previewIssue(in: slice, allowReuse: true)
+        #expect(error?.code == "workflow.issue.exportGrantRequired")
+        try await other.close(); try await reopened.close()
+    }
+
+    @Test func newRunRequiresFreshConfirmation() async throws {
+        let (_, store, _, c) = try await fixture()
+        c.addExample("template")
+        let target = try #require(c.graph?.nodes.last?.id)
+        await c.run(target: target, only: false)
+        let step = try #require(c.runs.last?.steps.last)
+        await c.decide(stepID: step.id, accept: true, text: "approved", candidateID: nil, acceptPartial: false)
+        await c.resume(runID: try #require(c.runs.last?.id))
+        #expect(c.runs.last?.status == .completed)
+        await c.run(target: target, only: false)
+        #expect(c.runs.last?.status == .waiting)
+        #expect(c.runs.last?.steps.last?.decision == nil)
+        #expect(c.runs.last?.steps.last?.id != step.id)
+        try await c.close(); try await store.close()
+    }
+
+    @Test(arguments: [false, true])
+    func runningUpstreamKeepsDefaultChoiceEditable(scoped: Bool) async throws {
+        let (_, store, engine, c) = try await fixture()
+        c.addExample("text")
+        let graph = try #require(c.graph)
+        let input = graph.nodes[0].id
+        if scoped {
+            await c.runScoped(.through(input), pins: [], expectedGraphID: graph.id, expectedRevision: graph.revision)
+        } else { await c.run(target: input, only: false) }
+        #expect(c.graph == graph)
+        #expect(c.runs.last?.graph.nodes[1].parameters["modelID"] == .text("text:fixture"))
+        #expect(await engine.requests.isEmpty)
+        try await c.close(); try await store.close()
+    }
+
     @Test func noModelFileFlowExportAndLayoutDoNotExecuteAgain() async throws {
         let (root, store, engine, c) = try await fixture()
         let file = root.appendingPathComponent("有 空格.png"); try workflowFixturePNG().write(to: file)
@@ -1460,10 +1562,10 @@ struct WorkflowLifecycleTests {
     @Test func retryHistoryFailureRetainsOriginalSuccessfulCandidates() async throws {
         let (_, store, engine, c) = try await fixture(); await engine.failSecond()
         c.addExample("image"); let g = try #require(c.graph)
-        await c.run(target: g.nodes[2].id, only: false)
+        await c.run(target: g.nodes[3].id, only: false)
         let waiting = try #require(c.runs.last?.steps.last)
         await c.decide(stepID: waiting.id, accept: true, text: "studio", candidateID: nil, acceptPartial: false)
-        await c.run(target: g.nodes[3].id, only: false)
+        await c.resume(runID: try #require(c.runs.last?.id))
         let generated = try #require(c.runs.last?.steps.last)
         let original = try #require(generated.outputs["output"]?.candidates)
         #expect(original.filter { $0.asset != nil }.count == 2)
@@ -2533,6 +2635,9 @@ extension WorkflowLifecycleTests {
         await owner.createProject(at: root.appendingPathComponent("directory.dproject"))
         await owner.registerTextModel(at: root); await owner.openWorkflow()
         let c = try #require(owner.workflow); c.addExample("text"); c.selectedNodeID = c.graph?.nodes[1].id
+        // The fixed-identity guard applies to explicit bindings. Running the
+        // example must no longer turn a following-default node into a fixed one.
+        c.setParameter(nodeID: try #require(c.selectedNodeID), key: "modelID", value: .text("text:fixture"))
         let target = try #require(c.modelSelectionTarget())
         c.modelChoices.append(.init(id: "text:already-registered", kind: .text, displayName: "Registered fixture"))
         let gate = WorkflowSubmitGate(); await engine.suspend(using: gate)

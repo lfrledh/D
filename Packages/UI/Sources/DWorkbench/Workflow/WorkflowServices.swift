@@ -284,17 +284,17 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
 
     /// Freeze selected identities without resolving files or acquiring leases in unselected branches.
-    public func freezeModels(in graph: WorkflowGraph) -> WorkflowGraph {
+    public func freezeModels(in graph: WorkflowGraph, using defaults: [String: String]? = nil) -> WorkflowGraph {
         var value = graph
         for i in value.nodes.indices {
             if let kind = registry.operation(value.nodes[i].operationID)?.definition.modelKind,
-               value.nodes[i].parameters["modelID"]?.string == "" {
-                value.nodes[i].parameters["modelID"] = .text(defaultIdentity(kind))
+               value.nodes[i].parameters["modelID"]?.string?.isEmpty != false {
+                value.nodes[i].parameters["modelID"] = .text(defaults?[kind.rawValue] ?? defaultIdentity(kind))
             }
             switch value.nodes[i].control {
-            case .branch(let rule, let yes, let no): value.nodes[i].control = .branch(predicate: rule, then: freezeModels(in: yes), otherwise: freezeModels(in: no))
-            case .map(let body, let keep): value.nodes[i].control = .map(body: freezeModels(in: body), continueOnFailure: keep)
-            case .loop(let body, let schema, let maximum, let rule): value.nodes[i].control = .loop(body: freezeModels(in: body), stateSchema: schema, maximumIterations: maximum, until: rule)
+            case .branch(let rule, let yes, let no): value.nodes[i].control = .branch(predicate: rule, then: freezeModels(in: yes, using: defaults), otherwise: freezeModels(in: no, using: defaults))
+            case .map(let body, let keep): value.nodes[i].control = .map(body: freezeModels(in: body, using: defaults), continueOnFailure: keep)
+            case .loop(let body, let schema, let maximum, let rule): value.nodes[i].control = .loop(body: freezeModels(in: body, using: defaults), stateSchema: schema, maximumIterations: maximum, until: rule)
             default: break
             }
         }
