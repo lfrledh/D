@@ -5,6 +5,30 @@ import Testing
 
 @Suite("Release model shared contracts")
 struct ReleaseModelContractTests {
+    @Test func modelDefinitionMatchesLegacyTextContracts() throws {
+        let legacy = try TextModelProfiles.registered(), vlm = try TextModelProfiles.registeredVLM()
+        let catalog = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("text:") == true }
+        #expect(Set(catalog.map(\.revision)) == Set((legacy + vlm).map(\.revision)))
+        for profile in legacy + vlm {
+            let entry = try #require(catalog.first { $0.revision == profile.revision })
+            let id = "text:" + profile.revision, visual = vlm.contains(profile)
+            let op = try #require(entry.workflowProfileID)
+            #expect(entry.repository == profile.repository && entry.workflowIdentity == id)
+            #expect(WorkflowModelRoutes.operation(for: .init(id: id, kind: .text, displayName: "unrelated")) == op)
+            #expect(WorkflowModelRoutes.draftChoice(operationID: op, modelID: id)?.id == id)
+            #expect(WorkflowModelRoutes.supports(entry, operationID: "d.text.rewrite", identity: id) == !visual)
+            let definition = try #require(WorkflowRegistry.standard.operation(op)?.definition)
+            #expect(definition.inputs.map(\.id) == (visual ? ["task", "content", "images", "video"] : ["task", "content"]))
+            #expect(definition.outputs.map(\.id) == ["output", "raw"])
+            var node = definition.makeNode()
+            node.parameters["modelID"] = .text(id)
+            #expect(node.parameters["loadingStrategy"] == .text("automatic"))
+            #expect((node.parameters["messagesJSON"] != nil) == visual)
+            if visual { try ChatState.validateNode(node) }
+            else { #expect(throws: WorkflowIssue.self) { try ChatState.validateNode(node) } }
+        }
+    }
+
     @Test func releaseContractsUseRealNamesAndOrderedVisualPorts() throws {
         let registry = WorkflowRegistry.standard
         for (id, name) in [(WorkflowModelRoutes.qwen35, "Qwen3.5-9B"), (WorkflowModelRoutes.qwen38, "Qwen3.8-27B")] {
