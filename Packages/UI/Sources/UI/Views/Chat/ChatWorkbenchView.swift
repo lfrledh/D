@@ -2556,7 +2556,7 @@ struct ChatWorkbenchView: View {
                 HStack(alignment: .bottom, spacing: WorkbenchDesign.Space.compactInset) {
                     composerAttachmentMenu(session)
                     NativeTextEditor(value: session.draft, editEpoch: 0,
-                        isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.saveIssue == nil,
+                        isEditable: !session.archived && session.contextChoices?.deletedAt == nil && chat.canEditDraft(session.id),
                         accessibilityIdentifier: "chat-draft-\(session.id.uuidString)",
                         accessibilityLabel: newLabel("messageDraft"),
                         onEdit: { value in editComposer(value, captured: session.id) },

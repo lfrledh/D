@@ -3526,8 +3526,15 @@ extension ProjectStore {
 
     /// Draft configuration and execution history are saved together; Store retains all published asset records.
     public func saveWorkflow(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
+        let archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: expectedRevision,
+            tools: tools, batchStages: batchStages, containerSubmissions: containerSubmissions, collectionRequests: collectionRequests)
+        try commitWorkflow(archive, assets: manifest.assets)
+        return archive
+    }
+
+    private func workflowCandidate(graphs: [WorkflowGraph], runs: [WorkflowRun], expectedRevision: UUID?, tools: [WorkflowToolDefinition]? = nil, batchStages: [WorkflowBatchStage]? = nil, containerSubmissions: [WorkflowContainerSubmission]? = nil, collectionRequests: [WorkflowAssetCollectionRequest]? = nil) throws -> WorkflowArchive {
         var archive = try editableWorkflow()
-        guard archive.revision == expectedRevision else { throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave") }
+        guard expectedRevision == nil || archive.revision == expectedRevision else { throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave") }
         archive.graphs = graphs; archive.runs = runs; archive.revision = UUID()
         if let tools { archive.tools = tools }
         if let batchStages { archive.batchStages = batchStages }
@@ -3536,11 +3543,22 @@ extension ProjectStore {
         if archive.containerSubmissions != nil || archive.assetCollection != nil || archive.collectionRequests != nil { archive.version = 4 }
         else if archive.batchStages != nil || archive.runs.contains(where: { $0.batchParent != nil }) { archive.version = 3 }
         else if archive.requiresLanguageVersion { archive.version = 2 }
-        try commitWorkflow(archive, assets: manifest.assets)
         return archive
     }
 
-    private func validateWorkflowArchive(_ archive: WorkflowArchive, assets: [ProjectAsset]) throws {
+    func checkWorkflowCapacity(graphs: [WorkflowGraph], runs: [WorkflowRun], tools: [WorkflowToolDefinition],
+                               batchStages: [WorkflowBatchStage], submissions: [WorkflowContainerSubmission],
+                               requests: [WorkflowAssetCollectionRequest]) throws {
+        let archive = try workflowCandidate(graphs: graphs, runs: runs, expectedRevision: nil, tools: tools,
+            batchStages: batchStages.isEmpty ? nil : batchStages, containerSubmissions: submissions.isEmpty ? nil : submissions,
+            collectionRequests: requests.isEmpty ? nil : requests)
+        try Self.validateWorkflowLimits(archive)
+        // Leave a small terminal checkpoint (status, timestamps and asset
+        // pointers) without consuming the margin when actually saving it.
+        _ = try Self.workflowBytes(archive, reserve: 4096)
+    }
+
+    nonisolated static func validateWorkflowLimits(_ archive: WorkflowArchive) throws {
         guard WorkflowArchive.supportedVersions.contains(archive.version), archive.graphs.count <= 256, archive.runs.count <= 4_096,
               archive.assets.count <= 32_768, Set(archive.graphs.map(\.id)).count == archive.graphs.count,
               Set(archive.runs.map(\.id)).count == archive.runs.count,
@@ -3548,6 +3566,10 @@ extension ProjectStore {
             throw WorkflowIssue("流程数量、版本或身份不合法；请另存项目或检查数据。", code: "project.failure.workflowCountVersionOrIdentityInvalid")
         }
         try WorkflowArchiveInspection.validateStructure(archive)
+    }
+
+    private func validateWorkflowArchive(_ archive: WorkflowArchive, assets: [ProjectAsset]) throws {
+        try Self.validateWorkflowLimits(archive)
         if let collection = archive.assetCollection {
             guard archive.version >= 4, collection.included.count + collection.excluded.count <= 32768,
                   collection.retained.count <= 32768, collection.legacyAssetIDs.count <= 32768, collection.legacyRuntimeKeys.count <= 32768,
@@ -3679,6 +3701,13 @@ extension ProjectStore {
         }
     }
 
+    nonisolated static func workflowBytes(_ archive: WorkflowArchive, reserve: Int = 0) throws -> Data {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(archive)
+        guard data.count <= 32 * 1_024 * 1_024 - reserve else { throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit") }
+        return data
+    }
+
     private func commitWorkflow(_ archive: WorkflowArchive, assets: [ProjectAsset],
                                 checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)? = nil) throws {
         var archive = archive
@@ -3686,9 +3715,7 @@ extension ProjectStore {
         else if archive.batchStages != nil || archive.runs.contains(where: { $0.batchParent != nil }) { archive.version = 3 }
         else if archive.requiresLanguageVersion { archive.version = 2 }
         try validateWorkflowArchive(archive, assets: assets)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(archive)
-        guard data.count <= 32 * 1_024 * 1_024 else { throw WorkflowIssue("流程快照超过 32 MiB；未覆盖原记录。", code: "project.failure.workflowSnapshotSizeLimit") }
+        let data = try Self.workflowBytes(archive)
         let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: Self.workflowHash(data))
         let directory = try ProjectFiles.openOrCreateDirectory("Workflows", in: rootFD)
         defer { Darwin.close(directory) }
@@ -4458,6 +4485,20 @@ extension ProjectStore {
         return recoveringForkEvidence(read.state)
     }
 
+    /// Admission and publication use exactly the same revision and escaping.
+    /// Reserve applies only to new work, never to saving an existing result.
+    nonisolated static func chatWrite(_ state: ChatState, after baseRevision: UInt64,
+                                      reserve: Int = 0) throws -> (bytes: Data, revision: UInt64) {
+        guard baseRevision < UInt64.max else {
+            throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit")
+        }
+        var value = state; value.revision = baseRevision + 1
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(value)
+        guard data.count <= Self.maximumChatStateBytes - reserve else { throw WorkflowIssue("聊天记录超过16MiB，原件未被替换。", code: "project.failure.chatRecordSizeLimit") }
+        return (data, value.revision)
+    }
+
     @discardableResult public func saveChatState(_ state: ChatState, expectedRevision: UInt64) throws -> UInt64 {
         try saveChatState(state, expectedRevision: expectedRevision, afterPublication: nil)
     }
@@ -4475,10 +4516,8 @@ extension ProjectStore {
         guard previous.revision == expectedRevision || ownPublishedFailure, previous.revision < UInt64.max else {
             throw ProjectStoreError.externalModification
         }
-        var value = state; value.revision = previous.revision + 1
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(value)
-        guard data.count <= Self.maximumChatStateBytes else { throw WorkflowIssue("聊天记录超过16MiB，原件未被替换。", code: "project.failure.chatRecordSizeLimit") }
+        let value = try Self.chatWrite(state, after: previous.revision)
+        let data = value.bytes
         var info = stat()
         let exists = fstatat(rootFD, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0
         do {

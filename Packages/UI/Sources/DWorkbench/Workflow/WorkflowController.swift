@@ -426,16 +426,22 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return canvasInsertionTarget()
     }
     private func registerCollectionEvents(_ records: [WorkflowPlanCallRecord], previous: [WorkflowPlanCallRecord]) {
+        var next = collectionRequests
+        appendCollectionEvents(records, previous: previous, to: &next)
+        if next.count != collectionRequests.count { collectionRequests = next }
+    }
+    private func appendCollectionEvents(_ records: [WorkflowPlanCallRecord], previous: [WorkflowPlanCallRecord],
+                                        to requests: inout [WorkflowAssetCollectionRequest]) {
         guard let owner = assetLibraryOwner else { return }
         let before = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
         for record in records {
             do {
                 guard let request = try WorkflowAssetCollectionRequest.event(record, previous: before[record.id], owner: owner),
-                      !collectionRequests.contains(where: { $0.id == request.id }) else { continue }
+                      !requests.contains(where: { $0.id == request.id }) else { continue }
                 // At most one intent per retained frozen call. The existing archive
                 // run/call limits bound this project-owned ledger; pending entries
                 // are never discarded to satisfy an unrelated cache quota.
-                collectionRequests.append(request)
+                requests.append(request)
             } catch { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")) }
         }
     }
@@ -1470,6 +1476,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               let prior = reusable(nodeID: node.id, graph: graph, inputs: inputs),
               prior.node == node, prior.status == .completed, prior.languageEnd?.interrupted != true,
               !prior.outputs.isEmpty else { return nil }
+        if WorkflowModelRoutes.isImage(node.operationID) {
+            guard let seed = UInt64(node.parameters["seed"]?.string ?? ""),
+                  let count = node.parameters["count"]?.integer, (1...8).contains(count),
+                  case .collection(let items)? = prior.outputs["output"], items.count == count,
+                  items.enumerated().allSatisfy({ index, item in
+                      item.asset?.kind == .image && item.error == nil && item.seed == String(seed &+ UInt64(index))
+                  }) else { return nil }
+        }
         // The actual node includes the resolved model, seed and operation recipe.
         // Recheck versioned assets as well as value equality. Never return a
         // previous receipt, partial collection or missing file as a new result.
@@ -1597,6 +1611,40 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
     }
 
+    /// Check the full candidate without changing the published controller.
+    /// The store overlays our edits on the actual asset and library indexes.
+    private func admitRuns(_ proposed: [WorkflowRun], stages: [WorkflowBatchStage]? = nil,
+                           submissions: [WorkflowContainerSubmission]? = nil,
+                           requests: [WorkflowAssetCollectionRequest]? = nil) async throws {
+        let generation = contentGeneration
+        try await services.store.checkWorkflowCapacity(graphs: graphs, runs: proposed, tools: tools,
+            batchStages: stages ?? batchStages, submissions: submissions ?? containerSubmissions,
+            requests: requests ?? collectionRequests)
+        try Task.checkCancellation()
+        guard !closed, !closing, !(isRunning && cancelled) else { throw CancellationError() }
+        guard generation == contentGeneration else {
+            throw WorkflowIssue("流程已被另一操作修改，请重新读取后保存。", code: "project.failure.workflowChangedBeforeSave")
+        }
+    }
+
+    private func persistNewRun(_ run: WorkflowRun) async throws {
+        try await admitRuns(runs + [run])
+        runs.append(run); activeRunID = run.id
+        do { try await persist() }
+        catch {
+            // The first checkpoint did not return success. No call was
+            // dispatched. Keep IDs, seed, pins and explicit retry intent.
+            if let i = runs.firstIndex(where: { $0.id == run.id }), var cp = runs[i].planCheckpoint {
+                cp.state = cancelled ? .cancelled : .interrupted
+                for j in cp.records.indices where [.queued, .running, .cancelling].contains(cp.records[j].step.status) {
+                    cp.records[j].step.status = cancelled ? .cancelled : .interrupted
+                }
+                capture(cp, runIndex: i)
+            }
+            throw error
+        }
+    }
+
     private func persist() async throws {
         guard !closed, !toolPublicationBusy, readOnlyReason == nil else { throw WorkflowIssue(readOnlyReason ?? "项目已关闭或节点正在保存。", code: readOnlyCode ?? "workflow.readOnly.closedOrSaving", arguments: readOnlyArguments ?? [:]) }
         // Chain the complete transaction, including its read, so actor reentrancy cannot lose another save.
@@ -1707,6 +1755,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             attempts: additions.enumerated().map { .init(ordinal: $0.offset + 1, runID: $0.element.id) }, seedStrategy: seedStrategy, systemTitle: systemTitle)
         try WorkflowArchiveInspection.validateScopeHistory(runs + additions, tools: tools, registry: registry)
         try WorkflowBatchValidation.validate(batchStages + [stage], runs: runs + additions, registry: registry)
+        try await admitRuns(runs + additions, stages: batchStages + [stage])
         runs.append(contentsOf: additions); batchStages.append(stage)
         do { try await persist() }
         catch {
@@ -1950,8 +1999,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             var run = WorkflowRun(id: checkpoint.runID, graph: frozen, targetNodeID: target, status: .running)
             run.planCheckpoint = checkpoint
             run.steps = checkpoint.records.filter { $0.address.path.count == 1 }.map(\.step)
-            runs.append(run); activeRunID = run.id
-            try await persist()
+            try await persistNewRun(run)
             try await executePlan(runID: run.id, force: only ? target : nil)
         } catch { failure = error }
         await finishExecution(failure)
@@ -2059,8 +2107,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             run.scope = .init(selection: selection, historicalInputs: pins, recomputeSelected: recompute)
             run.planCheckpoint = checkpoint
             try WorkflowArchiveInspection.validateScopeHistory(runs + [run], tools: tools, registry: registry)
-            runs.append(run); activeRunID = run.id
-            try await persist(); try await executePlan(runID: run.id)
+            try await persistNewRun(run); try await executePlan(runID: run.id)
         } catch { failure = error }
         await finishExecution(failure)
     }
@@ -2085,8 +2132,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             run.scope = .init(selection: .only(node.id), originCall: reference, recomputeSelected: true)
             run.planCheckpoint = checkpoint
             try WorkflowArchiveInspection.validateScopeHistory(runs + [run], tools: tools, registry: registry)
-            runs.append(run); activeRunID = run.id
-            try await persist(); try await executePlan(runID: run.id)
+            try await persistNewRun(run); try await executePlan(runID: run.id)
         } catch { failure = error }
         await finishExecution(failure)
     }
@@ -2325,10 +2371,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         try WorkflowBatchValidation.validate(nextBatches, runs: nextRuns, registry: registry)
         let submission = WorkflowContainerSubmission(id: UUID(), scope: expected.scope, choices: choices,
             repetitions: repetitions, seedStrategy: seedStrategy, nextStageID: nextStage?.id, createdAt: Date())
+        var proposedRequests = collectionRequests
         for run in nextRuns where expected.runs.contains(where: { $0.id == run.id }) {
-            registerCollectionEvents(run.planCheckpoint?.records ?? [], previous: runs.first(where: { $0.id == run.id })?.planCheckpoint?.records ?? [])
+            appendCollectionEvents(run.planCheckpoint?.records ?? [], previous: runs.first(where: { $0.id == run.id })?.planCheckpoint?.records ?? [],
+                                   to: &proposedRequests)
         }
+        try await admitRuns(nextRuns, stages: nextBatches, submissions: containerSubmissions + [submission], requests: proposedRequests)
         runs = nextRuns; batchStages = nextBatches; containerSubmissions.append(submission)
+        collectionRequests = proposedRequests
         do { try await persist() }
         catch {
             let issue = WorkflowIssue(error.localizedDescription, code: "container.issue.decisionSavePending")
@@ -2378,7 +2428,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             seedStrategy: expected.seedStrategy, runs: &updatedRuns, stages: &updatedStages) else { return nil }
         try WorkflowArchiveInspection.validateScopeHistory(updatedRuns, tools: tools, registry: registry)
         try WorkflowBatchValidation.validate(updatedStages, runs: updatedRuns, registry: registry)
-        runs = updatedRuns; batchStages = updatedStages; containerSubmissions[index].nextStageID = stage.id
+        var updatedSubmissions = containerSubmissions
+        updatedSubmissions[index].nextStageID = stage.id
+        try await admitRuns(updatedRuns, stages: updatedStages, submissions: updatedSubmissions)
+        runs = updatedRuns; batchStages = updatedStages; containerSubmissions = updatedSubmissions
         try await persist(); await onChange()
         guard !cancelled else { throw CancellationError() }
         return stage.id
@@ -2642,7 +2695,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             // attempt. Saving a failed record must not prepare a calculation retry.
             if persistenceFailed && !savingFailure { try await persist() }
             let resumedCheckpoint = try checkpointForResume(i)
-            runs[i].planCheckpoint = resumedCheckpoint
+            var proposed = runs
+            proposed[i].planCheckpoint = resumedCheckpoint
+            proposed[i].steps = resumedCheckpoint.records.filter { $0.address.path.count == 1 }.map(\.step)
+            if !savingFailure { try await admitRuns(proposed) }
+            runs[i] = proposed[i]
             activeRunID = runID
             try await executePlan(runID: runID)
         } catch { failure = error }
@@ -2677,8 +2734,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             next.scope = original.scope; next.planCheckpoint = checkpoint
             next.steps = checkpoint.records.map(\.step)
             try WorkflowArchiveInspection.validateScopeHistory(runs + [next], tools: tools, registry: registry)
-            runs.append(next); activeRunID = next.id
-            try await persist(); try await executePlan(runID: next.id)
+            try await persistNewRun(next); try await executePlan(runID: next.id)
         } catch { failure = error }
         await finishExecution(failure)
     }
@@ -2723,8 +2779,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             checkpoint.externalInputs[old.node.id] = old.inputs
             checkpoint.records = [.init(address: .init(runID: retry.id, path: [.node(old.node.id)]), step: replacement)]
             retry.planCheckpoint = checkpoint
-            runs.append(retry); activeRunID = retry.id
-            try await persist()
+            try await persistNewRun(retry)
             try await executePlan(runID: retry.id, force: old.node.id)
             setProgress(.init("candidatesRetried"))
         } catch { failure = error }

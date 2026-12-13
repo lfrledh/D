@@ -364,6 +364,21 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     /// Admit a first editor draft as one state publication. Publishing an empty
     /// selected session first would make its native editor discard valid Undo.
+    private func admit(_ candidate: ChatState, startingRequest: Bool = false) throws {
+        try candidate.validate()
+        _ = try ProjectStore.chatWrite(candidate, after: diskRevision, reserve: startingRequest ? 4096 : 0)
+    }
+
+    /// A byte-limit failure happens before publication. Keep all other edits
+    /// and dispatch blocked while the owner copies or shortens their input.
+    public func canEditDraft(_ id: UUID) -> Bool {
+        guard isLoaded, !isDiscarding else { return false }
+        if saveIssue == nil { return true }
+        return saveIssueCode == "project.failure.chatRecordSizeLimit" && state.selectedSessionID == id &&
+            !switchPausesAutosave && !isBusy && pendingSaveAttemptID == nil &&
+            pendingAssistanceSaveID == nil && pendingKnowledgeRerankSaveID == nil
+    }
+
     @discardableResult public func newSession(title: String? = nil, id: UUID = UUID(), initialDraft: String = "") throws -> UUID {
         try requireLoaded()
         let title = title ?? creationText("quick.textWorkspace.newConversation", "New conversation")
@@ -375,8 +390,9 @@ public enum ChatGenerationPhase: String, Sendable {
         guard initialDraft.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         var session = ChatSession(id: id, title: title)
         session.systemPrompt = defaultSystemPrompt; session.draft = initialDraft
-        invalidatePreparingSendForSelection(id)
         var next = state; next.sessions.append(session); next.selectedSessionID = id
+        try admit(next)
+        invalidatePreparingSendForSelection(id)
         state = next; changed(); return id
     }
     public func selectSession(_ id: UUID) throws {
@@ -401,7 +417,8 @@ public enum ChatGenerationPhase: String, Sendable {
         state.sessions[try index(id)].archived = true; cancelToolsForClosedSession(id); changed()
     }
     public func updateDraft(_ text: String, sessionID: UUID) throws {
-        try requireLoaded(); guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
+        if !canEditDraft(sessionID) { try requireLoaded() }
+        guard text.utf8.count <= 1_048_576 else { throw WorkflowIssue("草稿超过1MiB。", code: "chat.error.draftTooLarge") }
         state.sessions[try index(sessionID)].draft = text; changed()
     }
     public func setOutputFormat(_ format: ChatOutputFormat, sessionID: UUID) throws {
@@ -943,8 +960,11 @@ public enum ChatGenerationPhase: String, Sendable {
             fork.contextChoices = choices
         }
         fork.originSessionID = id; fork.originLeafID = leaf
+        var next = state
+        next.sessions.append(fork); next.selectedSessionID = fork.id
+        try admit(next)
         invalidatePreparingSendForSelection(fork.id)
-        state.sessions.append(fork); state.selectedSessionID = fork.id; changed(); return fork.id
+        state = next; changed(); return fork.id
     }
 
     public func setDefaultSystemPrompt(_ value: String) throws {
@@ -1676,16 +1696,19 @@ public enum ChatGenerationPhase: String, Sendable {
         attempt.automaticSearch = automaticSearch
         attempt.replayedAttemptID = replayedAttemptID
         attempt.comparisonSourceAttemptID = comparisonSourceAttemptID
-        if !state.sessions[i].messages.contains(where: { $0.id == user.id }) { state.sessions[i].messages.append(user) }
-        state.sessions[i].messages.append(assistant); state.sessions[i].attempts.append(attempt)
-        if state.sessions[i].selectedLeafID == expectedLeafID { state.sessions[i].selectedLeafID = assistantID }
+        var candidate = state
+        if !candidate.sessions[i].messages.contains(where: { $0.id == user.id }) { candidate.sessions[i].messages.append(user) }
+        candidate.sessions[i].messages.append(assistant); candidate.sessions[i].attempts.append(attempt)
+        if candidate.sessions[i].selectedLeafID == expectedLeafID { candidate.sessions[i].selectedLeafID = assistantID }
         if clearDraft {
-            if state.sessions[i].draft == user.text && state.sessions[i].attachments == user.attachments {
-                state.sessions[i].draft = ""; state.sessions[i].attachments = []
-                if state.sessions[i].knowledgeExcerpts == user.knowledgeExcerpts { state.sessions[i].knowledgeExcerpts = nil }
+            if candidate.sessions[i].draft == user.text && candidate.sessions[i].attachments == user.attachments {
+                candidate.sessions[i].draft = ""; candidate.sessions[i].attachments = []
+                if candidate.sessions[i].knowledgeExcerpts == user.knowledgeExcerpts { candidate.sessions[i].knowledgeExcerpts = nil }
             }
-            if let firstMessageTitle { state.sessions[i].title = firstMessageTitle }
+            if let firstMessageTitle { candidate.sessions[i].title = firstMessageTitle }
         }
+        try admit(candidate, startingRequest: true)
+        state = candidate
         changed(); isCancelling = false; error = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; phase = "正在保存冻结输入…"; displayPhase = .preparing
         pendingTerminalNotices.insert(attemptID)
         runTask = Task { [self] in

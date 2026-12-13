@@ -868,6 +868,27 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func runCapacityRejectsBeforeAppendingOrComputing() async throws {
+        let (_, store, engine, initial) = try await fixture()
+        let op = try #require(WorkflowRegistry.standard.operation("d.text.input"))
+        let n = op.definition.makeNode()
+        let g = WorkflowGraph(nodes: [n])
+        let revision = try #require(try await store.workflowState().archive?.revision)
+        var runs = (0..<4095).map { _ in WorkflowRun(graph: g, targetNodeID: n.id, status: .completed) }
+        let below = try await store.saveWorkflow(graphs: [g], runs: runs, expectedRevision: revision)
+        runs.append(WorkflowRun(graph: g, targetNodeID: n.id, status: .completed))
+        let full = try await store.saveWorkflow(graphs: [g], runs: runs, expectedRevision: below.revision)
+        let controller = WorkflowController(services: initial.services)
+        await controller.load()
+        try #require(controller.runs.count == 4096)
+        await controller.run(target: n.id, only: false)
+        #expect(controller.errorMessage != nil)
+        #expect(controller.runs.count == 4096 && !controller.hasPendingSaves)
+        #expect(controller.runs.last?.id == full.runs.last?.id)
+        #expect(await engine.requests.isEmpty)
+        try await controller.close(); try await store.close()
+    }
+
     @Test func onlyRetryIntentSurvivesInitialSaveFailure() async throws {
         let (_, store, engine, c) = try await fixture()
         c.addExample("text"); let target = try #require(c.graph?.nodes[1].id)
@@ -876,6 +897,9 @@ struct WorkflowLifecycleTests {
         var fail = true
         c.beforeHistorySave = { if fail { throw WorkflowIssue("initial history unavailable") } }
         await c.run(target: target, only: true)
+        #expect(c.runs.last?.status == .interrupted)
+        #expect(c.runs.last?.planCheckpoint?.state == .interrupted)
+        #expect(await engine.requests.count == 1)
         #expect(c.runs.last?.planCheckpoint?.records.last?.step.repeatRequested == true)
         fail = false; await c.save()
         await c.resume(runID: try #require(c.runs.last?.id))

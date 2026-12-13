@@ -1675,6 +1675,60 @@ struct ChatTests {
         try await chat.flush(); try await store.close()
     }
 
+    @Test func chatByteLimitKeepsDraftRecoverable() async throws {
+        let (store, engine, _) = try await fixture()
+        var value = ChatState()
+        value.sessions = (0..<16).map { _ in ChatSession(title: "Session") }
+        value.selectedSessionID = value.sessions[15].id
+        let id = try #require(value.selectedSessionID)
+        let block = String(repeating: "x", count: 1_048_576)
+        for index in 0..<15 { value.sessions[index].draft = block }
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let room = ProjectStore.maximumChatStateBytes - (try encoder.encode(value)).count
+        try #require(room > 1 && room < block.utf8.count)
+        value.sessions[15].draft = String(block.prefix(room - 1))
+        let below = try await store.saveChatState(value, expectedRevision: 0)
+        value.sessions[15].draft.append("a")
+        #expect(try encoder.encode(value).count == ProjectStore.maximumChatStateBytes)
+        let atLimit = try await store.saveChatState(value, expectedRevision: below)
+        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await chat.load()
+        #expect(throws: WorkflowIssue.self) { try chat.newSession() }
+        #expect(throws: WorkflowIssue.self) { try chat.forkSession(id) }
+        #expect(chat.state.selectedSessionID == id && chat.state.sessions.count == 16)
+        try chat.updateDraft(value.sessions[15].draft + "!", sessionID: id)
+        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        #expect(try await store.chatState().revision == atLimit)
+        #expect(chat.selectedSession?.draft.last == "!")
+        try chat.updateDraft("kept", sessionID: id)
+        try await chat.flush()
+        try await chat.prepareForBackup()
+        #expect(chat.saveIssue == nil && !chat.hasUnwrittenChanges)
+        #expect(try await store.chatState().sessions.last?.draft == "kept")
+        #expect(await engine.requests.isEmpty)
+        try await store.close()
+    }
+
+    @Test func deletedSessionsStillCountTowardLimit() async throws {
+        let (store, _, _) = try await fixture()
+        var state = ChatState()
+        state.sessions = (0..<511).map { _ in ChatSession(title: "Saved") }
+        var deleted = ChatContextChoices()
+        deleted.deletedAt = Date()
+        state.sessions[0].contextChoices = deleted
+        try await store.saveChatState(state, expectedRevision: 0)
+        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await chat.load()
+        let last = try chat.newSession()
+        try await chat.flush()
+        #expect(throws: WorkflowIssue.self) { try chat.newSession() }
+        #expect(throws: WorkflowIssue.self) { try chat.forkSession(last) }
+        #expect(chat.state.selectedSessionID == last && chat.state.sessions.count == 512)
+        #expect(try await store.chatState().sessions[0].contextChoices?.deletedAt != nil)
+        try await store.close()
+    }
+
     @Test func sidecarPublicationFailureRetriesOnlyItsOwnBytes() async throws {
         let (store, engine, chat) = try await fixture()
         _ = try chat.newSession(); try await chat.flush()
