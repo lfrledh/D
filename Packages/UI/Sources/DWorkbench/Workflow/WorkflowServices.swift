@@ -288,7 +288,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         var value = graph
         for i in value.nodes.indices {
             if let kind = registry.operation(value.nodes[i].operationID)?.definition.modelKind,
-               value.nodes[i].parameters["modelID"]?.string?.isEmpty != false {
+               value.nodes[i].parameters["modelID"] == .text("") {
                 value.nodes[i].parameters["modelID"] = .text(defaults?[kind.rawValue] ?? defaultIdentity(kind))
             }
             switch value.nodes[i].control {

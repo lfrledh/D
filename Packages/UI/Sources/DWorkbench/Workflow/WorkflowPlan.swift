@@ -61,30 +61,31 @@ public struct WorkflowPlannedStep: Codable, Sendable, Equatable, Identifiable {
     public var node: WorkflowNode
     public var inputs: [WorkflowPlanInput]
     public var kind: WorkflowPlanStepKind
-    public var effect: WorkflowEffect
-    public var sourceSignature: String?
-    public init(node: WorkflowNode, inputs: [WorkflowPlanInput], kind: WorkflowPlanStepKind = .call, effect: WorkflowEffect = .pure) {
-        self.node = node; self.inputs = inputs; self.kind = kind; self.effect = effect
+    // Continuation digests cover the original serialized tag. Keep it byte
+    // stable and interpret only the exact historical operation/version pairs.
+    private var storedEffect: WorkflowEffect
+    private enum CodingKeys: String, CodingKey {
+        case node, inputs, kind, storedEffect = "effect", sourceSignature
     }
-    // v1 plans predate explicit effects on these three definitions. Read only
-    // the exact old tags. Topology, signatures and frozen calls still compare
-    // against the independently compiled plan. No old project is rewritten.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        node = try c.decode(WorkflowNode.self, forKey: .node)
-        inputs = try c.decode([WorkflowPlanInput].self, forKey: .inputs)
-        kind = try c.decode(WorkflowPlanStepKind.self, forKey: .kind)
-        effect = try c.decode(WorkflowEffect.self, forKey: .effect)
-        sourceSignature = try c.decodeIfPresent(String.self, forKey: .sourceSignature)
-        if node.definitionVersion == 1, case .call = kind {
-            switch (node.operationID, effect) {
-            case ("d.value.export", .pure): effect = .externalExport
-            case ("d.asset.reference", .human), ("d.text.remove-blank-lines", .pure): effect = .assetPublication
-            default: break
+    public var effect: WorkflowEffect {
+        get {
+            guard node.definitionVersion == 1, case .call = kind else { return storedEffect }
+            switch (node.operationID, storedEffect) {
+            case ("d.value.export", .pure): return .externalExport
+            case ("d.asset.reference", .human), ("d.text.remove-blank-lines", .pure): return .assetPublication
+            default: return storedEffect
             }
         }
+        set { storedEffect = newValue }
     }
-
+    public var sourceSignature: String?
+    public init(node: WorkflowNode, inputs: [WorkflowPlanInput], kind: WorkflowPlanStepKind = .call, effect: WorkflowEffect = .pure) {
+        self.node = node; self.inputs = inputs; self.kind = kind; self.storedEffect = effect
+    }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.node == rhs.node && lhs.inputs == rhs.inputs && lhs.kind == rhs.kind &&
+            lhs.effect == rhs.effect && lhs.sourceSignature == rhs.sourceSignature
+    }
 }
 /// Frozen data-only IR; App and headless entry use this exact representation/interpreter.
 public struct WorkflowPlan: Codable, Sendable, Equatable {

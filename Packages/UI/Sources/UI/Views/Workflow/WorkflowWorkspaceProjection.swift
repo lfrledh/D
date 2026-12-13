@@ -178,8 +178,8 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         self.target=target;self.mode=mode; runs=controller.runs
         slice=try WorkflowScopePlanner.select(graph:graph,selection:Self.selection(target:target,mode:mode),tools:controller.tools,registry:controller.registry)
         reusableIDs = Set(slice.plan.steps.compactMap { step in
-            guard case .call = step.kind, step.node.parameters["randomSeed"] != .flag(true),
-                  controller.registry.operation(step.node.operationID)?.definition.permitsResultReuse == true else { return nil }
+            guard case .call = step.kind,
+                  controller.registry.operation(step.node.operationID)?.definition.permitsResultReuse(for: step.node) == true else { return nil }
             return step.id
         })
     }

@@ -1260,9 +1260,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         // New graphs have no status badges: do not introduce analysis work on that path.
         guard cache.hasHistory else { return nil }
-        if cache.scope != scope || cache.graphGeneration != graphGeneration || cache.toolGeneration != toolGeneration {
+        let defaults = services.capturedModelDefaults()
+        if cache.scope != scope || cache.graphGeneration != graphGeneration || cache.toolGeneration != toolGeneration || cache.modelDefaults != defaults {
             guard let graph else { displaySnapshot = NodeDisplaySnapshot(); return nil }
-            let resolved = services.freezeModels(in: graph)
+            let resolved = services.freezeModels(in: graph, using: defaults)
+            if cache.modelDefaults != defaults {
+                cache.modelDefaults = defaults
+                cache.historyGeneration = nil
+            }
             var key = resolved
             key.name = ""; key.revision = graph.id; key.layout = []
             for index in key.nodes.indices { key.nodes[index].title = ""; key.nodes[index].collectionRule = nil }
@@ -1355,8 +1360,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 func normalized(_ node: WorkflowNode) -> WorkflowNode {
                     var copy = node; copy.title = ""; copy.collectionRule = nil
                     if let kind = registry.definition(for: node, tools: tools)?.modelKind,
-                       copy.parameters["modelID"]?.string?.isEmpty != false,
-                       let model = services.capturedModelDefaults()[kind.rawValue] { copy.parameters["modelID"] = .text(model) }
+                       copy.parameters["modelID"] == .text(""),
+                       let model = cache.modelDefaults?[kind.rawValue] { copy.parameters["modelID"] = .text(model) }
                     return copy
                 }
                 for id in ids {
@@ -1407,6 +1412,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             let root: UUID?; let path: [WorkflowBodyLocation]; let project: UUID?; let instance: UUID?
         }
         var scope: Scope?
+        var modelDefaults: [String: String]?
         var historyPresenceScope: Scope?
         var historyPresenceGeneration: UInt64?
         var hasHistory = false
@@ -1434,8 +1440,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return nil
     }
     public func isStale(_ step: WorkflowStepRun) -> Bool {
+        isStale(step, using: nil)
+    }
+    private func isStale(_ step: WorkflowStepRun, using defaults: [String: String]?) -> Bool {
         guard let editable = graph else { return true }
-        let graph = services.freezeModels(in: editable)
+        let graph = services.freezeModels(in: editable, using: defaults)
         if (try? registry.signature(step.node.id, in: graph, tools: tools)) != step.signature { return true }
         func upstreamChanged(_ value: WorkflowStepRun, visited: Set<UUID>) -> Bool {
             if visited.contains(value.node.id) { return true }
@@ -1457,8 +1466,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     private func reusableResult(node: WorkflowNode, graph: WorkflowGraph,
                                 inputs: [String: WorkflowValue]) async -> WorkflowStepRun? {
-        guard registry.operation(node.operationID)?.definition.permitsResultReuse == true,
-              node.parameters["randomSeed"] != .flag(true),
+        guard registry.operation(node.operationID)?.definition.permitsResultReuse(for: node) == true,
               let prior = reusable(nodeID: node.id, graph: graph, inputs: inputs),
               prior.node == node, prior.status == .completed, prior.languageEnd?.interrupted != true,
               !prior.outputs.isEmpty else { return nil }
@@ -1583,7 +1591,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 }
                 return "重新执行 \(node.title)；使用已就绪的上游资产版本，不重算上游。" + (old ? " 注意：包含旧输入结果。" : "")
             }
-            if registry.operation(node.operationID)?.definition.permitsResultReuse == true, let step = reusable(nodeID: id, graph: services.freezeModels(in: graph), inputs: nil) { return "检查后复用 \(node.title)（\(step.id.uuidString.prefix(8))）；若输入版本不同则重新执行。" }
+            if registry.operation(node.operationID)?.definition.permitsResultReuse(for: node) == true, let step = reusable(nodeID: id, graph: services.freezeModels(in: graph), inputs: nil) { return "检查后复用 \(node.title)（\(step.id.uuidString.prefix(8))）；若输入版本不同则重新执行。" }
             if registry.operation(node.operationID)?.definition.executionEffect == .human { return "等待人工确认：\(node.title)；不会自动启动后续生成。" }
             return "执行：\(node.title)"
         }
@@ -2452,7 +2460,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 return true
             } catch { return false }
         }
-        return belongsToSelectedWorkflow(run) && !isStale(step)
+        return belongsToSelectedWorkflow(run) && !isStale(step, using: run.planCheckpoint?.modelDefaults)
     }
     public func decide(stepID: UUID, accept: Bool, text: String?, candidateID: UUID?, acceptPartial: Bool) async {
         guard !closed, !closing, !isRunning, !toolPublicationBusy, readOnlyReason == nil else { return }

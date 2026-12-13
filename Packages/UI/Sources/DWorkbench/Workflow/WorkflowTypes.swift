@@ -390,10 +390,15 @@ public struct WorkflowOperationDefinition: Sendable, Equatable, Identifiable {
     /// Only a declared operation may skip work across distinct runs. This
     /// policy never governs browsing or explicitly pinning a historical input.
     public let executionEffect: WorkflowEffect?
-    public var permitsResultReuse: Bool {
+    public func permitsResultReuse(for node: WorkflowNode) -> Bool {
+        guard node.operationID == id, node.definitionVersion == version else { return false }
         switch executionEffect {
-        case .pure, .assetPublication, .inference: true
-        case .human, .externalExport, nil: false
+        case .pure, .assetPublication: return true
+        case .inference:
+            guard node.parameters["randomSeed"] != .flag(true),
+                  let seed = node.parameters["seed"]?.string, let value = UInt64(seed) else { return false }
+            return seed == String(value)
+        case .human, .externalExport, nil: return false
         }
     }
     /// Existing operation declares its Quick task; no separate model whitelist.

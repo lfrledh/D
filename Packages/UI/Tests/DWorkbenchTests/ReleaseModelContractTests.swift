@@ -5,6 +5,24 @@ import Testing
 
 @Suite("Release model shared contracts")
 struct ReleaseModelContractTests {
+    @Test func historicalEffectPreservesFrozenBytes() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        for (id, tag) in [("d.value.export", WorkflowEffect.pure), ("d.asset.reference", .human), ("d.text.remove-blank-lines", .pure)] {
+            let op = try #require(WorkflowRegistry.standard.operation(id)).definition
+            let old = WorkflowPlannedStep(node: op.makeNode(), inputs: [], effect: tag)
+            let bytes = try encoder.encode(old)
+            let loaded = try JSONDecoder().decode(WorkflowPlannedStep.self, from: bytes)
+            #expect(loaded.effect == op.executionEffect)
+            #expect(try encoder.encode(loaded) == bytes)
+            var current = loaded
+            current.effect = try #require(op.executionEffect)
+            #expect(loaded == current)
+            current.sourceSignature = "different"
+            #expect(loaded != current)
+        }
+    }
+
     @Test func modelDefinitionMatchesLegacyTextContracts() throws {
         let legacy = try TextModelProfiles.registered(), vlm = try TextModelProfiles.registeredVLM()
         let catalog = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("text:") == true }

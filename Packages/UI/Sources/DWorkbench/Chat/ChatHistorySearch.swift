@@ -55,7 +55,9 @@ public enum ChatHistorySearch {
                     collect(text, sessionID: session.id, messageID: message.id, kind: .message,
                             version: version, revisionID: revisionID, attemptID: message.attemptID)
                 }
-                if let selected = adopted[message.id] { messageText(selected, version: .selected) }
+                if let selected = adopted[message.id], message.attemptID.flatMap({ attempts[$0] })?.permitsAnswerUse != false {
+                    messageText(selected, version: .selected)
+                }
                 messageText(message.text, version: message.role == .assistant ? .original : nil)
                 if message.role == .assistant, let id = message.attemptID, let attempt = attempts[id] {
                     let body = attempt.response?.finalText.flatMap { $0.isEmpty ? nil : $0 } ?? attempt.rawText
@@ -78,8 +80,8 @@ public enum ChatHistorySearch {
         guard let id = hit.messageID else { return session.title == hit.sourceText }
         guard let message = session.messages.first(where: { $0.id == id }), message.attemptID == hit.attemptID || hit.textVersion == nil else { return false }
         if let revisionID = hit.revisionID {
-            return session.contextChoices?.adoptedRevisionIDs.contains(revisionID) == true &&
-                session.contextChoices?.revisions.contains { $0.id == revisionID && $0.messageID == id && $0.text == hit.sourceText } == true
+            let selected = session.selectedAnswer(messageID: id)
+            return selected?.revisionID == revisionID && selected?.text == hit.sourceText
         }
         if hit.kind == .attachment { return message.attachments.contains { $0.name == hit.sourceText || $0.textSnapshot == hit.sourceText } }
         if message.text == hit.sourceText { return true }

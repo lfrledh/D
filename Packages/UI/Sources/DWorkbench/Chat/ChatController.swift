@@ -232,42 +232,10 @@ public enum ChatGenerationPhase: String, Sendable {
         transcriptCache.attempt(id, in: session)
     }
 
-    /// Older forks omitted terminal facts. Reconcile only an exact historical
-    /// attempt. Never substitute the parent's current selection or save status.
-    private func recoverForkEvidence(_ loaded: inout ChatState) async {
-        for i in loaded.sessions.indices {
-            guard let origin = loaded.sessions[i].originSessionID else { continue }
-            let parent = loaded.sessions.first { $0.id == origin }
-            for j in loaded.sessions[i].attempts.indices {
-                var copy = loaded.sessions[i].attempts[j]
-                guard copy.languageEnd == nil || copy.executionRecords == nil else { continue }
-                let source = parent?.attempts.first { $0.id == copy.id }
-                if let source, source.userMessageID == copy.userMessageID,
-                   source.assistantMessageID == copy.assistantMessageID,
-                   source.node == copy.node, source.inputs == copy.inputs,
-                   source.messagesJSON == copy.messagesJSON, source.rawText == copy.rawText,
-                   source.response == copy.response, source.output == copy.output {
-                    copy.executionRecords = copy.executionRecords ?? source.executionRecords
-                    copy.languageEnd = copy.languageEnd ?? source.languageEnd
-                }
-                if copy.languageEnd == nil, let output = copy.output,
-                   let content = try? await store.workflowLanguageContent(output),
-                   content.rawText == copy.rawText, content.response == copy.response {
-                    copy.languageEnd = content.end
-                }
-                if copy.languageEnd == nil, copy.status == .partial, source == nil {
-                    copy.languageEnd = .init(.unknown)
-                }
-                loaded.sessions[i].attempts[j] = copy
-            }
-        }
-    }
-
     public func load() async {
         guard !isLoaded else { return }
         do {
-            var loaded = try await store.chatState()
-            await recoverForkEvidence(&loaded)
+            let loaded = try await store.chatState()
             let identity = await store.snapshot().id
             guard !isLoaded, !isDiscarding else { return }
             projectIdentity = identity
@@ -988,9 +956,13 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let i = try index(sessionID)
         let session = state.sessions[i]
         try choices.validate(messages: session.messages)
-        for revision in choices.revisions where choices.adoptedRevisionIDs.contains(revision.id) {
-            guard session.contextChoices?.adopted[revision.messageID] != revision.text,
-                  let attempt = session.attempts.first(where: { $0.assistantMessageID == revision.messageID }) else { continue }
+        let priorIDs = Set(session.contextChoices?.adoptedRevisionIDs ?? [])
+        let prior = Dictionary(uniqueKeysWithValues: (session.contextChoices?.revisions ?? [])
+            .filter { priorIDs.contains($0.id) }.map { ($0.id, $0) })
+        let adopted = Set(choices.adoptedRevisionIDs)
+        let attempts = Dictionary(session.attempts.map { ($0.assistantMessageID, $0) }, uniquingKeysWith: { first, _ in first })
+        for revision in choices.revisions where adopted.contains(revision.id) && prior[revision.id] != revision {
+            guard let attempt = attempts[revision.messageID] else { continue }
             guard attempt.permitsAnswerUse else {
                 throw WorkflowIssue("运行中或待处理工具的回答不能作为人工正文采用。", code: "chat.error.cannotAdoptRunning")
             }

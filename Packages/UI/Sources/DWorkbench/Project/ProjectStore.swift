@@ -4414,6 +4414,39 @@ extension ProjectStore {
         try state.validate()
         return (state, data)
     }
+    /// Older forks omitted terminal facts. Reconcile only an exact historical
+    /// attempt. Never substitute the parent's current selection or save status.
+    private func recoveringForkEvidence(_ state: ChatState) -> ChatState {
+        var loaded = state
+        for i in loaded.sessions.indices {
+            guard let origin = loaded.sessions[i].originSessionID else { continue }
+            let parent = loaded.sessions.first { $0.id == origin }
+            for j in loaded.sessions[i].attempts.indices {
+                var copy = loaded.sessions[i].attempts[j]
+                guard copy.languageEnd == nil || copy.executionRecords == nil else { continue }
+                let source = parent?.attempts.first { $0.id == copy.id }
+                if let source, source.userMessageID == copy.userMessageID,
+                   source.assistantMessageID == copy.assistantMessageID,
+                   source.node == copy.node, source.inputs == copy.inputs,
+                   source.messagesJSON == copy.messagesJSON, source.rawText == copy.rawText,
+                   source.response == copy.response, source.output == copy.output {
+                    copy.executionRecords = copy.executionRecords ?? source.executionRecords
+                    copy.languageEnd = copy.languageEnd ?? source.languageEnd
+                }
+                if copy.languageEnd == nil, let output = copy.output,
+                   let content = try? workflowLanguageContent(output),
+                   content.rawText == copy.rawText, content.response == copy.response {
+                    copy.languageEnd = content.end
+                }
+                if copy.languageEnd == nil, copy.status == .partial {
+                    copy.languageEnd = .init(.unknown)
+                }
+                loaded.sessions[i].attempts[j] = copy
+            }
+        }
+        return loaded
+    }
+
     public func chatState() throws -> ChatState {
         let read = try readChatState()
         // A later read (including backup inspection) must not authorize a loaded writer
@@ -4422,7 +4455,7 @@ extension ProjectStore {
             chatValidatedBytes = read.bytes
             chatWriteBaselineInitialized = true
         }
-        return read.state
+        return recoveringForkEvidence(read.state)
     }
 
     @discardableResult public func saveChatState(_ state: ChatState, expectedRevision: UInt64) throws -> UInt64 {
@@ -4762,7 +4795,7 @@ extension ProjectStore {
         let captured = try readChatState()
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
               captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
-        let chat = captured.state
+        let chat = recoveringForkEvidence(captured.state)
         let stored = try workflowState()
         guard let archive = stored.archive else {
             throw WorkflowIssue(stored.readOnlyReason ?? "The source workflow archive could not be interpreted.",
