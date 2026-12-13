@@ -23,6 +23,38 @@ struct ReleaseModelContractTests {
         }
     }
 
+    @Test func textDefinitionFileClosureAndPresentationAgreeWithAcquisition() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let locales = try ["en", "zh-Hans"].map { locale in
+            let url = root.appendingPathComponent("Packages/UI/Sources/UI/Resources/Localization/\(locale).json")
+            let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+            return try #require((object as? [String: Any])?["strings"] as? [String: String])
+        }
+        for entry in try ModelCatalog.entries() where entry.workflowIdentity?.hasPrefix("text:") == true {
+            let relative = try #require(entry.provenance)
+            let manifest = try JSONDecoder().decode(TextModelManifest.self,
+                from: Data(contentsOf: root.appendingPathComponent(relative)))
+            #expect(manifest.repository == entry.repository && manifest.revision == entry.revision)
+            #expect(!entry.files.isEmpty && entry.preparation == .none)
+            let files = try manifest.files.map { file -> ModelFile in
+                let algorithms: [String: ModelDigestAlgorithm] = ["sha256": .sha256, "git-blob-sha1": .gitBlobSHA1]
+                let algorithm = try #require(algorithms[file.algorithm])
+                return ModelFile(path: file.name, size: file.size, sha256: file.checksum, digestAlgorithm: algorithm)
+            }
+            #expect(Set(files.map(\.path)).count == files.count)
+            #expect(Set(entry.files) == Set(files) && entry.files.count == files.count)
+            // A numeric precision label such as "4-bit" is already language independent.
+            for locale in locales {
+                let prefix = "modelManagement.catalog." + entry.id
+                #expect(locale[prefix + ".memory"]?.isEmpty == false)
+                if entry.modelSpec.contains(where: { !$0.isASCII }) {
+                    #expect(locale[prefix + ".spec"]?.isEmpty == false)
+                }
+            }
+        }
+    }
+
     @Test func modelDefinitionMatchesLegacyTextContracts() throws {
         let legacy = try TextModelProfiles.registered(), vlm = try TextModelProfiles.registeredVLM()
         let catalog = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("text:") == true }
