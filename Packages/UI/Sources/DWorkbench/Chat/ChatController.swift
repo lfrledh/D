@@ -836,9 +836,14 @@ public enum ChatGenerationPhase: String, Sendable {
     private func updateRerank(_ record: ChatKnowledgeRerank, sessionID: UUID) throws {
         let i = try index(sessionID); var candidate = state
         var records = candidate.sessions[i].knowledgeReranks ?? []
-        if let j = records.firstIndex(where: { $0.id == record.id }) { records[j] = record } else { records.append(record) }
+        let existing = records.firstIndex(where: { $0.id == record.id })
+        if let existing { records[existing] = record } else { records.append(record) }
         candidate.sessions[i].knowledgeReranks = records
-        try admit(candidate); state = candidate; changed()
+        // Reserve space before starting. Once work has run, keep its actual
+        // outcome in memory even if a concurrent edit filled the archive.
+        if existing == nil { try admit(candidate, startingRequest: true) }
+        else { try candidate.validate() }
+        state = candidate; changed()
     }
     public func cancelKnowledgeRerank() async {
         rerankCancelled = true

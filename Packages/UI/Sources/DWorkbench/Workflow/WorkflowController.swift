@@ -1615,26 +1615,34 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     /// The store overlays our edits on the actual asset and library indexes.
     private func admitRuns(_ proposed: [WorkflowRun], stages: [WorkflowBatchStage]? = nil,
                            submissions: [WorkflowContainerSubmission]? = nil,
-                           requests: [WorkflowAssetCollectionRequest]? = nil) async throws {
+                           requests: [WorkflowAssetCollectionRequest]? = nil, dispatching: UUID? = nil) async throws {
         let generation = contentGeneration
         // The first durable snapshot lacks the future step records. Budget
         // the known top-level records and compatibility projection in memory
         // only. Never invent outputs or execute unselected control bodies.
         var projected = proposed
         for i in projected.indices {
-            guard i >= runs.count || proposed[i].planCheckpoint != runs[i].planCheckpoint,
+            guard i >= runs.count || proposed[i].id == dispatching || proposed[i].planCheckpoint != runs[i].planCheckpoint,
                   var cp = proposed[i].planCheckpoint else { continue }
-            let recorded = Set(cp.records.map(\.address))
+            let recorded = Dictionary(cp.records.indices.map { (cp.records[$0].address, $0) },
+                                      uniquingKeysWith: { first, _ in first })
             let lookup = WorkflowBatchSeedLookup(cp.batchSeeds)
             for step in cp.plan.steps {
                 let address = WorkflowExecutionAddress(runID: cp.runID, path: [.node(step.id)])
-                guard !recorded.contains(address) else { continue }
+                if let index = recorded[address] {
+                    if cp.records[index].step.inputsBound != true, let inputs = cp.externalInputs[step.id] {
+                        cp.records[index].step.inputs = inputs
+                        cp.records[index].step.inputsBound = true
+                    }
+                    continue
+                }
                 let signature = step.sourceSignature ?? "\(cp.plan.graphID.uuidString.lowercased()):\(cp.plan.graphRevision.uuidString.lowercased())"
                 var record = WorkflowStepRun(node: lookup.applying(to: step.node, at: address), signature: signature)
                 record.inputs = cp.externalInputs[step.id] ?? [:]
+                record.inputsBound = true
                 cp.records.append(.init(address: address, step: record))
-                projected[i].steps.append(record)
             }
+            projected[i].steps = cp.records.filter { $0.address.path.count == 1 }.map(\.step)
             projected[i].planCheckpoint = cp
         }
         try await services.store.checkWorkflowCapacity(graphs: graphs, runs: proposed, projected: projected, tools: tools,
@@ -1800,13 +1808,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         do {
             try WorkflowBatchValidation.validate(batchStages, runs: runs, registry: registry)
-            batchStages[si].state = .running; try await persist()
+            // A queued attempt may outlive the original admission. Recheck the
+            // actual archive before claiming it, including after earlier results.
             for ai in batchStages[si].attempts.indices {
                 if cancelled || batchPauseRequested { break }
                 guard batchStages[si].attempts[ai].state == .queued else { continue }
                 let runID = batchStages[si].attempts[ai].runID
                 guard let ri = runs.firstIndex(where: { $0.id == runID }), let cp = runs[ri].planCheckpoint,
                       cp.state == .ready else { throw WorkflowIssue("排队恢复点不是未派发状态；没有自动重算。", code: "workflow.issue.queuedRecoveryAlreadyDispatched") }
+                try await admitRuns(runs, dispatching: runID)
+                if cancelled || batchPauseRequested { break }
+                batchStages[si].state = .running
                 activeRunID = runID; editingOriginalID = editingRootID(for: runs[ri]); editingCopies = [:]
                 batchStages[si].attempts[ai].state = .dispatched
                 batchStages[si].attempts[ai].startedAt = Date()

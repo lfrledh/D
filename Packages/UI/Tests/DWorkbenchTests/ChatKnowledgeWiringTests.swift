@@ -48,6 +48,30 @@ struct ChatKnowledgeWiringTests {
         #expect(try await reopened.workflowData(#require(record.output)) == store.workflowData(#require(record.output)))
         try await reopened.close(); try await store.close()
     }
+    @Test func overLimitDuringRerankKeepsCompletedOutputForSaveOnly() async throws {
+        let (store, engine, chat, id, excerpts) = try await fixture(nearLimit: true)
+        let order = Array(excerpts.reversed())
+        await engine.configure(try ordering(order), hold: true)
+        let work = Task { try await chat.rerankKnowledge(excerpts, query: "apple", sessionID: id, maximumOutputTokens: 512) }
+        try await wait(engine, count: 1)
+        try chat.updateDraft(String(repeating: "x", count: 1_048_576), sessionID: id)
+        await engine.release()
+        await #expect(throws: WorkflowIssue.self) { try await work.value }
+        let record = try #require(chat.selectedSession?.knowledgeReranks?.last)
+        #expect(record.status == .completed && record.order == order.map(\.id))
+        #expect(record.output != nil && chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        try chat.updateDraft("kept", sessionID: id)
+        await chat.retrySave()
+        try await chat.prepareForTermination()
+        try await store.close()
+        let fresh = try await ProjectStore.open(at: store.rootURL)
+        let saved = try #require(try await fresh.chatState().sessions.first(where: { $0.id == id }))
+        #expect(saved.knowledgeReranks?.last == record && saved.draft == "kept")
+        _ = try await fresh.workflowData(#require(record.output))
+        #expect(await engine.requests.count == 1)
+        try await fresh.close()
+    }
+
     @Test func scopeChangedDuringOrderingIsStaleAndCancelDrains() async throws {
         let (store, engine, chat, id, excerpts) = try await fixture()
         await engine.configure(try ordering(excerpts), hold: true)
@@ -128,10 +152,16 @@ struct ChatKnowledgeWiringTests {
         }
         throw WorkflowIssue("No bounded fixture request arrived")
     }
-    private func fixture(owner: ChatController? = nil, ownsPersonal: Bool = false) async throws -> (ProjectStore, KnowledgeOrderingEngine, ChatController, UUID, [ChatKnowledgeExcerpt]) {
+    private func fixture(owner: ChatController? = nil, ownsPersonal: Bool = false, nearLimit: Bool = false) async throws -> (ProjectStore, KnowledgeOrderingEngine, ChatController, UUID, [ChatKnowledgeExcerpt]) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory()).appendingPathComponent("Knowledge-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Chat.dproject"), name: "Knowledge")
+        if nearLimit {
+            var initial = ChatState()
+            initial.sessions = (0..<15).map { _ in ChatSession(title: "Full draft") }
+            for i in initial.sessions.indices { initial.sessions[i].draft = String(repeating: "a", count: 1_048_576) }
+            _ = try await store.saveChatState(initial, expectedRevision: 0)
+        }
         let engine = KnowledgeOrderingEngine()
         let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
         let chat = ChatController(store: store, ownsPersonalMemory: ownsPersonal, personalMemoryProvider: { owner }) {

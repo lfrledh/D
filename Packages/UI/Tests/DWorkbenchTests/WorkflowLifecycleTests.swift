@@ -893,6 +893,72 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func singleNodeReservesBothCopiesOfKnownInputBeforeWritingIntent() async throws {
+        let (root, store, engine, c) = try await fixture()
+        c.addBlankGraph(); c.addNode(operationID: "d.value.input")
+        let source = try #require(c.graph?.nodes.first?.id)
+        let data = WorkflowDatum.text(String(repeating: "X", count: 32_768))
+        c.setDataConfiguration(nodeID: source, value: .init(value: data))
+        c.addNode(operationID: "d.value.export")
+        let target = try #require(c.graph?.nodes.last?.id)
+        c.connect(source: source, sourcePort: "output", target: target, targetPort: "input")
+        let graph = try #require(c.graph)
+        await c.run(target: source, only: false)
+        try #require(c.runs.last?.status == .completed)
+        let defaults = c.services.capturedModelDefaults()
+        let plan = try WorkflowPlanBinding.freeze(WorkflowPlanCompiler().compile(graph, tools: [], target: target, only: true), defaults: defaults)
+        var cp = WorkflowPlanCheckpoint(plan: plan)
+        cp.modelDefaults = defaults
+        cp.externalInputs[target] = ["input": .data(data)]
+        var step = WorkflowStepRun(node: plan.steps[0].node, signature: plan.steps[0].sourceSignature ?? "")
+        step.repeatRequested = true
+        cp.records = [.init(address: .init(runID: cp.runID, path: [.node(target)]), step: step)]
+        var intent = WorkflowRun(id: cp.runID, graph: graph, targetNodeID: target, status: .running)
+        intent.planCheckpoint = cp; intent.steps = [step]
+        try await c.close()
+        var archive = try #require(try await store.workflowState().archive)
+        archive.graphs.append(WorkflowGraph(nodes: []))
+        var withIntent = archive
+        withIntent.runs.append(intent)
+        // Fits the intent plus margin, but not the two additional bound input records.
+        let space = 32 * 1024 * 1024 - (try ProjectStore.workflowBytes(withIntent)).count - 16_384
+        archive.graphs[archive.graphs.count - 1].name += String(repeating: "z", count: space)
+        _ = try await store.saveWorkflow(graphs: archive.graphs, runs: archive.runs, expectedRevision: archive.revision)
+        let loaded = WorkflowController(services: c.services)
+        await loaded.load(); loaded.setDestination(root)
+        try #require(loaded.graph?.id == graph.id)
+        await loaded.run(target: target, only: true)
+        #expect(loaded.errorMessage != nil)
+        #expect(loaded.runs.count == archive.runs.count && !loaded.hasPendingSaves)
+        #expect(try await store.workflowState().archive?.runs.count == archive.runs.count)
+        #expect(await engine.requests.isEmpty)
+        try await loaded.close(); try await store.close()
+    }
+
+    @Test func queuedBatchChecksCurrentCapacityBeforeDispatch() async throws {
+        let (_, store, engine, c) = try await fixture()
+        c.addExample("text")
+        let graph = try #require(c.graph)
+        let batch = try await c.createBatchStage(selection: .through(graph.nodes[1].id), pins: [], repetitions: 1,
+            expectedGraphID: graph.id, expectedRevision: graph.revision)
+        try await c.close()
+        var archive = try #require(try await store.workflowState().archive)
+        archive.graphs.append(WorkflowGraph(nodes: []))
+        let size = try ProjectStore.workflowBytes(archive).count
+        // Other edits after enqueue left room for a status change, but not a call.
+        archive.graphs[archive.graphs.count - 1].name += String(repeating: "z", count: 32 * 1024 * 1024 - size - 1024)
+        _ = try await store.saveWorkflow(graphs: archive.graphs, runs: archive.runs, expectedRevision: archive.revision)
+        let loaded = WorkflowController(services: c.services)
+        await loaded.load()
+        try #require(loaded.batchStages.last?.attempts.first?.state == .queued)
+        await loaded.runBatchStage(batch)
+        #expect(loaded.errorMessage != nil)
+        #expect(loaded.batchStages.last?.attempts.first?.state == .queued)
+        #expect(loaded.runs.last?.status == .queued && !loaded.hasPendingSaves)
+        #expect(await engine.requests.isEmpty)
+        try await loaded.close(); try await store.close()
+    }
+
     @Test func runCapacityRejectsBeforeAppendingOrComputing() async throws {
         let (_, store, engine, initial) = try await fixture()
         let op = try #require(WorkflowRegistry.standard.operation("d.text.input"))
