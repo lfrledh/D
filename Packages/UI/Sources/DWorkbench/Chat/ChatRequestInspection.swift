@@ -304,12 +304,28 @@ public struct ChatRequestInspection: Sendable {
     }
 
     private static func responseFields(attempt: ChatAttempt, media: [String: [WorkflowAssetReference]], messagesDecoded: Bool) -> [Field] {
-        var fields: [Field] = [
-            .init(id: "actualTokens", label: "Actual token usage", display: notRecordedInAttempt)
-        ]
+        var fields: [Field] = []
+        // A retry or tool chain may have multiple execution records. Do not
+        // present a single step's counters as the complete answer's usage.
+        if let records = attempt.executionRecords, records.count == 1,
+           let record = records.first, record.executionStarted == true, let counters = record.measurements {
+            let measured = ChatRunFeedback(metadata: counters)
+            if let input = measured.promptTokens {
+                fields.append(.init(id: "promptTokens", label: "Prompt tokens",
+                    labelText: .init("Prompt tokens", key: "chat.runFeedbackView.promptTokens"), parts: [.init(String(input))]))
+            }
+            if let output = measured.generationTokens {
+                fields.append(.init(id: "generationTokens", label: "Generated tokens",
+                    labelText: .init("Generated tokens", key: "chat.runFeedbackView.generationTokens"), parts: [.init(String(output))]))
+            }
+        }
+        if fields.isEmpty {
+            fields.append(.init(id: "actualTokens", label: "Actual token usage", display: notRecordedInAttempt))
+        }
         if messagesDecoded {
             let images = media["image"]?.count ?? 0, videos = media["video"]?.count ?? 0
-            let estimate = (attempt.messagesJSON.utf8.count + 2) / 3 + images * 1024 + videos * 4096
+            let estimate = ChatContextPlan.estimate(attempt.messagesJSON, node: attempt.node,
+                                                    imageCount: images, videoCount: videos)
             let label = "Conservative input budget estimate (not tokenizer usage)"
             fields.append(.init(id: "estimatedTokens", label: label, labelText: .init(label, key: "chat.requestField.response.conservativeEstimate"),
                 parts: [.init("Approximately \(estimate) tokens; frozen message byte count and media allowances",

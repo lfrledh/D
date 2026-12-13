@@ -108,6 +108,57 @@ struct ChatContextPlanTests {
         #expect(source.response?.finalText == "A1")
     }
 
+    @Test func inspectionReportsOnlyUnambiguousRecordedCounts() throws {
+        let user = ChatMessage(parentID: nil, role: .user, text: "first")
+        let reply = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())
+        var saved = attempt(for: reply, user: user, status: .completed, response: nil)
+        let request = InferenceRequest(model: .init(directory: URL(fileURLWithPath: "/model")),
+                                       input: .text(.init(prompt: "first")))
+        var record = InferenceExecutionRecord(request: request,
+            backend: .init(id: "test", version: "1", capabilities: [.textGeneration]), budget: 1024)
+        record.executionStarted = true
+        record.measurements = ["promptTokens": "152", "generationTokens": "83"]
+        saved.executionRecords = [record]
+        let reopened = try JSONDecoder().decode(ChatAttempt.self, from: JSONEncoder().encode(saved))
+        let section = try #require(ChatRequestInspection(attempt: reopened).sections.first { $0.id == "response" })
+        #expect(section.fields.first { $0.id == "promptTokens" }?.value == "152")
+        #expect(section.fields.first { $0.id == "generationTokens" }?.value == "83")
+        saved.executionRecords = [record, record]
+        let ambiguous = ChatRequestInspection(attempt: saved).sections.first { $0.id == "response" }
+        #expect(ambiguous?.fields.contains { $0.id == "promptTokens" } == false)
+    }
+
+    @Test func budgetCountsRenderedHistoryWithoutChangingFrozenReasoning() throws {
+        let user = ChatMessage(parentID: nil, role: .user, text: "first")
+        let reply = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())
+        let reasoning = String(repeating: "abc\\n\\\"\\\\", count: 9_000)
+        let source = attempt(for: reply, user: user, status: .completed,
+                             response: .init(rawText: "raw", reasoningText: reasoning, finalText: "body", finishReason: .stop))
+        func plan(_ node: WorkflowNode?, _ prompt: String = "next") throws -> ChatContextPlan {
+            try ChatContextPlan.build(path: [user, reply], attempts: [source], prompt: prompt,
+                                      attachments: [], system: "", configuration: node)
+        }
+        let legacy = try plan(nil)
+        let standard = try plan(source.node)
+        #expect(standard.messagesJSON == legacy.messagesJSON)
+        let snapshot = try #require(JSONSerialization.jsonObject(with: Data(standard.messagesJSON.utf8)) as? [[String: Any]])
+        #expect(snapshot[1]["reasoningContent"] as? String == reasoning)
+        #expect(standard.messagesJSON.contains("body"))
+        #expect(legacy.estimatedTokens > 8192)
+        #expect(standard.estimatedTokens > 0 && standard.estimatedTokens < 128)
+        let unknown = " " + standard.messagesJSON
+        #expect(ChatContextPlan.estimate(unknown, node: source.node, imageCount: 0, videoCount: 0) > 8192)
+        let frozen = ChatContextPlan.estimate(standard.messagesJSON, node: source.node, imageCount: 1, videoCount: 1)
+        #expect(frozen == standard.estimatedTokens + 1024 + 4096)
+        let other = WorkflowNode(operationID: WorkflowModelRoutes.qwen38, title: "other")
+        #expect(try plan(other).estimatedTokens == legacy.estimatedTokens)
+        var custom = source.node
+        custom.parameters["chatTemplateOverride"] = .text("custom")
+        #expect(try plan(custom).estimatedTokens == legacy.estimatedTokens)
+        #expect(try plan(source.node, "<tool_response>result</tool_response>").estimatedTokens > 8192)
+        #expect(try plan(source.node, reasoning).estimatedTokens > 8192)
+    }
+
     @Test func toolStateCannotBeAdoptedAndCompletedReasoningIsReal() throws {
         let user = ChatMessage(parentID: nil, role: .user, text: "first")
         let assistant = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: UUID())

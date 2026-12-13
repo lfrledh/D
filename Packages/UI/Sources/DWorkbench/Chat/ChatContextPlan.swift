@@ -11,13 +11,13 @@ public struct ChatContextPlan: Sendable, Equatable {
     public var memoryUses: [ChatMemoryUse] = []
     public internal(set) var summaryUses: [ChatContextSummary] = []
 
-    private struct FormMessage: Encodable {
+    private struct FormMessage: Codable {
         let role: String
         let parts: [FormPart]
         let reasoningContent: String?
         let toolCalls: [TextToolCall]?
     }
-    private struct FormPart: Encodable {
+    private struct FormPart: Codable {
         let type: String
         let text: String?
         let index: Int?
@@ -26,7 +26,8 @@ public struct ChatContextPlan: Sendable, Equatable {
     public static func build(path: [ChatMessage], attempts: [ChatAttempt], prompt: String,
                              attachments: [ChatAttachment], system: String,
                              adopted: [UUID: String] = [:], excluded: Set<UUID> = [],
-                             knowledgeExcerpts: [ChatKnowledgeExcerpt] = [], automaticSearch: ChatAutomaticSearch? = nil) throws -> Self {
+                             knowledgeExcerpts: [ChatKnowledgeExcerpt] = [], automaticSearch: ChatAutomaticSearch? = nil,
+                             configuration: WorkflowNode? = nil) throws -> Self {
         let pathIDs = Set(path.map(\.id))
         guard pathIDs.count == path.count, Set(attempts.map(\.id)).count == attempts.count,
               excluded.isSubset(of: pathIDs), Set(adopted.keys).isDisjoint(with: excluded),
@@ -96,7 +97,46 @@ public struct ChatContextPlan: Sendable, Equatable {
             throw WorkflowIssue("完整聊天消息超过1MiB；请显式开启新会话或分叉较短路径。", code: "chat.error.contextTooLarge")
         }
         return .init(messagesJSON: String(decoding: bytes, as: UTF8.self), images: images,
-                     videos: videos, estimatedTokens: (bytes.count + 2) / 3 + images.count * 1024 + videos.count * 4096)
+                     videos: videos, estimatedTokens: estimate(bytes.count, messages: messages, node: configuration,
+                         imageCount: images.count, videoCount: videos.count))
+    }
+
+    /// Comparison and inspection use the exact frozen inputs with their own selected template.
+    static func estimate(_ snapshot: String, node: WorkflowNode, imageCount: Int, videoCount: Int) -> Int {
+        let count = snapshot.utf8.count
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        if count <= 1_048_576, snapshot.contains("reasoningContent"),
+           let messages = try? JSONDecoder().decode([FormMessage].self, from: Data(snapshot.utf8)),
+           let canonical = try? encoder.encode(messages), canonical.elementsEqual(snapshot.utf8) {
+            return estimate(count, messages: messages, node: node, imageCount: imageCount, videoCount: videoCount)
+        }
+        return estimate(count, messages: [], node: node, imageCount: imageCount, videoCount: videoCount)
+    }
+
+    private static func estimate(_ count: Int, messages: [FormMessage], node: WorkflowNode?,
+                                 imageCount: Int, videoCount: Int) -> Int {
+        var bytes = count
+        // Measure a projection only. Keep the full frozen snapshot, media and
+        // backend limit checks. Charge custom templates, old or noncanonical
+        // snapshots and tool continuations in full.
+        if messages.contains(where: { $0.reasoningContent != nil }),
+           let node, let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition,
+           definition.version == node.definitionVersion, definition.skipsPriorReasoningForNewQuery,
+           (node.parameters["chatTemplateOverride"]?.string ?? "").isEmpty,
+           (node.parameters["preserveThinking"]?.string ?? "model") == "model",
+           (node.parameters["toolsJSON"]?.string ?? "").isEmpty,
+           let last = messages.last, last.role == "user",
+           !last.parts.compactMap(\.text).joined().contains("<tool_response>"),
+           messages.allSatisfy({ $0.role != "tool" && $0.toolCalls == nil }) {
+            let projected = messages.map { message in
+                guard message.role == "assistant" else { return message }
+                return FormMessage(role: message.role, parts: message.parts, reasoningContent: nil,
+                                   toolCalls: message.toolCalls)
+            }
+            if let encoded = try? JSONEncoder().encode(projected) { bytes = encoded.count }
+        }
+        return (bytes + 2) / 3 + imageCount * 1024 + videoCount * 4096
     }
 
     private static func appendUserParts(_ attachments: [ChatAttachment], text: String,

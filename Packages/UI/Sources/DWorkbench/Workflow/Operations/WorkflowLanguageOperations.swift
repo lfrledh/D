@@ -17,11 +17,12 @@ enum WorkflowLanguageOperations {
     }
 
     static let operations: [WorkflowOperation] = [language,
-        makeLanguage(id: WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B", visual: true),
+        makeLanguage(id: WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B", visual: true, skipsPriorReasoningForNewQuery: true),
         makeLanguage(id: WorkflowModelRoutes.qwen38, title: "Qwen3.8-27B", visual: true), video]
     static let modelField = WorkflowFieldDefinition("modelID", "模型内容身份", .text(multiline: false), .text(""))
     static let language = makeLanguage(id: "d.model.language", title: "Qwen2.5 Instruct · 兼容", visual: false)
-    static func makeLanguage(id: String, title: String, visual: Bool) -> WorkflowOperation {
+    static func makeLanguage(id: String, title: String, visual: Bool,
+                             skipsPriorReasoningForNewQuery: Bool = false) -> WorkflowOperation {
         let tokens = tokenDefaults(visual: visual)
         let sampling = WorkflowQwenSampling.recommended(operationID: id, thinking: true) ?? [:]
         let visualInputs: [WorkflowPortDefinition] = visual ? [
@@ -44,7 +45,8 @@ enum WorkflowLanguageOperations {
             .init("outputMode", "输出", .choice(visual ? ["text", "json", "response"] : ["text", "json"]), .text("text")),
             .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(tokens.input)),
             .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(tokens.output)),
-            .init("temperature", "温度", .decimal, sampling["temperature"] ?? .decimal(0.7)), .init("topP", "Top P", .decimal, sampling["topP"] ?? .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text),
+            .init("temperature", "温度", .decimal, sampling["temperature"] ?? .decimal(0.7)), .init("topP", "Top P", .decimal, sampling["topP"] ?? .decimal(0.95)), modelField] + visualFields + (visual ? WorkflowLanguageMessageForm.fields : WorkflowLanguageMessageForm.loadingFields), modelKind: .text, quickCategory: .text,
+                skipsPriorReasoningForNewQuery: skipsPriorReasoningForNewQuery),
         validate: { node in
             guard (1...(visual ? 262144 : 32768)).contains(try WorkflowScalarReader.integer("maximumPromptTokens", in: node)),
                   (1...(visual ? 262144 : 8192)).contains(try WorkflowScalarReader.integer("maximumOutputTokens", in: node)) else { throw WorkflowIssue("文字 token 范围无效。", code: "workflow.issue.textTokenRangeInvalid") }

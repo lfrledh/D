@@ -1073,7 +1073,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         return try contextPlan(session, path: session.path(to: session.selectedLeafID), prompt: session.draft, attachments: session.attachments, excerpts: session.knowledgeExcerpts ?? [])
     }
-    private func contextPlan(_ session: ChatSession, path: [ChatMessage], prompt: String, attachments: [ChatAttachment], excerpts: [ChatKnowledgeExcerpt], automaticSearch: ChatAutomaticSearch? = nil) throws -> ChatContextPlan {
+    private func contextPlan(_ session: ChatSession, path: [ChatMessage], prompt: String, attachments: [ChatAttachment], excerpts: [ChatKnowledgeExcerpt], automaticSearch: ChatAutomaticSearch? = nil, configuration: WorkflowNode? = nil) throws -> ChatContextPlan {
         let ids = Set(path.map(\.id)), choices = session.contextChoices
         var excluded = Set(choices?.excludedMessageIDs ?? []).intersection(ids)
         var extras: [String] = []
@@ -1099,7 +1099,8 @@ public enum ChatGenerationPhase: String, Sendable {
         let adopted = (choices?.adopted ?? [:]).filter { ids.contains($0.key) && !excluded.contains($0.key) }
         let system = ([session.systemPrompt].filter { !$0.isEmpty } + extras).joined(separator: "\n\n")
         var plan = try ChatContextPlan.build(path: path, attempts: session.attempts, prompt: prompt,
-            attachments: attachments, system: system, adopted: adopted, excluded: excluded, knowledgeExcerpts: excerpts, automaticSearch: automaticSearch)
+            attachments: attachments, system: system, adopted: adopted, excluded: excluded, knowledgeExcerpts: excerpts, automaticSearch: automaticSearch,
+            configuration: configuration ?? session.configuration)
         plan.memoryUses = uses
         plan.summaryUses = latest.filter(\.enabled)
         return plan
@@ -1480,7 +1481,7 @@ public enum ChatGenerationPhase: String, Sendable {
 
     private func prepared(_ path: [ChatMessage], session: ChatSession, prompt: String, attachments: [ChatAttachment],
                           node source: WorkflowNode, excerpts: [ChatKnowledgeExcerpt], automaticSearch: ChatAutomaticSearch? = nil) async throws -> (WorkflowNode, String, [String: WorkflowValue], [ChatMemoryUse], [ChatContextSummary]) {
-        let plan = try contextPlan(session, path: path, prompt: prompt, attachments: attachments, excerpts: excerpts, automaticSearch: automaticSearch)
+        let plan = try contextPlan(session, path: path, prompt: prompt, attachments: attachments, excerpts: excerpts, automaticSearch: automaticSearch, configuration: source)
         let excluded = Set(session.contextChoices?.excludedMessageIDs ?? [])
         for item in path.filter({ !excluded.contains($0.id) }).flatMap(\.attachments) + attachments {
             _ = try await store.workflowData(item.reference)
@@ -1641,7 +1642,9 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try WorkflowRegistry.standard.validate(node)
         let refs = original.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }
-        let estimate = (original.messagesJSON.utf8.count + 2) / 3 + refs.reduce(0) { $0 + ($1.kind == .video ? 4096 : 1024) }
+        let videos = refs.filter { $0.kind == .video }.count
+        let estimate = ChatContextPlan.estimate(original.messagesJSON, node: node,
+                                                imageCount: refs.count - videos, videoCount: videos)
         guard estimate <= (node.parameters["maximumPromptTokens"]?.integer ?? 0) else {
             throw WorkflowIssue("固定比较输入超过所选上下文预算；没有删减原始问题。", code: "chat.error.compareContextBudget")
         }

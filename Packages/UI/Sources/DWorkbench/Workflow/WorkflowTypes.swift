@@ -408,8 +408,13 @@ public struct WorkflowOperationDefinition: Sendable, Equatable, Identifiable {
     public var quickCategory: QuickCategory?
     /// Current audio form capability; historical quickCategory remains decodable.
     public var quickAudio: QuickAudioPresentation?
+    /// Only declared for a pinned default template that skips past reasoning
+    /// when a new user query starts. Never affects the stored messages.
+    public let skipsPriorReasoningForNewQuery: Bool
     public init(id: String, version: Int = 1, effect: WorkflowEffect? = nil, title: String, detail: String, inputs: [WorkflowPortDefinition],
-                outputs: [WorkflowPortDefinition], fields: [WorkflowFieldDefinition] = [], modelKind: WorkflowModelKind? = nil, interaction: WorkflowInteraction = .none, quickCategory: QuickCategory? = nil, quickAudio: QuickAudioPresentation? = nil) {
+                outputs: [WorkflowPortDefinition], fields: [WorkflowFieldDefinition] = [], modelKind: WorkflowModelKind? = nil, interaction: WorkflowInteraction = .none, quickCategory: QuickCategory? = nil, quickAudio: QuickAudioPresentation? = nil,
+                skipsPriorReasoningForNewQuery: Bool = false) {
+        self.skipsPriorReasoningForNewQuery = skipsPriorReasoningForNewQuery
         self.id = id; self.version = version; self.title = title; self.detail = detail
         if interaction != .none && interaction != .assetInput { executionEffect = .human }
         else if modelKind != nil { executionEffect = .inference }
