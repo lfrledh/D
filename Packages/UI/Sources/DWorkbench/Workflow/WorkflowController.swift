@@ -1816,7 +1816,16 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 let runID = batchStages[si].attempts[ai].runID
                 guard let ri = runs.firstIndex(where: { $0.id == runID }), let cp = runs[ri].planCheckpoint,
                       cp.state == .ready else { throw WorkflowIssue("排队恢复点不是未派发状态；没有自动重算。", code: "workflow.issue.queuedRecoveryAlreadyDispatched") }
-                try await admitRuns(runs, dispatching: runID)
+                do {
+                    try await admitRuns(runs, dispatching: runID)
+                } catch where cancelled {
+                    // Stop may arrive while the store is checking capacity. Settle
+                    // all queued runs below and save the ledger as one change.
+                    if !(error is CancellationError) {
+                        reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed"))
+                    }
+                    break
+                }
                 if cancelled || batchPauseRequested { break }
                 batchStages[si].state = .running
                 activeRunID = runID; editingOriginalID = editingRootID(for: runs[ri]); editingCopies = [:]

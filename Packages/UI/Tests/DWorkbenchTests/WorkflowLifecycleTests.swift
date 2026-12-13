@@ -893,6 +893,27 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func stopDuringBatchAdmissionCancelsAllUndispatchedRecords() async throws {
+        let (_, store, engine, c) = try await fixture()
+        c.addExample("text")
+        let graph = try #require(c.graph)
+        let batch = try await c.createBatchStage(selection: .through(graph.nodes[1].id), pins: [], repetitions: 2,
+            expectedGraphID: graph.id, expectedRevision: graph.revision)
+        // Enqueue stop on the main actor before the first capacity round-trip.
+        withObservationTracking { _ = c.activeBatchID } onChange: {
+            Task { @MainActor in await c.cancel() }
+        }
+        await c.runBatchStage(batch)
+        let stage = try #require(c.batchStages.first(where: { $0.id == batch }))
+        #expect(stage.state == .cancelled)
+        #expect(stage.attempts.count == 2 && stage.attempts.allSatisfy { $0.state == .cancelled && $0.startedAt == nil })
+        #expect(c.runs.count == 2 && c.runs.allSatisfy { $0.status == .cancelled && $0.planCheckpoint?.state == .cancelled })
+        #expect(await engine.requests.isEmpty)
+        let saved = try #require(try await store.workflowState().archive)
+        #expect(saved.batchStages?.last == stage && saved.runs == c.runs)
+        try await c.close(); try await store.close()
+    }
+
     @Test func singleNodeReservesBothCopiesOfKnownInputBeforeWritingIntent() async throws {
         let (root, store, engine, c) = try await fixture()
         c.addBlankGraph(); c.addNode(operationID: "d.value.input")
@@ -920,15 +941,15 @@ struct WorkflowLifecycleTests {
         archive.graphs.append(WorkflowGraph(nodes: []))
         var withIntent = archive
         withIntent.runs.append(intent)
-        // Fits the intent plus margin, but not the two additional bound input records.
-        let space = 32 * 1024 * 1024 - (try ProjectStore.workflowBytes(withIntent)).count - 16_384
+        // Fits the intent, reserve and one input. The two additional bound copies must not fit.
+        let space = 32 * 1024 * 1024 - (try ProjectStore.workflowBytes(withIntent)).count - 49_152
         archive.graphs[archive.graphs.count - 1].name += String(repeating: "z", count: space)
         _ = try await store.saveWorkflow(graphs: archive.graphs, runs: archive.runs, expectedRevision: archive.revision)
         let loaded = WorkflowController(services: c.services)
         await loaded.load(); loaded.setDestination(root)
         try #require(loaded.graph?.id == graph.id)
         await loaded.run(target: target, only: true)
-        #expect(loaded.errorMessage != nil)
+        #expect(loaded.errorCode == "project.failure.workflowSnapshotSizeLimit")
         #expect(loaded.runs.count == archive.runs.count && !loaded.hasPendingSaves)
         #expect(try await store.workflowState().archive?.runs.count == archive.runs.count)
         #expect(await engine.requests.isEmpty)
@@ -945,14 +966,14 @@ struct WorkflowLifecycleTests {
         var archive = try #require(try await store.workflowState().archive)
         archive.graphs.append(WorkflowGraph(nodes: []))
         let size = try ProjectStore.workflowBytes(archive).count
-        // Other edits after enqueue left room for a status change, but not a call.
-        archive.graphs[archive.graphs.count - 1].name += String(repeating: "z", count: 32 * 1024 * 1024 - size - 1024)
+        // Enough for the 4096 byte reserve and status change, not the first pending step.
+        archive.graphs[archive.graphs.count - 1].name += String(repeating: "z", count: 32 * 1024 * 1024 - size - 4352)
         _ = try await store.saveWorkflow(graphs: archive.graphs, runs: archive.runs, expectedRevision: archive.revision)
         let loaded = WorkflowController(services: c.services)
         await loaded.load()
         try #require(loaded.batchStages.last?.attempts.first?.state == .queued)
         await loaded.runBatchStage(batch)
-        #expect(loaded.errorMessage != nil)
+        #expect(loaded.errorCode == "project.failure.workflowSnapshotSizeLimit")
         #expect(loaded.batchStages.last?.attempts.first?.state == .queued)
         #expect(loaded.runs.last?.status == .queued && !loaded.hasPendingSaves)
         #expect(await engine.requests.isEmpty)
