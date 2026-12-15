@@ -10,14 +10,13 @@ struct ChatDisplayPreferencesPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    private var supportsReadability: Bool {
+    private var supportsNativeGlass: Bool {
         WorkbenchResolvedAppearance(preferences: state.preferences, scheme: hostScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency,
             increasedContrast: contrast == .increased).nativeGlass
     }
     @State private var previewGroup = UUID().uuidString
-    @State private var glassStrength: Double?
-    @State private var enhancement: Double?
+    private var glassPreview: WorkbenchGlassPreview { .forOwner(state) }
     @State private var motionDraft: Double?
     @State private var blendDraft: Double?
     @State private var choosingWallpaper = false
@@ -200,12 +199,10 @@ struct ChatDisplayPreferencesPanel: View {
     }
 
     func previewPreferences(for scheme: ColorScheme) -> ChatDisplayPreferences {
-        var candidate = state.preferences
+        var candidate = glassPreview.applying(to: state.preferences)
         // The advanced palette is a local preview, never a persisted theme change.
         candidate.theme = scheme == .dark ? .dark : .light
         var appearance = candidate.resolvedAppearance
-        if let glassStrength { var local = appearance.local ?? .init(); local.strength = glassStrength; appearance.local = local }
-        if let enhancement { var settings = appearance.resolvedReadability; settings.amount = enhancement; appearance.readability = settings }
         if let motionDraft { appearance.motion = motionDraft }
         if let blendDraft { appearance.backgroundTransparency = blendDraft }
         candidate.appearance = appearance
@@ -266,6 +263,22 @@ struct ChatDisplayPreferencesPanel: View {
             .accessibilityHidden(true)
     }
 
+    private func glassSlider(_ title: String, value: Double, draft: ReferenceWritableKeyPath<WorkbenchGlassPreview, Double?>,
+                             setting: WritableKeyPath<WorkbenchLocalAppearance, Double?>, help: String) -> some View {
+        let preview = glassPreview
+        let percent = WorkbenchDisplayFormat.percent(Int(((preview[keyPath: draft] ?? value) * 100).rounded()), language: language)
+        return VStack(alignment: .leading) {
+            Text(WorkbenchDisplayFormat.labelValue(title, percent, language: language))
+            WorkbenchValueSlider(value: value, label: title, preview: { preview[keyPath: draft] = $0 },
+                commit: { next in
+                    guard supportsNativeGlass else { return }
+                    changeLocal { $0[keyPath: setting] = next }
+                })
+                .frame(height: 24)
+                .workbenchHelp(help)
+        }.disabled(!supportsNativeGlass)
+    }
+
     private var canvasSettings: some View {
         Section(workflowText(language, "chat.displayPreferencesPanel.canvasAndPanels")) {
             LabeledContent(workflowText(language, "refinement.appearance.palette.canvas"),
@@ -294,29 +307,18 @@ struct ChatDisplayPreferencesPanel: View {
                 Text(workflowText(language, "chat.displayPreferencesPanel.yourPreviousCanvasColorBlendIsPreservedUntilYouChoose"))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Text(workflowText(language, "chat.displayPreferencesPanel.glassTint"))
-            WorkbenchValueSlider(value: state.preferences.resolvedAppearance.local?.strength ?? 0.55,
-                label: workflowText(language, "chat.displayPreferencesPanel.glassClarityTint"), preview: { glassStrength = $0 },
-                commit: { value in changeLocal { $0.strength = value } }).workbenchHelp("SETTINGS-TRANSPARENCY").frame(height: 24)
-                .disabled(state.preferences.appearance?.local?.material != .glass)
-            Button(workflowText(language, "chat.displayPreferencesPanel.resetGlassTint")) { glassStrength = nil; changeLocal { $0.strength = 0.55 } }
-            Toggle(consistencyText(language, "SETTINGS-READABILITY"), isOn: Binding(
-                get: { state.preferences.resolvedAppearance.resolvedReadability.enabled },
-                set: { enabled in change { candidate in
-                    var appearance = candidate.resolvedAppearance
-                    var settings = appearance.resolvedReadability; settings.enabled = enabled
-                    appearance.readability = settings; candidate.appearance = appearance
-                } })).workbenchHelp("SETTINGS-READABILITY").disabled(!supportsReadability)
-            Text(consistencyText(language, "copy.readabilityHelp")).font(.caption).foregroundStyle(.secondary)
-            Text(consistencyText(language, "SETTINGS-AMOUNT"))
-            WorkbenchValueSlider(value: state.preferences.resolvedAppearance.resolvedReadability.amount,
-                label: consistencyText(language, "SETTINGS-AMOUNT"), preview: { enhancement = $0 },
-                commit: { value in change { candidate in
-                    var appearance = candidate.resolvedAppearance
-                    var settings = appearance.resolvedReadability; settings.amount = value
-                    appearance.readability = settings; candidate.appearance = appearance
-                } }).workbenchHelp("SETTINGS-AMOUNT").frame(height: 24)
-                .disabled(!state.preferences.resolvedAppearance.resolvedReadability.enabled || !supportsReadability)
+            let local = state.preferences.resolvedAppearance.local ?? .init()
+            glassSlider(workflowText(language, "chat.displayPreferencesPanel.baseTint"), value: local.resolvedTint,
+                        draft: \.tint, setting: \.tint, help: "SETTINGS-AMOUNT")
+            glassSlider(consistencyText(language, "SETTINGS-TRANSPARENCY"), value: local.resolvedTransparency,
+                        draft: \.transparency, setting: \.transparency, help: "SETTINGS-TRANSPARENCY")
+            Text(workflowText(language, "chat.displayPreferencesPanel.glassHelp"))
+                .font(.caption).foregroundStyle(.secondary)
+            Button(workflowText(language, "chat.displayPreferencesPanel.restoreGlassDefaults")) {
+                glassPreview.tint = nil
+                glassPreview.transparency = nil
+                changeLocal { $0.tint = nil; $0.transparency = nil }
+            }.workbenchHelp("SETTINGS-READABILITY").disabled(!supportsNativeGlass)
             appearancePreview(for: state.preferences.preferredColorScheme ?? hostScheme)
         }.disabled(state.hasInvalidStoredRecord)
     }

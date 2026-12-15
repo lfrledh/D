@@ -69,7 +69,6 @@ struct WorkbenchAppearance: Codable, Equatable {
     var lightweight = false
     var local: WorkbenchLocalAppearance? = nil
     var readability: WorkbenchReadabilitySettings? = nil
-    var resolvedReadability: WorkbenchReadabilitySettings { readability ?? .init() }
 
     func palette(for colorScheme: ColorScheme) -> WorkbenchPalette {
         colorScheme == .dark ? dark : light
@@ -120,6 +119,7 @@ struct WorkbenchResolvedAppearance {
     let legacyBlend: Double?
     let readability: WorkbenchReadabilitySettings
     let nativeTintOpacity: Double
+    let backingOpacity: Double
 
     init(preferences: ChatDisplayPreferences, scheme: ColorScheme, reduceMotion: Bool,
          reduceTransparency: Bool, increasedContrast: Bool) {
@@ -129,10 +129,12 @@ struct WorkbenchResolvedAppearance {
         palette = appearance.palette(for: self.scheme)
         effects = WorkbenchEffectsPolicy(appearance: appearance, reduceMotion: reduceMotion,
             reduceTransparency: reduceTransparency, increasedContrast: increasedContrast)
-        nativeTintOpacity = WorkbenchDesign.Glass.tint
+        let material = appearance.local ?? .init()
+        nativeTintOpacity = material.resolvedTint
+        backingOpacity = 1 - material.resolvedTransparency
         nativeGlass = effects.usesCanvasBlend && appearance.local?.material == .glass
         legacyBlend = appearance.local == nil ? (effects.usesCanvasBlend ? appearance.backgroundTransparency : 0) : nil
-        readability = effects.usesCanvasBlend ? appearance.resolvedReadability : .init()
+        readability = .init()
     }
 }
 
@@ -313,8 +315,34 @@ private extension Color {
     }
 }
 
+/// A drag previews the two scalar values only, never a pending preferences record.
+/// Retained panels and the main window share the same settings owner.
+@MainActor @Observable final class WorkbenchGlassPreview {
+    private static let previews = NSMapTable<ChatDisplayPreferencesState, WorkbenchGlassPreview>.weakToStrongObjects()
+    static func forOwner(_ state: ChatDisplayPreferencesState) -> WorkbenchGlassPreview {
+        if let preview = previews.object(forKey: state) { return preview }
+        let preview = WorkbenchGlassPreview()
+        previews.setObject(preview, forKey: state)
+        return preview
+    }
+
+    var tint: Double?
+    var transparency: Double?
+
+    func applying(to preferences: ChatDisplayPreferences) -> ChatDisplayPreferences {
+        guard tint != nil || transparency != nil else { return preferences }
+        var candidate = preferences
+        var appearance = candidate.resolvedAppearance
+        if let tint { appearance.local?.tint = tint }
+        if let transparency { appearance.local?.transparency = transparency }
+        candidate.appearance = appearance
+        return candidate
+    }
+}
+
 private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
     let shape: S
+    @Environment(\.workbenchAppearanceState) private var state
     @State private var group = UUID().uuidString
     @Environment(\.workbenchSurfaceGroup) private var inheritedGroup
     @Environment(\.workbenchSurfaceRole) private var role
@@ -327,7 +355,9 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         let appearance = preferences.resolvedAppearance
-        let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: colorScheme,
+        let owner = state ?? background?.presentationState
+        let live = owner.map { WorkbenchGlassPreview.forOwner($0).applying(to: preferences) } ?? preferences
+        let resolved = WorkbenchResolvedAppearance(preferences: live, scheme: colorScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
         let palette = resolved.palette, effects = resolved.effects, native = resolved.nativeGlass
         content
@@ -335,14 +365,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
             .foregroundStyle(palette.foregroundColor)
             .background {
                 Group {
-                    if native {
-                        if resolved.readability.enabled && resolved.readability.amount > 0 {
-                            WorkbenchLocalSurface(owner: background, palette: palette, readabilityOnly: true,
-                                surfaceGroup: inheritedGroup ?? group, surfaceRole: role, readability: resolved.readability,
-                                contour: { rect, inset in shape.inset(by: inset).path(in: rect).cgPath })
-                                .clipShape(shape)
-                        } else { Color.clear }
-                    }
+                    if native { Color.clear }
                     else if let local = appearance.local {
                         WorkbenchLocalSurface(owner: background, palette: palette, strength: 0,
                             drawsGlass: effects.usesCanvasBlend && local.material == .glass,

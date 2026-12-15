@@ -37,6 +37,56 @@ import Testing
         #expect(glass.nativeTintOpacity == WorkbenchDesign.Glass.tint)
     }
 
+    @Test func storedClarityAndEnhancementStayDecodedButInert() throws {
+        let id = "D.Glass.Tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: id))
+        defer { defaults.removePersistentDomain(forName: id) }
+        var old = ChatDisplayPreferences()
+        old.appearance?.local?.strength = 0.19
+        old.appearance?.readability = .init(enabled: true, amount: 1)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let bytes = try encoder.encode(old)
+        defaults.set(bytes, forKey: ChatDisplayPreferences.storageKey)
+        let state = ChatDisplayPreferencesState(settings: defaults)
+        #expect(state.preferences == old)
+        let glass = WorkbenchResolvedAppearance(preferences: state.preferences, scheme: .light,
+            reduceMotion: false, reduceTransparency: false, increasedContrast: false)
+        #expect(!glass.readability.enabled)
+        #expect(glass.nativeTintOpacity == WorkbenchDesign.Glass.tint)
+        #expect(glass.backingOpacity == 1 - WorkbenchDesign.Glass.transparency)
+        let draft = WorkbenchGlassPreview.forOwner(state)
+        draft.tint = 0.02
+        draft.transparency = 0.44
+        let preview = ChatDisplayPreferencesPanel(state: state).previewPreferences(for: .dark)
+        #expect(preview.appearance?.local?.tint == 0.02)
+        #expect(preview.appearance?.local?.transparency == 0.44)
+        #expect(WorkbenchGlassPreview.forOwner(ChatDisplayPreferencesState()).tint == nil)
+        draft.tint = nil
+        draft.transparency = nil
+        #expect(draft.applying(to: old) == old)
+        #expect(ChatDisplayPreferencesState(settings: defaults).preferences == old)
+        #expect(defaults.data(forKey: ChatDisplayPreferences.storageKey) == bytes)
+        try #require(state.update(preview))
+        var reopened = ChatDisplayPreferencesState(settings: defaults).preferences
+        #expect(reopened == preview)
+        reopened.appearance?.local?.tint = nil
+        reopened.appearance?.local?.transparency = nil
+        #expect(reopened.appearance == old.appearance)
+    }
+
+    @Test func glassSettingsAreIndependentAndRejectOutOfRangeValues() {
+        for value in [-0.01, 0, 0.43, 1, 1.01, .infinity, .nan] {
+            let expected = value.isFinite && value >= 0 && value <= 1
+            #expect(WorkbenchLocalAppearance(tint: value).isValid == expected)
+            #expect(WorkbenchLocalAppearance(transparency: value).isValid == expected)
+        }
+        var preferences = ChatDisplayPreferences()
+        preferences.appearance?.lightweight = true
+        #expect(!WorkbenchResolvedAppearance(preferences: preferences, scheme: .light, reduceMotion: false,
+                                             reduceTransparency: false, increasedContrast: false).nativeGlass)
+    }
+
     @Test func finiteKeyboardBindingsRejectConflictsReservedKeysAndRoundTrip() throws {
         var keys = WorkflowKeyboardPreferences()
         #expect(keys.isValid)

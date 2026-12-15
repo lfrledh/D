@@ -12,10 +12,16 @@ struct WorkbenchLocalAppearance: Codable, Equatable, Sendable {
     enum Material: String, Codable, Sendable { case glass, solid }
     var version = 1
     var material: Material = .glass
-    var strength = 0.55
+    var strength = 0.55   // Decode legacy records without migrating their contents.
+    var tint: Double?
+    var transparency: Double?
     var wallpaper: String?
+    var resolvedTint: Double { tint ?? WorkbenchDesign.Glass.tint }
+    var resolvedTransparency: Double { transparency ?? WorkbenchDesign.Glass.transparency }
     var isValid: Bool {
         version == 1 && strength.isFinite && (0...1).contains(strength)
+            && (tint.map { $0.isFinite && (0...1).contains($0) } ?? true)
+            && (transparency.map { $0.isFinite && (0...1).contains($0) } ?? true)
             && (wallpaper == nil || Self.isOwnedName(wallpaper!))
     }
     static func isOwnedName(_ name: String) -> Bool {

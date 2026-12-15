@@ -649,7 +649,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         let before = children(host), surfaces = before.compactMap { $0 as? WorkbenchBackgroundNSView }
-        try #require(!surfaces.isEmpty, "The panel exposes a local readability surface when enabled")
+        #expect(!surfaces.contains { $0.readability.enabled })
         #expect(surfaces.allSatisfy { $0.owner === owner && $0.contour != nil && $0.hitTest(.zero) == nil })
         let inputs = before.compactMap { $0 as? NSTextField }; #expect(!inputs.isEmpty)
         preferences.appearance?.local?.strength = 1
@@ -659,8 +659,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let after = children(host)
         #expect(inputs.allSatisfy { input in after.contains { $0 === input } })
         let updatedPanels = after.compactMap { $0 as? WorkbenchBackgroundNSView }
-        try #require(!updatedPanels.isEmpty)
-        #expect(updatedPanels.allSatisfy { $0.owner === owner && $0.readability.amount == 0.65 })
+        #expect(updatedPanels.allSatisfy { $0.owner === owner && !$0.readability.enabled })
     }
 
     @Test func nestedPresentationOwnsItsCanvasAcrossTheRetainedBoundary() async throws {
@@ -1058,6 +1057,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         await model.chatDisplaySettings.importWallpaper(wallpaper)
         var readabilityPreferences = model.chatDisplaySettings.preferences
         readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        readabilityPreferences.appearance?.local?.transparency = 0.5
         try #require(model.chatDisplaySettings.update(readabilityPreferences))
         let operation = try #require(WorkflowRegistry.standard.definitions.first {
             QuickCategory.category(for:$0.id) == category && $0.fields.contains { ["task","promptText"].contains($0.id) }
@@ -1124,7 +1124,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         try await settle()
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let canvas = try #require(surfaces.first { $0.isCanvas }), owner = try #require(canvas.owner)
-        try #require(owner.image != nil && surfaces.contains { !$0.isCanvas && $0.readability.enabled })
+        try #require(owner.image != nil && surfaces.contains { !$0.isCanvas && !$0.readability.enabled })
         #expect(surfaces.allSatisfy { $0.owner === owner })
         let nativeInputs = descendants(host).compactMap { $0 as? NSTextView }
         let nativePlayers = descendants(host).filter { String(describing:type(of:$0)).contains("AVPlayer") }
@@ -1178,6 +1178,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         await state.importWallpaper(wallpaper)
         var readabilityPreferences = state.preferences
         readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        readabilityPreferences.appearance?.local?.transparency = 0.5
         try #require(state.update(readabilityPreferences))
         func content() -> some View {
             WorkflowCanvasView(controller: controller, onTextModel: {}, onImageModel: {},
@@ -1201,7 +1202,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let anchor = original.rawPoint(screenPoint: mouse, offset: offset)
         let surfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
         let owner = try #require(surfaces.first(where: { $0.isCanvas })?.owner)
-        try #require(surfaces.contains { !$0.isCanvas && $0.readability.enabled })
+        try #require(surfaces.contains { !$0.isCanvas && !$0.readability.enabled })
         let buildsBefore = owner.glassFields.builds
         var glassUpdates: [String: Int] = [:]
         WorkbenchGlassUpdateProbe.event = { glassUpdates[$0, default: 0] += 1 }
@@ -1237,11 +1238,11 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(glassUpdates["refresh", default: 0] < 80,
             "Four accumulated events must not rebuild the optical background at every intermediate native notification")
         let finalSurfaces = descendants(host).compactMap { $0 as? WorkbenchBackgroundNSView }
-            .filter { !$0.isCanvas && $0.readability.enabled }
+            .filter { !$0.isCanvas && !$0.readability.enabled }
         try #require(!finalSurfaces.isEmpty)
         for surface in finalSurfaces {
             #expect(surface.owner === owner && !surface.bounds.isEmpty)
-            #expect(surfaces.contains { $0 === surface }, "Zoom retains readability surfaces across native layouts")
+            #expect(surfaces.contains { $0 === surface }, "Zoom retains glass backing surfaces across native layouts")
             #expect(owner.coordinates(for: surface).rect.size == surface.convert(surface.bounds, to: owner.root).size)
         }
         #expect(owner.decodeCount == 1)
@@ -1266,6 +1267,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         await state.importWallpaper(wallpaper)
         var readabilityPreferences = state.preferences
         readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        readabilityPreferences.appearance?.local?.transparency = 0.5
         try #require(state.update(readabilityPreferences))
         func content(_ zoom: CGFloat) -> some View {
             WorkflowGraphSurface(controller: controller, graph: controller.graph,
@@ -1349,6 +1351,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         await state.importWallpaper(wallpaper)
         var readabilityPreferences = state.preferences
         readabilityPreferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        readabilityPreferences.appearance?.local?.transparency = 0.5
         try #require(state.update(readabilityPreferences))
         func content(_ zoom:CGFloat) -> some View {
             RetainedContentHost(content:WorkflowGraphSurface(controller:controller,graph:controller.graph,
