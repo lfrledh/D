@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前施工线 · D 1.0 产品级修复
+## 当前施工线 · D-UI-GLASS-04
+
+2026-12-15 · [统一玻璃与外观设置](tasks/D-UI-GLASS-04.md) · 从施工分支 `86cf89b1` 开始。单独测试配置，保留 D 1.0 候选和用户数据，不合 main。问题表 R066。
+
+## 上一批 · D 1.0 产品级修复
 
 2026-12-13 · `codex/ui-consolidated-20261020` · [两轮试用与 P19–P80 逐项核查](tasks/D-1.0-plan.zh-CN.md#两轮试用核对与处置) · [七项产品选择](tasks/D-1.0-plan.zh-CN.md#需要产品决定的范围)。已串接原计划 13 个验收场景。独立 Release **1.0 · 2026.12.13-2328**，生产 `0e3c5416dbf05f1926ced5e2a7c5c17c776294ab`，资源 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。请直接打开 `D-Development/AgentTrials/D-REL-01/run-20261213-d1-product/candidates/0e3c5416dbf05f1926ced5e2a7c5c17c776294ab/D.app`，使用独立试用项目。
 
