@@ -2,7 +2,9 @@
 
 ## 当前施工线 · D-UI-GLASS-04
 
-2026-12-15 · [统一玻璃与外观设置](tasks/D-UI-GLASS-04.md) · 从施工分支 `86cf89b1` 开始。单独测试配置，保留 D 1.0 候选和用户数据，不合 main。问题表 R066。
+2026-12-15 · [统一玻璃与外观设置 · R066](tasks/D-UI-GLASS-04.md#记录) · `codex/ui-consolidated-20261020` 从 `86cf89b1` 接续，未合 main。**第 3 节停点**。底色 70% 配合允许的透明度档位，浅色条纹仍有三处低于 4.5。等待设计方裁定下一档试测范围。保留起测值 70% / 100%，不作为通过验收的默认值。
+
+试用包 **1.0 · 2026.12.15-1018**，生产 `8f2a67bcc69441dfdd2843ffbeb33257461a554d`。入口 `D-Development/AgentTrials/D-REL-01/run-20261215-glass04/candidates/8f2a67bcc69441dfdd2843ffbeb33257461a554d/D.app`，实图 `run-20261215-glass04/review/review.html`。保留旧包。1.0 修复线状态见下方。
 
 ## 上一批 · D 1.0 产品级修复
 
