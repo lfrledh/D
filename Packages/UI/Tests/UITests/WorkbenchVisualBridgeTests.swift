@@ -12,6 +12,8 @@ import Testing
                     preferences.theme = dark ? .dark : .light
                     var appearance = WorkbenchAppearance()
                     appearance.local = .init(); appearance.local?.material = .glass; appearance.local?.strength = strength
+                    appearance.local?.tint = 1 - strength
+                    appearance.local?.transparency = strength
                     preferences.appearance = appearance
                     let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: .light,
                         reduceMotion: restricted, reduceTransparency: restricted, increasedContrast: restricted)
@@ -20,6 +22,9 @@ import Testing
                     #expect(popup.palette == resolved.palette && popup.nativeGlass == resolved.nativeGlass)
                     #expect(popup.colorScheme == resolved.scheme)
                     #expect(abs(popup.nativeTint.alphaComponent - resolved.nativeTintOpacity) < 0.00001)
+                    #expect(resolved.nativeTintOpacity == 1 - strength)
+                    #expect(popup.backingOpacity == 1 - strength)
+                    #expect(resolved.backingOpacity == popup.backingOpacity)
                     #expect(popup.nativeGlass == !restricted)
                     #expect(!restricted || resolved.effects.morphAnimation == nil)
                 }

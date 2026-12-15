@@ -28,6 +28,7 @@ import SwiftUI
     let readability: WorkbenchReadabilitySettings
     var nativeGlass = false
     var tintOpacity = WorkbenchDesign.Glass.tint
+    var backingOpacity = 1 - WorkbenchDesign.Glass.transparency
     var pointSize: CGFloat = WorkbenchDesign.Font.body
     var colorScheme: ColorScheme = .light
     var increasedContrast = false
@@ -48,6 +49,7 @@ import SwiftUI
         return .init(owner: owner, palette: value.palette, strength: 0,
             drawsGlass: value.nativeGlass, legacyFill: value.legacyBlend.map { NSColor(value.palette.panelFill(canvasBlend: $0)) },
             readability: value.readability, nativeGlass: value.nativeGlass, tintOpacity: value.nativeTintOpacity,
+            backingOpacity: value.backingOpacity,
             pointSize: CGFloat(preferences.textPointSize), colorScheme: value.scheme, increasedContrast: value.increasedContrast)
     }
 }
@@ -260,7 +262,9 @@ private final class WorkbenchPopupDocument: NSView { override var isFlipped: Boo
         if usesNativeGlass {
             if nativeGlass.contentView !== foreground { nativeGlass.contentView = foreground }
             glass.isHidden = !style.readability.enabled || style.readability.amount == 0
-            layer?.backgroundColor = nil; layer?.borderWidth = 0
+            // The pane owns the same continuous corner radius as its glass subview.
+            layer?.backgroundColor = NSColor(style.palette.panelColor).withAlphaComponent(style.backingOpacity).cgColor
+            layer?.borderWidth = 0
         } else {
             if foreground.superview !== self { nativeGlass.contentView = nil; addSubview(foreground) }
             glass.isHidden = style.legacyFill != nil; layer?.backgroundColor = style.legacyFill?.cgColor

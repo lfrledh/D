@@ -395,6 +395,18 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
                     .allowsHitTesting(false)
             }
             .glassEffect(native ? .regular.tint(palette.canvasColor.opacity(resolved.nativeTintOpacity)) : .identity, in: shape)
+            .background {
+                // Outside glassEffect so the material can sample the opaque panel colour.
+                if native && resolved.backingOpacity > 0 {
+                    WorkbenchLocalSurface(owner: background, palette: palette, strength: 0, drawsGlass: false,
+                        surfaceGroup: inheritedGroup ?? group, surfaceRole: role,
+                        contour: { rect, inset in shape.inset(by: inset).path(in: rect).cgPath })
+                        .clipShape(shape)
+                        .opacity(resolved.backingOpacity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .animation(effects.duration.map { .easeInOut(duration: $0) }, value: palette)
     }
 
