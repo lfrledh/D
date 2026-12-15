@@ -758,7 +758,7 @@ public struct WorkflowCanvasView: View {
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true },
                     recheck: { presentWorkspacePlan(draft.target, mode: draft.mode) })
                     .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
-                    .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous), tint: .runPlan)
+                    .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
             } else if runSettingsVisible {
                 runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
             }
@@ -1442,7 +1442,7 @@ public struct WorkflowCanvasView: View {
                 .accessibilityIdentifier("workflow-records")
         }.font(.system(size: WorkbenchDesign.Font.body))
             .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
-            .workbenchPanel(in: Capsule(), tint: .runDock).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
+            .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
     }
     @ViewBuilder private var dockMainAction: some View {
         if controller.isRunning {

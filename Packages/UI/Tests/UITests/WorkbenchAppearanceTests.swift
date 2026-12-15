@@ -7,19 +7,16 @@ import Testing
 
 @Suite("Workbench appearance preferences")
 @MainActor struct WorkbenchAppearanceTests {
-    @Test func expandedSidebarTintInterpolatesBetweenMeasuredStops() {
-        let minimum = 0.70
-        let samples = [(-0.1, 0.85), (0, 0.85), (0.275, 0.775), (0.55, 0.70),
-                       (0.775, (0.70 + minimum) / 2), (1, minimum), (1.1, minimum)]
-        for (clarity, expected) in samples {
-            #expect(abs(WorkbenchPanelTint.expandedSidebar.opacity(strength: clarity) - expected) < 1e-9)
-            #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: clarity) - expected) < 1e-9)
-            #expect(abs(WorkbenchPanelTint.runPlan.opacity(strength: clarity) - expected) < 1e-9)
-            #expect(abs(WorkbenchPanelTint.runDock.opacity(strength: clarity) - expected) < 1e-9)
+    @Test func legacyClarityDoesNotSelectAnotherTint() {
+        for strength in [0.0, 0.275, 0.55, 0.775, 1.0] {
+            var preferences = ChatDisplayPreferences()
+            preferences.appearance?.local?.strength = strength
+            let surface = WorkbenchResolvedAppearance(preferences: preferences, scheme: .dark,
+                reduceMotion: false, reduceTransparency: false, increasedContrast: false)
+            #expect(surface.nativeTintOpacity == WorkbenchDesign.Glass.tint)
         }
-        #expect(abs(WorkbenchResolvedAppearance.nativeTintOpacity(strength: 0.55) - 0.1575) < 1e-9)
-        #expect(WorkbenchChildPanelSize.alert.tint == .standard)
-        #expect(WorkbenchChildPanelSize.settings.tint == .childPanel)
+        #expect(WorkbenchChildPanelSize.alert.isAlert)
+        #expect(!WorkbenchChildPanelSize.settings.isAlert)
     }
 
     @Test func childTintRequiresGlassInItsPresentingWindow() {
@@ -37,7 +34,7 @@ import Testing
         }
         let glass = selection(.glass)
         #expect(glass.nativeGlass)
-        #expect(abs(WorkbenchPanelTint.childPanel.opacity(strength: glass.strength) - 0.775) < 1e-9)
+        #expect(glass.nativeTintOpacity == WorkbenchDesign.Glass.tint)
     }
 
     @Test func finiteKeyboardBindingsRejectConflictsReservedKeysAndRoundTrip() throws {

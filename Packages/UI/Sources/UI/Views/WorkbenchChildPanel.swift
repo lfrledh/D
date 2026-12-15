@@ -122,13 +122,13 @@ public struct WorkbenchChildPanelSize: Equatable {
     var height: CGFloat = 560
     var download = false
     var includesNavigationHeader = false
-    var tint: WorkbenchPanelTint = .childPanel
+    var isAlert = false
 
     private init(_ size: CGSize) { self.init(width: size.width, height: size.height) }
 
     static var alert: Self {
         var size = Self(width: 560, height: 300)
-        size.tint = .standard
+        size.isAlert = true
         return size
     }
 
@@ -539,8 +539,8 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
         let visual = WorkbenchVisualContext.child(in: owner, fallbackState: preferences, fallbackLanguage: language)
         visualContext = visual
         let gate = WorkbenchChildCloseGate()
-        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader, tint: size.tint).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
-        overlay.positionID = size.tint == .standard ? "alert" : "viewer"
+        overlay = WorkbenchChildOverlay(content: AnyView(WorkbenchChildSurface(content: content, gate: gate, title: title, includesNavigationHeader: size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visual))), gate: gate, size: size)
+        overlay.positionID = size.isAlert ? "alert" : "viewer"
         gate.commit = { [weak self] in self?.close() }
         WorkbenchPopupOverlay.dismissForNewPanel(on: owner)
         overlay.captureFocus(owner)
@@ -557,7 +557,7 @@ struct WorkbenchPanelTitleControl: NSViewRepresentable {
     }
     func setTitle(_ title: String) {
         self.title = title
-        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, includesNavigationHeader: overlay.size.includesNavigationHeader, tint: overlay.size.tint).modifier(WorkbenchVisualBridge(context: visualContext)))
+        overlay.host.rootView = AnyView(WorkbenchChildSurface(content: content, gate: overlay.gate, title: title, includesNavigationHeader: overlay.size.includesNavigationHeader).modifier(WorkbenchVisualBridge(context: visualContext)))
     }
     func orderFront() {
         guard let parent = overlay.superview else { return }
@@ -586,7 +586,6 @@ private struct WorkbenchChildSurface: View {
     let title: String
     @Environment(\.dLanguageStore) private var language
     let includesNavigationHeader: Bool
-    let tint: WorkbenchPanelTint
     var onSettingsLayout: ((Bool) -> Void)?
     @State private var hasSettingsContent = false
     private var contentClosesSheet: Bool { includesNavigationHeader || hasSettingsContent }
@@ -623,7 +622,7 @@ private struct WorkbenchChildSurface: View {
         .groupBoxStyle(WorkbenchSheetGroupStyle())
         .toggleStyle(.switch)
         .workbenchTheme(paintsCanvas: false)
-        .workbenchPanel(in: shape, tint: tint)
+        .workbenchPanel(in: shape)
         .onExitCommand { gate.requestClose() }
         .overlay {
             if gate.asksToClose {
@@ -773,7 +772,7 @@ private struct ChildPresentation: NSViewRepresentable {
             gate.commit = close
             let visual = WorkbenchVisualContext.child(in: window, cached: presentedBackground, environment: environment)
             presentedBackground = visual.background
-            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader, tint: nextSize.tint,
+            let surface = AnyView(WorkbenchChildSurface(content: nextContent, gate: gate, title: nextTitle, includesNavigationHeader: nextSize.includesNavigationHeader,
                 onSettingsLayout: { [weak self, weak gate] value in
                     guard let current = self?.overlay, current.gate === gate else { return }
                     current.contentIsSettings = value

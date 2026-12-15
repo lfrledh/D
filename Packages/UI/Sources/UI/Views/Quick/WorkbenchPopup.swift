@@ -27,6 +27,7 @@ import SwiftUI
     let legacyFill: NSColor?
     let readability: WorkbenchReadabilitySettings
     var nativeGlass = false
+    var tintOpacity = WorkbenchDesign.Glass.tint
     var pointSize: CGFloat = WorkbenchDesign.Font.body
     var colorScheme: ColorScheme = .light
     var increasedContrast = false
@@ -38,15 +39,15 @@ import SwiftUI
     }
     var foreground: NSColor { NSColor(palette.foregroundColor) }
     var accent: NSColor { NSColor(palette.accentColor) }
-    var nativeTint: NSColor { NSColor(palette.canvasColor).withAlphaComponent(WorkbenchResolvedAppearance.nativeTintOpacity(strength: strength)) }
+    var nativeTint: NSColor { NSColor(palette.canvasColor).withAlphaComponent(tintOpacity) }
     static func resolved(owner: WorkbenchBackgroundOwner?, preferences: ChatDisplayPreferences,
                          scheme: ColorScheme, reduceMotion: Bool, reduceTransparency: Bool,
                          increasedContrast: Bool) -> Self {
         let value = WorkbenchResolvedAppearance(preferences: preferences, scheme: scheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: increasedContrast)
-        return .init(owner: owner, palette: value.palette, strength: value.strength,
+        return .init(owner: owner, palette: value.palette, strength: 0,
             drawsGlass: value.nativeGlass, legacyFill: value.legacyBlend.map { NSColor(value.palette.panelFill(canvasBlend: $0)) },
-            readability: value.readability, nativeGlass: value.nativeGlass,
+            readability: value.readability, nativeGlass: value.nativeGlass, tintOpacity: value.nativeTintOpacity,
             pointSize: CGFloat(preferences.textPointSize), colorScheme: value.scheme, increasedContrast: value.increasedContrast)
     }
 }

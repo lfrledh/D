@@ -117,22 +117,9 @@ struct WorkbenchResolvedAppearance {
     let increasedContrast: Bool
     let effects: WorkbenchEffectsPolicy
     let nativeGlass: Bool
-    let strength: Double
     let legacyBlend: Double?
     let readability: WorkbenchReadabilitySettings
-    var nativeTintOpacity: Double { Self.nativeTintOpacity(strength: strength) }
-    static func nativeTintOpacity(strength: Double) -> Double { (1 - min(1, max(0, strength))) * 0.35 }
-
-    static func sidebarTintOpacity(strength: Double) -> Double {
-        typealias Tint = WorkbenchDesign.SidebarTint
-        let clarity = min(1, max(0, strength))
-        if clarity <= Tint.defaultClarity {
-            let fraction = clarity / Tint.defaultClarity
-            return Tint.mostOpaque + fraction * (Tint.atDefaultClarity - Tint.mostOpaque)
-        }
-        let fraction = (clarity - Tint.defaultClarity) / (1 - Tint.defaultClarity)
-        return Tint.atDefaultClarity + fraction * (Tint.mostTransparent - Tint.atDefaultClarity)
-    }
+    let nativeTintOpacity: Double
 
     init(preferences: ChatDisplayPreferences, scheme: ColorScheme, reduceMotion: Bool,
          reduceTransparency: Bool, increasedContrast: Bool) {
@@ -142,7 +129,7 @@ struct WorkbenchResolvedAppearance {
         palette = appearance.palette(for: self.scheme)
         effects = WorkbenchEffectsPolicy(appearance: appearance, reduceMotion: reduceMotion,
             reduceTransparency: reduceTransparency, increasedContrast: increasedContrast)
-        strength = appearance.local?.strength ?? 0.55
+        nativeTintOpacity = WorkbenchDesign.Glass.tint
         nativeGlass = effects.usesCanvasBlend && appearance.local?.material == .glass
         legacyBlend = appearance.local == nil ? (effects.usesCanvasBlend ? appearance.backgroundTransparency : 0) : nil
         readability = effects.usesCanvasBlend ? appearance.resolvedReadability : .init()
@@ -326,21 +313,8 @@ private extension Color {
     }
 }
 
-enum WorkbenchPanelTint {
-    case standard, expandedSidebar, childPanel, runPlan, runDock
-
-    func opacity(strength: Double) -> Double {
-        switch self {
-        case .standard: WorkbenchResolvedAppearance.nativeTintOpacity(strength: strength)
-        case .expandedSidebar, .childPanel, .runPlan, .runDock: WorkbenchResolvedAppearance.sidebarTintOpacity(strength: strength)
-        }
-    }
-
-}
-
 private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
     let shape: S
-    let tintRole: WorkbenchPanelTint
     @State private var group = UUID().uuidString
     @Environment(\.workbenchSurfaceGroup) private var inheritedGroup
     @Environment(\.workbenchSurfaceRole) private var role
@@ -356,7 +330,6 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
         let resolved = WorkbenchResolvedAppearance(preferences: preferences, scheme: colorScheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: contrast == .increased)
         let palette = resolved.palette, effects = resolved.effects, native = resolved.nativeGlass
-        let tint = tintRole.opacity(strength: resolved.strength)
         content
             .environment(\.workbenchSurfaceGroup, inheritedGroup ?? group)
             .foregroundStyle(palette.foregroundColor)
@@ -371,7 +344,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
                         } else { Color.clear }
                     }
                     else if let local = appearance.local {
-                        WorkbenchLocalSurface(owner: background, palette: palette, strength: local.strength,
+                        WorkbenchLocalSurface(owner: background, palette: palette, strength: 0,
                             drawsGlass: effects.usesCanvasBlend && local.material == .glass,
                             surfaceGroup: inheritedGroup ?? group, surfaceRole: role,
                             readability: resolved.readability,
@@ -398,7 +371,7 @@ private struct WorkbenchPanelModifier<S: InsettableShape>: ViewModifier {
                             radius: effects.usesCanvasBlend ? 8 : 0, y: effects.usesCanvasBlend ? 2 : 0)
                     .allowsHitTesting(false)
             }
-            .glassEffect(native ? .regular.tint(palette.canvasColor.opacity(tint)) : .identity, in: shape)
+            .glassEffect(native ? .regular.tint(palette.canvasColor.opacity(resolved.nativeTintOpacity)) : .identity, in: shape)
             .animation(effects.duration.map { .easeInOut(duration: $0) }, value: palette)
     }
 
@@ -433,8 +406,8 @@ extension View {
         workbenchPanel(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
-    func workbenchPanel<S: InsettableShape>(in shape: S, tint: WorkbenchPanelTint = .standard) -> some View {
-        modifier(WorkbenchPanelModifier(shape: shape, tintRole: tint))
+    func workbenchPanel<S: InsettableShape>(in shape: S) -> some View {
+        modifier(WorkbenchPanelModifier(shape: shape))
     }
 
     func workbenchMotion<Value: Equatable>(value: Value) -> some View {
