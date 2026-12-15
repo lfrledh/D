@@ -44,7 +44,10 @@ import SwiftUI
     static func resolved(owner: WorkbenchBackgroundOwner?, preferences: ChatDisplayPreferences,
                          scheme: ColorScheme, reduceMotion: Bool, reduceTransparency: Bool,
                          increasedContrast: Bool) -> Self {
-        let value = WorkbenchResolvedAppearance(preferences: preferences, scheme: scheme,
+        let active = owner?.presentationState.map {
+            WorkbenchGlassPreview.forOwner($0).applying(to: preferences)
+        } ?? preferences
+        let value = WorkbenchResolvedAppearance(preferences: active, scheme: scheme,
             reduceMotion: reduceMotion, reduceTransparency: reduceTransparency, increasedContrast: increasedContrast)
         return .init(owner: owner, palette: value.palette, strength: 0,
             drawsGlass: value.nativeGlass, legacyFill: value.legacyBlend.map { NSColor(value.palette.panelFill(canvasBlend: $0)) },

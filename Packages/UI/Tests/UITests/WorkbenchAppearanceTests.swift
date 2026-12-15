@@ -58,6 +58,12 @@ import Testing
         let draft = WorkbenchGlassPreview.forOwner(state)
         draft.tint = 0.02
         draft.transparency = 0.44
+        let owner = WorkbenchBackgroundOwner()
+        owner.presentationState = state
+        let popup = WorkbenchPopupStyle.resolved(owner: owner, preferences: old, scheme: .dark,
+            reduceMotion: false, reduceTransparency: false, increasedContrast: false)
+        #expect(abs(popup.nativeTint.alphaComponent - 0.02) < 0.00001)
+        #expect(abs(popup.backingOpacity - 0.56) < 0.00001)
         let preview = ChatDisplayPreferencesPanel(state: state).previewPreferences(for: .dark)
         #expect(preview.appearance?.local?.tint == 0.02)
         #expect(preview.appearance?.local?.transparency == 0.44)

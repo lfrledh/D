@@ -631,6 +631,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         var preferences = ChatDisplayPreferences(); var appearance = WorkbenchAppearance()
         appearance.local = WorkbenchLocalAppearance(); preferences.appearance = appearance
         preferences.appearance?.readability = .init(enabled: true, amount: 0.35)
+        preferences.appearance?.local?.transparency = 0.5
         func content() -> some View {
             VStack {
                 Button("Normal") {}.buttonStyle(WorkbenchGlassButtonStyle())
@@ -649,6 +650,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         for _ in 0..<20 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         func children(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + children($0) } }
         let before = children(host), surfaces = before.compactMap { $0 as? WorkbenchBackgroundNSView }
+        try #require(!surfaces.isEmpty)
         #expect(!surfaces.contains { $0.readability.enabled })
         #expect(surfaces.allSatisfy { $0.owner === owner && $0.contour != nil && $0.hitTest(.zero) == nil })
         let inputs = before.compactMap { $0 as? NSTextField }; #expect(!inputs.isEmpty)
@@ -659,6 +661,7 @@ private actor LocalGlassNoInference: InferenceEngine {
         let after = children(host)
         #expect(inputs.allSatisfy { input in after.contains { $0 === input } })
         let updatedPanels = after.compactMap { $0 as? WorkbenchBackgroundNSView }
+        try #require(!updatedPanels.isEmpty)
         #expect(updatedPanels.allSatisfy { $0.owner === owner && !$0.readability.enabled })
     }
 
