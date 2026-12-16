@@ -1,3 +1,4 @@
+import Darwin
 import DInference
 import Foundation
 import Testing
@@ -97,6 +98,33 @@ struct ChatTemporaryTests {
         for item in [other, resumed] {
             try await item.store.close()
             try item.discardClosedStore()
+        }
+        try await store.close()
+    }
+    @Test func sandboxMetadataDoesNotHideVerifiedCacheOrAuthorizeOtherFiles() async throws {
+        let (_, store, parent, _) = try await fixture()
+        func mark(_ url: URL, _ key: String) throws {
+            let data = Data("0083;00000000;Test;".utf8)
+            let result = data.withUnsafeBytes { setxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_CREATE | XATTR_NOFOLLOW) }
+            try #require(result == 0)
+        }
+        for item in ["verified", "unknownAttribute", "replaced"] {
+            var cache: ChatTemporaryStorage? = try await ChatTemporaryStorage.create(in: parent)
+            let root = try #require(cache?.root)
+            let project = root.appendingPathComponent("Session.dproject")
+            let manifest = project.appendingPathComponent("project.json")
+            try await cache?.store.close()
+            cache = nil
+            if item == "replaced" {
+                try Data(contentsOf: manifest).write(to: manifest, options: .atomic)
+            }
+            for url in [manifest, project.appendingPathComponent("Tasks"), project.appendingPathComponent(".project.lock")] {
+                try mark(url, "com.apple.quarantine")
+            }
+            if item == "unknownAttribute" { try mark(manifest, "org.example.unrelated") }
+            try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+            #expect(FileManager.default.fileExists(atPath: root.path) == (item != "verified"))
+            #expect(FileManager.default.fileExists(atPath: manifest.path) == (item != "verified"))
         }
         try await store.close()
     }

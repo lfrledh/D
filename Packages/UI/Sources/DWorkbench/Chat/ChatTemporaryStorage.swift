@@ -120,7 +120,10 @@ import Foundation
             let length = attrs.withUnsafeMutableBufferPointer { flistxattr(fd, $0.baseAddress, $0.count, 0) }
             guard length >= 0, attrs.prefix(length).split(separator: 0).allSatisfy({
                 let key = String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-                return key == "com.apple.provenance" || key == receiptName
+                // Sandbox-created files and directories may carry both system tags.
+                // Neither establishes ownership. Keep checking the lease, tree, inode
+                // and recorded digest below, and retain any unknown metadata.
+                return key == "com.apple.provenance" || key == "com.apple.quarantine" || key == receiptName
             }) else { return nil }
             var descendants: [CheckedEntry]?
             if isFolder {
