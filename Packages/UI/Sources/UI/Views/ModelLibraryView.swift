@@ -48,11 +48,7 @@ public struct ModelLibraryView: View {
         workflowText(language, "modelManagement." + key, fallback: fallback)
     }
     private var hasQueueWork: Bool {
-        model.snapshot?.downloads.contains { task in
-            task.state.isActive || task.state == .queued || task.state == .waitingRetry ||
-                task.preparationRunning == true || (task.state == .completed && task.hasPreparationConsent &&
-                    task.preparedResourceID == nil && task.postActionError == nil)
-        } == true
+        ModelAcquisitionPresentation.hasQueueWork(model.snapshot)
     }
     private var showsQueueControl: Bool {
         hasQueueWork || model.snapshot?.queueState == .paused || model.snapshot?.queueError != nil

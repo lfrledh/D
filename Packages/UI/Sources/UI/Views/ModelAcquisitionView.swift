@@ -6,11 +6,38 @@ enum ModelAcquisitionPresentation {
     static func hasEdits(_ selection: Set<String>, initial: [String], useTarget: Bool) -> Bool {
         useTarget || selection != Set(initial)
     }
+    static func hasQueueWork(_ snapshot: ModelLibrarySnapshot?) -> Bool {
+        guard let snapshot else { return false }
+        if snapshot.downloads.contains(where: { task in
+            task.state.isActive || task.state == .queued || task.state == .waitingRetry ||
+                task.preparationRunning == true || (task.state == .completed && task.hasPreparationConsent &&
+                    task.preparedResourceID == nil && task.postActionError == nil)
+        }) { return true }
+
+        // Cold open resets the scheduler, but individual pauses survive. Only
+        // offer Resume All for a current, recoverable owner, never stale history.
+        guard snapshot.queueState == .waitingForResume else { return false }
+        var seen = Set<ModelResourceID>()
+        for task in snapshot.downloads.reversed() {
+            guard seen.insert(task.resourceID).inserted, task.state == .paused,
+                  WorkbenchModelAvailability.offers(catalogID: task.catalogID),
+                  !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
+                  let resource = snapshot.resources.first(where: { $0.id == task.resourceID }),
+                  resource.control.downloadOwner?.matches(task) == true,
+                  resource.record.catalogID == task.catalogID,
+                  resource.record.storage == .managed, resource.record.availability == .available,
+                  ![.installed, .preparationRequired].contains(resource.record.state),
+                  [.partial, .unchecked, .invalid].contains(resource.control.fileState) else { continue }
+            return true
+        }
+        return false
+    }
     static func queueLabel(_ state: ModelDownloadQueueState?, hasWork: Bool) -> String {
         switch state {
         case .running: hasWork ? "modelManagement.queue.running" : "modelManagement.queue.idle"
         case .paused: "modelManagement.queue.paused"
-        case .waitingForResume, nil: "modelManagement.queue.waitingForResume"
+        case .waitingForResume: hasWork ? "modelManagement.queue.waitingForResume" : "modelManagement.queue.idle"
+        case nil: "modelManagement.queue.waitingForResume"
         }
     }
     static func taskMessageKey(_ state: ModelDownloadState) -> String {

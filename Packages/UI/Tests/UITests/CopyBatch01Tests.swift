@@ -14,6 +14,36 @@ import Testing
         #expect(ModelAcquisitionPresentation.queueLabel(.paused, hasWork: false) == "modelManagement.queue.paused")
     }
 
+    @Test func coldQueueOnlyOffersCurrentPausedDownloads() {
+        typealias Presentation = ModelAcquisitionPresentation
+        var snapshot = ModelLibrarySnapshot(revision: 1, rootURL: URL(fileURLWithPath: "/tmp"),
+            catalog: [], records: [], downloadCredentialConnected: false, copyProgress: nil)
+        #expect(!Presentation.hasQueueWork(snapshot))
+        #expect(Presentation.queueLabel(snapshot.queueState, hasWork: false) == "modelManagement.queue.idle")
+        var task = ModelDownloadTask(resourceID: .init(), catalogID: "fixture", recipeIdentity: "recipe", postAction: .filesOnly)
+        task.state = .paused
+        let record = ModelRecord(id: task.resourceID.modelID, catalogID: task.catalogID, revision: "fixture",
+            storage: .managed, state: .paused, availability: .available, downloadedBytes: 1, totalBytes: 3,
+            error: nil, directory: nil, activeLeaseCount: 0)
+        var control = ModelResourceControl(fileState: .partial, origin: .download)
+        control.downloadOwner = .init(task)
+        snapshot.downloads = [task]
+        snapshot.resources = [.init(record: record, control: control)]
+        #expect(Presentation.hasQueueWork(snapshot))
+        #expect(Presentation.queueLabel(snapshot.queueState, hasWork: true) == "modelManagement.queue.waitingForResume")
+        var stale = snapshot
+        stale.downloads[0].generation = UUID()
+        #expect(!Presentation.hasQueueWork(stale))
+        var active = snapshot
+        active.queueState = .running
+        #expect(!Presentation.hasQueueWork(active))
+        for state in [ModelResourceFileState.verified, .deleted, .deleting] {
+            control.fileState = state
+            snapshot.resources = [.init(record: record, control: control)]
+            #expect(!Presentation.hasQueueWork(snapshot))
+        }
+    }
+
     @Test func lowMemoryProgressUsesOnlyReportedSteps() {
         #expect(QuickRunStatus.lowMemory("low", progress: "11/50") == "low · 11/50")
         for invalid in ["", "warming", "1/0", "51/50", "-1/4", "1/2/3"] {
