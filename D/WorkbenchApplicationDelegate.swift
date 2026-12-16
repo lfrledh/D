@@ -220,8 +220,17 @@ final class WorkbenchApplicationDelegate: NSObject, NSApplicationDelegate, NSWin
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let closeGate else { return .terminateNow }
         guard !terminationPending else { return .terminateLater }
+        guard let closeGate else {
+            guard let checks = WorkbenchBootstrap.application.cancelEngineChecksForQuit() else { return .terminateNow }
+            terminationPending = true
+            Task { @MainActor in
+                await checks.value
+                terminationPending = false
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
         terminationPending = true
         Task { @MainActor [weak self] in
             var approved = await WorkbenchChildPanels.prepareForClosing(on: self?.workbenchWindow)

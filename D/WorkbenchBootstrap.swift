@@ -102,6 +102,17 @@ final class WorkbenchBootstrap {
     // Keep the one bootstrap owned by the app, including the queued URL.
     @ObservationIgnored private var launchTask: Task<Void, Never>?
 
+    @ObservationIgnored private var checkingEngines = false
+
+    // The project close gate is installed only after engine checks have joined.
+    // Do not cancel an authorization sheet or a store open as if it were a scan.
+    func cancelEngineChecksForQuit() -> Task<Void, Never>? {
+        guard checkingEngines, let launchTask else { return nil }
+        isTerminating = true
+        launchTask.cancel()
+        return launchTask
+    }
+
     func requestStart() {
         guard model == nil, launchTask == nil, !loading, !isTerminating else { return }
         launchTask = Task { @MainActor in
@@ -235,6 +246,8 @@ final class WorkbenchBootstrap {
                 guard !isTerminating else { throw CancellationError() }
                 return value
             }
+            checkingEngines = true
+            defer { checkingEngines = false }
             async let audio = scan(.stableAudio, accessRoot)
             async let music = scan(.mrt2Music, accessRoot)
             async let ace = scan(.aceMusic, accessRoot)
@@ -245,6 +258,7 @@ final class WorkbenchBootstrap {
                 = try await (audio, music, ace, video, external, pitch)
             try Task.checkCancellation()
             guard !isTerminating else { throw CancellationError() }
+            checkingEngines = false
             let engine = availability.engine
             let musicEngine = musicAvailability.engine
             let videoEngine = videoAvailability.engine
@@ -362,6 +376,10 @@ final class WorkbenchBootstrap {
             // Ordinary launch remains at the project chooser. A recent project opens only
             // after an explicit selection; Finder open requests above retain their meaning.
         } catch {
+            if isTerminating, error is CancellationError {
+                Self.lifecycleLog.notice("Startup cancelled before engine activation")
+                return
+            }
             Self.logFailure("startup", error)
             startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
         }
@@ -507,10 +525,6 @@ final class WorkbenchBootstrap {
     /// Closing a project/window or the model sheet alone must not cancel downloads.
     func prepareQuickForTermination() async -> Bool {
         isTerminating = true
-        if model == nil, let launchTask {
-            launchTask.cancel()
-            await launchTask.value
-        }
         // Both project owners can have independent Viewer annotation drafts.
         // Resolve them before any save, cancellation, or viewer suspension.
         guard model?.hasPendingEditor != true, quickModel?.hasPendingEditor != true else {

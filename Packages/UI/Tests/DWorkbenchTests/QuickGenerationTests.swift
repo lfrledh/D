@@ -952,6 +952,53 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
     }
 
+    @Test func onlyFirstBatchItemFitsAndRetryPreservesItsOutput() async throws {
+        let (store, engine, seed, canvas) = try await fixture()
+        seed.setAttempts(3, draftID: try #require(seed.draft?.id))
+        try await seed.flush()
+        let draft = try #require(seed.draft)
+        var ledger = seed.state
+        ledger.runs = (0..<9_999).map { _ in
+            QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .completed,
+                           outputs: [:], candidates: [], issue: nil)
+        }
+        try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        let quick = QuickGenerationController(store: store) { canvas.services }
+        await quick.load()
+        quick.start(); await quick.waitForCompletion()
+        try #require(quick.state.runs.count == 10_000)
+        let kept = try #require(quick.state.runs.last)
+        #expect(kept.status == .completed && kept.attemptIndex == 1 && !kept.outputs.isEmpty)
+        #expect(quick.errorCode == "project.failure.quickRecordSizeLimit")
+        #expect(quick.saveIssue == nil)
+        quick.retryAttempt(kept.id); await quick.waitForCompletion()
+        #expect(await engine.requests.count == 1)
+        try await quick.prepareForTermination()
+        try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.quickCreationState()
+        #expect(saved.runs.count == 10_000 && saved.runs.last == kept)
+        try await reopened.close()
+    }
+
+    @Test func quickPublicationChecksEncodedBytesAtTheLimit() async throws {
+        let (store, _, seed, canvas) = try await fixture()
+        try await seed.flush()
+        let draft = try #require(seed.draft)
+        var ledger = seed.state
+        ledger.runs = [QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: .failed,
+                                     outputs: [:], candidates: [], issue: "")]
+        let limit = 16 * 1_024 * 1_024
+        let remaining = limit - (try ledger.checkedPublication().count)
+        ledger.runs[0].issue = String(repeating: "a", count: remaining - 1)
+        #expect(try ledger.checkedPublication().count == limit - 1)
+        ledger.runs[0].issue?.append("a")
+        #expect(try ledger.checkedPublication().count == limit)
+        ledger.runs[0].issue?.append("a")
+        #expect(throws: WorkflowIssue.self) { try ledger.checkedPublication() }
+        try await canvas.close(); try await store.close()
+    }
+
     @Test func fullQuickLedgerDoesNotStartOrCreatePhantomRuns() async throws {
         let (store, engine, seed, canvas) = try await fixture()
         try await seed.flush()
