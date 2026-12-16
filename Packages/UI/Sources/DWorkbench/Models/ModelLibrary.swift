@@ -1400,9 +1400,6 @@ public actor ModelLibrary {
 
     private func performInstallation(_ id: ModelID) async throws {
         let entry = try entry(for: id)
-        // Recheck after restart/resume. Keep the existing typed per-task
-        // failure and retry history if other applications used the space.
-        if activeDownload?.resource == id { try requireQueueSpace() }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         let installations = try root.child("Installations", create: true)
         if try Self.exists(id.description, in: installations) {
@@ -1432,6 +1429,7 @@ public actor ModelLibrary {
                         }
                     }
                 }
+                if activeDownload?.resource == id { try requireQueueSpace() }
                 try requireSpace(entry.totalBytes - min(entry.totalBytes, stored.record.downloadedBytes))
                 for file in entry.files {
                     if self.disk.records.first(where: { $0.record.id == id })?.files[file.path] == nil {
@@ -1462,6 +1460,9 @@ public actor ModelLibrary {
             verified(id, directory: candidate, files: files)
             return
         }
+        // Check the remaining queue before writing, but not when verifying
+        // an already published installation to recover its missing receipt.
+        if activeDownload?.resource == id { try requireQueueSpace() }
         let content = try stagingContent(id, create: true)
         let existing = try content.entries(expectedPaths: Set(entry.files.map(\.path)))
         for (path, identity) in existing {

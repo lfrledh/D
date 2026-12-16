@@ -350,6 +350,31 @@ struct DownloadManagementTests {
         #expect(await transport.requests == 1)
         try await library.shutdown()
     }
+    @Test func publishedReceiptRecoveryDoesNotNeedSpaceForTheNextQueuedDownload() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let fault = FixtureFault(), transport = FixtureTransfer(f.contents, gated: true)
+        let catalog = [entry(f, id: "published"), entry(f, id: "next")]
+        do {
+            let library = try await self.library(f, transport: transport, catalog: catalog, fault: fault)
+            try await library.configureRoot(at: f.destination)
+            _ = try await library.enqueueDownloads(["published", "next"], postAction: .register)
+            fault.arm("completion.beforeWrite"); await transport.openGate()
+            let stopped = try await wait(library) { $0.queueError != nil && $0.downloads[0].state != .downloading }
+            #expect(stopped.resources[0].control.fileState == .verified)
+            #expect(stopped.downloads[1].state == .queued)
+            fault.clear(); try await library.shutdown()
+        }
+        let count = await transport.requests
+        let reopened = try await ModelLibrary(stateDirectory: f.state, catalog: catalog, transport: transport,
+                                              availableBytesOverride: 1)
+        try await reopened.resumeQueue(includePaused: true)
+        let after = try await wait(reopened) { $0.downloads[1].state == .failed }
+        #expect(after.downloads[0].state == .completed)
+        #expect(after.records[0].registrationState == .registered)
+        #expect(await transport.requests == count)
+        try await reopened.shutdown()
+    }
+
     @Test(arguments: ["completion.beforeWrite", "registration.beforeWrite"])
     func completionAndRegistrationSaveFailuresStayDistinct(point: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
