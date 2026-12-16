@@ -43,6 +43,11 @@ class TextNodes(unittest.TestCase):
                       num_key_value_heads=2, vocab_size=151936, max_position_embeddings=32768,
                       intermediate_size=4864)
         validate(node, config, files)
+        bf16 = dict(node, bits=0)
+        unquantized = {k:v for k,v in config.items() if k != "quantization"}
+        validate(bf16, unquantized, files)
+        with self.assertRaisesRegex(ValueError, "quantization"):
+            validate(bf16, dict(unquantized, quantization=None), files)
         for key in ("num_key_value_heads", "vocab_size", "num_hidden_layers", "intermediate_size"):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 validate(node, dict(config, **{key: True}), files)

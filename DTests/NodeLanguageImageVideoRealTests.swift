@@ -197,6 +197,8 @@ struct NodeLanguageImageVideoRealTests {
                         "attemptID": candidate.attemptID.uuidString,
                         "assetID": output.assetID.uuidString,
                         "mediaPath": media.0.path,
+                        "promptSHA256": Self.sha256(Data(input.prompt.utf8)),
+                        "fileSHA256": Self.sha256(try Data(contentsOf: media.0)),
                         "seed": candidate.seed,
                     ])
                 }
@@ -209,6 +211,7 @@ struct NodeLanguageImageVideoRealTests {
                     processedEvidence.append([
                         "themeID": theme.themeID,
                         "sourceCandidateID": candidate.id.uuidString,
+                        "fileSHA256": Self.sha256(try Data(contentsOf: media.0)),
                         "assetID": processed.assetID.uuidString,
                         "mediaPath": media.0.path,
                     ])
@@ -594,8 +597,8 @@ struct NodeLanguageImageVideoRealTests {
     }
 
     private static func makeTestRoot(caseName: String) throws -> URL {
-        let support = try FileManager.default.url(for: .applicationSupportDirectory,
-            in: .userDomainMask, appropriateFor: nil, create: true)
+        let support = try ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let parent = support.appendingPathComponent("D/NodeLanguageMediaAcceptance", isDirectory: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let root = parent.appendingPathComponent(caseName + "-" + UUID().uuidString, isDirectory: true)

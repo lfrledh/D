@@ -151,6 +151,23 @@ struct AudioDeploymentIsolationTests {
         await session.shutdown()
     }
 
+    @Test(arguments: ["provider/d_ace_prepare.py", "provider/d_ace_ssd.py"])
+    func incompleteACEPackageCannotOfferPreparation(missing: String) throws {
+        let fixture = try TinyBundledEngine(family: .aceMusic)
+        defer { fixture.remove() }
+        let bundle = fixture.engine.providerScript.deletingLastPathComponent().deletingLastPathComponent()
+        let url = bundle.appendingPathComponent("engine.json")
+        var manifest = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let files = try #require(manifest["files"] as? [[String: Any]])
+        try FileManager.default.removeItem(at: bundle.appendingPathComponent(missing))
+        manifest["files"] = files.filter { ($0["path"] as? String) != missing }
+        try JSONSerialization.data(withJSONObject: manifest).write(to: url, options: .atomic)
+        do {
+            _ = try BundledAudioEngine.resolve(resourceDirectory: bundle.deletingLastPathComponent(), family: .aceMusic)
+            Issue.record("Incomplete ACE engine")
+        } catch { #expect(String(describing: error).contains(missing)) }
+    }
+
     @Test func changedPitchEngineDoesNotBlockOtherBackends() async throws {
         let fixture = try TinyBundledEngine(family: .pitch)
         defer { fixture.remove() }
@@ -196,7 +213,7 @@ private struct TinyBundledEngine {
         let music = family == .mrt2Music
         let bundle = resources.appendingPathComponent(family.directory)
         let provider = family.script
-        let files = family == .pitch ? family.required : family == .externalVideo ? [
+        let files = (family == .pitch || family == .aceMusic) ? family.required : family == .externalVideo ? [
             "python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
             "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal", "native/ffmpeg", "native/ffprobe",
             "provider/Resources/h3-fl2va-bf16.json", "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",

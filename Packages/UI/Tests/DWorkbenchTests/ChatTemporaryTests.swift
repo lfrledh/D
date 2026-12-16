@@ -100,6 +100,17 @@ struct ChatTemporaryTests {
         }
         try await store.close()
     }
+    @Test func unknownMaterialInsideTemporaryCacheStopsCleanup() async throws {
+        let (owner, _, parent, _) = try await fixture()
+        let child = try await owner.startTemporaryChat(in: parent)
+        let chat = try #require(child.chat)
+        let file = chat.store.rootURL.appendingPathComponent("Audio/unknown")
+        try Data("unrelated".utf8).write(to: file, options: .withoutOverwriting)
+        try await owner.endTemporaryChat()
+        #expect(try Data(contentsOf: file) == Data("unrelated".utf8))
+        #expect(await owner.cancelAndCloseProject())
+    }
+
     @Test func cleanupUnlinksOwnedLinkAndPreservesExternalTarget() async throws {
         let (_, store, parent, _) = try await fixture()
         let owned = try await ChatTemporaryStorage.create(in: parent)

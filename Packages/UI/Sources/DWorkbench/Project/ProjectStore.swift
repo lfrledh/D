@@ -2436,6 +2436,7 @@ public actor ProjectStore {
             }) { descriptor in
                 try beforeWrite?()
                 try bytes.withUnsafeBytes { try ProjectFiles.writeAll($0, to: descriptor) }
+                if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(descriptor, in: rootFD, bytes: bytes) }
             }
         } catch {
             if published { pendingManifest = (bytes, candidate) }
@@ -3915,7 +3916,7 @@ extension ProjectStore {
     /// an exclusive private directory, then check the captured identity again.
     public func retireArchivedSnapshots(_ ticket: HistoryArchive) async throws -> Int {
         guard ticket.owner == archiveOwner else { throw ProjectStoreError.externalModification }
-        try await ProjectBackup.verifyRecovery(at: ticket.backup.directory, id: ticket.backup.id, plan: ticket.plan)
+        let seal = try await ProjectBackup.verifyRecovery(at: ticket.backup.directory, id: ticket.backup.id, plan: ticket.plan)
         let dir = try ProjectFiles.openRelativeDirectory("Workflows", in: rootFD)
         defer { Darwin.close(dir) }
         let (ledger, all, selected) = try historySelection(dir)
@@ -3941,8 +3942,14 @@ extension ProjectStore {
                 defer { Darwin.close(fd) }
                 guard fstat(fd, &info) == 0, info.st_dev == item.identity.device, info.st_ino == item.identity.inode,
                       plainSnapshot(fd),
-                      try Self.workflowHash(ProjectFiles.read(relative: file, in: stage, limit: item.pointer.byteCount)) == item.pointer.sha256,
-                      unlinkat(stage, file, 0) == 0 else { throw ProjectStoreError.externalModification }
+                      try Self.workflowHash(ProjectFiles.read(relative: file, in: stage, limit: item.pointer.byteCount)) == item.pointer.sha256 else {
+                    throw ProjectStoreError.externalModification
+                }
+                let captured = AssetFileFingerprint(info)
+                try ProjectBackup.requireArchived(item.pointer, at: ticket.backup.directory, seal: seal)
+                try Task.checkCancellation()
+                guard fstatat(stage, file, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      captured == AssetFileFingerprint(info), unlinkat(stage, file, 0) == 0 else { throw ProjectStoreError.externalModification }
             } catch {
                 guard renameatx_np(stage, file, dir, file, UInt32(RENAME_EXCL)) == 0 else { throw ProjectFiles.error() }
                 return count
@@ -3969,6 +3976,7 @@ extension ProjectStore {
         var written: AssetFileFingerprint?
         try ProjectFiles.publish(in: directory, name: "\(pointer.generation.uuidString).json", replacing: false) { fd in
             try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+            if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: directory, bytes: data) }
             var info = stat()
             if fstat(fd, &info) == 0 { written = AssetFileFingerprint(info) }
         }
@@ -4148,6 +4156,7 @@ extension ProjectStore {
             guard errno == ENOENT else { throw ProjectFiles.error() }
             try ProjectFiles.publish(in: directory, name: filename, replacing: false) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: directory, bytes: data) }
             }
         }
         return rootURL.appendingPathComponent("WorkflowAssets/\(assetID.uuidString)/" + filename)

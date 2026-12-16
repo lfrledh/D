@@ -141,6 +141,22 @@ struct WorkflowValidatedReadTests {
         try await store.close()
     }
 
+    @Test func formerlyVerifiedArchiveCannotBeSwappedForAnotherDirectory() async throws {
+        let (store, _) = try await fixture()
+        let plan = try await store.backupPlan()
+        let pointer = try #require(await store.snapshot().workflowSnapshot)
+        let base = store.rootURL.deletingLastPathComponent()
+        let path = base.appendingPathComponent(UUID().uuidString + ".dbackup")
+        let receipt = try await ProjectBackup.create(plan, at: path)
+        let seal = try await ProjectBackup.verifyRecovery(at: path, id: receipt.id, plan: plan)
+        try ProjectBackup.requireArchived(pointer, at: path, seal: seal)
+        try FileManager.default.moveItem(at: path, to: base.appendingPathComponent(UUID().uuidString + ".dbackup"))
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try ProjectBackup.requireArchived(pointer, at: path, seal: seal) }
+        #expect(try await store.workflowState().archive != nil)
+        try await store.close()
+    }
+
     @Test func historyRetirementRequiresIntactArchiveAndSameOwner() async throws {
         let (store, original) = try await fixture()
         var current = original

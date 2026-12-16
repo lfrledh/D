@@ -226,7 +226,7 @@ def validate_new_config(node, config, files):
             return (q.get("bits"), q.get("group_size"), q.get("mode", "affine"))
         check(isinstance(quant, dict) and scheme(quant) == scheme(config["quantization_config"]),
               f"{ident}: quantization metadata disagrees")
-    check((not node["bits"] and quant is None) or (node["bits"] == 4 and quant and
+    check((not node["bits"] and "quantization" not in config) or (node["bits"] == 4 and quant and
           quant["bits"] == 4 and quant["group_size"] == 64 and quant.get("mode", "affine") == "affine"),
           f"{ident}: quantization mismatch")
 

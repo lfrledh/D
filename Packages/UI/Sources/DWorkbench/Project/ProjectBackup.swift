@@ -140,12 +140,55 @@ public enum ProjectBackup {
 
     /// Verification of a different, internally consistent package must never
     /// authorize discarding an edit. Compare every input, on the descriptor used to verify.
-    static func verifyRecovery(at backup: URL, id: UUID, plan: ProjectBackupPlan) async throws {
+    struct RecoverySeal: Sendable, Equatable {
+        let root: AssetFileFingerprint
+        let manifest: AssetFileFingerprint
+        let completion: AssetFileFingerprint
+
+        fileprivate init(_ directory: Int32) throws {
+            func fingerprint(_ descriptor: Int32) throws -> AssetFileFingerprint {
+                var info = stat()
+                guard fstat(descriptor, &info) == 0 else { throw ProjectStoreError.externalModification }
+                return AssetFileFingerprint(info)
+            }
+            root = try fingerprint(directory)
+            let m = try ProjectFiles.openRelativeFile(ProjectBackup.manifestName, in: directory)
+            defer { Darwin.close(m) }
+            let c = try ProjectFiles.openRelativeFile(ProjectBackup.markerName, in: directory)
+            defer { Darwin.close(c) }
+            manifest = try fingerprint(m)
+            completion = try fingerprint(c)
+        }
+    }
+
+    /// Match the particular backup just checked, including the selected file,
+    /// after moving the old generation aside and before unlinking that file.
+    static func requireArchived(_ pointer: WorkflowSnapshotPointer, at url: URL, seal: RecoverySeal) throws {
+        let root = try directory(url)
+        defer { Darwin.close(root) }
+        guard try RecoverySeal(root) == seal else { throw ProjectStoreError.externalModification }
+        let fd = try relativeFile(pointer.relativePath, in: root)
+        defer { Darwin.close(fd) }
+        let before = try identity(fd)
+        guard before.size == pointer.byteCount,
+              try digestFile(fd, expectedSize: UInt64(pointer.byteCount)) == pointer.sha256 else {
+            throw ProjectStoreError.externalModification
+        }
+        let now = try directory(url)
+        defer { Darwin.close(now) }
+        let leaf = try relativeFile(pointer.relativePath, in: now)
+        defer { Darwin.close(leaf) }
+        guard try RecoverySeal(now) == seal, try identity(leaf) == before else { throw ProjectStoreError.externalModification }
+    }
+
+    @discardableResult
+    static func verifyRecovery(at backup: URL, id: UUID, plan: ProjectBackupPlan) async throws -> RecoverySeal {
         let work = Task.detached(priority: .userInitiated) {
             let location = try absolute(backup)
             try rejectPartial(location)
             let root = try directory(location)
             defer { Darwin.close(root) }
+            let seal = try RecoverySeal(root)
             let manifest = try loadManifest(in: root)
             guard manifest.id == id, manifest.projectID == plan.projectID,
                   manifest.revision == plan.revision, manifest.missing.isEmpty,
@@ -158,9 +201,10 @@ public enum ProjectBackup {
             _ = try inspect(manifest: manifest, in: root, directory: location, verifyFiles: true)
             let now = try directory(location)
             defer { Darwin.close(now) }
-            guard try directoryIdentity(now) == directoryIdentity(root) else { throw ProjectStoreError.externalModification }
+            guard try RecoverySeal(now) == seal else { throw ProjectStoreError.externalModification }
+            return seal
         }
-        try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
     /// Copy only a verified project closure. Never acquire a write lock,

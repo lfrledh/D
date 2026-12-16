@@ -60,6 +60,7 @@ struct BundledAudioEngine: Sendable {
             switch self {
             case .aceMusic:
                 ["python/bin/python3", script, "provider/d_audio_access.py", model,
+                 "provider/d_ace_prepare.py", "provider/d_ace_ssd.py",
                  "provider/d_audio_ace_contract.py", "provider/d_audio_contract.py", "provider/d_audio_mrt2_contract.py", "provider/d_ace_offline_runtime.py",
                  "vendor/acestep/handler.py", "vendor/LICENSE"]
             case .externalVideo:

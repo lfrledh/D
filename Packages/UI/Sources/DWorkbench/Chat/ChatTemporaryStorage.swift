@@ -44,16 +44,16 @@ import Foundation
     }
     nonisolated private static let receiptName = "com.d.temporary-chat.v1"
     nonisolated private static let log = Logger(subsystem: "D", category: "TemporaryChat")
-    nonisolated private static func proof(_ file: Int32, _ root: Int32, _ bytes: Data) -> Data? {
+    nonisolated private static func proof(_ file: Int32, _ root: Int32, _ count: Int64, _ digest: SHA256.Digest) -> Data? {
         var f = stat(), d = stat()
         guard fstat(file, &f) == 0, fstat(root, &d) == 0, f.st_nlink == 1,
-              f.st_mode & S_IFMT == S_IFREG, f.st_size == bytes.count else { return nil }
+              f.st_mode & S_IFMT == S_IFREG, f.st_size == count else { return nil }
         var data = Data("\(d.st_dev):\(d.st_ino):\(f.st_dev):\(f.st_ino):".utf8)
-        data.append(contentsOf: SHA256.hash(data: bytes))
+        data.append(contentsOf: digest)
         return data
     }
     nonisolated static func markTemporaryFile(_ file: Int32, in root: Int32, bytes: Data) {
-        guard let tag = proof(file, root, bytes), tag.withUnsafeBytes({
+        guard let tag = proof(file, root, Int64(bytes.count), SHA256.hash(data: bytes)), tag.withUnsafeBytes({
             fsetxattr(file, receiptName, $0.baseAddress, $0.count, 0, XATTR_CREATE)
         }) == 0 else {
             log.error("Temporary cache ownership unavailable. Keep files on interrupted close.")
@@ -80,43 +80,108 @@ import Foundation
         }.value
     }
 
-    nonisolated private static func recoverOne(_ name: String, _ parent: Int32) throws {
+    private struct CheckedEntry: Sendable {
+        let name: String
+        let identity: AssetFileFingerprint
+        let children: [CheckedEntry]?
+    }
+
+    // Preflight the whole tree before any removal. Never follow a link or adopt an
+    // unmarked file just because its name happens to look like an app output.
+    nonisolated private static func checked(_ directory: Int32, scope: String) throws -> [CheckedEntry]? {
+        let names = Set(try ProjectFiles.directoryNames(directory))
+        switch scope {
+        case "Session.dproject":
+            let required: Set<String> = ["project.json", ".project.lock", "Audio", "Tasks"]
+            guard required.isSubset(of: names),
+                  names.isSubset(of: required.union(["quick-chat.json", "Workflows", "WorkflowAssets"])) else { return nil }
+        case "Audio", "Tasks": guard names.isEmpty else { return nil }
+        case "Workflows":
+            guard names.allSatisfy({ name in
+                UUID(uuidString: String(name.dropLast(5))).map { $0.uuidString + ".json" == name } == true
+            }) else { return nil }
+        case "WorkflowAssets":
+            guard names.allSatisfy({ UUID(uuidString: $0)?.uuidString == $0 }) else { return nil }
+        default: guard names.count == 1, names.first?.hasPrefix("content.") == true else { return nil }
+        }
+        var children = [CheckedEntry]()
+        for name in names.sorted() {
+            var info = stat()
+            guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
+            let identity = AssetFileFingerprint(info)
+            let isFolder = scope == "WorkflowAssets" ||
+                (scope == "Session.dproject" && ["Audio", "Tasks", "Workflows", "WorkflowAssets"].contains(name))
+            let fd = try isFolder ? ProjectFiles.openRelativeDirectory(name, in: directory) :
+                ProjectFiles.openRelativeFile(name, in: directory)
+            defer { Darwin.close(fd) }
+            var attrs = [CChar](repeating: 0, count: 512)
+            let length = attrs.withUnsafeMutableBufferPointer { flistxattr(fd, $0.baseAddress, $0.count, 0) }
+            guard length >= 0, attrs.prefix(length).split(separator: 0).allSatisfy({
+                let key = String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                return key == "com.apple.provenance" || key == receiptName
+            }) else { return nil }
+            var descendants: [CheckedEntry]?
+            if isFolder {
+                guard let inner = try checked(fd, scope: name) else { return nil }
+                descendants = inner
+            } else if name == ".project.lock" {
+                guard identity.byteCount == 0 else { return nil }
+            } else {
+                var buf = [UInt8](repeating: 0, count: 160)
+                let length = buf.withUnsafeMutableBytes { fgetxattr(fd, receiptName, $0.baseAddress, $0.count, 0, 0) }
+                guard length > 0 else { return nil }
+                let stream = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+                var hash = SHA256(), read: Int64 = 0
+                while let chunk = try stream.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+                    hash.update(data: chunk)
+                    read += Int64(chunk.count)
+                    guard read <= info.st_size else { return nil }
+                }
+                guard proof(fd, directory, read, hash.finalize()) == Data(buf.prefix(length)) else { return nil }
+            }
+            guard fstat(fd, &info) == 0, AssetFileFingerprint(info) == identity else { return nil }
+            children.append(.init(name: name, identity: identity, children: descendants))
+        }
+        return children
+    }
+
+    nonisolated private static func removeChecked(_ entries: [CheckedEntry], from directory: Int32) throws {
+        for entry in entries {
+            var info = stat()
+            guard fstatat(directory, entry.name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  AssetFileFingerprint(info) == entry.identity else { throw ProjectStoreError.externalModification }
+            if let children = entry.children {
+                let fd = try ProjectFiles.openRelativeDirectory(entry.name, in: directory)
+                defer { Darwin.close(fd) }
+                guard fstat(fd, &info) == 0, AssetFileFingerprint(info) == entry.identity else { throw ProjectStoreError.externalModification }
+                try removeChecked(children, from: fd)
+                guard fstatat(directory, entry.name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      info.st_dev == entry.identity.device, info.st_ino == entry.identity.inode else { throw ProjectStoreError.externalModification }
+            }
+            guard unlinkat(directory, entry.name, entry.children == nil ? 0 : AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
+        }
+    }
+
+    nonisolated private static func recoverOne(_ name: String, _ parent: Int32, closingLease: Int32? = nil) throws {
         let root = try ProjectFiles.openRelativeDirectory(name, in: parent)
         defer { Darwin.close(root) }
-        guard flock(root, LOCK_EX | LOCK_NB) == 0,
-              try ProjectFiles.directoryNames(root) == ["Session.dproject"] else { return }
+        if let closingLease {
+            var held = stat(), current = stat()
+            guard fstat(closingLease, &held) == 0, fstat(root, &current) == 0,
+                  held.st_dev == current.st_dev, held.st_ino == current.st_ino else { throw ProjectStoreError.externalModification }
+        } else if flock(root, LOCK_EX | LOCK_NB) != 0 { return }
+        guard try ProjectFiles.directoryNames(root) == ["Session.dproject"] else {
+            log.notice("Unrecognized temporary cache contents retained.")
+            return
+        }
         let project = try ProjectFiles.openRelativeDirectory("Session.dproject", in: root)
         defer { Darwin.close(project) }
-        let names = Set(try ProjectFiles.directoryNames(project))
-        let required: Set<String> = ["project.json", ".project.lock", "Audio", "Tasks"]
-        guard required.isSubset(of: names), names.isSubset(of: required.union(["quick-chat.json"])) else { return }
         let lock = try ProjectFiles.openRelativeFile(".project.lock", in: project)
         defer { Darwin.close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return }
-        func identity(_ parent: Int32, _ name: String) throws -> AssetFileFingerprint {
-            var info = stat()
-            guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
-            return AssetFileFingerprint(info)
-        }
-        var files = [String: AssetFileFingerprint]()
-        for item in names {
-            let identity = try identity(project, item)
-            files[item] = identity
-            if item == "Tasks" || item == "Audio" {
-                let d = try ProjectFiles.openRelativeDirectory(item, in: project)
-                defer { Darwin.close(d) }
-                guard try ProjectFiles.directoryNames(d).isEmpty else { return }
-            } else if item == ".project.lock" {
-                guard identity.byteCount == 0 else { return }
-            } else {
-                let file = try ProjectFiles.openRelativeFile(item, in: project)
-                defer { Darwin.close(file) }
-                var buf = [UInt8](repeating: 0, count: 160)
-                let n = buf.withUnsafeMutableBytes { fgetxattr(file, receiptName, $0.baseAddress, $0.count, 0, 0) }
-                guard n > 0 else { return }
-                let data = try ProjectFiles.read(relative: item, in: project, limit: ProjectStore.maximumChatStateBytes)
-                guard proof(file, project, data) == Data(buf.prefix(n)) else { return }
-            }
+        guard let files = try checked(project, scope: "Session.dproject") else {
+            log.notice("Retained unverified temporary cache.")
+            return
         }
         func stillHere(_ fd: Int32, in parent: Int32, _ item: String) -> Bool {
             var a = stat(), b = stat()
@@ -125,12 +190,7 @@ import Foundation
         }
         guard stillHere(root, in: parent, name), stillHere(project, in: root, "Session.dproject"),
               stillHere(lock, in: project, ".project.lock") else { throw ProjectStoreError.externalModification }
-        for item in ["quick-chat.json", "Audio", "Tasks", "project.json", ".project.lock"] where names.contains(item) {
-            guard try identity(project, item) == files[item] else { throw ProjectStoreError.externalModification }
-            guard unlinkat(project, item, item == "Audio" || item == "Tasks" ? AT_REMOVEDIR : 0) == 0 else {
-                throw ProjectFiles.error()
-            }
-        }
+        try removeChecked(files, from: project)
         guard stillHere(project, in: root, "Session.dproject"), unlinkat(root, "Session.dproject", AT_REMOVEDIR) == 0,
               stillHere(root, in: parent, name), unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
     }
@@ -142,43 +202,7 @@ import Foundation
         var info = stat()
         guard fstatat(parent, root.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
               info.st_dev == device, info.st_ino == inode, info.st_mode & S_IFMT == S_IFDIR else { throw ProjectStoreError.externalModification }
-        let fd = openat(parent, root.lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw ProjectFiles.error() }
-        defer { Darwin.close(fd) }
-        var opened = stat(); guard fstat(fd, &opened) == 0, opened.st_dev == device, opened.st_ino == inode else { throw ProjectStoreError.externalModification }
-        try Self.removeOwnedContents(fd, depth: 0)
-        guard fstatat(parent, root.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
-              info.st_dev == device, info.st_ino == inode else { throw ProjectStoreError.externalModification }
-        guard unlinkat(parent, root.lastPathComponent, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
+        try Self.recoverOne(root.lastPathComponent, parent, closingLease: lease.fileDescriptor)
         discarded = true
-    }
-    private static func removeOwnedContents(_ fd: Int32, depth: Int) throws {
-        guard depth < 32 else { throw ProjectStoreError.unsafePath("Temporary directory nesting") }
-        let copy = dup(fd); guard copy >= 0 else { throw ProjectFiles.error() }
-        guard let directory = fdopendir(copy) else { Darwin.close(copy); throw ProjectFiles.error() }
-        defer { closedir(directory) }
-        while true {
-            errno = 0
-            guard let entry = readdir(directory) else { if errno != 0 { throw ProjectFiles.error() }; break }
-            let name = withUnsafePointer(to: &entry.pointee.d_name) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { String(cString: $0) }
-            }
-            if name == "." || name == ".." { continue }
-            var info = stat()
-            guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
-            if info.st_mode & S_IFMT == S_IFDIR {
-                let child = openat(fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-                guard child >= 0 else { throw ProjectFiles.error() }
-                defer { Darwin.close(child) }
-                var current = stat()
-                guard fstat(child, &current) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino else { throw ProjectStoreError.externalModification }
-                try removeOwnedContents(child, depth: depth + 1)
-                guard fstatat(fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0, current.st_dev == info.st_dev, current.st_ino == info.st_ino else { throw ProjectStoreError.externalModification }
-                guard unlinkat(fd, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
-            } else {
-                // Symlinks are unlinked, never followed. No shared original is removed.
-                guard unlinkat(fd, name, 0) == 0 else { throw ProjectFiles.error() }
-            }
-        }
     }
 }
