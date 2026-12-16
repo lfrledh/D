@@ -115,7 +115,7 @@ struct CLIOptions: Sendable, Codable {
       --audio-license-acknowledged true
                                    Caller explicitly confirms it already has model rights
       --timeout-seconds FLOAT      Audio/video child timeout (default: 600/3600)
-      --video-python PATH --video-script PATH --video-tokenizer PATH
+      --video-python PATH --video-script PATH [--video-tokenizer MODEL/tokenizer]
       --negative-prompt TEXT       Required explicit video negative condition (may be empty)
       --frames N --fps-numerator N --fps-denominator N --shift FLOAT
                                    Video: 832x480, 17 frames at 16 fps, 50 steps, guidance 6, shift 8
@@ -323,10 +323,18 @@ struct CLIOptions: Sendable, Codable {
 
     private static func parseVideo(_ values: [String: String], into options: inout Self) throws {
         guard let python = absolute(values["--video-python"]), let script = absolute(values["--video-script"]),
-              let tokenizer = absolute(values["--video-tokenizer"]), let negative = values["--negative-prompt"],
+              let negative = values["--negative-prompt"],
               options.revision == VideoBackendConfiguration.revision,
               values["--memory-budget-mib"] != nil, options.memoryBudgetBytes <= Int64.max else {
-            throw CLIArgumentError("Video requires explicit runtime/tokenizer, negative prompt, pinned revision and representable memory budget.")
+            throw CLIArgumentError("Video requires explicit runtime, negative prompt, pinned revision and representable memory budget.")
+        }
+        // The prepared Wan model owns its pinned tokenizer. Never silently
+        // substitute the bundled path for a different explicit legacy argument.
+        let tokenizer = URL(fileURLWithPath: options.model).appendingPathComponent("tokenizer").standardizedFileURL.path
+        if let raw = values["--video-tokenizer"] {
+            guard let explicit = absolute(raw), URL(fileURLWithPath: explicit).standardizedFileURL.path == tokenizer else {
+                throw CLIArgumentError("--video-tokenizer must point to the selected prepared model’s tokenizer directory.")
+            }
         }
         options.videoPython = python; options.videoScript = script; options.videoTokenizer = tokenizer
         options.negativePrompt = negative

@@ -53,14 +53,14 @@ struct DInferenceCLI {
                 backend = image
             case .video:
                 guard let artifacts = options.artifacts, let python = options.videoPython,
-                      let script = options.videoScript, let tokenizer = options.videoTokenizer else {
+                      let script = options.videoScript else {
                     throw CLIArgumentError("Incomplete video launch configuration.")
                 }
                 let directory = URL(fileURLWithPath: artifacts, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 backend = try MLXVideoBackend(configuration: .init(
                     pythonExecutable: URL(fileURLWithPath: python), providerScript: URL(fileURLWithPath: script),
-                    tokenizerDirectory: URL(fileURLWithPath: tokenizer), artifactDirectory: directory,
+                    artifactDirectory: directory,
                     memoryLimitBytes: options.memoryBudgetBytes, timeoutSeconds: options.timeoutSeconds))
             case .audio:
                 guard let artifactPath = options.artifacts,
