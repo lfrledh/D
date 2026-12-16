@@ -182,6 +182,7 @@ public enum ChatGenerationPhase: String, Sendable {
     @ObservationIgnored private var debounceGeneration: UInt64 = 0
     @ObservationIgnored private var toolTask: Task<UUID, Error>?
     @ObservationIgnored private var activeToolIsMCP = false
+    @ObservationIgnored private var activeToolIsAutomatic = false
     @ObservationIgnored private let webClient: ChatWebSearchClient
     @ObservationIgnored private let searchClient: ChatSearchClient
     @ObservationIgnored private let pageClient: ChatWebPageClient
@@ -268,45 +269,57 @@ public enum ChatGenerationPhase: String, Sendable {
         transcriptCache.attempt(id, in: session)
     }
 
+    // A second projection of the same interrupted record must not manufacture
+    // a new end date or regrant network access on an explicit reload.
+    private let recoveryTime = Date()
+
+    @discardableResult
+    private static func recoverInterruptedWork(_ loaded: inout ChatState, at recoveryTime: Date) throws -> Bool {
+        // A document may still contain a grant from before a failed
+        // revocation. Never recover a live permission from those bytes.
+        for i in loaded.sessions.indices {
+            loaded.sessions[i].webOptions?.allowed = false
+            loaded.sessions[i].webOptions?.automaticSearch = false
+        }
+        var interrupted = false
+        for i in loaded.sessions.indices {
+            for j in (loaded.sessions[i].knowledgeReranks ?? []).indices where loaded.sessions[i].knowledgeReranks?[j].status == .running {
+                loaded.sessions[i].knowledgeReranks?[j].status = .interrupted
+                loaded.sessions[i].knowledgeReranks?[j].issue = "上次重排中断；不会自动重复推理。"; loaded.sessions[i].knowledgeReranks?[j].issueCode = "chat.error.rerankInterrupted"; interrupted = true
+            }
+
+            for j in (loaded.sessions[i].assistanceExecutions ?? []).indices {
+                let old = loaded.sessions[i].assistanceExecutions![j].record
+                if [.pending, .running].contains(old.status) {
+                    loaded.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(old, status: .failed, endedAt: recoveryTime,
+                        issue: "上次辅助任务中断；不会自动重跑。", issueCode: "chat.error.assistanceInterrupted")
+                    interrupted = true
+                }
+            }
+            for j in (loaded.sessions[i].toolActivities ?? []).indices where loaded.sessions[i].toolActivities?[j].status == .running {
+                loaded.sessions[i].toolActivities?[j].status = .interrupted
+                loaded.sessions[i].toolActivities?[j].issue = "上次工具操作中断；不会自动重做。"; loaded.sessions[i].toolActivities?[j].issueCode = "chat.error.toolInterrupted"
+                interrupted = true
+            }
+            for j in loaded.sessions[i].attempts.indices where [.running, .saving].contains(loaded.sessions[i].attempts[j].status) {
+                loaded.sessions[i].attempts[j].status = .interrupted
+                loaded.sessions[i].attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"; loaded.sessions[i].attempts[j].issueCode = "chat.error.runInterrupted"
+                interrupted = true
+            }
+        }
+        return interrupted
+    }
+
     public func load() async {
         guard !isLoaded else { return }
         do {
             var loaded = try await store.chatState()
-            // A document may still contain a grant from before a failed
-            // revocation. Never recover a live permission from those bytes.
-            for i in loaded.sessions.indices {
-                loaded.sessions[i].webOptions?.allowed = false
-                loaded.sessions[i].webOptions?.automaticSearch = false
-            }
+            let interrupted = try Self.recoverInterruptedWork(&loaded, at: recoveryTime)
             let identity = await store.snapshot().id
             guard !isLoaded, !isDiscarding else { return }
             projectIdentity = identity
             state = loaded; diskRevision = loaded.revision; isLoaded = true
-            for i in state.sessions.indices {
-                for j in (state.sessions[i].knowledgeReranks ?? []).indices where state.sessions[i].knowledgeReranks?[j].status == .running {
-                    state.sessions[i].knowledgeReranks?[j].status = .interrupted
-                    state.sessions[i].knowledgeReranks?[j].issue = "上次重排中断；不会自动重复推理。"; state.sessions[i].knowledgeReranks?[j].issueCode = "chat.error.rerankInterrupted"; changed()
-                }
-
-                for j in (state.sessions[i].assistanceExecutions ?? []).indices {
-                    let old = state.sessions[i].assistanceExecutions![j].record
-                    if [.pending, .running].contains(old.status) {
-                        state.sessions[i].assistanceExecutions![j].record = try Self.endingAssistance(old, status: .failed,
-                            issue: "上次辅助任务中断；不会自动重跑。", issueCode: "chat.error.assistanceInterrupted")
-                        changed()
-                    }
-                }
-                for j in (state.sessions[i].toolActivities ?? []).indices where state.sessions[i].toolActivities?[j].status == .running {
-                    state.sessions[i].toolActivities?[j].status = .interrupted
-                    state.sessions[i].toolActivities?[j].issue = "上次工具操作中断；不会自动重做。"; state.sessions[i].toolActivities?[j].issueCode = "chat.error.toolInterrupted"
-                    changed()
-                }
-                for j in state.sessions[i].attempts.indices where [.running, .saving].contains(state.sessions[i].attempts[j].status) {
-                    state.sessions[i].attempts[j].status = .interrupted
-                    state.sessions[i].attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"; state.sessions[i].attempts[j].issueCode = "chat.error.runInterrupted"
-                    changed()
-                }
-            }
+            if interrupted { changed() }
             let pending = state.sessions.flatMap { $0.assistanceExecutions ?? [] }.filter { $0.pendingMemoryEntries != nil }
             guard pending.count <= 1 else { throw WorkflowIssue("发现多个待恢复的辅助保存，请保留原件检查。", code: "chat.error.multipleAssistanceSaves") }
             pendingAssistanceSaveID = pending.first?.id
@@ -503,24 +516,12 @@ public enum ChatGenerationPhase: String, Sendable {
         debounce?.cancel(); debounce = nil
         await waitForAdmittedWrites()
         try check()
-        try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
         var baseline = try await store.verifiedChatBaseline(revision: receipt.revision)
-        // Compare the effective state on reopen. Restoring document bytes must never renew a network grant.
-        for i in baseline.sessions.indices {
-            baseline.sessions[i].webOptions?.allowed = false
-            baseline.sessions[i].webOptions?.automaticSearch = false
-        }
+        let interrupted = try Self.recoverInterruptedWork(&baseline, at: recoveryTime)
         try check()
         var next = state
         let i = try index(receipt.sessionID)
-        if var prior = baseline.sessions.first(where: { $0.id == receipt.sessionID }) {
-            for j in prior.attempts.indices where [.running, .saving].contains(prior.attempts[j].status) {
-                prior.attempts[j].status = .interrupted
-                prior.attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"
-                prior.attempts[j].issueCode = "chat.error.runInterrupted"
-            }
-            prior.webOptions?.allowed = false
-            prior.webOptions?.automaticSearch = false
+        if let prior = baseline.sessions.first(where: { $0.id == receipt.sessionID }) {
             next.sessions[i] = prior
         } else {
             next.sessions.remove(at: i)
@@ -531,7 +532,23 @@ public enum ChatGenerationPhase: String, Sendable {
         encoder.outputFormatting = [.sortedKeys]
         // A full v9 project cannot absorb even the extra digit of v10.
         // The whole in-memory tree must match, including all other drafts.
-        if try encoder.encode(next) == encoder.encode(baseline) {
+        var matchesBaseline = try encoder.encode(next) == encoder.encode(baseline)
+        if interrupted && matchesBaseline {
+            // Persist interrupted markers whenever a new revision still fits.
+            // At the byte ceiling the same projection is recoverable on every
+            // load. Only that exact match may leave the source bytes untouched.
+            do {
+                _ = try ProjectStore.chatWrite(next, after: diskRevision)
+                matchesBaseline = false
+            } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" {
+                // No pending user edits differ from the verified baseline.
+            }
+        }
+        // Last suspension before discarding any live state. Validate both the
+        // rescue package and the in-memory owner after preparing the comparison.
+        try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
+        try check()
+        if matchesBaseline {
             state = next
             mutation &+= 1
             savedMutation = mutation
@@ -1432,11 +1449,11 @@ public enum ChatGenerationPhase: String, Sendable {
         candidate.sessions[i].assistanceOptions = options
         try admit(candidate); state = candidate; changed()
     }
-    private static func endingAssistance(_ old: ChatAssistanceRecord, status: ChatAssistanceStatus,
+    private static func endingAssistance(_ old: ChatAssistanceRecord, status: ChatAssistanceStatus, endedAt: Date = Date(),
                                         output: WorkflowAssetReference? = nil, result: ChatAssistanceResult? = nil,
                                         issue: String? = nil, issueCode: String? = nil, issueArguments: [String: String]? = nil) throws -> ChatAssistanceRecord {
         try .init(id: old.id, kind: old.kind, source: old.source, createdAt: old.createdAt,
-                  endedAt: Date(), status: status, output: output, result: result, issue: issue, issueCode: issueCode, issueArguments: issueArguments,
+                  endedAt: endedAt, status: status, output: output, result: result, issue: issue, issueCode: issueCode, issueArguments: issueArguments,
                   maximumOutputTokens: old.maximumOutputTokens)
     }
     /// Called once on successful primary completion, never on view appearance or sidebar selection.
@@ -2322,14 +2339,16 @@ public enum ChatGenerationPhase: String, Sendable {
         let pageID: UUID
         do {
             // Only this captured question is sent. No previous search preview is reused.
-            let searchID = try await executeTool(.providerSearch(query: captured.draft, provider: provider), sessionID: sessionID)
+            let searchID = try await executeTool(.providerSearch(query: captured.draft, provider: provider), sessionID: sessionID,
+                automatic: (expectedInput, selectedAtStart))
             try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
             try expectedInput.validate(state.sessions[try index(sessionID)])
             guard let preview = searchResponse(activityID: searchID, sessionID: sessionID) else {
                 throw WorkflowIssue("Search results expired; explicitly search again. No request was repeated.", code: "chat.error.searchResultsExpired")
             }
             guard let hit = preview.results.first else { return try receipt(.noResults) }
-            pageID = try await executeTool(.pageRead(hit.url), sessionID: sessionID)
+            pageID = try await executeTool(.pageRead(hit.url), sessionID: sessionID,
+                automatic: (expectedInput, selectedAtStart))
         } catch {
             try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
             try expectedInput.validate(state.sessions[try index(sessionID)])
@@ -2346,11 +2365,20 @@ public enum ChatGenerationPhase: String, Sendable {
     public func setWebOptions(_ options: ChatWebOptions, sessionID: UUID) throws {
         // Withdrawal remains effective even when durable saving has failed.
         guard isLoaded else { throw WorkflowIssue(error ?? "Chat state is not loaded.", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
-        if options.allowed { try requireLoaded() }
         let i = try index(sessionID)
+        let old = state.sessions[i].webOptions
+        if options.allowed && !(old?.allowed == true && old?.automaticSearch == true &&
+                                !options.automaticSearch && old?.provider == options.provider && old?.language == options.language) {
+            try requireLoaded()
+        }
         guard !options.automaticSearch || options.allowed else { throw WorkflowIssue("自动搜索需要先允许联网。", code: "chat.error.automaticSearchPermission") }
         let providerChanged = state.sessions[i].webOptions?.provider != options.provider
         state.sessions[i].webOptions = options
+        if preparingSendSessionID == sessionID, old?.automaticSearch == true,
+           !options.automaticSearch || providerChanged {
+            preparingSendCancelled = true
+            if activeToolSessionID == sessionID, activeToolIsAutomatic { toolTask?.cancel() }
+        }
         if !options.allowed || providerChanged {
             searchPreviews = searchPreviews.filter { $0.value.sessionID != sessionID }
             if activeToolSessionID == sessionID, state.sessions[i].toolActivities?.last?.request.usesNetwork == true { toolTask?.cancel() }
@@ -2391,6 +2419,11 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
     @discardableResult public func executeTool(_ request: ChatToolRequest, sessionID: UUID, mcpPermission: Bool = false) async throws -> UUID {
+        try await executeTool(request, sessionID: sessionID, mcpPermission: mcpPermission, automatic: nil)
+    }
+
+    private func executeTool(_ request: ChatToolRequest, sessionID: UUID, mcpPermission: Bool = false,
+                             automatic: (input: ChatAutomaticWebInput, selected: UUID?)?) async throws -> UUID {
         try requireLoaded(); let i = try index(sessionID)
         guard allowsSubmission(), !isToolRunning, !state.sessions[i].archived,
               state.sessions[i].contextChoices?.deletedAt == nil else { throw WorkflowIssue("请等待当前工具结束，并选择可用会话。", code: "chat.error.toolBusy") }
@@ -2415,9 +2448,10 @@ public enum ChatGenerationPhase: String, Sendable {
         let activity = ChatToolActivity(request: request), id = activity.id
         var candidate = state; candidate.sessions[i].toolActivities = (candidate.sessions[i].toolActivities ?? []) + [activity]
         try candidate.validate(); state = candidate; changed(); activeToolSessionID = sessionID
+        activeToolIsAutomatic = automatic != nil
         if case .mcp = request { activeToolIsMCP = true } else { activeToolIsMCP = false }
         let task = Task { @MainActor [self] () throws -> UUID in
-            defer { activeToolSessionID = nil; toolTask = nil; activeToolIsMCP = false }
+            defer { activeToolSessionID = nil; toolTask = nil; activeToolIsMCP = false; activeToolIsAutomatic = false }
             var enteredMCPCall = false
             do {
                 try await flush(); try requireToolOwner(sessionID)
@@ -2427,6 +2461,10 @@ public enum ChatGenerationPhase: String, Sendable {
                     else { credential = try searchCredentials.token(provider) }
                 } else { credential = nil }
                 try requireToolOwner(sessionID)
+                if let automatic {
+                    try validatePreparingSend(sessionID, selectedAtStart: automatic.selected)
+                    try automatic.input.validate(state.sessions[try index(sessionID)])
+                }
                 let result: String
                 if case .mcp(let endpoint, let tool, let arguments) = request {
                     guard await mcpService.status() == .connected(endpoint: endpoint) else { throw ChatMCPError.notConnected }

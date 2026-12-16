@@ -99,6 +99,7 @@ ENGINE_CONTRACTS["ACEMusicEngine.dengine"] = {
     "vendorDirectory": "vendor", "required": (
         "python/bin/python3", "provider/d_audio_ace_backend.py", "provider/d_audio_access.py",
         "provider/d_audio_ace_contract.py", "provider/d_audio_contract.py", "provider/d_audio_mrt2_contract.py", "provider/d_ace_offline_runtime.py",
+        "provider/d_ace_prepare.py", "provider/d_ace_ssd.py",
         "model-manifests/ace-xl-sft.json", "vendor/acestep/handler.py", "vendor/LICENSE",
     ),
 }

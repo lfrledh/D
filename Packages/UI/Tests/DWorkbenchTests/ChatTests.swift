@@ -1066,7 +1066,7 @@ struct ChatTests {
         #expect(chat.saveIssue == nil)
         try await store.close()
     }
-    @Test func interruptedAttemptReopensReadOnlyUntilExplicitAction() async throws {
+    @Test(arguments: [false, true]) func interruptedAttemptReopensReadOnlyUntilExplicitAction(_ full: Bool) async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(); try configure(chat, session: id)
         try chat.updateDraft("resume", sessionID: id)
@@ -1082,13 +1082,33 @@ struct ChatTests {
         let i = try #require(saved.sessions.firstIndex(where: { $0.id == id }))
         saved.sessions[i].messages = [user, assistant]; saved.sessions[i].attempts = [attempt]
         saved.sessions[i].selectedLeafID = assistant.id
-        _ = try await store.saveChatState(saved, expectedRevision: (try await store.chatState()).revision)
+        let revision = try await store.chatState().revision
+        if full {
+            saved.sessions[i].draft = ""
+            saved.sessions += (0..<16).map { _ in ChatSession(title: "Archive") }
+            for j in 1...15 { saved.sessions[j].draft = String(repeating: "x", count: 1_048_576) }
+            let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(saved, after: revision)).bytes.count
+            saved.sessions[16].draft = String(repeating: "y", count: room)
+        }
+        _ = try await store.saveChatState(saved, expectedRevision: revision)
         try await store.close()
         let reopened = try await ProjectStore.open(at: store.rootURL)
         let restored = ChatController(store: reopened) { throw WorkflowIssue("unexpected inference") }
         await restored.load()
         #expect(restored.state.sessions.first?.attempts.first?.status == .interrupted)
         #expect(restored.state.sessions.first?.attempts.first?.rawText == "partial")
+        if full {
+            try #require(restored.saveIssueCode == "project.failure.chatRecordSizeLimit")
+            let url = reopened.rootURL.deletingLastPathComponent().appendingPathComponent("interrupted.dbackup")
+            let savedSidecar = reopened.rootURL.appendingPathComponent("quick-chat.json")
+            let disk = try Data(contentsOf: savedSidecar)
+            let receipt = try await restored.exportSessionPackage(sessionID: id, to: url)
+            try await restored.reloadExportedSession(try #require(receipt))
+            try await restored.prepareForTermination()
+            #expect(restored.selectedSession?.attempts.first?.status == .interrupted)
+            #expect(restored.selectedSession?.attempts.first?.rawText == "partial")
+            #expect(try Data(contentsOf: savedSidecar) == disk)
+        }
         #expect(await engine.requests.isEmpty)
         try await reopened.close()
     }
@@ -1697,7 +1717,7 @@ struct ChatTests {
         #expect(WorkflowIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
     }
 
-    @Test func escapedSingleSessionExceedsLiveCapacityButIsRecoverable() async throws {
+    @Test(arguments: [false, true]) func escapedSingleSessionExceedsLiveCapacityButIsRecoverable(_ editWhileBlocked: Bool) async throws {
         let (store, _, _) = try await fixture()
         var session = ChatSession(title: "Recovery")
         session.messages = (0..<8).map { _ in
@@ -1731,8 +1751,23 @@ struct ChatTests {
         let check = try await ProjectStore.open(at: copy)
         #expect(try await check.chatState().sessions.first?.draft == "edit")
         try await check.close()
-        try Data("changed".utf8).write(to: raw)
-        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(saved) }
+        if editWhileBlocked {
+            let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
+            let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
+            defer { release.signal() }
+            for await _ in entered { break }
+            let loading = Task { try await chat.reloadExportedSession(saved) }
+            for _ in 0..<200 where !chat.isBusy { try await Task.sleep(for: .milliseconds(2)) }
+            try #require(chat.isBusy)
+            try await Task.sleep(for: .milliseconds(500))
+            try Data("changed".utf8).write(to: raw)
+            release.signal()
+            await blocker.value
+            await #expect(throws: (any Error).self) { try await loading.value }
+        } else {
+            try Data("changed".utf8).write(to: raw)
+            await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(saved) }
+        }
         #expect(chat.selectedSession?.draft == draft && chat.hasUnwrittenChanges)
         try await store.close()
     }

@@ -64,7 +64,8 @@ CONTRACTS["ACEMusicEngine.dengine"] = (
     "d-ace-music-engine", "provider/d_audio_ace_backend.py", "vendor",
     ("python/bin/python3", "provider/d_audio_ace_backend.py", "provider/d_audio_access.py",
      "provider/d_audio_ace_contract.py", "provider/d_audio_contract.py", "provider/d_audio_mrt2_contract.py",
-     "provider/d_ace_offline_runtime.py", "model-manifests/ace-xl-sft.json", "vendor/acestep/handler.py", "vendor/LICENSE"),
+     "provider/d_ace_offline_runtime.py", "provider/d_ace_prepare.py", "provider/d_ace_ssd.py",
+     "model-manifests/ace-xl-sft.json", "vendor/acestep/handler.py", "vendor/LICENSE"),
 )
 
 
@@ -269,7 +270,7 @@ class DevelopmentResourceTests(unittest.TestCase):
         self.write_config(values)
         _prepared, result = self.prepare()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for missing in ("d_audio_contract.py", "d_audio_mrt2_contract.py"):
+        for missing in ("d_audio_contract.py", "d_audio_mrt2_contract.py", "d_ace_prepare.py", "d_ace_ssd.py"):
             path = engine / "provider" / missing
             original = path.read_bytes()
             path.unlink()

@@ -288,7 +288,7 @@ struct ChatSearchWiringTests {
     }
 
     @Test func cancelledOrChangedPreparationNeverContinuesEvenIfSelectionReturns() async throws {
-        for action in 0..<6 {
+        for action in 0..<8 {
             let transport = SearchWiringTransport(), engine = SearchAnswerEngine(), gate = SearchCredentialGate()
             let (store, chat, id) = try await generationFixture(transport, engine: engine, credential: { _ in await gate.credential() })
             let other = try chat.newSession(); try chat.selectSession(id)
@@ -305,11 +305,19 @@ struct ChatSearchWiringTests {
             case 2: try chat.updateDraft("changed", sessionID: id)
             case 3: options.allowed = false; options.automaticSearch = false; try chat.setWebOptions(options, sessionID: id)
             case 4: try chat.archive(id)
-            default: try chat.setDeleted(true, sessionID: id)
+            case 5: try chat.setDeleted(true, sessionID: id)
+            default:
+                options.automaticSearch = false
+                try chat.setWebOptions(options, sessionID: id)
+                if action == 7 {
+                    options.automaticSearch = true
+                    try chat.setWebOptions(options, sessionID: id)
+                }
             }
             await gate.release()
             await #expect(throws: (any Error).self) { try await operation.value }
             await cancellation?.value
+            #expect(await transport.requests().isEmpty, "No external request for action \(action)")
             #expect(await engine.requests.isEmpty)
             let target = try #require(chat.state.sessions.first { $0.id == id })
             #expect(target.messages.isEmpty && target.attempts.isEmpty)
