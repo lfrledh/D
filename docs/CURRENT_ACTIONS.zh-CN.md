@@ -1,6 +1,14 @@
 # 当前行动与接手点
 
-## 当前非视觉任务 · D 1.0 Mac 复核与续作
+## 当前非视觉任务 · D-1.0-NONVISUAL-R2
+
+2026-12-16 · `codex/ui-consolidated-20261020` · 接手 `d55c29dcb28e9fb91824b035bce7563ed660442b`。仅交开发线，保留 main、旧试用包及原文件关联。视觉与正式首发范围不变。
+
+[执行依据](tasks/D-1.0-nonvisual-r2.zh-CN.md) · [16 个反例、36 项及 19 个阻断条件](tasks/D-1.0-nonvisual-r2-results.zh-CN.md)。普通签名沙盒 **1.0 · 2026.12.16-2240**，外盘 `D-Development/AgentTrials/D-REL-01/run-20261216-nonvisual-r2/candidates/39a740ec641d55e7938c1a6d03ed9c97553ea915/D.app`。请从此路径打开，只用独立副本。回退为下方 R1。
+
+已改超限取回、导出中断恢复、历史归档、下载与联网意图、节点声明和供应校验、启动与临时对话。隔离真实 72B 接入未进入正式目录。仍缺普通包两条主链、各首发配置的同包质量与不同设备验证。产品方决定名单、许可、品牌和商店事项。停在独立验收。
+
+## 上轮非视觉任务 · R1 历史与保护点
 
 2026-12-16 · `codex/ui-consolidated-20261020` 从 `a45bd9e` 快进接手，只交开发分支。普通 Release **1.0 · 2026.12.16-1342**，生产 `d28afd511c800b0ddb5b12a5cc85937018eda453`。外盘入口 `D-Development/AgentTrials/D-REL-01/run-20261216-nonvisual-r1/candidates/d28afd511c800b0ddb5b12a5cc85937018eda453/D.app`。独立沙盒，保留原有应用和文件关联。视觉设计由用户与 Claude 负责。
 
