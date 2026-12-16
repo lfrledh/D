@@ -105,7 +105,9 @@ import Foundation
         default: guard names.count == 1, names.first?.hasPrefix("content.") == true else { return nil }
         }
         var children = [CheckedEntry]()
-        for name in names.sorted() {
+        // Keep the project lock reachable until every authenticated payload is gone.
+        let order = names.subtracting([".project.lock"]).sorted() + (names.contains(".project.lock") ? [".project.lock"] : [])
+        for name in order {
             var info = stat()
             guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw ProjectFiles.error() }
             let identity = AssetFileFingerprint(info)

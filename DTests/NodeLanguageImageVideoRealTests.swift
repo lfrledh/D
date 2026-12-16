@@ -187,7 +187,8 @@ struct NodeLanguageImageVideoRealTests {
                     try #require(input.width == 512 && input.height == 512)
                     try #require(input.steps == 4 && input.guidanceScale == 1)
                     try #require(input.executionProfile == session.imageCapability.profile)
-                    try #require(input.referenceImage == nil)
+                    let inputs = try input.resolvedReferences()
+                    try #require(inputs.isEmpty)
                     let media = try await store.workflowMedia(output)
                     try Self.requirePNG(media.0, width: 512, height: 512)
                     try #require(media.1.mediaType == "image/png")
@@ -274,14 +275,16 @@ struct NodeLanguageImageVideoRealTests {
             guard case .image(let derivedInput) = derivedRequest.input else {
                 throw WorkflowIssue("Reference result did not persist an image request.")
             }
-            let frozenReference = try #require(derivedInput.referenceImage)
+            let derivedReferences = try derivedInput.resolvedReferences()
+            try #require(derivedReferences.count == 1)
+            let frozenReference = try #require(derivedReferences.first)
             try #require(derivedInput.prompt == referencePrompt)
             try #require(derivedInput.width == 512 && derivedInput.height == 512)
             try #require(derivedInput.steps == 4 && derivedInput.guidanceScale == 1)
             try #require(derivedInput.seed == 424242)
             try #require(derivedInput.executionProfile == ImageExecutionCapability.referenceKlein4B.profile)
             try #require(frozenReference.url.path.hasSuffix(
-                "/ImageInputs/\(referenceCandidate.attemptID.uuidString)/reference.rgb"))
+                "/ImageInputs/\(referenceCandidate.attemptID.uuidString)/reference-0.rgb"))
             let sourcePNG = try await store.workflowData(sourceReference)
             let sourcePixels = try Self.requireFrozenReference(frozenReference, sourcePNG: sourcePNG)
             try #require(sourcePixels.sourceSHA256 == sourceReference.sha256)
@@ -343,7 +346,9 @@ struct NodeLanguageImageVideoRealTests {
             guard case .image(let reopenedInput) = reopenedRequest.input else {
                 throw WorkflowIssue("Reopened reference result lost its image request.")
             }
-            let reopenedFrozenReference = try #require(reopenedInput.referenceImage)
+            let reopenedReferences = try reopenedInput.resolvedReferences()
+            try #require(reopenedReferences.count == 1)
+            let reopenedFrozenReference = try #require(reopenedReferences.first)
             try #require(reopenedFrozenReference == frozenReference)
             let reopenedSourcePNG = try await reopened.workflowData(sourceReference)
             let reopenedSourcePixels = try Self.requireFrozenReference(

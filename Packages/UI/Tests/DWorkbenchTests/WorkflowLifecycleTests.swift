@@ -4673,6 +4673,39 @@ extension WorkflowLifecycleTests {
             let id = try #require(c.graph?.nodes.first { $0.operationID == "d.value.input" }?.id)
             await c.run(target: id, only: false)
             try #require(c.errorMessage == nil && c.runs.count == prior + 1 && c.runs.last?.status == .completed)
+        case "imagePublished", "dataPublished", "verifyImage", "verifyData":
+            let image = action == "imagePublished" || action == "verifyImage"
+            let verify = action.hasPrefix("verify")
+            let a = base.appendingPathComponent("A")
+            let b = base.appendingPathComponent("B")
+            let sources: [WorkflowAssetReference]
+            if image, verify {
+                sources = try await store.workflowState().archive?.assets.map(\.reference) ?? []
+                try #require(sources.count == 1)
+            } else if image {
+                sources = [try await store.importWorkflowPNG(workflowFixturePNG(), name: "input").record.reference]
+            } else { sources = [] }
+            func export(_ url: URL) async throws -> WorkflowExportReceipt {
+                if image {
+                    return try await store.exportWorkflowAssets(sources, name: "image", exportID: token,
+                        directory: url, verifyOnly: verify)
+                }
+                return try await store.exportWorkflowDatum(.text("data"), format: "json", name: "data",
+                    exportID: token, directory: url, verifyOnly: verify)
+            }
+            if verify {
+                try FileManager.default.createDirectory(at: b, withIntermediateDirectories: false)
+                await #expect(throws: WorkflowIssue.self) { _ = try await export(b) }
+                try #require(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
+                let receipt = try await export(a)
+                try #require(receipt.id == token && !receipt.names.isEmpty)
+            } else {
+                try FileManager.default.createDirectory(at: a, withIntermediateDirectories: false)
+                _ = try await export(a)
+                try Data("\(getpid()) \(action)".utf8).write(to: base.appendingPathComponent("checkpoint"), options: .withoutOverwriting)
+                try await Task.sleep(for: .seconds(10))
+                throw WorkflowIssue("Child was not interrupted")
+            }
         case "archive":
             let at = base.appendingPathComponent("saved.dbackup")
             let directory = project.appendingPathComponent("Workflows")
