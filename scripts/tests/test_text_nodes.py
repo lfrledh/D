@@ -46,8 +46,31 @@ class TextNodes(unittest.TestCase):
         for key in ("num_key_value_heads", "vocab_size", "num_hidden_layers", "intermediate_size"):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 validate(node, dict(config, **{key: True}), files)
+        for bad in (dict(rope_theta=0), dict(rope_scaling=dict(type="dynamic", factor=2))):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "rope"):
+                validate(node, dict(config, **bad), files)
         with self.assertRaisesRegex(ValueError, "disagrees"):
             validate(node, dict(config, quantization_config=dict(quant, bits=8)), files)
+
+    def test_null_disagreement_and_incomplete_vlm_are_not_runtime_contracts(self):
+        d = self.node["acquisitionDisclosure"]
+        item = next(c for c in d["components"] if c["id"] == "readme-disagreement")
+        for bad in (None, False):
+            item["sources"] = bad
+            write(self.file, self.node)
+            with self.subTest(sources=bad), self.assertRaisesRegex(ValueError, "invalid disagreement"):
+                generate(self.root)
+        config = dict(model_type="qwen3_5", architectures=["Qwen3_5ForConditionalGeneration"],
+                      text_config=dict(model_type="qwen3_5_text", hidden_size=4096, num_hidden_layers=32,
+                                       dtype="bfloat16"),
+                      vision_config=dict(model_type="qwen3_5", out_hidden_size=5120),
+                      quantization=dict(group_size=64, bits=4))
+        validate = TOOLS["validate_new_config"]
+        with self.assertRaisesRegex(ValueError, "max_position_embeddings"):
+            validate(self.node, config, {})
+        config["text_config"]["max_position_embeddings"] = 262144
+        with self.assertRaisesRegex(ValueError, "out_hidden_size"):
+            validate(self.node, config, {})
 
     def test_source_types_and_wrong_evidence_fail_before_catalog_generation(self):
         for field in ("checkedAt", "license", "sha256"):
@@ -205,9 +228,14 @@ class TextNodes(unittest.TestCase):
             self.assertIn(f'id: "{repo}@{revision}"', result[TOOLS["INDEX"]])
             self.assertIn(f'catalogID: "{name}", offered: true, factory: .qwen2', result[TOOLS["INDEX"]])
             self.assertIn("text:" + old, result[CATALOG])
+            original = json.loads((parent / "node.json").read_bytes())
+            write(parent / "node.json", dict(original, previouslyVerified=True))
+            with self.assertRaisesRegex(ValueError, "previouslyVerified"):
+                generate(self.root)
+            write(parent / "node.json", original)
 
     def test_rejects_invalid_contract_and_missing_translation(self):
-        for change in (dict(factory="unknown"), dict(bits=0), dict(bits=8), dict(orderedMessages=False),
+        for change in (dict(title=None), dict(memoryGuidance=True), dict(factory="unknown"), dict(bits=0), dict(bits=8), dict(orderedMessages=False),
                        dict(operation="d.model.qwen38-27b"), dict(manifestSHA256="a" * 64),
                        dict(manifest="../foreign.json")):
             with self.subTest(change=change), self.assertRaises(ValueError):

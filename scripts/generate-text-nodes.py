@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
@@ -78,7 +79,7 @@ def check_sources(node, repo, rev, files, frozen, folder):
         check(key not in ids and component["scopes"] == ["weights"], f"{ident}: duplicate component or scope {key}")
         ids.add(key)
         if key == "readme-disagreement":
-            check(not component["sources"] and component["license"] is None, f"{ident}: invalid disagreement")
+            check(component["sources"] == [] and component["license"] is None, f"{ident}: invalid disagreement")
             continue
         check(isinstance(component["license"], str) and component["license"].strip(), f"{ident}: invalid license")
         check(key in ("weights", "declared-upstream"), f"{ident}: unsupported source scope")
@@ -167,6 +168,15 @@ def validate_new_config(node, config, files):
                       vocab_size=1048576, intermediate_size=262144)
         for key, limit in bounds.items():
             check(type(config.get(key)) is int and 0 < config[key] <= limit, f"{ident}: invalid {key}")
+        def positive_float(value):
+            return type(value) in (int, float) and 0 < value <= 3.4028234e38 and math.isfinite(value)
+        for field in ("rms_norm_eps", "rope_theta"):
+            if config.get(field) is not None:
+                check(positive_float(config[field]), f"{ident}: invalid {field}")
+        scaling = config.get("rope_scaling")
+        if scaling is not None:
+            check(scaling.get("type") == "linear" and positive_float(scaling.get("factor")),
+                  f"{ident}: unsupported rope_scaling")
         heads = config["num_attention_heads"]
         check(config["hidden_size"] % (2 * heads) == 0 and heads % config["num_key_value_heads"] == 0
               and config["hidden_size"] % 64 == config["intermediate_size"] % 64 == 0, f"{ident}: Qwen2 dimensions")
@@ -181,7 +191,36 @@ def validate_new_config(node, config, files):
               and config.get("vision_config", {}).get("model_type") == "qwen3_5"
               and (text["hidden_size"], text["num_hidden_layers"]) == shape[node["operation"]],
               f"{ident}: incompatible VLM configuration")
+        hidden, layers = shape[node["operation"]]
+        small = hidden == 4096
+        context = text.get("max_position_embeddings")
+        check(type(context) is int and 0 < context <= 262144, f"{ident}: max_position_embeddings")
+        vision = dict(out_hidden_size=hidden, hidden_size=1152, intermediate_size=4304, num_heads=16,
+                      num_position_embeddings=2304, in_channels=3, patch_size=16,
+                      spatial_merge_size=2, temporal_patch_size=2, depth=27)
+        language = dict(hidden_size=hidden, num_hidden_layers=layers, vocab_size=248320, head_dim=256,
+                        num_key_value_heads=4, num_attention_heads=16 if small else 24,
+                        intermediate_size=12288 if small else 17408, linear_num_value_heads=32 if small else 48)
+        for actual, expected in ((config["vision_config"], vision), (text, language)):
+            for k, v in expected.items():
+                check(type(actual.get(k)) is int and actual[k] == v, f"{ident}: incompatible {k}")
+        gate = text.get("output_gate_type", "sigmoid")
+        period = text.get("full_attention_interval", 4)
+        check(gate == ("sigmoid" if small else "swish"), f"{ident}: output_gate_type")
+        check(type(period) is int and period == 4 and text.get("layer_types") ==
+              [("linear_attention" if (i + 1) % 4 else "full_attention")
+                                         for i in range(layers)], f"{ident}: attention layout")
     quant = config.get("quantization")
+    if quant is not None:
+        def affine(value):
+            return (isinstance(value, dict) and type(value.get("bits")) is int and value["bits"] in (4, 8)
+                    and type(value.get("group_size")) is int and value["group_size"] == 64
+                    and value.get("mode", "affine") == "affine")
+        check(affine(quant), f"{ident}: invalid quantization header")
+        for k, override in quant.items():
+            if k not in ("bits", "group_size", "mode"):
+                check(node["factory"] == "qwenVLM" and (override is False or affine(override)),
+                      f"{ident}: invalid per-layer quantization {k}")
     if "quantization_config" in config:
         def scheme(q):
             return (q.get("bits"), q.get("group_size"), q.get("mode", "affine"))
@@ -201,6 +240,10 @@ def definition(root, path, languages, frozen):
         check(type(node[key]) is int and 0 <= node[key] < 2**63, f"{ident}: {key}")
     for key in ("orderedMessages", "offered", "previouslyVerified"):
         check(type(node[key]) is bool, f"{ident}: {key}")
+    for field in ("title", "memoryGuidance", "displayTitle", "modelSpec"):
+        check(isinstance(node.get(field), str) and node[field].strip(), f"{ident}: invalid {field}")
+    check(ident in frozen["identities"] or not node["previouslyVerified"],
+          f"{ident}: previouslyVerified needs a reviewed historical identity")
     check(node["factory"] in FACTORIES, f"{ident}: factory")
     ops, bits, messages = FACTORIES[node["factory"]]
     check(node["operation"] in ops and node["bits"] in bits and node["orderedMessages"] == messages,
