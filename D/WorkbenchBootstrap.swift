@@ -97,8 +97,21 @@ final class WorkbenchBootstrap {
     private var reviewRootAccess: URL?
     #endif
 
+    // Both the scene and a Finder event can arrive during cold launch. The
+    // window's view task may disappear while SwiftUI activates that document.
+    // Keep the one bootstrap owned by the app, including the queued URL.
+    @ObservationIgnored private var launchTask: Task<Void, Never>?
+
+    func requestStart() {
+        guard model == nil, launchTask == nil, !loading, !isTerminating else { return }
+        launchTask = Task { @MainActor in
+            defer { launchTask = nil }
+            await start()
+        }
+    }
+
     func start() async {
-        guard model == nil, !loading else { return }
+        guard model == nil, !loading, !isTerminating else { return }
         loading = true
         startupError = nil
         defer { loading = false }
@@ -417,10 +430,8 @@ final class WorkbenchBootstrap {
         }
         guard received else { return }
         showWindowForFinder?()
-        Task {
-            if model == nil { await start() }
-            else { await openPendingFinderProject() }
-        }
+        if model == nil { requestStart() }
+        else { Task { await openPendingFinderProject() } }
     }
 
     private func openPendingFinderProject() async {
@@ -496,6 +507,10 @@ final class WorkbenchBootstrap {
     /// Closing a project/window or the model sheet alone must not cancel downloads.
     func prepareQuickForTermination() async -> Bool {
         isTerminating = true
+        if model == nil, let launchTask {
+            launchTask.cancel()
+            await launchTask.value
+        }
         // Both project owners can have independent Viewer annotation drafts.
         // Resolve them before any save, cancellation, or viewer suspension.
         guard model?.hasPendingEditor != true, quickModel?.hasPendingEditor != true else {

@@ -73,7 +73,7 @@ struct DApp: App {
                         Label(bootstrap.languageStore.text("workbench.startup.failed", fallback: "—"), systemImage: "externaldrive.badge.exclamationmark")
                             .font(.title2)
                         WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).textSelection(.enabled).multilineTextAlignment(.center)
-                        Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { Task { await bootstrap.start() } }.buttonStyle(.glassProminent)
+                        Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { bootstrap.requestStart() }.buttonStyle(.glassProminent)
                     }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ProgressView(bootstrap.languageStore.text("workbench.startup.preparing", fallback: "—"))
@@ -110,7 +110,7 @@ struct DApp: App {
             .modifier(TipPresenter(owner: bootstrap.tips))
             .environment(\.dLanguageStore, bootstrap.languageStore)
             .environment(\.lowMemoryDecisions, bootstrap.lowMemoryDecisions)
-            .task { if !Self.deploymentProbeEnabled { await bootstrap.start() } }
+            .onAppear { if !Self.deploymentProbeEnabled { bootstrap.requestStart() } }
             .onReceive(WorkflowSubmenuPlaceholders.changes) { notification in
                 WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
             }
