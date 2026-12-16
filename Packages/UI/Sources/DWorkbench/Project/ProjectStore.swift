@@ -2386,7 +2386,12 @@ public actor ProjectStore {
         return expected.st_dev == actual.st_dev && expected.st_ino == actual.st_ino
     }
 
-    private func commit(_ value: ProjectManifest, afterRename: (() throws -> Void)? = nil) throws {
+    #if DEBUG
+    func checkManifestInterruption(_ value: ProjectManifest, beforeWrite: @Sendable () throws -> Void) throws {
+        try withoutActuallyEscaping(beforeWrite) { try commit(value, beforeWrite: $0) }
+    }
+    #endif
+    private func commit(_ value: ProjectManifest, beforeWrite: (() throws -> Void)? = nil, afterRename: (() throws -> Void)? = nil) throws {
         try checkLocation()
         // flock protects cooperating sessions; also detect an editor that ignores the lock.
         // This is an optimistic check, not a promise of exclusion against hostile concurrent writes.
@@ -2402,12 +2407,17 @@ public actor ProjectStore {
         candidate.updatedAt = Date()
         try ProjectFiles.validate(candidate)
         let bytes = try ProjectFiles.manifestData(candidate)
+        var published = false
         do {
-            try ProjectFiles.publish(in: rootFD, name: Self.manifestFilename, replacing: true, afterRename: afterRename) { descriptor in
+            try ProjectFiles.publish(in: rootFD, name: Self.manifestFilename, replacing: true, afterRename: {
+                published = true
+                try afterRename?()
+            }) { descriptor in
+                try beforeWrite?()
                 try bytes.withUnsafeBytes { try ProjectFiles.writeAll($0, to: descriptor) }
             }
         } catch {
-            pendingManifest = (bytes, candidate)
+            if published { pendingManifest = (bytes, candidate) }
             throw error
         }
         manifest = candidate; pendingManifest = nil
@@ -4659,6 +4669,7 @@ extension ProjectStore {
     }
     func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64,
                                token: QuickCreationWriteToken, skipUnchanged: Bool = false,
+                               beforeWrite: (@Sendable () throws -> Void)? = nil,
                                afterPublication: (@Sendable () throws -> Void)? = nil) throws -> QuickCreationWriteToken {
         try checkLocation(); try state.validate()
         let read = try readQuickCreationState()
@@ -4693,22 +4704,34 @@ extension ProjectStore {
                 return token
             }
         }
-        value.revision = previous.revision + 1
-        let data = try encoder.encode(value)
-        guard data.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit") }
-        var info = stat()
-        let exists = fstatat(rootFD, "quick-creation.json", &info, AT_SYMLINK_NOFOLLOW) == 0
-        do {
-            try ProjectFiles.publish(in: rootFD, name: "quick-creation.json", replacing: exists) { fd in
-                try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
-            }
+        value.revision = previous.revision
+        let data: Data
+        if ownPublishedFailure, let existing = read.bytes, try encoder.encode(value) == existing {
+            // Acknowledge exactly the bytes this token published. A later
+            // controller cannot inherit this right by loading revision N+1.
+            guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
             try afterPublication?()
-        } catch {
-            // rename may succeed before the directory sync fails. Remember only our exact bytes,
-            // even if the volume is currently unreadable. A retry must observe an exact match;
-            // merely attempting these bytes does not authorize replacing another writer's content.
-            quickPendingPublication = (token.ownerID, expectedRevision, token.bytes, data, value.revision)
-            throw error
+            data = existing
+        } else {
+            value.revision = previous.revision + 1
+            data = try value.checkedPublication()
+            var info = stat()
+            let exists = fstatat(rootFD, "quick-creation.json", &info, AT_SYMLINK_NOFOLLOW) == 0
+            var published = false
+            do {
+                try ProjectFiles.publish(in: rootFD, name: "quick-creation.json", replacing: exists,
+                                         afterRename: { published = true }) { fd in
+                    try beforeWrite?()
+                    try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                }
+                try afterPublication?()
+            } catch {
+                // A failed temporary write must not replace a previous pending receipt.
+                if published {
+                    quickPendingPublication = (token.ownerID, expectedRevision, token.bytes, data, value.revision)
+                }
+                throw error
+            }
         }
         let saved = QuickCreationWriteToken(storeID: quickStoreID, ownerID: token.ownerID,
             bytes: data, revision: value.revision)
@@ -4924,6 +4947,17 @@ extension ProjectStore {
         try chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: expectedChatRevision, recovery: nil)
     }
 
+    func verifiedChatBaseline(revision: UInt64) throws -> ChatState {
+        try checkLocation()
+        try verifyUnchangedManifest()
+        let disk = try readChatState()
+        guard chatWriteBaselineInitialized, chatPendingBytes == nil,
+              disk.bytes == chatValidatedBytes, disk.state.revision == revision else {
+            throw ProjectStoreError.externalModification
+        }
+        return recoveringForkEvidence(disk.state)
+    }
+
     // A recovery snapshot is only used to build a new, independent backup.
     // It never authorizes an update to this project's write baseline.
     func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?) throws -> ProjectBackupPlan {
@@ -4966,7 +5000,29 @@ extension ProjectStore {
         }
         try validateWorkflowArchive(selection.archive, assets: assets)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let archiveData = try encoder.encode(selection.archive), chatData = try encoder.encode(selection.chat)
+        let archiveData = try encoder.encode(selection.archive)
+        // Test the next real save, including slash escaping and revision digit growth.
+        // Keep an oversized tree outside the live sidecar. It is a rescue copy,
+        // never a license to admit a bigger state or silently truncate an answer.
+        var portableChat = selection.chat
+        let chatData: Data
+        do {
+            _ = try Self.chatWrite(portableChat, after: portableChat.revision, reserve: 1)
+            chatData = try encoder.encode(portableChat)
+        } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" && recovery != nil {
+            let session = portableChat.sessions[0]
+            inline("Recovery/conversation.json", try encoder.encode(portableChat))
+            inline("Recovery/draft.txt", Data(session.draft.utf8))
+            for (index, message) in session.messages.enumerated() {
+                let body = session.selectedAnswer(messageID: message.id)?.text ?? message.text
+                inline("Recovery/messages/\(index)-\(message.id).txt", Data(body.utf8))
+            }
+            portableChat = ChatState()
+            let fresh = ChatSession(title: session.title)
+            portableChat.sessions = [fresh]
+            portableChat.selectedSessionID = fresh.id
+            chatData = try encoder.encode(portableChat)
+        }
         guard archiveData.count <= 32 * 1_024 * 1_024, chatData.count <= Self.maximumChatStateBytes else {
             throw WorkflowIssue("会话包超出既有存储预算；原会话未改变。", code: "project.failure.sessionPackageStorageBudgetExceeded")
         }

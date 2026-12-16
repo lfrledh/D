@@ -1695,6 +1695,46 @@ struct ChatTests {
         #expect(WorkflowIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
     }
 
+    @Test func escapedSingleSessionExceedsLiveCapacityButIsRecoverable() async throws {
+        let (store, _, _) = try await fixture()
+        var session = ChatSession(title: "Recovery")
+        session.messages = (0..<8).map { _ in
+            ChatMessage(parentID: nil, role: .user, text: String(repeating: "/", count: 1_048_576 - 1024))
+        }
+        session.selectedLeafID = session.messages.first?.id
+        var initial = ChatState()
+        initial.sessions = [session]; initial.selectedSessionID = session.id
+        try await store.saveChatState(initial, expectedRevision: 0)
+        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        await chat.load()
+        let draft = String(repeating: "/", count: 32_768)
+        try chat.updateDraft(draft, sessionID: session.id)
+        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        let folder = store.rootURL.deletingLastPathComponent()
+        let target = folder.appendingPathComponent("rescue.dbackup")
+        let ticket = try await chat.exportSessionPackage(sessionID: session.id, to: target)
+        let saved = try #require(ticket)
+        #expect(saved.independentFiles)
+        let raw = target.appendingPathComponent("Recovery/conversation.json")
+        let decoded = try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: raw))
+        #expect(decoded.sessions.first?.messages == session.messages)
+        #expect(decoded.sessions.first?.draft == draft)
+        let copy = folder.appendingPathComponent("rescue.dproject")
+        _ = try await ProjectStore.restoreBackup(at: target, to: copy)
+        let restored = try await ProjectStore.open(at: copy)
+        var edit = try await restored.chatState()
+        edit.sessions[0].draft = "edit"
+        try await restored.saveChatState(edit, expectedRevision: edit.revision)
+        try await restored.close()
+        let check = try await ProjectStore.open(at: copy)
+        #expect(try await check.chatState().sessions.first?.draft == "edit")
+        try await check.close()
+        try Data("changed".utf8).write(to: raw)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(saved) }
+        #expect(chat.selectedSession?.draft == draft && chat.hasUnwrittenChanges)
+        try await store.close()
+    }
+
     @Test func chatByteLimitKeepsDraftRecoverable() async throws {
         let (store, engine, _) = try await fixture()
         var value = ChatState()
@@ -1785,7 +1825,7 @@ struct ChatTests {
         try await store.close()
     }
 
-    @Test func recoverPublishedOversizedAnswerWithoutResubmitting() async throws {
+    @Test(arguments: [false, true]) func recoverPublishedOversizedAnswerWithoutResubmitting(_ interruptManifest: Bool) async throws {
         let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
         let id = try #require(live.selectedSession?.id)
         try configure(live, session: id)
@@ -1798,9 +1838,18 @@ struct ChatTests {
         let original = try await owner.chatState()
         #expect(try live.exportSelectedPath(sessionID: id).contains(text))
         let folder = owner.rootURL.deletingLastPathComponent()
+        if interruptManifest {
+            let manifest = await owner.snapshot()
+            let failure = WorkflowIssue("manifest ENOSPC")
+            await #expect(throws: failure) {
+                try await owner.checkManifestInterruption(manifest, beforeWrite: { throw failure })
+            }
+            try await owner.flush()
+            #expect(await owner.snapshot() == manifest)
+        }
         let backup = folder.appendingPathComponent("saved.dbackup")
         let destination = folder.appendingPathComponent("restored.dproject")
-        try await live.exportSessionPackage(sessionID: id, to: backup)
+        let ticket = try await live.exportSessionPackage(sessionID: id, to: backup)
         _ = try await ProjectBackup.verify(at: backup)
         _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
         let restored = try await ProjectStore.open(at: destination)
@@ -1812,7 +1861,16 @@ struct ChatTests {
         #expect(live.saveIssue != nil && live.hasUnwrittenChanges)
         #expect(await runtime.requests.count == 1)
         try await restored.close()
+        await #expect(throws: (any Error).self) { try await live.prepareForTermination() }
+        try await live.reloadExportedSession(try #require(ticket))
+        try await live.prepareForTermination()
+        #expect(await runtime.requests.count == 1)
+        #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
+        let recovered = live.state
         try await owner.close()
+        let reopened = try await ProjectStore.open(at: owner.rootURL)
+        #expect(try await reopened.chatState() == recovered)
+        try await reopened.close()
     }
 
     @Test func oversizedEditsLeaveAnEmptyDraftSessionRecoverable() async throws {

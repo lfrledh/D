@@ -3,6 +3,11 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "chat.recovery.verified": "已核验对话副本",
+    "chat.recovery.reloadExplanation": "重新载入只会将这段对话恢复到项目上次保存的状态。最新内容保留在副本中，其他对话的更改会保留。",
+    "chat.recovery.separate": "这段对话超出单个项目的容量。完整记录、文字和草稿保存在备份里的 Recovery 目录，附件随包保存。恢复副本会打开空白对话。重新载入仅将当前对话还原至上次保存。",
+    "chat.recovery.keep": "保留当前内容",
+    "chat.recovery.reload": "重新载入这段对话",
     "library.characters": "{count} 字",
     "library.organizeGroup": "容器",
     "library.modelGroup": "模型与构件",

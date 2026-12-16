@@ -3229,7 +3229,18 @@ struct ChatWorkbenchView: View {
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
         do {
-            try await owner.exportSessionPackage(sessionID: sessionID, to: destination)
+            if let receipt = try await owner.exportSessionPackage(sessionID: sessionID, to: destination),
+               owner === chat {
+                let alert = NSAlert()
+                alert.messageText = workflowText(language, "chat.recovery.verified")
+                alert.informativeText = workflowText(language, receipt.independentFiles
+                    ? "chat.recovery.separate" : "chat.recovery.reloadExplanation")
+                alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
+                alert.addButton(withTitle: workflowText(language, "chat.recovery.reload"))
+                if alert.runModal() == .alertSecondButtonReturn, owner === chat {
+                    try await owner.reloadExportedSession(receipt)
+                }
+            }
             report(nil, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }

@@ -3,6 +3,11 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "chat.recovery.verified": "Conversation backup verified",
+    "chat.recovery.reloadExplanation": "Reloading restores only this conversation to its last saved state. The backup keeps the latest content. Edits in other conversations are preserved.",
+    "chat.recovery.separate": "This conversation exceeds the project limit. The Recovery folder in the backup contains the full record, text and draft. Attachments are included. Restoring the backup opens an empty conversation. Reloading returns just this conversation to its last save.",
+    "chat.recovery.keep": "Keep Current Content",
+    "chat.recovery.reload": "Reload This Conversation",
     "library.characters": "{count} characters",
     "library.organizeGroup": "Collections",
     "library.modelGroup": "Models and Components",

@@ -930,6 +930,62 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test func fullQuickLedgerDoesNotStartOrCreatePhantomRuns() async throws {
+        let (store, engine, seed, canvas) = try await fixture()
+        try await seed.flush()
+        let draft = try #require(seed.draft)
+        var ledger = seed.state
+        ledger.runs = (0..<10_000).map { index in
+            QuickRunRecord(id: UUID(), draft: draft, createdAt: Date(), status: index == 0 ? .failed : .completed,
+                           outputs: [:], candidates: [], issue: "QA")
+        }
+        try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Unexpected submission") }
+        await quick.load()
+        let before = quick.state
+        try #require(before.runs.count == 10_000)
+        quick.start(); await quick.waitForCompletion()
+        #expect(quick.state.runs.count == before.runs.count)
+        #expect(quick.saveIssue == nil)
+        quick.retryAttempt(before.runs[0].id); await quick.waitForCompletion()
+        #expect(quick.state.runs.count == 10_000)
+        #expect(await engine.requests.isEmpty)
+        try await quick.prepareForTermination()
+        try await canvas.close(); try await store.close()
+    }
+
+    @Test func quickSecondFailureDoesNotTransferReceipt() async throws {
+        let (store, _, quick, canvas) = try await fixture()
+        try await quick.flush()
+        let initial = try await store.loadQuickCreationStateForWriting()
+        let rev = initial.state.revision
+        var first = initial.state
+        first.drafts[0].node.parameters["task"] = .text("published")
+        let failed = WorkflowIssue("injected")
+        await #expect(throws: failed) {
+            _ = try await store.saveQuickCreationState(first, expectedRevision: rev,
+                token: initial.token, afterPublication: { throw failed })
+        }
+        var second = first
+        second.drafts[0].node.parameters["task"] = .text("never published")
+        await #expect(throws: failed) {
+            _ = try await store.saveQuickCreationState(second, expectedRevision: rev,
+                token: initial.token, beforeWrite: { throw failed })
+        }
+        let late = try await store.loadQuickCreationStateForWriting()
+        #expect(late.state.revision == rev + 1)
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.saveQuickCreationState(second, expectedRevision: rev + 1, token: late.token)
+        }
+        let receipt = try await store.saveQuickCreationState(first, expectedRevision: rev, token: initial.token)
+        #expect(receipt.revision == rev + 1)
+        #expect(try await store.quickCreationState() == late.state)
+        try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await reopened.quickCreationState() == late.state)
+        try await reopened.close()
+    }
+
     @Test func publishedQuickRetryIsNotInheritedByLoadedControllers() async throws {
         let (store, _, quick, canvas) = try await fixture()
         try await quick.flush()
@@ -953,7 +1009,7 @@ struct QuickGenerationTests {
         }
         #expect(try Data(contentsOf: file) == published)
         let saved = try await store.saveQuickCreationState(attempted, expectedRevision: before.revision)
-        #expect(saved == before.revision + 2)
+        #expect(saved == before.revision + 1)
         try await canvas.close(); try await store.close()
     }
 
@@ -1000,9 +1056,10 @@ struct QuickGenerationTests {
         // Only the original token can recover its exact post-publication failure.
         let advanced = try await store.saveQuickCreationState(attempted, expectedRevision: baseRevision,
             token: publisher.token)
-        #expect(advanced.revision == baseRevision + 2)
+        #expect(advanced.revision == baseRevision + 1)
         var expectedRetry = attempted; expectedRetry.revision = advanced.revision
         let retried = try Data(contentsOf: file)
+        #expect(retried == published)
         #expect(try JSONDecoder().decode(QuickCreationState.self, from: retried) == expectedRetry)
         await #expect(throws: ProjectStoreError.externalModification) {
             _ = try await store.saveQuickCreationState(competing, expectedRevision: other.state.revision,
@@ -1052,7 +1109,7 @@ struct QuickGenerationTests {
         }
         #expect(try await store.quickCreationState().revision == 1)
         _ = try await store.backupPlan()
-        #expect(try await store.saveQuickCreationState(state, expectedRevision: 0) == 2)
+        #expect(try await store.saveQuickCreationState(state, expectedRevision: 0) == 1)
         let current = try await store.quickCreationState()
         await #expect(throws: (any Error).self) {
             _ = try await store.saveQuickCreationState(current, expectedRevision: current.revision,
@@ -1109,7 +1166,7 @@ struct QuickGenerationTests {
                 afterPublication: { throw WorkflowIssue("controlled failure after atomic publication") })
         }
         let revised = try await store.saveQuickCreationState(attempted, expectedRevision: before.revision)
-        #expect(revised == before.revision + 2)
+        #expect(revised == before.revision + 1)
         let saved = try await store.quickCreationState()
         #expect(saved.drafts[0].node.parameters["task"] == .text("own publication"))
         // The original controller is deliberately stale; it must not overwrite this externally advanced version.

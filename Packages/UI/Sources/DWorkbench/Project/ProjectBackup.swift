@@ -138,6 +138,28 @@ public enum ProjectBackup {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
+    /// Verification of a different, internally consistent package must never
+    /// authorize discarding an edit. Compare every input, on the descriptor used to verify.
+    static func verifyRecovery(at backup: URL, id: UUID, plan: ProjectBackupPlan) async throws {
+        let work = Task.detached(priority: .userInitiated) {
+            let location = try absolute(backup)
+            try rejectPartial(location)
+            let root = try directory(location)
+            defer { Darwin.close(root) }
+            let manifest = try loadManifest(in: root)
+            guard manifest.id == id, manifest.projectID == plan.projectID,
+                  manifest.revision == plan.revision, manifest.missing.isEmpty,
+                  manifest.files.count == plan.files.count else { throw ProjectStoreError.externalModification }
+            let inputs = Dictionary(uniqueKeysWithValues: plan.files.map { ($0.relativePath, $0) })
+            for file in manifest.files {
+                guard let input = inputs[file.path], input.byteCount == file.byteCount,
+                      input.sha256 == file.sha256 else { throw ProjectStoreError.externalModification }
+            }
+            _ = try inspect(manifest: manifest, in: root, directory: location, verifyFiles: true)
+        }
+        try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
     public static func verify(at backup: URL) async throws -> ProjectBackupReceipt {
         let work = Task.detached(priority: .userInitiated) { try verifySync(at: backup) }
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }

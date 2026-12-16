@@ -59,6 +59,16 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public var drafts: [QuickDraft] = []
     public var runs: [QuickRunRecord] = []
     public init() {}
+    func checkedPublication() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(self)
+        guard runs.count <= 10_000, data.count <= 16 * 1_024 * 1_024 else {
+            throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
+        }
+        return data
+    }
+
     public func validate() throws {
         guard version == 1, drafts.count <= 512, runs.count <= 10_000,
               Set(drafts.map(\.id)).count == drafts.count, Set(runs.map(\.id)).count == runs.count,
@@ -584,9 +594,25 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             for (offset, captured) in attempts.enumerated() {
                 // Preserve an explicit cancelled first attempt even if cancelled before admission.
                 if offset > 0 && cancelRequested { break }
-                let id = UUID(); activeRunID = id; presentedLanguageResult = nil; presentedLanguageRunID = id
-                state.runs.append(.init(id: id, draft: captured, createdAt: Date(), batchID: batch,
-                    attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil))
+                let id = UUID()
+                let next = QuickRunRecord(id: id, draft: captured, createdAt: Date(), batchID: batch,
+                    attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil)
+                do {
+                    var candidate = state
+                    guard diskRevision < UInt64.max else {
+                        throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit")
+                    }
+                    candidate.revision = diskRevision + 1
+                    candidate.runs.append(next)
+                    _ = try candidate.checkedPublication()
+                    try candidate.validate()
+                } catch {
+                    report(error)
+                    phase = ""; progressPresentation = nil
+                    return
+                }
+                activeRunID = id; presentedLanguageResult = nil; presentedLanguageRunID = id
+                state.runs.append(next)
             do {
                 try await flush()
                 if cancelRequested { throw CancellationError() }

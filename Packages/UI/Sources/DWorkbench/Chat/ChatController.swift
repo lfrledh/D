@@ -408,7 +408,20 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     /// Use the existing export command even when the whole sidecar no longer
     /// fits. The selected tree still has to fit and pass all archive checks.
-    public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws {
+    public struct RecoveryReceipt: Sendable {
+        fileprivate let sessionID: UUID
+        fileprivate let owner: UUID
+        fileprivate let generation: UInt64
+        fileprivate let revision: UInt64
+        fileprivate let url: URL
+        fileprivate let archiveID: UUID
+        fileprivate let plan: ProjectBackupPlan
+        public var independentFiles: Bool { plan.files.contains { $0.relativePath == "Recovery/conversation.json" } }
+    }
+    private let recoveryOwner = UUID()
+
+    @discardableResult
+    public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws -> RecoveryReceipt? {
         if saveIssueCode != "project.failure.chatRecordSizeLimit" {
             let plan: ProjectBackupPlan?
             do { plan = try await sessionBackupPlan(sessionID: sessionID) }
@@ -417,7 +430,7 @@ public enum ChatGenerationPhase: String, Sendable {
             if let plan {
                 let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
                 _ = try await ProjectBackup.create(plan, at: destination)
-                return
+                return nil
             }
         }
         try requireReadable()
@@ -450,7 +463,58 @@ public enum ChatGenerationPhase: String, Sendable {
         let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: diskRevision,
                                                          recovery: state)
         try checkSnapshot()
-        _ = try await ProjectBackup.create(plan, at: destination)
+        let receipt = try await ProjectBackup.create(plan, at: destination)
+        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: plan)
+        try checkSnapshot()
+        return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
+            revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan)
+    }
+
+    /// Called only after a second, explicit user action. Other sessions and
+    /// project-wide edits stay in memory and must still pass the usual save gate.
+    public func reloadExportedSession(_ receipt: RecoveryReceipt) async throws {
+        func check() throws {
+            try Task.checkCancellation()
+            try requireReadable()
+            try requirePublishedChatResults()
+            guard receipt.owner == recoveryOwner, receipt.generation == mutation, receipt.revision == diskRevision,
+                  !switchPausesAutosave, allowsSubmission(), writingRevision == nil,
+                  saveIssueCode == "project.failure.chatRecordSizeLimit" else {
+                throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+            }
+        }
+        guard !isBusy, !isTemporary else { throw WorkflowIssue("Busy", code: "chat.error.backupBusy") }
+        try check()
+        let activity = UUID()
+        externalActivities.insert(activity)
+        exportingRecovery = true
+        defer { endExternalActivity(activity); exportingRecovery = false }
+        debounceGeneration &+= 1
+        debounce?.cancel(); debounce = nil
+        await waitForAdmittedWrites()
+        try check()
+        try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
+        let baseline = try await store.verifiedChatBaseline(revision: receipt.revision)
+        try check()
+        var next = state
+        let i = try index(receipt.sessionID)
+        if var prior = baseline.sessions.first(where: { $0.id == receipt.sessionID }) {
+            for j in prior.attempts.indices where [.running, .saving].contains(prior.attempts[j].status) {
+                prior.attempts[j].status = .interrupted
+                prior.attempts[j].issue = "上次运行中断；已保留部分文字，不会自动重跑。"
+                prior.attempts[j].issueCode = "chat.error.runInterrupted"
+            }
+            prior.webOptions?.allowed = false
+            prior.webOptions?.automaticSearch = false
+            next.sessions[i] = prior
+        } else {
+            next.sessions.remove(at: i)
+            if next.selectedSessionID == receipt.sessionID { next.selectedSessionID = next.sessions.first?.id }
+        }
+        try next.validate()
+        state = next
+        changed()
+        try await flush()
     }
 
     /// Admit a first editor draft as one state publication. Publishing an empty
