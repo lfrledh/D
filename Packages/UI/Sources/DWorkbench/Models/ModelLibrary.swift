@@ -101,6 +101,10 @@ public actor ModelLibrary {
     // registration. Phase workers still own their existing leases and guards.
     private var localAddition: (id: UUID, job: Task<ModelID, any Error>)?
     private var downloadPreparationID: UUID?
+    // Conversion jobs cannot share a worker. Reserve their remaining peak on
+    // the library volume until the owning job confirms cleanup.
+    private var conversionBytes: UInt64 = 0
+    private var additionBytes: UInt64 = 0
     private var downloadPreparedValidator: (@Sendable (URL) async throws -> ModelReference)?
     private var currentCopy: ModelCopyProgress? { didSet { stateDidChange() } }
     private var copyKnownFiles: [String: ModelFileIdentity] = [:]
@@ -689,7 +693,13 @@ public actor ModelLibrary {
         }
         // Redownloading changes bytes, not the user's registration intent.
         // If history was cleared, conservatively default to files-only.
-        let postAction = downloadForResource(id)?.postAction ?? .filesOnly
+        let prior = downloadForResource(id)
+        let postAction = prior?.postAction ?? .filesOnly
+        let recipe = try entry(for: id)
+        let prepare = prior?.hasPreparationConsent == true || (postAction == .register && ModelACEPreparation.supports(recipe))
+        let extra = prepare ? recipe.additionalPreparationBytes ?? 0 : 0
+        let needed = try addingBytes(remainingDownload(value, entry: recipe), extra)
+        try requireSpace(addingBytes(needed, reservedDownloadBytes(excluding: prior?.id)))
         try content.removeKnownFiles(actual)
         mutate(id) { $0.files = [:]; $0.record.downloadedBytes = 0; $0.publicationRoot = nil }
         try persist()
@@ -790,7 +800,7 @@ public actor ModelLibrary {
         let source = try resolved(original)
         let copyFiles = try original.control?.preparationRecipe == ModelACEPreparation.recipe ? ModelACEPreparation.requiredFiles(in: source, entry: entry) : original.control?.role == .execution ? Self.preparedFiles(in: source, entry: entry) : entry.files
         let totalBytes = copyFiles.reduce(UInt64(0)) { $0 + $1.size }
-        try requireSpace(totalBytes)
+        try requireLocalSpace(totalBytes)
         let verifiedSource = try stored(sourceID)
         let expected = ModelRequiredTree(files: verifiedSource.verifiedFiles, directories: verifiedSource.verifiedDirectories ?? [:])
         guard try source.requiredTree(paths: Set(copyFiles.map(\.path))) == expected else {
@@ -828,6 +838,7 @@ public actor ModelLibrary {
         leases[lease.id] = lease; disk.revision &+= 1
         currentCopy = .init(sourceID: sourceID, copiedBytes: 0, totalBytes: totalBytes)
         defer {
+            additionBytes -= min(additionBytes, currentCopy?.copiedBytes ?? 0)
             release(lease); copyJob = nil; currentCopy = nil; copyKnownFiles = [:]
             scheduleDownloads()
             disk.revision &+= 1
@@ -1081,6 +1092,8 @@ public actor ModelLibrary {
         let source = try resolved(original)
         let scope = try ModelScopedLocation(selectedParent)
         let parent = try ModelDirectory(scope.url)
+        let space = parent.identity.device == libraryRoot?.identity.device ? (entry.additionalPreparationBytes ?? 0) : 0
+        try requireLocalSpace(space)
         let lease = ModelUsageLease(id: UUID(), modelID: id, reference: .init(directory: source.url, revision: entry.revision))
         leases[lease.id] = lease; disk.revision &+= 1
         let publicationID = managedOutput ?? (completeAddition == nil ? nil : ModelID())
@@ -1126,16 +1139,22 @@ public actor ModelLibrary {
                     try await self.recoverPreparedPublication()
                     child = publicationID
                 } else { child = try await self.recordPreparedOutput(url, parentID: id, managedID: managedOutput) }
+                await self.conversionPublished(id, owner: lease.id)
                 if let completeAddition {
                     try await self.registerDuringPreparation(child, parentID: id, owner: lease.id, validate: completeAddition)
                 }
                 return url
             } onCancel: { conversion.cancel() }
         }
+        additionBytes = 0
+        conversionBytes = space
         preparationJobs[id] = (job, lease, scope)
         let result = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
         finishPreparation(id, lease: lease, result: result)
         return try result.get()
+    }
+    private func conversionPublished(_ id: ModelID, owner: UUID) {
+        if preparationJobs[id]?.lease.id == owner { conversionBytes = 0 }
     }
     private func finishPreparation(_ id: ModelID, lease: ModelUsageLease, result: Result<URL, any Error>) {
         if case .failure(let error) = result,
@@ -1145,7 +1164,7 @@ public actor ModelLibrary {
             mutate(id) { $0.record.retainFailure(error) }
             return
         }
-        if preparationJobs[id]?.lease.id == lease.id { preparationJobs.removeValue(forKey: id) }
+        if preparationJobs[id]?.lease.id == lease.id { preparationJobs.removeValue(forKey: id); conversionBytes = 0 }
         release(lease)
         scheduleDownloads()
     }
@@ -1381,6 +1400,9 @@ public actor ModelLibrary {
 
     private func performInstallation(_ id: ModelID) async throws {
         let entry = try entry(for: id)
+        // Recheck after restart/resume. Keep the existing typed per-task
+        // failure and retry history if other applications used the space.
+        if activeDownload?.resource == id { try requireQueueSpace() }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         let installations = try root.child("Installations", create: true)
         if try Self.exists(id.description, in: installations) {
@@ -1555,7 +1577,10 @@ public actor ModelLibrary {
         let marker = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + (try stored(id).record.revision)).utf8)
         if try Self.exists("owner", in: stage) {
             guard try stage.read("owner") == marker else { throw ModelLibraryError.unsafePath("暂存目录所有权不符。", presentationCode: "model.failure.stagingOwnerMismatch") }
-        } else { try stage.atomicWrite(marker, to: "owner", replace: false) }
+        } else {
+            guard create else { throw ModelLibraryError.unsafePath("Missing stage owner.", presentationCode: "model.failure.stagingOwnerMismatch") }
+            try stage.atomicWrite(marker, to: "owner", replace: false)
+        }
         return try stage.child("Content", create: create)
     }
 
@@ -1695,6 +1720,83 @@ public actor ModelLibrary {
             if case ModelAtomicWriteError.publishedButUnsynced = error { throw error }
             mutate(id) { $0 = previous }; throw error
         }
+    }
+
+    private func addingBytes(_ a: UInt64, _ b: UInt64) throws -> UInt64 {
+        let (total, overflow) = a.addingReportingOverflow(b)
+        guard !overflow else { throw ModelLibraryError.invalidCatalog("Model size overflow.", presentationCode: "model.failure.modelSizeOverflow") }
+        return total
+    }
+
+    /// Only credit progress belonging to this installation. A digest shared
+    /// by two independent targets does not make those writes share storage.
+    private func remainingDownload(_ value: StoredRecord, entry: ModelCatalogEntry) -> UInt64 {
+        let id = value.record.id
+        let directory: ModelDirectory
+        if let published = value.publicationRoot,
+           let installation = try? libraryRoot?.child("Installations/" + id.description),
+           published.sameNode(installation.identity) {
+            directory = installation
+        } else if let stage = try? stagingContent(id, create: false) {
+            directory = stage
+        } else { return entry.totalBytes }
+        guard let actual = try? directory.entries(expectedPaths: Set(entry.files.map(\.path))) else { return entry.totalBytes }
+        var remaining = entry.totalBytes
+        for file in entry.files {
+            guard let identity = actual[file.path], identity.size >= 0 else { continue }
+            let bytes = UInt64(identity.size)
+            if value.verifiedFiles[file.path] == identity, bytes == file.size {
+                remaining -= bytes
+            } else if let saved = value.files[file.path], saved.completed <= bytes, bytes <= file.size,
+                      saved.identity.sameNode(identity), bytes - saved.completed <= Self.chunkBytes,
+                      saved.completed < file.size || saved.identity == identity {
+                remaining -= saved.completed
+            }
+        }
+        return remaining
+    }
+
+    /// Reconstruct from the durable queue, not a second reservation ledger.
+    /// A paused, removed or superseded task releases its future writes. Its
+    /// actual files have already been charged by fstatvfs. An active transfer
+    /// keeps its claim through cancellation drain.
+    private func reservedDownloadBytes(excluding: UUID? = nil) throws -> UInt64 {
+        var total: UInt64 = 0
+        var seen = Set<ModelID>()
+        for task in disk.downloads ?? [] where task.id != excluding {
+            let transfer = task.state == .queued || task.state == .waitingRetry || task.state.isActive ||
+                activeDownload?.task == task.id
+            let prepare = task.state == .completed && task.hasPreparationConsent &&
+                task.preparedResourceID == nil && task.postActionError == nil
+            guard transfer || prepare, isCurrentDownload(task) else { continue }
+            let id = task.resourceID.modelID
+            guard seen.insert(id).inserted, aceModelRecoveryIssue(id) == nil else { continue }
+            let value = try stored(id), entry = try entry(for: id)
+            if transfer { total = try addingBytes(total, remainingDownload(value, entry: entry)) }
+            guard value.control?.automaticRegistrationRevoked != true, task.postAction == .register,
+                  task.hasPreparationConsent || ModelACEPreparation.supports(entry) else { continue }
+            if prepare, let child = try preparedChild(of: value), (try? resolved(child)) != nil { continue }
+            guard let extra = entry.additionalPreparationBytes else {
+                throw ModelLibraryError.unavailable("Preparation accounting is unavailable for this recipe.", presentationCode: "model.failure.preparationUnavailable")
+            }
+            total = try addingBytes(total, extra)
+        }
+        return total
+    }
+
+    private func requireQueueSpace() throws {
+        // The active conversion is already represented by its download when
+        // it belongs to this queue. Local writes share the same free space.
+        let admitted = max(additionBytes, conversionBytes, currentCopy?.totalBytes ?? 0)
+        let pending = admitted - min(admitted, currentCopy?.copiedBytes ?? 0)
+        let queued = try reservedDownloadBytes(excluding: admitted > 0 ? downloadPreparationID : nil)
+        let total = try addingBytes(pending, queued)
+        if total > 0 { try requireSpace(total) }
+    }
+
+    private func requireLocalSpace(_ bytes: UInt64) throws {
+        guard bytes > 0 else { return }
+        try requireSpace(addingBytes(bytes, reservedDownloadBytes(excluding: downloadPreparationID)))
     }
 
     private func requireSpace(_ remaining: UInt64) throws {
@@ -1932,13 +2034,6 @@ extension ModelLibrary {
                 guard !cleanupReservations.contains(existing.record.id) else { throw ModelLibraryError.busy("这份模型文件正在清理，请稍后重试。", presentationCode: "model.failure.modelCleanupBusy") }
                 id = existing.record.id
             } else {
-                let extra = postAction == .register && (prepareAfterDownload || ModelACEPreparation.supports(entry))
-                    ? entry.additionalPreparationBytes ?? 0 : 0
-                let (required, overflow) = entry.totalBytes.addingReportingOverflow(extra)
-                guard !overflow, !prepareAfterDownload || entry.preparation == .none || entry.additionalPreparationBytes != nil else {
-                    throw ModelLibraryError.unavailable("Preparation accounting is unavailable for this recipe.", presentationCode: "model.failure.preparationUnavailable")
-                }
-                try requireSpace(required)
                 id = ModelID()
                 disk.records.append(StoredRecord(record: .init(id: id, catalogID: entry.id, revision: entry.revision,
                     storage: .managed, state: .queued, availability: .available, downloadedBytes: 0,
@@ -1965,13 +2060,6 @@ extension ModelLibrary {
                 guard entry.additionalPreparationBytes != nil else {
                     throw ModelLibraryError.unavailable("Preparation accounting is unavailable for this recipe.", presentationCode: "model.failure.preparationUnavailable")
                 }
-                if existing != nil {
-                    // Partial counters are not verified reusable bytes. Reserve
-                    // the conservative full download plus its prepared output.
-                    let (required, overflow) = entry.totalBytes.addingReportingOverflow(entry.additionalPreparationBytes!)
-                    guard !overflow else { throw ModelLibraryError.invalidCatalog("Model size overflow.", presentationCode: "model.failure.modelSizeOverflow") }
-                    try requireSpace(required)
-                }
                 task.preparationConsent = recipe
             }
             disk.downloads = (disk.downloads ?? []) + [task]; result.append(task)
@@ -1979,6 +2067,7 @@ extension ModelLibrary {
             event(id, "downloadRequested")
         }
         if startIfIdle, wasEmpty, disk.queueState == .waitingForResume { disk.queueState = .running }
+        if disk.downloads?.count != previous.downloads?.count { try requireQueueSpace() }
         try persist(purpose: "enqueue")
         } catch {
             if case ModelAtomicWriteError.publishedButUnsynced = error { throw error }
@@ -2116,6 +2205,7 @@ extension ModelLibrary {
         mutate(resource.modelID) { $0.control?.downloadOwner = owner }
         if resumeQueue { disk.queueState = .running }
         if disk.downloads![index].state == .queued { setState(resource.modelID, .queued) }
+        try requireQueueSpace()
         try persist(); if resumeQueue { queueError = nil }
         let task = disk.downloads![index]
         if task.state == .completed { finishPostAction(task.id) }
@@ -2164,7 +2254,10 @@ extension ModelLibrary {
             // It never changes the completed download or its original intent.
             let previous = disk.downloads
             disk.downloads![index].postActionError = nil
-            do { try persist(purpose: "retryPreparation") }
+            do {
+                if try preparedChild(of: stored(task.resourceID.modelID)) == nil { try requireQueueSpace() }
+                try persist(purpose: "retryPreparation")
+            }
             catch { disk.downloads = previous; throw error }
             try startDownloadPreparation(disk.downloads![index])
         } else { try registerResource(task.resourceID, clearingTask: id) }
@@ -2281,6 +2374,7 @@ extension ModelLibrary {
         let previous = disk
         do {
             if includePaused {
+                let before = try reservedDownloadBytes()
                 for index in (disk.downloads ?? []).indices where disk.downloads![index].state == .paused {
                     guard isCurrentDownload(disk.downloads![index]) else { continue }
                     let id = disk.downloads![index].resourceID.modelID
@@ -2290,6 +2384,9 @@ extension ModelLibrary {
                     disk.downloads![index].earliestRetry = deadline > now() ? deadline : nil
                     setState(id, .queued)
                 }
+                // Roll back the entire reactivation rather than charging the
+                // older jobs for space requested by a newly unpaused job.
+                if try reservedDownloadBytes() > before { try requireQueueSpace() }
             }
             disk.queueState = .running
             try persist()
@@ -2647,13 +2744,16 @@ extension ModelLibrary {
     /// A retry reuses a uniquely identified published child, never a latest row.
     public func preparedAdditionResource(for parentID: ModelID) throws -> ModelResourceID? {
         try requireAdmission(); try recoverPreparedPublication()
-        let parent = try stored(parentID)
+        return try preparedChild(of: stored(parentID)).map { .init(rawValue: $0.record.id.rawValue) }
+    }
+    private func preparedChild(of parent: StoredRecord) throws -> StoredRecord? {
+        let parentID = parent.record.id
         let children = disk.records.filter { $0.control?.parentResourceID?.modelID == parentID &&
             $0.control?.role == .execution && $0.control?.fileState == .verified && $0.deletion == nil &&
             $0.recipeIdentity == parent.recipeIdentity && $0.record.catalogID == parent.record.catalogID &&
             $0.record.revision == parent.record.revision }
         guard children.count <= 1 else { throw ModelLibraryError.integrity("More than one prepared copy matches this source; select the exact copy in the model library.", presentationCode: "model.failure.preparedCopiesAmbiguous") }
-        return children.first.map { .init(rawValue: $0.record.id.rawValue) }
+        return children.first
     }
 
     private func registerDuringPreparation(_ id: ModelID, parentID: ModelID, owner: UUID,
@@ -2942,8 +3042,10 @@ extension ModelLibrary {
             return try await addRawVideo(selection, entry: entry, source: directory, owner: owner, validate: validatePrepared)
         }
         if storage == .managed, let space = try localFileSpace(selection), space.additionalBytes > 0 {
-            try requireSpace(space.additionalBytes)
+            try requireLocalSpace(space.additionalBytes)
+            additionBytes = space.additionalBytes
         }
+        defer { additionBytes = 0 }
         let prior = Dictionary(uniqueKeysWithValues: disk.records.map { ($0.record.id, $0.record.registrationState) })
         let source: ModelID
         if storage == .managed, entry.preparation == .required,
@@ -3114,7 +3216,7 @@ extension ModelLibrary {
             return prior.record.id
         }
         guard let space = try localFileSpace(selection) else { throw ModelLibraryError.unsupportedLocalFiles }
-        try requireSpace(space.additionalBytes)
+        try requireLocalSpace(space.additionalBytes)
         let id = ModelID(), staging = try root.child("Staging")
         let stage = try staging.child(id.description, create: true)
         let marker = Data((disk.libraryID.uuidString + "\n" + id.description + "\n" + entry.revision).utf8)
@@ -3122,6 +3224,7 @@ extension ModelLibrary {
         let content = try stage.child("Content", create: true)
         copyKnownFiles = [:]; copyKnownDirectories = [:]
         var journaled = false
+        currentCopy = .init(sourceID: id, copiedBytes: 0, totalBytes: space.additionalBytes)
         defer { copyJob = nil; currentCopy = nil; copyKnownFiles = [:]; copyKnownDirectories = [:]; withExtendedLifetime(companionScope) {} }
         do {
         let descriptor = try JSONEncoder().encode(ExternalVideoModelManifest(profile: profile))
@@ -4836,7 +4939,8 @@ private extension ModelLibrary {
         }
         let source = try resolved(original)
         let resumeComplete = try completedACEStage(for: id)
-        if !resumeComplete { try requireSpace(ModelACEPreparation.estimatedDerivedBytes(in: source)) }
+        let space = try resumeComplete ? 0 : ModelACEPreparation.estimatedDerivedBytes(in: source)
+        try requireLocalSpace(space)
         let staging = try root.child("Staging")
         let intent: ACEPreparationIntent
         let container: ModelDirectory
@@ -4870,7 +4974,9 @@ private extension ModelLibrary {
         let lease = ModelUsageLease(id: UUID(), modelID: id, reference: .init(directory: source.url, revision: entry.revision))
         leases[lease.id] = lease
         var drained = true, complete = resumeComplete
-        defer { if drained { release(lease); acePreparationJob = nil; scheduleDownloads() } }
+        additionBytes = 0
+        conversionBytes = space
+        defer { if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() } }
         let job = Task {
             if !resumeComplete { try await converter(source.url, stageURL) }
         }
@@ -5294,7 +5400,9 @@ public extension ModelLibrary {
             }
         }
         try requireACELibraryRecoveryCleared()
-        if proposal.additionalBytes > 0 { try requireSpace(proposal.additionalBytes) }
+        try requireLocalSpace(proposal.additionalBytes)
+        additionBytes = proposal.additionalBytes
+        defer { additionBytes = 0 }
         let sourceID: ModelID
         if let known = proposal.sourceID { sourceID = known }
         else { sourceID = try await registerExternal(at: source.url, catalogID: entry.id, additionOwner: owner) }

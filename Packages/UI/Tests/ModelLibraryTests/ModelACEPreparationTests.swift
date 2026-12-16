@@ -274,6 +274,37 @@ private struct ACEFileFixture: Sendable {
         try await library!.shutdown()
     }
 
+    @Test func activePreparationRetainsSpaceUntilDrained() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let download = try LibraryFixture(payloadBytes: 1_048_576); defer { download.clean() }
+        let gate = ACEPreparationGate()
+        let derived = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let available = derived + f.entry.totalBytes + 64 * 1024 * 1024
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
+            availableBytesOverride: available,
+            acePreparation: { source, destination in await gate.pause(); try f.prepare(source, destination) })
+        try await library.configureRoot(at: f.destination)
+        let proposal = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let preparing = Task { try await library.prepareModelFiles(proposal) }
+        for _ in 0..<500 {
+            if await gate.entered { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await gate.entered)
+        do {
+            _ = try await library.enqueueDownloads([download.entry.id], startIfIdle: false)
+            Issue.record("Active conversion lost its space")
+        } catch ModelLibraryError.insufficientSpace(let required, _) {
+            #expect(required == derived + download.entry.totalBytes + 64 * 1024 * 1024)
+        } catch { Issue.record("Unexpected failure: \(error)") }
+        await gate.open()
+        let lease = try await preparing.value
+        let next = try await library.enqueueDownloads([download.entry.id], startIfIdle: false)
+        #expect(next.count == 1)
+        await library.release(lease)
+        try await library.shutdown()
+    }
+
     @Test func queuedDownloadWaitsForCompletePreparationTransaction() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let download = try LibraryFixture(); defer { download.clean() }

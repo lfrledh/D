@@ -450,6 +450,73 @@ struct DownloadManagementTests {
         #expect(try Data(contentsOf: index) == before)
         try await migrated.shutdown()
     }
+    @Test func batchChargesTwoRealTargetsOnceEachBeforeAnyTransfer() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let catalog = try ModelCatalog.entries().filter { ["qwen25-7b-q4", "qwen35-9b-q4"].contains($0.id) }
+        try #require(catalog.count == 2)
+        let available: UInt64 = 7 * 1024 * 1024 * 1024
+        let reserve: UInt64 = 64 * 1024 * 1024
+        let required = catalog.reduce(reserve) { $0 + $1.totalBytes }
+        #expect(catalog.allSatisfy { $0.totalBytes + reserve < available } && required > available)
+        let transfer = FixtureTransfer(f.contents)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: catalog,
+                                             transport: transfer, availableBytesOverride: available)
+        try await library.configureRoot(at: f.destination)
+        do {
+            _ = try await library.enqueueDownloads([catalog[0].id, catalog[0].id, catalog[1].id])
+            Issue.record("Individually admissible downloads overcommitted the volume")
+        } catch ModelLibraryError.insufficientSpace(let needs, let free) {
+            #expect(needs == required && free == available)
+        }
+        #expect(await library.snapshot().resources.isEmpty)
+        #expect(await library.snapshot().downloads.isEmpty)
+        #expect(await transfer.requests == 0)
+        try await library.shutdown()
+    }
+
+    @Test func queueReservationFollowsTargetThroughReopenPauseCancelAndRetry() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        // Equal hashes, distinct destination files. No shared on-disk object.
+        let a = entry(f, id: "fixture-a"), b = entry(f, id: "fixture-b")
+        let transfer = FixtureTransfer(f.contents)
+        func open() async throws -> ModelLibrary {
+            try await ModelLibrary(stateDirectory: f.state, catalog: [a,b], transport: transfer,
+                                   availableBytesOverride: a.totalBytes + 64 * 1024 * 1024)
+        }
+        let first: ModelDownloadTask
+        do {
+            let source = try await open()
+            try await source.configureRoot(at: f.destination)
+            let tasks = try await source.enqueueDownloads([a.id,a.id], startIfIdle: false)
+            first = try #require(tasks.first)
+            #expect(await source.snapshot().downloads.count == 1)
+            try await source.shutdown()
+        }
+        let reopened = try await open()
+        await #expect(throws: ModelLibraryError.self) { try await reopened.enqueueDownloads([b.id], startIfIdle: false) }
+        #expect(await reopened.snapshot().downloads.count == 1)
+        try await reopened.pauseDownload(first.id)
+        let second = try await reopened.enqueueDownloads([b.id], startIfIdle: false)[0]
+        await #expect(throws: ModelLibraryError.self) { try await reopened.resumeQueue(includePaused: true) }
+        #expect(await reopened.snapshot().downloads.first(where: { $0.id == second.id })?.state == .queued)
+        await #expect(throws: ModelLibraryError.self) {
+            try await reopened.continuePartial(first.resourceID, resumeQueue: false)
+        }
+        #expect(await reopened.snapshot().downloads.first(where: { $0.id == first.id })?.state == .paused)
+        try await reopened.cancelDownload(second.id)
+        _ = try await reopened.continuePartial(first.resourceID, resumeQueue: false)
+        #expect(await transfer.requests == 0)
+        try await reopened.resumeQueue()
+        _ = try await wait(reopened) { $0.downloads.first(where: { $0.id == first.id })?.state == .completed }
+        try await reopened.pauseQueue()
+        let requests = await transfer.requests
+        let next = try await reopened.enqueueDownloads([a.id,b.id], startIfIdle: false)
+        #expect(next.last?.state == .queued && next.last?.attempts == 0)
+        #expect(await reopened.snapshot().downloads.filter { $0.catalogID == a.id }.count == 1)
+        #expect(await transfer.requests == requests)
+        try await reopened.shutdown()
+    }
+
     @Test func enqueueBatchFailureLeavesNoUncommittedResource() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let transfer = FixtureTransfer(f.contents), library = try await self.library(f, transport: transfer)
