@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One bundled, normalized frozen catalog. Missing or damaged resources fail closed.
@@ -8,19 +9,30 @@ enum FrozenModelCatalog {
     static func entries() throws -> [ModelCatalogEntry] { try loaded.get() }
 
     private static func load() throws -> [ModelCatalogEntry] {
-        guard let url = Bundle.module.url(forResource: "release-model-catalog", withExtension: "json") else {
+        guard let url = Bundle.module.url(forResource: "release-model-catalog", withExtension: "json"),
+              let pin = Bundle.module.url(forResource: "release-model-catalog", withExtension: "sha256") else {
             throw ModelLibraryError.invalidCatalog("缺少固定模型目录资源 release-model-catalog.json。", presentationCode: "model.failure.catalogResourceMissing")
         }
-        let document: Document
         do {
-            document = try JSONDecoder().decode(Document.self, from: Data(contentsOf: url))
+            let expected = try String(contentsOf: pin, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            return try decode(Data(contentsOf: url), expectedSHA256: expected)
+        } catch let error as ModelLibraryError {
+            throw error
         } catch {
             throw ModelLibraryError.invalidCatalog("固定模型目录资源无法读取或格式无效：\(error.localizedDescription)", presentationCode: "model.failure.catalogResourceInvalid", arguments: WorkflowIssue.causeArguments(for: error))
         }
-        guard document.schemaVersion == 1, document.entries.count == 20,
-              Set(document.entries.map(\.id)).count == document.entries.count else {
+    }
+
+    // Check the exact release resource separately from the size-independent
+    // schema. A partial catalog or a same-count substitution must fail closed.
+    static func decode(_ data: Data, expectedSHA256: String) throws -> [ModelCatalogEntry] {
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let document = try JSONDecoder().decode(Document.self, from: data)
+        guard digest == expectedSHA256, document.schemaVersion == 1,
+              document.entries.allSatisfy({ $0.id == $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }) else {
             throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
         }
+        try ModelLibrary.validateCatalog(document.entries)
         return document.entries
     }
 }

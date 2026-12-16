@@ -1805,7 +1805,7 @@ public actor ModelLibrary {
         }
         return ModelFileHandle(descriptor)
     }
-    private static func validateCatalog(_ entries: [ModelCatalogEntry]) throws {
+    static func validateCatalog(_ entries: [ModelCatalogEntry]) throws {
         guard !entries.isEmpty, Set(entries.map(\.id)).count == entries.count else { throw ModelLibraryError.invalidCatalog("模型目录为空或重复。", presentationCode: "model.failure.catalogEmptyOrDuplicate") }
         for entry in entries {
             guard validRepository(entry.repository), validRevision(entry.revision),

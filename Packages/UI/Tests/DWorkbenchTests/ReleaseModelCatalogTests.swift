@@ -44,10 +44,39 @@ struct ReleaseModelCatalogTests {
         let repo = here.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let resource = repo.appendingPathComponent("Packages/UI/Sources/DWorkbench/Models/Resources/release-model-catalog.json")
-        let source = try JSONSerialization.jsonObject(with: Data(contentsOf: resource)) as? [String: Any]
-        let bundledCount = try ModelCatalog.entries().count
-        #expect(source?["schemaVersion"] as? Int == 1)
-        #expect((source?["entries"] as? [[String: Any]])?.count == bundledCount)
+        let pin = resource.deletingPathExtension().appendingPathExtension("sha256")
+        let digest = try String(contentsOf: pin, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = try FrozenModelCatalog.decode(Data(contentsOf: resource), expectedSHA256: digest)
+        #expect(try ModelCatalog.entries() == source)
+    }
+
+    @Test func catalogIntegrityIsIndependentOfReleaseCount() throws {
+        struct Fixture: Encodable {
+            let schemaVersion: Int
+            let entries: [ModelCatalogEntry]
+        }
+        func encoded(_ entries: [ModelCatalogEntry], version: Int = 1) throws -> Data {
+            try JSONEncoder().encode(Fixture(schemaVersion: version, entries: entries))
+        }
+        func pin(_ bytes: Data) -> String {
+            SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        }
+        let entries = try ModelCatalog.entries()
+        let first = try #require(entries.first)
+        let second = try #require(entries.dropFirst().first)
+        let one = try encoded([first])
+        let two = try encoded([first, second])
+        #expect(try FrozenModelCatalog.decode(one, expectedSHA256: pin(one)) == [first])
+        #expect(try FrozenModelCatalog.decode(two, expectedSHA256: pin(two)) == [first, second])
+        #expect(throws: ModelLibraryError.self) { try FrozenModelCatalog.decode(one, expectedSHA256: pin(two)) }
+        let changed = try encoded([second])
+        #expect(throws: ModelLibraryError.self) { try FrozenModelCatalog.decode(changed, expectedSHA256: pin(one)) }
+        let emptyFiles = ModelCatalogEntry(id: first.id, title: first.title, repository: first.repository,
+                                          revision: first.revision, files: [])
+        let invalid = try [encoded([]), encoded([first, first]), encoded([emptyFiles]), encoded([first], version: 2)]
+        for data in invalid {
+            #expect(throws: ModelLibraryError.self) { try FrozenModelCatalog.decode(data, expectedSHA256: pin(data)) }
+        }
     }
 
     @Test func verifiedWorkflowChoicesRequireKnownRouteAndNoPreparation() throws {
@@ -103,6 +132,7 @@ struct ReleaseModelCatalogTests {
         }
     }
 
+    /// These assertions describe this release only, not the loader schema.
     @Test func allFrozenProfilesAndPinsArePresent() throws {
         let entries = try ModelCatalog.entries()
         #expect(entries.count == 20)
