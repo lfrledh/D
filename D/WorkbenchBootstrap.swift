@@ -198,8 +198,10 @@ final class WorkbenchBootstrap {
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("VideoProcessAccess", isDirectory: true)
             let resources = Bundle.main.resourceURL
-            // Resolve one family at a time. File walks and hashing do not own the main actor.
-            func scan(_ family: BundledAudioEngine.Family, _ directory: URL,
+            // Each family has its own immutable tree. Only access-directory setup
+            // is shared. Join the six checks before exposing any backend.
+            let accessSetup = NSLock()
+            @MainActor func scan(_ family: BundledAudioEngine.Family, _ directory: URL,
                       _ code: String = "app.engine.audioUnavailable") async throws
                 -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
                 try Task.checkCancellation()
@@ -208,9 +210,11 @@ final class WorkbenchBootstrap {
                         guard let resources else { return nil }
                         return try BundledAudioEngine.resolve(resourceDirectory: resources, family: family)
                     }, prepareAccess: {
-                        try Task.checkCancellation()
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                            attributes: [.posixPermissions: 0o700])
+                        try accessSetup.withLock {
+                            try Task.checkCancellation()
+                            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                attributes: [.posixPermissions: 0o700])
+                        }
                     })
                 }
                 let value = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
@@ -218,15 +222,19 @@ final class WorkbenchBootstrap {
                 guard !isTerminating else { throw CancellationError() }
                 return value
             }
-            let availability = try await scan(.stableAudio, accessRoot)
+            async let audio = scan(.stableAudio, accessRoot)
+            async let music = scan(.mrt2Music, accessRoot)
+            async let ace = scan(.aceMusic, accessRoot)
+            async let video = scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
+            async let external = scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
+            async let pitch = scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
+            let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
+                = try await (audio, music, ace, video, external, pitch)
+            try Task.checkCancellation()
+            guard !isTerminating else { throw CancellationError() }
             let engine = availability.engine
-            let musicAvailability = try await scan(.mrt2Music, accessRoot)
             let musicEngine = musicAvailability.engine
-            let aceAvailability = try await scan(.aceMusic, accessRoot)
-            let videoAvailability = try await scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
             let videoEngine = videoAvailability.engine
-            let externalVideoAvailability = try await scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
-            let pitchAvailability = try await scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
             audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
             videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
             let wanPreparation: (@Sendable (URL, URL) async throws -> Void)?

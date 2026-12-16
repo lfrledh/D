@@ -239,7 +239,10 @@ struct BundledAudioEngine: Sendable {
             guard executable(metadata.mode) == declaration.executable else {
                 throw DeploymentError.invalid("executable mode differs for \(path)")
             }
-            guard try sha256(root.appendingPathComponent(path, isDirectory: false), expected: metadata) == declaration.digest else {
+            let hash = try autoreleasepool {
+                try sha256(root.appendingPathComponent(path, isDirectory: false), expected: metadata)
+            }
+            guard hash == declaration.digest else {
                 throw DeploymentError.invalid("SHA-256 differs for \(path)")
             }
         }
@@ -321,17 +324,23 @@ struct BundledAudioEngine: Sendable {
             throw DeploymentError.invalid("cannot enumerate engine")
         }
         var result: [String: Entry] = [:]
-        while let url = enumerator.nextObject() as? URL {
+        let prefix = root.path + "/"
+        let prefixLength = prefix.count
+        while true {
             try Task.checkCancellation()
-            let path = url.path
-            guard path.hasPrefix(root.path + "/") else { throw DeploymentError.invalid("engine enumeration escaped root") }
-            let relative = String(path.dropFirst(root.path.count + 1))
-            let item = try entry(at: url)
-            if !item.isDirectory {
-                guard relative != "engine.json" else { continue }
-                guard result.count < maximumFiles else { throw DeploymentError.invalid("engine exceeds its family file count") }
-                result[relative] = item.metadata
+            let more = try autoreleasepool {
+                guard let url = enumerator.nextObject() as? URL else { return false }
+                let path = url.path
+                guard path.hasPrefix(prefix) else { throw DeploymentError.invalid("engine enumeration escaped root") }
+                let relative = String(path.dropFirst(prefixLength))
+                let item = try entry(at: url)
+                if !item.isDirectory && relative != "engine.json" {
+                    guard result.count < maximumFiles else { throw DeploymentError.invalid("engine exceeds its family file count") }
+                    result[relative] = item.metadata
+                }
+                return true
             }
+            if !more { break }
         }
         if enumerationError != nil { throw DeploymentError.invalid("cannot completely enumerate engine") }
         return result
