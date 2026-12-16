@@ -350,6 +350,36 @@ struct DownloadManagementTests {
         #expect(await transport.requests == 1)
         try await library.shutdown()
     }
+    @Test func receiptOnlyRetryLeavesPausedSiblingAlone() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let fault = FixtureFault(), transport = FixtureTransfer(f.contents, gated: true)
+        let catalog = [entry(f, id: "published"), entry(f, id: "next")]
+        do {
+            let library = try await self.library(f, transport: transport, catalog: catalog, fault: fault)
+            try await library.configureRoot(at: f.destination)
+            let submitted = try await library.enqueueDownloads(["published", "next"], postAction: .register)
+            try await library.pauseDownload(submitted[1].id)
+            fault.arm("completion.beforeWrite"); await transport.openGate()
+            let stopped = try await wait(library) { $0.queueError != nil && $0.downloads[0].state != .downloading }
+            #expect(stopped.resources[0].control.fileState == .verified)
+            #expect(stopped.downloads[1].state == .paused)
+            fault.clear(); try await library.shutdown()
+        }
+        let count = await transport.requests
+        let reopened = try await ModelLibrary(stateDirectory: f.state, catalog: catalog, transport: transport,
+                                              availableBytesOverride: 1)
+        let prior = await reopened.snapshot()
+        let first = prior.downloads[0]
+        _ = try await reopened.continueDownload(first.id, expectedGeneration: first.generation)
+        let after = await reopened.snapshot()
+        #expect(after.downloads[1] == prior.downloads[1])
+        #expect(after.queueState == prior.queueState)
+        #expect(after.downloads[0].state == .completed)
+        #expect(after.records[0].registrationState == .registered)
+        #expect(await transport.requests == count)
+        try await reopened.shutdown()
+    }
+
     @Test func publishedReceiptRecoveryDoesNotNeedSpaceForTheNextQueuedDownload() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let fault = FixtureFault(), transport = FixtureTransfer(f.contents, gated: true)

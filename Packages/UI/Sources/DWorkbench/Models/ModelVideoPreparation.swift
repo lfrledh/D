@@ -26,7 +26,7 @@ enum ModelVideoPreparation {
     }
 
     static func prepare(source: ModelDirectory, entry: ModelCatalogEntry, parent: ModelDirectory,
-                        name: String, checkpoint: @Sendable (Int) throws -> Void = { _ in }, beforePublish: @Sendable (ModelDirectory, [String: ModelFileIdentity]) throws -> Void = { _, _ in }) throws -> URL {
+                        name: String, checkpoint: @Sendable (Int) throws -> Void = { _ in }, written: @Sendable (UInt64) -> Void = { _ in }, beforePublish: @Sendable (ModelDirectory, [String: ModelFileIdentity]) throws -> Void = { _, _ in }) throws -> URL {
         guard let profile = profile(for: entry), try ModelDirectory.parts(name).count == 1 else {
             throw ModelLibraryError.invalidCatalog("此资源需要尚未接入的转换步骤，不会伪造执行包。", presentationCode: "model.failure.preparationUnavailable")
         }
@@ -59,6 +59,7 @@ enum ModelVideoPreparation {
                 try copy(file.path, from: source, to: "model/" + file.path, in: stage) { path, identity in
                     ownedFiles[path] = identity
                 }
+                written(file.size)
             }
             let packaged = entry.files.map { ModelFile(path: "model/" + $0.path, size: $0.size,
                 sha256: $0.sha256, digestAlgorithm: $0.digestAlgorithm) }
@@ -73,6 +74,7 @@ enum ModelVideoPreparation {
             let descriptor = try JSONSerialization.data(withJSONObject: ["schemaVersion": 1,
                 "profile": profile, "modelRevision": entry.revision], options: [.sortedKeys])
             try stage.atomicWrite(descriptor, to: "D-VIDEO-PACK.json", replace: false)
+            written(UInt64(descriptor.count))
             ownedFiles["D-VIDEO-PACK.json"] = try stage.fileIdentity("D-VIDEO-PACK.json")
             var publishedFiles = verified
             publishedFiles["D-VIDEO-PACK.json"] = try stage.fileIdentity("D-VIDEO-PACK.json")

@@ -128,7 +128,13 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 active -= 1
                 with open(events, 'a') as f: f.write(json.dumps(dict(event='end', start=start, path=relative, active=active))+'\n')
-server = ThreadingHTTPServer(('127.0.0.1',0),Handler)
+# This server only listens on a numeric loopback address. Do not wait for reverse DNS.
+from socketserver import TCPServer
+class LocalHTTPServer(ThreadingHTTPServer):
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+server = LocalHTTPServer(('127.0.0.1',0),Handler)
 # Publish readiness only after the complete port is written and closed. A reader must
 # never mistake an existing but empty file for an HTTP peer on the default port.
 with open(portfile + '.tmp', 'w') as ready:

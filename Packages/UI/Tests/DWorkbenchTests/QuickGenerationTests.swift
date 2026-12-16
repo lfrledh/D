@@ -930,6 +930,28 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test func archiveHistoryChecksBackupBeforeSelectiveRemoval() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.start(); await quick.waitForCompletion()
+        let selected = try #require(quick.state.runs.first)
+        let root = store.rootURL.deletingLastPathComponent()
+        try await quick.archiveRun(selected.id, to: root.appendingPathComponent("keep.dbackup")) { false }
+        #expect(quick.state.runs.first == selected)
+        let backup = root.appendingPathComponent("remove.dbackup")
+        try await quick.archiveRun(selected.id, to: backup) { true }
+        #expect(try await store.quickCreationState().runs.isEmpty)
+        let url = root.appendingPathComponent("recovered.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: url)
+        let copy = try await ProjectStore.open(at: url)
+        var ledger = try await copy.quickCreationState()
+        #expect(ledger.runs.first == selected)
+        ledger.drafts[0].node.parameters["task"] = .text("edit")
+        try await copy.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        try await copy.close()
+        #expect(await engine.requests.count == 1)
+        try await canvas.close(); try await store.close()
+    }
+
     @Test func fullQuickLedgerDoesNotStartOrCreatePhantomRuns() async throws {
         let (store, engine, seed, canvas) = try await fixture()
         try await seed.flush()

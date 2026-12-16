@@ -460,7 +460,31 @@ public final class WorkbenchModel {
         confirmUnsaved: (@MainActor () async -> ProjectSwitchDecision)? = nil) async -> Bool {
         projectSession.clearError()
         let intent = navigationIntent
-        guard let opened = await projectSession.openProject(at: url, confirmUnsaved: {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        var selected = url
+        let attributes = try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey, .isWritableKey, .isDirectoryKey])
+        if attributes?.isDirectory == true && (attributes?.volumeIsReadOnly == true || attributes?.isWritable == false) {
+            let panel = NSSavePanel()
+            panel.title = nativeText("readOnlyCopy")
+            panel.nameFieldStringValue = url.lastPathComponent
+            panel.allowedContentTypes = ProjectDocumentType.allowedContentTypes
+            guard await panel.begin() == .OK, let target = panel.url, navigationIntent == intent else { return false }
+            let granted = target.startAccessingSecurityScopedResource()
+            defer { if granted { target.stopAccessingSecurityScopedResource() } }
+            do { try await ProjectBackup.copyReadOnlyProject(at: url, to: target) }
+            catch {
+                if navigationIntent == intent {
+                    let reason = ["reason": error.localizedDescription]
+                    projectSession.reportIssue(.init(nativeText("readOnlyFailure", arguments: reason),
+                        code: "workbench.native.readOnlyFailure", arguments: reason))
+                }
+                return false
+            }
+            guard navigationIntent == intent else { return false }
+            selected = target
+        }
+        guard let opened = await projectSession.openProject(at: selected, confirmUnsaved: {
             let choice: ProjectSwitchDecision
             if let confirmUnsaved { choice = await confirmUnsaved() }
             else { choice = await self.chooseProjectSwitchDecision() }

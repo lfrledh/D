@@ -642,8 +642,36 @@ struct QuickGenerationView: View {
             WorkbenchMenuAction(CommonText.details.text(language)) { detailRun = run }.validation(current)
             WorkbenchMenuDivider()
             retryMenuAction(run).validation(current)
+            WorkbenchMenuAction(workflowText(language, "quick.archive.selected")) {
+                Task { await archive(run) }
+            }.validation(current)
         }
         .environment(\.workbenchMenuContext, "quick-history:\(ObjectIdentifier(owner)):\(run.id)")
+    }
+
+    private func archive(_ run: QuickRunRecord) async {
+        let controller = quick
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "D-\(run.id).dbackup"
+        panel.message = workflowText(language, "quick.archive.scope")
+        guard await panel.begin() == .OK, let target = panel.url, controller === quick else { return }
+        let access = target.startAccessingSecurityScopedResource()
+        defer { if access { target.stopAccessingSecurityScopedResource() } }
+        do {
+            try await controller.archiveRun(run.id, to: target) {
+                guard controller === quick, contentVisible else { return false }
+                let alert = NSAlert()
+                alert.messageText = workflowText(language, "quick.archive.confirm")
+                alert.addButton(withTitle: workflowText(language, "quick.archive.keep"))
+                alert.addButton(withTitle: workflowText(language, "quick.archive.remove"))
+                return alert.runModal() == .alertSecondButtonReturn
+            }
+        } catch {
+            guard controller === quick else { return }
+            inputIssue = error.localizedDescription
+            inputIssueCode = WorkflowIssue.presentation(for: error)?.code
+            inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
+        }
     }
 
     private var mediaReferences: [WorkflowAssetReference] {

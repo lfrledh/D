@@ -7,20 +7,7 @@ enum ModelAcquisitionPresentation {
         useTarget || selection != Set(initial)
     }
     static func hasQueueWork(_ snapshot: ModelLibrarySnapshot?) -> Bool {
-        guard let snapshot else { return false }
-        return snapshot.downloads.contains { task in
-            if task.state.isActive || task.preparationRunning == true { return true }
-            guard !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
-                  let resource = snapshot.resources.first(where: { $0.id == task.resourceID }),
-                  resource.ownsDownload(task) else { return false }
-            switch task.state {
-            case .queued, .waitingRetry: return true
-            case .paused: return snapshot.queueState == .waitingForResume
-            case .completed:
-                return task.hasPreparationConsent && task.preparedResourceID == nil && task.postActionError == nil
-            default: return false
-            }
-        }
+        snapshot?.hasQueueWork == true
     }
     static func queueLabel(_ state: ModelDownloadQueueState?, hasWork: Bool) -> String {
         switch state {
@@ -92,8 +79,7 @@ struct ModelAcquisitionView: View {
         return true
     }
     private var available: [ModelCatalogEntry] { selected.filter(downloadable) }
-    private var held: Bool { ModelAcquisitionPresentation.queueHeld(model.snapshot?.queueState,
-        hasUnfinishedTasks: model.snapshot?.downloads.contains { !$0.state.isTerminal } == true) }
+    private var held: Bool { model.snapshot?.holdsNewDownloads == true }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !confirming {
@@ -203,8 +189,9 @@ struct ModelAcquisitionView: View {
                 Link(t("requestAccess"), destination: url).buttonStyle(WorkbenchPrimaryButtonStyle())
             } else { Button(t("recheck")) { check(entry) }.buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(pending) }
         } else {
+            let held = self.held, available = self.available
             let partial = available.count != selected.count
-            Button(t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])) { submit(available) }
+            Button(t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])) { submit(available, queueOnly: held) }
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
                 .keyboardShortcut(.defaultAction)
         }
@@ -244,9 +231,9 @@ struct ModelAcquisitionView: View {
             catch { accessible.remove(entry.id); accessErrors[entry.id] = model.credentialMessage(error) }
         }
     }
-    private func submit(_ entries: [ModelCatalogEntry]) {
+    private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool) {
         let use = useTarget
-        Task { await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use) }
+        Task { await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly) }
     }
     private func viewResource(_ resource: ModelResource) {
         guard let entry = model.presentationEntry(for: resource.record) else { return }

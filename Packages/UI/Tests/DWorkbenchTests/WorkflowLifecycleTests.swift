@@ -882,6 +882,15 @@ struct WorkflowLifecycleTests {
         // Simulate a caller interrupted after publishing but before recording the receipt.
         let repeated = try await publish()
         #expect(first == repeated)
+        let confirmed = try await store.exportWorkflowDatum(.text("original"), format: "json",
+            name: "retry", exportID: id, directory: root, verifyOnly: true)
+        #expect(confirmed == first)
+        let b = root.appendingPathComponent("alternate")
+        try FileManager.default.createDirectory(at: b, withIntermediateDirectories: false)
+        await #expect(throws: WorkflowIssue.self) {
+            _ = try await store.exportWorkflowDatum(.text("original"), format: "json", name: "retry", exportID: id, directory: b, verifyOnly: true)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
         let bundles = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "dexport" }
         #expect(bundles.count == 1)
@@ -4592,5 +4601,66 @@ extension WorkflowLifecycleTests {
         #expect(run.steps[0].node == saved.runs[0].steps[0].node)
         #expect(await engine.requests.isEmpty)
         try await cold.close(); try await store.close()
+    }
+}
+
+extension WorkflowLifecycleTests {
+    @Test func crossLaunchRunAndNoEditGrowth() async throws {
+        let (base, original, _, first) = try await fixture()
+        first.addBlankGraph()
+        first.addNode(operationID: "d.value.input")
+        let inputID = try #require(first.graph?.nodes.first?.id)
+        first.setDataConfiguration(nodeID: inputID, value: .init(value: .text("fixed")))
+        let root = original.rootURL
+        try await first.close()
+        try await original.close()
+        _ = base
+        let clock = ContinuousClock()
+        func stats(_ tag: String) throws {
+            let urls = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("Workflows"), includingPropertiesForKeys: nil)
+            var logical = 0, allocated = 0
+            for case let file as URL in FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)! {
+                var info = stat()
+                try #require(lstat(file.path, &info) == 0)
+                logical += Int(info.st_size); allocated += Int(info.st_blocks) * 512
+            }
+            var io = rusage_info_v2()
+            let result = withUnsafeMutablePointer(to: &io) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                    proc_pid_rusage(getpid(), RUSAGE_INFO_V2, $0)
+                }
+            }
+            try #require(result == 0)
+            print("D1-PROCESS-BYTES", tag, io.ri_diskio_byteswritten)
+            print("D1-STATS",tag,urls.count,logical,allocated)
+        }
+        try stats("initial")
+        for j in 1...120 {
+            let start = clock.now
+            let store = try await ProjectStore.open(at: root)
+            let engine = WorkflowFixtureEngine(directory: store.artifactDirectory)
+            let session = WorkbenchSession(engine: engine, backendID: "fixture.image", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+                shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text", imageCapability: .scalableKlein4B)
+            let services = WorkflowServices(store: store, session: session, defaultIdentity: { _ in "unavailable" },
+                resolveText: { throw WorkflowIssue("unexpected") }, resolveImage: { throw WorkflowIssue("unexpected") })
+            let c = WorkflowController(services: services)
+            await c.load()
+            let read = start.duration(to: clock.now)
+            if j <= 100 {
+                let id = try #require(c.graph?.nodes.first(where: { $0.operationID == "d.value.input" })?.id)
+                let k = j
+                do {
+                    await c.run(target: id, only: false)
+                    try #require(c.errorMessage == nil && c.runs.last?.status == .completed)
+                    if k == 1 || k % 25 == 0 { try stats("run-\(k)") }
+                }
+            }
+            let before = clock.now
+            try await c.close()
+            print("D1-TIME",j,read,before.duration(to: clock.now))
+            try await store.close()
+            #expect(await engine.requests.isEmpty)
+            if j == 100 || j == 120 { try stats("close-\(j)") }
+        }
     }
 }

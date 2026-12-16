@@ -276,6 +276,27 @@ public struct ModelRecord: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct ModelLibrarySnapshot: Sendable, Equatable {
+    public var holdsNewDownloads: Bool {
+        queueError != nil || queueState == .paused || (queueState == .waitingForResume && hasQueueWork)
+    }
+
+    public var hasQueueWork: Bool {
+        let snapshot = self
+        return snapshot.downloads.contains { task in
+            if task.state.isActive || task.preparationRunning == true { return true }
+            guard !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
+                  let resource = snapshot.resources.first(where: { $0.id == task.resourceID }),
+                  resource.ownsDownload(task) else { return false }
+            switch task.state {
+            case .queued, .waitingRetry: return true
+            case .paused: return snapshot.queueState == .waitingForResume
+            case .completed:
+                return task.hasPreparationConsent && task.preparedResourceID == nil && task.postActionError == nil
+            default: return false
+            }
+        }
+    }
+
     public let revision: UInt64
     public let rootURL: URL?
     public let catalog: [ModelCatalogEntry]
@@ -457,6 +478,9 @@ public struct ModelResource: Identifiable, Sendable, Equatable {
     public let control: ModelResourceControl
     /// Shared by queue presentation and dispatch. Only the persisted owner
     /// can resume. A queued transfer may have published before an interruption.
+    public func needsCompletionReceipt(_ task: ModelDownloadTask) -> Bool {
+        task.state == .paused && control.fileState == .verified && ownsDownload(task)
+    }
     public func ownsDownload(_ task: ModelDownloadTask) -> Bool {
         guard id == task.resourceID, record.catalogID == task.catalogID, record.storage == .managed,
               control.downloadOwner?.matches(task) == true, WorkbenchModelAvailability.offers(catalogID: task.catalogID),

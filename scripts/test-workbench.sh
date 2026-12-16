@@ -5,7 +5,7 @@ python3 "$PROJECT_ROOT/scripts/check-ui-consistency.py"
 python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
 DEVELOPMENT_ROOT="${D_DEVELOPMENT_ROOT:-$(dirname "$PROJECT_ROOT")/D-Development}"
 WORKBENCH_CACHE="${D_WORKBENCH_CACHE:-$(dirname "$PROJECT_ROOT")/BuildCaches/D-Workbench}"
-export D_TEST_TEMP_DIR="$DEVELOPMENT_ROOT/Tests/Workbench"
+export D_TEST_TEMP_DIR="${D_TEST_TEMP_DIR:-$DEVELOPMENT_ROOT/Tests/Workbench}"
 mkdir -p "$D_TEST_TEMP_DIR" "$DEVELOPMENT_ROOT/Logs"
 # Installer and backend must accept the same exact pinned model files. Keep the
 # resource in both standalone packages, and reject drift at the integration gate.

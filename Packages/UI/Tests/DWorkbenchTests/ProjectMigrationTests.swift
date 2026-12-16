@@ -23,6 +23,21 @@ struct ProjectMigrationTests {
             let original = try legacyBytes(before)
             let manifestURL = fixture.project.appendingPathComponent(ProjectStore.manifestFilename)
             try original.write(to: manifestURL)
+            let copy = fixture.project.deletingLastPathComponent().appendingPathComponent("Verified.dproject")
+            let lock = fixture.project.appendingPathComponent(".project.lock")
+            try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: lock.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: lock.path) }
+            await #expect(throws: (any Error).self) { _ = try await ProjectStore.open(at: fixture.project) }
+            try await ProjectBackup.copyReadOnlyProject(at: fixture.project, to: copy)
+            #expect(try Data(contentsOf: manifestURL) == original)
+            let writable = try await ProjectStore.open(at: copy)
+            let snapshot = await writable.snapshot()
+            #expect(snapshot.instanceID != before.instanceID && snapshot.id == before.id)
+            #expect(snapshot.draft == draft)
+            #expect(try Data(contentsOf: copy.appendingPathComponent(snapshot.assets[0].relativePath)) == imageBytes)
+            try await writable.close()
+            await #expect(throws: (any Error).self) { try await ProjectBackup.copyReadOnlyProject(at: fixture.project, to: copy) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: lock.path)
             let migrated = try await ProjectStore.open(at: fixture.project)
             let after = await migrated.snapshot()
             #expect(after.schemaVersion == ProjectManifest.currentSchemaVersion)

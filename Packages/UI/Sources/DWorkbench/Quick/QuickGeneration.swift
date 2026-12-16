@@ -577,6 +577,59 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         return attempts
     }
     /// Explicitly rerun one failed attempt's frozen inputs, without replacing its prior evidence.
+    public func archiveRun(_ id: UUID, to destination: URL,
+                           confirmRemoval: @MainActor () async -> Bool) async throws {
+        let activity = try beginInputActivity()
+        defer { endInputActivity(activity) }
+        await waitForAdmittedWrites()
+        let captured = state, edit = editGeneration
+        func check() throws {
+            try Task.checkCancellation()
+            try checkInputActivity(activity)
+            guard isLoaded, !isRunning, pendingSaveRunID == nil, allowsSubmission(),
+                  saveIssue == nil || saveIssueCode == "project.failure.quickRecordSizeLimit",
+                  editGeneration == edit, state == captured else { throw ProjectStoreError.externalModification }
+        }
+        try check()
+        guard let run = captured.runs.first(where: { $0.id == id }), run.status != .running else {
+            throw ProjectStoreError.externalModification
+        }
+        let plan = try await store.backupPlan()
+        var portable = captured
+        // When the complete ledger no longer fits, preserve the selected
+        // run and its retry lineage, without changing the live ledger.
+        if (try? portable.checkedPublication()) == nil {
+            var ids: Set<UUID> = [id]
+            var previous = run.retryOf
+            while let parent = previous, ids.insert(parent).inserted {
+                previous = captured.runs.first(where: { $0.id == parent })?.retryOf
+            }
+            portable.runs.removeAll { !ids.contains($0.id) }
+        }
+        try portable.validate()
+        let data = try portable.checkedPublication()
+        let path = "quick-creation.json"
+        var files = plan.files.filter { $0.relativePath != path }
+        files.append(.init(relativePath: path, sourceURL: nil, data: data,
+                           sha256: AssetLocationFiles.hash(data), byteCount: UInt64(data.count)))
+        let archive = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision,
+            files: files, modelDependencies: plan.modelDependencies, missing: plan.missing)
+        try check()
+        let receipt = try await ProjectBackup.create(archive, at: destination)
+        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)
+        try check()
+        guard !captured.runs.contains(where: { $0.retryOf == id }), await confirmRemoval() else { return }
+        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)
+        try check()
+        var reduced = captured
+        reduced.runs.removeAll { $0.id == id }
+        guard reduced.revision < UInt64.max else { throw ProjectStoreError.externalModification }
+        reduced.revision += 1
+        _ = try reduced.checkedPublication()
+        state.runs = reduced.runs
+        try await flush()
+    }
+
     public func retryAttempt(_ id: UUID) {
         guard allowsSubmission(), isLoaded, !isRunning, saveIssue == nil, pendingSaveRunID == nil,
               let previous = state.runs.first(where: { $0.id == id }),
@@ -594,6 +647,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             for (offset, captured) in attempts.enumerated() {
                 // Preserve an explicit cancelled first attempt even if cancelled before admission.
                 if offset > 0 && cancelRequested { break }
+                // Drain queued writes before computing the next revision (9 → 10).
+                // No suspension between this check and enqueuing the input save.
+                if let pending = writeTail {
+                    do { try await pending.value } catch { reportSave(error); return }
+                }
+                guard allowsSubmission(), isLoaded, saveIssue == nil else { return }
                 let id = UUID()
                 let next = QuickRunRecord(id: id, draft: captured, createdAt: Date(), batchID: batch,
                     attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil)
@@ -606,6 +665,17 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     candidate.runs.append(next)
                     _ = try candidate.checkedPublication()
                     try candidate.validate()
+                    // Always leave room for a minimal terminal record, including
+                    // the exact cold-open interruption and next revision.
+                    guard candidate.revision < UInt64.max else {
+                        throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
+                    }
+                    let last = candidate.runs.count - 1
+                    candidate.revision += 1
+                    candidate.runs[last].status = .interrupted
+                    candidate.runs[last].issue = "上次运行中断；已保存的结果仍保留，不会自动重跑。"
+                    candidate.runs[last].issueCode = "quick.failure.interrupted"
+                    _ = try candidate.checkedPublication()
                 } catch {
                     report(error)
                     phase = ""; progressPresentation = nil

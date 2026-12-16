@@ -1735,6 +1735,36 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func failedRevocationMustNotRestoreAutomaticSearch() async throws {
+        let (store, _, _) = try await fixture()
+        var state = ChatState()
+        var options = ChatWebOptions()
+        options.allowed = true; options.automaticSearch = true
+        state.sessions = (0..<16).map { _ in ChatSession(title: "Network") }
+        state.sessions[0].webOptions = options
+        let id = state.sessions[0].id
+        state.selectedSessionID = id
+        for i in 1...15 { state.sessions[i].draft = String(repeating: "x", count: 1_048_576) }
+        let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(state, after: 0)).bytes.count
+        state.sessions[0].draft = String(repeating: "x", count: room)
+        try await store.saveChatState(state, expectedRevision: 0)
+        let live = ChatController(store: store) { throw WorkflowIssue("Unexpected request") }
+        await live.load()
+        try live.setWebOptions(options, sessionID: id)
+        try await live.flush()
+        options.allowed = false; options.automaticSearch = false
+        try live.setWebOptions(options, sessionID: id)
+        await #expect(throws: WorkflowIssue.self) { try await live.flush() }
+        #expect(live.selectedSession?.webOptions?.allowed == false)
+        try await store.close()
+        let next = try await ProjectStore.open(at: store.rootURL)
+        let cold = ChatController(store: next) { throw WorkflowIssue("Unexpected request") }
+        await cold.load()
+        #expect(cold.selectedSession?.webOptions?.allowed == false)
+        #expect(cold.selectedSession?.webOptions?.automaticSearch == false)
+        try await next.close()
+    }
+
     @Test func chatByteLimitKeepsDraftRecoverable() async throws {
         let (store, engine, _) = try await fixture()
         var value = ChatState()

@@ -266,7 +266,11 @@ import DInference
 
         do {
             let inputs: [String: WorkflowValue]
-            if record(at: address)?.step.inputsBound == true {
+            // The binding is persisted before a new external effect can run.
+            // On resume a bound step may already have published without a receipt.
+            let previous = record(at: address)?.step
+            let recovering = previous?.inputsBound == true || previous?.inputs.isEmpty == false
+            if previous?.inputsBound == true {
                 inputs = record(at: address)?.step.inputs ?? [:]
             } else {
                 inputs = try bindInputs(for: planned, runtimeNode: runtimeNode, plan: plan, base: base)
@@ -293,7 +297,7 @@ import DInference
 
             switch planned.kind {
             case .call:
-                return try await executeCallStep(planned, node: runtimeNode, inputs: inputs, address: address, graphID: plan.graphID)
+                return try await executeCallStep(planned, node: runtimeNode, inputs: inputs, address: address, graphID: plan.graphID, recovering: recovering)
             case .branch(let predicate, let thenPlan, let otherwisePlan):
                 let input = try requiredDatum(inputs["input"], node: runtimeNode, port: "input")
                 let selected = try predicate.matches(input)
@@ -412,7 +416,7 @@ import DInference
         node: WorkflowNode,
         inputs: [String: WorkflowValue],
         address: WorkflowExecutionAddress,
-        graphID: UUID
+        graphID: UUID, recovering: Bool
     ) async throws -> [String: WorkflowValue] {
         guard let current = record(at: address) else { throw WorkflowIssue("调用记录不存在。", nodeID: node.id, code: "workflow.validation.callRecordMissing") }
         let context = WorkflowExecutionContext(
@@ -420,7 +424,7 @@ import DInference
             stepID: current.step.id,
             inputs: inputs,
             retryCandidates: current.step.outputs["output"]?.candidates,
-            address: address, graphID: graphID
+            address: address, graphID: graphID, recoveringBoundStep: recovering
         )
         let result: WorkflowOperationResult
         do { result = try await executeCall(context) }

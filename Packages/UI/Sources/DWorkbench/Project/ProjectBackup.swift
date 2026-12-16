@@ -156,6 +156,94 @@ public enum ProjectBackup {
                       input.sha256 == file.sha256 else { throw ProjectStoreError.externalModification }
             }
             _ = try inspect(manifest: manifest, in: root, directory: location, verifyFiles: true)
+            let now = try directory(location)
+            defer { Darwin.close(now) }
+            guard try directoryIdentity(now) == directoryIdentity(root) else { throw ProjectStoreError.externalModification }
+        }
+        try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+    }
+
+    /// Copy only a verified project closure. Never acquire a write lock,
+    /// recover jobs, migrate a manifest or resolve external grants on the source.
+    public static func copyReadOnlyProject(at url: URL, to destination: URL) async throws {
+        let work = Task.detached(priority: .userInitiated) {
+            let source = try ProjectFiles.projectURL(url)
+            let target = try ProjectFiles.projectURL(destination)
+            guard target != source, !target.path.hasPrefix(source.path + "/") else {
+                throw ProjectBackupError.unsafePath(target.path)
+            }
+            let root = try directory(source)
+            defer { Darwin.close(root) }
+            let location = try directoryIdentity(root)
+            let lock = openat(root, ".project.lock", O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
+            guard lock >= 0 || errno == ENOENT else { throw io("open source lock") }
+            defer { if lock >= 0 { Darwin.close(lock) } }
+            if lock >= 0 {
+                _ = try identity(lock)
+                guard flock(lock, LOCK_SH | LOCK_NB) == 0 else { throw ProjectStoreError.externalModification }
+            }
+            let name = ProjectStore.manifestFilename
+            let bytes = try ProjectFiles.read(relative: name, in: root, limit: maxManifestBytes)
+            let original = try JSONDecoder().decode(ProjectManifest.self, from: bytes)
+            try ProjectFiles.validate(original, allowingLegacySchema: true)
+            var inputs = [ProjectBackupInput]()
+            var identities = [String: Identity]()
+            func capture(_ path: String, expected: String? = nil) throws {
+                try validRelative(path)
+                let fd = try relativeFile(path, in: root)
+                defer { Darwin.close(fd) }
+                let before = try identity(fd)
+                let count = UInt64(before.size)
+                let hash = try digestFile(fd, expectedSize: count)
+                guard try identity(fd) == before, expected == nil || expected == hash else {
+                    throw ProjectBackupError.integrity(path)
+                }
+                identities[path] = before
+                inputs.append(.init(relativePath: path, sourceURL: source.appendingPathComponent(path),
+                                    data: nil, sha256: hash, byteCount: count))
+            }
+            try capture(name, expected: digest(bytes))
+            var absent = [String]()
+            for path in ["quick-chat.json", "quick-creation.json"] {
+                var info = stat()
+                if fstatat(root, path, &info, AT_SYMLINK_NOFOLLOW) == 0 { try capture(path) }
+                else if errno == ENOENT { absent.append(path) }
+                else { throw io("check project sidecar") }
+            }
+            if let pointer = original.workflowSnapshot { try capture(pointer.relativePath, expected: pointer.sha256) }
+            for asset in original.assets {
+                guard asset.fileLocations == nil else { throw ProjectBackupError.incompleteRequiresConfirmation([asset.relativePath]) }
+                let expected = asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ??
+                    asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256
+                try capture(asset.relativePath, expected: expected)
+            }
+            let plan = ProjectBackupPlan(projectID: original.id, revision: original.revision, files: inputs)
+            let manifest = try makeManifest(plan, allowIncomplete: false)
+            _ = try materialize(manifest, from: root, to: target, prepare: { stage in
+                for name in ["Tasks", "Audio"] {
+                    let fd = try ProjectFiles.openOrCreateDirectory(name, in: stage)
+                    Darwin.close(fd)
+                }
+                var migrated = try ProjectStore.loadAndMigrate(in: stage, migrationCheckpoint: nil)
+                migrated.instanceID = UUID()
+                try ProjectFiles.validate(migrated)
+                try ProjectFiles.writeManifest(migrated, in: stage, replacing: true)
+            }, publicationCheckpoint: { _ in
+                let current = try directory(source)
+                defer { Darwin.close(current) }
+                guard try directoryIdentity(current) == location else { throw ProjectStoreError.externalModification }
+                for (path, expected) in identities {
+                    let fd = try relativeFile(path, in: root)
+                    defer { Darwin.close(fd) }
+                    guard try identity(fd) == expected else { throw ProjectStoreError.externalModification }
+                }
+                for path in absent + (lock < 0 ? [".project.lock"] : []) {
+                    var info = stat()
+                    guard fstatat(root, path, &info, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
+                        throw ProjectStoreError.externalModification
+                    }
+                }
+            })
         }
         try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
@@ -414,6 +502,14 @@ private extension ProjectBackup {
         let manifest = try loadManifest(in: backupFD)
         let verified = try inspect(manifest: manifest, in: backupFD, directory: source, verifyFiles: true)
         guard verified.complete || allowIncomplete else { throw ProjectBackupError.incompleteRequiresConfirmation(verified.missing) }
+        return try materialize(manifest, from: backupFD, to: target, prepare: prepare,
+                               preparationCheckpoint: preparationCheckpoint, publicationCheckpoint: publicationCheckpoint)
+    }
+
+    static func materialize(_ manifest: Manifest, from backupFD: Int32, to target: URL,
+                            prepare: (Int32) throws -> Void,
+                            preparationCheckpoint: (URL) throws -> Void = { _ in },
+                            publicationCheckpoint: (URL) throws -> Void = { _ in }) throws -> ProjectBackupReceipt {
         let parent = try directory(target.deletingLastPathComponent())
         defer { Darwin.close(parent) }
         try absent(target.lastPathComponent, in: parent)

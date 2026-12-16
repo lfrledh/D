@@ -869,6 +869,30 @@ extension ModelLibraryPresentationTests {
 }
 
 extension ModelLibraryPresentationTests {
+    @Test func confirmedQueueOnlyCannotStartAfterResume() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent("Acquisition-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bytes = Data(repeating: 0x41, count: 4096), transfer = PresentationTransfer()
+        let fixed = try #require(ModelCatalog.entries().first { $0.id == ModelCatalog.flux2ID })
+        let entry = ModelCatalogEntry(id: fixed.id, title: "Isolated request", repository: "fixture/request", revision: fixed.revision,
+            files: [.init(path: "payload.bin", size: UInt64(bytes.count), sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())],
+            workflowProfileID: fixed.workflowProfileID, workflowIdentity: fixed.workflowIdentity)
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"), catalog: [entry], transport: transfer)
+        try await library.configureRoot(at: root)
+        try await library.pauseQueue()
+        let model = ModelLibraryModel(library: library); await model.refresh()
+        model.requestAcquisition(catalogIDs: [entry.id])
+        let request = try #require(model.acquisitionRequest)
+        try await library.resumeQueue()
+        await model.confirmAcquisition(requestID: request.id, entries: [entry], register: true, useTarget: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await transfer.count == 0)
+        await transfer.open()
+        try await library.shutdown()
+    }
+
     @Test func acquisitionRequestDefaultsAndFailureDoNotEnqueueOrLoseSelection() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent("Acquisition-" + UUID().uuidString)

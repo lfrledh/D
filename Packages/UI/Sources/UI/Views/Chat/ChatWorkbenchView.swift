@@ -3233,6 +3233,12 @@ struct ChatWorkbenchView: View {
                owner === chat {
                 let alert = NSAlert()
                 alert.messageText = workflowText(language, "chat.recovery.verified")
+                if !receipt.needsReload {
+                    alert.informativeText = workflowText(language, "chat.recovery.filesOnly")
+                    alert.runModal()
+                    report(nil, for: sessionID)
+                    return
+                }
                 alert.informativeText = workflowText(language, receipt.independentFiles
                     ? "chat.recovery.separate" : "chat.recovery.reloadExplanation")
                 alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))

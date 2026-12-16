@@ -162,6 +162,18 @@ public actor ProjectStore {
         #if DEBUG
         FinderOpenTiming.record("target-lock-acquired")
         #endif
+        let loaded = try loadAndMigrate(in: descriptor, migrationCheckpoint: migrationCheckpoint)
+        let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
+        // Ownership of both descriptors has moved to the actor before recovery can throw.
+        transferred = true
+        let recovered = try await store.recoverOnOpen()
+        #if DEBUG
+        FinderOpenTiming.record("document-loaded")
+        #endif
+        return recovered
+    }
+
+    static func loadAndMigrate(in descriptor: Int32, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
         let data = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder()
@@ -215,14 +227,7 @@ public actor ProjectStore {
         } else if loaded.schemaVersion == 19 {
             loaded = try ProjectFiles.migrateVersionNineteen(loaded, original: data, in: descriptor, checkpoint: migrationCheckpoint)
         } else { try ProjectFiles.validate(loaded) }
-        let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
-        // Ownership of both descriptors has moved to the actor before recovery can throw.
-        transferred = true
-        let recovered = try await store.recoverOnOpen()
-        #if DEBUG
-        FinderOpenTiming.record("document-loaded")
-        #endif
-        return recovered
+        return loaded
     }
 
     public func snapshot() -> ProjectManifest { manifest }
@@ -4243,7 +4248,7 @@ extension ProjectStore {
     /// A directory package atomically publishes media, a portable recipe and a receipt as one unit.
     /// Export never includes model paths, bookmarks, account information, or the private inference request.
     public func exportWorkflowAssets(_ refs: [WorkflowAssetReference], name: String, exportID: UUID,
-                                      directory: URL) throws -> WorkflowExportReceipt {
+                                      directory: URL, verifyOnly: Bool = false) throws -> WorkflowExportReceipt {
         let archive = try editableWorkflow()
         guard !refs.isEmpty, refs.count <= 8, !name.isEmpty, name.utf8.count <= 128,
               !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0") else {
@@ -4303,7 +4308,7 @@ extension ProjectStore {
         let recipe = try encoder.encode(Recipe(version: 1, exportID: exportID, items: recipeItems,
             provenance: provenance, promptDisclosure: "withheld; full requests remain in the private project"))
         files.append(("recipe.json", recipe))
-        return try publishWorkflowExport(files: files, name: name, exportID: exportID, directory: directory)
+        return try publishWorkflowExport(files: files, name: name, exportID: exportID, directory: directory, verifyOnly: verifyOnly)
     }
 
     /// A reading export, not an executable asset or a replacement for the private conversation tree.
@@ -4325,7 +4330,7 @@ extension ProjectStore {
     }
 
     /// Explicit value export uses the same non-overwriting atomic package publication as media.
-    public func exportWorkflowDatum(_ value: WorkflowDatum, format: String, name: String, exportID: UUID, directory: URL) throws -> WorkflowExportReceipt {
+    public func exportWorkflowDatum(_ value: WorkflowDatum, format: String, name: String, exportID: UUID, directory: URL, verifyOnly: Bool = false) throws -> WorkflowExportReceipt {
         try checkLocation(); try value.validate()
         guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。", code: "project.failure.exportFormatUnsupported") }
         for reference in value.assetReferences { _ = try workflowData(reference) }
@@ -4339,10 +4344,10 @@ extension ProjectStore {
         struct ValueRecipe: Codable { let format: String; let version: Int; let exportID: UUID; let parents: [WorkflowAssetReference]; let encoding: String }
         let recipe = try encoder.encode(ValueRecipe(format: "d.workflow.value-export", version: 1, exportID: exportID,
             parents: value.assetReferences, encoding: suffix == "json" ? "D typed datum v1; preserves units and schema" : suffix))
-        return try publishWorkflowExport(files: [("1." + suffix, bytes), ("recipe.json", recipe)], name: name, exportID: exportID, directory: directory)
+        return try publishWorkflowExport(files: [("1." + suffix, bytes), ("recipe.json", recipe)], name: name, exportID: exportID, directory: directory, verifyOnly: verifyOnly)
     }
 
-    private func publishWorkflowExport(files: [(String, Data)], name: String, exportID: UUID, directory: URL) throws -> WorkflowExportReceipt {
+    private func publishWorkflowExport(files: [(String, Data)], name: String, exportID: UUID, directory: URL, verifyOnly: Bool = false) throws -> WorkflowExportReceipt {
         guard !name.isEmpty, name.utf8.count <= 128, !name.contains("/"), !name.contains("\\"), !name.contains(".."), !name.contains("\0"),
               !files.isEmpty, files.count <= 10, Set(files.map(\.0)).count == files.count,
               files.allSatisfy({ !$0.0.isEmpty && !$0.0.contains("/") && !$0.0.contains("\\") && !$0.0.contains("..") && !$0.0.contains("\0") && $0.0 != "receipt.json" }) else { throw WorkflowIssue("导出名称或内容清单无效。", code: "project.failure.exportNameOrManifestInvalid") }
@@ -4365,9 +4370,15 @@ extension ProjectStore {
                     throw WorkflowIssue("同名导出包内容改变，未覆盖。", code: "project.failure.existingExportPackageChanged")
                 }
             }
+            guard fsync(parent) == 0 else {
+                throw WorkflowIssue("Export parent sync failed.", code: "project.failure.exportPublishedDirectorySyncFailed")
+            }
             return saved
         }
         guard errno == ENOENT else { throw ProjectFiles.error() }
+        guard !verifyOnly else {
+            throw WorkflowIssue("Select the original export folder.", code: "workflow.issue.verifyExportDestination")
+        }
         let temporary = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
             appropriateFor: destination, create: true).resolvingSymlinksInPath()
         let staging = try ProjectFiles.openDirectory(temporary); defer { Darwin.close(staging) }
@@ -4582,7 +4593,8 @@ extension ProjectStore {
         let read = try readChatState()
         let previous = read.state
         let ownPublishedFailure = chatPendingBaseRevision == expectedRevision && chatPendingBytes != nil && read.bytes == chatPendingBytes
-        guard (chatWriteBaselineInitialized || read.bytes == nil || ownPublishedFailure) &&
+        guard chatPendingBytes == nil || ownPublishedFailure,
+              (chatWriteBaselineInitialized || read.bytes == nil || ownPublishedFailure) &&
               (read.bytes == expectedBytes || ownPublishedFailure) else {
             throw ProjectStoreError.externalModification
         }
@@ -4680,8 +4692,7 @@ extension ProjectStore {
             pending?.revision == previous.revision
         // A later reader may match the disk bytes but cannot acknowledge
         // or replace another writer's still-unconfirmed publication.
-        if let pending, pending.bytes == read.bytes, pending.revision == previous.revision,
-           !ownPublishedFailure {
+        if pending != nil && !ownPublishedFailure {
             throw ProjectStoreError.externalModification
         }
         guard token.storeID == quickStoreID, token.revision == expectedRevision,
@@ -5009,13 +5020,16 @@ extension ProjectStore {
         do {
             _ = try Self.chatWrite(portableChat, after: portableChat.revision, reserve: 1)
             chatData = try encoder.encode(portableChat)
-        } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" && recovery != nil {
+        } catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" {
             let session = portableChat.sessions[0]
             inline("Recovery/conversation.json", try encoder.encode(portableChat))
             inline("Recovery/draft.txt", Data(session.draft.utf8))
             for (index, message) in session.messages.enumerated() {
                 let body = session.selectedAnswer(messageID: message.id)?.text ?? message.text
                 inline("Recovery/messages/\(index)-\(message.id).txt", Data(body.utf8))
+            }
+            for attempt in session.attempts where !attempt.rawText.isEmpty {
+                inline("Recovery/attempts/\(attempt.id).txt", Data(attempt.rawText.utf8))
             }
             portableChat = ChatState()
             let fresh = ChatSession(title: session.title)

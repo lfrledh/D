@@ -15,7 +15,10 @@ public struct WorkflowExecutionContext: Sendable {
     public let stepID: UUID
     public let inputs: [String: WorkflowValue]
     public let retryCandidates: [WorkflowCandidate]?
-    public init(node: WorkflowNode, stepID: UUID, inputs: [String: WorkflowValue], retryCandidates: [WorkflowCandidate]? = nil, address: WorkflowExecutionAddress? = nil, graphID: UUID? = nil) {
+    public let recoveringBoundStep: Bool
+    public init(node: WorkflowNode, stepID: UUID, inputs: [String: WorkflowValue], retryCandidates: [WorkflowCandidate]? = nil, address: WorkflowExecutionAddress? = nil, graphID: UUID? = nil,
+                recoveringBoundStep: Bool = false) {
+        self.recoveringBoundStep = recoveringBoundStep
         self.address = address; self.graphID = graphID
         self.node = node; self.stepID = stepID; self.inputs = inputs; self.retryCandidates = retryCandidates
     }

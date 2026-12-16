@@ -271,7 +271,13 @@ public enum ChatGenerationPhase: String, Sendable {
     public func load() async {
         guard !isLoaded else { return }
         do {
-            let loaded = try await store.chatState()
+            var loaded = try await store.chatState()
+            // A document may still contain a grant from before a failed
+            // revocation. Never recover a live permission from those bytes.
+            for i in loaded.sessions.indices {
+                loaded.sessions[i].webOptions?.allowed = false
+                loaded.sessions[i].webOptions?.automaticSearch = false
+            }
             let identity = await store.snapshot().id
             guard !isLoaded, !isDiscarding else { return }
             projectIdentity = identity
@@ -416,6 +422,7 @@ public enum ChatGenerationPhase: String, Sendable {
         fileprivate let url: URL
         fileprivate let archiveID: UUID
         fileprivate let plan: ProjectBackupPlan
+        public let needsReload: Bool
         public var independentFiles: Bool { plan.files.contains { $0.relativePath == "Recovery/conversation.json" } }
     }
     private let recoveryOwner = UUID()
@@ -429,8 +436,11 @@ public enum ChatGenerationPhase: String, Sendable {
                 saveIssueCode == issue.code { plan = nil }
             if let plan {
                 let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
-                _ = try await ProjectBackup.create(plan, at: destination)
-                return nil
+                let result = try await ProjectBackup.create(plan, at: destination)
+                guard plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
+                try await ProjectBackup.verifyRecovery(at: destination, id: result.id, plan: plan)
+                return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: mutation,
+                    revision: diskRevision, url: destination, archiveID: result.id, plan: plan, needsReload: false)
             }
         }
         try requireReadable()
@@ -467,7 +477,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: plan)
         try checkSnapshot()
         return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
-            revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan)
+            revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan, needsReload: true)
     }
 
     /// Called only after a second, explicit user action. Other sessions and
@@ -477,7 +487,7 @@ public enum ChatGenerationPhase: String, Sendable {
             try Task.checkCancellation()
             try requireReadable()
             try requirePublishedChatResults()
-            guard receipt.owner == recoveryOwner, receipt.generation == mutation, receipt.revision == diskRevision,
+            guard receipt.needsReload, receipt.owner == recoveryOwner, receipt.generation == mutation, receipt.revision == diskRevision,
                   !switchPausesAutosave, allowsSubmission(), writingRevision == nil,
                   saveIssueCode == "project.failure.chatRecordSizeLimit" else {
                 throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
@@ -512,9 +522,20 @@ public enum ChatGenerationPhase: String, Sendable {
             if next.selectedSessionID == receipt.sessionID { next.selectedSessionID = next.sessions.first?.id }
         }
         try next.validate()
-        state = next
-        changed()
-        try await flush()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        // A full v9 project cannot absorb even the extra digit of v10.
+        // The whole in-memory tree must match, including all other drafts.
+        if try encoder.encode(next) == encoder.encode(baseline) {
+            state = next
+            mutation &+= 1
+            savedMutation = mutation
+            saveIssue = nil
+        } else {
+            state = next
+            changed()
+            try await flush()
+        }
     }
 
     /// Admit a first editor draft as one state publication. Publishing an empty

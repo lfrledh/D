@@ -690,7 +690,10 @@ public struct ModelLibraryView: View {
                 Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task.id) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
                 Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
             case .paused, .cancelled, .failed:
-                Button(text(!model.queueIsRunning ? "queueOne" : task.state == .paused ? "continue" : task.state == .failed ? "retry" : "start")) { Task { await model.continueTask(task) } }
+                let action = model.currentDownloadResource(for: task)?.needsCompletionReceipt(task) == true
+                    ? text("confirmReceipt") : !model.queueIsRunning ? text("queueOne")
+                    : task.state == .paused ? text("continue") : task.state == .failed ? text("retry") : text("start")
+                Button(action) { Task { await model.continueTask(task) } }
                     .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
             case .completed:
                 let resource = model.currentDownloadResource(for: task)

@@ -103,7 +103,13 @@ public actor ModelLibrary {
     private var downloadPreparationID: UUID?
     // Conversion jobs cannot share a worker. Reserve their remaining peak on
     // the library volume until the owning job confirms cleanup.
-    private var conversionBytes: UInt64 = 0
+    // Detached conversion reports only completed files. One job owns the
+    // reservation until drain, even after the last byte has reached the volume.
+    private nonisolated let remainingConversion = Mutex<UInt64>(0)
+    private var conversionBytes: UInt64 {
+        get { remainingConversion.withLock { $0 } }
+        set { remainingConversion.withLock { $0 = newValue } }
+    }
     private var additionBytes: UInt64 = 0
     private var downloadPreparedValidator: (@Sendable (URL) async throws -> ModelReference)?
     private var currentCopy: ModelCopyProgress? { didSet { stateDidChange() } }
@@ -1124,9 +1130,14 @@ public actor ModelLibrary {
         let conversion = Task.detached {
             if ModelWanPreparation.supports(entry), let converter {
                 return try await ModelWanPreparation.prepare(source: source, entry: entry, parent: parent, name: name,
-                    externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: converter, beforePublish: writeIntent)
+                    externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: { source, destination in
+                        try await converter(source, destination)
+                        self.remainingConversion.withLock { $0 = 0 }
+                    }, beforePublish: writeIntent)
             }
-            return try ModelVideoPreparation.prepare(source: source, entry: entry, parent: parent, name: name, checkpoint: checkpoint, beforePublish: writeIntent)
+            return try ModelVideoPreparation.prepare(source: source, entry: entry, parent: parent, name: name, checkpoint: checkpoint,
+                written: { bytes in self.remainingConversion.withLock { $0 -= min($0, bytes) } },
+                beforePublish: writeIntent)
         }
         let job = Task { [weak self] in
             try await withTaskCancellationHandler {
@@ -1790,7 +1801,7 @@ public actor ModelLibrary {
         // it belongs to this queue. Local writes share the same free space.
         let admitted = max(additionBytes, conversionBytes, currentCopy?.totalBytes ?? 0)
         let pending = admitted - min(admitted, currentCopy?.copiedBytes ?? 0)
-        let queued = try reservedDownloadBytes(excluding: admitted > 0 ? downloadPreparationID : nil)
+        let queued = try reservedDownloadBytes(excluding: admitted > 0 || !preparationJobs.isEmpty ? downloadPreparationID : nil)
         let total = try addingBytes(pending, queued)
         if total > 0 { try requireSpace(total) }
     }
@@ -2005,7 +2016,7 @@ extension ModelLibrary {
             if ($0.control?.events.count ?? 0) > 24 { $0.control?.events.removeFirst() }
         }
     }
-    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false) throws -> [ModelDownloadTask] {
+    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false, confirmedQueueOnly: Bool? = nil) throws -> [ModelDownloadTask] {
         try requireAdmission()
         for id in catalogIDs { try requireOffered(id) }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("请先选择模型库位置。", presentationCode: "model.failure.librarySelectionRequired") }
@@ -2022,7 +2033,10 @@ extension ModelLibrary {
             if let existing = existingResource(catalogID: entry.id, recipe: recipe) { try requireACERecovery(for: existing.record.id) }
         }
         let previous = disk
-        let wasEmpty = (disk.downloads ?? []).allSatisfy { $0.state.isTerminal || !isCurrentDownload($0) }
+        let held = snapshot().holdsNewDownloads
+        if let confirmedQueueOnly, confirmedQueueOnly != held {
+            throw ModelLibraryError.busy("Download intent changed.", presentationCode: "model.failure.downloadSelectionChanged")
+        }
         var result: [ModelDownloadTask] = []
         var registerExisting: [ModelResourceID] = []
         do {
@@ -2067,7 +2081,7 @@ extension ModelLibrary {
             mutate(id) { $0.control?.downloadOwner = .init(task); if postAction == .register { $0.control?.automaticRegistrationRevoked = false } }
             event(id, "downloadRequested")
         }
-        if startIfIdle, wasEmpty, disk.queueState == .waitingForResume { disk.queueState = .running }
+        if startIfIdle, !held, disk.queueState == .waitingForResume { disk.queueState = .running }
         if disk.downloads?.count != previous.downloads?.count { try requireQueueSpace() }
         try persist(purpose: "enqueue")
         } catch {
@@ -2225,6 +2239,28 @@ extension ModelLibrary {
             throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
         }
         let resource = try stored(task.resourceID.modelID)
+        if let control = resource.control, isCurrentDownload(task),
+           ModelResource(record: resource.record, control: control).needsCompletionReceipt(task) {
+            // Only this installed attempt is acknowledged. Queue-wide admission
+            // would also charge for (or resume) unrelated paused downloads.
+            try requireAdmission()
+            try requireIdleWorker()
+            try libraryRoot?.validateLocation()
+            _ = try resolved(resource)
+            let previous = disk
+            let index = try taskIndex(id)
+            disk.downloads![index].state = .completed
+            disk.downloads![index].completedAt = now()
+            disk.downloads![index].error = nil
+            do { try persist(purpose: "completion") }
+            catch {
+                if case ModelAtomicWriteError.publishedButUnsynced = error { throw error }
+                disk = previous
+                throw error
+            }
+            finishPostAction(id)
+            return disk.downloads![try taskIndex(id)]
+        }
         guard resource.control?.fileState != .verified,
               ![.installed, .preparationRequired].contains(resource.record.state) else {
             throw ModelLibraryError.busy("模型文件已经完成；请到模型管理查看，不会重新开始旧下载记录。", presentationCode: "model.failure.completedDownloadNotRestarted")
@@ -3240,7 +3276,7 @@ extension ModelLibrary {
                 let modelTarget = try content.child("model", create: true)
                 await self.noteCopyDirectory("model", identity: modelTarget.identity)
                 try await modelTarget.copyRequired(modelFiles, from: source, expected: modelTree) { path, bytes, identity in
-                    await self.noteCopy(path: "model/" + path, bytes: bytes, identity: identity, sourceID: id, total: entry.totalBytes)
+                    await self.noteCopy(path: "model/" + path, bytes: bytes, identity: identity, sourceID: id, total: space.additionalBytes)
                     try copyCheckpoint("localVideo.copy")
                 }
                 guard let companion, let encoderTree else { throw ModelLibraryError.unsupportedLocalFiles }
@@ -3249,17 +3285,17 @@ extension ModelLibrary {
                 try copyCheckpoint("localVideo.encoderCreated")
                 let offset = modelFiles.reduce(UInt64(0)) { $0 + $1.size }
                 try await encoderTarget.copyRequired(encoderFiles, from: companion, expected: encoderTree) { path, bytes, identity in
-                    await self.noteCopy(path: "text_encoder/" + path, bytes: bytes + offset, identity: identity, sourceID: id, total: entry.totalBytes)
+                    await self.noteCopy(path: "text_encoder/" + path, bytes: bytes + offset, identity: identity, sourceID: id, total: space.additionalBytes)
                     try copyCheckpoint("localVideo.copy")
                 }
             } else {
                 try await content.copyRequired(entry.files, from: source, expected: modelTree) { path, bytes, identity in
-                    await self.noteCopy(path: path, bytes: bytes, identity: identity, sourceID: id, total: entry.totalBytes)
+                    await self.noteCopy(path: path, bytes: bytes, identity: identity, sourceID: id, total: space.additionalBytes)
                     try copyCheckpoint("localVideo.copy")
                 }
             }
             try content.atomicWrite(descriptor, to: ExternalVideoModelManifest.filename, replace: false)
-            await self.noteCopy(path: ExternalVideoModelManifest.filename, bytes: entry.totalBytes, identity: try content.fileIdentity(ExternalVideoModelManifest.filename), sourceID: id, total: entry.totalBytes)
+            await self.noteCopy(path: ExternalVideoModelManifest.filename, bytes: space.additionalBytes, identity: try content.fileIdentity(ExternalVideoModelManifest.filename), sourceID: id, total: space.additionalBytes)
             let verified = try content.verify(required)
             guard try source.requiredTree(paths: Set(modelFiles.map(\.path))) == modelTree,
                   try companion.map({ try $0.requiredTree(paths: Set(encoderFiles.map(\.path))) }) == encoderTree else {
@@ -4984,6 +5020,7 @@ private extension ModelLibrary {
         acePreparationJob = job
         do {
             try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            conversionBytes = 0
             let stage = try ModelDirectory(stageURL)
             let files = try ModelACEPreparation.derivedFiles(in: stage, source: source, entry: entry)
             let verify = Task.detached { try stage.verify(files) }

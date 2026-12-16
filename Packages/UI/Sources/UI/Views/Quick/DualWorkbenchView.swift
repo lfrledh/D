@@ -1497,13 +1497,15 @@ public struct DualWorkbenchView: View {
         if let modelID, let catalog = ModelLibraryModel.nodeDownloadEntry(operationID: id, identity: modelID, catalog: library.catalog) {
             let owner = selectionModel.projectSession, controller = quick, store = selectionModel.projectSession.currentStore
             let draft = controller.draft, temporary = usesTemporaryChat, selectedChatID = chat?.state.selectedSessionID
+            let currentMessage = chat?.selectedSession?.draft
             let configuration = chat?.selectedSession?.configuration, intent = navigationIntent, sourceEntry = entry
             let identity = quickModelIdentity, presentation = controller.textPresentation, category = controller.category
             let selectedOperation = category == .text && presentation == .chat ? configuration?.operationID ?? draft?.node.operationID : draft?.node.operationID
             let matchesDraft = sourceEntry == .quick && !temporary && selectedOperation == id && identity == modelID
             let isCurrent: @MainActor () -> Bool = {
                 !quickOwnerIsChanging && !temporaryChatChanging && selectionModel.projectSession === owner && owner.currentStore === store && quick === controller
-                    && temporary == usesTemporaryChat && controller.draft?.id == draft?.id && quickModelIdentity == identity
+                    && temporary == usesTemporaryChat && controller.draft == draft && quickModelIdentity == identity
+                    && chat?.selectedSession?.draft == currentMessage
                     && chat?.state.selectedSessionID == selectedChatID && chat?.selectedSession?.configuration == configuration
                     && navigationIntent == intent && entry == sourceEntry && controller.textPresentation == presentation && controller.category == category
             }

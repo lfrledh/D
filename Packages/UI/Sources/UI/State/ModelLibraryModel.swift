@@ -46,7 +46,8 @@ public final class ModelLibraryModel {
             identity: identity, isCurrent: isCurrent, bind: bind))
         workspace = "downloads"; isPresented = true
     }
-    func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool) async {
+    func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool, queueOnly: Bool? = nil) async {
+        let intent = queueOnly ?? snapshot?.holdsNewDownloads
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
         guard !entries.isEmpty, entries.allSatisfy({ !$0.localPreparedOnly && acquisitionCatalog.contains($0) }) else {
@@ -63,8 +64,8 @@ public final class ModelLibraryModel {
                 errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
                 return
             }
-            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, isCurrent: target.isCurrent, bind: target.bind)
-        } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true) }
+            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, isCurrent: target.isCurrent, bind: target.bind)
+        } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true, queueOnly: intent) }
         if accepted, errorMessage == nil, acquisitionRequest?.id == requestID { acquisitionRequest = nil; workspace = "downloads" }
     }
     static func acquisitionResources(_ entry: ModelCatalogEntry, snapshot: ModelLibrarySnapshot?) -> [ModelResource] {
@@ -228,6 +229,7 @@ public final class ModelLibraryModel {
               let resource = snapshot?.resources.first(where: { $0.id == task.resourceID }),
               resource.control.downloadOwner?.matches(task) == true,
               resource.control.fileState != .deleted else { return nil }
+        if resource.needsCompletionReceipt(task) { return resource }
         // A newer completed row may have been deleted from history. Its complete
         // file must not revive the remaining stopped row or its registration intent.
         if [.paused, .failed, .cancelled].contains(task.state) && (resource.control.fileState == .verified ||
@@ -253,6 +255,7 @@ public final class ModelLibraryModel {
     func canContinueDownload(_ task: ModelDownloadTask) -> Bool {
         guard WorkbenchModelAvailability.offers(catalogID: task.catalogID), [.paused, .cancelled, .failed].contains(task.state),
               let resource = currentDownloadResource(for: task) else { return false }
+        if resource.needsCompletionReceipt(task) { return true }
         return resource.record.storage == .managed &&
             [.partial, .invalid, .unchecked].contains(resource.control.fileState)
     }
@@ -912,12 +915,12 @@ extension ModelLibraryModel {
     func setAsideACERecoveryRecord(_ confirmation: ModelACESetAsideConfirmation) async {
         await command { try await self.library.setAsideACERecoveryRecord(confirmation) }
     }
-    @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false) async -> Bool {
+    @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil) async -> Bool {
         guard pendingCatalogIDs.isEmpty else { return false }
         pendingCatalogIDs.formUnion(entries)
         defer { pendingCatalogIDs.subtract(entries) }
         await command {
-            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload)
+            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly)
             self.selectedTask = tasks.first?.id
         }
         return errorMessage == nil
@@ -931,7 +934,7 @@ extension ModelLibraryModel {
         return matches.count == 1 ? matches.first : nil
     }
 
-    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false,
+    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil,
                      isCurrent: @escaping @MainActor () -> Bool,
                      bind: @escaping @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void) async -> Bool {
         guard isCurrent(), !preparingNodeIdentities.contains(identity) else { return false }
@@ -954,7 +957,7 @@ extension ModelLibraryModel {
             guard nodePreparationRevocations == revocations else { return false }
             // The original queue/post-action remains authoritative. An existing
             // files-only task is not silently rewritten by enqueueDownloads.
-            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload)
+            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly)
             let current = await library.snapshot()
             let candidates = current.resources.filter {
                 $0.record.catalogID == entry.id && $0.record.revision == entry.revision
