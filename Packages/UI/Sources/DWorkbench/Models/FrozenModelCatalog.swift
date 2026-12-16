@@ -27,8 +27,11 @@ enum FrozenModelCatalog {
     // schema. A partial catalog or a same-count substitution must fail closed.
     static func decode(_ data: Data, expectedSHA256: String) throws -> [ModelCatalogEntry] {
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard digest == expectedSHA256 else {
+            throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
+        }
         let document = try JSONDecoder().decode(Document.self, from: data)
-        guard digest == expectedSHA256, document.schemaVersion == 1,
+        guard document.schemaVersion == 1,
               document.entries.allSatisfy({ $0.id == $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }) else {
             throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
         }
