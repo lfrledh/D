@@ -31,6 +31,19 @@ class TextNodes(unittest.TestCase):
         self.file = self.nodes / "qwen35-9b-q4/node.json"
         self.node = json.loads(self.file.read_bytes())
 
+    def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
+        catalog = json.loads(generate(self.root)[CATALOG])
+        check = TOOLS["check_image_contracts"]
+        check(ROOT, catalog)
+        for entry in catalog["entries"]:
+            if (entry.get("workflowIdentity") or "").startswith("image:"):
+                f = entry["files"][-1]
+                old = f["digestAlgorithm"]
+                f["digestAlgorithm"] = "gitBlobSHA1" if old == "sha256" else "sha256"
+                with self.subTest(entry=entry["id"]), self.assertRaisesRegex(ValueError, "image file mismatch"):
+                    check(ROOT, catalog)
+                f["digestAlgorithm"] = old
+
     def test_same_contract_extension_and_withdrawal(self):
         baseline = generate(self.root)
         for target, expected in baseline.items():

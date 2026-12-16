@@ -6,6 +6,7 @@ import MLXNN
 
 /// Fixed official BF16 Dev installation. Each model stage has a separate lifetime.
 public actor MLXFluxDevBackend: InferenceExecutionPlanning {
+    public nonisolated static let revision = LocalFluxDevInventory.revision
     public nonisolated let descriptor = BackendDescriptor(
         id: "mlx.image.flux2-dev", version: "0.1.0+flux2-959a4af.dev-bf16", capabilities: [.imageGeneration])
     public nonisolated let executionCapability: ImageExecutionCapability = .flux2Dev

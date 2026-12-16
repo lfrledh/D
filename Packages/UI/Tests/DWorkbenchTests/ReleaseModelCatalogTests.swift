@@ -6,6 +6,21 @@ import Testing
 
 @Suite(.serialized)
 struct ReleaseModelCatalogTests {
+    @Test func imageDraftAndSelectionRespectTheInstalledAdapterContract() throws {
+        let images = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("image:") == true }
+        #expect(images.count == 3)
+        for entry in images {
+            let identity = try #require(entry.workflowIdentity)
+            let route = try #require(entry.workflowProfileID)
+            let choice = try #require(WorkflowModelRoutes.draftChoice(operationID: route, modelID: identity))
+            #expect(choice.kind == .image && WorkflowModelRoutes.operation(for: choice) == route)
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: route, modelID: identity))
+            let wrong = route == WorkflowModelRoutes.fluxDev ? "d.image.generate" : WorkflowModelRoutes.fluxDev
+            #expect(!WorkflowModelRoutes.permitsSelection(operationID: wrong, modelID: identity))
+            #expect(WorkflowModelRoutes.draftChoice(operationID: wrong, modelID: identity) == nil)
+        }
+    }
+
     @Test func newCatalogModelNodesDoNotEncodeDefaultAsUserFixedLoading() throws {
         for entry in try ModelCatalog.entries() {
             // SA3 is the existing separate audio entry; SwiftF0 has one bounded

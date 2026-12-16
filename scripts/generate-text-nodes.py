@@ -153,11 +153,33 @@ def generate(root):
     }
 
 
+def check_image_contracts(root, catalog):
+    """Join the release projections to the backends by repository and revision."""
+    entries = [e for e in catalog["entries"] if (e.get("workflowIdentity") or "").startswith("image:")]
+    pending = {(e["repository"], e["revision"]): e for e in entries}
+    check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
+    resources = root / BACKEND.parent / "Resources"
+    algorithms = {"sha256": "sha256", "git-blob-sha1": "gitBlobSHA1"}
+    for path in sorted(resources.glob("flux2-*-model.json")):
+        manifest = read(path)
+        entry = pending.pop((manifest["repository"], manifest["revision"]), None)
+        check(entry and entry["workflowIdentity"] == "image:" + manifest["revision"], path)
+        expected = []
+        for f in manifest["files"]:
+            algorithm = f.get("digestAlgorithm", f.get("algorithm", "sha256"))
+            check(algorithm in algorithms, path)
+            expected.append((f["path"], f["size"], algorithms[algorithm], f.get("digest", f.get("sha256"))))
+        actual = [(f["path"], f["size"], f["digestAlgorithm"], f["sha256"]) for f in entry["files"]]
+        check(expected and sorted(expected) == sorted(actual), f"image file mismatch: {path}")
+    check(not pending, f"missing image adapter resources: {list(pending)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="Write outputs. Review any catalog change before pinning.")
     args = parser.parse_args()
     outputs = generate(ROOT)
+    check_image_contracts(ROOT, json.loads(outputs[CATALOG]))
     for path, output in outputs.items():
         destination = ROOT / path
         if args.write:

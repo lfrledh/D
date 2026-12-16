@@ -30,6 +30,7 @@ public struct MLXImageBackendConfiguration: Sendable {
 /// Fixed local FLUX.2 Klein 4B q8 or original BF16 pipeline. One instance belongs to one runtime.
 /// Encoder, transformer and decoder have separate lifetimes; only evaluated arrays bridge stages.
 public actor MLXImageBackend: InferenceExecutionPlanning {
+    public nonisolated static let fullRevision = LocalImageModelInventory.fullRevision
     public nonisolated let descriptor = BackendDescriptor(
         id: "mlx.image.flux2-klein", version: "0.2.0+flux2-959a4af.d1.ir1", capabilities: [.imageGeneration])
     public nonisolated let executionCapability: ImageExecutionCapability

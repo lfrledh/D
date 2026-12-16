@@ -23,7 +23,6 @@ public enum WorkflowModelRoutes {
         if choice.kind == .text, let profile = try? TextModelProfiles.registeredVLM().first(where: { "text:" + $0.revision == choice.id }) {
             return profile.operationID
         }
-        if choice.id == "image:26afe3a78bb242c0a8bb181dcc8937bb16e5c66c" { return fluxDev }
         if choice.id == "music:d06de46b4622f781cf07f4a013a67d591ca52819" { return ace }
         return nil
     }
@@ -32,6 +31,11 @@ public enum WorkflowModelRoutes {
     /// Unregistered local configurations still go through the existing adapter checks.
     public static func permitsSelection(operationID: String, modelID: String) -> Bool {
         guard WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
+        if modelID.hasPrefix("image:"), let entry = try? ModelCatalog.entries().first(where: {
+            $0.workflowIdentity == modelID
+        }) {
+            return isImage(operationID) && supports(entry, operationID: operationID, identity: modelID)
+        }
         guard modelID.hasPrefix("text:"),
               let spec = TextModelProfiles.byRevision[String(modelID.dropFirst(5))] else { return true }
         return spec.profile.operationID == operationID ||
@@ -65,14 +69,20 @@ public enum WorkflowModelRoutes {
     private static let draftRoutes: [(operation: String, choice: WorkflowModelChoice)] = {
         let textIDs = Set((((try? TextModelProfiles.registered()) ?? [])
             + ((try? TextModelProfiles.registeredVLM()) ?? [])).map(\.id))
+        let images = ((try? ModelCatalog.entries()) ?? []).filter {
+            $0.workflowIdentity == "image:" + $0.revision && $0.workflowProfileID.map(isImage) == true
+        }
         return ModelNodeCatalog.entries.compactMap { descriptor in
             let video = ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
             let kind: WorkflowModelKind
             if video != nil { kind = .video }
             else if textIDs.contains(descriptor.modelIdentity) { kind = .text }
-            else {
+            else if descriptor.modality == .image {
+                guard images.contains(where: { $0.id == descriptor.id && $0.repository == descriptor.modelIdentity
+                    && $0.revision == descriptor.revision }) else { return nil }
+                kind = .image
+            } else {
                 switch descriptor.id {
-                case "flux2-klein-4b-q8", "flux2-klein-4b-bf16", "flux2-dev-bf16": kind = .image
                 case "mrt2-small-export-v1", "ace-step-1.5-xl-sft-f32-no-lm": kind = .music
                 case "wan21-t2v-1.3b-bf16-v1": kind = .video
                 case "swift-f0-0.1.2-cpu-v1": kind = .pitch
