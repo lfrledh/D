@@ -43,6 +43,16 @@ class TextNodes(unittest.TestCase):
                 with self.subTest(entry=entry["id"]), self.assertRaisesRegex(ValueError, "image file mismatch"):
                     check(ROOT, catalog)
                 f["digestAlgorithm"] = old
+                entry["files"].reverse()
+                with self.assertRaisesRegex(ValueError, "image file mismatch"):
+                    check(ROOT, catalog)
+                entry["files"].reverse()
+                original = entry["workflowProfileID"]
+                entry["workflowProfileID"] = ("d.image.generate" if original == "d.image.flux2-dev"
+                                              else "d.image.flux2-dev")
+                with self.assertRaisesRegex(ValueError, "image operation mismatch"):
+                    check(ROOT, catalog)
+                entry["workflowProfileID"] = original
 
     def test_same_contract_extension_and_withdrawal(self):
         baseline = generate(self.root)

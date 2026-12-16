@@ -164,13 +164,19 @@ def check_image_contracts(root, catalog):
         manifest = read(path)
         entry = pending.pop((manifest["repository"], manifest["revision"]), None)
         check(entry and entry["workflowIdentity"] == "image:" + manifest["revision"], path)
+        # The Dev adapter has its own operation. Both Klein encodings use
+        # the same adapter. Check this independently of the catalog route.
+        profile = manifest.get("profile")
+        check(profile in (None, "flux2-dev-bf16-v1"), f"unknown image profile: {path}")
+        operation = "d.image.flux2-dev" if profile else "d.image.generate"
+        check(entry["workflowProfileID"] == operation, f"image operation mismatch: {path}")
         expected = []
         for f in manifest["files"]:
             algorithm = f.get("digestAlgorithm", f.get("algorithm", "sha256"))
             check(algorithm in algorithms, path)
             expected.append((f["path"], f["size"], algorithms[algorithm], f.get("digest", f.get("sha256"))))
         actual = [(f["path"], f["size"], f["digestAlgorithm"], f["sha256"]) for f in entry["files"]]
-        check(expected and sorted(expected) == sorted(actual), f"image file mismatch: {path}")
+        check(expected and expected == actual, f"image file mismatch: {path}")
     check(not pending, f"missing image adapter resources: {list(pending)}")
 
 

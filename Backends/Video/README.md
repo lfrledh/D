@@ -39,13 +39,14 @@ D-VIDEO-V0-01 的命令行后端已通过 D-VIDEO-WORKBENCH-01 接入基础视�
 
 ## 统一运行时入口
 
+分词器由准备步骤写入 `$WAN_PREPARED/tokenizer`。运行时校验此副本，原目录可以离线。兼容参数 `--video-tokenizer` 如保留，只接受上述副本位置。
+
 使用独立构建出的 `d-infer`，不替换普通D.app。以下环境变量由操作者设为已有、获准的位置；本命令不负责安装：
 
 ```sh
 "$D_INFER" --capability video --model "$WAN_PREPARED" \
   --revision 37ec512624d61f7aa208f7ea8140a131f93afc9a \
   --video-python "$VIDEO_PYTHON" --video-script "$D_PROJECT/Backends/Video/Python/d_video_run.py" \
-  --video-tokenizer "$WAN_ORIGINAL/google/umt5-xxl" \
   --prompt 'A small red toy car slowly rolling across a wooden desk, fixed camera, natural daylight, simple background.' \
   --negative-prompt 'blurry, overexposed, distorted, low quality, watermark' \
   --width 832 --height 480 --frames 17 --fps-numerator 16 --fps-denominator 1 \

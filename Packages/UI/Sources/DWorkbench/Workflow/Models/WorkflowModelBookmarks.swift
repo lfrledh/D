@@ -63,4 +63,15 @@ public struct WorkflowModelSelectionTarget: Sendable, Equatable {
     public let operationID: String
     public let kind: WorkflowModelKind
     public let previousIdentity: String
+
+    /// Check before remembering an installation, not only before editing the graph.
+    public func validateSelection(_ identity: String) throws {
+        guard identity.hasPrefix(kind.rawValue + ":"),
+              WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: identity) else {
+            throw WorkflowIssue("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")
+        }
+        guard previousIdentity.isEmpty || previousIdentity == identity else {
+            throw WorkflowIssue("A fixed model node cannot change model identity.", code: "workflow.model.fixedIdentity")
+        }
+    }
 }

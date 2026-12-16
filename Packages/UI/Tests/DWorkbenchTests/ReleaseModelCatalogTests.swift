@@ -18,6 +18,18 @@ struct ReleaseModelCatalogTests {
             let wrong = route == WorkflowModelRoutes.fluxDev ? "d.image.generate" : WorkflowModelRoutes.fluxDev
             #expect(!WorkflowModelRoutes.permitsSelection(operationID: wrong, modelID: identity))
             #expect(WorkflowModelRoutes.draftChoice(operationID: wrong, modelID: identity) == nil)
+            let free = WorkflowModelSelectionTarget(graphID: UUID(), nodeID: UUID(), operationID: route,
+                                                    kind: .image, previousIdentity: "")
+            try free.validateSelection(identity)
+            for other in images where other.id != entry.id {
+                let otherID = try #require(other.workflowIdentity)
+                let fixed = WorkflowModelSelectionTarget(graphID: free.graphID, nodeID: free.nodeID,
+                    operationID: route, kind: .image, previousIdentity: identity)
+                #expect(throws: WorkflowIssue.self) { try fixed.validateSelection(otherID) }
+                if other.workflowProfileID != route {
+                    #expect(throws: WorkflowIssue.self) { try free.validateSelection(otherID) }
+                }
+            }
         }
     }
 

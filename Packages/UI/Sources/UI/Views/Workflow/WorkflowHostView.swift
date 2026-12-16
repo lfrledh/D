@@ -247,6 +247,7 @@ struct WorkflowHostView: View {
                     let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
                         guard model.projectSession === owner else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                         try owner.checkWorkflowModelSelection(target: target, controller: controller)
+                        try target.validateSelection(choice.id)
                         guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
@@ -267,6 +268,7 @@ struct WorkflowHostView: View {
                           item.selectable, try owner.modelInventoryConfigurations().contains(item),
                           item.identity.hasPrefix(kind.rawValue + ":") else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
+                    try target.validateSelection(item.identity)
                     controller.bindModel(item.identity, to: target)
                     library.isPresented = false
                 } catch { library.report(error, context: "Model selection") }
