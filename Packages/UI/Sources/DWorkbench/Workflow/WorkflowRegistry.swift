@@ -127,7 +127,7 @@ public struct WorkflowRegistry: Sendable {
                 if ["d.video.generate", "d.music.generate"].contains(node.operationID), field.id == "loadingStrategy" { continue }
                 if field.id == "memoryStrategySelection",
                    ExternalVideoExecutionProfile.allCases.contains(where: { "d.video." + $0.rawValue == node.operationID }) { continue }
-                if [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
+                if WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
                    WorkflowLanguageMessageForm.optionalFields.contains(field.id) { continue }
                 throw WorkflowIssue("缺少字段：\(field.id)。", nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
             }

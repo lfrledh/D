@@ -549,7 +549,7 @@ public enum ChatGenerationPhase: String, Sendable {
         changed()
     }
     private static func chatConfiguration(_ node: WorkflowNode) throws -> WorkflowNode {
-        guard [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
+        guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
                                    node.parameters["modelID"]?.string?.isEmpty == false else { throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel") }
         var chatNode = node
         chatNode.parameters["outputMode"] = .text("response")
@@ -1715,7 +1715,7 @@ public enum ChatGenerationPhase: String, Sendable {
               original.status != .running, original.status != .saving,
               let user = session.messages.first(where: { $0.id == original.userMessageID }),
               configuration.parameters["modelID"]?.string?.isEmpty == false,
-              [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(configuration.operationID) else {
+              WorkflowModelRoutes.acceptsOrderedMessages(configuration.operationID) else {
             throw WorkflowIssue("比较需要已有固定问题与明确的文字模型配置。", code: "chat.error.compareNeedsFixedQuestion")
         }
         var node = try Self.chatConfiguration(configuration)

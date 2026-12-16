@@ -351,7 +351,7 @@ public struct ChatState: Codable, Sendable, Equatable {
         for excerpt in excerpts { try excerpt.validate() }
     }
     static func validateNode(_ node: WorkflowNode) throws {
-        guard [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
+        guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
               node.parameters["modelID"]?.string?.isEmpty == false else { throw WorkflowIssue("聊天必须使用明确的文字模型。", code: "chat.error.explicitTextModelRequired") }
         try WorkflowRegistry.standard.validate(node)
     }

@@ -34,10 +34,15 @@ struct WorkflowLibraryEntry: Identifiable {
             }
             let base = WorkflowLibraryEntry(id: definition.id, operation: definition, model: nil,
                 title: title, detail: detail, tagKey: "operation:" + definition.id, systemTags: tags)
-            let models = controller.modelChoices.filter { $0.kind == definition.modelKind }.map { model in
+            let compatible = controller.modelChoices.filter {
+                $0.kind == definition.modelKind &&
+                WorkflowModelRoutes.permitsSelection(operationID: definition.id, modelID: $0.id)
+            }
+            let models = compatible.map { (model: WorkflowModelChoice) -> WorkflowLibraryEntry in
                 var facts = tags
                 var key = "model:" + model.id
-                if let descriptor = ModelNodeCatalog.entries.first(where: { model.id == model.kind.rawValue + ":" + $0.revision }) {
+                let prefix = model.kind.rawValue + ":"
+                if let descriptor = ModelNodeCatalog.entries.first(where: { prefix + $0.revision == model.id }) {
                     key = descriptor.id // Preserve the existing model-card tag key.
                     let display = ModelNodeUILocalization.display(descriptor, language: language)
                     facts += [display.engine, display.precision]
@@ -45,8 +50,7 @@ struct WorkflowLibraryEntry: Identifiable {
                 }
                 if let profile = profiles.first(where: { model.id == "text:" + $0.revision }) {
                     facts.append("\(profile.quantizationBits)-bit")
-                    let sizes = ["mlx-community/Qwen2.5-0.5B-Instruct-4bit":"0.5B", "mlx-community/Qwen2.5-1.5B-Instruct-4bit":"1.5B", "mlx-community/Qwen2.5-7B-Instruct-4bit":"7B", "mlx-community/Qwen2.5-32B-Instruct-4bit":"32B"]
-                    if let size = sizes[profile.id] { facts.append(size) }
+                    if let size = TextModelProfiles.sizeTag(for: profile) { facts.append(size) }
                 }
                 return WorkflowLibraryEntry(id: definition.id + "/" + model.id, operation: definition, model: model,
                     title: ModelNodeUILocalization.choiceName(model, language: language), detail: title, tagKey: key, systemTags: facts)

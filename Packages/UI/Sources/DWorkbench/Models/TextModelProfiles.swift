@@ -15,15 +15,17 @@ public struct TextModelProfile: Sendable, Equatable {
     public let revision: String
     public let quantizationBits: Int
     public let validationStatus: ValidationStatus
+    public let operationID: String
 
     init(id: String, displayTitle: String, repository: String, revision: String,
-         quantizationBits: Int, validationStatus: ValidationStatus) {
+         quantizationBits: Int, validationStatus: ValidationStatus, operationID: String) {
         self.id = id
         self.displayTitle = displayTitle
         self.repository = repository
         self.revision = revision
         self.quantizationBits = quantizationBits
         self.validationStatus = validationStatus
+        self.operationID = operationID
     }
 }
 
@@ -105,71 +107,42 @@ public enum TextModelProfiles {
     }
     static let originalProfileID = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 
-    private struct ExpectedSpecification: Sendable {
+    enum Factory: Sendable { case qwen2, qwenVLM }
+    struct ExpectedSpecification: Sendable {
+        let catalogID: String
+        let offered: Bool
+        let factory: Factory
         let profile: TextModelProfile
         let resourceName: String
         let directoryName: String
+        let validationKey: String?
+        let sizeTag: String
+        let scale: ModelParameterScale
     }
+    static let legacySpecifications = definitions.filter { $0.factory == .qwen2 }
+    static let vlmSpecifications = definitions.filter { $0.factory == .qwenVLM }
+    public static func sizeTag(for profile: TextModelProfile) -> String? {
+        byRevision[profile.revision]?.sizeTag
+    }
+    public static let registryDescriptorIDs = Set(vlmSpecifications.map(\.profile.id))
+    static let messageOperations = Set(vlmSpecifications.map(\.profile.operationID))
+    static let byRevision = Dictionary(uniqueKeysWithValues: definitions.map { ($0.profile.revision, $0) })
 
-    private static let legacySpecifications: [ExpectedSpecification] = [
-        ExpectedSpecification(
-            profile: TextModelProfile(
-                id: originalProfileID,
-                displayTitle: "Qwen2.5 0.5B Instruct · 4-bit",
-                repository: originalProfileID,
-                revision: "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
-                quantizationBits: 4,
-                validationStatus: .previouslyRealModelVerified),
-            resourceName: "text-model",
-            directoryName: "Qwen2.5-0.5B-Instruct-4bit"),
-        ExpectedSpecification(
-            profile: TextModelProfile(
-                id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
-                displayTitle: "Qwen2.5 1.5B Instruct · 4-bit",
-                repository: "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
-                revision: "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
-                quantizationBits: 4,
-                validationStatus: .registeredAwaitingRealModelValidation),
-            resourceName: "text-model-1_5b",
-            directoryName: "Qwen2.5-1.5B-Instruct-4bit"),
-        ExpectedSpecification(
-            profile: TextModelProfile(
-                id: "mlx-community/Qwen2.5-7B-Instruct-4bit",
-                displayTitle: "Qwen2.5 7B Instruct · 4-bit",
-                repository: "mlx-community/Qwen2.5-7B-Instruct-4bit",
-                revision: "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed",
-                quantizationBits: 4,
-                validationStatus: .registeredAwaitingRealModelValidation),
-            resourceName: "text-model-7b",
-            directoryName: "Qwen2.5-7B-Instruct-4bit"),
-        ExpectedSpecification(
-            profile: TextModelProfile(
-                id: "mlx-community/Qwen2.5-32B-Instruct-4bit",
-                displayTitle: "Qwen2.5 32B Instruct · 4-bit",
-                repository: "mlx-community/Qwen2.5-32B-Instruct-4bit",
-                revision: "2938092373e5f97b95538884112085364c2da315",
-                quantizationBits: 4,
-                validationStatus: .registeredAwaitingRealModelValidation),
-            resourceName: "text-model-32b",
-            directoryName: "Qwen2.5-32B-Instruct-4bit")
-    ]
-
-    // Separate selection keeps old Qwen2 admission from accidentally accepting a VLM.
-    private static let vlmSpecifications: [ExpectedSpecification] = [
-        ExpectedSpecification(profile: TextModelProfile(id: "Qwen/Qwen3.5-9B", displayTitle: "Qwen3.5-9B · BF16",
-            repository: "Qwen/Qwen3.5-9B", revision: "c202236235762e1c871ad0ccb60c8ee5ba337b9a", quantizationBits: 0,
-            validationStatus: .registeredAwaitingRealModelValidation), resourceName: "qwen35-9b-bf16", directoryName: "Qwen3.5-9B"),
-        ExpectedSpecification(profile: TextModelProfile(id: "Qwen/Qwen3.8-27B", displayTitle: "Qwen3.8-27B · BF16",
-            repository: "Qwen/Qwen3.8-27B", revision: "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0", quantizationBits: 0,
-            validationStatus: .registeredAwaitingRealModelValidation), resourceName: "qwen38-27b-bf16", directoryName: "Qwen3.8-27B"),
-        ExpectedSpecification(profile: TextModelProfile(id: "mlx-community/Qwen3.5-9B-4bit", displayTitle: "Qwen3.5-9B · 4-bit",
-            repository: "mlx-community/Qwen3.5-9B-4bit", revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53", quantizationBits: 4,
-            validationStatus: .registeredAwaitingRealModelValidation), resourceName: "qwen35-9b-q4", directoryName: "Qwen3.5-9B-4bit"),
-        ExpectedSpecification(profile: TextModelProfile(id: "mlx-community/Qwen3.8-27B-4bit", displayTitle: "Qwen3.8-27B · 4-bit",
-            repository: "mlx-community/Qwen3.8-27B-4bit", revision: "10c35caafbb80f7dc6a7a432cdd11af10a6d4818", quantizationBits: 4,
-            validationStatus: .registeredAwaitingRealModelValidation), resourceName: "qwen38-27b-q4", directoryName: "Qwen3.8-27B-4bit")
-    ]
-    private static var expectedSpecifications: [ExpectedSpecification] { legacySpecifications + vlmSpecifications }
+    // A withdrawn entry still describes saved projects. Grant new work separately.
+    static func matches(_ entry: ModelCatalogEntry) -> Bool {
+        guard let spec = byRevision[entry.revision] else { return false }
+        return spec.catalogID == entry.id && spec.profile.repository == entry.repository &&
+            spec.profile.operationID == entry.workflowProfileID && entry.workflowIdentity == "text:" + entry.revision
+    }
+    static func validatesFiles(_ entry: ModelCatalogEntry) throws -> Bool {
+        guard matches(entry), let spec = byRevision[entry.revision] else { return false }
+        let files = try loadBundledRegistration(specification: spec).manifest.files
+        return files.count == entry.files.count && zip(files, entry.files).allSatisfy { source, file in
+            source.name == file.path && source.size == file.size && source.checksum == file.sha256 &&
+                source.algorithm == (file.digestAlgorithm == .sha256 ? "sha256" : "git-blob-sha1") &&
+                file.sourceRepository == nil && file.sourceRevision == nil && file.remotePath == nil && file.source == nil
+        }
+    }
     public static func registeredVLM() throws -> [TextModelProfile] {
         try vlmRegistrations().map(\.profile)
     }
@@ -217,7 +190,7 @@ public enum TextModelProfiles {
 
     static func registrationForTesting(profileID: String,
                                        files: [TextModelManifest.File]) throws -> TextModelRegistration {
-        guard let specification = expectedSpecifications.first(where: { $0.profile.id == profileID }) else {
+        guard let specification = definitions.first(where: { $0.profile.id == profileID }) else {
             throw packagingError("测试注入使用了未注册的稳定 ID。")
         }
         return TextModelRegistration(
@@ -257,7 +230,10 @@ public enum TextModelProfiles {
         if let registration {
             selected = registration
         } else {
-            selected = try loadBundledRegistration(specification: expectedSpecifications[0])
+            guard let original = legacySpecifications.first(where: { $0.profile.id == originalProfileID }) else {
+                throw packagingError("Unknown original text model.")
+            }
+            selected = try loadBundledRegistration(specification: original)
         }
         guard selected.profile.id == originalProfileID else {
             throw InferenceFailure.invalidRequest("所选文字模型不是原有的 Qwen2.5 0.5B 固定模型。")
@@ -306,7 +282,7 @@ public enum TextModelProfiles {
         var revisions = Set<String>()
         var manifestIdentities = Set<String>()
         for registration in registrations {
-            guard let expected = expectedSpecifications.first(where: { $0.profile.id == registration.profile.id }),
+            guard let expected = definitions.first(where: { $0.profile.id == registration.profile.id }),
                   registration.profile == expected.profile else {
                 throw packagingError("注册描述符不是预定义的稳定文字模型。")
             }

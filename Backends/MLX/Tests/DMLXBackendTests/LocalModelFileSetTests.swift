@@ -29,9 +29,13 @@ struct LocalModelFileSetTests {
         let source = URL(fileURLWithPath: #filePath)
         let root = (0..<5).reduce(source) { url, _ in url.deletingLastPathComponent() }
         let resources = root.appendingPathComponent("Packages/UI/Sources/DWorkbench/Models/Resources")
-        let manifests = ["text-model.json", "text-model-1_5b.json", "text-model-7b.json",
-                         "text-model-32b.json", "qwen35-9b-bf16.json", "qwen35-9b-q4.json",
-                         "qwen38-27b-bf16.json", "qwen38-27b-q4.json"]
+        let data = try Data(contentsOf: resources.appendingPathComponent("release-model-catalog.json"))
+        let catalog = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let entries = try #require(catalog["entries"] as? [[String: Any]])
+        let text = entries.filter { ($0["workflowIdentity"] as? String)?.hasPrefix("text:") == true }
+        let revisions = try text.map { try #require($0["revision"] as? String) }
+        #expect(Set(LocalModelFileSet.catalog.keys) == Set(revisions))
+        let manifests = try text.map { URL(fileURLWithPath: try #require($0["provenance"] as? String)).lastPathComponent }
         for name in manifests {
             let data = try Data(contentsOf: resources.appendingPathComponent(name))
             let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

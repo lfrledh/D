@@ -23,8 +23,9 @@ enum AppSessionFactory {
             maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
         let devBackend = try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev))
         var modelAdapters: [WorkflowModelAdapter] = []
-        for profile in try TextModelProfiles.registeredVLM() {
-            let operation = profile.repository.contains("Qwen3.8-27B") ? WorkflowModelRoutes.qwen38 : WorkflowModelRoutes.qwen35
+        for profile in try TextModelProfiles.registeredVLM()
+            where WorkbenchModelAvailability.offers(descriptorID: profile.id) {
+            let operation = profile.operationID
             modelAdapters.append(.init(kind: .text, modelRevision: profile.revision, operationID: operation,
                 title: profile.displayTitle, backendID: vlmBackend.descriptor.id, textCapability: vlmBackend.executionCapability,
                 validateModel: { directory in
@@ -206,6 +207,9 @@ enum AppSessionFactory {
                 _ = try await backend.estimate(request)
             }, textBackendID: textBackend.descriptor.id, validateTextModel: { directory in
                 let reference = try await TextModelProfiles.verify(at: directory)
+                guard let revision = reference.revision, WorkbenchModelAvailability.offers(configurationIdentity: "text:" + revision) else {
+                    throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+                }
                 _ = try await textBackend.estimate(InferenceRequest(model: reference, input: .text(TextRequest(prompt: "Registration", maxTokens: 256,
                     execution: .init(profile: .init(identifier: "qwen2-text"), maximumPromptTokens: 2048)))))
                 return reference

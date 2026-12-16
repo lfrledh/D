@@ -2,6 +2,7 @@
 set -euo pipefail
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 python3 "$PROJECT_ROOT/scripts/check-ui-consistency.py"
+python3 "$PROJECT_ROOT/scripts/generate-text-nodes.py"
 DEVELOPMENT_ROOT="${D_DEVELOPMENT_ROOT:-$(dirname "$PROJECT_ROOT")/D-Development}"
 WORKBENCH_CACHE="${D_WORKBENCH_CACHE:-$(dirname "$PROJECT_ROOT")/BuildCaches/D-Workbench}"
 export D_TEST_TEMP_DIR="$DEVELOPMENT_ROOT/Tests/Workbench"

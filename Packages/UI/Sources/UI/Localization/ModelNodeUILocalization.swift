@@ -9,12 +9,11 @@ import Foundation
         return workflowText(language, key, fallback: choice.displayName)
     }
 
-    static let registryBackedIDs: Set<String> = [
-        "Qwen/Qwen3.5-9B", "Qwen/Qwen3.8-27B", "mlx-community/Qwen3.5-9B-4bit", "mlx-community/Qwen3.8-27B-4bit",
+    static let registryBackedIDs = TextModelProfiles.registryDescriptorIDs.union([
         "flux2-klein-4b-bf16", "flux2-dev-bf16", "ace-step-1.5-xl-sft-f32-no-lm",
         "video.model.minimax-h3-fl2va-bf16-full-v1", "video.model.ltx-2.3-dev-bf16-full-v1",
         "video.model.ltx-2.3-dev-q8-gemma3-q4-test-v1", "video.model.ltx-2.5-dev-bf16-full-v1"
-    ]
+    ])
     static func isCanonical(_ node: ModelNodeDescriptor) -> Bool { ModelNodeCatalog.entries.first { $0.id == node.id } == node }
     static func usesRegistry(_ node: ModelNodeDescriptor) -> Bool { isCanonical(node) && registryBackedIDs.contains(node.id) }
     static func owned(_ keyOrTechnicalValue: String, language: UILanguageStore?, arguments: [String: String] = [:]) -> String {

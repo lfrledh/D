@@ -113,6 +113,14 @@ public struct QwenVLMModelInventory: Sendable {
             }
             try validateQuantization(quant)
         }
+        if let fileSet, LocalModelFileSet.catalog[fileSet.revision] != nil {
+            let quant = config["quantization"] as? [String: Any]
+            let bits = try quant.map { try integer($0, "bits") } ?? 0
+            guard let contract = LocalModelFileSet.vlm[fileSet.revision],
+                  contract.size == size, contract.bits == bits else {
+                throw InferenceFailure.invalidRequest("VLM configuration differs from its fixed execution profile.")
+            }
+        }
         let (processorData, _) = try AudioFileSystem.readRegularFile(
             directory.appendingPathComponent("preprocessor_config.json"), label: "VLM preprocessor",
             maximumBytes: 4 * 1024 * 1024)

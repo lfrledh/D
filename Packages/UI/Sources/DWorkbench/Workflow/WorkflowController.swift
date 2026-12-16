@@ -808,6 +808,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard let op = registry.operation(operationID) else { reportIssue(.init("未知操作。", code: "workflow.validation.unknownOperation")); return }
         if let modelID {
             guard let kind = op.definition.modelKind,
+                  WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
                   modelChoices.contains(where: { $0.id == modelID && $0.kind == kind })
                     || WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: modelID)?.kind == kind else {
                 reportIssue(.init("此模型身份与操作不匹配，且不是受支持的目录草稿。", code: "workflow.node.prepare.identityMismatch")); return

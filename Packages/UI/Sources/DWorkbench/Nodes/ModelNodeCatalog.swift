@@ -4,36 +4,11 @@ import Foundation
 /// Reviewed, descriptive projections of adapters already present in the source tree.
 /// This catalog neither discovers installations nor validates or submits inference requests.
 public enum ModelNodeCatalog {
-    public static let entries: [ModelNodeDescriptor] = [
-        flux,
-        qwen(
-            id: "mlx-community/Qwen2.5-0.5B-Instruct-4bit",
-            title: "Qwen2.5 0.5B Instruct · 4-bit",
-            revision: "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3",
-            availability: .workbench,
-            validation: "modelNode.owned.c001"
-        ),
-        qwen(
-            id: "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
-            title: "Qwen2.5 1.5B Instruct · 4-bit",
-            revision: "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
-            availability: .workbench,
-            validation: "modelNode.owned.c002"
-        ),
-        qwen(
-            id: "mlx-community/Qwen2.5-7B-Instruct-4bit",
-            title: "Qwen2.5 7B Instruct · 4-bit",
-            revision: "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed",
-            availability: .workbench,
-            validation: "modelNode.owned.c003"
-        ),
-        qwen(
-            id: "mlx-community/Qwen2.5-32B-Instruct-4bit",
-            title: "Qwen2.5 32B Instruct · 4-bit",
-            revision: "2938092373e5f97b95538884112085364c2da315",
-            availability: .workbench,
-            validation: "modelNode.owned.c004"
-        ),
+    public static let entries: [ModelNodeDescriptor] = [flux] + TextModelProfiles.legacySpecifications.compactMap { spec -> ModelNodeDescriptor? in
+        guard let validation = spec.validationKey else { return nil }
+        return qwen(id: spec.profile.id, title: spec.profile.displayTitle, revision: spec.profile.revision,
+             availability: .workbench, validation: validation)
+    } + [
         stableAudio(profile: "sm-music", title: "Stable Audio 3 · Small Music",
                     maximumDuration: 120, availability: .workbench,
                     validation: "modelNode.owned.c006"),

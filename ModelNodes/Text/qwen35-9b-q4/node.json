@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "qwen35-9b-q4",
+  "manifest": "qwen35-9b-q4.json",
+  "catalogIndex": 1,
+  "profileIndex": 6,
+  "factory": "qwenVLM",
+  "operation": "d.model.qwen35-9b",
+  "bits": 4,
+  "orderedMessages": true,
+  "offered": true,
+  "previouslyVerified": false,
+  "title": "Qwen3.5-9B · Q4",
+  "displayTitle": "Qwen3.5-9B · 4-bit",
+  "validationKey": null,
+  "scale": {
+    "billions": "9",
+    "scope": "languageModel",
+    "sources": [
+      "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/README.md",
+      "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/raw/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md"
+    ],
+    "checkedAt": "2026-10-21"
+  },
+  "memoryGuidance": "文件版本固定；运行内存和设备支持需在目标配置验证。",
+  "modelSpec": "MLX 4-bit · 视觉语言",
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-10-26",
+    "commercialUse": "permittedWithConditions",
+    "licenseFee": "royaltyFreeWithinTerms",
+    "access": "publicRepository",
+    "summaryKey": "modelAcquisition.summary.quantizedApache",
+    "components": [
+      {
+        "id": "weights",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.apache",
+        "sources": [
+          {
+            "url": "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/raw/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md",
+            "sha256": "1407e3e3337063c280b2fe1a63724908a5051cfbf26cd8b98f247432b0382537",
+            "revision": "8b2b98c00a6b4d291155e4890773ca8f769aee53",
+            "evidence": "fixedPublisherModelCard"
+          }
+        ]
+      },
+      {
+        "id": "declared-upstream",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE",
+            "revision": "c202236235762e1c871ad0ccb60c8ee5ba337b9a",
+            "sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      },
+      {
+        "id": "readme-disagreement",
+        "scopes": [
+          "weights"
+        ],
+        "license": null,
+        "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
+        "sources": []
+      }
+    ]
+  },
+  "manifestSHA256": "d6e03a766e0e0d695c274aace38fe0b97f62776a603acceab01110c792ddb62e",
+  "sizeTag": "9B"
+}

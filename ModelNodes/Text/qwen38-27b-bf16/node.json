@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "qwen38-27b-bf16",
+  "manifest": "qwen38-27b-bf16.json",
+  "catalogIndex": 2,
+  "profileIndex": 5,
+  "factory": "qwenVLM",
+  "operation": "d.model.qwen38-27b",
+  "bits": 0,
+  "orderedMessages": true,
+  "offered": true,
+  "previouslyVerified": false,
+  "title": "Qwen3.8-27B · BF16",
+  "displayTitle": "Qwen3.8-27B · BF16",
+  "validationKey": null,
+  "scale": {
+    "billions": "27",
+    "scope": "languageModel",
+    "sources": [
+      "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/README.md"
+    ],
+    "checkedAt": "2026-10-21"
+  },
+  "memoryGuidance": "文件版本固定；运行内存和设备支持需在目标配置验证。",
+  "modelSpec": "原始 BF16 · 视觉语言",
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-10-26",
+    "commercialUse": "permittedWithConditions",
+    "licenseFee": "royaltyFreeWithinTerms",
+    "access": "publicRepository",
+    "summaryKey": "modelAcquisition.summary.apache",
+    "components": [
+      {
+        "id": "weights",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.apache",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE",
+            "sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+            "revision": "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      }
+    ]
+  },
+  "manifestSHA256": "46d2cd00fdcc58c8249fe1fbb82cec33c4a48c788bcb039d579ff78628db0e1a",
+  "sizeTag": "27B"
+}

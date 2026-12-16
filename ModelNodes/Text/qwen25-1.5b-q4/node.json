@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "qwen25-1.5b-q4",
+  "manifest": "text-model-1_5b.json",
+  "catalogIndex": 13,
+  "profileIndex": 1,
+  "factory": "qwen2",
+  "operation": "d.model.language",
+  "bits": 4,
+  "orderedMessages": false,
+  "offered": true,
+  "previouslyVerified": false,
+  "title": "Qwen2.5 1.5B Instruct · 4-bit",
+  "displayTitle": "Qwen2.5 1.5B Instruct · 4-bit",
+  "validationKey": "modelNode.owned.c002",
+  "scale": {
+    "billions": "1.54",
+    "scope": "total",
+    "sources": [
+      "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/README.md",
+      "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit/raw/8b403126fc14f14cfc99bb4cfa72ecbc129ea677/README.md"
+    ],
+    "checkedAt": "2026-10-21"
+  },
+  "memoryGuidance": "运行所需内存取决于设备与任务。",
+  "modelSpec": "4-bit",
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-10-26",
+    "commercialUse": "permittedWithConditions",
+    "licenseFee": "royaltyFreeWithinTerms",
+    "access": "publicRepository",
+    "summaryKey": "modelAcquisition.summary.quantizedApache",
+    "components": [
+      {
+        "id": "weights",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.apache",
+        "sources": [
+          {
+            "url": "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit/raw/8b403126fc14f14cfc99bb4cfa72ecbc129ea677/README.md",
+            "sha256": "a92215db397e14395a74b850e8e83d4f15d87551ecc4adc0093b671d556308ce",
+            "revision": "8b403126fc14f14cfc99bb4cfa72ecbc129ea677",
+            "evidence": "fixedPublisherModelCard"
+          }
+        ]
+      },
+      {
+        "id": "declared-upstream",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/LICENSE",
+            "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+            "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      },
+      {
+        "id": "readme-disagreement",
+        "scopes": [
+          "weights"
+        ],
+        "license": null,
+        "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
+        "sources": []
+      }
+    ]
+  },
+  "manifestSHA256": "02014c2ab43d63c63838376092e75a31343946a7156587182e8fedca34980eab",
+  "sizeTag": "1.5B"
+}

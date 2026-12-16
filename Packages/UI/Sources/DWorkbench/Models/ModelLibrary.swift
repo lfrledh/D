@@ -1033,6 +1033,7 @@ public actor ModelLibrary {
         try requireAdmission()
         try requireACERecovery(for: id, allowingFinalization: true)
         let value = try stored(id)
+        try requireOffered(value.record.catalogID)
         if let copyID = value.control?.executionCopyID {
             let copy = try stored(copyID)
             guard copy.record.catalogID == value.record.catalogID, copy.record.revision == value.record.revision,

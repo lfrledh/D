@@ -1667,7 +1667,8 @@ public final class ProjectSession {
         if !id.isEmpty { controller.bindModel(id, to: target) }
     }
     public func supportsQuick(operationID: String, identity: String, category: QuickCategory, conversation: Bool) -> Bool {
-        guard let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
+        guard WorkbenchModelAvailability.offers(configurationIdentity: identity),
+              let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
               definition.quickCategory == category,
               category != .audio || definition.quickAudio != nil,
               WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity) != nil else { return false }
@@ -2021,7 +2022,7 @@ public final class ProjectSession {
                 choices.append(.init(id: "pitch:" + (ref.revision ?? ref.directory.lastPathComponent), kind: .pitch,
                     displayName: "SwiftF0 0.1.2 · 内置", displayNameKey: "workflow.model.builtInPitchName"))
             }
-            choices = choices.map { choice in
+            choices = choices.filter { WorkbenchModelAvailability.offers(configurationIdentity: $0.id) }.map { choice in
                 let videoName = session?.videoAdapters.first { choice.id == "video:" + $0.modelIdentity }
                     .map { WorkflowVideoRecipe(profile: $0.profile).displayName }
                 let name = videoName ?? ModelNodeCatalog.entries.first { choice.id == choice.kind.rawValue + ":" + $0.revision }?.title

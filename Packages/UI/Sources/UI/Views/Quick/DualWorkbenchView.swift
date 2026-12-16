@@ -333,7 +333,7 @@ public struct DualWorkbenchView: View {
                         throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                     }
                     guard let operation = route(choice),
-                          !temporary || [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(operation) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
+                          !temporary || WorkflowModelRoutes.acceptsOrderedMessages(operation) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
                 }
                 guard !quickOwnerIsChanging, selectionModel.projectSession === owner, owner.currentStore === store,
                       temporary == usesTemporaryChat, quick === controller,

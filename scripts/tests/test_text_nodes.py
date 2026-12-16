@@ -1,0 +1,99 @@
+"""Negative and extension cases for the bundled text-node compiler. No model downloads."""
+import hashlib
+import json
+import runpy
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOLS = runpy.run_path(str(Path(__file__).resolve().parents[1] / "generate-text-nodes.py"))
+ROOT, RES, CATALOG = (TOOLS[k] for k in ("ROOT", "RESOURCES", "CATALOG"))
+generate = TOOLS["generate"]
+LANG = Path("Packages/UI/Sources/UI/Resources/Localization")
+
+
+def write(file, value):
+    file.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+class TextNodes(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.nodes = self.root / "ModelNodes/Text"
+        shutil.copytree(ROOT / "ModelNodes/Text", self.nodes)
+        files = [RES / json.loads(p.read_bytes())["manifest"] for p in self.nodes.glob("*/node.json")]
+        for path in [CATALOG, LANG / "en.json", LANG / "zh-Hans.json", *files]:
+            (self.root / path.parent).mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(ROOT / path, self.root / path)
+        self.file = self.nodes / "qwen35-9b-q4/node.json"
+        self.node = json.loads(self.file.read_bytes())
+
+    def test_same_contract_extension_and_withdrawal(self):
+        baseline = generate(self.root)
+        for target, expected in baseline.items():
+            self.assertEqual((ROOT / target).read_bytes(), expected.encode())
+        source = json.loads((self.root / RES / self.node["manifest"]).read_bytes())
+        source.update(repository="example/extension", revision="b" * 40, directoryName="Extension")
+        source["source"] = "https://huggingface.co/example/extension/tree/" + source["revision"]
+        self.node.update(id="extension", manifest="extension.json", profileIndex=100,
+                         catalogIndex=len(json.loads(baseline[CATALOG])["entries"]), previouslyVerified=False)
+        new = self.nodes / "extension/node.json"
+        new.parent.mkdir()
+        path = self.root / RES / self.node["manifest"]
+        for lang in ("en.json", "zh-Hans.json"):
+            file = self.root / LANG / lang
+            data = json.loads(file.read_bytes())
+            for field in ("spec", "memory"):
+                data["strings"]["modelManagement.catalog.extension." + field] = "Extension"
+            write(file, data)
+        def save():
+            write(path, source)
+            self.node["manifestSHA256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            write(new, self.node)
+        save()
+        with self.assertRaisesRegex(ValueError, "duplicate manifest"):
+            generate(self.root)
+        weight = next(f for f in source["files"] if f["name"].endswith(".safetensors"))
+        weight["checksum"] = "4" * 64
+        save()
+        result = generate(self.root)
+        self.assertEqual(result, generate(self.root))
+        self.assertEqual(json.loads(result[CATALOG])["entries"][:-1], json.loads(baseline[CATALOG])["entries"])
+        self.node["offered"] = False
+        save()
+        inactive = generate(self.root)
+        self.assertEqual(inactive[CATALOG], result[CATALOG])
+        self.assertEqual(inactive[TOOLS["BACKEND"]], result[TOOLS["BACKEND"]])
+        self.assertIn('catalogID: "extension", offered: false', inactive[TOOLS["INDEX"]])
+
+    def test_rejects_invalid_contract_and_missing_translation(self):
+        for change in (dict(factory="unknown"), dict(bits=0), dict(bits=8), dict(orderedMessages=False),
+                       dict(operation="d.model.qwen38-27b"), dict(manifestSHA256="a" * 64),
+                       dict(manifest="../foreign.json")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                write(self.file, {**self.node, **change})
+                generate(self.root)
+        write(self.file, self.node)
+        path = self.root / LANG / "en.json"
+        doc = json.loads(path.read_bytes())
+        del doc["strings"]["modelManagement.catalog.qwen35-9b-q4.memory"]
+        write(path, doc)
+        with self.assertRaisesRegex(ValueError, "translation"):
+            generate(self.root)
+
+    def test_rejects_missing_processor_even_if_rehashed(self):
+        path = self.root / RES / self.node["manifest"]
+        obj = json.loads(path.read_bytes())
+        obj["files"] = [f for f in obj["files"] if f["name"] != "preprocessor_config.json"]
+        write(path, obj)
+        self.node["manifestSHA256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        write(self.file, self.node)
+        with self.assertRaisesRegex(ValueError, "missing visual"):
+            generate(self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

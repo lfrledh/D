@@ -50,23 +50,8 @@ public extension ModelNodeCatalog {
             ($0.repository + "@" + $0.revision, $0.quantizationBits == 0 ? "BF16" : "Q\($0.quantizationBits) · affine")
         }, uniquingKeysWith: { first, _ in first })
     static func parameterScale(modelIdentity: String, revision: String) -> ModelParameterScale? {
+        if let node = TextModelProfiles.byRevision[revision], node.profile.repository == modelIdentity { return node.scale }
         switch (modelIdentity, revision) {
-        case ("mlx-community/Qwen2.5-0.5B-Instruct-4bit", "a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3"):
-            return .init(publishedBillions: "0.49", activeBillions: nil, scope: .total, sourceURLs: ["https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/raw/7ae557604adf67be50417f59c2c2f167def9a775/README.md", "https://huggingface.co/mlx-community/Qwen2.5-0.5B-Instruct-4bit/raw/a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3/README.md"], checkedAt: "2026-10-21")
-        case ("mlx-community/Qwen2.5-1.5B-Instruct-4bit", "8b403126fc14f14cfc99bb4cfa72ecbc129ea677"):
-            return .init(publishedBillions: "1.54", activeBillions: nil, scope: .total, sourceURLs: ["https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/README.md", "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit/raw/8b403126fc14f14cfc99bb4cfa72ecbc129ea677/README.md"], checkedAt: "2026-10-21")
-        case ("mlx-community/Qwen2.5-7B-Instruct-4bit", "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed"):
-            return .init(publishedBillions: "7.61", activeBillions: nil, scope: .total, sourceURLs: ["https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/README.md", "https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit/raw/c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed/README.md"], checkedAt: "2026-10-21")
-        case ("mlx-community/Qwen2.5-32B-Instruct-4bit", "2938092373e5f97b95538884112085364c2da315"):
-            return .init(publishedBillions: "32.5", activeBillions: nil, scope: .total, sourceURLs: ["https://huggingface.co/Qwen/Qwen2.5-32B-Instruct/raw/5ede1c97bbab6ce5cda5812749b4c0bdf79b18dd/README.md", "https://huggingface.co/mlx-community/Qwen2.5-32B-Instruct-4bit/raw/2938092373e5f97b95538884112085364c2da315/README.md"], checkedAt: "2026-10-21")
-        case ("Qwen/Qwen3.5-9B", "c202236235762e1c871ad0ccb60c8ee5ba337b9a"):
-            return .init(publishedBillions: "9", activeBillions: nil, scope: .languageModel, sourceURLs: ["https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/README.md"], checkedAt: "2026-10-21")
-        case ("mlx-community/Qwen3.5-9B-4bit", "8b2b98c00a6b4d291155e4890773ca8f769aee53"):
-            return .init(publishedBillions: "9", activeBillions: nil, scope: .languageModel, sourceURLs: ["https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/README.md", "https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/raw/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md"], checkedAt: "2026-10-21")
-        case ("Qwen/Qwen3.8-27B", "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0"):
-            return .init(publishedBillions: "27", activeBillions: nil, scope: .languageModel, sourceURLs: ["https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/README.md"], checkedAt: "2026-10-21")
-        case ("mlx-community/Qwen3.8-27B-4bit", "10c35caafbb80f7dc6a7a432cdd11af10a6d4818"):
-            return .init(publishedBillions: "27", activeBillions: nil, scope: .languageModel, sourceURLs: ["https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/README.md", "https://huggingface.co/mlx-community/Qwen3.8-27B-4bit/raw/10c35caafbb80f7dc6a7a432cdd11af10a6d4818/README.md"], checkedAt: "2026-10-21")
         case ("black-forest-labs/FLUX.2-klein-4B", "e7b7dc27f91deacad38e78976d1f2b499d76a294"):
             return .init(publishedBillions: "4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md"], checkedAt: "2026-10-21")
         case ("black-forest-labs/FLUX.2-dev", "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"):

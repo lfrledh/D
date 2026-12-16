@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "qwen25-7b-q4",
+  "manifest": "text-model-7b.json",
+  "catalogIndex": 14,
+  "profileIndex": 2,
+  "factory": "qwen2",
+  "operation": "d.model.language",
+  "bits": 4,
+  "orderedMessages": false,
+  "offered": true,
+  "previouslyVerified": false,
+  "title": "Qwen2.5 7B Instruct · 4-bit",
+  "displayTitle": "Qwen2.5 7B Instruct · 4-bit",
+  "validationKey": "modelNode.owned.c003",
+  "scale": {
+    "billions": "7.61",
+    "scope": "total",
+    "sources": [
+      "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/README.md",
+      "https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit/raw/c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed/README.md"
+    ],
+    "checkedAt": "2026-10-21"
+  },
+  "memoryGuidance": "运行所需内存取决于设备与任务。",
+  "modelSpec": "4-bit",
+  "acquisitionDisclosure": {
+    "version": 1,
+    "checkedAt": "2026-10-26",
+    "commercialUse": "permittedWithConditions",
+    "licenseFee": "royaltyFreeWithinTerms",
+    "access": "publicRepository",
+    "summaryKey": "modelAcquisition.summary.quantizedApache",
+    "components": [
+      {
+        "id": "weights",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.apache",
+        "sources": [
+          {
+            "url": "https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit/raw/c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed/README.md",
+            "sha256": "bcc928c815d856439e238f1977b50c93580ec5e79118e588b20f03aba1a215f5",
+            "revision": "c26a38f6a37d0a51b4e9a1eb3026530fa35d9fed",
+            "evidence": "fixedPublisherModelCard"
+          }
+        ]
+      },
+      {
+        "id": "declared-upstream",
+        "scopes": [
+          "weights"
+        ],
+        "license": "Apache-2.0",
+        "summaryKey": "modelAcquisition.summary.upstreamIdentityUnknown",
+        "sources": [
+          {
+            "url": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE",
+            "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+            "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+            "evidence": "fixedLicenseText"
+          }
+        ]
+      },
+      {
+        "id": "readme-disagreement",
+        "scopes": [
+          "weights"
+        ],
+        "license": null,
+        "summaryKey": "modelAcquisition.summary.baseNameDisagreement",
+        "sources": []
+      }
+    ]
+  },
+  "manifestSHA256": "df2c4b7f636c6528779d4fdc2831f7d143a0c47605ec399ff17922b17619eb05",
+  "sizeTag": "7B"
+}

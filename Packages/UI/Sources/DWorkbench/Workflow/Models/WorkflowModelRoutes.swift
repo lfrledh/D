@@ -7,7 +7,8 @@ public enum WorkflowModelRoutes {
     public static let qwen38 = "d.model.qwen38-27b"
     public static let fluxDev = "d.image.flux2-dev"
     public static let ace = "d.music.ace-step-1.5-xl-sft"
-    public static func isLanguage(_ id: String) -> Bool { ["d.model.language", qwen35, qwen38].contains(id) }
+    public static func acceptsOrderedMessages(_ id: String) -> Bool { TextModelProfiles.messageOperations.contains(id) }
+    public static func isLanguage(_ id: String) -> Bool { id == "d.model.language" || acceptsOrderedMessages(id) }
     public static func isImage(_ id: String) -> Bool { ["d.image.generate", fluxDev].contains(id) }
     public static func operation(for choice: WorkflowModelChoice) -> String? {
         guard choice.id.hasPrefix(choice.kind.rawValue + ":") else { return nil }
@@ -20,11 +21,21 @@ public enum WorkflowModelRoutes {
             return operation
         }
         if choice.kind == .text, let profile = try? TextModelProfiles.registeredVLM().first(where: { "text:" + $0.revision == choice.id }) {
-            return profile.repository.contains("Qwen3.8-27B") ? qwen38 : qwen35
+            return profile.operationID
         }
         if choice.id == "image:26afe3a78bb242c0a8bb181dcc8937bb16e5c66c" { return fluxDev }
         if choice.id == "music:d06de46b4622f781cf07f4a013a67d591ca52819" { return ace }
         return nil
+    }
+
+    /// Restrict new selections without changing deserialization or historical routes.
+    /// Unregistered local configurations still go through the existing adapter checks.
+    public static func permitsSelection(operationID: String, modelID: String) -> Bool {
+        guard WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
+        guard modelID.hasPrefix("text:"),
+              let spec = TextModelProfiles.byRevision[String(modelID.dropFirst(5))] else { return true }
+        return spec.profile.operationID == operationID ||
+            (spec.factory == .qwen2 && operationID == "d.text.rewrite")
     }
 
     /// Fixed descriptive routes may be placed as drafts before installation.

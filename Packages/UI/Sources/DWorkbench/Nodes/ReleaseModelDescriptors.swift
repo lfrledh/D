@@ -8,7 +8,7 @@ enum ReleaseModelDescriptors {
             descriptor(id: profile.id, mode: .text, title: profile.displayTitle,
                 model: profile.repository, revision: profile.revision,
                 precision: profile.quantizationBits == 0 ? "consistency.model.precision.originalBF16" : "modelNode.precision.affineBits",
-                arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.repository.contains("Qwen3.8-27B") ? WorkflowModelRoutes.qwen38 : WorkflowModelRoutes.qwen35)
+                arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.operationID)
         }
         values.append(descriptor(id: "flux2-klein-4b-bf16", mode: .image, title: "FLUX.2-klein-4B · BF16",
             model: "black-forest-labs/FLUX.2-klein-4B", revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294",

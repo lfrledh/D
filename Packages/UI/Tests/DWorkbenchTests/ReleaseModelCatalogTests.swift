@@ -85,6 +85,28 @@ struct ReleaseModelCatalogTests {
         }
     }
 
+    @Test func textIdentitiesPinOperationPrecisionAndCompleteFiles() throws {
+        let entries = try ModelCatalog.entries()
+        let profiles = try TextModelProfiles.registered() + TextModelProfiles.registeredVLM()
+        for profile in profiles {
+            let entry = try #require(entries.first { $0.workflowIdentity == "text:" + profile.revision })
+            let identity = try #require(entry.workflowIdentity)
+            #expect(try TextModelProfiles.validatesFiles(entry))
+            #expect(profile.operationID == entry.workflowProfileID)
+            let allowed = WorkbenchModelAvailability.offers(catalogID: entry.id)
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: profile.operationID, modelID: identity) == allowed)
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: "d.text.rewrite", modelID: identity)
+                == (allowed && profile.operationID == "d.model.language"))
+            let wrong = profile.operationID == WorkflowModelRoutes.qwen35 ? WorkflowModelRoutes.qwen38 : WorkflowModelRoutes.qwen35
+            #expect(!WorkflowModelRoutes.permitsSelection(operationID: wrong, modelID: identity))
+            for (op, files) in [(wrong, entry.files), (profile.operationID, Array(entry.files.dropLast()))] {
+                let invalid = ModelCatalogEntry(id: entry.id, title: entry.title, repository: entry.repository,
+                    revision: entry.revision, files: files, workflowProfileID: op, workflowIdentity: identity)
+                #expect(try !TextModelProfiles.validatesFiles(invalid))
+            }
+        }
+    }
+
     @Test func verifiedWorkflowChoicesRequireKnownRouteAndNoPreparation() throws {
         let entries = try ModelCatalog.entries()
         func record(_ entry: ModelCatalogEntry) -> ModelRecord {

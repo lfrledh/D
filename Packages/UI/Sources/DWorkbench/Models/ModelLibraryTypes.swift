@@ -139,7 +139,7 @@ public enum ModelLibrarySelection {
         case "d.model.language":
             return identity == "text:" + entry.revision && WorkflowModelRoutes.legacyTextOperations(identity: identity).contains(operationID)
         case WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38:
-            return identity == "text:" + entry.revision
+            return TextModelProfiles.matches(entry)
         case WorkflowModelRoutes.fluxDev, "d.image.generate":
             return identity == "image:" + entry.revision
         case WorkflowModelRoutes.ace, "d.music.generate":
@@ -153,10 +153,12 @@ public enum ModelLibrarySelection {
 /// Workbench availability is independent of installed bytes and historical registration.
 public enum WorkbenchModelAvailability {
     public static func offers(catalogID: String) -> Bool {
-        catalogID != "stable-audio-small-music"
+        catalogID != "stable-audio-small-music" &&
+            TextModelProfiles.definitions.first(where: { $0.catalogID == catalogID })?.offered != false
     }
 
     public static func offers(descriptorID: String) -> Bool {
+        if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
         switch descriptorID {
         case "sm-music", "sm-sfx", "medium", "audio.singing.qixuan": return false
         default: return true
@@ -166,7 +168,10 @@ public enum WorkbenchModelAvailability {
     // Old sound-editor references used the pinned SA3 revision across its three profiles.
     // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
     public static func offers(configurationIdentity: String) -> Bool {
-        configurationIdentity != "audio:da6edc54ddba10bfd79a077102ded687f80e882b"
+        if configurationIdentity.hasPrefix("text:") {
+            return TextModelProfiles.byRevision[String(configurationIdentity.dropFirst(5))]?.offered != false
+        }
+        return configurationIdentity != "audio:da6edc54ddba10bfd79a077102ded687f80e882b"
     }
 }
 

@@ -49,6 +49,13 @@ enum FrozenModelCatalog {
             throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
         }
         try ModelLibrary.validateCatalog(document.entries)
+        for entry in document.entries where entry.workflowIdentity?.hasPrefix("text:") == true ||
+                TextModelProfiles.byRevision[entry.revision] != nil ||
+                TextModelProfiles.definitions.contains(where: { $0.catalogID == entry.id }) {
+            guard try TextModelProfiles.validatesFiles(entry) else {
+                throw ModelLibraryError.invalidCatalog("Invalid text registration.", presentationCode: "model.failure.catalogIdentityInvalid")
+            }
+        }
         return document.entries
     }
 }

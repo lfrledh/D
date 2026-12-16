@@ -310,7 +310,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// Plan Call is the only lazy admission point. A branch/tool does not own a model by itself.
     public func executeCall(_ context: WorkflowExecutionContext) async throws -> WorkflowOperationResult {
         admissionStarted = true
-        if backgroundLanguageAdmission && ![WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(context.node.operationID) {
+        if backgroundLanguageAdmission && !WorkflowModelRoutes.acceptsOrderedMessages(context.node.operationID) {
             throw WorkflowIssue("Background language services accept only the declared text operations.", code: "workflow.validation.backgroundTextOperationRequired")
         }
         try checkCancellation()
@@ -392,6 +392,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         return binding
     }
     private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
+        guard WorkbenchModelAvailability.offers(configurationIdentity: binding.identity) else {
+            throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+        }
         if [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, WorkflowModelRoutes.fluxDev, WorkflowModelRoutes.ace].contains(node.operationID), binding.operationID == nil {
             throw WorkflowIssue("所选模型未提供此能力契约。", code: "workflow.issue.missingModelCapability")
         }
@@ -636,7 +639,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             throw WorkflowIssue("模板预览当前不可用或已有操作尚未释放。", code: "workflow.issue.templatePreviewBusy")
         }
         try registry.validate(node)
-        guard [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
+        guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
               let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
             throw WorkflowIssue("请选择支持模板预览的明确文字模型。", code: "workflow.issue.templateModelRequired")
         }
@@ -830,6 +833,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         guard let binding = bindings[context.node.id], binding.identity == context.node.parameters["modelID"]?.string else {
             throw WorkflowIssue("文字模型未绑定到本次运行。", code: "workflow.issue.textModelNotBound")
         }
+        try validate(binding: binding, node: context.node)
         let p = context.node.parameters
         let settings = TextGenerationSettings(maximumPromptTokens: p["maximumPromptTokens"]?.integer ?? 2048,
             maximumOutputTokens: p["maximumOutputTokens"]?.integer ?? 128)

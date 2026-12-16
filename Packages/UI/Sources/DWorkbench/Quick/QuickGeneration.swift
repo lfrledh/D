@@ -201,6 +201,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     private var inputValidationIssue: WorkflowIssue? { draft.flatMap { Self.validationIssue($0) ?? QuickAudioPresentation.batchIssue($0) } }
     public static func validationIssue(_ draft: QuickDraft, forCanvas: Bool = false) -> WorkflowIssue? {
         guard let definition = WorkflowRegistry.standard.definition(for: draft.node) else { return WorkflowIssue("Unknown operation", code: "quick.failure.unknownOperation") }
+        if let model = draft.node.parameters["modelID"]?.string,
+           !WorkflowModelRoutes.permitsSelection(operationID: draft.node.operationID, modelID: model) {
+            return WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+        }
         if !forCanvas, let issue = QuickAudioPresentation.validationIssue(draft) { return issue }
         guard (1...8).contains(draft.attempts) else { return WorkflowIssue("快速生成一次支持 1–8 次独立尝试。", code: "quick.failure.independentAttemptCountLimit") }
         for field in definition.fields {
@@ -261,6 +265,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         } catch { self.report(error) }
     }
     public func select(operationID: String, modelID: String) {
+        guard WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID) else { return }
         selectDraft(operationID: operationID, modelID: modelID, preserveHistorical: false)
     }
     /// Restore an existing exact draft; never recreate simplified defaults or execute it.
@@ -447,7 +452,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:]) {
         guard isLoaded, WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind != nil,
-              let model = node.parameters["modelID"]?.string else { return }
+              let model = node.parameters["modelID"]?.string,
+              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else { return }
         if WorkflowModelRoutes.isImage(node.operationID), !(1...8).contains(node.parameters["count"]?.integer ?? 1) {
             error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return
         }
