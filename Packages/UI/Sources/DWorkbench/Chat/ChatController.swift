@@ -140,6 +140,10 @@ public enum ChatGenerationPhase: String, Sendable {
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var writeTail: Task<Void, Error>?
     @ObservationIgnored private var diskRevision: UInt64 = 0
+    // A live edit during publication will be saved *after* this snapshot.
+    // Account for the extra digit when revision 9 is followed by 10, etc.
+    @ObservationIgnored private var writingRevision: UInt64?
+    private var admissionBase: UInt64 { writingRevision ?? diskRevision }
     @ObservationIgnored private var mutation: UInt64 = 0
     @ObservationIgnored private var savedMutation: UInt64 = 0
     @ObservationIgnored private var speechService: ChatSpeechService?
@@ -348,6 +352,8 @@ public enum ChatGenerationPhase: String, Sendable {
             guard mutation != savedMutation else { return }
             guard diskRevision < UInt64.max else { throw WorkflowIssue("聊天记录版本已达上限。", code: "chat.error.chatRevisionLimit") }
             let snapshot = state, captured = mutation
+            writingRevision = diskRevision + 1
+            defer { writingRevision = nil }
             let revision = try await store.saveChatState(snapshot, expectedRevision: diskRevision)
             diskRevision = revision; savedMutation = captured; state.revision = revision; saveIssue = nil
             announcePersistedTerminals(snapshot)
@@ -383,7 +389,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// selected session first would make its native editor discard valid Undo.
     private func admit(_ candidate: ChatState, startingRequest: Bool = false) throws {
         try candidate.validate()
-        _ = try ProjectStore.chatWrite(candidate, after: diskRevision, reserve: startingRequest ? 4096 : 0)
+        _ = try ProjectStore.chatWrite(candidate, after: admissionBase, reserve: startingRequest ? 4096 : 0)
     }
 
     /// A byte-limit failure happens before publication. Keep all other edits
@@ -535,7 +541,7 @@ public enum ChatGenerationPhase: String, Sendable {
         // During a typing burst only this JSON string changes. Count its escaped
         // bytes, including quotes, using the same encoding as chatWrite.
         let promptBytes = try JSONEncoder().encode(prompt).count
-        if let budget = promptBudget, budget.sessionID == sessionID, budget.revision == diskRevision,
+        if let budget = promptBudget, budget.sessionID == sessionID, budget.revision == admissionBase,
            budget.otherBytes + promptBytes <= ProjectStore.maximumChatStateBytes {
             state.sessions[i].systemPrompt = prompt
             promptBudget = budget
@@ -543,9 +549,9 @@ public enum ChatGenerationPhase: String, Sendable {
             var candidate = state
             candidate.sessions[i].systemPrompt = prompt
             try candidate.validate()
-            let size = try ProjectStore.chatWrite(candidate, after: diskRevision).bytes.count
+            let size = try ProjectStore.chatWrite(candidate, after: admissionBase).bytes.count
             state = candidate
-            promptBudget = (sessionID, diskRevision, size - promptBytes)
+            promptBudget = (sessionID, admissionBase, size - promptBytes)
         }
         changed()
     }
