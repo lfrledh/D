@@ -214,6 +214,29 @@ struct DownloadManagementTests {
         #expect(await transport.maximumActive <= 2)
         try await library.shutdown()
     }
+    @Test func deletedPausedOwnerDoesNotBlockNextDownloadOnReopen() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transport = FixtureTransfer(f.contents)
+        let catalog = [entry(f, id: "a"), entry(f, id: "b")]
+        do {
+            let library = try await self.library(f, transport: transport, catalog: catalog)
+            try await library.configureRoot(at: f.destination)
+            let tasks = try await library.enqueueDownloads(["a", "b"], startIfIdle: false)
+            try await library.pauseDownload(tasks[0].id)
+            try await library.deleteOwnedCopy(tasks[0].resourceID)
+            try await library.shutdown()
+        }
+        let reopened = try await self.library(f, transport: transport, catalog: catalog)
+        #expect(await transport.requests == 0)
+        try await reopened.resumeQueue(includePaused: true)
+        let done = try await wait(reopened) { $0.queueError != nil || $0.downloads[1].state == .completed }
+        #expect(done.queueError == nil)
+        #expect(done.downloads[0].state == .paused && done.resources[0].control.fileState == .deleted)
+        #expect(done.downloads[1].state == .completed)
+        #expect(Set(await transport.requestedRepositories) == ["/fixture/b"])
+        try await reopened.shutdown()
+    }
+
     @Test func busyQueuePersistsDeduplicatesAndReordersWithoutPreemption() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let transport = FixtureTransfer(f.contents, gated: true)
@@ -331,16 +354,27 @@ struct DownloadManagementTests {
     func completionAndRegistrationSaveFailuresStayDistinct(point: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let fault = FixtureFault(), transport = FixtureTransfer(f.contents, gated: true)
-        let library = try await self.library(f, transport: transport, fault: fault)
-        try await library.configureRoot(at: f.destination)
-        _ = try await library.enqueueDownloads([f.entry.id], postAction: .register)
-        fault.arm(point); await transport.openGate()
-        let stopped = try await wait(library) { $0.queueError != nil && $0.downloads[0].state != .downloading }
-        #expect(stopped.resources[0].control.fileState == .verified)
-        if point.hasPrefix("completion") { #expect(stopped.downloads[0].state != .completed) }
-        else { #expect(stopped.downloads[0].state == .completed); #expect(stopped.downloads[0].postActionError != nil) }
-        await #expect(throws: ModelLibraryError.self) { try await library.acquire(stopped.records[0].id) }
-        fault.clear(); try await library.shutdown()
+        do {
+            let library = try await self.library(f, transport: transport, fault: fault)
+            try await library.configureRoot(at: f.destination)
+            _ = try await library.enqueueDownloads([f.entry.id], postAction: .register)
+            fault.arm(point); await transport.openGate()
+            let stopped = try await wait(library) { $0.queueError != nil && $0.downloads[0].state != .downloading }
+            #expect(stopped.resources[0].control.fileState == .verified)
+            if point.hasPrefix("completion") { #expect(stopped.downloads[0].state != .completed) }
+            else { #expect(stopped.downloads[0].state == .completed); #expect(stopped.downloads[0].postActionError != nil) }
+            await #expect(throws: ModelLibraryError.self) { try await library.acquire(stopped.records[0].id) }
+            fault.clear(); try await library.shutdown()
+        }
+        if point.hasPrefix("completion") {
+            let count = await transport.requests
+            let reopened = try await self.library(f, transport: transport)
+            try await reopened.resumeQueue(includePaused: true)
+            let recovered = try await wait(reopened) { $0.downloads[0].state == .completed }
+            #expect(recovered.records[0].registrationState == .registered)
+            #expect(await transport.requests == count)
+            try await reopened.shutdown()
+        }
     }
     @Test(arguments: ["deleteIntent.beforeWrite", "deleteIntent.afterRename", "delete.unlink.weights/payload.bin", "deleteResult.beforeWrite"])
     func deletionIntentAndTombstoneSurviveFailures(point: String) async throws {

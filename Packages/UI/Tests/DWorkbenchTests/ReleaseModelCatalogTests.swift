@@ -73,7 +73,13 @@ struct ReleaseModelCatalogTests {
         #expect(throws: ModelLibraryError.self) { try FrozenModelCatalog.decode(changed, expectedSHA256: pin(one)) }
         let emptyFiles = ModelCatalogEntry(id: first.id, title: first.title, repository: first.repository,
                                           revision: first.revision, files: [])
-        let invalid = try [encoded([]), encoded([first, first]), encoded([emptyFiles]), encoded([first], version: 2)]
+        let alias = ModelCatalogEntry(id: "alternate", title: first.title, repository: first.repository,
+            revision: first.revision, files: first.files, workflowProfileID: first.workflowProfileID,
+            workflowIdentity: first.workflowIdentity)
+        let unpaired = ModelCatalogEntry(id: first.id, title: first.title, repository: first.repository,
+            revision: first.revision, files: first.files, workflowIdentity: first.workflowIdentity)
+        let invalid = try [encoded([]), encoded([first, first]), encoded([emptyFiles]), encoded([first], version: 2),
+                           encoded([first, alias]), encoded([unpaired])]
         for data in invalid {
             #expect(throws: ModelLibraryError.self) { try FrozenModelCatalog.decode(data, expectedSHA256: pin(data)) }
         }

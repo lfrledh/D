@@ -1749,7 +1749,12 @@ struct ChatTests {
             do { try edit(); Issue.record("Accepted an edit that cannot be saved") }
             catch let issue as WorkflowIssue { #expect(issue.code == "project.failure.chatRecordSizeLimit") }
         }
-        try rejectsSize { try chat.setSystemPrompt(text, sessionID: id) }
+        try rejectsSize { try chat.writeSummary(text: text, sessionID: id) }
+        try #require(chat.state == before)
+        try rejectsSize { try chat.editSystemPrompt(text, sessionID: id) }
+        #expect(chat.rejectedPrompts[id] == text && chat.hasInvalidParameterText(sessionID: id))
+        try chat.editSystemPrompt("", sessionID: id)
+        #expect(chat.rejectedPrompts[id] == nil && !chat.hasInvalidParameterText(sessionID: id))
         try rejectsSize { try chat.applyPreset(preset.id, sessionID: id) }
         try rejectsSize { _ = try chat.editUserMessage(attempt.userMessageID, text: text, sessionID: id) }
         try rejectsSize { _ = try chat.adoptAnswer(attempt.assistantMessageID, text: text, sessionID: id) }

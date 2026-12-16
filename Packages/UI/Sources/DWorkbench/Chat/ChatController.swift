@@ -33,8 +33,9 @@ public enum ChatGenerationPhase: String, Sendable {
 @MainActor @Observable public final class ChatController {
     // Invalidate even on streaming updates or a save advancing the revision.
     @ObservationIgnored private var promptBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
+    @ObservationIgnored private var configurationBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
     public private(set) var state = ChatState() {
-        didSet { promptBudget = nil }
+        didSet { promptBudget = nil; configurationBudget = nil }
     }
     public private(set) var isLoaded = false
     public private(set) var isRunning = false
@@ -129,8 +130,21 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Valid values persist in configuration; these transient edits are not cold-start state.
     public var parameterText: [String: String] = [:]
     public var invalidParameterFields: Set<String> = []
+    // Unsaved editor text only. Never put a rejected prompt in the next request,
+    // the project, or a preset. A successful replacement removes this buffer.
+    public private(set) var rejectedPrompts: [UUID: String] = [:]
+    public func editSystemPrompt(_ prompt: String, sessionID: UUID) throws {
+        do { try setSystemPrompt(prompt, sessionID: sessionID) }
+        catch {
+            if let issue = error as? WorkflowIssue,
+               ["project.failure.chatRecordSizeLimit", "chat.error.systemPromptLimit"].contains(issue.code ?? "") {
+                rejectedPrompts[sessionID] = prompt
+            }
+            throw error
+        }
+    }
     public func hasInvalidParameterText(sessionID: UUID) -> Bool {
-        invalidParameterFields.contains { $0.hasPrefix(sessionID.uuidString + ":") }
+        rejectedPrompts[sessionID] != nil || invalidParameterFields.contains { $0.hasPrefix(sessionID.uuidString + ":") }
     }
     public let store: ProjectStore
     @ObservationIgnored private let allowsSubmission: @MainActor () -> Bool
@@ -421,7 +435,7 @@ public enum ChatGenerationPhase: String, Sendable {
     public func selectSession(_ id: UUID) throws {
         try requireLoaded(); _ = try index(id)
         var candidate = state; candidate.selectedSessionID = id
-        if hasUnwrittenChanges { try admit(candidate) }
+        try admit(candidate)
         invalidatePreparingSendForSelection(id)
         state = candidate; changed()
     }
@@ -451,7 +465,9 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func setOutputFormat(_ format: ChatOutputFormat, sessionID: UUID) throws {
         try requireLoaded(); try format.validate()
-        state.sessions[try index(sessionID)].outputFormat = format; changed()
+        var candidate = state
+        candidate.sessions[try index(sessionID)].outputFormat = format
+        try admit(candidate); state = candidate; changed()
     }
     /// Capture the selected, immutable message version or registered document interpretation.
     public func quoteSource(kind: ChatQuoteSource.Kind, id: UUID, sessionID: UUID) throws -> ChatQuoteSource {
@@ -514,7 +530,23 @@ public enum ChatGenerationPhase: String, Sendable {
     public func updateConfiguration(_ node: WorkflowNode, sessionID: UUID) throws {
         try requireLoaded()
         let chatNode = try Self.chatConfiguration(node)
-        state.sessions[try index(sessionID)].configuration = chatNode; changed()
+        let index = try index(sessionID)
+        var candidate = state
+        candidate.sessions[index].configuration = chatNode
+        try candidate.validate()
+        // Editing a parameter can change the encoded size on every keystroke.
+        // Reuse only the unchanged part of this exact state and target revision.
+        let nodeBytes = try JSONEncoder().encode(chatNode).count
+        if let budget = configurationBudget, budget.sessionID == sessionID, budget.revision == admissionBase,
+           budget.otherBytes + nodeBytes <= ProjectStore.maximumChatStateBytes {
+            state = candidate
+            configurationBudget = budget
+        } else {
+            let size = try ProjectStore.chatWrite(candidate, after: admissionBase).bytes.count
+            state = candidate
+            configurationBudget = (sessionID, admissionBase, size - nodeBytes)
+        }
+        changed()
     }
     private static func chatConfiguration(_ node: WorkflowNode) throws -> WorkflowNode {
         guard [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38].contains(node.operationID),
@@ -537,7 +569,10 @@ public enum ChatGenerationPhase: String, Sendable {
     public func setSystemPrompt(_ prompt: String, sessionID: UUID) throws {
         try requireLoaded(); guard prompt.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。", code: "chat.error.systemPromptLimit") }
         let i = try index(sessionID)
-        guard !state.sessions[i].systemPrompt.utf8.elementsEqual(prompt.utf8) else { return }
+        guard !state.sessions[i].systemPrompt.utf8.elementsEqual(prompt.utf8) else {
+            rejectedPrompts.removeValue(forKey: sessionID)
+            return
+        }
         // During a typing burst only this JSON string changes. Count its escaped
         // bytes, including quotes, using the same encoding as chatWrite.
         let promptBytes = try JSONEncoder().encode(prompt).count
@@ -553,6 +588,7 @@ public enum ChatGenerationPhase: String, Sendable {
             state = candidate
             promptBudget = (sessionID, admissionBase, size - promptBytes)
         }
+        if rejectedPrompts[sessionID] != nil { rejectedPrompts.removeValue(forKey: sessionID) }
         changed()
     }
     public func setPreset(_ preset: ChatPromptPreset) throws {
@@ -575,6 +611,7 @@ public enum ChatGenerationPhase: String, Sendable {
         if let configuration { candidate.sessions[i].configuration = configuration }
         try admit(candidate)
         state = candidate
+        rejectedPrompts.removeValue(forKey: sessionID)
         if configuration != nil {
             let prefix = sessionID.uuidString + ":"
             parameterText = parameterText.filter { !$0.key.hasPrefix(prefix) }
@@ -980,7 +1017,9 @@ public enum ChatGenerationPhase: String, Sendable {
     public func selectLeaf(_ id: UUID, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
         _ = try state.sessions[i].path(to: id)
-        state.sessions[i].selectedLeafID = id; changed()
+        var candidate = state
+        candidate.sessions[i].selectedLeafID = id
+        try admit(candidate); state = candidate; changed()
     }
     @discardableResult public func editUserMessage(_ id: UUID, text: String, sessionID: UUID) throws -> UUID {
         try requireLoaded(); guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 1_048_576 else { throw WorkflowIssue("消息为空或超过1MiB。", code: "chat.error.invalidMessageSize") }
@@ -1161,7 +1200,9 @@ public enum ChatGenerationPhase: String, Sendable {
         guard !isTemporary || scopes.isEmpty else { throw WorkflowIssue("临时会话不读取长期记忆。", code: "chat.error.temporaryMemoryRead") }
         guard Set(scopes).count == scopes.count, scopes.count <= 2,
               scopes.allSatisfy({ $0 == .personal || $0 == projectIdentity.map(ChatMemoryScope.project) }) else { throw WorkflowIssue("记忆范围不属于当前项目。", code: "chat.error.memoryScopeWrongProject") }
-        state.sessions[i].memoryScopes = scopes; changed()
+        var candidate = state
+        candidate.sessions[i].memoryScopes = scopes
+        try admit(candidate); state = candidate; changed()
     }
     /// Resolve only already loaded owners, using the frozen source identity.
     public func memorySourceConversationName(_ id: UUID) -> String? {
@@ -1183,7 +1224,7 @@ public enum ChatGenerationPhase: String, Sendable {
                   previous.createdAt == entry.createdAt, previous.revision < UInt64.max, entry.revision == previous.revision + 1 else { throw WorkflowIssue("记忆版本已过期或已忘记。", code: "chat.error.memoryVersionStale") }
         } else { guard entry.revision == 1 else { throw WorkflowIssue("缺少记忆初始版本。", code: "chat.error.memoryInitialVersion") } }
         var candidate = state; candidate.memoryEntries = (candidate.memoryEntries ?? []) + [entry]
-        try candidate.validate(); state = candidate; changed(); try await flush()
+        try admit(candidate); state = candidate; changed(); try await flush()
     }
     public func writeSummary(text: String, sessionID: UUID, replacingID: UUID? = nil, enabled: Bool = false) throws {
         try requireLoaded(); let i = try index(sessionID), session = state.sessions[i]
@@ -1199,7 +1240,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         var candidate = state
         candidate.sessions[i].contextSummaries = (session.contextSummaries ?? []) + [value]
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func setSummaryEnabled(_ id: UUID, enabled: Bool, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID), session = state.sessions[i]
@@ -1207,7 +1248,7 @@ public enum ChatGenerationPhase: String, Sendable {
         if enabled { try old.source.validateAncestor(of: session, path: session.path(to: session.selectedLeafID)) }
         var candidate = state
         candidate.sessions[i].contextSummaries = (session.contextSummaries ?? []) + [try old.settingEnabled(enabled)]
-        try candidate.validate(); state = candidate; changed()
+        try admit(candidate); state = candidate; changed()
     }
     public func appendAssistanceFollowUp(_ text: String, executionID: UUID, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID), current = state.sessions[i]
@@ -1230,7 +1271,9 @@ public enum ChatGenerationPhase: String, Sendable {
                 guard options.outputTokenBudgets.value(for: kind) <= limit else { throw WorkflowIssue("辅助任务预算超过当前模型请求上限；请明确调整预算。", code: "chat.error.assistanceBudget") }
             }
         }
-        state.sessions[i].assistanceOptions = options; changed()
+        var candidate = state
+        candidate.sessions[i].assistanceOptions = options
+        try admit(candidate); state = candidate; changed()
     }
     private static func endingAssistance(_ old: ChatAssistanceRecord, status: ChatAssistanceStatus,
                                         output: WorkflowAssetReference? = nil, result: ChatAssistanceResult? = nil,

@@ -450,6 +450,24 @@ public struct ModelResource: Identifiable, Sendable, Equatable {
     public var id: ModelResourceID { .init(rawValue: record.id.rawValue) }
     public let record: ModelRecord
     public let control: ModelResourceControl
+    /// Shared by queue presentation and dispatch. Only the persisted owner
+    /// can resume. A queued transfer may have published before an interruption.
+    public func ownsDownload(_ task: ModelDownloadTask) -> Bool {
+        guard id == task.resourceID, record.catalogID == task.catalogID, record.storage == .managed,
+              control.downloadOwner?.matches(task) == true, WorkbenchModelAvailability.offers(catalogID: task.catalogID),
+              control.fileState != .deleted, control.fileState != .deleting else { return false }
+        guard record.availability == .available else { return false }
+        if task.state == .paused {
+            let published = [.installed, .preparationRequired].contains(record.state)
+            if control.fileState == .verified {
+                // A completion receipt can fail after atomic publication. Resume
+                // must verify that installation in place before any post-action.
+                return published && task.errorCode == "model.failure.completionSaveUnconfirmed"
+            }
+            return !published
+        }
+        return true
+    }
     /// Provenance is independent of location and deletion authority.
     public var fileUse: ModelFileUse {
         if record.storage == .managed || control.origin == .prepared || control.origin == .download { return .copy }

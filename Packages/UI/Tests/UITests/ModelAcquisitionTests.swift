@@ -68,6 +68,13 @@ import DWorkbench
         let q8 = try #require(entries.first { $0.id == "local-ltx-2.3-dev-q8-gemma3-q4-test-v1" })
         #expect(ModelAcquisitionInformation.descriptor(q8)?.weightSummary == "model.spec.weight.ltxMixed")
         let ltx25 = try #require(entries.first { $0.workflowProfileID == "d.video.ltx-2.5-dev-bf16-full-v1" })
+        let pitch = try #require(entries.first(where: ModelCatalog.isPitch))
+        let spec = try #require(ModelAcquisitionInformation.descriptor(pitch))
+        #expect("pitch:" + spec.revision == pitch.workflowIdentity)
+        let unknown = ModelCatalogEntry(id: pitch.id, title: pitch.title, repository: pitch.repository,
+            revision: "unrecorded", files: pitch.files, workflowProfileID: pitch.workflowProfileID,
+            workflowIdentity: pitch.workflowIdentity)
+        #expect(ModelAcquisitionInformation.descriptor(unknown) == nil)
         let ltx = try #require(ModelAcquisitionInformation.descriptor(ltx25))
         #expect(ltx.parameterScale == nil && ltx.weightSummary == "BF16")
         for (revision, operation, identity) in [

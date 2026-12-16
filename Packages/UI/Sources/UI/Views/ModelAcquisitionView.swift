@@ -8,29 +8,19 @@ enum ModelAcquisitionPresentation {
     }
     static func hasQueueWork(_ snapshot: ModelLibrarySnapshot?) -> Bool {
         guard let snapshot else { return false }
-        if snapshot.downloads.contains(where: { task in
-            task.state.isActive || task.state == .queued || task.state == .waitingRetry ||
-                task.preparationRunning == true || (task.state == .completed && task.hasPreparationConsent &&
-                    task.preparedResourceID == nil && task.postActionError == nil)
-        }) { return true }
-
-        // Cold open resets the scheduler, but individual pauses survive. Only
-        // offer Resume All for a current, recoverable owner, never stale history.
-        guard snapshot.queueState == .waitingForResume else { return false }
-        var seen = Set<ModelResourceID>()
-        for task in snapshot.downloads.reversed() {
-            guard seen.insert(task.resourceID).inserted, task.state == .paused,
-                  WorkbenchModelAvailability.offers(catalogID: task.catalogID),
-                  !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
+        return snapshot.downloads.contains { task in
+            if task.state.isActive || task.preparationRunning == true { return true }
+            guard !snapshot.aceRecoveryModelIDs.contains(task.resourceID.modelID),
                   let resource = snapshot.resources.first(where: { $0.id == task.resourceID }),
-                  resource.control.downloadOwner?.matches(task) == true,
-                  resource.record.catalogID == task.catalogID,
-                  resource.record.storage == .managed, resource.record.availability == .available,
-                  ![.installed, .preparationRequired].contains(resource.record.state),
-                  [.partial, .unchecked, .invalid].contains(resource.control.fileState) else { continue }
-            return true
+                  resource.ownsDownload(task) else { return false }
+            switch task.state {
+            case .queued, .waitingRetry: return true
+            case .paused: return snapshot.queueState == .waitingForResume
+            case .completed:
+                return task.hasPreparationConsent && task.preparedResourceID == nil && task.postActionError == nil
+            default: return false
+            }
         }
-        return false
     }
     static func queueLabel(_ state: ModelDownloadQueueState?, hasWork: Bool) -> String {
         switch state {
@@ -274,7 +264,9 @@ struct ModelAcquisitionInformation: View {
             guard let operation = entry.workflowProfileID, let identity = entry.workflowIdentity,
                   let choice = WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity),
                   let descriptor = SharedLibraryProjection.descriptor(for: choice),
-                  descriptor.revision == entry.revision else { return nil }
+                  choice.kind == .pitch
+                    ? ModelCatalog.isPitch(entry) && descriptor.id == entry.id && "pitch:" + descriptor.revision == identity
+                    : descriptor.revision == entry.revision else { return nil }
             return descriptor
         }
         return ModelNodeCatalog.entries.first { $0.revision == entry.revision && ($0.modelIdentity == entry.repository || (entry.id == "stable-audio-small-music" && $0.id == "sm-music")) }

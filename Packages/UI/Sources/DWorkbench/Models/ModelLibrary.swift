@@ -1883,6 +1883,11 @@ extension ModelLibrary {
         guard let owner = disk.records.first(where: { $0.record.id == id })?.control?.downloadOwner else { return nil }
         return (disk.downloads ?? []).first { $0.resourceID.modelID == id && owner.matches($0) }
     }
+    private func isCurrentDownload(_ task: ModelDownloadTask) -> Bool {
+        guard let value = try? stored(task.resourceID.modelID), value.deletion == nil,
+              value.recipeIdentity == task.recipeIdentity, let control = value.control else { return false }
+        return ModelResource(record: value.record, control: control).ownsDownload(task)
+    }
     private func taskIndex(_ id: UUID) throws -> Int {
         guard let index = disk.downloads?.firstIndex(where: { $0.id == id }) else {
             throw ModelLibraryError.unavailable("下载任务已不存在。", presentationCode: "model.failure.downloadTaskMissing")
@@ -1913,7 +1918,7 @@ extension ModelLibrary {
             if let existing = existingResource(catalogID: entry.id, recipe: recipe) { try requireACERecovery(for: existing.record.id) }
         }
         let previous = disk
-        let wasEmpty = (disk.downloads ?? []).allSatisfy { $0.state.isTerminal }
+        let wasEmpty = (disk.downloads ?? []).allSatisfy { $0.state.isTerminal || !isCurrentDownload($0) }
         var result: [ModelDownloadTask] = []
         var registerExisting: [ModelResourceID] = []
         do {
@@ -2276,7 +2281,7 @@ extension ModelLibrary {
         do {
             if includePaused {
                 for index in (disk.downloads ?? []).indices where disk.downloads![index].state == .paused {
-                    guard WorkbenchModelAvailability.offers(catalogID: disk.downloads![index].catalogID) else { continue }
+                    guard isCurrentDownload(disk.downloads![index]) else { continue }
                     let id = disk.downloads![index].resourceID.modelID
                     guard aceModelRecoveryIssue(id) == nil else { continue }
                     let deadline = max(disk.downloads![index].earliestRetry ?? .distantPast, try stored(id).control?.retryNotBefore ?? .distantPast)
@@ -2298,7 +2303,7 @@ extension ModelLibrary {
         guard accepting, localAddition == nil, queueError == nil, disk.queueState == .running, workers.isEmpty,
               preparationJobs.isEmpty, copyJob == nil, acePreparationJob == nil, cleanupReservations.isEmpty else { return }
         while let task = disk.downloads?.first(where: {
-            WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && $0.state == .completed &&
+            isCurrentDownload($0) && $0.state == .completed &&
                 $0.hasPreparationConsent && $0.preparedResourceID == nil && $0.postActionError == nil
         }) {
             do { try startDownloadPreparation(task) }
@@ -2308,7 +2313,7 @@ extension ModelLibrary {
         }
         let currentTime = now()
         if let index = disk.downloads?.firstIndex(where: {
-            WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && aceModelRecoveryIssue($0.resourceID.modelID) == nil &&
+            isCurrentDownload($0) && aceModelRecoveryIssue($0.resourceID.modelID) == nil &&
                 ($0.state == .queued || ($0.state == .waitingRetry && ($0.earliestRetry ?? .distantFuture) <= currentTime))
         }) {
             let task = disk.downloads![index], id = task.resourceID.modelID
@@ -2341,7 +2346,7 @@ extension ModelLibrary {
             }
             return
         }
-        if let next = disk.downloads?.filter({ WorkbenchModelAvailability.offers(catalogID: $0.catalogID) && $0.state == .waitingRetry && aceModelRecoveryIssue($0.resourceID.modelID) == nil }).compactMap(\.earliestRetry).min() {
+        if let next = disk.downloads?.filter({ isCurrentDownload($0) && $0.state == .waitingRetry && aceModelRecoveryIssue($0.resourceID.modelID) == nil }).compactMap(\.earliestRetry).min() {
             let sleepUntil = self.sleepUntil
             retryWake = Task { [weak self] in
                 do { try await sleepUntil(next) }

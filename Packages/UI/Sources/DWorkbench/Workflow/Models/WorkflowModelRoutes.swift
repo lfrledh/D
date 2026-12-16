@@ -14,7 +14,7 @@ public enum WorkflowModelRoutes {
         // Prepared video identities include the exact execution profile, not just
         // the raw download revision. Use the catalog's canonical identity when set.
         if let entry = try? ModelCatalog.entries().first(where: {
-            $0.workflowIdentity == choice.id || ($0.workflowIdentity == nil && choice.id == choice.kind.rawValue + ":" + $0.revision)
+            $0.workflowIdentity == choice.id
         }), let operation = entry.workflowProfileID {
             guard choice.kind != .pitch || ModelCatalog.isPitch(entry) else { return nil }
             return operation

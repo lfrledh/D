@@ -669,9 +669,9 @@ struct ChatWorkbenchView: View {
     }
     private var session: ChatSession? { chat.selectedSession }
     private func canRun(_ session: ChatSession) -> Bool {
-        ChatRunAdmission.allows(session, isRunning: chat.isRunning,
+        (chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allows(session, isRunning: chat.isRunning,
             hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
-            invalidFields: chat.invalidParameterFields)
+            invalidFields: chat.invalidParameterFields))
     }
     private struct AttachmentImportFailure {
         let name: String
@@ -2315,10 +2315,10 @@ struct ChatWorkbenchView: View {
                 }.buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.messageAction))
                     .help(title).accessibilityLabel(title)
             }
-            NativeTextEditor(value: session.systemPrompt, editEpoch: 0, isEditable: true,
+            NativeTextEditor(value: chat.rejectedPrompts[session.id] ?? session.systemPrompt, editEpoch: 0, isEditable: true,
                 accessibilityIdentifier: "chat-system-\(session.id.uuidString)",
                 accessibilityLabel: title,
-                onEdit: { value in perform(sessionID: session.id) { try chat.setSystemPrompt(value, sessionID: session.id) } },
+                onEdit: { value in perform(sessionID: session.id) { try chat.editSystemPrompt(value, sessionID: session.id) } },
                 pointSize: pointSize, contentHeight: range, transparentBackground: true,
                 foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor))
                 .id(session.id.uuidString + ":system")
@@ -2746,9 +2746,9 @@ struct ChatWorkbenchView: View {
                 .accessibilityLabel(label("send", "发送"))
                 .help(composerShortcutHint)
                 .accessibilityHint(composerShortcutHint)
-                .disabled(!ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
+                .disabled(!(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                     hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
-                    invalidFields: chat.invalidParameterFields))
+                    invalidFields: chat.invalidParameterFields)))
                 .accessibilityIdentifier("chat-send")
                 .chatMeasured("composer-send", probe: layoutProbe)
                 .transition(.identity)
@@ -2821,16 +2821,16 @@ struct ChatWorkbenchView: View {
         return .init(importConversation: command(newLabel("importConversation"),
             enabled: chat.isLoaded && chat.saveIssue == nil && !chat.isDiscarding) {
                 Task { guard importOwnerIsCurrent(controller, sessionID: id) else { return }; await importConversation() }
-            }, run: command(label("send", "发送"), enabled: session.map { ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields) } ?? false) { if let id { submitFromComposer(id) } },
+            }, run: command(label("send", "发送"), enabled: session.map { (chat.rejectedPrompts[$0.id] == nil && ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields)) } ?? false) { if let id { submitFromComposer(id) } },
             stop: command(CommonText.stopGeneration.text(language), enabled: chat.canStopGeneration && !chat.isCancelling) { Task { await controller.cancel() } },
             retrySave: chat.pendingSaveAttemptID != nil || chat.saveIssue != nil ? command(CommonText.retrySaving.text(language), enabled: !chat.isRunning) { Task { await controller.retrySave() } } : nil)
     }
 
     private func submitFromComposer(_ captured: UUID) {
         guard let sessionID = try? composerOwner(captured, creating: false), let session = chat.state.sessions.first(where: { $0.id == sessionID }),
-              ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
+              (chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                 hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
-                invalidFields: chat.invalidParameterFields) else { return }
+                invalidFields: chat.invalidParameterFields)) else { return }
         Task { await run(sessionID: sessionID) { try await chat.send(sessionID: sessionID) } }
     }
 
