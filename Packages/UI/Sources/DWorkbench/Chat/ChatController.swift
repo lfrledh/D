@@ -156,7 +156,8 @@ public enum ChatGenerationPhase: String, Sendable {
     @ObservationIgnored private var diskRevision: UInt64 = 0
     // A live edit during publication will be saved *after* this snapshot.
     // Account for the extra digit when revision 9 is followed by 10, etc.
-    @ObservationIgnored private var writingRevision: UInt64?
+    private var exportingRecovery = false
+    @ObservationIgnored private(set) var writingRevision: UInt64?
     private var admissionBase: UInt64 { writingRevision ?? diskRevision }
     @ObservationIgnored private var mutation: UInt64 = 0
     @ObservationIgnored private var savedMutation: UInt64 = 0
@@ -308,8 +309,11 @@ public enum ChatGenerationPhase: String, Sendable {
             if mutation != savedMutation { try await flush() }
         } catch { self.error = error.localizedDescription; self.errorCode = ChatToolIssue.code(error); self.errorArguments = ChatToolIssue.arguments(error) }
     }
-    private func requireLoaded() throws {
+    private func requireReadable() throws {
         guard isLoaded, !isDiscarding else { throw WorkflowIssue(error ?? "聊天记录尚未读取或已关闭，不能覆盖原件。", code: errorCode ?? "chat.failure.stateNotLoaded", arguments: errorArguments ?? [:]) }
+    }
+    private func requireLoaded() throws {
+        try requireReadable()
         guard saveIssue == nil else { throw WorkflowIssue("聊天记录保存失败，请先重试保存。", code: "chat.error.retryChatSave") }
     }
     private func index(_ id: UUID) throws -> Int {
@@ -347,7 +351,7 @@ public enum ChatGenerationPhase: String, Sendable {
         scheduleSave(checkpoint: checkpoint)
     }
     private func scheduleSave(checkpoint: Bool = false) {
-        guard !switchPausesAutosave else { return }
+        guard !switchPausesAutosave, !exportingRecovery else { return }
         if checkpoint && debounce != nil { return }
         debounce?.cancel()
         debounceGeneration &+= 1
@@ -375,15 +379,18 @@ public enum ChatGenerationPhase: String, Sendable {
         writeTail = task
         do { try await task.value } catch { saveIssue = error.localizedDescription; saveIssueCode = ChatToolIssue.code(error); saveIssueArguments = ChatToolIssue.arguments(error); throw error }
     }
+    private func requirePublishedChatResults() throws {
+        guard pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else {
+            throw WorkflowIssue("聊天回答尚未写入项目，请先在文字页重试保存；原记录和生成结果仍保留。", code: "chat.error.backupPendingSave")
+        }
+    }
     /// Backup includes durable chat state only. A live or unpublished response must
     /// finish/save first; recheck after the actor hop used by sidecar publication.
     public func prepareForBackup() async throws {
         guard !isTemporary else { throw WorkflowIssue("临时会话不进入常规备份，请显式保存成果。", code: "chat.error.temporaryBackup") }
         func requireDurableBoundary() throws {
             guard !isBusy else { throw WorkflowIssue("聊天仍在生成、语音处理或停止中，请待资源释放后再备份。", code: "chat.error.backupBusy") }
-            guard pendingSaveAttemptID == nil, pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil else {
-                throw WorkflowIssue("聊天回答尚未写入项目，请先在文字页重试保存；原记录和生成结果仍保留。", code: "chat.error.backupPendingSave")
-            }
+            try requirePublishedChatResults()
         }
         try requireDurableBoundary()
         try await flush()
@@ -399,6 +406,53 @@ public enum ChatGenerationPhase: String, Sendable {
         guard state.revision == revision, !isBusy else { throw WorkflowIssue("聊天已改变，请重新导出会话包。", code: "chat.error.exportChanged") }
         return plan
     }
+    /// Use the existing export command even when the whole sidecar no longer
+    /// fits. The selected tree still has to fit and pass all archive checks.
+    public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws {
+        if saveIssueCode != "project.failure.chatRecordSizeLimit" {
+            let plan: ProjectBackupPlan?
+            do { plan = try await sessionBackupPlan(sessionID: sessionID) }
+            catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" &&
+                saveIssueCode == issue.code { plan = nil }
+            if let plan {
+                let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
+                _ = try await ProjectBackup.create(plan, at: destination)
+                return
+            }
+        }
+        try requireReadable()
+        guard !isTemporary, !isBusy, !switchPausesAutosave, allowsSubmission() else {
+            throw WorkflowIssue("Chat unavailable.", code: "chat.error.backupBusy")
+        }
+        try requirePublishedChatResults()
+        let activity = UUID()
+        externalActivities.insert(activity)
+        let captured = mutation, wasScheduled = debounce != nil
+        exportingRecovery = true
+        defer {
+            endExternalActivity(activity)
+            exportingRecovery = false
+            if hasUnwrittenChanges && (wasScheduled || mutation != captured) { scheduleSave() }
+        }
+        debounceGeneration &+= 1
+        debounce?.cancel(); debounce = nil
+        await waitForAdmittedWrites()
+        func checkSnapshot() throws {
+            try Task.checkCancellation()
+            try requireReadable()
+            try requirePublishedChatResults()
+            guard mutation == captured, !switchPausesAutosave, allowsSubmission(),
+                  saveIssueCode == "project.failure.chatRecordSizeLimit", writingRevision == nil else {
+                throw WorkflowIssue("聊天已改变，请重新导出会话包。", code: "chat.error.exportChanged")
+            }
+        }
+        try checkSnapshot()
+        let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: diskRevision,
+                                                         recovery: state)
+        try checkSnapshot()
+        _ = try await ProjectBackup.create(plan, at: destination)
+    }
+
     /// Admit a first editor draft as one state publication. Publishing an empty
     /// selected session first would make its native editor discard valid Undo.
     private func admit(_ candidate: ChatState, startingRequest: Bool = false) throws {
@@ -409,7 +463,7 @@ public enum ChatGenerationPhase: String, Sendable {
     /// A byte-limit failure happens before publication. Keep all other edits
     /// and dispatch blocked while the owner copies or shortens their input.
     public func canEditDraft(_ id: UUID) -> Bool {
-        guard isLoaded, !isDiscarding else { return false }
+        guard isLoaded, !isDiscarding, !exportingRecovery else { return false }
         if saveIssue == nil { return true }
         return saveIssueCode == "project.failure.chatRecordSizeLimit" && state.selectedSessionID == id &&
             !switchPausesAutosave && !isBusy && pendingSaveAttemptID == nil &&
@@ -2029,7 +2083,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func waitForCompletion() async { await runTask?.value }
     public func retrySave() async {
-        guard !isRunning, pendingSaveAttemptID != nil || saveIssue != nil else { return }
+        guard !exportingRecovery, !isRunning, pendingSaveAttemptID != nil || saveIssue != nil else { return }
         let hadPendingPublication = pendingSaveAttemptID != nil
         do {
             if let id = pendingSaveAttemptID {
@@ -2415,7 +2469,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 
     public func exportSelectedPath(sessionID: UUID, markdown: Bool = true, labels: ChatInterchange.ExportLabels = .english) throws -> String {
-        try requireLoaded(); let session = state.sessions[try index(sessionID)]
+        try requireReadable(); let session = state.sessions[try index(sessionID)]
         let path = try session.path(to: session.selectedLeafID)
         return path.map { message in
             let body: String

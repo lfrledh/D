@@ -3229,9 +3229,7 @@ struct ChatWorkbenchView: View {
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
         do {
-            let plan = try await owner.sessionBackupPlan(sessionID: sessionID)
-            let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
-            _ = try await ProjectBackup.create(plan, at: destination)
+            try await owner.exportSessionPackage(sessionID: sessionID, to: destination)
             report(nil, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }

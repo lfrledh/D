@@ -58,6 +58,52 @@ struct WorkflowValidatedReadTests {
         }
     }
 
+    @Test func interruptedMigrationPreservesOriginalAndCapturedBackupAfterRetirement() async throws {
+        let (seed, initial) = try await fixture()
+        let root = seed.rootURL
+        var manifest = await seed.snapshot()
+        let original = root.appendingPathComponent(try #require(manifest.workflowSnapshot).relativePath)
+        let originalBytes = try Data(contentsOf: original)
+        try await seed.close()
+        manifest.schemaVersion = 16
+        let legacy = try JSONEncoder().encode(manifest)
+        let file = root.appendingPathComponent(ProjectStore.manifestFilename)
+        try legacy.write(to: file)
+        struct Interrupted: Error {}
+        await #expect(throws: Interrupted.self) {
+            _ = try await ProjectStore.open(at: root, migrationCheckpoint: { point in
+                if point == .backupDurable { throw Interrupted() }
+            })
+        }
+        #expect(try Data(contentsOf: file) == legacy)
+        let store = try await ProjectStore.open(at: root)
+        var current = initial
+        func save(_ name: String) async throws -> URL {
+            current.graphs[0].name = name
+            current = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+            let pointer = try #require(await store.snapshot().workflowSnapshot)
+            return root.appendingPathComponent(pointer.relativePath)
+        }
+        let first = try await save("one")
+        let plan = try await store.backupPlan()
+        let second = try await save("two")
+        let third = try await save("three")
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        for retained in [second, third] { #expect(FileManager.default.fileExists(atPath: retained.path)) }
+        #expect(try Data(contentsOf: original) == originalBytes)
+        #expect(try Data(contentsOf: root.appendingPathComponent("project.v16.backup.json")) == legacy)
+        let backup = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let destination = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dproject")
+        _ = try await ProjectBackup.create(plan, at: backup)
+        _ = try await ProjectBackup.verify(at: backup)
+        _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
+        let restored = try await ProjectStore.open(at: destination)
+        #expect(try await restored.workflowState().archive?.graphs.first?.name == "one")
+        #expect(try await store.workflowState().archive?.graphs.first?.name == "three")
+        try await restored.close()
+        try await store.close()
+    }
+
     @Test func onlyRetireOwnVerifiedSupersededSnapshots() async throws {
         let (initial, archive) = try await fixture()
         let root = initial.rootURL

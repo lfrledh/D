@@ -4576,6 +4576,15 @@ extension ProjectStore {
               (read.bytes == expectedBytes || ownPublishedFailure) else {
             throw ProjectStoreError.externalModification
         }
+        // A failed acknowledgement does not necessarily mean a failed rename.
+        // Only sync our exact bytes. A newer edit still needs its own revision.
+        if ownPublishedFailure, previous.revision > expectedRevision,
+           try Self.chatWrite(state, after: previous.revision - 1).bytes == read.bytes {
+            guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
+            chatValidatedBytes = read.bytes; chatWriteBaselineInitialized = true
+            chatPendingBytes = nil; chatPendingBaseRevision = nil
+            return previous.revision
+        }
         guard previous.revision == expectedRevision || ownPublishedFailure, previous.revision < UInt64.max else {
             throw ProjectStoreError.externalModification
         }
@@ -4583,13 +4592,16 @@ extension ProjectStore {
         let data = value.bytes
         var info = stat()
         let exists = fstatat(rootFD, "quick-chat.json", &info, AT_SYMLINK_NOFOLLOW) == 0
+        var published = false
         do {
-            try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists) { fd in
+            try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists,
+                                     afterRename: { published = true }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
             }
             try afterPublication?()
         } catch {
-            chatPendingBytes = data; chatPendingBaseRevision = expectedRevision
+            // A failure before rename leaves any preceding unacknowledged write intact.
+            if published { chatPendingBytes = data; chatPendingBaseRevision = expectedRevision }
             throw error
         }
         chatValidatedBytes = data; chatWriteBaselineInitialized = true
@@ -4892,12 +4904,24 @@ extension ProjectStore {
     /// selected immutable dependency bytes are copied; unrelated projects/graphs,
     /// preferences, bookmarks, and model weights never enter this projection.
     public func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64) throws -> ProjectBackupPlan {
+        try chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: expectedChatRevision, recovery: nil)
+    }
+
+    // A recovery snapshot is only used to build a new, independent backup.
+    // It never authorizes an update to this project's write baseline.
+    func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?) throws -> ProjectBackupPlan {
+        if let recovery {
+            guard pendingManifest == nil, chatPendingBytes == nil, recovery.revision == expectedChatRevision else {
+                throw ProjectStoreError.externalModification
+            }
+            try recovery.validate()
+        }
         guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         let captured = try readChatState()
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
               captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
-        let chat = recoveringForkEvidence(captured.state)
+        let chat = recovery ?? recoveringForkEvidence(captured.state)
         let stored = try workflowState()
         guard let archive = stored.archive else {
             throw WorkflowIssue(stored.readOnlyReason ?? "The source workflow archive could not be interpreted.",

@@ -16,6 +16,8 @@ private actor ChatTemplateCapture {
 
 private actor ChatFixtureEngine: InferenceEngine {
     private(set) var requests: [InferenceRequest] = []
+    private var fixedReply: String?
+    func setReply(_ value: String) { fixedReply = value }
     private var finishReason: TextFinishReason = .stop
     private var completionGate: ChatOutcomeGate?
     func setCompletionGate(_ gate: ChatOutcomeGate) { completionGate = gate }
@@ -25,7 +27,7 @@ private actor ChatFixtureEngine: InferenceEngine {
         let index = requests.count
         let reason = finishReason, gate = completionGate
         await gate?.markSubmitted()
-        let final = "reply \(index) 👩🏽‍🎨 e\u{301}"
+        let final = fixedReply ?? "reply \(index) 👩🏽‍🎨 e\u{301}"
         return .init(id: request.id, events: AsyncThrowingStream { continuation in
             continuation.yield(.textDelta(final)); continuation.finish()
         }, cancel: {}, outcome: {
@@ -864,11 +866,21 @@ struct ChatTests {
         try await chat.prepareForBackup(); try await sourceChat.prepareForBackup()
         try await store.close(); try await source.close()
     }
-    private func fixture(ownsPersonalMemory: Bool = false, personalMemoryProvider: @escaping @MainActor () -> ChatController? = { nil }, memoryCount: Int = 0, preview: (@Sendable (ModelReference, TextRequest) async throws -> TextTemplatePreview)? = nil) async throws -> (ProjectStore, ChatFixtureEngine, ChatController) {
+    private func fixture(ownsPersonalMemory: Bool = false, personalMemoryProvider: @escaping @MainActor () -> ChatController? = { nil }, memoryCount: Int = 0, freeBytes: Int? = nil, preview: (@Sendable (ModelReference, TextRequest) async throws -> TextTemplatePreview)? = nil) async throws -> (ProjectStore, ChatFixtureEngine, ChatController) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("Chat-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try await ProjectStore.create(at: root.appendingPathComponent("Conversation.dproject"), name: "Chat CPU")
+        if let freeBytes {
+            var state = ChatState()
+            state.sessions = (0..<17).map { _ in ChatSession(title: "Session") }
+            state.selectedSessionID = state.sessions[0].id
+            let block = String(repeating: "x", count: 1_048_576)
+            for i in 1...15 { state.sessions[i].draft = block }
+            let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(state, after: 0)).bytes.count
+            state.sessions[16].draft = String(block.prefix(room - freeBytes))
+            try await store.saveChatState(state, expectedRevision: 0)
+        }
         if memoryCount > 0 {
             let scope: ChatMemoryScope = ownsPersonalMemory ? .personal : .project(await store.snapshot().id)
             var seeded = ChatState()
@@ -1712,6 +1724,18 @@ struct ChatTests {
         #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
         #expect(try await store.chatState().revision == atLimit)
         #expect(chat.selectedSession?.draft.last == "!")
+        let base = store.rootURL.deletingLastPathComponent()
+        let backup = base.appendingPathComponent(UUID().uuidString + ".dbackup")
+        let destination = base.appendingPathComponent(UUID().uuidString + ".dproject")
+        try await chat.exportSessionPackage(sessionID: id, to: backup)
+        _ = try await ProjectBackup.verify(at: backup)
+        _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
+        let restored = try await ProjectStore.open(at: destination)
+        let recovery = try await restored.chatState()
+        #expect(recovery.sessions.count == 1 && recovery.sessions.first?.draft == chat.selectedSession?.draft)
+        try await restored.close()
+        #expect(chat.saveIssue != nil && chat.hasUnwrittenChanges)
+        #expect(try await store.chatState().revision == atLimit)
         try chat.updateDraft("kept", sessionID: id)
         try await chat.flush()
         try await chat.prepareForBackup()
@@ -1720,6 +1744,75 @@ struct ChatTests {
         #expect(try await store.chatState().sessions.last?.draft == "kept")
         #expect(await engine.requests.isEmpty)
         try await store.close()
+    }
+
+    @Test func tenthRevisionHasOneLessByteWhileNinthIsWriting() async throws {
+        let (store, _, _) = try await fixture()
+        var filled = ChatState()
+        filled.sessions = (0..<17).map { _ in ChatSession(title: "History") }
+        let id = filled.sessions[0].id
+        filled.selectedSessionID = id
+        let block = String(repeating: "x", count: 1_048_576)
+        for i in 1...15 { filled.sessions[i].draft = block }
+        let room = ProjectStore.maximumChatStateBytes - (try ProjectStore.chatWrite(filled, after: 7)).bytes.count
+        filled.sessions[16].draft = String(block.prefix(room - 2))
+        for revision in UInt64(0)..<7 { try await store.saveChatState(ChatState(), expectedRevision: revision) }
+        try await store.saveChatState(filled, expectedRevision: 7)
+        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await chat.load()
+        let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
+        let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }
+        defer { release.signal() }
+        for await _ in entered { break }
+        try chat.updateDraft("a", sessionID: id)
+        let writing = Task { try await chat.flush() }
+        for _ in 0..<200 where chat.writingRevision == nil { try await Task.sleep(for: .milliseconds(2)) }
+        try #require(chat.writingRevision == 9)
+        #expect(throws: WorkflowIssue.self) { try chat.setSystemPrompt("x", sessionID: id) }
+        #expect(chat.selectedSession?.systemPrompt == "")
+        release.signal()
+        await blocker.value
+        try await writing.value
+        var last = try await store.chatState()
+        #expect(last.revision == 9)
+        // Revision 10 uses the final available byte. Retry of a published write must not append revision 11.
+        last.sessions[0].draft = "b"
+        let exact = last
+        await #expect(throws: WorkflowIssue.self) {
+            _ = try await store.saveChatState(exact, expectedRevision: 9, afterPublication: { throw WorkflowIssue("sync") })
+        }
+        #expect(try await store.saveChatState(exact, expectedRevision: 9) == 10)
+        try await store.close()
+    }
+
+    @Test func recoverPublishedOversizedAnswerWithoutResubmitting() async throws {
+        let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
+        let id = try #require(live.selectedSession?.id)
+        try configure(live, session: id)
+        let text = String(repeating: "y", count: 65_536)
+        await runtime.setReply(text)
+        try await live.sendAfterDraft("test", sessionID: id)
+        try #require(live.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        #expect(live.pendingSaveAttemptID == nil)
+        let output = try #require(live.selectedSession?.attempts.first?.output)
+        let original = try await owner.chatState()
+        #expect(try live.exportSelectedPath(sessionID: id).contains(text))
+        let folder = owner.rootURL.deletingLastPathComponent()
+        let backup = folder.appendingPathComponent("saved.dbackup")
+        let destination = folder.appendingPathComponent("restored.dproject")
+        try await live.exportSessionPackage(sessionID: id, to: backup)
+        _ = try await ProjectBackup.verify(at: backup)
+        _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
+        let restored = try await ProjectStore.open(at: destination)
+        let snapshot = try await restored.chatState()
+        #expect(snapshot.sessions.count == 1)
+        #expect(snapshot.sessions.first?.attempts.first?.output == output)
+        #expect(try await restored.workflowText(output) == text)
+        #expect(try await owner.chatState() == original)
+        #expect(live.saveIssue != nil && live.hasUnwrittenChanges)
+        #expect(await runtime.requests.count == 1)
+        try await restored.close()
+        try await owner.close()
     }
 
     @Test func oversizedEditsLeaveAnEmptyDraftSessionRecoverable() async throws {
@@ -1836,7 +1929,16 @@ struct ChatTests {
                                               afterPublication: { throw WorkflowIssue("controlled post-publication failure") })
         }
         let revision = try await store.saveChatState(candidate, expectedRevision: before.revision)
-        #expect(revision == before.revision + 2)
+        #expect(revision == before.revision + 1)
+        var changed = candidate
+        changed.sessions[0].title = "another candidate"
+        await #expect(throws: (any Error).self) {
+            _ = try await store.saveChatState(changed, expectedRevision: revision,
+                afterPublication: { throw WorkflowIssue("controlled second failure") })
+        }
+        // A different in-memory value must be saved, not acknowledged as identical.
+        let next = try await store.saveChatState(candidate, expectedRevision: revision)
+        #expect(next == revision + 2)
         #expect((try await store.chatState()).sessions[0].title == "durable candidate")
         #expect(await engine.requests.isEmpty)
         try await store.close()
