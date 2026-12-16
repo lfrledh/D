@@ -806,6 +806,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func addNode(operationID: String, modelID: String? = nil, x: Double? = nil, y: Double? = nil) {
         guard canEditCanvas else { return }
         guard let op = registry.operation(operationID) else { reportIssue(.init("未知操作。", code: "workflow.validation.unknownOperation")); return }
+        guard WorkflowModelRoutes.offersOperation(operationID) else {
+            reportIssue(.init("此模型身份与操作不匹配，且不是受支持的目录草稿。", code: "workflow.node.prepare.identityMismatch")); return
+        }
         if let modelID {
             guard let kind = op.definition.modelKind,
                   WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
@@ -1157,8 +1160,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func disconnect(_ connectionID: UUID) { edit { $0.connections.removeAll { $0.id == connectionID } } }
     public func undo() { guard canUndo, let value = undoStack.popLast() else { return }; redoStack.append(editSnapshot); applyHistory(value) }
     public func redo() { guard canRedo, let value = redoStack.popLast() else { return }; undoStack.append(editSnapshot); applyHistory(value) }
+    public func canAddExample(_ name: String) -> Bool {
+        canEditCanvas && (name != "container" || WorkflowModelRoutes.offersOperation(WorkflowModelRoutes.qwen35))
+    }
     public func addExample(_ name: String) {
-        guard canEditCanvas else { return }
+        guard canAddExample(name) else { return }
         let next: WorkflowGraph
         switch name {
         case "containerImages":

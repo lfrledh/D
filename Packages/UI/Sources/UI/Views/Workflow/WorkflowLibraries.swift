@@ -24,6 +24,7 @@ struct WorkflowLibraryEntry: Identifiable {
         }
         let profiles = (try? TextModelProfiles.registered()) ?? []
         return controller.registry.definitions.sorted { $0.id < $1.id }.flatMap { definition -> [WorkflowLibraryEntry] in
+            guard WorkflowModelRoutes.offersOperation(definition.id) else { return [] }
             let title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
             let detail = WorkflowCanvasPresentation.operationDetail(definition, language: language)
             var tags = [definition.modelKind == nil ? word("program", "程序") : word("model", "模型")]

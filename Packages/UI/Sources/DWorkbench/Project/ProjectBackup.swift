@@ -175,6 +175,9 @@ public enum ProjectBackup {
             let root = try directory(source)
             defer { Darwin.close(root) }
             let location = try directoryIdentity(root)
+            let parent = try directory(target.deletingLastPathComponent())
+            defer { Darwin.close(parent) }
+            try ProjectStore.requireExternalParent(parent, outside: root)
             let lock = openat(root, ".project.lock", O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW)
             guard lock >= 0 || errno == ENOENT else { throw io("open source lock") }
             defer { if lock >= 0 { Darwin.close(lock) } }
@@ -210,13 +213,73 @@ public enum ProjectBackup {
                 else if errno == ENOENT { absent.append(path) }
                 else { throw io("check project sidecar") }
             }
-            if let pointer = original.workflowSnapshot { try capture(pointer.relativePath, expected: pointer.sha256) }
+            guard original.pendingAudioCaptures.isEmpty else {
+                throw ProjectBackupError.incompleteRequiresConfirmation(original.pendingAudioCaptures.map(\.relativePath))
+            }
+            var references = [UUID: String]()
+            if let pointer = original.workflowSnapshot {
+                let data = try ProjectFiles.read(relative: pointer.relativePath, in: root, limit: 32 * 1024 * 1024)
+                guard data.count == pointer.byteCount, digest(data) == pointer.sha256 else {
+                    throw ProjectBackupError.integrity(pointer.relativePath)
+                }
+                try capture(pointer.relativePath, expected: pointer.sha256)
+                struct Header: Decodable { let version: Int }
+                let decoder = JSONDecoder()
+                let version = try decoder.decode(Header.self, from: data).version
+                if WorkflowArchive.supportedVersions.contains(version),
+                   try WorkflowArchiveInspection.unknownOperation(in: data) == nil {
+                    let archive = try decoder.decode(WorkflowArchive.self, from: data)
+                    for asset in archive.assets {
+                        let ref = asset.reference
+                        guard references.updateValue(ref.sha256, forKey: ref.assetID) == nil else {
+                            throw ProjectBackupError.integrity(pointer.relativePath)
+                        }
+                    }
+                }
+            }
             for asset in original.assets {
                 guard asset.fileLocations == nil else { throw ProjectBackupError.incompleteRequiresConfirmation([asset.relativePath]) }
-                let expected = asset.metadata.imageContentSHA256 ?? asset.metadata.audio?.contentSHA256 ??
-                    asset.metadata.video?.contentSHA256 ?? asset.metadata.pitch?.contentSHA256
-                try capture(asset.relativePath, expected: expected)
+                let expected = [references.removeValue(forKey: asset.id), asset.metadata.imageContentSHA256,
+                                asset.metadata.audio?.contentSHA256, asset.metadata.video?.contentSHA256,
+                                asset.metadata.pitch?.contentSHA256].compactMap { $0 }
+                guard Set(expected).count <= 1 else { throw ProjectBackupError.integrity(asset.relativePath) }
+                try capture(asset.relativePath, expected: expected.first)
             }
+            guard references.isEmpty else { throw ProjectBackupError.integrity(name) }
+            // Include only known, already published terminal files. The regular
+            // recovery path can reconcile them on the copy without touching the source.
+            var taskInfo = stat()
+            if fstatat(root, "Tasks", &taskInfo, AT_SYMLINK_NOFOLLOW) == 0 {
+                let tasks = try ProjectFiles.openRelativeDirectory("Tasks", in: root)
+                defer { Darwin.close(tasks) }
+                for name in try ProjectFiles.directoryNames(tasks) {
+                    guard let id = ProjectFiles.taskOwner(name),
+                          let job = original.jobs.first(where: { $0.id == id }) else { continue }
+                    var parts = [name]
+                    let file: String
+                    switch job.request.input {
+                    case .audio: parts.append("job"); file = "output.wav"
+                    case .video: guard job.artifactIDs.isEmpty else { continue }; file = "output.mp4"
+                    case .image: file = "image.png"
+                    default: continue
+                    }
+                    let path = (["Tasks"] + parts + [file]).joined(separator: "/")
+                    guard identities[path] == nil else { continue }
+                    let task = try ProjectFiles.openRelativeDirectory(name, in: tasks)
+                    defer { Darwin.close(task) }
+                    var leaf = task
+                    defer { if leaf != task { Darwin.close(leaf) } }
+                    if parts.count == 2 {
+                        if fstatat(task, "job", &taskInfo, AT_SYMLINK_NOFOLLOW) != 0 {
+                            if errno == ENOENT { continue }
+                            throw io("check task directory")
+                        }
+                        leaf = try ProjectFiles.openRelativeDirectory("job", in: task)
+                    }
+                    if fstatat(leaf, file, &taskInfo, AT_SYMLINK_NOFOLLOW) == 0 { try capture(path) }
+                    else if errno != ENOENT { throw io("check task output") }
+                }
+            } else if errno != ENOENT { throw io("check tasks") }
             let plan = ProjectBackupPlan(projectID: original.id, revision: original.revision, files: inputs)
             let manifest = try makeManifest(plan, allowIncomplete: false)
             _ = try materialize(manifest, from: root, to: target, prepare: { stage in
@@ -231,7 +294,10 @@ public enum ProjectBackup {
             }, publicationCheckpoint: { _ in
                 let current = try directory(source)
                 defer { Darwin.close(current) }
-                guard try directoryIdentity(current) == location else { throw ProjectStoreError.externalModification }
+                let now = try directory(target.deletingLastPathComponent())
+                defer { Darwin.close(now) }
+                try ProjectStore.requireExternalParent(now, outside: root)
+                guard try directoryIdentity(current) == location, try directoryIdentity(now) == directoryIdentity(parent) else { throw ProjectStoreError.externalModification }
                 for (path, expected) in identities {
                     let fd = try relativeFile(path, in: root)
                     defer { Darwin.close(fd) }

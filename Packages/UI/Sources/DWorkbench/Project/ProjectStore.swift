@@ -837,6 +837,10 @@ public actor ProjectStore {
     /// Compare directory identities, including on case-insensitive volumes. A textual prefix
     /// would allow another spelling of the project directory to receive unregistered files.
     private func requireExternalPitchExportParent(_ parent: Int32) throws {
+        try Self.requireExternalParent(parent, outside: rootFD)
+    }
+
+    nonisolated static func requireExternalParent(_ parent: Int32, outside rootFD: Int32) throws {
         var current = dup(parent)
         guard current >= 0 else { throw ProjectFiles.error() }
         defer { Darwin.close(current) }
@@ -2107,7 +2111,8 @@ public actor ProjectStore {
         let data = try ProjectFiles.read(relative: Self.manifestFilename, in: rootFD, limit: 32 * 1_024 * 1_024)
         // A rename can succeed before directory sync reports failure. Only our
         // exact attempted bytes may be reconciled; another writer remains an error.
-        if let pending = pendingManifest, data == pending.bytes {
+        if let pending = pendingManifest {
+            guard data == pending.bytes else { throw ProjectStoreError.externalModification }
             guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
             manifest = pending.value; pendingManifest = nil; validatedWorkflowRead = nil
         }
@@ -4372,6 +4377,15 @@ extension ProjectStore {
             }
             guard fsync(parent) == 0 else {
                 throw WorkflowIssue("Export parent sync failed.", code: "project.failure.exportPublishedDirectorySyncFailed")
+            }
+            let current = try ProjectFiles.openDirectory(directory)
+            defer { Darwin.close(current) }
+            let confirmed = try ProjectFiles.openRelativeDirectory(packageName, in: current)
+            defer { Darwin.close(confirmed) }
+            for (held, reopened) in [(parent, current), (existing, confirmed)] {
+                var lhs = stat(), rhs = stat()
+                guard fstat(held, &lhs) == 0, fstat(reopened, &rhs) == 0,
+                      lhs.st_dev == rhs.st_dev, lhs.st_ino == rhs.st_ino else { throw ProjectStoreError.externalModification }
             }
             return saved
         }

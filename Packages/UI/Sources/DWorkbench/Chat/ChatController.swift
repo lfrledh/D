@@ -504,7 +504,12 @@ public enum ChatGenerationPhase: String, Sendable {
         await waitForAdmittedWrites()
         try check()
         try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
-        let baseline = try await store.verifiedChatBaseline(revision: receipt.revision)
+        var baseline = try await store.verifiedChatBaseline(revision: receipt.revision)
+        // Compare the effective state on reopen. Restoring document bytes must never renew a network grant.
+        for i in baseline.sessions.indices {
+            baseline.sessions[i].webOptions?.allowed = false
+            baseline.sessions[i].webOptions?.automaticSearch = false
+        }
         try check()
         var next = state
         let i = try index(receipt.sessionID)
@@ -690,6 +695,10 @@ public enum ChatGenerationPhase: String, Sendable {
     private static func chatConfiguration(_ node: WorkflowNode) throws -> WorkflowNode {
         guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
                                    node.parameters["modelID"]?.string?.isEmpty == false else { throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel") }
+        guard let identity = node.parameters["modelID"]?.string, identity.hasPrefix("text:"), identity.count > 5,
+              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: identity) else {
+            throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel")
+        }
         var chatNode = node
         chatNode.parameters["outputMode"] = .text("response")
         chatNode.parameters["task"] = .text("")

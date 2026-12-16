@@ -46,21 +46,8 @@ import UniformTypeIdentifiers
         switch kind { case .text: "d.model.language"; case .image: "d.image.generate"; case .music: "d.music.generate"; case .video: "d.video.generate"; case .pitch: "d.music.pitch" }
     }
     static func modelKind(_ descriptor: ModelNodeDescriptor) -> WorkflowModelKind? {
-        if externalProfile(descriptor) != nil { return .video }
-        if TextModelProfilesIdentity.contains(descriptor.modelIdentity) { return .text }
-        switch descriptor.id {
-        case "flux2-klein-4b-q8", "flux2-klein-4b-bf16", "flux2-dev-bf16": return .image
-        case "mrt2-small-export-v1", "ace-step-1.5-xl-sft-f32-no-lm": return .music
-        case "wan21-t2v-1.3b-bf16-v1": return .video
-        case "swift-f0-0.1.2-cpu-v1": return .pitch
-        default: return nil
-        }
+        WorkflowModelRoutes.kind(for: descriptor)
     }
-    // These are immutable identities from this App bundle, not installed-model
-    // readiness. Re-reading their manifests for every descriptor on every draft
-    // edit stalls the main thread; live installation state still comes from inputs.
-    private static let TextModelProfilesIdentity: Set<String> = Set(
-        (((try? TextModelProfiles.registered()) ?? []) + ((try? TextModelProfiles.registeredVLM()) ?? [])).map(\.id))
     private static func externalProfile(_ descriptor: ModelNodeDescriptor) -> ExternalVideoExecutionProfile? {
         ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
     }
@@ -105,7 +92,8 @@ import UniformTypeIdentifiers
         let registry = WorkflowRegistry.standard
         var result: [SharedLibraryBrowserEntry] = []
         var identities = Set<String>()
-        for choice in models where identities.insert(choice.id).inserted {
+        for choice in models where WorkbenchModelAvailability.offers(configurationIdentity: choice.id)
+            && identities.insert(choice.id).inserted {
             guard let definition = registry.operation(operation(choice))?.definition else { continue }
             let descriptor = descriptor(for: choice)
             result.append(.init(item: .init(key: modelKey(choice), title: descriptor.map { ModelNodeUILocalization.owned($0.title, language: language) } ?? ModelNodeUILocalization.choiceName(choice, language: language),

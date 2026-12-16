@@ -136,7 +136,9 @@ public enum TextModelProfiles {
     }
     static func validatesFiles(_ entry: ModelCatalogEntry) throws -> Bool {
         guard matches(entry), let spec = byRevision[entry.revision] else { return false }
-        let files = try loadBundledRegistration(specification: spec).manifest.files
+        let registration = try loadBundledRegistration(specification: spec)
+        try validate(registrations: [registration], requireCompleteSet: false)
+        let files = registration.manifest.files
         return files.count == entry.files.count && zip(files, entry.files).allSatisfy { source, file in
             source.name == file.path && source.size == file.size && source.checksum == file.sha256 &&
                 source.algorithm == (file.digestAlgorithm == .sha256 ? "sha256" : "git-blob-sha1") &&
@@ -282,7 +284,7 @@ public enum TextModelProfiles {
         var revisions = Set<String>()
         var manifestIdentities = Set<String>()
         for registration in registrations {
-            guard let expected = definitions.first(where: { $0.profile.id == registration.profile.id }),
+            guard let expected = byRevision[registration.profile.revision],
                   registration.profile == expected.profile else {
                 throw packagingError("注册描述符不是预定义的稳定文字模型。")
             }
@@ -302,9 +304,15 @@ public enum TextModelProfiles {
             }
 
             var names = Set<String>()
+            var total: UInt64 = 0
             for file in manifest.files {
-                guard isValidFileName(file.name), names.insert(file.name).inserted,
-                      file.name != ".download.lock", file.name != ".provenance.json",
+                let (sum, overflow) = total.addingReportingOverflow(file.size)
+                guard !overflow, Int(exactly: sum) != nil else {
+                    throw packagingError("文字模型清单文件路径、大小或重复状态无效。")
+                }
+                total = sum
+                guard isValidFileName(file.name), names.insert(file.name.lowercased()).inserted,
+                      ![".download.lock", ".provenance.json"].contains(file.name.lowercased()),
                       file.size > 0, Int(exactly: file.size) != nil, off_t(exactly: file.size) != nil else {
                     throw packagingError("文字模型清单文件路径、大小或重复状态无效。")
                 }
@@ -538,7 +546,10 @@ public enum TextModelProfiles {
 
     private static func isValidFileName(_ name: String) -> Bool {
         !name.isEmpty && name != "." && name != ".." &&
-            !name.contains("/") && !name.contains("\0")
+            name.utf8.count <= 255 && name.utf8.allSatisfy { byte in
+                (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
+                    || [45, 46, 95].contains(byte)
+            }
     }
 
     private static func source(for profile: TextModelProfile) -> String {

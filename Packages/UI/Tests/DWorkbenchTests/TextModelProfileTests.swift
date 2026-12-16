@@ -220,6 +220,10 @@ struct TextModelProfileTests {
                                    checksum: String(repeating: "0", count: 64)),
             TextModelManifest.File(name: "bad-digest.bin", size: 1, algorithm: "sha256",
                                    checksum: String(repeating: "g", count: 64)),
+            TextModelManifest.File(name: ".DOWNLOAD.LOCK", size: 1, algorithm: "sha256",
+                                   checksum: String(repeating: "0", count: 64)),
+            TextModelManifest.File(name: ".Provenance.json", size: 1, algorithm: "sha256",
+                                   checksum: String(repeating: "0", count: 64)),
             TextModelManifest.File(name: "bad-algorithm.bin", size: 1, algorithm: "md5",
                                    checksum: String(repeating: "0", count: 32))
         ] {

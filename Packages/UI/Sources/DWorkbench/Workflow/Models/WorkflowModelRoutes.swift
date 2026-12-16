@@ -23,7 +23,6 @@ public enum WorkflowModelRoutes {
         if choice.kind == .text, let profile = try? TextModelProfiles.registeredVLM().first(where: { "text:" + $0.revision == choice.id }) {
             return profile.operationID
         }
-        if choice.id == "music:d06de46b4622f781cf07f4a013a67d591ca52819" { return ace }
         return nil
     }
 
@@ -66,29 +65,43 @@ public enum WorkflowModelRoutes {
         false
     }
 
-    private static let draftRoutes: [(operation: String, choice: WorkflowModelChoice)] = {
-        let textIDs = Set((((try? TextModelProfiles.registered()) ?? [])
-            + ((try? TextModelProfiles.registeredVLM()) ?? [])).map(\.id))
-        let images = ((try? ModelCatalog.entries()) ?? []).filter {
-            $0.workflowIdentity == "image:" + $0.revision && $0.workflowProfileID.map(isImage) == true
+    // Immutable bundle contracts. A descriptor alone never authorizes a new job.
+    public static func offersOperation(_ id: String) -> Bool {
+        let operation = id == "d.text.rewrite" ? "d.model.language" : id
+        guard isLanguage(operation) else { return true }
+        return TextModelProfiles.definitions.contains { $0.profile.operationID == operation && $0.offered }
+    }
+
+    private static let textProfiles = ((try? TextModelProfiles.registered()) ?? [])
+        + ((try? TextModelProfiles.registeredVLM()) ?? [])
+    private static let catalogEntries = (try? ModelCatalog.entries()) ?? []
+
+    public static func kind(for descriptor: ModelNodeDescriptor) -> WorkflowModelKind? {
+        if ExternalVideoExecutionProfile.allCases.contains(where: { descriptor.id == "video.model." + $0.rawValue }) {
+            return .video
         }
-        return ModelNodeCatalog.entries.compactMap { descriptor in
+        if textProfiles.contains(where: { $0.id == descriptor.id && $0.repository == descriptor.modelIdentity
+            && $0.revision == descriptor.revision }) { return .text }
+        // Pitch identifies the runtime bytes by digest, while downloads pin a source revision.
+        // A legacy prepared video descriptor also has its own ID distinct from the catalog ID.
+        if catalogEntries.contains(where: { $0.id == descriptor.id && ModelCatalog.isPitch($0)
+            && $0.workflowIdentity == "pitch:" + descriptor.revision }) { return .pitch }
+        if descriptor.modality == .video, catalogEntries.contains(where: {
+            $0.workflowIdentity == "video:" + descriptor.revision && $0.repository == descriptor.modelIdentity
+                && $0.workflowProfileID == "d.video.generate"
+        }) { return .video }
+        guard let entry = catalogEntries.first(where: { $0.id == descriptor.id && $0.revision == descriptor.revision }),
+              let identity = entry.workflowIdentity, let operation = entry.workflowProfileID else { return nil }
+        if isImage(operation), descriptor.modality == .image, entry.repository == descriptor.modelIdentity,
+           identity == "image:" + entry.revision { return .image }
+        if identity.hasPrefix("music:"), [ace, "d.music.generate"].contains(operation) { return .music }
+        return nil
+    }
+
+    private static let draftRoutes: [(operation: String, choice: WorkflowModelChoice)] = {
+        ModelNodeCatalog.entries.compactMap { descriptor in
             let video = ExternalVideoExecutionProfile.allCases.first { descriptor.id == "video.model." + $0.rawValue }
-            let kind: WorkflowModelKind
-            if video != nil { kind = .video }
-            else if textIDs.contains(descriptor.modelIdentity) { kind = .text }
-            else if descriptor.modality == .image {
-                guard images.contains(where: { $0.id == descriptor.id && $0.repository == descriptor.modelIdentity
-                    && $0.revision == descriptor.revision }) else { return nil }
-                kind = .image
-            } else {
-                switch descriptor.id {
-                case "mrt2-small-export-v1", "ace-step-1.5-xl-sft-f32-no-lm": kind = .music
-                case "wan21-t2v-1.3b-bf16-v1": kind = .video
-                case "swift-f0-0.1.2-cpu-v1": kind = .pitch
-                default: return nil
-                }
-            }
+            guard let kind = kind(for: descriptor) else { return nil }
             let choice = WorkflowModelChoice(id: kind.rawValue + ":" + (video?.modelIdentity ?? descriptor.revision),
                 kind: kind, displayName: descriptor.title)
             let fallback: String

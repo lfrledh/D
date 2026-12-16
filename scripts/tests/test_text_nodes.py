@@ -59,6 +59,8 @@ class TextNodes(unittest.TestCase):
         for target, expected in baseline.items():
             self.assertEqual((ROOT / target).read_bytes(), expected.encode())
         source = json.loads((self.root / RES / self.node["manifest"]).read_bytes())
+        self.node = json.loads(json.dumps(self.node).replace(source["repository"], "example/extension")
+                               .replace(source["revision"], "b" * 40))
         source.update(repository="example/extension", revision="b" * 40, directoryName="Extension")
         source["source"] = "https://huggingface.co/example/extension/tree/" + source["revision"]
         self.node.update(id="extension", manifest="extension.json", profileIndex=100,
@@ -91,6 +93,85 @@ class TextNodes(unittest.TestCase):
         self.assertEqual(inactive[CATALOG], result[CATALOG])
         self.assertEqual(inactive[TOOLS["BACKEND"]], result[TOOLS["BACKEND"]])
         self.assertIn('catalogID: "extension", offered: false', inactive[TOOLS["INDEX"]])
+
+    def test_audited_invalid_definitions_reject_even_after_repin(self):
+        path = self.root / RES / self.node["manifest"]
+        original = path.read_bytes()
+        for case in ("reserved", "missing", "size/operation", "configuration mismatch",
+                     "weights source", "frozen 725fcff", "total size", "duplicate file", "invalid access"):
+            node = json.loads(json.dumps(self.node))
+            manifest = json.loads(original)
+            files = manifest["files"]
+            if case == "reserved":
+                files[0]["name"] = ".DOWNLOAD.LOCK"
+                node["offered"] = False
+            elif case == "missing":
+                files.remove(next(f for f in files if f["name"].endswith(".safetensors")))
+            elif case in ("size/operation", "configuration mismatch"):
+                node["operation"] = "d.model.qwen38-27b"
+                node["scale"]["billions"] = "27"
+                if case == "configuration mismatch":
+                    node.update(sizeTag="27B", displayTitle="27B · 4-bit")
+            elif case == "weights source":
+                source = next(c for c in node["acquisitionDisclosure"]["components"] if c["id"] == "weights")
+                source["sources"][0]["url"] = "https://example.org/unrelated"
+            elif case == "frozen 725fcff":
+                manifest["source"] = manifest["source"].replace(manifest["revision"], "c" * 40)
+                manifest["revision"] = "c" * 40
+                next(f for f in files if f["name"].endswith(".safetensors"))["checksum"] = "6" * 64
+            elif case == "total size":
+                files[0]["size"] = 2**63 - 1
+            elif case == "duplicate file":
+                files.append(dict(files[0], name=files[0]["name"].upper()))
+            else:
+                node["acquisitionDisclosure"]["access"] = "invented"
+            write(path, manifest)
+            node["manifestSHA256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            write(self.file, node)
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, node["id"] + ".*" + case):
+                generate(self.root)
+
+    def test_revision_coexistence_and_withdrawal(self):
+        baseline = generate(self.root)
+        for suffix in ("q4", "bf16"):
+            path = self.nodes / f"qwen35-9b-{suffix}/node.json"
+            write(path, dict(json.loads(path.read_bytes()), offered=False))
+            inactive = generate(self.root)
+            self.assertEqual(inactive[CATALOG], baseline[CATALOG])
+            self.assertEqual(inactive[TOOLS["BACKEND"]], baseline[TOOLS["BACKEND"]])
+            self.assertIn(f'catalogID: "qwen35-9b-{suffix}", offered: false', inactive[TOOLS["INDEX"]])
+
+        path = self.nodes / "qwen25-0.5b-q4/node.json"
+        node = json.loads(path.read_bytes())
+        source = json.loads((self.root / RES / node["manifest"]).read_bytes())
+        old, new = source["revision"], "c" * 40
+        for same in (False, True):
+            name = "sibling" if same else "stranger"
+            parent = self.nodes / name
+            parent.mkdir()
+            for lang in ("en.json", "zh-Hans.json"):
+                loc = self.root / LANG / lang
+                doc = json.loads(loc.read_bytes())
+                doc["strings"]["modelManagement.catalog." + name + ".memory"] = "QA"
+                write(loc, doc)
+            repo = source["repository"] if same else "example/stranger"
+            revision = new if same else "d" * 40
+            def replace(obj):
+                return json.loads(json.dumps(obj).replace(old, revision).replace(source["repository"], repo))
+            extra = replace(source)
+            extra["directoryName"] = name
+            next(f for f in extra["files"] if f["name"].endswith(".safetensors"))["checksum"] = revision[:1] * 64
+            proof = self.root / RES / (name + ".json")
+            write(proof, extra)
+            count = len(json.loads(generate(self.root)[CATALOG])["entries"])
+            write(parent / "node.json", dict(replace(node), id=name, manifest=proof.name,
+                  manifestSHA256=hashlib.sha256(proof.read_bytes()).hexdigest(),
+                  previouslyVerified=False, profileIndex=count, catalogIndex=count))
+            result = generate(self.root)
+            self.assertEqual(result, generate(self.root))
+            self.assertIn(f'id: "{repo}@{revision}"', result[TOOLS["INDEX"]])
+            self.assertIn(f'catalogID: "{name}", offered: true, factory: .qwen2', result[TOOLS["INDEX"]])
+            self.assertIn("text:" + old, result[CATALOG])
 
     def test_rejects_invalid_contract_and_missing_translation(self):
         for change in (dict(factory="unknown"), dict(bits=0), dict(bits=8), dict(orderedMessages=False),

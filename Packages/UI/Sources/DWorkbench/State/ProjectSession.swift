@@ -1362,10 +1362,8 @@ public final class ProjectSession {
             let installation = try WorkflowModelBookmarks(settings: settings).installation(for: identity)
             let selected = records.first { $0.id == installation }
             guard let record = selected ?? (installation == nil && records.count == 1 ? records.first : nil) else { throw WorkflowIssue("指定图像模型缺失或有多个副本，请明确选择。", code: "state.failure.imageModelMissingOrAmbiguous") }
-            let lease = try await library.acquire(record.id)
-            return .init(identity: "image:" + (lease.reference.revision ?? record.id.description),
-                reference: lease.reference, backendID: session.backendID,
-                imageRecipe: .klein(capability: session.imageCapability), release: { await library.release(lease) })
+            return try await resolveInstalledWorkflowModel(record.id, kind: kind, identity: identity,
+                                                           session: session, library: library)
         }
         let entries = try WorkflowModelBookmarks(settings: settings).entries()
         guard let entry = entries.first(where: { $0.identity == identity && $0.kind == kind }) else {
@@ -1427,7 +1425,7 @@ public final class ProjectSession {
                 // The backend's existing typed contract admits prompt generation and
                 // rewrite, never Chat/messages. Do not pin this lease to just one.
                 textCapability = session.textCapability
-            } else if kind == .image, entry.id == ModelCatalog.flux2ID {
+            } else if kind == .image, entry.workflowProfileID == "d.image.generate" && entry.workflowIdentity == identity {
                 try await session.validateModel(lease.reference.directory)
                 reference = lease.reference; backendID = session.backendID
                 operationID = "d.image.generate"; imageRecipe = .klein(capability: session.imageCapability)
@@ -1779,7 +1777,7 @@ public final class ProjectSession {
                 let supported = session.map { session in
                     session.modelAdapters.contains { $0.identity == identity }
                     || session.videoAdapters.contains { "video:" + $0.modelIdentity == identity }
-                    || (entry.id == ModelCatalog.flux2ID)
+                    || (entry.workflowProfileID == "d.image.generate" && entry.workflowIdentity == identity)
                     || (entry.workflowProfileID == "d.model.language" && session.validateTextModel != nil)
                     || (entry.workflowProfileID == "d.music.generate" && session.validateMusicModel != nil)
                     || (entry.workflowProfileID == "d.video.generate" && session.validateVideoModel != nil)

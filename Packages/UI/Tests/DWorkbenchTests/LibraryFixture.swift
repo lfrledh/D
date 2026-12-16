@@ -115,7 +115,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Length', '0')
         self.end_headers()
-server = HTTPServer(('127.0.0.1', 0), Handler)
+from socketserver import TCPServer
+class LocalHTTPServer(HTTPServer):
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+server = LocalHTTPServer(('127.0.0.1', 0), Handler)
 with open(portfile, 'w') as output: output.write(str(server.server_port))
 ready, _, _ = select.select([server, sys.stdin], [], [])
 if server in ready:

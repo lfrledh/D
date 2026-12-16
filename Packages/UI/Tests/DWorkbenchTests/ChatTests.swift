@@ -1756,6 +1756,11 @@ struct ChatTests {
         try live.setWebOptions(options, sessionID: id)
         await #expect(throws: WorkflowIssue.self) { try await live.flush() }
         #expect(live.selectedSession?.webOptions?.allowed == false)
+        let target = store.rootURL.deletingLastPathComponent().appendingPathComponent("revocation.dbackup")
+        let ticket = try await live.exportSessionPackage(sessionID: id, to: target)
+        try await live.reloadExportedSession(try #require(ticket))
+        try await live.prepareForTermination()
+        #expect(live.selectedSession?.webOptions?.allowed == false)
         try await store.close()
         let next = try await ProjectStore.open(at: store.rootURL)
         let cold = ChatController(store: next) { throw WorkflowIssue("Unexpected request") }
@@ -1764,6 +1769,25 @@ struct ChatTests {
         #expect(cold.selectedSession?.webOptions?.automaticSearch == false)
         try await next.close()
     }
+
+    @Test func importedPresetCannotChangeModelFamily() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession()
+        try configure(chat, session: id)
+        try chat.setSystemPrompt("keep", sessionID: id)
+        var node = try #require(chat.selectedSession?.configuration)
+        let profiles = try TextModelProfiles.registeredVLM()
+        let other = try #require(profiles.first { $0.operationID == WorkflowModelRoutes.qwen38 })
+        node.parameters["modelID"] = .text("text:" + other.revision)
+        try chat.importPresets(ChatPresetFile.encode([.init(name: "legacy", prompt: "copy me", configuration: node)]))
+        let preset = try #require(chat.state.presets.last)
+        let before = chat.state
+        #expect(throws: WorkflowIssue.self) { try chat.applyPreset(preset.id, sessionID: id) }
+        #expect(chat.state == before)
+        #expect(await engine.requests.isEmpty)
+        try await store.close()
+    }
+
 
     @Test func chatByteLimitKeepsDraftRecoverable() async throws {
         let (store, engine, _) = try await fixture()

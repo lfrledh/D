@@ -1127,6 +1127,8 @@ public actor ModelLibrary {
                 try journal.atomicWrite(encoder.encode(intent), to: "prepared-publication.json", replace: false)
             }
         }
+        additionBytes = 0
+        conversionBytes = space
         let conversion = Task.detached {
             if ModelWanPreparation.supports(entry), let converter {
                 return try await ModelWanPreparation.prepare(source: source, entry: entry, parent: parent, name: name,
@@ -1157,8 +1159,6 @@ public actor ModelLibrary {
                 return url
             } onCancel: { conversion.cancel() }
         }
-        additionBytes = 0
-        conversionBytes = space
         preparationJobs[id] = (job, lease, scope)
         let result = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
         finishPreparation(id, lease: lease, result: result)

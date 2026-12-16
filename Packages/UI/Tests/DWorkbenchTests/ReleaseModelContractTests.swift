@@ -43,7 +43,7 @@ struct ReleaseModelContractTests {
                 return ModelFile(path: file.name, size: file.size, sha256: file.checksum, digestAlgorithm: algorithm)
             }
             #expect(Set(files.map(\.path)).count == files.count)
-            #expect(Set(entry.files) == Set(files) && entry.files.count == files.count)
+            #expect(entry.files == files)
             // A numeric precision label such as "4-bit" is already language independent.
             for locale in locales {
                 let prefix = "modelManagement.catalog." + entry.id
@@ -51,6 +51,24 @@ struct ReleaseModelContractTests {
                 if entry.modelSpec.contains(where: { !$0.isASCII }) {
                     #expect(locale[prefix + ".spec"]?.isEmpty == false)
                 }
+            }
+        }
+    }
+
+    @Test func catalogDraftsRespectExactIdentityAndSupply() throws {
+        for entry in try ModelCatalog.entries() {
+            guard let identity = entry.workflowIdentity, let operation = entry.workflowProfileID else { continue }
+            let draft = try #require(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity),
+                                     "No projection for \(entry.id)")
+            #expect(draft.id == identity)
+            #expect(WorkflowModelRoutes.operation(for: draft) == operation)
+            let offered = WorkbenchModelAvailability.offers(catalogID: entry.id)
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: identity) == offered)
+            if draft.kind == .text {
+                let profile = try #require(TextModelProfiles.definitions.first { $0.catalogID == entry.id })
+                #expect(profile.profile.repository == entry.repository)
+                #expect(WorkbenchModelAvailability.offers(descriptorID: profile.profile.id) == offered)
+                #expect(WorkflowModelRoutes.acceptsOrderedMessages(operation) == (profile.factory == .qwenVLM))
             }
         }
     }

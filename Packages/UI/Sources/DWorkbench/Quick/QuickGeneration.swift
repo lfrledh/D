@@ -605,6 +605,11 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 previous = captured.runs.first(where: { $0.id == parent })?.retryOf
             }
             portable.runs.removeAll { !ids.contains($0.id) }
+            // The retry records already carry their frozen inputs. Keep one
+            // editable draft in the rescue copy, never trim the live project.
+            portable.drafts = [run.draft]
+            portable.selectedDraftID = run.draft.id
+            portable.navigation = nil
         }
         try portable.validate()
         let data = try portable.checkedPublication()

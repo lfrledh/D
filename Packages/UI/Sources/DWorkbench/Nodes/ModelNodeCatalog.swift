@@ -6,7 +6,7 @@ import Foundation
 public enum ModelNodeCatalog {
     public static let entries: [ModelNodeDescriptor] = [flux] + TextModelProfiles.legacySpecifications.compactMap { spec -> ModelNodeDescriptor? in
         guard let validation = spec.validationKey else { return nil }
-        return qwen(id: spec.profile.id, title: spec.profile.displayTitle, revision: spec.profile.revision,
+        return qwen(id: spec.profile.id, repository: spec.profile.repository, title: spec.profile.displayTitle, revision: spec.profile.revision,
              availability: .workbench, validation: validation)
     } + [
         stableAudio(profile: "sm-music", title: "Stable Audio 3 · Small Music",
@@ -24,14 +24,14 @@ public enum ModelNodeCatalog {
         wan21
     ] + externalVideoEntries + ReleaseModelDescriptors.entries
 
-    private static func qwen(id: String, title: String, revision: String,
+    private static func qwen(id: String, repository: String, title: String, revision: String,
                              availability: ModelNodeAvailability, validation: String) -> ModelNodeDescriptor {
         ModelNodeDescriptor(
             id: id,
             modality: .text,
             title: title,
             summary: "modelNode.owned.c010",
-            modelIdentity: id,
+            modelIdentity: repository,
             revision: revision,
             engine: "mlx.text · MLX / MLXLLM / MLXLMCommon 3.31.4 · qwen2-text/1",
             device: "modelNode.owned.c011",
