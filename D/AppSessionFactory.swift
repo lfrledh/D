@@ -99,21 +99,27 @@ enum AppSessionFactory {
                 videoAdapters.append(.init(profile: profile, validateModel: { try await implementation.validateModel(at: $0) }))
             }
         }
-        let pitchBackend: PitchAnalysisBackend?
-        let pitchReference: ModelReference?
+        var pitchBackend: PitchAnalysisBackend?
+        let pitchReference: ModelReference? = nil
         if let engine = bundledPitchEngine {
-            try engine.confirmUnchanged()
-            pitchBackend = try PitchAnalysisBackend(configuration: .init(pythonExecutable: engine.pythonExecutable,
-                providerScript: engine.providerScript, bundledCore: engine.vendorDirectory.appendingPathComponent("core.py"),
-                artifactDirectory: artifactDirectory, accessBootstrapRoot: audioAccessRoot))
-            pitchReference = nil
-            modelAdapters.append(.init(kind: .pitch, modelRevision: PitchAnalysisRequest.modelSHA256,
-                operationID: "d.music.pitch", title: "SwiftF0 0.1.2 · CPU", backendID: "cpu.pitch.swift-f0",
-                validateModel: { directory in
-                    try engine.confirmUnchanged()
-                    return try PitchAnalysisBackend.validateModel(at: directory)
-                }))
-        } else { pitchBackend = nil; pitchReference = nil }
+            do {
+                try engine.confirmUnchanged()
+                pitchBackend = try PitchAnalysisBackend(configuration: .init(pythonExecutable: engine.pythonExecutable,
+                    providerScript: engine.providerScript, bundledCore: engine.vendorDirectory.appendingPathComponent("core.py"),
+                    artifactDirectory: artifactDirectory, accessBootstrapRoot: audioAccessRoot))
+                modelAdapters.append(.init(kind: .pitch, modelRevision: PitchAnalysisRequest.modelSHA256,
+                    operationID: "d.music.pitch", title: "SwiftF0 0.1.2 · CPU", backendID: "cpu.pitch.swift-f0",
+                    validateModel: { directory in
+                        try engine.confirmUnchanged()
+                        return try PitchAnalysisBackend.validateModel(at: directory)
+                    }))
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                // The user may have updated the bundle between bootstrap and opening
+                // another project. Never publish the adapter for a rejected engine.
+                NSLog("D pitch backend unavailable after validation (code %d)", (error as NSError).code)
+            }
+        }
         var backends: [any InferenceBackend] = [backend, textBackend, vlmBackend, devBackend]
         if let pitchBackend { backends.append(pitchBackend) }
         if let videoBackend { backends.append(videoBackend) }

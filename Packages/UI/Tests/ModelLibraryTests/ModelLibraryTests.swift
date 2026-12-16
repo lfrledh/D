@@ -6,6 +6,62 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    @Test func missingLocalComponentIsSpecificOnlyForUniqueLayout() async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let dependencies = f.entry.files + [ModelFile(path: "README.md", size: 123, sha256: String(repeating: "a", count: 64))]
+        func entry(_ id: String) -> ModelCatalogEntry {
+            ModelCatalogEntry(id: id, title: id, repository: "fixture/" + id, revision: f.entry.revision,
+                              files: dependencies, imageProfile: .flux2Klein)
+        }
+        let model = entry("first")
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [model, entry("second")])
+        do {
+            _ = try await library.inspectLocalCandidates(at: f.source, catalogID: model.id, validatePrepared: nil)
+            Issue.record("Incomplete installation")
+        } catch let problem as ModelLibraryError {
+            #expect(problem.presentation.code == "modelManagement.local.missingComponent")
+            #expect(problem.presentation.arguments == ["model": model.title, "file": "README.md"])
+        }
+        do {
+            _ = try await library.inspectLocalCandidates(at: f.source, validatePrepared: nil)
+            Issue.record("Ambiguous installation")
+        } catch let problem as ModelLibraryError {
+            #expect(problem.presentation.code == "modelManagement.local.noSupportedModel")
+        }
+        #expect(await library.snapshot().records.isEmpty)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_VLM_MODEL"] != nil))
+    func pinnedIncomplete9BFolderAndWrongDigestAreDistinct() async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let origin = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_VLM_MODEL"]))
+        let catalog = try ModelCatalog.entries()
+        let model = try #require(catalog.first { $0.id == "qwen35-9b-q4" })
+        let qa = f.root.appendingPathComponent("selected")
+        try FileManager.default.createDirectory(at: qa, withIntermediateDirectories: false)
+        for item in model.files where item.path != "README.md" {
+            try #require(!item.path.contains("/"))
+            let source = origin.appendingPathComponent(item.path), dest = qa.appendingPathComponent(item.path)
+            try #require(clonefile(source.path, dest.path, 0) == 0)
+        }
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: catalog)
+        do {
+            _ = try await library.inspectLocalCandidates(at: qa, validatePrepared: nil)
+            Issue.record("Incomplete installation")
+        } catch let problem as ModelLibraryError {
+            #expect(problem.presentation.code == "modelManagement.local.missingComponent")
+            #expect(problem.presentation.arguments == ["model": model.title, "file": "README.md"])
+        }
+        let missing = try #require(model.files.first { $0.path == "README.md" })
+        try Data(repeating: 0, count: Int(missing.size)).write(to: qa.appendingPathComponent(missing.path), options: .withoutOverwriting)
+        let matches = try await library.inspectLocalCandidates(at: qa, validatePrepared: nil)
+        #expect(matches.map(\.catalogID) == [model.id])
+        await #expect(throws: ModelLibraryError.self) { _ = try await library.registerExisting(at: qa, catalogID: model.id) }
+        #expect(await library.snapshot().records.allSatisfy { $0.state != .installed })
+    }
+
     private func expectSameVerifiedSource(_ library: ModelLibrary, id: ModelID,
                                           fixture: LibraryFixture, before: ModelRequiredTree? = nil) async throws {
         let resolved = try await library.resolve(id).directory

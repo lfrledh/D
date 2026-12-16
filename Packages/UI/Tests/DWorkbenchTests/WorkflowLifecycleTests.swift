@@ -4412,6 +4412,20 @@ extension WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func templatePlanningRequiresAnOfferedLanguageModel() async throws {
+        let (_, store, _, c) = try await fixture()
+        c.addBlankGraph()
+        let before = c.graphs.count
+        let supplied = WorkflowModelRoutes.offersOperation("d.model.language")
+        #expect(c.canAddLanguageExample(.images) == supplied)
+        #expect(c.canAddLanguageExample(.multimodal) == supplied)
+        #expect(c.canAddLanguageExample(.data))
+        c.addLanguageExample(.images)
+        #expect(c.graphs.count == before + (supplied ? 1 : 0))
+        try await c.close()
+        try await store.close()
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_B4_NATIVE_FIXTURE"] != nil))
     func b4PrepareNativeProgramProject() async throws {
         let (_, store, engine, c) = try await fixture()
@@ -4605,6 +4619,118 @@ extension WorkflowLifecycleTests {
 }
 
 extension WorkflowLifecycleTests {
+    /// A separate testing-helper per invocation. Only a UUID beneath the private QA
+    /// root may be opened. The parent can interrupt *its own* child after the marker.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_R2_CHILD"] != nil))
+    func isolatedStoreLifetime() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let privateRoot = try #require(env["D_TEST_TEMP_DIR"])
+        let token = try #require(UUID(uuidString: env["D_R2_CHILD"] ?? ""))
+        let base = URL(fileURLWithPath: privateRoot).appendingPathComponent("QA-" + token.uuidString)
+        let project = base.appendingPathComponent("Test.dproject")
+        let action = try #require(env["D_R2_ACTION"])
+        let clock = ContinuousClock()
+        let start = clock.now
+        if action == "temporary" {
+            let cache = try await ChatTemporaryStorage.create(in: base)
+            let chat = ChatSession(title: "Temporary")
+            var state = ChatState()
+            state.sessions = [chat]
+            state.selectedSessionID = chat.id
+            try await cache.store.saveChatState(state, expectedRevision: 0)
+            try Data("\(getpid()) \(action)".utf8).write(to: base.appendingPathComponent("checkpoint"), options: .withoutOverwriting)
+            try await Task.sleep(for: .seconds(10))
+            try await cache.store.close()
+            throw WorkflowIssue("Child was not interrupted")
+        }
+        if action == "recoverTemp" { try await ChatTemporaryStorage.recoverAbandoned(in: base) }
+        let store: ProjectStore
+        if action == "initialize" {
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: false)
+            store = try await ProjectStore.create(at: project, name: token.uuidString)
+        } else {
+            store = try await ProjectStore.open(at: project)
+            try #require(await store.snapshot().name == token.uuidString)
+        }
+        let engine = WorkflowFixtureEngine(directory: store.artifactDirectory)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text",
+            imageCapability: .scalableKlein4B)
+        let c = WorkflowController(services: WorkflowServices(store: store, session: session,
+            defaultIdentity: { _ in "unavailable" }, resolveText: { throw WorkflowIssue("unexpected") },
+            resolveImage: { throw WorkflowIssue("unexpected") }))
+        await c.load()
+        let loaded = clock.now
+        let prior = c.runs.count
+        switch action {
+        case "initialize":
+            c.addBlankGraph()
+            c.addNode(operationID: "d.value.input")
+            let id = try #require(c.graph?.nodes.first?.id)
+            c.setDataConfiguration(nodeID: id, value: .init(value: .text("fixed")))
+        case "run":
+            let id = try #require(c.graph?.nodes.first { $0.operationID == "d.value.input" }?.id)
+            await c.run(target: id, only: false)
+            try #require(c.errorMessage == nil && c.runs.count == prior + 1 && c.runs.last?.status == .completed)
+        case "archive":
+            let at = base.appendingPathComponent("saved.dbackup")
+            let directory = project.appendingPathComponent("Workflows")
+            var remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path).count - 3
+            try #require(remaining >= 198)
+            var batch = 0
+            while remaining > 0 {
+                let url = batch == 0 ? at : base.appendingPathComponent("saved-\(batch).dbackup")
+                let ticket = try #require(try await store.archiveEarlierSnapshots(at: url))
+                try #require(ticket.count == min(remaining, 256))
+                let removed = try await store.retireArchivedSnapshots(ticket)
+                try #require(removed == ticket.count)
+                remaining -= removed
+                batch += 1
+            }
+            try #require(try await store.archiveEarlierSnapshots(at: base.appendingPathComponent("none.dbackup")) == nil)
+            let copy = base.appendingPathComponent("Recovered.dproject")
+            _ = try await ProjectStore.restoreBackup(at: at, to: copy)
+            let restored = try await ProjectStore.open(at: copy)
+            var old = try #require(try await restored.workflowState().archive)
+            try #require(old.runs.count == prior)
+            old.graphs[0].name = "Restored"
+            _ = try await restored.saveWorkflow(graphs: old.graphs, runs: old.runs, expectedRevision: old.revision)
+            try await restored.close()
+            let saved = try await ProjectStore.open(at: copy)
+            try #require(try await saved.workflowState().archive?.graphs.first?.name == "Restored")
+            try await saved.close()
+        case "read", "recoverTemp":
+            try #require(c.graph?.nodes.count == 1 && c.errorMessage == nil)
+        case "assetDurable", "snapshotDurable", "beforeManifest", "manifestPublished":
+            let marker = base.appendingPathComponent("checkpoint")
+            _ = try await store.publishWorkflowAsset(data: Data("owned".utf8), mediaType: "text/plain",
+                metadata: .init(), name: "Test", parents: [], operationID: "d.text.input",
+                stepID: nil, request: nil, details: [:], assetID: UUID(), checkpoint: { point in
+                    guard String(describing: point) == action else { return }
+                    try Data("\(getpid()) \(action)".utf8).write(to: marker, options: .withoutOverwriting)
+                    Thread.sleep(forTimeInterval: 10)
+                    throw WorkflowIssue("Child was not interrupted")
+                })
+            Issue.record("Checkpoint not reached")
+        default: throw WorkflowIssue("Unexpected child action")
+        }
+        let before = clock.now
+        try await c.close()
+        try await store.close()
+        let done = clock.now
+        #expect(await engine.requests.isEmpty)
+        var io = rusage_info_v2()
+        let rc = withUnsafeMutablePointer(to: &io) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(getpid(), RUSAGE_INFO_V2, $0)
+            }
+        }
+        try #require(rc == 0)
+        print("QA-LIFE", getpid(), prior, io.ri_diskio_byteswritten, start.duration(to: loaded),
+              loaded.duration(to: before), before.duration(to: done))
+    }
+
     @Test func crossLaunchRunAndNoEditGrowth() async throws {
         let (base, original, _, first) = try await fixture()
         first.addBlankGraph()

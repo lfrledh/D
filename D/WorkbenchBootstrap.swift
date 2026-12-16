@@ -162,6 +162,13 @@ final class WorkbenchBootstrap {
                     libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
                 }
             }
+            if case .ordinary = context {
+                await Self.finishCleanup(.temporaryChat) {
+                    let parent = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                        appropriateFor: nil, create: false).appendingPathComponent("D/TemporaryChats", isDirectory: true)
+                    try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+                }
+            }
             languageStore = UILanguageStore(settings: settings, directory: libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("LanguagePacks", isDirectory: true))
             nodeTags = ModelNodeTagStore(settings: settings)
@@ -188,68 +195,40 @@ final class WorkbenchBootstrap {
             catch { sharedLibraryIssue = WorkflowIssue("资料整理记录无法读取，已保留原件：" + error.localizedDescription, code: "metadata.failure.startup", arguments: WorkflowIssue.causeArguments(for: error)) }
             let accessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("AudioProcessAccess", isDirectory: true)
-            let availability = Self.prepareAudioEngine(resolve: {
-                guard let resources = Bundle.main.resourceURL else { return nil }
-                return try BundledAudioEngine.resolve(resourceDirectory: resources)
-            }, prepareAccess: {
-                try FileManager.default.createDirectory(at: accessRoot, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            })
-            let engine = availability.engine
-            let musicAvailability = Self.prepareAudioEngine(resolve: {
-                guard let resources = Bundle.main.resourceURL else { return nil }
-                return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .mrt2Music)
-            }, prepareAccess: {
-                try FileManager.default.createDirectory(at: accessRoot, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            })
-            let aceAvailability = Self.prepareAudioEngine(resolve: {
-                guard let resources = Bundle.main.resourceURL else { return nil }
-                return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .aceMusic)
-            }, prepareAccess: {
-                try FileManager.default.createDirectory(at: accessRoot, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            })
-            let musicEngine = musicAvailability.engine
-            let issues = [availability.issue, musicAvailability.issue, aceAvailability.issue].compactMap { $0 }
-            audioEngineIssues = issues
             let videoAccessRoot = libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("VideoProcessAccess", isDirectory: true)
-            var resolvedVideo: BundledAudioEngine?
-            do {
-                resolvedVideo = try Bundle.main.resourceURL.flatMap {
-                    try BundledAudioEngine.resolve(resourceDirectory: $0, family: .video)
+            let resources = Bundle.main.resourceURL
+            // Resolve one family at a time. File walks and hashing do not own the main actor.
+            func scan(_ family: BundledAudioEngine.Family, _ directory: URL,
+                      _ code: String = "app.engine.audioUnavailable") async throws
+                -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
+                try Task.checkCancellation()
+                let job = Task.detached(priority: .userInitiated) {
+                    Self.prepareAudioEngine(failureCode: code, resolve: {
+                        guard let resources else { return nil }
+                        return try BundledAudioEngine.resolve(resourceDirectory: resources, family: family)
+                    }, prepareAccess: {
+                        try Task.checkCancellation()
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                            attributes: [.posixPermissions: 0o700])
+                    })
                 }
-                if resolvedVideo != nil {
-                    try FileManager.default.createDirectory(at: videoAccessRoot, withIntermediateDirectories: true,
-                        attributes: [.posixPermissions: 0o700])
-                }
-                videoEngineIssues = []
-            } catch {
-                resolvedVideo = nil
-                videoEngineIssues = [.init(error.localizedDescription, code: "app.engine.videoUnavailable", arguments: WorkflowIssue.causeArguments(for: error))]
+                let value = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+                try Task.checkCancellation()
+                guard !isTerminating else { throw CancellationError() }
+                return value
             }
-            let externalVideoAvailability = Self.prepareAudioEngine(failureCode: "app.engine.externalVideoUnavailable", resolve: {
-                guard let resources = Bundle.main.resourceURL else { return nil }
-                return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .externalVideo)
-            }, prepareAccess: {
-                try FileManager.default.createDirectory(at: videoAccessRoot, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            })
-            if let issue = externalVideoAvailability.issue {
-                videoEngineIssues.append(issue)
-            }
-            let videoEngine = resolvedVideo
-            let pitchAvailability = Self.prepareAudioEngine(failureCode: "app.engine.pitchUnavailable", resolve: {
-                guard let resources = Bundle.main.resourceURL else { return nil }
-                return try BundledAudioEngine.resolve(resourceDirectory: resources, family: .pitch)
-            }, prepareAccess: {
-                try FileManager.default.createDirectory(at: accessRoot, withIntermediateDirectories: true,
-                    attributes: [.posixPermissions: 0o700])
-            })
-            if let issue = pitchAvailability.issue {
-                audioEngineIssues.append(issue)
-            }
+            let availability = try await scan(.stableAudio, accessRoot)
+            let engine = availability.engine
+            let musicAvailability = try await scan(.mrt2Music, accessRoot)
+            let musicEngine = musicAvailability.engine
+            let aceAvailability = try await scan(.aceMusic, accessRoot)
+            let videoAvailability = try await scan(.video, videoAccessRoot, "app.engine.videoUnavailable")
+            let videoEngine = videoAvailability.engine
+            let externalVideoAvailability = try await scan(.externalVideo, videoAccessRoot, "app.engine.externalVideoUnavailable")
+            let pitchAvailability = try await scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
+            audioEngineIssues = [availability.issue, musicAvailability.issue, aceAvailability.issue, pitchAvailability.issue].compactMap { $0 }
+            videoEngineIssues = [videoAvailability.issue, externalVideoAvailability.issue].compactMap { $0 }
             let wanPreparation: (@Sendable (URL, URL) async throws -> Void)?
             if let videoEngine, let script = videoEngine.videoPreparationScript {
                 let preparer = try WanModelPreparation(configuration: .init(pythonExecutable: videoEngine.pythonExecutable,
@@ -387,7 +366,7 @@ final class WorkbenchBootstrap {
     }
 
     /// Audio deployment failure must leave projects and other modalities available.
-    static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
+    nonisolated static func prepareAudioEngine(failureCode: String = "app.engine.audioUnavailable", resolve: () throws -> BundledAudioEngine?,
                                    prepareAccess: () throws -> Void)
         -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
         do {

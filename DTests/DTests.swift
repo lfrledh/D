@@ -151,6 +151,19 @@ struct AudioDeploymentIsolationTests {
         await session.shutdown()
     }
 
+    @Test func changedPitchEngineDoesNotBlockOtherBackends() async throws {
+        let fixture = try TinyBundledEngine(family: .pitch)
+        defer { fixture.remove() }
+        try fixture.engine.confirmUnchanged()
+        try Data("changed".utf8).write(to: fixture.engine.providerScript)
+        #expect(throws: (any Error).self) { try fixture.engine.confirmUnchanged() }
+        let session = try await AppSessionFactory.makeSession(artifactDirectory: fixture.root.appendingPathComponent("tasks"),
+            audioAccessRoot: fixture.root.appendingPathComponent("access"), bundledPitchEngine: fixture.engine)
+        #expect(session.textBackendID != nil)
+        #expect(session.pitchBackendID == nil)
+        await session.shutdown()
+    }
+
     @Test func engineChangedAfterStartupDoesNotPreventProjectSession() async throws {
         let fixture = try TinyBundledEngine()
         defer { fixture.remove() }
@@ -183,7 +196,7 @@ private struct TinyBundledEngine {
         let music = family == .mrt2Music
         let bundle = resources.appendingPathComponent(family.directory)
         let provider = family.script
-        let files = family == .externalVideo ? [
+        let files = family == .pitch ? family.required : family == .externalVideo ? [
             "python/bin/python3", "provider/app_video_driver.py", "provider/d_audio_access.py",
             "model-manifests/h3-fl2va-bf16.json", "native/h3", "native/h3_shaders.metal", "native/ffmpeg", "native/ffprobe",
             "provider/Resources/h3-fl2va-bf16.json", "provider/Resources/ltx23-bf16.json", "provider/Resources/ltx23-q8-test.json",

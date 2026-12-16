@@ -75,6 +75,31 @@ struct ChatTemporaryTests {
         try await owner.endTemporaryChat()
         #expect(await owner.cancelAndCloseProject())
     }
+    @Test func abandonedTemporaryChatMustNotConsumeAnActiveSessionOrUnknownSibling() async throws {
+        let (_, store, parent, _) = try await fixture()
+        let other = try await ChatTemporaryStorage.create(in: parent)
+        let unknown = parent.appendingPathComponent("TemporaryChat-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: unknown, withIntermediateDirectories: false)
+        try Data("untouched".utf8).write(to: unknown.appendingPathComponent("original"))
+        var abandoned: ChatTemporaryStorage? = try await ChatTemporaryStorage.create(in: parent)
+        let path = try #require(abandoned?.root)
+        let session = ChatSession(title: "Recovery check")
+        var state = ChatState()
+        state.sessions = [session]
+        state.selectedSessionID = session.id
+        try await abandoned?.store.saveChatState(state, expectedRevision: 0)
+        try await abandoned?.store.close()
+        abandoned = nil
+        let resumed = try await ChatTemporaryStorage.create(in: parent)
+        #expect(!FileManager.default.fileExists(atPath: path.path))
+        #expect(try Data(contentsOf: unknown.appendingPathComponent("original")) == Data("untouched".utf8))
+        #expect(try await other.store.chatState().sessions.isEmpty)
+        for item in [other, resumed] {
+            try await item.store.close()
+            try item.discardClosedStore()
+        }
+        try await store.close()
+    }
     @Test func cleanupUnlinksOwnedLinkAndPreservesExternalTarget() async throws {
         let (_, store, parent, _) = try await fixture()
         let owned = try await ChatTemporaryStorage.create(in: parent)

@@ -1179,7 +1179,13 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         undoStack.append(editSnapshot); redoStack = []; graphs.append(next); selectedGraphID = next.id; selectedNodeID = next.nodes.first?.id
     }
     public func canAddLanguageExample(_ choice: WorkflowLanguageExample) -> Bool {
-        canEditCanvas && (choice != .multimodal || WorkflowModelRoutes.offersOperation("d.model.language"))
+        guard canEditCanvas else { return false }
+        switch choice {
+        case .images, .multimodal:
+            // The image template invokes a required JSON planning tool.
+            return WorkflowModelRoutes.offersOperation("d.model.language")
+        case .data, .music: return true
+        }
     }
     public func addLanguageExample(_ choice: WorkflowLanguageExample) {
         guard canAddLanguageExample(choice) else { return }

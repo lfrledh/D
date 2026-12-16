@@ -201,6 +201,7 @@ struct BundledAudioEngine: Sendable {
         var declared: [String: DeclaredFile] = [:]
         var aggregate: Int64 = 0
         for value in values {
+            try Task.checkCancellation()
             guard let file = value as? [String: Any], let path = file["path"] as? String,
                   let size = strictInteger(file["sizeBytes"]), let digest = file["sha256"] as? String,
                   let executable = strictBoolean(file["executable"]) else {
@@ -230,6 +231,7 @@ struct BundledAudioEngine: Sendable {
             throw DeploymentError.invalid("engine contains missing or undeclared regular files")
         }
         for (path, declaration) in declared {
+            try Task.checkCancellation()
             guard let metadata = actual[path], metadata.size == declaration.size else {
                 throw DeploymentError.invalid("size differs for \(path)")
             }
@@ -319,6 +321,7 @@ struct BundledAudioEngine: Sendable {
         }
         var result: [String: Entry] = [:]
         while let url = enumerator.nextObject() as? URL {
+            try Task.checkCancellation()
             let path = url.path
             guard path.hasPrefix(root.path + "/") else { throw DeploymentError.invalid("engine enumeration escaped root") }
             let relative = String(path.dropFirst(root.path.count + 1))
@@ -363,6 +366,7 @@ struct BundledAudioEngine: Sendable {
         defer { try? handle.close() }
         var result = Data()
         while true {
+            try Task.checkCancellation()
             let block = try handle.read(upToCount: min(1024 * 1024, limit + 1)) ?? Data()
             if block.isEmpty { break }
             guard result.count <= limit - block.count else { throw DeploymentError.invalid("\(url.lastPathComponent) exceeds its size limit") }
@@ -377,6 +381,7 @@ struct BundledAudioEngine: Sendable {
         var digest = SHA256()
         var count: Int64 = 0
         while true {
+            try Task.checkCancellation()
             let block = try handle.read(upToCount: 1024 * 1024) ?? Data()
             if block.isEmpty { break }
             guard count <= expected.size - Int64(block.count) else { throw DeploymentError.invalid("file grew while hashing") }

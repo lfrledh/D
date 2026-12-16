@@ -77,7 +77,7 @@ struct LowMemoryWorkflowTests {
             let owner = LowMemoryDecisionStore(settings: settings); owner.setPreference(preference)
             let backend = MemoryRecordBackend()
             let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 50), decideLowMemory: { try await owner.decide($0) })
-            let service = service(store: store, runtime: runtime)
+            let service = service(store: store, runtime: runtime, operationID: "d.text.rewrite")
             var node = try #require(WorkflowRegistry.standard.operation("d.text.rewrite")).definition.makeNode()
             node.parameters["modelID"] = .text("text:fixture"); node.parameters["fallbackText"] = .text("original")
             let context = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: [:])
@@ -125,12 +125,14 @@ struct LowMemoryWorkflowTests {
         value.parameters["loadingStrategy"] = .text("automatic")
         return value
     }
-    private func service(store: ProjectStore, runtime: InferenceRuntime, owner: LowMemoryDecisionStore? = nil) -> WorkflowServices {
+    private func service(store: ProjectStore, runtime: InferenceRuntime, owner: LowMemoryDecisionStore? = nil,
+                         operationID: String = WorkflowModelRoutes.qwen35) -> WorkflowServices {
         let session = WorkbenchSession(engine: runtime, backendID: "memory.fixture",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in }, lowMemoryDecisions: owner)
         return WorkflowServices(store: store, session: session) { _, identity in
-            .init(identity: identity, reference: .init(directory: store.rootURL, revision: "fixture"), backendID: "memory.fixture", operationID: WorkflowModelRoutes.qwen35,
-                textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024, profile: TextExecutionCapability.qwen35VLMProfile))
+            .init(identity: identity, reference: .init(directory: store.rootURL, revision: "fixture"), backendID: "memory.fixture", operationID: operationID,
+                textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
+                    profile: operationID == "d.text.rewrite" ? TextExecutionCapability.qwen2Profile : TextExecutionCapability.qwen35VLMProfile))
         }
     }
     private func root() throws -> URL {

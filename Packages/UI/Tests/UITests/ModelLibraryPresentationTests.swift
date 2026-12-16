@@ -563,7 +563,7 @@ extension ModelLibraryPresentationTests {
         let bytes = Data(repeating: 0x41, count: 4096), transport = PresentationTransfer(), engine = PreparationNoInference()
         let entry = ModelCatalogEntry(id: fixed.id, title: "Tiny integration fixture", repository: "fixture/project", revision: fixed.revision,
             files: [.init(path: "payload.bin", size: UInt64(bytes.count), sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())],
-            workflowProfileID: fixed.workflowProfileID, workflowIdentity: fixed.workflowIdentity)
+            imageProfile: fixed.imageProfile, workflowProfileID: fixed.workflowProfileID, workflowIdentity: fixed.workflowIdentity)
         let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"), catalog: [entry], transport: transport)
         try await library.configureRoot(at: root)
         let suite = "D.NodePreparation." + UUID().uuidString

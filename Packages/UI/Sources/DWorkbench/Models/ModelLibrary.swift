@@ -3002,6 +3002,38 @@ extension ModelLibrary {
                     preparationBytes: try ModelACEPreparation.supports(entry) ? ModelACEPreparation.estimatedDerivedBytes(in: directory) : nil))
             }
         }
+        if matches.isEmpty, !prepared {
+            // Offer a repair hint only. Never register, select or bypass a digest on a near match.
+            var hints = [(entry: ModelCatalogEntry, file: String)]()
+            var pathError: ModelLibraryError?
+            for entry in entries where !entry.localPreparedOnly && Self.localVideoProfile(entry) == nil && entry.files.count >= 2 {
+                var missing: String?
+                var consistent = true
+                for item in entry.files {
+                    try Task.checkCancellation()
+                    do {
+                        if try directory.fileIdentity(item.path).size != Int64(item.size) {
+                            consistent = false
+                            break
+                        }
+                    } catch ModelLibraryError.fileAccess(_, ENOENT, _, _) {
+                        if missing != nil { consistent = false; break }
+                        missing = item.path
+                    } catch let error as ModelLibraryError {
+                        pathError = pathError ?? error
+                        consistent = false
+                        break
+                    }
+                }
+                if consistent, let missing { hints.append((entry, missing)) }
+            }
+            if let error = pathError { throw error }
+            if hints.count == 1, let hint = hints.first {
+                throw ModelLibraryError.unavailable("Missing \(hint.file) for \(hint.entry.id)",
+                    presentationCode: "modelManagement.local.missingComponent",
+                    arguments: ["model": hint.entry.title, "file": hint.file])
+            }
+        }
         guard !matches.isEmpty else { throw ModelLibraryError.unsupportedLocalFiles }
         return matches
     }

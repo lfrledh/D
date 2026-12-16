@@ -72,13 +72,24 @@ public actor ProjectStore {
         let archive: WorkflowArchive
     }
     private var validatedWorkflowRead: ValidatedWorkflowRead?
-    // Only successful commits made by this open store are eligible for
-    // retirement. A directory scan or a generation UUID is not ownership.
-    private struct OwnedWorkflowSnapshot {
+    // The recovery receipts are kept in the app's private cache, never read from a project.
+    // A missing receipt forfeits cleanup rights. It cannot invalidate a saved work.
+    fileprivate struct OwnedWorkflowSnapshot: Codable, Sendable, Equatable {
         let pointer: WorkflowSnapshotPointer
         let identity: AssetFileFingerprint
+        let seed: Bool
     }
-    private var recentWorkflowWrites: [OwnedWorkflowSnapshot] = []
+    private let archiveOwner = UUID()
+    public struct HistoryArchive: Sendable {
+        public let backup: ProjectBackupReceipt
+        public let bytes: Int
+        public var count: Int { targets.count }
+        fileprivate let owner: UUID
+        fileprivate let targets: [OwnedWorkflowSnapshot]
+        fileprivate let plan: ProjectBackupPlan
+        fileprivate let generation: WorkflowSnapshotPointer
+        fileprivate let ledger: String
+    }
     private let quickStoreID = UUID()
     private let quickLegacyOwnerID = UUID()
     private var quickLegacyWriteToken: QuickCreationWriteToken?
@@ -3746,44 +3757,202 @@ extension ProjectStore {
         return data
     }
 
-    /// Keep the current generation and a complete predecessor. Project backups
-    /// capture their own inline snapshot. Never follow links, adopt existing
-    /// files, or retire anything across a gap in this store's own commits.
+    /// Local-only publisher evidence. A restored package cannot bring its own
+    /// authority to discard files. Bounded, disposable, and scoped to this installation.
+    private func historyLedger(_ directory: Int32) throws -> URL {
+        var root = stat(), folder = stat()
+        guard fstat(rootFD, &root) == 0, fstat(directory, &folder) == 0 else { throw ProjectFiles.error() }
+        let binding = "\(manifest.id):\(manifest.effectiveInstanceID):\(root.st_dev):\(root.st_ino):\(folder.st_dev):\(folder.st_ino)"
+        let base: URL
+        #if DEBUG
+        if let qa = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] {
+            base = URL(fileURLWithPath: qa, isDirectory: true)
+        } else {
+            base = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        }
+        #else
+        base = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        #endif
+        let cache = base.appendingPathComponent("D/WorkflowReceipts-v1", isDirectory: true)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        return cache.appendingPathComponent(Self.workflowHash(Data(binding.utf8)) + ".json")
+    }
+
+    private func ledgerEntries(_ url: URL) throws -> [OwnedWorkflowSnapshot] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        let fd = try ProjectFiles.openDirectory(url.deletingLastPathComponent())
+        defer { Darwin.close(fd) }
+        try Self.requireExternalParent(fd, outside: rootFD)
+        let data = try ProjectFiles.read(relative: url.lastPathComponent, in: fd, limit: 4 * 1024 * 1024)
+        let items = try JSONDecoder().decode([OwnedWorkflowSnapshot].self, from: data)
+        guard items.count <= 8192, Set(items.map { $0.pointer.generation }).count == items.count else {
+            throw ProjectStoreError.externalModification
+        }
+        return items
+    }
+
+    private func saveLedger(_ entries: [OwnedWorkflowSnapshot], to url: URL) throws {
+        let data = try JSONEncoder().encode(entries.suffix(8192))
+        guard data.count <= 4 * 1024 * 1024 else { throw ProjectStoreError.externalModification }
+        let path = try ProjectFiles.openDirectory(url.deletingLastPathComponent())
+        defer { Darwin.close(path) }
+        let fd = openat(path, ".", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_DIRECTORY)
+        guard fd >= 0 else { throw ProjectFiles.error() }
+        defer { Darwin.close(fd) }
+        try Self.requireExternalParent(fd, outside: rootFD)
+        let replacesReceipt = FileManager.default.fileExists(atPath: url.path)
+        try ProjectFiles.publish(in: fd, name: url.lastPathComponent, replacing: replacesReceipt) { file in
+            try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: file) }
+        }
+    }
+
     private func trackWorkflowCommit(_ pointer: WorkflowSnapshotPointer, written: AssetFileFingerprint?,
                                      previous: WorkflowSnapshotPointer?, directory: Int32) {
-        func fingerprint(_ item: WorkflowSnapshotPointer) -> AssetFileFingerprint? {
+        guard !isTemporaryChatStorage, let written, manifest.workflowSnapshot == pointer,
+              let url = try? historyLedger(directory), var entries = try? ledgerEntries(url) else { return }
+        var info = stat()
+        guard fstatat(directory, pointer.generation.uuidString + ".json", &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              info.st_ino == written.inode, info.st_dev == written.device,
+              info.st_size == pointer.byteCount else { return }
+        if entries.last?.pointer != previous { entries = [] }
+        entries.append(.init(pointer: pointer, identity: .init(info), seed: entries.isEmpty))
+        try? saveLedger(entries, to: url)
+    }
+
+    // macOS may give every newly created file system provenance. It is not
+    // portable user data. A Finder tag, resource fork or any other attribute
+    // makes the old snapshot ineligible for byte-only archiving.
+    private func plainSnapshot(_ descriptor: Int32) -> Bool {
+        var list = [UInt8](repeating: 0, count: 256)
+        let n = list.withUnsafeMutableBytes { raw in
+            flistxattr(descriptor, raw.baseAddress?.assumingMemoryBound(to: CChar.self), raw.count, 0)
+        }
+        return n == 0 || (n > 0 && Array(list.prefix(n)) == Array("com.apple.provenance\0".utf8))
+    }
+
+    private func historySelection(_ directory: Int32) throws -> (URL, [OwnedWorkflowSnapshot], [OwnedWorkflowSnapshot]) {
+        try Task.checkCancellation()
+        try checkLocation()
+        try verifyUnchangedManifest()
+        var held = stat(), current = stat()
+        guard !isClosed, !isTemporaryChatStorage, pendingManifest == nil, chatPendingBytes == nil,
+              quickPendingPublication == nil, fstat(lockFD, &held) == 0, held.st_nlink == 1,
+              fstatat(rootFD, ".project.lock", &current, AT_SYMLINK_NOFOLLOW) == 0,
+              held.st_ino == current.st_ino, held.st_dev == current.st_dev,
+              fstat(directory, &held) == 0, fstatat(rootFD, "Workflows", &current, AT_SYMLINK_NOFOLLOW) == 0,
+              held.st_ino == current.st_ino, held.st_dev == current.st_dev else { throw ProjectStoreError.externalModification }
+        let url = try historyLedger(directory)
+        let all = try ledgerEntries(url)
+        guard all.count > 2, all.last?.pointer == manifest.workflowSnapshot else { return (url, all, []) }
+        var protected = Set<UUID>()
+        var assets = manifest.assets
+        let listing = openat(rootFD, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard listing >= 0 else { throw ProjectFiles.error() }
+        defer { Darwin.close(listing) }
+        for name in try ProjectFiles.directoryNames(listing) where name.hasPrefix("project.v") && name.hasSuffix(".backup.json") {
+            let bytes = try ProjectFiles.read(relative: name, in: rootFD, limit: 32 * 1024 * 1024)
+            let old = try JSONDecoder().decode(ProjectManifest.self, from: bytes)
+            if let prior = old.workflowSnapshot { protected.insert(prior.generation) }
+            assets += old.assets
+        }
+        let paths = Set(assets.map { $0.relativePath.lowercased() })
+        let links = assets.flatMap { $0.fileLocations?.locations ?? [] }
+        func valid(_ item: OwnedWorkflowSnapshot, requirePlain: Bool) -> Bool {
+            let pointer = item.pointer
+            guard (1...32 * 1024 * 1024).contains(pointer.byteCount),
+                  let file = try? ProjectFiles.openRelativeFile(pointer.generation.uuidString + ".json", in: directory) else { return false }
+            defer { Darwin.close(file) }
             var info = stat()
-            guard fstatat(directory, item.generation.uuidString + ".json", &info, AT_SYMLINK_NOFOLLOW) == 0,
-                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size == item.byteCount else { return nil }
-            return .init(info)
+            guard fstat(file, &info) == 0, item.identity == AssetFileFingerprint(info),
+                  !requirePlain || plainSnapshot(file),
+                  let bytes = try? ProjectFiles.read(relative: pointer.relativePath, in: rootFD, limit: pointer.byteCount),
+                  bytes.count == pointer.byteCount else { return false }
+            return Self.workflowHash(bytes) == pointer.sha256
         }
-        guard let identity = fingerprint(pointer), let written,
-              identity.inode == written.inode, identity.device == written.device,
-              identity.byteCount == written.byteCount else { recentWorkflowWrites = []; return }
-        if recentWorkflowWrites.last?.pointer != previous { recentWorkflowWrites = [] }
-        recentWorkflowWrites.append(.init(pointer: pointer, identity: identity))
-        guard recentWorkflowWrites.count > 2 else { return }
-        let oldest = recentWorkflowWrites.removeFirst()
-        guard pendingManifest == nil, manifest.workflowSnapshot == pointer,
-              (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
-        let path = rootURL.appendingPathComponent(oldest.pointer.relativePath).standardizedFileURL
-        for asset in manifest.assets {
-            for location in asset.fileLocations?.locations ?? [] {
-                if location.url?.standardizedFileURL == path ||
-                    (location.fingerprint?.device == oldest.identity.device &&
-                     location.fingerprint?.inode == oldest.identity.inode) { return }
+        guard all.suffix(2).allSatisfy({ valid($0, requirePlain: false) }) else { throw ProjectStoreError.externalModification }
+        var selected = [OwnedWorkflowSnapshot](), bytes = 0
+        for item in all.dropLast(2) {
+            try Task.checkCancellation()
+            let pointer = item.pointer
+            let path = rootURL.appendingPathComponent(pointer.relativePath).standardizedFileURL.path.lowercased()
+            guard !item.seed, !protected.contains(pointer.generation), !paths.contains(pointer.relativePath.lowercased()),
+                  !links.contains(where: { location in
+                      location.url?.standardizedFileURL.path.lowercased() == path ||
+                      (location.fingerprint?.device == item.identity.device && location.fingerprint?.inode == item.identity.inode)
+                  }), valid(item, requirePlain: true) else { continue }
+            if selected.count >= 256 || bytes + pointer.byteCount > 512 * 1024 * 1024 { break }
+            selected.append(item)
+            bytes += pointer.byteCount
+        }
+        return (url, all, selected)
+    }
+
+    /// The UI first asks for a dedicated destination. No file is retired by making a backup.
+    public func archiveEarlierSnapshots(at destination: URL) async throws -> HistoryArchive? {
+        guard manifest.workflowSnapshot != nil else { return nil }
+        let parent = try ProjectFiles.openDirectory(destination.deletingLastPathComponent())
+        defer { Darwin.close(parent) }
+        try Self.requireExternalParent(parent, outside: rootFD)
+        let dir = try ProjectFiles.openRelativeDirectory("Workflows", in: rootFD)
+        defer { Darwin.close(dir) }
+        let (ledger, _, selected) = try historySelection(dir)
+        guard !selected.isEmpty, let generation = manifest.workflowSnapshot else { return nil }
+        let plan = try backupPlan()
+        let extra = selected.map { item in
+            ProjectBackupInput(relativePath: item.pointer.relativePath, sourceURL: rootURL.appendingPathComponent(item.pointer.relativePath),
+                               data: nil, sha256: item.pointer.sha256, byteCount: UInt64(item.pointer.byteCount))
+        }
+        let recovery = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision, files: plan.files + extra,
+                                         modelDependencies: plan.modelDependencies, missing: plan.missing)
+        let receipt = try await ProjectBackup.create(recovery, at: destination, allowIncomplete: false)
+        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: recovery)
+        return HistoryArchive(backup: receipt, bytes: selected.reduce(0) { $0 + $1.pointer.byteCount },
+            owner: archiveOwner, targets: selected, plan: recovery, generation: generation, ledger: ledger.lastPathComponent)
+    }
+
+    /// No actor suspension between the final check and retirement. Move a leaf into
+    /// an exclusive private directory, then check the captured identity again.
+    public func retireArchivedSnapshots(_ ticket: HistoryArchive) async throws -> Int {
+        guard ticket.owner == archiveOwner else { throw ProjectStoreError.externalModification }
+        try await ProjectBackup.verifyRecovery(at: ticket.backup.directory, id: ticket.backup.id, plan: ticket.plan)
+        let dir = try ProjectFiles.openRelativeDirectory("Workflows", in: rootFD)
+        defer { Darwin.close(dir) }
+        let (ledger, all, selected) = try historySelection(dir)
+        guard ledger.lastPathComponent == ticket.ledger, manifest.revision == ticket.plan.revision,
+              manifest.workflowSnapshot == ticket.generation, selected == ticket.targets else { throw ProjectStoreError.externalModification }
+        let destination = try ProjectFiles.openDirectory(ticket.backup.directory)
+        defer { Darwin.close(destination) }
+        try Self.requireExternalParent(destination, outside: rootFD)
+        let container = ".retire-" + UUID().uuidString
+        guard mkdirat(dir, container, 0o700) == 0 else { throw ProjectFiles.error() }
+        let stage = try ProjectFiles.openRelativeDirectory(container, in: dir)
+        defer { Darwin.close(stage); _ = unlinkat(dir, container, AT_REMOVEDIR) }
+        var count = 0
+        for item in selected {
+            try Task.checkCancellation()
+            let file = item.pointer.generation.uuidString + ".json"
+            var info = stat()
+            guard fstatat(dir, file, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_nlink == 1,
+                  AssetFileFingerprint(info) == item.identity,
+                  renameatx_np(dir, file, stage, file, UInt32(RENAME_EXCL)) == 0 else { return count }
+            do {
+                let fd = try ProjectFiles.openRelativeFile(file, in: stage)
+                defer { Darwin.close(fd) }
+                guard fstat(fd, &info) == 0, info.st_dev == item.identity.device, info.st_ino == item.identity.inode,
+                      plainSnapshot(fd),
+                      try Self.workflowHash(ProjectFiles.read(relative: file, in: stage, limit: item.pointer.byteCount)) == item.pointer.sha256,
+                      unlinkat(stage, file, 0) == 0 else { throw ProjectStoreError.externalModification }
+            } catch {
+                guard renameatx_np(stage, file, dir, file, UInt32(RENAME_EXCL)) == 0 else { throw ProjectFiles.error() }
+                return count
             }
+            guard fsync(stage) == 0, fsync(dir) == 0 else { throw ProjectFiles.error() }
+            count += 1
         }
-        for entry in [oldest] + recentWorkflowWrites {
-            let item = entry.pointer
-            guard entry.identity == fingerprint(item),
-                  let bytes = try? ProjectFiles.read(relative: item.relativePath, in: rootFD, limit: item.byteCount),
-                  bytes.count == item.byteCount, Self.workflowHash(bytes) == item.sha256 else { return }
-        }
-        guard oldest.pointer != pointer, oldest.pointer != previous,
-              fingerprint(oldest.pointer) == oldest.identity,
-              unlinkat(directory, oldest.pointer.generation.uuidString + ".json", 0) == 0 else { return }
-        _ = fsync(directory)
+        let done = Set(selected.map { $0.pointer.generation })
+        try saveLedger(all.filter { !done.contains($0.pointer.generation) }, to: ledger)
+        return count
     }
 
     private func commitWorkflow(_ archive: WorkflowArchive, assets: [ProjectAsset],
@@ -4633,6 +4802,7 @@ extension ProjectStore {
             try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists,
                                      afterRename: { published = true }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: rootFD, bytes: data) }
             }
             try afterPublication?()
         } catch {

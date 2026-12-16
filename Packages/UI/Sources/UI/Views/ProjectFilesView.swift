@@ -223,7 +223,11 @@ struct ProjectFilesView: View {
                     Button(word("collectAll")) { collectAll() }.help(word("collect.help")).disabled(busy || overview.externalCount == 0)
                     Button(word("findFolder")) { relocateFolder() }.help(word("findFolder.help")).disabled(busy)
                     Spacer()
-                    Button(word("backup")) { prepareBackup() }.disabled(busy)
+                    Button(word("backup")) { prepareBackup() }
+                        .contextMenu {
+                            Button(word("history.archive")) { prepareHistoryArchive() }.disabled(busy)
+                        }
+                        .disabled(busy)
                     Button(word("restore")) { prepareRestore() }.disabled(busy)
                 }
             } else if isActive() { ProgressView(word("loading")) }
@@ -537,6 +541,39 @@ struct ProjectFilesView: View {
             return values.contains(where: { $0.outcome == .cancelled || $0.outcome == .notProcessed }) ? "files.cancelled" : (ProjectFilesPresentation.allSucceeded(values) ? "files.collected" : "files.partial")
         }
     }
+    private func prepareHistoryArchive() {
+        start(kind: .backup, refreshMedia: false) { captured in
+            let panel = NSSavePanel()
+            panel.title = word("history.archive")
+            panel.message = word("history.scope")
+            panel.nameFieldStringValue = word("backup.defaultName") + ".dbackup"
+            panel.canCreateDirectories = true
+            guard await panel.begin() == .OK, let url = panel.url, isActive() else { throw CancellationError() }
+            guard !FileManager.default.fileExists(atPath: url.path) else { return "files.exists" }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            try await saveDraftsForBackup(captured, instanceID)
+            try Task.checkCancellation()
+            guard isActive() else { throw ProjectFilesViewError.staleProject }
+            guard let ticket = try await captured.archiveEarlierSnapshots(at: url) else { return "files.history.none" }
+            try Task.checkCancellation()
+            guard isActive() else { throw ProjectFilesViewError.staleProject }
+            receipt = ticket.backup
+            receiptKind = .backup
+            let alert = NSAlert()
+            alert.messageText = word("history.confirm")
+            alert.informativeText = workflowText(language, "files.history.explain", arguments: [
+                "count": String(ticket.count), "size": bytes(UInt64(ticket.bytes)), "path": url.path
+            ])
+            alert.addButton(withTitle: word("history.keep"))
+            alert.addButton(withTitle: word("history.clean")).hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn, isActive() else { return "files.backupComplete" }
+            try Task.checkCancellation()
+            let n = try await captured.retireArchivedSnapshots(ticket)
+            return n == ticket.count ? "files.history.cleaned" : "files.history.partial"
+        }
+    }
+
     private func prepareBackup() {
         Task {
             guard !busy, isActive() else { return }

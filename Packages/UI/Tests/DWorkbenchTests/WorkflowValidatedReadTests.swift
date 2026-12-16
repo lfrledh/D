@@ -88,6 +88,11 @@ struct WorkflowValidatedReadTests {
         let plan = try await store.backupPlan()
         let second = try await save("two")
         let third = try await save("three")
+        #expect(FileManager.default.fileExists(atPath: first.path))
+        let verified = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: verified))
+        #expect(FileManager.default.fileExists(atPath: first.path))
+        #expect(try await store.retireArchivedSnapshots(ticket) == 1)
         #expect(!FileManager.default.fileExists(atPath: first.path))
         for retained in [second, third] { #expect(FileManager.default.fileExists(atPath: retained.path)) }
         #expect(try Data(contentsOf: original) == originalBytes)
@@ -126,9 +131,45 @@ struct WorkflowValidatedReadTests {
         #expect(try Data(contentsOf: unknown) == Data("external".utf8))
         #expect(try Data(contentsOf: urls[0]) == Data("external edit".utf8))
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(inherited.relativePath).path))
+        #expect(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        let verified = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: verified))
+        #expect(ticket.count == 2)
+        #expect(try await store.retireArchivedSnapshots(ticket) == 2)
         #expect(urls.map { FileManager.default.fileExists(atPath: $0.path) } == [true, false, false, true, true])
         #expect(try await store.workflowState().archive == current)
         try await store.close()
+    }
+
+    @Test func historyRetirementRequiresIntactArchiveAndSameOwner() async throws {
+        let (store, original) = try await fixture()
+        var current = original
+        let root = store.rootURL
+        var first: URL?
+        for name in ["a", "b", "c"] {
+            current.graphs[0].name = name
+            current = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+            let pointer = try #require(await store.snapshot().workflowSnapshot)
+            if first == nil { first = root.appendingPathComponent(pointer.relativePath) }
+        }
+        let file = try #require(first)
+        let bytes = try Data(contentsOf: file)
+        let parent = root.deletingLastPathComponent()
+        let target = parent.appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: target))
+        #expect(ticket.count == 1)
+        let contents = FileManager.default.enumerator(at: target, includingPropertiesForKeys: nil)?.allObjects as? [URL]
+        let copy = try #require(contents?.first { $0.lastPathComponent == file.lastPathComponent })
+        try Data("changed".utf8).write(to: copy, options: .atomic)
+        await #expect(throws: (any Error).self) { _ = try await store.retireArchivedSnapshots(ticket) }
+        #expect(try Data(contentsOf: file) == bytes)
+        let next = parent.appendingPathComponent(UUID().uuidString + ".dbackup")
+        let second = try #require(try await store.archiveEarlierSnapshots(at: next))
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: root)
+        await #expect(throws: ProjectStoreError.self) { _ = try await reopened.retireArchivedSnapshots(second) }
+        #expect(try Data(contentsOf: file) == bytes)
+        try await reopened.close()
     }
 
     @Test func sameBytesReplacementDoesNotGrantOwnership() async throws {
