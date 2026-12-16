@@ -1722,6 +1722,58 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func oversizedEditsLeaveAnEmptyDraftSessionRecoverable() async throws {
+        let (store, engine, seed) = try await fixture()
+        let id = try seed.newSession()
+        try configure(seed, session: id)
+        try await seed.sendAfterDraft("question", sessionID: id)
+        try await seed.flush()
+        var filled = try await store.chatState()
+        let attempt = try #require(filled.sessions[0].attempts.first)
+        let text = String(repeating: "x", count: 32_768)
+        let preset = ChatPromptPreset(name: "Long", prompt: text)
+        filled.presets.append(preset)
+        let block = String(repeating: "x", count: 1_048_576)
+        filled.sessions += (0..<16).map { _ in ChatSession(title: "History") }
+        for i in 1...15 { filled.sessions[i].draft = block }
+        let used = try ProjectStore.chatWrite(filled, after: filled.revision).bytes.count
+        let room = ProjectStore.maximumChatStateBytes - used - 8192
+        try #require((1...1_048_576).contains(room))
+        filled.sessions[16].draft = String(block.prefix(room))
+        _ = try await store.saveChatState(filled, expectedRevision: filled.revision)
+        let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
+        await chat.load()
+        let before = chat.state
+        try #require(chat.selectedSession?.draft == "")
+        func rejectsSize(_ edit: () throws -> Void) throws {
+            do { try edit(); Issue.record("Accepted an edit that cannot be saved") }
+            catch let issue as WorkflowIssue { #expect(issue.code == "project.failure.chatRecordSizeLimit") }
+        }
+        try rejectsSize { try chat.setSystemPrompt(text, sessionID: id) }
+        try rejectsSize { try chat.applyPreset(preset.id, sessionID: id) }
+        try rejectsSize { _ = try chat.editUserMessage(attempt.userMessageID, text: text, sessionID: id) }
+        try rejectsSize { _ = try chat.adoptAnswer(attempt.assistantMessageID, text: text, sessionID: id) }
+        #expect(chat.state == before && !chat.hasUnwrittenChanges && chat.saveIssue == nil)
+        try await chat.flush()
+        #expect(try await store.chatState() == before)
+
+        try chat.setSystemPrompt("a", sessionID: id)
+        try chat.setSystemPrompt("ok", sessionID: id)
+        try rejectsSize { try chat.setSystemPrompt(String(repeating: "\n", count: 5000), sessionID: id) }
+        try chat.updateDraft(String(repeating: "y", count: 6000), sessionID: id)
+        try rejectsSize { try chat.setSystemPrompt(String(repeating: "z", count: 4000), sessionID: id) }
+        try chat.updateDraft("", sessionID: id)
+        let sibling = try chat.editUserMessage(attempt.userMessageID, text: "short", sessionID: id)
+        let revision = try chat.adoptAnswer(attempt.assistantMessageID, text: "confirmed", sessionID: id)
+        try await chat.prepareForTermination()
+        let saved = try await store.chatState()
+        #expect(saved.sessions[0].systemPrompt == "ok")
+        #expect(saved.sessions[0].selectedLeafID == sibling)
+        #expect(saved.sessions[0].contextChoices?.adoptedRevisionIDs == [revision])
+        #expect(await engine.requests.count == 1)
+        try await store.close()
+    }
+
     @Test func admissionRejectsOversizedFrozenRequestWithoutLosingDraft() async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(initialDraft: "Please keep this draft")

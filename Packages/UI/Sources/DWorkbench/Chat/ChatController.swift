@@ -31,7 +31,11 @@ public enum ChatGenerationPhase: String, Sendable {
 }
 
 @MainActor @Observable public final class ChatController {
-    public private(set) var state = ChatState()
+    // Invalidate even on streaming updates or a save advancing the revision.
+    @ObservationIgnored private var promptBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
+    public private(set) var state = ChatState() {
+        didSet { promptBudget = nil }
+    }
     public private(set) var isLoaded = false
     public private(set) var isRunning = false
     public private(set) var phase = "" // Raw diagnostic only. UI uses displayPhase.
@@ -423,9 +427,12 @@ public enum ChatGenerationPhase: String, Sendable {
     public func rename(_ id: UUID, title: String) throws {
         try requireLoaded(); guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.utf8.count <= 512 else { throw WorkflowIssue("会话标题无效。", code: "chat.error.invalidTitle") }
         let i = try index(id)
-        state.sessions[i].title = title
-        var choices = state.sessions[i].contextChoices ?? .init(); choices.manuallyNamed = true
-        state.sessions[i].contextChoices = choices; changed()
+        var candidate = state
+        candidate.sessions[i].title = title
+        var choices = candidate.sessions[i].contextChoices ?? .init(); choices.manuallyNamed = true
+        candidate.sessions[i].contextChoices = choices
+        try admit(candidate)
+        state = candidate; changed()
     }
     public func archive(_ id: UUID) throws {
         try requireLoaded(); guard activeSessionID != id else { throw WorkflowIssue("当前会话仍在运行，请等待其停止后归档。", code: "chat.error.archiveBusy") }
@@ -523,7 +530,24 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public func setSystemPrompt(_ prompt: String, sessionID: UUID) throws {
         try requireLoaded(); guard prompt.utf8.count <= 65_536 else { throw WorkflowIssue("系统提示超过64KiB。", code: "chat.error.systemPromptLimit") }
-        state.sessions[try index(sessionID)].systemPrompt = prompt; changed()
+        let i = try index(sessionID)
+        guard !state.sessions[i].systemPrompt.utf8.elementsEqual(prompt.utf8) else { return }
+        // During a typing burst only this JSON string changes. Count its escaped
+        // bytes, including quotes, using the same encoding as chatWrite.
+        let promptBytes = try JSONEncoder().encode(prompt).count
+        if let budget = promptBudget, budget.sessionID == sessionID, budget.revision == diskRevision,
+           budget.otherBytes + promptBytes <= ProjectStore.maximumChatStateBytes {
+            state.sessions[i].systemPrompt = prompt
+            promptBudget = budget
+        } else {
+            var candidate = state
+            candidate.sessions[i].systemPrompt = prompt
+            try candidate.validate()
+            let size = try ProjectStore.chatWrite(candidate, after: diskRevision).bytes.count
+            state = candidate
+            promptBudget = (sessionID, diskRevision, size - promptBytes)
+        }
+        changed()
     }
     public func setPreset(_ preset: ChatPromptPreset) throws {
         try requireLoaded(); guard !preset.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -539,10 +563,13 @@ public enum ChatGenerationPhase: String, Sendable {
         try requireLoaded(); let i = try index(sessionID)
         guard let preset = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。", code: "chat.error.missingPreset") }
         let configuration = try preset.configuration.map(Self.chatConfiguration)
-        state.sessions[i].systemPrompt = preset.prompt
-        state.sessions[i].selectionInstruction = preset.selectionInstruction
-        if let configuration {
-            state.sessions[i].configuration = configuration
+        var candidate = state
+        candidate.sessions[i].systemPrompt = preset.prompt
+        candidate.sessions[i].selectionInstruction = preset.selectionInstruction
+        if let configuration { candidate.sessions[i].configuration = configuration }
+        try admit(candidate)
+        state = candidate
+        if configuration != nil {
             let prefix = sessionID.uuidString + ":"
             parameterText = parameterText.filter { !$0.key.hasPrefix(prefix) }
             invalidParameterFields = invalidParameterFields.filter { !$0.hasPrefix(prefix) }
@@ -954,7 +981,12 @@ public enum ChatGenerationPhase: String, Sendable {
         let i = try index(sessionID)
         guard let old = state.sessions[i].messages.first(where: { $0.id == id && $0.role == .user }) else { throw WorkflowIssue("只能编辑已有用户消息。", code: "chat.error.editUserOnly") }
         let sibling = ChatMessage(parentID: old.parentID, role: .user, text: text, attachments: old.attachments, knowledgeExcerpts: old.knowledgeExcerpts)
-        state.sessions[i].messages.append(sibling); state.sessions[i].selectedLeafID = sibling.id; changed(); return sibling.id
+        var candidate = state
+        candidate.sessions[i].messages.append(sibling)
+        candidate.sessions[i].selectedLeafID = sibling.id
+        try admit(candidate)
+        state = candidate; changed()
+        return sibling.id
     }
     @discardableResult public func forkSession(_ id: UUID, leafID: UUID? = nil, titleSuffix: String = " · 分支") throws -> UUID {
         try requireLoaded(); guard state.sessions.count < 512 else { throw WorkflowIssue("会话数量已达上限。", code: "chat.error.conversationLimit") }
@@ -1014,7 +1046,10 @@ public enum ChatGenerationPhase: String, Sendable {
                 throw WorkflowIssue("运行中或待处理工具的回答不能作为人工正文采用。", code: "chat.error.cannotAdoptRunning")
             }
         }
-        state.sessions[i].contextChoices = choices; changed()
+        var candidate = state
+        candidate.sessions[i].contextChoices = choices
+        try admit(candidate)
+        state = candidate; changed()
     }
     public func setArchived(_ archived: Bool, sessionID: UUID) throws {
         try requireLoaded(); guard activeSessionID != sessionID else { throw WorkflowIssue("请等待当前会话停止。", code: "chat.error.waitForStop") }
