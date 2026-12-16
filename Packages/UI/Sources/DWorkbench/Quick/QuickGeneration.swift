@@ -530,7 +530,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             guard diskRevision < UInt64.max else { throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit") }
             value.revision = diskRevision + 1
             guard let writeToken else { throw WorkflowIssue("快速记录没有有效的保存身份。", code: "quick.failure.recordSaveIdentityInvalid") }
-            let saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision, token: writeToken)
+            let saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision, token: writeToken, skipUnchanged: true)
             self.writeToken = saved
             persistedEditGeneration = generation
             diskRevision = saved.revision; state.revision = saved.revision; saveIssue = nil

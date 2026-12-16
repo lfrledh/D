@@ -4658,7 +4658,7 @@ extension ProjectStore {
         return saved.revision
     }
     func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64,
-                               token: QuickCreationWriteToken,
+                               token: QuickCreationWriteToken, skipUnchanged: Bool = false,
                                afterPublication: (@Sendable () throws -> Void)? = nil) throws -> QuickCreationWriteToken {
         try checkLocation(); try state.validate()
         let read = try readQuickCreationState()
@@ -4667,6 +4667,12 @@ extension ProjectStore {
         let ownPublishedFailure = pending?.ownerID == token.ownerID && pending?.baseRevision == expectedRevision &&
             pending?.baseBytes == token.bytes && pending?.bytes == read.bytes &&
             pending?.revision == previous.revision
+        // A later reader may match the disk bytes but cannot acknowledge
+        // or replace another writer's still-unconfirmed publication.
+        if let pending, pending.bytes == read.bytes, pending.revision == previous.revision,
+           !ownPublishedFailure {
+            throw ProjectStoreError.externalModification
+        }
         guard token.storeID == quickStoreID, token.revision == expectedRevision,
               (read.bytes == token.bytes || ownPublishedFailure),
               (previous.revision == expectedRevision || ownPublishedFailure), previous.revision < UInt64.max else {
@@ -4675,8 +4681,19 @@ extension ProjectStore {
         if token.ownerID == quickLegacyOwnerID, quickLegacyWriteToken == nil {
             quickLegacyWriteToken = token
         }
-        var value = state; value.revision = previous.revision + 1
+        var value = state
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        // A controller flush is also a close-time ownership check. Only elide
+        // the write after checking the original bytes and the owner's revision.
+        // A pending publish still needs its durability/acknowledgment path.
+        if skipUnchanged, pending == nil, afterPublication == nil {
+            value.revision = previous.revision
+            // Swift equality folds canonically equivalent strings. Keep raw edits.
+            if value == previous, try encoder.encode(value) == encoder.encode(previous) {
+                return token
+            }
+        }
+        value.revision = previous.revision + 1
         let data = try encoder.encode(value)
         guard data.count <= 16 * 1_024 * 1_024 else { throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit") }
         var info = stat()

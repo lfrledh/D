@@ -829,13 +829,69 @@ struct QuickGenerationTests {
             _ = try await store.saveQuickCreationState(initial, expectedRevision: initial.revision)
         }
         try await newest.flush()
+        #expect(newest.state.revision == external.revision)
+        #expect(try Data(contentsOf: file) == bytes)
+        newest.setParameter("task", value: .text("first explicit edit"), draftID: draftID)
+        try await newest.flush()
         #expect(newest.state.revision == external.revision + 1)
         let adopted = try Data(contentsOf: file)
+        newest.setParameter("task", value: .text("second explicit edit"), draftID: draftID)
         try await newest.flush() // Continuous saves advance this writer's own token.
         #expect(newest.state.revision == external.revision + 2 && newest.saveIssue == nil)
         #expect(adopted != (try Data(contentsOf: file)))
         await #expect(throws: ProjectStoreError.externalModification) { try await quick.flush() }
         #expect(quick.draft == localDraft && quick.saveIssue != nil)
+        try await canvas.close(); try await store.close()
+    }
+
+    @Test func closingEmptyQuickDoesNotCreateAFileOrAdoptTheFirstWriter() async throws {
+        let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent("NoEdits-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = try await ProjectStore.create(at: folder.appendingPathComponent("New.dproject"), name: "New")
+        let first = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        let stale = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        await first.load(); await stale.load()
+        try #require(first.isLoaded && stale.isLoaded)
+        let file = store.rootURL.appendingPathComponent("quick-creation.json")
+        try await first.prepareForTermination()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        first.select(operationID: "d.model.language", modelID: "text:A")
+        try await first.flush()
+        #expect(first.state.revision == 1 && FileManager.default.fileExists(atPath: file.path))
+        await #expect(throws: ProjectStoreError.externalModification) { try await stale.prepareForTermination() }
+        try await store.close()
+    }
+
+    @Test func twentyUneditedQuickClosuresDoNotWriteOrAdoptAnotherOwnersRevision() async throws {
+        let (store, _, first, canvas) = try await fixture()
+        try await first.flush()
+        let file = store.rootURL.appendingPathComponent("quick-creation.json")
+        let bytes = try Data(contentsOf: file)
+        let identity = try file.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        for _ in 0..<20 {
+            let other = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+            await other.load()
+            try #require(other.isLoaded)
+            try await other.prepareForTermination()
+        }
+        #expect(try Data(contentsOf: file) == bytes)
+        let finalIdentity = try file.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        #expect(try #require(identity).isEqual(finalIdentity))
+        let next = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        await next.load()
+        next.setParameter("task", value: .text("one change"), draftID: try #require(next.draft?.id))
+        try await next.prepareForTermination()
+        #expect(next.state.revision == first.state.revision + 1)
+        await #expect(throws: ProjectStoreError.externalModification) { try await first.prepareForTermination() }
+        #expect(try await store.quickCreationState().drafts.first?.node.parameters["task"] == .text("one change"))
+        let id = try #require(next.draft?.id)
+        for text in ["é", "e\u{301}"] {
+            next.setParameter("task", value: .text(text), draftID: id)
+            try await next.flush()
+            let raw = try #require(try await store.quickCreationState().drafts.first?.node.parameters["task"]?.string)
+            #expect(Array(raw.utf8) == Array(text.utf8))
+        }
         try await canvas.close(); try await store.close()
     }
 
@@ -933,6 +989,14 @@ struct QuickGenerationTests {
             }
             #expect(try Data(contentsOf: file) == published)
         }
+        // Reading the new revision after a failed sync does not transfer the receipt.
+        let later = QuickGenerationController(store: store) { throw WorkflowIssue("No execution") }
+        await later.load()
+        try #require(later.isLoaded && later.state == expectedPublication)
+        await #expect(throws: ProjectStoreError.externalModification) {
+            try await later.prepareForTermination()
+        }
+        #expect(try Data(contentsOf: file) == published)
         // Only the original token can recover its exact post-publication failure.
         let advanced = try await store.saveQuickCreationState(attempted, expectedRevision: baseRevision,
             token: publisher.token)
