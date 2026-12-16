@@ -450,21 +450,22 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard let asset = value.asset else { throw WorkflowIssue("输入不是资产列表。", port: port.id, code: "quick.failure.inputNotAssetList") }
         return [WorkflowDataItem(id: asset.version.uuidString, value: .asset(asset))]
     }
-    public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:]) {
+    @discardableResult public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:]) -> Bool {
         guard isLoaded, WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind != nil,
               let model = node.parameters["modelID"]?.string,
-              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else { return }
+              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else { return false }
         if WorkflowModelRoutes.isImage(node.operationID), !(1...8).contains(node.parameters["count"]?.integer ?? 1) {
-            error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return
+            error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return false
         }
         selectDraft(operationID: node.operationID, modelID: model, preserveHistorical: true)
-        guard let index = state.drafts.firstIndex(where: { $0.id == state.selectedDraftID }) else { return }
+        guard let index = state.drafts.firstIndex(where: { $0.id == state.selectedDraftID }) else { return false }
         state.drafts[index].node = node; state.drafts[index].inputs = inputs
         if WorkflowModelRoutes.isImage(node.operationID) {
             state.drafts[index].attempts = node.parameters["count"]?.integer ?? 1
             state.drafts[index].node.parameters["count"] = .integer(1)
         }
         state.drafts[index].fieldText = [:]; scheduleSave()
+        return true
     }
     /// Copy a project document's settings without replacing any existing Quick
     /// draft. The caller still owns source validation; this owner controls writes.

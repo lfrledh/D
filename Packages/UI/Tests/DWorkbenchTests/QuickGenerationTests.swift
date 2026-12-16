@@ -217,6 +217,23 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test func rejectedNodeCannotForwardPreviousDraftToChat() async throws {
+        let (store, _, quick, canvas) = try await fixture()
+        let before = quick.state
+        let vlm = try #require(try TextModelProfiles.registeredVLM().first)
+        let id = "text:" + vlm.revision
+        var node = try #require(WorkflowRegistry.standard.operation("d.text.rewrite")?.definition.makeNode())
+        node.parameters["modelID"] = .text(id)
+        #expect(!quick.useSettings(node))
+        #expect(quick.state == before)
+        canvas.addNode(operationID: "d.text.rewrite")
+        let target = try #require(canvas.modelSelectionTarget())
+        canvas.bindModel(id, to: target)
+        #expect(canvas.isCurrent(target))
+        try await quick.flush()
+        try await store.close()
+    }
+
     private func fixture() async throws -> (ProjectStore, QuickFixtureEngine, QuickGenerationController, WorkflowController) {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("Quick-" + UUID().uuidString)

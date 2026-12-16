@@ -1132,6 +1132,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
 
     public func setParameter(nodeID: UUID, key: String, value: WorkflowScalar) {
+        if key == "modelID", let modelID = value.string,
+           let node = graph?.nodes.first(where: { $0.id == nodeID }),
+           !WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: modelID) {
+            reportIssue(.init("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")); return
+        }
         if key == "modelID", let node = graph?.nodes.first(where: { $0.id == nodeID }),
            let existing = node.parameters[key]?.string, !existing.isEmpty, value.string != existing,
            registry.definition(for: node, tools: tools)?.modelKind != nil {

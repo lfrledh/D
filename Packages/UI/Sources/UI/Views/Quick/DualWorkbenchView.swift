@@ -1334,7 +1334,13 @@ public struct DualWorkbenchView: View {
         guard controller.graph?.connections.contains(where: { $0.targetNode == node.id }) != true else {
             issueValue = WorkflowIssue("此节点包含连线输入。请先把所需结果存为素材，再在快速界面显式选择；未忽略连线或修改原节点。", code: "refinement.shell.connectedInput"); return
         }
-        quick.useSettings(node); applySelectedModelToChat(); navigate(to: .quick)
+        if let id = node.parameters["modelID"]?.string,
+           !WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) {
+            issueValue = WorkflowIssue("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")
+            return
+        }
+        guard quick.useSettings(node) else { return }
+        applySelectedModelToChat(); navigate(to: .quick)
     }
     private func store(for projectID: UUID, instanceID: UUID? = nil) async throws -> ProjectStore {
         var candidates: [(ProjectStore, ProjectManifest)] = [(automaticQuick.store, await automaticQuick.store.snapshot())]
