@@ -103,10 +103,23 @@ struct ChatTemporaryTests {
     }
     @Test func sandboxMetadataDoesNotHideVerifiedCacheOrAuthorizeOtherFiles() async throws {
         let (_, store, parent, _) = try await fixture()
-        func mark(_ url: URL, _ key: String) throws {
+        func metadata(_ url: URL, _ key: String) throws -> Data? {
+            let size = getxattr(url.path, key, nil, 0, 0, XATTR_NOFOLLOW)
+            if size < 0, errno == ENOATTR { return nil }
+            try #require(size >= 0)
+            var bytes = Data(count: size)
+            let read = bytes.withUnsafeMutableBytes {
+                getxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+            }
+            try #require(read == size)
+            return bytes
+        }
+        @discardableResult func mark(_ url: URL, _ key: String) throws -> Data {
+            if let existing = try metadata(url, key) { return existing }
             let data = Data("0083;00000000;Test;".utf8)
             let result = data.withUnsafeBytes { setxattr(url.path, key, $0.baseAddress, $0.count, 0, XATTR_CREATE | XATTR_NOFOLLOW) }
             try #require(result == 0)
+            return data
         }
         for item in ["verified", "unknownAttribute", "replaced"] {
             var cache: ChatTemporaryStorage? = try await ChatTemporaryStorage.create(in: parent)
@@ -118,13 +131,17 @@ struct ChatTemporaryTests {
             if item == "replaced" {
                 try Data(contentsOf: manifest).write(to: manifest, options: .atomic)
             }
-            for url in [manifest, project.appendingPathComponent("Tasks"), project.appendingPathComponent(".project.lock")] {
+            let tag = try mark(manifest, "com.apple.quarantine")
+            for url in [project.appendingPathComponent("Tasks"), project.appendingPathComponent(".project.lock")] {
                 try mark(url, "com.apple.quarantine")
             }
             if item == "unknownAttribute" { try mark(manifest, "org.example.unrelated") }
             try await ChatTemporaryStorage.recoverAbandoned(in: parent)
             #expect(FileManager.default.fileExists(atPath: root.path) == (item != "verified"))
             #expect(FileManager.default.fileExists(atPath: manifest.path) == (item != "verified"))
+            if item != "verified" {
+                #expect(try metadata(manifest, "com.apple.quarantine") == tag)
+            }
         }
         try await store.close()
     }

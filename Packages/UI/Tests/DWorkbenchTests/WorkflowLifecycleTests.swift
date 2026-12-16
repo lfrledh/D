@@ -1002,6 +1002,19 @@ struct WorkflowLifecycleTests {
         let controller = WorkflowController(services: initial.services)
         await controller.load()
         try #require(controller.runs.count == 4096)
+        try #require(controller.canEditCanvas && !controller.isRunning && !controller.isSaving)
+        try #require(!controller.hasPendingSaves && controller.graph?.id == g.id)
+        try #require(controller.graph?.revision == g.revision)
+        let previousStages = controller.batchStages
+        do {
+            _ = try await controller.createBatchStage(selection: .through(n.id), pins: [], repetitions: 2,
+                expectedGraphID: g.id, expectedRevision: g.revision)
+            Issue.record("A full archive admitted another batch")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "workflow.issue.batchStartUnavailable")
+        }
+        #expect(controller.batchStages == previousStages && controller.runs.count == 4096)
+        #expect(try await store.workflowState().archive?.revision == full.revision)
         await controller.run(target: n.id, only: false)
         #expect(controller.errorMessage != nil)
         #expect(controller.runs.count == 4096 && !controller.hasPendingSaves)

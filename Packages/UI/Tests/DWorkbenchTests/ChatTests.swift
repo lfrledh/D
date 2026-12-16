@@ -1772,6 +1772,36 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func rescueReloadKeepsAnotherUnflushedDraft() async throws {
+        let (store, engine, chat) = try await fixture(freeBytes: 8192)
+        let first = chat.state.sessions[0], second = chat.state.sessions[1]
+        let other = "edit" + second.draft.dropFirst(4)
+        let longDraft = String(repeating: "/", count: 32768)
+        try chat.updateDraft(String(other), sessionID: second.id)
+        try chat.updateDraft(longDraft, sessionID: first.id)
+        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        let disk = try await store.chatState()
+        #expect(disk.sessions[1] == second)
+        let dest = store.rootURL.deletingLastPathComponent().appendingPathComponent("selected.dbackup")
+        let receipt = try #require(try await chat.exportSessionPackage(sessionID: first.id, to: dest))
+        try await chat.reloadExportedSession(receipt)
+        #expect(!chat.hasUnwrittenChanges && chat.saveIssue == nil)
+        #expect(await engine.requests.isEmpty)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let recovered = try await reopened.chatState()
+        #expect(recovered.sessions[0] == first)
+        #expect(recovered.sessions[1].draft == other)
+        #expect(recovered.sessions.dropFirst(2) == disk.sessions.dropFirst(2))
+        try await reopened.close()
+        let project = dest.deletingLastPathComponent().appendingPathComponent("from-rescue.dproject")
+        _ = try await ProjectStore.restoreBackup(at: dest, to: project)
+        let copy = try await ProjectStore.open(at: project)
+        let exported = try await copy.chatState()
+        #expect(exported.sessions.count == 1 && exported.sessions.first?.draft == longDraft)
+        try await copy.close()
+    }
+
     @Test func failedRevocationMustNotRestoreAutomaticSearch() async throws {
         let (store, _, _) = try await fixture()
         var state = ChatState()
