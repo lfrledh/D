@@ -163,7 +163,8 @@ private actor ConfigurationPanelEngine: InferenceEngine {
 
     private func configuration() throws -> WorkflowNode {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
-        node.parameters["modelID"] = .text("text:fixture")
+        let offered = try #require(try TextModelProfiles.registeredVLM().first { $0.operationID == node.operationID })
+        node.parameters["modelID"] = .text("text:" + offered.revision)
         node.parameters["maximumPromptTokens"] = .integer(8192)
         // Match the controlled engine used by this fixture, independently of catalog defaults.
         node.parameters["maximumOutputTokens"] = .integer(256)

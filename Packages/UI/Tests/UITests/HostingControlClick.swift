@@ -117,11 +117,11 @@ import AppKit
         return nil
     }
 
-    static func disclosure(label: String, in root: NSView) -> Element? {
+    static func disclosure(label: String, in root: NSView, role: NSAccessibility.Role = .disclosureTriangle) -> Element? {
         let matches = objects(in: root).compactMap { object -> Element? in
             guard let native = object as? any NSAccessibilityElementProtocol else { return nil }
             let element = Element(native: native, object: object)
-            return element.role == .disclosureTriangle && element.label == label ? element : nil
+            return element.role == role && element.label == label ? element : nil
         }
         return matches.count == 1 ? matches[0] : nil
     }

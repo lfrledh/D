@@ -56,6 +56,13 @@ struct ReleaseModelContractTests {
     }
 
     @Test func catalogDraftsRespectExactIdentityAndSupply() throws {
+        for op in ["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
+            let supplied = TextModelProfiles.definitions.contains { $0.profile.operationID == op && $0.offered }
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: op, modelID: "") == supplied)
+            if op == "d.model.language" {
+                #expect(WorkflowModelRoutes.offersOperation("d.text.rewrite") == supplied)
+            }
+        }
         for entry in try ModelCatalog.entries() {
             guard let identity = entry.workflowIdentity, let operation = entry.workflowProfileID else { continue }
             let draft = try #require(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity),
@@ -64,6 +71,10 @@ struct ReleaseModelContractTests {
             #expect(WorkflowModelRoutes.operation(for: draft) == operation)
             let offered = WorkbenchModelAvailability.offers(catalogID: entry.id)
             #expect(WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: identity) == offered)
+            if draft.kind == .image {
+                #expect(WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity) == (entry.imageProfile != nil))
+                #expect(!WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: "image:other"))
+            }
             if draft.kind == .text {
                 let profile = try #require(TextModelProfiles.definitions.first { $0.catalogID == entry.id })
                 #expect(profile.profile.repository == entry.repository)

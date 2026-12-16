@@ -29,7 +29,7 @@ public enum WorkflowModelRoutes {
     /// Restrict new selections without changing deserialization or historical routes.
     /// Unregistered local configurations still go through the existing adapter checks.
     public static func permitsSelection(operationID: String, modelID: String) -> Bool {
-        guard WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
+        guard offersOperation(operationID), WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
         if modelID.hasPrefix("image:"), let entry = try? ModelCatalog.entries().first(where: {
             $0.workflowIdentity == modelID
         }) {
@@ -66,6 +66,16 @@ public enum WorkflowModelRoutes {
     }
 
     // Immutable bundle contracts. A descriptor alone never authorizes a new job.
+    /// The original image inventory predates workflowIdentity. Require the
+    /// exact legacy installation and revision; never infer an adapter for an unknown model.
+    static func usesPrimaryImageBackend(_ entry: ModelCatalogEntry, identity: String) -> Bool {
+        guard entry.workflowProfileID == "d.image.generate", identity == "image:" + entry.revision,
+              entry.workflowIdentity == nil || entry.workflowIdentity == identity else { return false }
+        return catalogEntries.contains { $0.id == entry.id && $0.revision == entry.revision &&
+            $0.workflowIdentity == identity && $0.workflowProfileID == entry.workflowProfileID &&
+            $0.imageProfile == entry.imageProfile && $0.imageProfile != nil }
+    }
+
     public static func offersOperation(_ id: String) -> Bool {
         let operation = id == "d.text.rewrite" ? "d.model.language" : id
         guard isLanguage(operation) else { return true }

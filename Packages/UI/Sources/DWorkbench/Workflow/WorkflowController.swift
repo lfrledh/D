@@ -1161,7 +1161,12 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func undo() { guard canUndo, let value = undoStack.popLast() else { return }; redoStack.append(editSnapshot); applyHistory(value) }
     public func redo() { guard canRedo, let value = redoStack.popLast() else { return }; undoStack.append(editSnapshot); applyHistory(value) }
     public func canAddExample(_ name: String) -> Bool {
-        canEditCanvas && (name != "container" || WorkflowModelRoutes.offersOperation(WorkflowModelRoutes.qwen35))
+        guard canEditCanvas else { return false }
+        switch name {
+        case "container": return WorkflowModelRoutes.offersOperation(WorkflowModelRoutes.qwen35)
+        case "file", "template", "containerImages": return true
+        default: return WorkflowModelRoutes.offersOperation("d.text.rewrite")
+        }
     }
     public func addExample(_ name: String) {
         guard canAddExample(name) else { return }
@@ -1173,8 +1178,11 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         case "template": next = WorkflowExamples.template(text: creationText); default: next = WorkflowExamples.text(text: creationText) }
         undoStack.append(editSnapshot); redoStack = []; graphs.append(next); selectedGraphID = next.id; selectedNodeID = next.nodes.first?.id
     }
+    public func canAddLanguageExample(_ choice: WorkflowLanguageExample) -> Bool {
+        canEditCanvas && (choice != .multimodal || WorkflowModelRoutes.offersOperation("d.model.language"))
+    }
     public func addLanguageExample(_ choice: WorkflowLanguageExample) {
-        guard canEditCanvas else { return }
+        guard canAddLanguageExample(choice) else { return }
         do {
             let bundle = try WorkflowLanguageExamples.make(choice, text: creationText)
             // Every addition is an independent editable copy. Tool identity and
@@ -1220,7 +1228,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             }
             // Preserve the existing first-publication text example. Only an
             // originally empty project may take this path, never a changed selection.
-            if target.rootID == nil { addExample("text") }
+            if target.rootID == nil {
+                if canAddExample("text") { addExample("text") } else { addBlankGraph() }
+            }
             guard let operation = registry.operation("d.asset.reference") else { throw WorkflowIssue("文稿素材已保存，但素材节点不可用。", code: "workflow.issue.documentNodeUnavailable") }
             var node = makeNewNode(operation.definition); node.assetReference = asset.record.reference; node.title = creationText("workflow.creation.publishedText", "Published Text")
             edit { g in g.nodes.append(node); g.layout.append(.init(nodeID: node.id, x: 40, y: 360)) }

@@ -752,6 +752,15 @@ public enum ChatGenerationPhase: String, Sendable {
     public func applyPreset(_ id: UUID, sessionID: UUID) throws {
         try requireLoaded(); let i = try index(sessionID)
         guard let preset = state.presets.first(where: { $0.id == id }) else { throw WorkflowIssue("预设不存在。", code: "chat.error.missingPreset") }
+        // Presets can cross projects and catalog versions. Historical records remain
+        // readable, but applying one is a new selection, never a model substitution.
+        if let node = preset.configuration {
+            guard let id = node.parameters["modelID"]?.string, id.hasPrefix("text:"),
+                  let spec = TextModelProfiles.byRevision[String(id.dropFirst(5))],
+                  spec.offered, spec.factory == .qwenVLM, spec.profile.operationID == node.operationID else {
+                throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel")
+            }
+        }
         let configuration = try preset.configuration.map(Self.chatConfiguration)
         var candidate = state
         candidate.sessions[i].systemPrompt = preset.prompt

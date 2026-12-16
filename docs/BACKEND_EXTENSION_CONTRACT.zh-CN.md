@@ -1,5 +1,12 @@
 # 后端扩展约束与新UI服务接线
 
+## D 1.0 R2 · 已适配文字模型的独立接入
+
+1. 在隔离分支选择已支持的推理契约。Qwen2 单次提示和改写使用原 4 位分组 64，不能接多轮。Qwen VLM 只接受已适配的结构和对应精度。算法、端口或设备执行方式发生变化时先补适配器及其数值对照。
+2. 在 `ModelNodes/Text/<新 ID>/node.json` 声明仓库配套清单、唯一排序、供应状态和能力。清单在 `Packages/UI/Sources/DWorkbench/Models/Resources`，固定提交、完整文件顺序、大小、摘要算法及摘要。旧 ID、工作流引用与安装实例分别保留。同仓不同修订用新 ID。临时撤供只设 `offered=false`，不删历史解析。旧身份对照取自 725fcff7，不能用新输出重签兼容表。
+3. 新配置在节点目录附固定的 `config.json`、权重索引及发布者声明原文（README.md 或 LICENSE）。如引用另一发布者的上游证据，卡片的 base_model 须对应，附 `upstream-<引用原文 SHA256>`。补实际双语资源、独立状态说明和核对日期。历史实测标签不能继承。模型文件留在工作树外。
+4. 运行 `python3 -B scripts/generate-text-nodes.py --write`，审阅目录和两个索引的差分、重算目录摘要并人工核对后才更新相邻 sha256 文件。再次无参数运行确认可重建，跑 `python3 -B -m unittest scripts.tests.test_text_nodes` 和 `ReleaseModelContractTests`。独立 QA 以 `D_NODE_TEST_CATALOG_ID` 和 `D_TEST_TEXT_MODEL` 指定单次提示节点及其本地目录，运行 `NodeIntegrationTests`。真实模型、普通包和冷开分别验收。撤供后复查模板、新建、旧成果和显式重定位。
+
 ## 节点边界整理增量（D-NODE-BOUNDARY-01，已本地集成）
 
 以下是已本地集成M0与节点边界的实现范围，不将未整合AP1/CORE/I2V升级为已实现。当前版本、测试、接纳及同步状态只见[当前行动](CURRENT_ACTIONS.zh-CN.md)。本节替代下文在2026-09-24所作的“尚无节点执行”时态；其未覆盖模态/发行责任继续有效。

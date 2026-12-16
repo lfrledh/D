@@ -1350,7 +1350,7 @@ public struct WorkflowCanvasView: View {
             return .init(.init(title: graph.name, isEnabled: change.isEnabled, action: change.action), selected: controller.selectedGraphID == graph.id)
         }
         commands.save = sharedSaveCommand ?? action("layoutInteraction.save", enabled: !isReadOnly && !controller.isSaving) { Task { await controller.save() } }
-        commands.templates = WorkflowLanguageExample.allCases.map { example in action("workflow.language.example." + example.rawValue, enabled: controller.canEditCanvas) { controller.addLanguageExample(example) } }
+        commands.templates = WorkflowLanguageExample.allCases.map { example in action("workflow.language.example." + example.rawValue, enabled: controller.canAddLanguageExample(example)) { controller.addLanguageExample(example) } }
             + WorkflowExampleChoice.allCases.map { example in
                 let command = action("systemMenu.templates", enabled: controller.canAddExample(example.rawValue)) { controller.addExample(example.rawValue) }
                 return .init(title: example.title(languageStore), isEnabled: command.isEnabled, action: command.action)

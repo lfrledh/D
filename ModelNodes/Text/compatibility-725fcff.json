@@ -163,5 +163,54 @@
         "model.safetensors-00004-of-00004.safetensors"
       ]
     ]
+  },
+  "publisherProofs": {
+    "0a8005b4dede12c63ec8edfaa107c2e5af23cdef": [
+      748,
+      "a92215db397e14395a74b850e8e83d4f15d87551ecc4adc0093b671d556308ce",
+      {
+        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/raw/989aa7980e4cf806f80c7fef2b1adb7bc71aa306/LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      }
+    ],
+    "3c2aeb25cdf23c52dfa032b50bf8a4a07e4e2591": [
+      666,
+      "1407e3e3337063c280b2fe1a63724908a5051cfbf26cd8b98f247432b0382537",
+      {
+        "https://huggingface.co/Qwen/Qwen3.5-9B/raw/c202236235762e1c871ad0ccb60c8ee5ba337b9a/LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      }
+    ],
+    "43eb816caadebce9a7fac44466053d32e1c0acd9": [
+      632,
+      "860ff845b4746d0b3e1d1afa4f13aac691ef49c7165054cedfb199371568c4c2",
+      {
+        "https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      }
+    ],
+    "489ab8c8d3cac6fb0d0ac178febdbf39be363e9e": [
+      732,
+      "bcc928c815d856439e238f1977b50c93580ec5e79118e588b20f03aba1a215f5",
+      {
+        "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      }
+    ],
+    "67f4f5b95e3e5f69a6be8e3f0cff0eb17804c49c": [
+      740,
+      "bd83290d21af83f3d47149e1ddc44f0fdfb8e108bb7d6c68ae1e68b20334851b",
+      {
+        "https://huggingface.co/Qwen/Qwen2.5-32B-Instruct/raw/5ede1c97bbab6ce5cda5812749b4c0bdf79b18dd/LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      }
+    ],
+    "9112fd338440b927dc9d12e668e224d34aa090f2": [
+      748,
+      "8cd48183a9d10279e02291f12f03a2db5585c222a0cf77f97dca3c87f79bd5e1",
+      {
+        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/raw/7ae557604adf67be50417f59c2c2f167def9a775/LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      }
+    ],
+    "f938136e3adacfd92be087f6e113b5d6d97f678f": [
+      11544,
+      "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+      {}
+    ]
   }
 }

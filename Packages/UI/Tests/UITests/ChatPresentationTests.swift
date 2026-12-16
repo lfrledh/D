@@ -135,6 +135,10 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
     }
 
     @Test func chatSamplingFirstClickReplacesEditedTextAndUndoesAllSix() async throws {
+        let application = NSApplication.shared
+        let previousPolicy = application.activationPolicy()
+        application.setActivationPolicy(.regular)
+        defer { application.setActivationPolicy(previousPolicy) }
         var session = ChatSession(title: "Sampling controls")
         var config = try node()
         config.parameters.merge([
@@ -162,11 +166,11 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             let disclosureLabel = workflowText(language, "chat.advancedModelSettings")
             let clock = ContinuousClock()
             let deadline = clock.now.advanced(by: .seconds(2))
-            var disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page)
+            var disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page, role: .button)
             while disclosure == nil && clock.now < deadline {
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))
-                disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page)
+                disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page, role: .button)
             }
             let advanced = try #require(disclosure, "Visible key window: \(window.isVisible && window.isKeyWindow), settings: \(HostingControlClick.displayedStrings(in: page).contains(disclosureLabel))")
             try #require(advanced.performPress() || HostingControlClick.send(to: advanced, in: host))

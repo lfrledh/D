@@ -1415,6 +1415,11 @@ public final class ProjectSession {
             let backendID: String
             var operationID: String?, textCapability: TextExecutionCapability?, imageRecipe: WorkflowImageRecipe?, videoRecipe: WorkflowVideoRecipe?
             if let adapter = session.modelAdapters.first(where: { $0.identity == identity && $0.kind == kind }) {
+                if kind == .image {
+                    guard entry.workflowIdentity == identity, entry.workflowProfileID == adapter.operationID else {
+                        throw WorkflowIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch")
+                    }
+                }
                 reference = try await adapter.validateModel(lease.reference.directory)
                 backendID = adapter.backendID; operationID = adapter.operationID
                 textCapability = adapter.textCapability; imageRecipe = adapter.imageRecipe
@@ -1425,7 +1430,7 @@ public final class ProjectSession {
                 // The backend's existing typed contract admits prompt generation and
                 // rewrite, never Chat/messages. Do not pin this lease to just one.
                 textCapability = session.textCapability
-            } else if kind == .image, entry.workflowProfileID == "d.image.generate" && entry.workflowIdentity == identity {
+            } else if kind == .image, WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity) {
                 try await session.validateModel(lease.reference.directory)
                 reference = lease.reference; backendID = session.backendID
                 operationID = "d.image.generate"; imageRecipe = .klein(capability: session.imageCapability)
@@ -1777,7 +1782,7 @@ public final class ProjectSession {
                 let supported = session.map { session in
                     session.modelAdapters.contains { $0.identity == identity }
                     || session.videoAdapters.contains { "video:" + $0.modelIdentity == identity }
-                    || (entry.workflowProfileID == "d.image.generate" && entry.workflowIdentity == identity)
+                    || (WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity))
                     || (entry.workflowProfileID == "d.model.language" && session.validateTextModel != nil)
                     || (entry.workflowProfileID == "d.music.generate" && session.validateMusicModel != nil)
                     || (entry.workflowProfileID == "d.video.generate" && session.validateVideoModel != nil)

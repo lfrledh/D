@@ -31,6 +31,39 @@ class TextNodes(unittest.TestCase):
         self.file = self.nodes / "qwen35-9b-q4/node.json"
         self.node = json.loads(self.file.read_bytes())
 
+    def test_new_configuration_must_match_inventory_before_generation(self):
+        validate = TOOLS["validate_new_config"]
+        node = dict(self.node, factory="qwen2", bits=4)
+        files = {"config.json": {"size": 512}}
+        quant = dict(bits=4, group_size=64)
+        config = dict(model_type="qwen2", quantization=quant)
+        with self.assertRaisesRegex(ValueError, "hidden_size"):
+            validate(node, config, files)
+        config.update(hidden_size=896, num_hidden_layers=24, num_attention_heads=14,
+                      num_key_value_heads=2, vocab_size=151936, max_position_embeddings=32768,
+                      intermediate_size=4864)
+        validate(node, config, files)
+        for key in ("num_key_value_heads", "vocab_size", "num_hidden_layers", "intermediate_size"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                validate(node, dict(config, **{key: True}), files)
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            validate(node, dict(config, quantization_config=dict(quant, bits=8)), files)
+
+    def test_source_types_and_wrong_evidence_fail_before_catalog_generation(self):
+        for field in ("checkedAt", "license", "sha256"):
+            node = json.loads(json.dumps(self.node))
+            d = node["acquisitionDisclosure"]
+            c = next(c for c in d["components"] if c["id"] == "weights")
+            if field == "checkedAt":
+                del d[field]
+            elif field == "license":
+                c[field] = True
+            else:
+                c["sources"][0][field] = "0" * 64
+            write(self.file, node)
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                generate(self.root)
+
     def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
         catalog = json.loads(generate(self.root)[CATALOG])
         check = TOOLS["check_image_contracts"]

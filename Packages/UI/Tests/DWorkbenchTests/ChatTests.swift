@@ -363,6 +363,8 @@ struct ChatTests {
         #expect(await engine.requests.count == 2)
         #expect(ChatRequestInspection(attempt: compared).redactedJSON.contains(original.id.uuidString))
 
+        let offered = try #require(try TextModelProfiles.registeredVLM().first { $0.operationID == alternative.operationID })
+        alternative.parameters["modelID"] = .text("text:" + offered.revision)
         let preset = ChatPromptPreset(name: "Translate", prompt: "new system", configuration: alternative,
                                       selectionInstruction: "Explain the quoted selection")
         try chat.setPreset(preset); try chat.applyPreset(preset.id, sessionID: id)
@@ -1778,13 +1780,15 @@ struct ChatTests {
         var node = try #require(chat.selectedSession?.configuration)
         let profiles = try TextModelProfiles.registeredVLM()
         let other = try #require(profiles.first { $0.operationID == WorkflowModelRoutes.qwen38 })
-        node.parameters["modelID"] = .text("text:" + other.revision)
-        try chat.importPresets(ChatPresetFile.encode([.init(name: "legacy", prompt: "copy me", configuration: node)]))
-        let preset = try #require(chat.state.presets.last)
-        let before = chat.state
-        #expect(throws: WorkflowIssue.self) { try chat.applyPreset(preset.id, sessionID: id) }
-        #expect(chat.state == before)
-        #expect(await engine.requests.isEmpty)
+        for revision in [other.revision, String(repeating: "0", count: 40)] {
+            node.parameters["modelID"] = .text("text:" + revision)
+            try chat.importPresets(ChatPresetFile.encode([.init(name: "legacy", prompt: "copy me", configuration: node)]))
+            let preset = try #require(chat.state.presets.last)
+            let before = chat.state
+            #expect(throws: WorkflowIssue.self) { try chat.applyPreset(preset.id, sessionID: id) }
+            #expect(chat.state == before)
+            #expect(await engine.requests.isEmpty)
+        }
         try await store.close()
     }
 
