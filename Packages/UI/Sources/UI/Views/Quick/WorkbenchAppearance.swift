@@ -10,7 +10,7 @@ struct WorkbenchPalette: Codable, Equatable {
     var accent: String
 
     static let defaultLight = WorkbenchPalette(
-        foreground: "#162F29", secondary: "#455D54", canvas: "#EDF2EB",
+        foreground: "#162F29", secondary: "#3D544B", canvas: "#EDF2EB",
         panel: "#FAFCF9", accent: "#24634F")
     static let defaultDark = WorkbenchPalette(
         foreground: "#E8F2EC", secondary: "#B8CCC0", canvas: "#111D1A",
@@ -194,6 +194,7 @@ struct WorkbenchVisualBridge: ViewModifier {
     @Environment(\.self) private var environment
     func body(content: Content) -> some View {
         let preferences = context.state?.preferences ?? context.fallback
+        let liveScheme = context.state?.resolvedColorScheme ?? preferences.preferredColorScheme
         content.workbenchTheme(paintsCanvas: false)
             .environment(\.workbenchAppearanceState, context.state)
             .environment(\.workbenchBackground, context.background)
@@ -201,9 +202,9 @@ struct WorkbenchVisualBridge: ViewModifier {
             .environment(\.dLanguageStore, context.language)
             .environment(\.locale, Locale(identifier: context.language?.effectiveLanguageIdentifier ?? Locale.current.identifier))
             .transformEnvironment(\.colorScheme) { value in
-                if let scheme = preferences.preferredColorScheme ?? context.scheme { value = scheme }
+                if let scheme = liveScheme ?? context.scheme { value = scheme }
             }
-            .preferredColorScheme(preferences.preferredColorScheme)
+            .preferredColorScheme(liveScheme)
             .environment(\.self, context.inherited ?? environment)
     }
 }
@@ -687,7 +688,7 @@ private struct WorkbenchSpecifiedPresentation: ViewModifier {
             content.workbenchTheme(paintsCanvas: false)
                 .modifier(WorkbenchCanvasModifier(state: state))
                 .environment(\.chatDisplayPreferences, state.preferences)
-                .preferredColorScheme(state.preferences.preferredColorScheme)
+                .preferredColorScheme(state.resolvedColorScheme)
         }
     }
 }

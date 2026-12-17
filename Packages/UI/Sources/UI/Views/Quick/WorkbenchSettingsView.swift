@@ -253,7 +253,7 @@ public struct WorkbenchSettingsView: View {
             .workbenchTheme(paintsCanvas: false)
             .environment(\.dLanguageStore, language)
             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
-            .preferredColorScheme(model.chatDisplaySettings.preferences.preferredColorScheme)
+            .preferredColorScheme(model.chatDisplaySettings.resolvedColorScheme)
 
     }
 }

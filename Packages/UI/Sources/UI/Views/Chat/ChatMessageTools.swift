@@ -108,6 +108,8 @@ struct ChatMessageTools: View {
     let disabledReasons: [String: String]
     let layoutProbe: ((String, CGRect) -> Void)?
     let messageID: UUID
+    var noticeAction: ChatMessageNotices.Action = .none
+    @Environment(\.dLanguageStore) private var language
     var focusReturn: UUID? = nil
     var acceptFocusReturn: (UUID) -> Bool = { _ in false }
     @Environment(\.chatDisplayPreferences) private var preferences
@@ -187,6 +189,28 @@ struct ChatMessageTools: View {
             }.buttonStyle(ChatMessageIconStyle()).help(moreTitle).accessibilityLabel(moreTitle)
                 .accessibilityIdentifier(identifier)
                 .chatMeasured("message-menu-\(messageID.uuidString)", probe: layoutProbe)
+            if noticeAction != .none, let details = commands.first(where: { $0.id == "details" }) {
+                Rectangle().fill(palette.ink(WorkbenchDesign.Ink.selectedDivider))
+                    .frame(width: WorkbenchDesign.Stroke.hairline, height: WorkbenchDesign.Chat.actionDividerHeight)
+                    .accessibilityHidden(true)
+                if noticeAction == .failure {
+                    Text(workflowText(language, "chat.status.failed"))
+                        .font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.red)
+                        .padding(.leading, WorkbenchDesign.Space.segmentGap)
+                        .accessibilityIdentifier(identifier + "-failed")
+                }
+                Button { activate(details) } label: {
+                    Text(details.title).font(.system(size: WorkbenchDesign.Font.caption))
+                        .padding(.horizontal, WorkbenchDesign.Space.compactInset)
+                        .frame(height: WorkbenchDesign.Height.messageAction)
+                }
+                .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                .foregroundStyle(palette.secondaryColor)
+                .focusable(interactions: [.edit, .activate]).focused($focusedItem, equals: details.id)
+                .accessibilityFocused($accessibleItem, equals: AccessibleItem(variant: variant, action: details.id))
+                .disabled(!details.enabled)
+                .accessibilityIdentifier(identifier + "-details")
+            }
         }
         .padding(WorkbenchDesign.Space.messageActionsInset).frame(height: WorkbenchDesign.Height.messageActions)
         .background {
@@ -234,6 +258,21 @@ struct ChatMessageTools: View {
 /// Main failure and incomplete output are independent of publication failure.
 /// Normal completion deliberately contributes no status row.
 enum ChatMessageNotices {
+    enum Action { case none, details, failure }
+
+    // Older records can display the generic failure label even on a partial
+    // answer. Move that label once, without changing the saved terminal cause.
+    static func genericFailure(_ attempt: ChatAttempt) -> Bool {
+        attempt.issue != nil && (attempt.issueCode == nil || attempt.issueCode == "workflow.stepStatus.failed")
+    }
+
+    static func action(_ attempt: ChatAttempt?, hasNotice: Bool) -> Action {
+        guard hasNotice, let attempt else { return .none }
+        let showsIssue = attempt.languageEnd?.interrupted == true ||
+            LowMemoryExecutionPresentation.nonExecutionCode(attempt.executionRecords) == nil
+        return attempt.status == .failed || (showsIssue && genericFailure(attempt)) ? .failure : .details
+    }
+
     /// Application termination facts also exist for accepted, unparsed prefixes.
     /// A model's normal stop marker must not override a later execution failure.
     static func finishKey(_ attempt: ChatAttempt) -> String {
@@ -302,7 +341,6 @@ struct ChatMessageNoticeView: View {
     let keys: [String]
     var reusedSearch: ChatReusedSearchSource? = nil
     var emptyNoticeInBubble = false
-    let openDetails: @MainActor () -> Void
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         if !keys.isEmpty || attempt?.issue != nil || attempt?.automaticSearch?.noticeKey != nil || reusedSearch != nil {
@@ -325,7 +363,7 @@ struct ChatMessageNoticeView: View {
                             outputLimit: attempt.node.parameters["maximumOutputTokens"]?.integer, language: language))
                             .foregroundStyle(.secondary)
                     }
-                    if let issue = ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: emptyNoticeInBubble) {
+                    if !ChatMessageNotices.genericFailure(attempt), let issue = ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: emptyNoticeInBubble) {
                         Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
                             .foregroundStyle(.red)
                     }
@@ -333,14 +371,11 @@ struct ChatMessageNoticeView: View {
                 } else if let code = LowMemoryExecutionPresentation.nonExecutionCode(attempt?.executionRecords) {
                     Text(workflowText(language, code)).foregroundStyle(.secondary)
                     if keys.contains("notSaved") { Text(workflowText(language, "chat.clarity.notSaved")).foregroundStyle(.red) }
-                } else if let issue = attempt?.issue {
-                    (Text(summary + (summary.isEmpty ? "" : " · ")) + Text(ChatErrorText.display(issue, code: attempt?.issueCode, arguments: attempt?.issueArguments ?? [:], language: language)))
+                } else if let attempt, let issue = attempt.issue, !ChatMessageNotices.genericFailure(attempt) {
+                    (Text(summary + (summary.isEmpty ? "" : " · ")) + Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language)))
                         .lineLimit(2).foregroundStyle(.red)
-                } else { Text(summary).lineLimit(2).foregroundStyle(.secondary) }
-                if attempt != nil {
-                    Button(CommonText.details.text(language), action: openDetails)
-                        .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
-                        .foregroundStyle(.secondary)
+                } else if !summary.isEmpty {
+                    Text(summary).lineLimit(2).foregroundStyle(.secondary)
                 }
             }.font(.system(size: 12)).textSelection(.enabled)
         }

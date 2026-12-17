@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -76,6 +77,32 @@ struct ChatDisplayPreferences: Codable, Equatable {
 /// An invalid stored record remains untouched until the user explicitly resets it.
 @MainActor @Observable
 final class ChatDisplayPreferencesState {
+    // A window with an explicit theme cannot tell us which scheme the system
+    // currently uses. Observe the application, independently of window overrides.
+    var resolvedColorScheme: ColorScheme {
+        preferences.preferredColorScheme ?? SystemAppearance.shared.scheme
+    }
+
+    @MainActor @Observable fileprivate final class SystemAppearance {
+        static let shared = SystemAppearance()
+        private(set) var scheme: ColorScheme
+        @ObservationIgnored private var observation: NSKeyValueObservation?
+
+        private init() {
+            let application = NSApplication.shared
+            scheme = Self.currentScheme()
+            observation = application.observe(\.effectiveAppearance) { [weak self] _, _ in
+                Task { @MainActor in
+                    self?.scheme = Self.currentScheme()
+                }
+            }
+        }
+
+        private static func currentScheme() -> ColorScheme {
+            NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+        }
+    }
+
     private static let seedConsumedKey = "D.Appearance.initialSeedConsumed"
     private let settings: UserDefaults?
     let appearanceDirectory: URL?

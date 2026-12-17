@@ -61,7 +61,7 @@ public struct ProjectChooserView: View {
             .workbenchTheme(paintsCanvas: false)
             .modifier(WorkbenchCanvasModifier(state: model.chatDisplaySettings, stylesWindowTitlebar: true))
             .environment(\.chatDisplayPreferences, model.chatDisplaySettings.preferences)
-            .preferredColorScheme(model.chatDisplaySettings.preferences.preferredColorScheme)
+            .preferredColorScheme(model.chatDisplaySettings.resolvedColorScheme)
     }
 
     public var body: some View {

@@ -4,6 +4,59 @@ import Testing
 @testable import UI
 
 @Suite(.serialized) @MainActor struct WorkbenchVisualBridgeTests {
+    @Test func automaticThemeIgnoresRetainedLightSnapshotAndTracksLaterChanges() async throws {
+        // The override belongs only to this test process, never to macOS preferences.
+        let app = NSApplication.shared, saved = app.appearance
+        let (window, owner) = window()
+        defer { window.close(); app.appearance = saved }
+        app.appearance = NSAppearance(named: .darkAqua)
+        let state = ChatDisplayPreferencesState(), record = VisualRecord()
+        var choice = state.preferences
+        choice.theme = .light
+        try #require(state.update(choice))
+        let content = RetainedContentHost(content: VisualEditor(record: record), visible: true, identifier: "theme-live")
+            .environment(\.workbenchAppearanceState, state).environment(\.workbenchBackground, owner)
+            .environment(\.colorScheme, .light)
+        let host = NSHostingView(rootView: content)
+        window.contentView?.addSubview(host)
+        host.frame = .init(x: 0, y: 0, width: 400, height: 400)
+        settle()
+        let editor = try #require(record.editor)
+        #expect(record.scheme == .light)
+        choice.theme = .system
+        try #require(state.update(choice))
+        settle()
+        #expect(record.scheme == .dark)
+        for scheme in [ColorScheme.light, .dark] {
+            app.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            try await Task.sleep(for: .milliseconds(160))
+            #expect(record.scheme == scheme)
+            #expect(state.preferences.theme == .system)
+            #expect(record.editor === editor)
+        }
+    }
+
+    @Test func secondaryInkAndDefaultGlassValues() {
+        let appearance = ChatDisplayPreferences().resolvedAppearance
+        #expect(appearance.light.secondary == "#3D544B")
+        #expect(appearance.dark.secondary == "#B8CCC0")
+        #expect(WorkbenchDesign.Glass.tint == 0.70)
+        #expect(WorkbenchDesign.Glass.transparency == 1)
+    }
+
+    @Test func glassSliderAvailabilityTracksMaterialAndAccessibility() {
+        var prefs = ChatDisplayPreferences()
+        for material in [WorkbenchLocalAppearance.Material.glass, .solid] {
+            prefs.appearance?.local?.material = material
+            for mode in ["normal", "reduceTransparency", "increasedContrast", "lightweight"] {
+                prefs.appearance?.lightweight = mode == "lightweight"
+                let resolved = WorkbenchResolvedAppearance(preferences: prefs, scheme: .light, reduceMotion: false,
+                    reduceTransparency: mode == "reduceTransparency", increasedContrast: mode == "increasedContrast")
+                #expect(resolved.nativeGlass == (material == .glass && mode == "normal"))
+            }
+        }
+    }
+
     @Test func surfaceAndPopupResolveTheSamePreferencesAndFallback() {
         for dark in [false, true] {
             for strength in [0.0, 0.55, 1.0] {
@@ -212,6 +265,7 @@ import Testing
 }
 
 @MainActor private final class VisualRecord {
+    var scheme: ColorScheme?
     weak var editor: NSTextView?
     var preferences: ChatDisplayPreferences?
     weak var background: WorkbenchBackgroundOwner?
@@ -220,6 +274,7 @@ import Testing
 }
 private struct VisualEditor: NSViewRepresentable {
     let record: VisualRecord
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.workbenchBackground) private var background
     func makeNSView(context: Context) -> NSTextView {
@@ -229,6 +284,7 @@ private struct VisualEditor: NSViewRepresentable {
         if record.firstPreferences == nil {
             record.firstPreferences = preferences; record.firstBackground = background
         }
+        record.scheme = scheme
         record.preferences = preferences; record.background = background
     }
 }

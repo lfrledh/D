@@ -806,7 +806,7 @@ struct ChatWorkbenchView: View {
             loaded: chat.isLoaded, visible: workspaceVisible, count: session?.messages.count ?? 0)) { before, after in
             enteringMessages = after.acceptsArrival(after: before) ? Set((session?.messages.suffix(after.count - before.count) ?? []).map(\.id)) : []
         }
-        .preferredColorScheme(model.chatDisplaySettings.preferences.preferredColorScheme)
+        .preferredColorScheme(model.chatDisplaySettings.resolvedColorScheme)
         .task {
             let preferences = model.chatDisplaySettings
             chat.onPersistedTerminal = { _ in
@@ -2129,6 +2129,7 @@ struct ChatWorkbenchView: View {
         let noticeKeys = ChatMessageNotices.keys(attempt: attempt, edited: selectedAnswer?.revisionID != nil, revisionOrigin: revision?.origin,
             pendingSave: attempt.map { chat.hasUnsavedResult($0.id) } == true,
             activePhase: attempt?.id == chat.activeAttemptID ? chat.displayPhase : nil)
+        let hasNotice = !noticeKeys.isEmpty || attempt?.issue != nil || attempt?.automaticSearch?.noticeKey != nil || reusedSearch != nil
         let context = "message:\(session.id):\(message.id):\(attempt?.id.uuidString ?? "none"):\(selectedAnswer?.revisionID?.uuidString ?? "original")"
         return ChatBubbleLayout(user: message.role == .user) {
             ChatMessageChrome(user: message.role == .user, latestAnswer: latestAnswer) { open in
@@ -2163,13 +2164,13 @@ struct ChatWorkbenchView: View {
                     regenerateHelp: clarity("regenerateHelp"), readHelp: clarity("readHelp"),
                     disabledReasons: messageDisabledReasons(message, session: session),
                     layoutProbe: layoutProbe, messageID: message.id,
+                    noticeAction: ChatMessageNotices.action(attempt, hasNotice: hasNotice),
                     focusReturn: focusReturnToken(for: message.id, in: session.id),
                     acceptFocusReturn: acceptMessageFocusReturn)
             } footer: {
-                if !noticeKeys.isEmpty || attempt?.issue != nil || attempt?.automaticSearch?.noticeKey != nil || reusedSearch != nil {
-                    ChatMessageNoticeView(attempt: attempt, keys: noticeKeys, reusedSearch: reusedSearch,
-                        emptyNoticeInBubble: selectedAnswer?.revisionID == nil && attempt.flatMap(ChatMessageNotices.answerNotice)?.emptyAnswer == true,
-                        openDetails: { commands.first { $0.id == "details" }?.action?() })
+                if hasNotice {
+                    ChatMessageNoticeView(attempt: attempt, keys: noticeKeys.filter { $0 != "failed" }, reusedSearch: reusedSearch,
+                        emptyNoticeInBubble: selectedAnswer?.revisionID == nil && attempt.flatMap(ChatMessageNotices.answerNotice)?.emptyAnswer == true)
                         .chatMeasured("attempt-status-\(attempt?.id.uuidString ?? "none")", probe: layoutProbe)
                 }
             }

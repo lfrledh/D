@@ -634,7 +634,7 @@ public struct DualWorkbenchView: View {
                             }
                         } else { quickSurface }
                 }.workbenchTheme(paintsCanvas: false).environment(\.dLanguageStore, language)
-                    .preferredColorScheme(automaticQuickModel.chatDisplaySettings.preferences.preferredColorScheme)
+                    .preferredColorScheme(automaticQuickModel.chatDisplaySettings.resolvedColorScheme)
                     .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences),
                     visible: entry == .quick, identifier: "quick-retained-surface",
                     fallbackSize: CGSize(width: 760, height: 500), inheritsWindowSafeArea: false, preservesHiddenSize: true)
@@ -656,7 +656,7 @@ public struct DualWorkbenchView: View {
                             projects.contains(where: { $0.effectiveInstanceID == instance && $0.assets.contains(where: { $0.id == assetID }) })
                     }).environment(\.workbenchNavigationSource, navigationSource)
                     .workbenchTheme(paintsCanvas: false).environment(\.dLanguageStore, language)
-                    .preferredColorScheme(automaticQuickModel.chatDisplaySettings.preferences.preferredColorScheme)
+                    .preferredColorScheme(automaticQuickModel.chatDisplaySettings.resolvedColorScheme)
                     .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences),
                     visible: entry == .workflow, identifier: "workflow-retained-surface",
                     fallbackSize: CGSize(width: 760, height: 500), inheritsWindowSafeArea: false)
@@ -740,7 +740,7 @@ public struct DualWorkbenchView: View {
         .ignoresSafeArea(.container, edges: windowFullScreen ? [] : .top)
         .modifier(WorkbenchCanvasModifier(state: automaticQuickModel.chatDisplaySettings, stylesWindowTitlebar: true))
         .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences)
-        .preferredColorScheme(automaticQuickModel.chatDisplaySettings.preferences.preferredColorScheme)
+        .preferredColorScheme(automaticQuickModel.chatDisplaySettings.resolvedColorScheme)
         .onAppear { consumeSettingsRequest() }
         .onChange(of: canvasModel.manifest?.effectiveInstanceID, initial: true) { _, owner in changeLibraryNavigationOwner(owner) }
         .onChange(of: settingsRequest) { _, _ in consumeSettingsRequest() }

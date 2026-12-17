@@ -336,6 +336,27 @@ struct ChatMessageClarityTests {
         #expect(ChatMessageNotices.finishKey(attempt) == "chat.clarity.notRecorded")
     }
 
+    @Test func capsuleMovesOnlyTheGenericFailureAndKeepsTerminalFacts() {
+        var (_, _, attempt) = fixture()
+        #expect(ChatMessageNotices.action(nil, hasNotice: true) == .none)
+        #expect(ChatMessageNotices.action(attempt, hasNotice: false) == .none)
+        attempt.status = .partial
+        attempt.languageEnd = .init(.length)
+        attempt.issue = "length"
+        attempt.issueCode = nil
+        #expect(ChatMessageNotices.action(attempt, hasNotice: true) == .failure)
+        #expect(ChatMessageNotices.finishKey(attempt) == "partial.length")
+        attempt.issueCode = "workflow.stepStatus.failed"
+        #expect(ChatMessageNotices.genericFailure(attempt))
+        attempt.issueCode = "partial.length"
+        #expect(!ChatMessageNotices.genericFailure(attempt))
+        #expect(ChatMessageNotices.action(attempt, hasNotice: true) == .details)
+        attempt.status = .failed
+        attempt.issueCode = "workflow.failure.backendFailed"
+        #expect(ChatMessageNotices.action(attempt, hasNotice: true) == .failure)
+        #expect(!ChatMessageNotices.genericFailure(attempt))
+    }
+
     @Test func menuKeepsCommandsAndFixedPrimaryOrder() {
         let ids = ["copy", "favorite", "quote", "fork", "context", "edit", "generate", "new-candidate", "compare", "adopt", "adopt-partial", "candidates", "versions", "reproduce", "save", "workflow", "artifact", "fields", "speak", "pause-reading", "stop-reading", "sources", "view-raw", "copy-raw", "details"]
         var executed: [String] = []
