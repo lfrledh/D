@@ -2,7 +2,9 @@
 
 ## 当前任务 · D-UI-START-01
 
-2026-12-18 · [新手第一条路](tasks/D-UI-START-01.md) · [问题表 R067](tasks/D-REL-01-issues.tsv)。从 `codex/ui-consolidated-20261020` 的 `2580d46a` 继续，仅开发线。依次处理对话、图像、运行计划、模板画布、选模型及限时提示。独立沙盒原位添加，保留既有项目和试用包。K10、K11、K13 另行处理。
+2026-12-18 · [新手第一条路及验收](tasks/D-UI-START-01.md) · [问题表 R067](tasks/D-REL-01-issues.tsv)。开发线 `codex/ui-consolidated-20261020`，未合 main。**D 1.0 · 2026.12.18-1153**，外盘 `D-Development/AgentTrials/D-REL-01/run-20261218-start01/candidates/9819e62141146fbb4184e6d6a9d88d5919ec773a/D.app`，已读回 .dproject 关联。审阅图见同轮 `review/index.html`。
+
+新沙盒已验 Qwen 对话、Klein 出图与单 PNG 导出、文字生图、明确运行目标冷开。完整图像流程的改写只支持既有 Qwen2.5 路由，指定 Qwen3.5 被拒绝。K10、K11、K13 和聊天采样测试宿主保持另项。停在用户试用与设计复核。
 
 ## 非视觉任务 · D-1.0-NONVISUAL-R2
 
