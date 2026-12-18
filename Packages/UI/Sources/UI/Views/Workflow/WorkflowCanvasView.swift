@@ -353,6 +353,7 @@ public struct WorkflowCanvasView: View {
             runPreview = nil
         }
         .onChange(of: runContext) { _, _ in
+            workspaceDraft = nil; planInputLabels = [:]; runRange = 0
             runPreview = nil; scopePresentation = nil; runOptions.choices = [:]
         }
         .onChange(of: ObjectIdentifier(controller)) { _, _ in

@@ -87,11 +87,20 @@ import SwiftUI
                                 controller: controller, input: true, language: language)
                             Text(workflowText(language, "workflow.plan.connectInput", arguments: ["port": label]))
                         } else {
-                            WorkbenchIssueText(raw: blocker.reason, key: blocker.code, arguments: blocker.arguments ?? [:])
+                            Text(workbenchIssueSummary(blocker, language: language))
                         }
                         Button(workflowText(language, "workflow.host.retry"), action: recheck)
                         if blocker.code == "state.failure.localModelDirectoryNotRegistered" {
                             Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
+                        }
+                    }
+                    if let blocker = draft.blocker, let code = blocker.code {
+                        DisclosureGroup(consistencyText(language, "error.original")) {
+                            Text(code).textSelection(.enabled)
+                            let arguments = blocker.arguments ?? [:]
+                            ForEach(arguments.keys.sorted(), id: \.self) { name in
+                                Text(name + ": " + (arguments[name] ?? "")).textSelection(.enabled)
+                            }
                         }
                     }
                     Text(options.batch ? text("batchFresh") : draft.mode == 0 ? text("reuseNote") : draft.mode == 1 ? text("singleNote") : text("boundaryNote"))
