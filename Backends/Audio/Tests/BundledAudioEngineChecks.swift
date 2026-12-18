@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 @main struct BundledAudioEngineChecks {
-    static func main() throws {
+    static func main() async throws {
         guard let temporary = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] else {
             throw NSError(domain: "BundledAudioEngineChecks", code: 1, userInfo: [NSLocalizedDescriptionKey: "D_TEST_TEMP_DIR is required"])
         }
@@ -48,7 +48,39 @@ import Foundation
             return resource
         }
 
+        let boundary = try engine("chunk boundaries", mutate: { directory, files in
+            for count in [0, 1, 1_048_575, 1_048_576, 1_048_577] {
+                let path = "vendor/fixture-\(count)"
+                let data = Data(repeating: 0xa5, count: count)
+                try data.write(to: directory.appendingPathComponent(path))
+                files.append(["path": path, "sizeBytes": count, "sha256": digest(data), "executable": false])
+            }
+        })
+        try require(try BundledAudioEngine.resolve(resourceDirectory: boundary) != nil, "empty, small and multi-chunk files")
+        checks.append("SHA256-chunk-boundaries")
+        for (name, invalid) in [("uppercase", String(repeating: "F", count: 64)),
+                                ("trailing-newline", String(repeating: "a", count: 64) + "\n")] {
+            let bad = try engine(name, mutate: { _, files in files[0]["sha256"] = invalid })
+            do {
+                _ = try BundledAudioEngine.resolve(resourceDirectory: bad)
+                throw NSError(domain: "accepted noncanonical digest", code: 1)
+            } catch where error.localizedDescription.hasSuffix("a files entry is invalid, duplicate, or unsafe") {
+                // Reject during manifest parsing, not as a content mismatch after reading the file.
+                checks.append("noncanonical-digest-\(name)")
+            }
+        }
+
         let good = try engine("valid space")
+        let cancelled = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try BundledAudioEngine.resolve(resourceDirectory: good)
+        }
+        do {
+            _ = try await cancelled.value
+            throw NSError(domain: "cancelled resolution returned a result", code: 1)
+        } catch is CancellationError {
+            checks.append("cancelled-resolution")
+        }
         let resolved = try BundledAudioEngine.resolve(resourceDirectory: good)
         try require(resolved?.modelManifest.lastPathComponent == "sm-music.json", "valid fixed profile")
         try resolved?.confirmUnchanged()

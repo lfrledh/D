@@ -209,7 +209,7 @@ struct BundledAudioEngine: Sendable {
                 throw DeploymentError.invalid("a files entry has invalid types")
             }
             guard normalized(path), path != "engine.json", size >= 0, size <= maximumFileBytes,
-                  digest.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+                  digest.utf8.count == 64, digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                   declared[path] == nil else {
                 throw DeploymentError.invalid("a files entry is invalid, duplicate, or unsafe")
             }
@@ -392,13 +392,23 @@ struct BundledAudioEngine: Sendable {
         var count: Int64 = 0
         while true {
             try Task.checkCancellation()
-            let block = try handle.read(upToCount: 1024 * 1024) ?? Data()
+            // Most engine files are small. Keep the extra byte even at the
+            // expected end so growth cannot be mistaken for EOF.
+            let limit = min(1024 * 1024, expected.size - count + 1)
+            let block = try handle.read(upToCount: Int(limit)) ?? Data()
             if block.isEmpty { break }
             guard count <= expected.size - Int64(block.count) else { throw DeploymentError.invalid("file grew while hashing") }
             count += Int64(block.count)
             digest.update(data: block)
         }
         guard count == expected.size else { throw DeploymentError.invalid("file size changed while hashing") }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+        let alphabet = Array("0123456789abcdef".utf8)
+        var encoded = [UInt8]()
+        encoded.reserveCapacity(64)
+        for byte in digest.finalize() {
+            encoded.append(alphabet[Int(byte >> 4)])
+            encoded.append(alphabet[Int(byte & 15)])
+        }
+        return String(decoding: encoded, as: UTF8.self)
     }
 }
