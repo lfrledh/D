@@ -212,6 +212,14 @@ import DInference
         for i in result.records.indices where [.failed, .cancelled, .interrupted, .cancelling, .running].contains(result.records[i].step.status) {
             let path = result.records[i].address.path
             if settled.contains(where: { $0.count < path.count && path.starts(with: $0) }) { continue }
+            if result.records[i].step.node.operationID == "d.text.rewrite",
+               result.records[i].step.languageEnd?.interrupted == true,
+               result.records[i].step.outputs["raw"] != nil {
+                result.records[i].step.outputs.removeValue(forKey: "raw")
+                result.records[i].step.languageEnd = nil
+                result.records[i].step.errorCode = nil
+                result.records[i].step.errorArguments = nil
+            }
             result.records[i].step.status = .queued
             result.records[i].step.error = nil
             result.records[i].loopExit = nil

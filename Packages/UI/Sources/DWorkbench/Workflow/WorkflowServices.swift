@@ -317,6 +317,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         guard !languageCallActive, bindings.isEmpty, let operation = registry.operation(context.node.operationID) else { throw WorkflowIssue("操作未注册或上一模型租约未释放。", code: "workflow.issue.operationOrModelActive") }
         try registry.validate(context.node)
         try registry.validateInputs(context.inputs, node: context.node, connectedPorts: Set(context.inputs.keys))
+        if pending[context.stepID] != nil { try checkRewriteOwner(context) }
         languageCallActive = true
         if recordedExecutionStep != context.stepID {
             recordedExecutionStep = context.stepID; recordedExecutions.removeAll(keepingCapacity: false)
@@ -394,6 +395,22 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
         guard WorkbenchModelAvailability.offers(configurationIdentity: binding.identity) else {
             throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+        }
+        if node.operationID == "d.text.rewrite" {
+            let spec = binding.identity.hasPrefix("text:")
+                ? TextModelProfiles.byRevision[String(binding.identity.dropFirst(5))] : nil
+            if spec?.factory == .qwenVLM ||
+                binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile ||
+                binding.operationID.map(WorkflowModelRoutes.acceptsOrderedMessages) == true {
+                guard let spec, spec.factory == .qwenVLM, spec.offered,
+                      binding.reference.revision == spec.profile.revision,
+                      binding.operationID == spec.profile.operationID,
+                      binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile,
+                      spec.additionalOperations.contains(node.operationID) else {
+                    throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                }
+                return
+            }
         }
         if [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, WorkflowModelRoutes.fluxDev, WorkflowModelRoutes.ace].contains(node.operationID), binding.operationID == nil {
             throw WorkflowIssue("所选模型未提供此能力契约。", code: "workflow.issue.missingModelCapability")
@@ -493,7 +510,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// request, including seed/context/files, and changes residency only.
     private func generateLanguage(request: InferenceRequest, binding: WorkflowModelBinding,
                                   context: WorkflowExecutionContext,
-                                  preserved: [WorkflowAssetReference], pressureRetry: InferencePressureRetry? = nil) async throws -> WorkflowAssetReference {
+                                  preserved: [WorkflowAssetReference], rewriteParents: [WorkflowAssetReference]? = nil,
+                                  pressureRetry: InferencePressureRetry? = nil) async throws -> WorkflowAssetReference {
         languagePreview = ""; lastLanguageContent = nil
         languagePreviewChanged(context.stepID, "")
         var terminalContent: WorkflowLanguageContent?
@@ -521,6 +539,21 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 terminalContent = .init(rawText: raw, response: result?.textResponse, end: end)
             }
         } catch { failure = error }
+        var replacement: String?
+        if rewriteParents != nil, let captured = terminalContent, captured.end?.cause == .completed {
+            if failure == nil, let response = captured.response,
+               response.finishReason == .stop, response.toolCalls.isEmpty,
+               let text = response.finalText,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               text.utf8.count <= 1_048_576 {
+                replacement = text
+            } else {
+                let cause: WorkflowLanguageEnd.Cause = failure is CancellationError
+                    ? .stopped : (failure == nil ? .invalidOutput : .executionError)
+                terminalContent = .init(rawText: captured.rawText, response: captured.response,
+                                        end: .init(cause, diagnostic: failure?.localizedDescription))
+            }
+        }
         var published: WorkflowAssetReference?
         if let terminalContent, !terminalContent.rawText.isEmpty {
             // The exact caller takes over display before persistence or transient clearing.
@@ -528,10 +561,19 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             languageContentChanged(context.stepID, terminalContent)
             let details = terminalMetadata.merging(["backend": binding.backendID, "modelIdentity": binding.identity,
                 "outputValidation": "raw model response retained; final-only parsing is separate"]) { _, new in new }
-            pending[context.stepID] = Publication(id: UUID(), data: Data(),
-                mediaType: WorkflowTextResponseFile.mediaType, metadata: .init(),
-                parents: context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] } + preserved, request: request, details: details, languageContent: terminalContent)
-            do { published = try await publish(context) }
+            let parents = (rewriteParents ?? context.inputs.values.flatMap { $0.datum?.assetReferences ?? [] }) + preserved
+            if let replacement {
+                var verified = details
+                verified["outputValidation"] = "validated final text"
+                pending[context.stepID] = Publication(id: UUID(), data: Data(replacement.utf8),
+                    mediaType: "text/plain", metadata: .init(), parents: parents,
+                    request: request, details: verified)
+            } else {
+                pending[context.stepID] = Publication(id: UUID(), data: Data(),
+                    mediaType: WorkflowTextResponseFile.mediaType, metadata: .init(),
+                    parents: parents, request: request, details: details, languageContent: terminalContent)
+            }
+            do { published = try await publish(context, retainingPartial: rewriteParents != nil) }
             catch var error as WorkflowSaveFailure { error.languageEnd = terminalContent.end; throw error }
         }
         // This point is after runtime release AND successful partial publication.
@@ -565,17 +607,27 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                       original.graphID == context.graphID else { throw CancellationError() }
                 languageRetryStarted(context.stepID)
                 return try await generateLanguage(request: sealedRetry.plan.request, binding: binding, context: context,
-                    preserved: preserved + (published.map { [$0] } ?? []), pressureRetry: sealedRetry)
+                    preserved: preserved + (published.map { [$0] } ?? []),
+                    rewriteParents: rewriteParents, pressureRetry: sealedRetry)
             }
         }
-        if let published { return published }
+        if let published {
+            if rewriteParents != nil, replacement == nil {
+                throw rewriteFailure(published, end: terminalContent?.end)
+            }
+            return published
+        }
         if let failure { throw failure }
         throw WorkflowIssue("未生成内容。", code: "partial.empty")
     }
     private func languageRequest(task: String, content: String?, context: WorkflowExecutionContext,
                                  binding: WorkflowModelBinding) async throws -> InferenceRequest {
         admissionStarted = true
-        let p = context.node.parameters
+        var p = context.node.parameters
+        if context.node.operationID == "d.text.rewrite" {
+            p["thinking"] = .text("off")
+            if p["maximumOutputTokens"] == nil { p["maximumOutputTokens"] = .integer(128) }
+        }
         let messagesJSON = p["messagesJSON"]?.string ?? ""
         guard !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !messagesJSON.isEmpty else { throw WorkflowIssue("任务或有序消息不能为空。", code: "workflow.issue.emptyLanguageRequest") }
         let prompt = task + (content.map { "\n\nContent:\n" + $0 } ?? "")
@@ -783,7 +835,34 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
     }
 
-    private func publish(_ context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
+    private func checkRewriteOwner(_ context: WorkflowExecutionContext) throws {
+        let owner = publicationContexts[context.stepID]
+        guard context.node.operationID == "d.text.rewrite" ||
+                owner?.node.operationID == "d.text.rewrite" else { return }
+        guard let owner, owner.node == context.node, owner.inputs == context.inputs,
+              owner.address == context.address, owner.graphID == context.graphID else {
+            throw WorkflowIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
+        }
+    }
+
+    private func rewriteFailure(_ raw: WorkflowAssetReference, end: WorkflowLanguageEnd?) -> WorkflowOutputValidationFailure {
+        let reason = end.flatMap { $0.interrupted ? $0 : nil } ?? WorkflowLanguageEnd(.invalidOutput)
+        return .init(raw: raw, reason: reason.diagnostic ?? reason.cause.rawValue, end: reason)
+    }
+
+    private func publish(_ context: WorkflowExecutionContext,
+                         retainingPartial: Bool = false) async throws -> WorkflowAssetReference {
+        let stored = pending[context.stepID]
+        if stored?.languageContent != nil { try checkRewriteOwner(context) }
+        let reference = try await publishBytes(context)
+        if context.node.operationID == "d.text.rewrite", !retainingPartial,
+           let stored, stored.languageContent != nil || stored.mediaType != "text/plain" {
+            throw rewriteFailure(reference, end: stored.languageContent?.end)
+        }
+        return reference
+    }
+
+    private func publishBytes(_ context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
         guard let content = pending[context.stepID] else { throw WorkflowIssue("没有待保存结果。", code: "workflow.issue.noPendingResult") }
         reportProgress(.init("savingResult"))
         do {
@@ -835,6 +914,15 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         try validate(binding: binding, node: context.node)
         let p = context.node.parameters
+        if binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile {
+            try checkCancellation()
+            reportProgress(.init("rewritingPreview"))
+            let instruction = p["instruction"]?.string ?? ""
+            let task = "Rewrite the selected passage according to the instruction. Return only the replacement text.\n\nInstruction:\n\(instruction)\n\nSelected passage:\n\(text)"
+            let request = try await languageRequest(task: task, content: nil, context: context, binding: binding)
+            return try await generateLanguage(request: request, binding: binding,
+                context: context, preserved: [], rewriteParents: parents)
+        }
         let settings = TextGenerationSettings(maximumPromptTokens: p["maximumPromptTokens"]?.integer ?? 2048,
             maximumOutputTokens: p["maximumOutputTokens"]?.integer ?? 128)
         let editor = TextDraftSession(document: try TextDraftDocument(text: text, generationSettings: settings),
@@ -1042,6 +1130,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 }
             }
             return ["output": .collection(items)]
+        }
+        if context.node.operationID == "d.text.rewrite" {
+            guard context.address == nil, context.graphID == nil else {
+                throw WorkflowIssue("Different frozen call", code: "workflow.issue.noFrozenCallSave")
+            }
+            try checkRewriteOwner(context)
+            return ["output": .asset(try await publish(context))]
         }
         guard (["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
             + ExternalVideoExecutionProfile.allCases.map { WorkflowVideoRecipe(profile: $0).operationID }).contains(context.node.operationID) else {

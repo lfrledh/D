@@ -112,6 +112,7 @@ public enum TextModelProfiles {
         let catalogID: String
         let offered: Bool
         let factory: Factory
+        let additionalOperations: Set<String>
         let profile: TextModelProfile
         let resourceName: String
         let directoryName: String

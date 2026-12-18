@@ -8,6 +8,7 @@
   "operation": "d.model.qwen35-9b",
   "bits": 4,
   "orderedMessages": true,
+  "additionalOperations": ["d.text.rewrite"],
   "offered": true,
   "previouslyVerified": false,
   "title": "Qwen3.5-9B · Q4",

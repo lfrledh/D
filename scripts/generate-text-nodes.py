@@ -218,6 +218,8 @@ def check_config(node, folder, manifest, frozen):
             validate_processor(processor)
     known, config = proof("config.json", "configurations")
     if known is not None:
+        if node["factory"] == "qwen2":
+            check(node["scale"]["scope"] == "total", "invalid Qwen2 scale scope")
         shape = [node[k] for k in ("factory", "operation", "bits", "sizeTag")]
         check(known == shape + [node["scale"]["billions"], files["config.json"]["size"]],
               f"{ident}: configuration mismatch")
@@ -383,6 +385,10 @@ def definition(root, path, languages, frozen):
     check(not node["previouslyVerified"] or VERIFIED_RECIPES.get(ident) == recipe_digest(entry),
           f"{ident}: previouslyVerified requires matching reviewed evidence")
     profile_id = profile_identity(ident, repo, rev)
+    extra = node.get("additionalOperations", [])
+    check(extra == [] or (extra == ["d.text.rewrite"] and node["factory"] == "qwenVLM" and messages),
+          f"{ident}: unsupported additional operations")
+    additional = "[" + ", ".join(map(quote, extra)) + "]"
     scale = node["scale"]
     check(scale["scope"] in ("total", "languageModel") and scale["sources"], ident)
     if ident not in LEGACY_PROFILES and not messages and not node["previouslyVerified"]:
@@ -393,7 +399,7 @@ def definition(root, path, languages, frozen):
     notes = quote(node["validationKey"]) if not messages else "nil"
     status = "previouslyRealModelVerified" if node["previouslyVerified"] else "registeredAwaitingRealModelValidation"
     urls = ", ".join(map(quote, scale["sources"]))
-    spec = f'''        .init(catalogID: {quote(ident)}, offered: {str(node['offered']).lower()}, factory: .{node["factory"]},
+    spec = f'''        .init(catalogID: {quote(ident)}, offered: {str(node['offered']).lower()}, factory: .{node["factory"]}, additionalOperations: {additional},
               profile: .init(id: {quote(profile_id)}, displayTitle: {quote(node["displayTitle"])},
                              repository: {quote(repo)}, revision: {quote(rev)},
                              quantizationBits: {node["bits"]}, validationStatus: .{status},

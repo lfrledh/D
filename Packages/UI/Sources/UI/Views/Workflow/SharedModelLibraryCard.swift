@@ -65,7 +65,7 @@ struct PickerModelFacts {
     static func functions(_ entry: SharedLibraryBrowserEntry) -> [WorkflowOperationDefinition] {
         guard entry.item.kind == .model, case .operation(let primary, let modelID) = entry.selection, let modelID,
               WorkflowRegistry.standard.operation(primary)?.definition.modelKind != nil else { return [] }
-        let additional = WorkflowModelRoutes.legacyTextOperations(identity: modelID)
+        let additional = WorkflowModelRoutes.additionalOperations(identity: modelID)
         let ids = [primary] + additional.filter { $0 != primary }.sorted()
         return ids.compactMap { WorkflowRegistry.standard.operation($0)?.definition }
     }

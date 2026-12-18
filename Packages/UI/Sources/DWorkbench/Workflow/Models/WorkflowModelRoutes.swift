@@ -38,24 +38,30 @@ public enum WorkflowModelRoutes {
         guard modelID.hasPrefix("text:"),
               let spec = TextModelProfiles.byRevision[String(modelID.dropFirst(5))] else { return true }
         return spec.profile.operationID == operationID ||
-            (spec.factory == .qwen2 && operationID == "d.text.rewrite")
+            additionalOperations(identity: modelID).contains(operationID)
     }
 
     /// Fixed descriptive routes may be placed as drafts before installation.
     /// This lookup is not registration, readiness, or runtime admission.
     public static func draftChoice(operationID: String, modelID: String) -> WorkflowModelChoice? {
-        draftRoutes.first { $0.choice.id == modelID && ($0.operation == operationID || legacyTextOperations(identity: modelID).contains(operationID)) }?.choice
+        draftRoutes.first { $0.choice.id == modelID && ($0.operation == operationID || additionalOperations(identity: modelID).contains(operationID)) }?.choice
     }
     /// The existing Qwen2.5 backend implements exactly these two prompt operations.
     /// No type/title similarity grants compatibility to other models or operations.
     public static func legacyTextOperations(identity: String) -> Set<String> {
         legacyTextIdentities.contains(identity) ? ["d.model.language", "d.text.rewrite"] : []
     }
+    /// Historical capabilities survive withdrawal. New selections also need offersOperation.
+    public static func additionalOperations(identity: String) -> Set<String> {
+        guard identity.hasPrefix("text:"),
+              let spec = TextModelProfiles.byRevision[String(identity.dropFirst(5))] else { return [] }
+        return spec.factory == .qwen2 ? legacyTextOperations(identity: identity) : spec.additionalOperations
+    }
     private static let legacyTextIdentities = Set(((try? TextModelProfiles.registered()) ?? []).map { "text:" + $0.revision })
     public static func supports(_ entry: ModelCatalogEntry, operationID: String, identity: String) -> Bool {
         guard entry.workflowIdentity == identity else { return false }
         if entry.workflowProfileID == operationID { return true }
-        return entry.workflowProfileID == "d.model.language" && identity == "text:" + entry.revision && legacyTextOperations(identity: identity).contains(operationID)
+        return TextModelProfiles.matches(entry) && additionalOperations(identity: identity).contains(operationID)
     }
     /// A restriction from the fixed adapter catalog, not a claim of runtime readiness.
     /// Unknown/local identities still require the backend's full inventory validation.
@@ -77,7 +83,10 @@ public enum WorkflowModelRoutes {
     }
 
     public static func offersOperation(_ id: String) -> Bool {
-        let operation = id == "d.text.rewrite" ? "d.model.language" : id
+        if id == "d.text.rewrite" {
+            return TextModelProfiles.definitions.contains { $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains(id)) }
+        }
+        let operation = id
         guard isLanguage(operation) else { return true }
         return TextModelProfiles.definitions.contains { $0.profile.operationID == operation && $0.offered }
     }

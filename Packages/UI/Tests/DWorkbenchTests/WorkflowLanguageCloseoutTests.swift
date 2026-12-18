@@ -158,6 +158,56 @@ private actor CloseoutResponseEngine: InferenceEngine {
 
 @MainActor extension WorkflowLanguageCloseoutTests {
     /// These tests drive the explicitly bounded CPU fixture through the real admission checks.
+    @Test func explicitQwenRewritePublishesOnlyCompletedFinalText() async throws {
+        let revision = "8b2b98c00a6b4d291155e4890773ca8f769aee53"
+        let identity = "text:" + revision
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("rewrite-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root.appendingPathComponent("QA.dproject"), name: "fixture")
+        let engine = CloseoutResponseEngine(.init(rawText: "<think>private</think>final", reasoningText: "private", finalText: "final", finishReason: .stop))
+        let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let service = WorkflowServices(store: store, session: session) { _, id in
+            .init(identity: id, reference: .init(directory: root, revision: revision), backendID: "fixture",
+                  operationID: WorkflowModelRoutes.qwen35,
+                  textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
+        }
+        let op = "d.text.rewrite"
+        var node = try #require(WorkflowRegistry.standard.operation(op)?.definition.makeNode())
+        node.parameters["modelID"] = .text(identity)
+        node.parameters["fallbackText"] = .text("red flowers")
+        #expect(WorkflowModelRoutes.permitsSelection(operationID: op, modelID: identity))
+        #expect(WorkflowModelRoutes.draftChoice(operationID: op, modelID: identity) != nil)
+        try service.beginPlan()
+        let result = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:]))
+        guard case .outputs(let outputs) = result, case .asset(let reference) = outputs["output"] else {
+            Issue.record("Missing plain text asset"); return
+        }
+        #expect(try await store.workflowText(reference) == "final")
+        guard case .text(let request) = await engine.requests.first?.input else {
+            Issue.record("Missing request"); return
+        }
+        #expect(request.thinking?.enableThinking == false && request.prompt.contains("red flowers"))
+        let rejected: [TextResponse] = [
+            .init(rawText: "partial", finalText: "partial", finishReason: .length),
+            .init(rawText: "thinking", reasoningText: "thinking", finishReason: .stop),
+            .init(rawText: "tool", finalText: "tool", toolCalls: [.init(id: "call", name: "none", arguments: [:])], finishReason: .toolCalls)
+        ]
+        for response in rejected {
+            await engine.replaceResponse(response)
+            try service.beginPlan()
+            do {
+                _ = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:]))
+                Issue.record("Invalid rewrite proceeded to review")
+            } catch let failure as WorkflowOutputValidationFailure {
+                #expect(try await store.workflowTextResponse(failure.raw) == response)
+            }
+        }
+        #expect(await engine.calls == 4)
+        try await store.close()
+    }
+
     private func smallFixtureNode() throws -> WorkflowNode {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["maximumPromptTokens"] = .integer(2048)

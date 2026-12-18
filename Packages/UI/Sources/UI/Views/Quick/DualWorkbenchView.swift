@@ -141,24 +141,25 @@ public struct DualWorkbenchView: View {
         let source: ObjectIdentifier
         let session: ChatSession
         let temporary: Bool
-        let intent: UUID
+        var intent: UUID
         let originals: [QuickDraft]
         let navigation: QuickNavigationState?
         let text: String
     }
     @State private var pendingPicture: PendingPicture?
-    @State private var pictureConfirmation = false
+    @State private var pictureConfirmation: PendingPicture?
 
     private func showPicturePrompt(_ text: String) {
         guard entry == .quick, controlsEnabled, quick.category == .text, !quickOwnerIsChanging,
               !quick.isRunning, !quick.isImporting, quick.pendingSaveRunID == nil, quick.saveIssue == nil,
               let chat, let session = chat.selectedSession, !text.isEmpty,
               ChatImageSuggestion.prompt(session.draft) == text else { return }
-        pendingPicture = .init(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
+        pendingPicture = nil
+        let request = PendingPicture(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
             session: session, temporary: chat.isTemporary, intent: navigationIntent,
             originals: quick.state.drafts, navigation: quick.state.navigation, text: text)
-        if chat.isTemporary { pictureConfirmation = true }
-        else { beginPictureTransfer() }
+        if chat.isTemporary { pictureConfirmation = request }
+        else { beginPictureTransfer(request) }
     }
 
     private func matchesSource(_ pending: PendingPicture) -> Bool {
@@ -171,11 +172,12 @@ public struct DualWorkbenchView: View {
             && navigationIntent == pending.intent
     }
 
-    private func beginPictureTransfer() {
-        guard let pendingPicture, matchesSource(pendingPicture), quick.category == .text,
+    private func beginPictureTransfer(_ pendingPicture: PendingPicture) {
+        guard matchesSource(pendingPicture), quick.category == .text,
               quick.textPresentation == .chat, usesTemporaryChat == pendingPicture.temporary,
               quick.state.navigation == pendingPicture.navigation, quick.state.drafts == pendingPicture.originals
         else { self.pendingPicture = nil; return }
+        self.pendingPicture = pendingPicture
         selectCategory(.image)
         applyPicturePrompt()
     }
@@ -888,7 +890,15 @@ public struct DualWorkbenchView: View {
                     }).workbenchPresentation(state: context.owner.chatDisplaySettings)
             }
         }
-        .onChange(of: libraryVisible) { _, shown in if shown { model.beginNavigationIntent() } }
+        .onChange(of: libraryVisible) { _, shown in
+            if shown {
+                let transfer = modelPickerCategory == .image && pendingPicture?.intent == navigationIntent
+                let next = model.beginNavigationIntent()
+                if transfer { pendingPicture?.intent = next }
+            } else if pendingLibraryDestination == nil && !library.isPresented {
+                pendingPicture = nil
+            }
+        }
         .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory.map { pickerTitle($0) } ?? CommonText.library.text(language),
             size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), positionID: modelPickerCategory == nil ? "library" : "picker", onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
@@ -1035,23 +1045,31 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
-        .workbenchConfirmation(workflowText(language, "chat.transfer.imageTitle"), isPresented: $pictureConfirmation) {
-            Button(workspaceText(language, "cancel"), role: .cancel) { pendingPicture = nil }
-            Button(workflowText(language, "chat.transfer.take")) { beginPictureTransfer() }
+        .workbenchConfirmation(workflowText(language, "chat.transfer.imageTitle"),
+            isPresented: Binding(get: { pictureConfirmation != nil }, set: { if !$0 { pictureConfirmation = nil } })) {
+            Button(workspaceText(language, "cancel"), role: .cancel) { pictureConfirmation = nil }
+            Button(workflowText(language, "chat.transfer.take")) {
+                guard let request = pictureConfirmation else { return }
+                pictureConfirmation = nil
+                beginPictureTransfer(request)
+            }
         } message: { Text(workflowText(language, "chat.transfer.persist")) }
-        .onChange(of: navigationIntent) { _, _ in pendingPicture = nil; pictureConfirmation = false }
-        .onChange(of: entry) { _, _ in pendingPicture = nil; pictureConfirmation = false }
-        .onChange(of: libraryVisible) { _, shown in
-            if !shown && quick.draft?.node.parameters["modelID"]?.string?.isEmpty != false { pendingPicture = nil }
+        .onChange(of: navigationIntent) { _, current in
+            if pendingPicture?.intent != current { pendingPicture = nil }
+            pictureConfirmation = nil
         }
-        .onChange(of: ObjectIdentifier(quick)) { _, _ in pendingPicture = nil }
-        .onChange(of: quick.category) { _, category in if category != .image { pendingPicture = nil } }
+        .onChange(of: entry) { _, _ in pendingPicture = nil; pictureConfirmation = nil }
+        .onChange(of: ObjectIdentifier(quick)) { _, _ in pendingPicture = nil; pictureConfirmation = nil }
+        .onChange(of: quick.category) { _, category in
+            pictureConfirmation = nil
+            if category != .image { pendingPicture = nil }
+        }
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
         // result/publication boundaries, not on every typing pause.
         .onChange(of: quick.isRunning) { _, running in if !running { Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: quick.pendingSaveRunID) { _, _ in Task { await refreshLibrary(checkModels: false) } }
-        .onChange(of: library.isPresented) { _, presented in if !presented { Task { await refreshLibrary(checkModels: false) } } }
+        .onChange(of: library.isPresented) { _, presented in if !presented { pendingPicture = nil; Task { await refreshLibrary(checkModels: false) } } }
         .onChange(of: installationStates) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: model.manifest?.effectiveInstanceID) { _, _ in
             useProjectQuick = true; model.viewers.reconcile()

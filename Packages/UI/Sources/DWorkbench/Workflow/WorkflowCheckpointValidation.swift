@@ -891,6 +891,20 @@ private struct CheckpointValidator {
     ) throws {
         let ports = try outputPorts(for: step, node: runtimeNode)
         for (name, value) in record.step.outputs {
+            if name == "raw", ports[name] == nil,
+               runtimeNode.operationID == "d.text.rewrite",
+               record.step.inputsBound == true, record.step.outputs.count == 1,
+               let identity = runtimeNode.parameters["modelID"]?.string,
+               identity.hasPrefix("text:"),
+               TextModelProfiles.byRevision[String(identity.dropFirst(5))]?.factory == .qwenVLM,
+               WorkflowModelRoutes.additionalOperations(identity: identity).contains(runtimeNode.operationID),
+               let end = record.step.languageEnd, end.interrupted,
+               record.step.status == (end.cause == .stopped ? .cancelled : .failed),
+               record.step.errorCode == end.noticeKey(),
+               case .asset(let reference) = value, reference.kind == .text {
+                try validateAsset(reference)
+                continue
+            }
             if name == "preview", ports[name] == nil {
                 guard [.waiting, .rejected].contains(record.step.status),
                       record.step.outputs.count == 1,
