@@ -160,7 +160,33 @@ public final class ModelLibraryModel {
         return localInspectionID
     }
     func isCurrentLocalInspection(_ intent: UUID) -> Bool { localInspectionID == intent }
-    public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:] } }
+    public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:]; issueVersion = UUID() } }
+    private var issueVersion = UUID()
+    public struct Recovery: Equatable, Sendable {
+        public enum Action: String, Sendable { case chooseRoot }
+        public let id: UUID
+        public let key: String
+        public let arguments: [String: String]
+        public let action: Action?
+        public var actionTitleKey: String? { action == nil ? nil : "start.picker.another" }
+        public var recommended: Bool { action != nil }
+        public var diagnostic: String { key }
+        fileprivate let request: UUID?
+        fileprivate let root: UUID?
+    }
+    public var recovery: Recovery? {
+        guard let key = errorCode, errorMessage != nil else { return nil }
+        let folder = ["model.failure.otherLibraryLocation", "model.failure.libraryDriveUnavailable",
+                      "model.failure.librarySelectionRequired", "model.failure.unknownLibraryContent",
+                      "model.failure.managedLibraryMoveOnly"].contains(key)
+        return Recovery(id: issueVersion, key: key, arguments: errorArguments,
+                        action: folder && canChooseRoot ? .chooseRoot : nil,
+                        request: acquisitionRequest?.id, root: snapshot?.connectedRootID)
+    }
+    public func recover(_ value: Recovery) async {
+        guard value == recovery, value.action == .chooseRoot else { return }
+        await chooseRoot { [weak self] in self?.recovery == value }
+    }
     public private(set) var errorCode: String?
     public private(set) var errorArguments: [String: String] = [:]
     // Store this transient operation notice by key so an already visible result
@@ -457,7 +483,7 @@ public final class ModelLibraryModel {
     }
     public func clearError() { errorMessage = nil }
 
-    public func chooseRoot() async {
+    public func chooseRoot(whileCurrent isCurrent: @MainActor () -> Bool = { true }) async {
         guard canChooseRoot else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
@@ -474,17 +500,23 @@ public final class ModelLibraryModel {
         panel.directoryURL = rootURL
         let response = await panel.begin()
         isChoosingLocation = false
-        guard response == .OK, let url = panel.url else { return }
+        guard response == .OK, isCurrent(), let url = panel.url else { return }
         await configureRoot(at: url)
     }
 
-    public func configureRoot(at url: URL) async {
-        guard canChooseRoot else { return }
+    @discardableResult public func configureRoot(at url: URL) async -> Bool {
+        guard canChooseRoot else { return false }
         globalOperation = .choosingRoot
         defer { globalOperation = nil }
         do { try await library.configureRoot(at: url) }
-        catch { report(error, context: managementText("rootFailed", "无法连接这个模型库位置")) }
+        catch {
+            report(error, context: managementText("rootFailed", "无法连接这个模型库位置"))
+            await refresh()
+            return false
+        }
+        clearError()
         await refresh()
+        return snapshot?.connectedRootID != nil && rootURL?.standardizedFileURL == url.standardizedFileURL
     }
 
     public func chooseLocalFiles(catalogID: String? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {
@@ -923,11 +955,11 @@ extension ModelLibraryModel {
         await command { try await self.library.setAsideACERecoveryRecord(confirmation) }
     }
     @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil) async -> Bool {
-        guard pendingCatalogIDs.isEmpty else { return false }
+        guard pendingCatalogIDs.isEmpty, let root = snapshot?.connectedRootID else { return false }
         pendingCatalogIDs.formUnion(entries)
         defer { pendingCatalogIDs.subtract(entries) }
         await command {
-            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly)
+            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root)
             self.selectedTask = tasks.first?.id
         }
         return errorMessage == nil
@@ -947,6 +979,7 @@ extension ModelLibraryModel {
         guard isCurrent(), !preparingNodeIdentities.contains(identity) else { return false }
         preparingNodeIdentities.insert(identity)
         let revocations = nodePreparationRevocations
+        let intendedRoot = snapshot?.connectedRootID
         defer { if nodePreparations[identity] == nil { preparingNodeIdentities.remove(identity) } }
         do {
             await refresh()
@@ -961,10 +994,11 @@ extension ModelLibraryModel {
             // Initialization can suspend in refresh or directory authorization.
             // Until the exact copy is known, any explicit revocation invalidates
             // this pending request before enqueue can register an existing copy.
-            guard nodePreparationRevocations == revocations else { return false }
+            guard nodePreparationRevocations == revocations, let root = snapshot?.connectedRootID,
+                  intendedRoot == nil || root == intendedRoot else { return false }
             // The original queue/post-action remains authoritative. An existing
             // files-only task is not silently rewritten by enqueueDownloads.
-            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly)
+            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root)
             let current = await library.snapshot()
             let candidates = current.resources.filter {
                 $0.record.catalogID == entry.id && $0.record.revision == entry.revision
@@ -1091,9 +1125,9 @@ extension ModelLibraryModel {
         }
         if let task = snapshot?.downloads.last(where: { $0.resourceID == resource.id }) { await continueTask(task) }
     }
-    public func continueTask(_ task: ModelDownloadTask) async {
+    public func continueTask(_ task: ModelDownloadTask, queueOnly: Bool? = nil) async {
         await perform(task.state == .failed ? .retrying : .resuming, id: task.resourceID.modelID) {
-            let next = try await self.library.continueDownload(task.id, expectedGeneration: task.generation)
+            let next = try await self.library.continueDownload(task.id, expectedGeneration: task.generation, queueOnly: queueOnly)
             self.selectedTask = next.id
         }
     }

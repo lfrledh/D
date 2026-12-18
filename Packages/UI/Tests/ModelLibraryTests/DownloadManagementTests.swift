@@ -1188,6 +1188,26 @@ extension DownloadManagementTests {
 
 // Approved download-manager commands: exact attempt, queue scope, durable intent.
 extension DownloadManagementTests {
+    @Test func staleQueueOnlyRowCannotStartTransferAfterResume() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transfer = FixtureTransfer(f.contents)
+        let library = try await self.library(f, transport: transfer, catalog: [entry(f, id: "a")])
+        try await library.configureRoot(at: f.destination)
+        try await library.pauseQueue()
+        let tasks = try await library.enqueueDownloads(["a"], startIfIdle: false)
+        let row = try #require(tasks.first)
+        try await library.cancelDownload(row.id)
+        let held = await library.snapshot().queueState != .running
+        #expect(held)
+        try await library.resumeQueue(includePaused: true)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.continueDownload(row.id, expectedGeneration: row.generation, queueOnly: held)
+        }
+        #expect(await library.snapshot().downloads.count == 1)
+        #expect(await transfer.requests == 0)
+        try await library.shutdown()
+    }
+
     @Test func managerSingleResumePreservesPausedQueueAndRegistrationAcrossAttempts() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let transfer = FixtureTransfer(f.contents)

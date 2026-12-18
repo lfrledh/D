@@ -37,6 +37,42 @@ struct ModelLibraryPresentationTests {
         }
     }
 
+    @Test func foreignRootRecoveryIsScopedWithoutWritingToOtherLibrary() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("Models")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let owner = try await ModelLibrary(stateDirectory: root.appendingPathComponent("one"))
+        let guest = try await ModelLibrary(stateDirectory: root.appendingPathComponent("two"))
+        try await owner.configureRoot(at: directory)
+        let marker = directory.appendingPathComponent(".d-model-library/owner.json")
+        let before = try Data(contentsOf: marker)
+        let id = try #require(await owner.snapshot().connectedRootID)
+        try await owner.configureRoot(at: directory)
+        await #expect(throws: ModelLibraryError.self) {
+            try await owner.enqueueDownloads([], expectedRoot: id)
+        }
+        let model = ModelLibraryModel(library: guest)
+        await model.refresh()
+        #expect(await model.configureRoot(at: directory) == false)
+        let failure = try #require(model.recovery)
+        #expect(failure.key == "model.failure.otherLibraryLocation")
+        #expect(failure.recommended && failure.action == .chooseRoot)
+        for code in ["zh-Hans", "en"] {
+            let language = UILanguageStore(preferredLanguages: [code])
+            #expect(!language.text(failure.key, fallback: "").isEmpty)
+            #expect(!language.text(failure.actionTitleKey ?? "", fallback: "").isEmpty)
+        }
+        model.clearError()
+        await model.recover(failure)
+        #expect(model.snapshot?.connectedRootID == nil)
+        #expect(await guest.snapshot().downloads.isEmpty)
+        #expect(try Data(contentsOf: marker) == before)
+        try await guest.shutdown()
+        try await owner.shutdown()
+    }
+
     @Test func missingCopyLocationKeepsTypedReasonAcrossLanguageChanges() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent("CopyLocation-" + UUID().uuidString)

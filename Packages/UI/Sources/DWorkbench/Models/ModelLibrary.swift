@@ -74,6 +74,7 @@ public actor ModelLibrary {
     private var credentialIntent = UUID()
     private var disk: DiskState { didSet { stateDidChange() } }
     private var rootScope: ModelScopedLocation?
+    private var connectionID = UUID()
     private var libraryRoot: ModelDirectory?
     private var preparedRecoveryIssue: (id: ModelID, message: String, code: String?, arguments: [String: String]?)?
     private var aceRecoveryFailures: [String: ACERecoveryFailure] = [:]
@@ -492,7 +493,8 @@ public actor ModelLibrary {
             }
             return record
         }
-        return .init(revision: disk.revision, rootURL: rootScope?.url ?? disk.rootURL, catalog: catalog,
+        return .init(revision: disk.revision, rootURL: rootScope?.url ?? disk.rootURL,
+                     connectedRootID: libraryRoot != nil && libraryLock != nil ? connectionID : nil, catalog: catalog,
                      records: records, downloadCredentialConnected: disk.downloadCredentialBookmark != nil || disk.downloadCredentialAccount != nil || inlineDownloadCredential != nil,
                      copyProgress: currentCopy,
                      resources: zip(records, disk.records).map { .init(record: $0.0, control: $0.1.control ?? .init(fileState: .unchecked, origin: .local)) },
@@ -1621,7 +1623,7 @@ public actor ModelLibrary {
             lock = currentLock
         } else { lock = try Self.lock(in: root, path: "library.lock") }
         _ = try root.child("Installations", create: true); _ = try root.child("Staging", create: true)
-        libraryRoot = root; libraryLock = lock; rootScope = scope
+        libraryRoot = root; libraryLock = lock; rootScope = scope; connectionID = UUID()
         disk.rootBookmark = scope.bookmark; disk.rootURL = scope.url; disk.rootIdentity = root.identity
         disk.rootVolumeUUID = volume
         if remounted { disk.rootDeviceBeforeRemount = previousIdentity?.device }
@@ -2016,7 +2018,10 @@ extension ModelLibrary {
             if ($0.control?.events.count ?? 0) > 24 { $0.control?.events.removeFirst() }
         }
     }
-    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false, confirmedQueueOnly: Bool? = nil) throws -> [ModelDownloadTask] {
+    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false, confirmedQueueOnly: Bool? = nil, expectedRoot: UUID? = nil) throws -> [ModelDownloadTask] {
+        if let expectedRoot, connectionID != expectedRoot || libraryLock == nil {
+            throw ModelLibraryError.busy("Library location changed.", presentationCode: "model.failure.downloadSelectionChanged")
+        }
         try requireAdmission()
         for id in catalogIDs { try requireOffered(id) }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("请先选择模型库位置。", presentationCode: "model.failure.librarySelectionRequired") }
@@ -2232,7 +2237,7 @@ extension ModelLibrary {
     }
     /// A row owns an exact attempt. It may enqueue only that request, never resume
     /// a globally paused queue or silently target a newer attempt on the same files.
-    @discardableResult public func continueDownload(_ id: UUID, expectedGeneration: UUID) throws -> ModelDownloadTask {
+    @discardableResult public func continueDownload(_ id: UUID, expectedGeneration: UUID, queueOnly: Bool? = nil) throws -> ModelDownloadTask {
         let task = disk.downloads![try taskIndex(id)]
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               [.paused, .failed, .cancelled].contains(task.state) else {
@@ -2264,6 +2269,11 @@ extension ModelLibrary {
         guard resource.control?.fileState != .verified,
               ![.installed, .preparationRequired].contains(resource.record.state) else {
             throw ModelLibraryError.busy("模型文件已经完成；请到模型管理查看，不会重新开始旧下载记录。", presentationCode: "model.failure.completedDownloadNotRestarted")
+        }
+        // Capture the row label at render time. A later queue command must
+        // never turn “enqueue only” into permission to transfer bytes.
+        if let queueOnly, queueOnly != (disk.queueState != .running || queueError != nil) {
+            throw ModelLibraryError.busy("Download intent changed.", presentationCode: "model.failure.downloadSelectionChanged")
         }
         return try continuePartial(task.resourceID, postAction: task.postAction, resumeQueue: false)
     }

@@ -726,10 +726,11 @@ public struct ModelLibraryView: View {
                 Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task.id) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
                 Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
             case .paused, .cancelled, .failed:
+                let queueOnly = !model.queueIsRunning
                 let action = model.currentDownloadResource(for: task)?.needsCompletionReceipt(task) == true
-                    ? text("confirmReceipt") : !model.queueIsRunning ? text("queueOne")
+                    ? text("confirmReceipt") : queueOnly ? text("queueOne")
                     : task.state == .paused ? text("continue") : task.state == .failed ? text("retry") : text("start")
-                Button(action) { Task { await model.continueTask(task) } }
+                Button(action) { Task { await model.continueTask(task, queueOnly: queueOnly) } }
                     .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
             case .completed:
                 let resource = model.currentDownloadResource(for: task)
@@ -880,7 +881,10 @@ struct ModelStorageDownloadSettings: View {
             Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
             if model.errorCode == "model.failure.otherLibraryLocation", let error = model.errorMessage {
                 WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange)
-                Button(workflowText(language, "start.picker.another")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
+                if let recovery = model.recovery {
+                    Button(workflowText(language, "start.picker.another")) { Task { await model.recover(recovery) } }
+                        .disabled(recovery.action == nil)
+                }
             } else {
                 Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
             }

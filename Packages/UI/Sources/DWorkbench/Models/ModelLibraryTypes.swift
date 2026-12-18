@@ -299,6 +299,9 @@ public struct ModelLibrarySnapshot: Sendable, Equatable {
 
     public let revision: UInt64
     public let rootURL: URL?
+    /// A remembered path may survive a lost grant. This non-persistent token
+    /// identifies the actual open, locked root, including same-path reconnects.
+    public var connectedRootID: UUID? = nil
     public let catalog: [ModelCatalogEntry]
     public let records: [ModelRecord]
     public let downloadCredentialConnected: Bool
