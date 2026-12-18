@@ -115,7 +115,7 @@ struct ChatMessageContent: View {
             if let phase = activePhase, let attempt, attempt.status == .running, primaryText.isEmpty {
                 WorkbenchElapsedLabel(start: attempt.createdAt) { time in
                     switch phase {
-                    case .preparing, .generating, .lowMemoryExecution, .reasoning, .lowMemoryReasoning:
+                    case .preparing, .reasoning, .lowMemoryReasoning:
                         workflowText(language, phase == .preparing ? "chat.start.preparing" : "chat.start.thinking",
                                      arguments: ["time": time])
                     default: workflowText(language, "chat.phase." + phase.rawValue) + " · " + time

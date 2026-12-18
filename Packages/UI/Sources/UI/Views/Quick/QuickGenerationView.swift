@@ -121,8 +121,13 @@ struct QuickGenerationView: View {
     }
     @Environment(\.workbenchNavigationTop) private var navigationTop
     private var runningStatus: String {
-        if let progress = quick.progressPresentation, progress.code == "generatingCandidate" {
-            return workflowProgressText(progress, language: language)
+        if let progress = quick.progressPresentation,
+           ["generatingCandidate", "candidateProgress"].contains(progress.code),
+           let run = quick.state.runs.last(where: { $0.id == quick.activeRunID }) {
+            // The image engine sees one candidate per request. Display the frozen outer batch.
+            return workflowProgressText(.init("generatingCandidate", [
+                "index": String(run.attemptIndex ?? 1), "count": String(run.draft.attempts)
+            ]), language: language)
         }
         if let phase = quick.executionPhase, ["awaitingLowMemoryDecision", "lowMemoryExecution"].contains(phase) {
             let label = workflowProgressText(.init("phase." + phase), language: language)
@@ -236,6 +241,7 @@ struct QuickGenerationView: View {
             await audioPlayback.select(reference, store: quick.store)
         }
         .onChange(of: selectedMedia) { _, _ in
+            exportedFile = nil; exportTicket = nil
             collectionFeedback = nil
             if quick.category == .audio {
                 inputIssue = nil; inputNotice = nil
@@ -1041,7 +1047,7 @@ struct QuickGenerationView: View {
             }
             if didExport, command.isCurrent(), let saved {
                 let ticket = UUID()
-                exportTicket = ticket; exportedFile = saved; inputIssue = nil
+                collectionFeedback = nil; exportTicket = ticket; exportedFile = saved; inputIssue = nil
                 try? await Task.sleep(for: .seconds(8))
                 if exportTicket == ticket { exportedFile = nil }
             }
