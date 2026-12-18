@@ -58,7 +58,7 @@ import SwiftUI
                     let models = missingModels, folders = missingFolders
                     let count = models.count + folders.count + (otherIssue == nil ? 0 : 1)
                     if count > 0 {
-                        Text(workflowText(language, "workflow.start.remaining", arguments: ["count": String(count)])).font(.headline)
+                        Text(workflowText(language, count == 1 ? "workflow.start.remainingOne" : "workflow.start.remaining", arguments: ["count": String(count)])).font(.headline)
                         ForEach(models, id: \.self) { id in
                             HStack {
                                 Text(workflowText(language, "workflow.start.model", arguments: ["node": name(id)]))

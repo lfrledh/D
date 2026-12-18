@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "workflow.start.remainingOne": "{count} step before you can run",
     "chat.start.imageHint": "Want a picture? Make it in Image ›",
     "workflow.start.rewriteInstruction": "Rewrite the text concisely in English.",
     "start.picker.another": "Choose Another Folder…",
