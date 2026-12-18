@@ -2326,14 +2326,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         case .interrupted: runs[runIndex].status = .interrupted
         }
     }
-    private func executePlan(runID: UUID, force: UUID? = nil) async throws {
+    private func executePlan(runID: UUID, force: UUID? = nil, confirmedExportStep: UUID? = nil) async throws {
         guard let ri = runs.firstIndex(where: { $0.id == runID }), let checkpoint = runs[ri].planCheckpoint else { throw WorkflowIssue("结构化恢复点不存在。", code: "workflow.issue.structuredCheckpointMissing") }
         if cancelled {
             var stopped = checkpoint; stopped.state = .cancelled
             for i in stopped.records.indices where [.queued, .running].contains(stopped.records[i].step.status) { stopped.records[i].step.status = .cancelled }
             capture(stopped, runIndex: ri); try await persist(); return
         }
-        try services.beginPlan(checkpoint: checkpoint)
+        try services.beginPlan(checkpoint: checkpoint, confirmedExportStep: confirmedExportStep)
         defer { services.clearPlanBindings() }
         let executor = WorkflowPlanExecutor(registry: registry, executeCall: { [unowned self] context in
             self.progressMessage = context.node.title
@@ -2802,12 +2802,22 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         catch { pendingPausedStopRunID = runID; reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")); setProgress(.init("savePending")) }
     }
 
-    public func resume(runID: UUID) async {
+    public func retryableExportStep(in run: WorkflowRun) -> UUID? {
+        guard run.status != .saving, run.status != .completed, run.status != .rejected,
+              let checkpoint = run.planCheckpoint, checkpoint.exportDirectoryIdentity != nil else { return nil }
+        let pending = checkpoint.records.filter {
+            $0.step.inputsBound == true && $0.step.outputs.isEmpty && $0.step.status != .completed
+                && registry.operation($0.step.node.operationID)?.definition.executionEffect == .externalExport
+        }
+        return pending.count == 1 ? pending.first?.id : nil
+    }
+    public func resume(runID: UUID, confirmingExport stepID: UUID? = nil) async {
         guard !runs.contains(where: { $0.batchParent?.runID == runID }) else { reportIssue(WorkflowIssue("This run is an adopted prefix. Continue its saved child stage instead.", code: "workflow.batch.issue.continuationExists")); return }
         guard pendingPausedStopRunID == nil else { reportIssue(.init("请先恢复停止状态的保存；没有重新计算。", code: "workflow.controller.recoverStopSave")); return }
         guard !batchStages.contains(where: { $0.attempts.contains(where: { $0.runID == runID }) }) else { reportIssue(.init("批次尝试保留固定结果；请使用继续所选，明确下一阶段次数。", code: "workflow.controller.batchFrozenResults")); return }
         guard !externalOperationBusy() else { reportIssue(.init("请先结束录音或恢复保存，再恢复流程。", code: "workflow.controller.recordingBeforeResume")); return }
         guard !closed, !closing, !isRunning, !toolPublicationBusy, readOnlyReason == nil, let i = runs.firstIndex(where: { $0.id == runID }) else { return }
+        if let stepID, retryableExportStep(in: runs[i]) != stepID { return }
         if runs[i].scope?.originCall != nil {
             guard belongsToSelectedWorkflow(runs[i]) else { reportIssue(.init("请在原调用所属流程中恢复。", code: "workflow.controller.resumeOriginalWorkflow")); return }
         } else {
@@ -2850,7 +2860,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             if !savingFailure { try await admitRuns(proposed) }
             runs[i] = proposed[i]
             activeRunID = runID
-            try await executePlan(runID: runID)
+            try await executePlan(runID: runID, confirmedExportStep: stepID)
         } catch { failure = error }
         await finishExecution(failure)
     }
@@ -2913,6 +2923,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             var retry = WorkflowRun(graph: frozen, targetNodeID: old.node.id, steps: [replacement], status: .running)
             let compiled = try WorkflowPlanCompiler(registry: registry).compile(frozen, tools: tools, target: old.node.id, only: true)
             var checkpoint = WorkflowPlanCheckpoint(runID: retry.id, plan: compiled)
+            checkpoint.installationIDs = runs[ri].planCheckpoint?.installationIDs
             if old.node.parameters["randomSeed"]?.flag == true {
                 // Retry only the failed candidates using this call's already
                 // captured seed. This is not authorization to draw another seed.

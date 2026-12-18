@@ -3111,11 +3111,12 @@ struct WorkflowRunRecoveryButton: View {
         let savingFailure = run.status == .saving && run.planCheckpoint?.records.contains {
             $0.address.path.count == 1 && $0.step.status == .failed
         } == true
-        let key = savingFailure ? "workflow.action.saveFailureRecord" : run.status == .failed ? "workflow.action.retryComputation" : run.status == .saving ? "workflow.dock.retrySave" : "workflow.action.resume"
+        let exportStep = controller.retryableExportStep(in: run)
+        let key = exportStep != nil ? "workflow.action.retryMissingExport" : savingFailure ? "workflow.action.saveFailureRecord" : run.status == .failed ? "workflow.action.retryComputation" : run.status == .saving ? "workflow.dock.retrySave" : "workflow.action.resume"
         Button(workflowText(languageStore, key)) {
             Task {
                 if run.status == .saving { await controller.retryRunSaving(runID: run.id) }
-                else { await controller.resume(runID: run.id) }
+                else { await controller.resume(runID: run.id, confirmingExport: exportStep) }
             }
         }
         .disabled(readOnly)

@@ -897,6 +897,44 @@ struct WorkflowLifecycleTests {
         #expect(activity.current?.stage == "failed" && activity.current?.finished == true)
     }
 
+    @Test func interruptedExportNeedsOriginalDirectoryAndSpecificRetry() async throws {
+        let (root, store, engine, controller) = try await fixture()
+        let a = root.appendingPathComponent("before"), b = root.appendingPathComponent("other")
+        for url in [a, b] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false) }
+        controller.addBlankGraph()
+        controller.addNode(operationID: "d.value.input")
+        let input = try #require(controller.graph?.nodes.first?.id)
+        controller.setDataConfiguration(nodeID: input, value: .init(value: .text("sample")))
+        controller.addNode(operationID: "d.value.export")
+        let export = try #require(controller.graph?.nodes.last)
+        controller.connect(source: input, sourcePort: "output", target: export.id, targetPort: "input")
+        let plan = try WorkflowPlanCompiler(registry: controller.registry).compile(#require(controller.graph))
+        let service = controller.services
+        var checkpoint = WorkflowPlanCheckpoint(plan: plan)
+        controller.setDestination(a)
+        service.captureBindings(&checkpoint)
+        #expect(checkpoint.exportDirectoryIdentity != nil)
+        let step = UUID()
+        func retry(_ confirmation: UUID?, legacy: Bool = false, bound: Bool = true) async throws -> WorkflowExportReceipt {
+            var cp = checkpoint
+            if legacy { cp.exportDirectoryIdentity = nil }
+            try service.beginPlan(checkpoint: cp, confirmedExportStep: confirmation)
+            defer { service.clearPlanBindings() }
+            return try await service.export(.data(.text("sample")), context: .init(node: export, stepID: step, inputs: [:], recoveringBoundStep: bound))
+        }
+        await #expect(throws: WorkflowIssue.self) { _ = try await retry(UUID()) }
+        controller.setDestination(b)
+        await #expect(throws: WorkflowIssue.self) { _ = try await retry(step) }
+        await #expect(throws: WorkflowIssue.self) { _ = try await retry(step, legacy: true, bound: false) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: b.path).isEmpty)
+        controller.setDestination(a)
+        let wrote = try await retry(step)
+        #expect(try await retry(nil) == wrote)
+        #expect(try await retry(step) == wrote)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: a.path).count == 1)
+        #expect(await engine.requests.isEmpty)
+        try await controller.close(); try await store.close()
+    }
     @Test func retryPublishedExportChecksExistingBytes() async throws {
         let (root, store, _, c) = try await fixture()
         let id = UUID()

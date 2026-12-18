@@ -1961,6 +1961,7 @@
     "workflow.failureRecord.saved": "失败记录已保存。需要重新计算时，请重新运行。",
     "workflow.failureRecord.saveError": "失败记录保存错误：",
     "workflow.action.saveFailureRecord": "重试保存失败记录",
+    "workflow.action.retryMissingExport": "核对原目录并补导出缺失文件",
     "workflow.action.retryComputation": "重试计算",
     "workflow.action.resumeSaving": "重试保存并继续工作流",
     "workflow.action.stop": "停止工作流",

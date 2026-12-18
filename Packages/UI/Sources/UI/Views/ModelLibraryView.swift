@@ -666,6 +666,9 @@ public struct ModelLibraryView: View {
             }
 
             HStack { taskPrimary(task); taskMenu(task) }
+            if let title = model.returnTarget(for: task) {
+                Button(text("useTarget") + title) { Task { await model.confirmReturn(task) } }
+            }
             if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
                 Button(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
                 if WorkbenchModelAvailability.offers(catalogID: task.catalogID), task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, (task.hasPreparationConsent || resource.record.registrationState != .registered) {

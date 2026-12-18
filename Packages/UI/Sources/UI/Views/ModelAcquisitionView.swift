@@ -279,6 +279,10 @@ struct ModelAcquisitionView: View {
             guard model.acquisitionRequest?.id == request.id, !pending, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
             if connected == nil {
                 guard model.canChooseRoot, model.snapshot != nil else { return }
+                if configuredRoot != nil {
+                    await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false }
+                    return // Reconnecting requires a new explicit download action.
+                }
                 do {
                     if configuredRoot == nil { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
                     let values = try root.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])

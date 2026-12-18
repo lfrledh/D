@@ -64,7 +64,7 @@ public final class ModelLibraryModel {
                 errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
                 return
             }
-            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, isCurrent: target.isCurrent, bind: target.bind)
+            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, targetTitle: target.title, isCurrent: target.isCurrent, bind: target.bind)
         } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true, queueOnly: intent) }
         if accepted, errorMessage == nil, acquisitionRequest?.id == requestID { acquisitionRequest = nil; workspace = "downloads" }
     }
@@ -160,8 +160,12 @@ public final class ModelLibraryModel {
         return localInspectionID
     }
     func isCurrentLocalInspection(_ intent: UUID) -> Bool { localInspectionID == intent }
-    public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:]; issueVersion = UUID() } }
+    public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:]; issueVersion = UUID()
+        issueRequest = acquisitionRequest?.id; issueRoot = snapshot?.connectedRootID; diagnostic = "" } }
     private var issueVersion = UUID()
+    private var issueRequest: UUID?
+    private var issueRoot: UUID?
+    private var diagnostic = ""
     public struct Recovery: Equatable, Sendable {
         public enum Action: String, Sendable { case chooseRoot }
         public let id: UUID
@@ -170,7 +174,7 @@ public final class ModelLibraryModel {
         public let action: Action?
         public var actionTitleKey: String? { action == nil ? nil : "start.picker.another" }
         public var recommended: Bool { action != nil }
-        public var diagnostic: String { key }
+        public let diagnostic: String
         fileprivate let request: UUID?
         fileprivate let root: UUID?
     }
@@ -179,9 +183,11 @@ public final class ModelLibraryModel {
         let folder = ["model.failure.otherLibraryLocation", "model.failure.libraryDriveUnavailable",
                       "model.failure.librarySelectionRequired", "model.failure.unknownLibraryContent",
                       "model.failure.managedLibraryMoveOnly"].contains(key)
+        let valid = issueRequest == acquisitionRequest?.id && issueRoot == snapshot?.connectedRootID
+            && acquisitionRequest?.target?.isCurrent() != false
         return Recovery(id: issueVersion, key: key, arguments: errorArguments,
-                        action: folder && canChooseRoot ? .chooseRoot : nil,
-                        request: acquisitionRequest?.id, root: snapshot?.connectedRootID)
+                        action: valid && folder && canChooseRoot ? .chooseRoot : nil, diagnostic: diagnostic.isEmpty ? key : diagnostic,
+                        request: issueRequest, root: issueRoot)
     }
     public func recover(_ value: Recovery) async {
         guard value == recovery, value.action == .chooseRoot else { return }
@@ -206,6 +212,50 @@ public final class ModelLibraryModel {
 
     /// Only explicit node-button requests live here. Never inferred from a draft
     /// or restored across launch; the existing queue remains the work owner.
+    private struct ReturnIntent {
+        let token = UUID()
+        let taskID, root: UUID
+        var owner: ModelDownloadOwnership?
+        let resourceID: ModelResourceID
+        let target: AcquisitionRequest.Target
+    }
+    private var pendingReturn: ReturnIntent?
+    private var selectingReturn: UUID?
+    private func resolveReturn(_ task: ModelDownloadTask) -> (ReturnIntent, ModelID)? {
+        guard let value = pendingReturn, value.taskID == task.id, value.owner?.matches(task) == true,
+              snapshot?.connectedRootID == value.root, task.state == .completed,
+              snapshot?.downloads.first(where: { $0.id == task.id }) == task,
+              task.resourceID == value.resourceID, value.target.isCurrent(),
+              let entry = Self.nodeDownloadEntry(operationID: value.target.operationID, identity: value.target.identity, catalog: catalog),
+              entry.id == task.catalogID, let parent = currentDownloadResource(for: task),
+              parent.control.automaticRegistrationRevoked != true else { return nil }
+        let candidate = entry.preparation == .none ? parent : preparedDownloadResource(for: task)
+        guard let candidate, candidate.record.revision == entry.revision, candidate.record.catalogID == entry.id,
+              candidate.record.registrationState == .registered, candidate.record.state == .installed,
+              candidate.control.fileState == .verified else { return nil }
+        return (value, candidate.record.id)
+    }
+    func returnTarget(for task: ModelDownloadTask) -> String? {
+        guard selectingReturn == nil else { return nil }
+        return resolveReturn(task)?.0.target.title
+    }
+    func confirmReturn(_ task: ModelDownloadTask) async {
+        guard selectingReturn == nil, let (intent, model) = resolveReturn(task) else { return }
+        selectingReturn = intent.token
+        defer { selectingReturn = nil }
+        await refresh()
+        let current: @MainActor () -> Bool = { [weak self] in
+            guard let self, self.selectingReturn == intent.token,
+                  let (live, exact) = self.resolveReturn(task) else { return false }
+            return live.token == intent.token && exact == model
+        }
+        guard current() else { return }
+        do {
+            try await intent.target.bind(model, current)
+            guard pendingReturn?.token == intent.token else { return }
+            pendingReturn = nil; isPresented = false
+        } catch { report(error, context: managementText("operationFailed")) }
+    }
     private struct NodePreparation {
         let token = UUID()
         let entry: ModelCatalogEntry
@@ -392,6 +442,7 @@ public final class ModelLibraryModel {
     }
 
     public func stop() {
+        pendingReturn = nil
         observationGeneration = UUID(); observation?.cancel(); observation = nil
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         volumeObservers.removeAll()
@@ -838,6 +889,8 @@ public final class ModelLibraryModel {
     func report(_ error: Error, context: String) {
         // Keep the original diagnostic for error ownership; UI resolves only code + arguments.
         errorMessage = WorkflowIssue.presentation(for: error) == nil ? "\(context)。\n\(error.localizedDescription)" : error.localizedDescription
+        let original = error as NSError
+        diagnostic = String(reflecting: type(of: error)) + " (" + String(original.code) + ")"
         if case ModelLibraryError.insufficientSpace(let required, let available) = error {
             errorCode = "modelManagement.insufficientSpace"
             errorArguments = ["required": Self.formatBytes(required), "available": Self.formatBytes(available)]
@@ -973,7 +1026,7 @@ extension ModelLibraryModel {
         return matches.count == 1 ? matches.first : nil
     }
 
-    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil,
+    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, targetTitle: String? = nil,
                      isCurrent: @escaping @MainActor () -> Bool,
                      bind: @escaping @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void) async -> Bool {
         guard isCurrent(), !preparingNodeIdentities.contains(identity) else { return false }
@@ -1010,6 +1063,11 @@ extension ModelLibraryModel {
                 throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
             }
             guard nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
+            if let task = tasks.first, isCurrent(), current.connectedRootID == root {
+                pendingReturn = ReturnIntent(taskID: task.id, root: root,
+                    resourceID: resource, target: .init(title: targetTitle ?? entry.title, operationID: operationID,
+                                                      identity: identity, isCurrent: isCurrent, bind: bind))
+            }
             nodePreparations[identity] = .init(entry: entry, resource: resource)
             selectedResource = resource; selectedTask = tasks.first?.id; workspace = "downloads"
             await refresh()
@@ -1054,6 +1112,12 @@ extension ModelLibraryModel {
                 }
                 guard resource.control.automaticRegistrationRevoked != true else { finished = true; continue }
                 guard resource.control.fileState == .verified else { continue }
+                // Dispatch rotates generation/attempt. Bind the completed file owner once,
+                // never the pre-dispatch queue generation or another row for this resource.
+                if let download, download.id == pendingReturn?.taskID, pendingReturn?.owner == nil,
+                   download.state == .completed, resource.control.downloadOwner?.matches(download) == true {
+                    pendingReturn?.owner = ModelDownloadOwnership(download)
+                }
                 if request.entry.preparation != .none {
                     if let download, download.hasPreparationConsent,
                        resource.control.downloadOwner?.matches(download) == true {
@@ -1098,6 +1162,7 @@ extension ModelLibraryModel {
         }
     }
     private func revokeNodePreparation(_ resource: ModelResourceID) {
+        if pendingReturn?.resourceID == resource { pendingReturn = nil }
         nodePreparationRevocations[resource, default: 0] &+= 1
         for (identity, request) in nodePreparations where request.resource == resource {
             nodePreparations[identity] = nil; preparingNodeIdentities.remove(identity)

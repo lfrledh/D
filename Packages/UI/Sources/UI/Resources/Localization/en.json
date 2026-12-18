@@ -1959,6 +1959,7 @@
     "workflow.failureRecord.saved": "The failure record has been saved. Run again if you need to retry the computation.",
     "workflow.failureRecord.saveError": "Failure record save error: ",
     "workflow.action.saveFailureRecord": "Retry Saving Failure Record",
+    "workflow.action.retryMissingExport": "Check Original Folder and Export if Missing",
     "workflow.action.retryComputation": "Retry Computation",
     "workflow.action.resumeSaving": "Retry Saving and Resume Workflow",
     "workflow.action.stop": "Stop Workflow",

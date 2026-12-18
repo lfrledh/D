@@ -127,6 +127,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     private var destinationIdentity: String?
     private var capturedDestination: String?
+    private var requiresCapturedDestination = false
+    private var confirmedExportStep: UUID?
     private var capturedInstallations = [String: UUID]()
     private struct Publication {
         let id: UUID; var data: Data; let mediaType: String; let metadata: MediaMetadata
@@ -347,6 +349,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     func clearPlanBindings() {
         capturedInstallations = [:]
         capturedDestination = nil
+        requiresCapturedDestination = false
+        confirmedExportStep = nil
     }
     private func planBinding(_ kind: WorkflowModelKind, _ identity: String) async throws -> WorkflowModelBinding {
         let binding = try await resolveModel(kind, identity)
@@ -356,10 +360,12 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         return binding
     }
-    public func beginPlan(checkpoint: WorkflowPlanCheckpoint? = nil) throws {
+    public func beginPlan(checkpoint: WorkflowPlanCheckpoint? = nil, confirmedExportStep: UUID? = nil) throws {
         guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw WorkflowIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
         capturedInstallations = checkpoint?.installationIDs ?? [:]
         capturedDestination = checkpoint?.exportDirectoryIdentity
+        requiresCapturedDestination = checkpoint != nil
+        self.confirmedExportStep = confirmedExportStep
         admissionStarted = true; cancelled = false; languagePreview = ""
     }
     /// Plan Call is the only lazy admission point. A branch/tool does not own a model by itself.
@@ -1226,10 +1232,15 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     public func export(_ value: WorkflowValue, context: WorkflowExecutionContext) async throws -> WorkflowExportReceipt {
         guard let destination else { throw WorkflowIssue("请先显式选择导出目录；重开项目后需重新授权目的地。", code: "workflow.issue.exportGrantRequired") }
+        // Without a historical destination an old bound call may only reconcile
+        // an existing matching receipt. It cannot publish into a newly chosen folder.
+        let legacy = requiresCapturedDestination && capturedDestination == nil
         guard let grant = destinationIdentity, capturedDestination == nil || capturedDestination == grant,
+              !legacy || context.recoveringBoundStep,
               grant == (try? WorkflowDirectoryIdentity.read(destination)) else {
             throw WorkflowIssue("Choose the original destination.", code: "workflow.issue.verifyExportDestination")
         }
+        let verifyOnly = context.recoveringBoundStep && (legacy || confirmedExportStep != context.stepID)
         let format = context.node.parameters["format"]?.string ?? "auto"
         guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。", code: "workflow.issue.exportFormatUnsupported") }
         if format != "auto" {
@@ -1242,7 +1253,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             case .receipt: throw WorkflowIssue("回执不是可导出内容。", code: "workflow.issue.receiptNotExportable")
             }
             return try await store.exportWorkflowDatum(datum, format: format,
-                name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: context.recoveringBoundStep, expectedDirectory: grant)
+                name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
         }
         let refs: [WorkflowAssetReference]
         switch value {
@@ -1254,11 +1265,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if case .asset(let reference) = datum, context.node.parameters["format"]?.string != "json" && context.node.parameters["format"]?.string != "midi" { refs = [reference] }
             else {
                 return try await store.exportWorkflowDatum(datum, format: context.node.parameters["format"]?.string ?? "json",
-                    name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: context.recoveringBoundStep, expectedDirectory: grant)
+                    name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"), exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
             }
         case .receipt: throw WorkflowIssue("回执不是可导出媒体。", code: "workflow.issue.receiptNotMedia")
         }
         return try await store.exportWorkflowAssets(refs, name: context.node.parameters["fileName"]?.string ?? creationText("workflow.creation.defaultExport", "D Artwork"),
-            exportID: context.stepID, directory: destination, verifyOnly: context.recoveringBoundStep, expectedDirectory: grant)
+            exportID: context.stepID, directory: destination, verifyOnly: verifyOnly, expectedDirectory: grant)
     }
 }

@@ -1402,9 +1402,9 @@ public struct DualWorkbenchView: View {
         return QuickGenerationView(quick: quick, model: quickModel,
                     selectedResults: Binding(get: { quickPreviewSelections[owner] ?? [:] },
                         set: { quickPreviewSelections[owner] = $0 }), onChooseModel: { openModelChoices(quick.category) },
-                    onSettingsToCanvas: { draft in let source = quick.store; Task { await settingsToCanvas(draft, from: source) } },
-                    onResultToCanvas: { ref in let source = quick.store; Task { await resultToCanvas(ref, from: source) } },
-                    onValueToCanvas: { value in let source = quick.store; Task { await valueToCanvas(value, from: source) } },
+                    onSettingsToCanvas: { draft in sendToCanvas { source in await settingsToCanvas(draft, from: source) } },
+                    onResultToCanvas: { ref in sendToCanvas { source in await resultToCanvas(ref, from: source) } },
+                    onValueToCanvas: { value in sendToCanvas { source in await valueToCanvas(value, from: source) } },
                     onRecoverModel: { presentQuickModelSelection(expectedIdentity: quickModelIdentity, preservingConfiguration: true) },
                     onOpenLibrary: { openLibrary(.assets, forCanvas: false) },
                     onImportAsset: { beginLibraryImport(forCanvas: false) },
@@ -1828,6 +1828,15 @@ public struct DualWorkbenchView: View {
             } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
         return true
+    }
+    private func sendToCanvas(_ perform: @escaping @MainActor (ProjectStore) async -> Void) {
+        let target = canvasModel, intent = navigationIntent, source = quick.store
+        guard let destination = target.projectSession.currentStore else { return }
+        Task { @MainActor in
+            guard !Task.isCancelled, canvasModel === target, navigationIntent == intent,
+                  quick.store === source, target.projectSession.currentStore === destination else { return }
+            await perform(source)
+        }
     }
     private func settingsToCanvas(_ draft: QuickDraft, from source: ProjectStore) async {
         let target = canvasModel, intent = navigationIntent

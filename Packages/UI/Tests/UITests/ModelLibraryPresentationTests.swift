@@ -516,6 +516,14 @@ extension ModelLibraryPresentationTests {
                     try await library.pauseQueue() // Unrelated save cannot resurrect success.
                 }
                 if scenario == "bind-failed" { #expect(model.errorMessage == nil, "The view callback must not run after acquisition") }
+                if ["new", "target-changed", "bind-failed"].contains(scenario) {
+                    let task = try #require(model.snapshot?.downloads.first)
+                    #expect((model.returnTarget(for: task) != nil) == (scenario != "target-changed"))
+                    await model.confirmReturn(task)
+                    await model.confirmReturn(task)
+                    #expect(bound == (scenario == "new" ? [resource.record.id] : []))
+                    if scenario == "bind-failed" { #expect(model.errorMessage != nil) }
+                }
                 if scenario == "target-changed" { #expect(model.errorMessage == nil, "Navigation after acceptance must not reject service completion") }
                 if scenario == "raw-video" { #expect(model.preparationNotice != nil && resource.record.state == .preparationRequired) }
             }
