@@ -162,12 +162,23 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
     let graph: WorkflowGraph
     let tools: [WorkflowToolDefinition]
     let defaults: [String:String]
+    let selections: [WorkflowModelResolution]
     let target: UUID
     let mode: Int
     let slice: WorkflowScopeSlice
     let reusableIDs: Set<UUID>
     let runs: [WorkflowRun]
     var selection: WorkflowGraphSelection { Self.selection(target:target,mode:mode) }
+    @MainActor private static func resolutions(_ plan: WorkflowPlan, _ controller: WorkflowController) -> [WorkflowModelResolution] {
+        var result = [WorkflowModelResolution]()
+        for step in plan.steps {
+            for node in [step.node] + nestedSteps(step).map({ $0.node }) {
+                guard controller.registry.operation(node.operationID)?.definition.modelKind != nil else { continue }
+                if let item = controller.services.selection(for: node) { result.append(item) }
+            }
+        }
+        return result
+    }
     static func selection(target: UUID, mode: Int) -> WorkflowGraphSelection {
         switch mode { case 1: .only(target); case 2: .downstream(target,includingAnchor:true); case 3: .downstream(target,includingAnchor:false); default: .through(target) }
     }
@@ -177,6 +188,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         self.graph=graph;tools=controller.tools;defaults=controller.services.capturedModelDefaults()
         self.target=target;self.mode=mode; runs=controller.runs
         slice=try WorkflowScopePlanner.select(graph:graph,selection:Self.selection(target:target,mode:mode),tools:controller.tools,registry:controller.registry)
+        selections = Self.resolutions(slice.plan, controller)
         reusableIDs = Set(slice.plan.steps.compactMap { step in
             guard case .call = step.kind,
                   controller.registry.operation(step.node.operationID)?.definition.permitsResultReuse(for: step.node) == true else { return nil }
@@ -186,6 +198,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
     @MainActor func isCurrent(in controller:WorkflowController) -> Bool {
         owner == ObjectIdentifier(controller) && project == controller.projectID && instance == controller.projectInstanceID
             && graph == controller.rootGraph && tools == controller.tools && defaults == controller.services.capturedModelDefaults()
+            && selections == Self.resolutions(slice.plan, controller)
             && controller.bodyPath.isEmpty && controller.canReadLibraryMetadata
             && (mode == 0 || runs == controller.runs)
     }

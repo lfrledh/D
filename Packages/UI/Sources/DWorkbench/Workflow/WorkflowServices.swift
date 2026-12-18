@@ -51,6 +51,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public let store: ProjectStore
     private let session: WorkbenchSession
     private let resolveModel: @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding
+    private let lookup: (@MainActor (String, String?) -> WorkflowModelResolution)?
     private let defaultIdentity: @MainActor (WorkflowModelKind) -> String
     private let registry: WorkflowRegistry
     private var bindings: [UUID: WorkflowModelBinding] = [:]
@@ -179,7 +180,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public init(store: ProjectStore, session: WorkbenchSession, registry: WorkflowRegistry = .standard,
                 creationText: @escaping @MainActor (String, String) -> String = { _, fallback in fallback },
                 defaultIdentity: @escaping @MainActor (WorkflowModelKind) -> String = { _ in "" },
+                operationSelection: (@MainActor (String, String?) -> WorkflowModelResolution)? = nil,
                 resolveModel: @escaping @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding) {
+        self.lookup = operationSelection
         self.creationText = creationText
         self.store = store; self.session = session; self.registry = registry; self.resolveModel = resolveModel; self.defaultIdentity = defaultIdentity
     }
@@ -245,7 +248,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         cancelled = false
         var result = graph
         // Capture defaults before the first suspension; each nonempty node ID remains authoritative.
-        let defaults = Dictionary(uniqueKeysWithValues: WorkflowModelKind.allCases.map { ($0, defaultIdentity($0)) })
+        let defaults = capturedModelDefaults()
         do {
             for i in result.nodes.indices where nodes.contains(result.nodes[i].id) {
                 try checkCancellation()
@@ -255,7 +258,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 }
                 guard let kind = definition.modelKind else { continue }
                 let required = node.parameters["modelID"]?.string ?? ""
-                let selected = required.isEmpty ? (defaults[kind] ?? "") : required
+                let selected = required.isEmpty ? (WorkflowPlanBinding.identity(for: node.operationID, kind: kind, defaults: defaults) ?? "") : required
                 let binding = try await resolveModel(kind, selected)
                 // Retain immediately: validation/cancellation after await must release it too.
                 bindings[node.id] = binding
@@ -286,12 +289,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
 
     /// Freeze selected identities without resolving files or acquiring leases in unselected branches.
-    public func freezeModels(in graph: WorkflowGraph, using defaults: [String: String]? = nil) -> WorkflowGraph {
+    public func freezeModels(in graph: WorkflowGraph, using supplied: [String: String]? = nil) -> WorkflowGraph {
+        let defaults = supplied ?? capturedModelDefaults()
         var value = graph
         for i in value.nodes.indices {
             if let kind = registry.operation(value.nodes[i].operationID)?.definition.modelKind,
                value.nodes[i].parameters["modelID"] == .text("") {
-                value.nodes[i].parameters["modelID"] = .text(defaults?[kind.rawValue] ?? defaultIdentity(kind))
+                value.nodes[i].parameters["modelID"] = .text(WorkflowPlanBinding.identity(for: value.nodes[i].operationID, kind: kind, defaults: defaults) ?? "")
             }
             switch value.nodes[i].control {
             case .branch(let rule, let yes, let no): value.nodes[i].control = .branch(predicate: rule, then: freezeModels(in: yes, using: defaults), otherwise: freezeModels(in: no, using: defaults))
@@ -302,7 +306,20 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         return value
     }
-    public func capturedModelDefaults() -> [String: String] { Dictionary(uniqueKeysWithValues: WorkflowModelKind.allCases.map { ($0.rawValue, defaultIdentity($0)) }) }
+    public func selection(for node: WorkflowNode) -> WorkflowModelResolution? {
+        lookup?(node.operationID, node.parameters["modelID"]?.string)
+    }
+    public func capturedModelDefaults() -> [String: String] {
+        guard let lookup else {
+            return Dictionary(uniqueKeysWithValues: WorkflowModelKind.allCases.map { ($0.rawValue, defaultIdentity($0)) })
+        }
+        var result = [String: String]()
+        for definition in registry.definitions where definition.modelKind != nil {
+            let selection = lookup(definition.id, nil)
+            if selection.isAutomatic, let id = selection.identity { result["op:" + definition.id] = id }
+        }
+        return result
+    }
     public func beginPlan() throws {
         guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw WorkflowIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
         admissionStarted = true; cancelled = false; languagePreview = ""

@@ -65,6 +65,9 @@ public struct WorkflowNode: Codable, Sendable, Equatable, Identifiable {
     public var control: WorkflowControlBlock?
     public var dataConfiguration: WorkflowDataConfiguration?
     public var assetReference: WorkflowAssetReference?
+    // Only a user selection on an originally unbound node can be undone.
+    // Absent on legacy fixed nodes and on automatic previews.
+    public var selectedFromDefault: Bool?
     public var collectionRule: WorkflowAssetCollectionRule?
     public var librarySources: [WorkflowLibrarySource]?
     public init(id: UUID = UUID(), operationID: String, definitionVersion: Int = 1, title: String,

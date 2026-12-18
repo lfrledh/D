@@ -3,14 +3,19 @@ import Foundation
 /// Bind selected implementations into a compiled copy, preserving tool definition digests.
 /// Only empty modelID fields are filled. No weight access or model lease occurs here.
 public enum WorkflowPlanBinding {
+    public static func identity(for operation: String, kind: WorkflowModelKind, defaults: [String: String]) -> String? {
+        defaults["op:" + operation] ?? defaults[kind.rawValue]
+    }
     public static func freeze(_ source: WorkflowPlan, defaults: [String: String], registry: WorkflowRegistry = .standard) throws -> WorkflowPlan {
-        guard Set(defaults.keys).isSubset(of: Set(WorkflowModelKind.allCases.map(\.rawValue))),
+        let supported = Set(WorkflowModelKind.allCases.map(\.rawValue))
+            .union(registry.definitions.compactMap { $0.modelKind == nil ? nil : "op:" + $0.id })
+        guard Set(defaults.keys).isSubset(of: supported),
               defaults.values.allSatisfy({ $0.utf8.count <= 4096 && !$0.contains("\0") }) else { throw WorkflowIssue("模型默认身份无效。", code: "workflow.issue.defaultModelIdentityInvalid") }
         var result = source
         for i in result.steps.indices {
             if let kind = registry.operation(result.steps[i].node.operationID)?.definition.modelKind,
                result.steps[i].node.parameters["modelID"]?.string == "" {
-                result.steps[i].node.parameters["modelID"] = .text(defaults[kind.rawValue] ?? "")
+                result.steps[i].node.parameters["modelID"] = .text(identity(for: result.steps[i].node.operationID, kind: kind, defaults: defaults) ?? "")
             }
             switch result.steps[i].kind {
             case .call: break

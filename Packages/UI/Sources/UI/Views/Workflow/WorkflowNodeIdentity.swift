@@ -11,7 +11,7 @@ struct WorkflowNodeIdentity: Equatable {
 
     static func modelIdentity(node: WorkflowNode, definition: WorkflowOperationDefinition?, defaults: [String: String]) -> String? {
         if let identity = node.parameters["modelID"]?.string, !identity.isEmpty { return identity }
-        return definition?.modelKind.flatMap { defaults[$0.rawValue] }
+        return definition?.modelKind.flatMap { WorkflowPlanBinding.identity(for: node.operationID, kind: $0, defaults: defaults) }
     }
 
     @MainActor

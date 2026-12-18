@@ -297,7 +297,7 @@ public struct DualWorkbenchView: View {
               chat === currentChat, owner.explicitModelReadiness[id] == .available,
               library.snapshot?.uniqueRunnableResource(identity: id)?.record.id == installation else { return }
         do {
-            try selectModel(operation: operation, identity: id, chatOnly: intent.category == .text)
+            try selectModel(operation: operation, identity: id, chatOnly: intent.category == .text, automatic: true)
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
@@ -1450,7 +1450,7 @@ public struct DualWorkbenchView: View {
     }
 
     /// Temporary selection never writes the ordinary Quick draft or its navigation.
-    private func selectModel(operation: String, identity: String, chatOnly: Bool = false) throws {
+    private func selectModel(operation: String, identity: String, chatOnly: Bool = false, automatic: Bool = false) throws {
         if usesTemporaryChat || chatOnly, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
                   let definition = WorkflowRegistry.standard.operation(operation)?.definition else {
@@ -1471,6 +1471,7 @@ public struct DualWorkbenchView: View {
             throw WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
                                 arguments: quick.errorArguments)
         }
+        if !automatic { quickModel.projectSession.preferWorkflowModel(identity, operation: operation, quick: true) }
         if quick.category == .image { applyPicturePrompt() }
         else { applySelectedModelToChat() }
     }

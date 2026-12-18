@@ -3,6 +3,48 @@ import Foundation
 
 /// Application model selection, not a graph node identity or a model installation.
 public enum WorkflowModelKind: String, Sendable, Codable, CaseIterable { case text, image, music, video, pitch }
+/// A selection is advisory. Lease acquisition, file integrity and the
+/// inference memory plan remain mandatory for every submitted operation.
+public struct WorkflowModelResolution: Sendable, Equatable {
+    public enum Source: Sendable { case manual, project, quick, unique, unresolved }
+    public enum Blocker: Sendable { case unavailable, unsupported, multipleInstallations, ambiguous, notInstalled }
+    public let identity: String?
+    public let installation: ModelID?
+    public let source: Source
+    public let blocker: Blocker?
+    public var isAutomatic: Bool { blocker == nil && [.project, .quick, .unique].contains(source) }
+
+    static func resolve(manual: String?, project: String?, quick: String?,
+                        compatible: Set<String>, installations: [String: [ModelID]],
+                        selected: [String: ModelID], unavailable: Set<String>) -> Self {
+        func choice(_ id: String, source: Source) -> Self {
+            let files = installations[id] ?? []
+            let exact = selected[id] ?? (files.count == 1 ? files.first : nil)
+            let blocker: Blocker?
+            if !compatible.contains(id) { blocker = .unsupported }
+            else if let exact, !files.contains(exact) { blocker = .unavailable }
+            else if files.count > 1 && exact == nil { blocker = .multipleInstallations }
+            else if unavailable.contains(id) { blocker = .unavailable }
+            else if files.isEmpty { blocker = .notInstalled }
+            else { blocker = nil }
+            return .init(identity: id, installation: exact, source: source, blocker: blocker)
+        }
+        if let manual, !manual.isEmpty { return choice(manual, source: .manual) }
+        if let project { return choice(project, source: .project) }
+        if let quick, compatible.contains(quick) { return choice(quick, source: .quick) }
+        let eligible = compatible.filter { installations[$0]?.isEmpty == false && !unavailable.contains($0) }
+        guard eligible.count == 1, let only = eligible.first else {
+            return .init(identity: nil, installation: nil, source: .unresolved,
+                         blocker: eligible.isEmpty ? .notInstalled : .ambiguous)
+        }
+        let candidate = choice(only, source: .unique)
+        if let reason = candidate.blocker {
+            return .init(identity: nil, installation: nil, source: .unresolved, blocker: reason)
+        }
+        return candidate
+    }
+}
+
 public struct WorkflowModelChoice: Identifiable, Sendable, Equatable {
     public let id: String
     public let kind: WorkflowModelKind

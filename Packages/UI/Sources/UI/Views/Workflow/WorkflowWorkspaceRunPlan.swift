@@ -123,7 +123,7 @@ import SwiftUI
                                 }
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
                                     let selected = step.node.parameters["modelID"]?.string ?? ""
-                                    let modelID = selected.isEmpty ? draft.defaults[kind.rawValue] : selected
+                                    let modelID = selected.isEmpty ? WorkflowPlanBinding.identity(for: step.node.operationID, kind: kind, defaults: draft.defaults) : selected
                                     WorkbenchModelCard(definition:definition,modelID:modelID,choices:controller.modelChoices,
                                         status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:selected.isEmpty)
                                 }
@@ -135,7 +135,7 @@ import SwiftUI
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
                                             let explicit = row.node.parameters["modelID"]?.string ?? ""
-                                            let id = explicit.isEmpty ? draft.defaults[kind.rawValue] : explicit
+                                            let id = explicit.isEmpty ? WorkflowPlanBinding.identity(for: row.node.operationID, kind: kind, defaults: draft.defaults) : explicit
                                             if let title = WorkbenchModelCard.selectedName(definition: operation, modelID: id,
                                                 choices: controller.modelChoices, language: language) {
                                                 Text(title).font(.caption)

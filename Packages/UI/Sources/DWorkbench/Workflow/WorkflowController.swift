@@ -1145,7 +1145,22 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
            registry.definition(for: node, tools: tools)?.modelKind != nil {
             reportIssue(.init("A fixed model node cannot change model identity.", code: "workflow.model.fixedIdentity")); return
         }
-        edit { g in guard let i = g.nodes.firstIndex(where: { $0.id == nodeID }) else { return }; g.nodes[i].parameters[key] = value }
+        edit { g in
+            guard let i = g.nodes.firstIndex(where: { $0.id == nodeID }) else { return }
+            if key == "modelID", g.nodes[i].parameters[key] == .text(""), value.string?.isEmpty == false {
+                g.nodes[i].selectedFromDefault = true
+            }
+            g.nodes[i].parameters[key] = value
+        }
+    }
+    public func followDefault(_ target: WorkflowModelSelectionTarget) {
+        guard isCurrent(target),
+              graph?.nodes.first(where: { $0.id == target.nodeID })?.selectedFromDefault == true else { return }
+        edit { graph in
+            guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
+            graph.nodes[i].parameters["modelID"] = .text("")
+            graph.nodes[i].selectedFromDefault = nil
+        }
     }
     public func setDataConfiguration(nodeID: UUID, value: WorkflowDataConfiguration?) {
         edit { graph in
@@ -1164,6 +1179,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditCanvas else { return false }
         switch name {
         case "textToImage": return WorkflowModelRoutes.offersOperation("d.image.generate")
+        case "image": return WorkflowModelRoutes.offersOperation("d.image.generate") && WorkflowModelRoutes.offersOperation("d.text.rewrite")
         case "container": return WorkflowModelRoutes.offersOperation(WorkflowModelRoutes.qwen35)
         case "file", "template", "containerImages": return true
         default: return WorkflowModelRoutes.offersOperation("d.text.rewrite")
@@ -1397,7 +1413,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                     var copy = node; copy.title = ""; copy.collectionRule = nil
                     if let kind = registry.definition(for: node, tools: tools)?.modelKind,
                        copy.parameters["modelID"] == .text(""),
-                       let model = cache.modelDefaults?[kind.rawValue] { copy.parameters["modelID"] = .text(model) }
+                       let defaults = cache.modelDefaults, let model = WorkflowPlanBinding.identity(for: node.operationID, kind: kind, defaults: defaults) { copy.parameters["modelID"] = .text(model) }
                     return copy
                 }
                 for id in ids {
@@ -1536,12 +1552,13 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func previewIssue(in slice: WorkflowScopeSlice, allowReuse: Bool) async -> WorkflowIssue? {
         guard let graph = rootGraph else { return WorkflowIssue("No graph", code: "workflow.issue.workflowRequired") }
         let plan: WorkflowPlan
+        let defaults = services.capturedModelDefaults()
         do {
-            plan = try WorkflowPlanBinding.freeze(slice.plan, defaults: services.capturedModelDefaults(), registry: registry)
+            plan = try WorkflowPlanBinding.freeze(slice.plan, defaults: defaults, registry: registry)
         } catch {
             return (error as? WorkflowIssue) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")
         }
-        let frozen = services.freezeModels(in: graph)
+        let frozen = services.freezeModels(in: graph, using: defaults)
         var outputs: [UUID: [String: WorkflowValue]] = [:]
         var pending: [(WorkflowPlannedStep, UUID)] = []
         // Only a local, non-public literal is immutable here. An invocation
@@ -1745,7 +1762,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             throw WorkflowIssue("批次范围已改变、次数超限或仍有未完成保存。", code: "workflow.issue.batchStartUnavailable")
         }
         isRunning = true; cancelled = false; defer { isRunning = false }
-        let frozen = services.freezeModels(in: original), defaults = services.capturedModelDefaults()
+        let defaults = services.capturedModelDefaults(), frozen = services.freezeModels(in: original, using: defaults)
         let plan = try WorkflowScopePlanner.rebuild(graph: frozen, selection: selection, modelDefaults: defaults, tools: tools, registry: registry)
         let arguments = try publicArguments(plan, graph: frozen)
         let sourceIDs = Set(pins.map { $0.sourceCall.address.runID })
@@ -2042,8 +2059,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         defer { editingOriginalID = nil; editingCopies = [:]; isRunning = false; activeRunID = nil; activeExecutor = nil; streamingText = ""; streamingStepID = nil }
         var failure: (any Error)?
         do {
-            let frozen = services.freezeModels(in: original)
             let defaults = services.capturedModelDefaults()
+            let frozen = services.freezeModels(in: original, using: defaults)
             let compiled = try WorkflowPlanCompiler(registry: registry).compile(frozen, tools: tools, target: target, only: only)
             let plan = try WorkflowPlanBinding.freeze(compiled, defaults: defaults, registry: registry)
             var arguments: [String: WorkflowDatum] = [:]
@@ -2153,7 +2170,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         defer { editingOriginalID = nil; editingCopies = [:]; isRunning = false; activeRunID = nil; activeExecutor = nil; streamingText = ""; streamingStepID = nil }
         var failure: (any Error)?
         do {
-            let frozen = services.freezeModels(in: original), defaults = services.capturedModelDefaults()
+            let defaults = services.capturedModelDefaults(), frozen = services.freezeModels(in: original, using: defaults)
             let plan = try WorkflowScopePlanner.rebuild(graph: frozen, selection: selection, modelDefaults: defaults,
                 tools: tools, registry: registry)
             var checkpoint = WorkflowPlanCheckpoint(plan: plan, arguments: try publicArguments(plan, graph: frozen))

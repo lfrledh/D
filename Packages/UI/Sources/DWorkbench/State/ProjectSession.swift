@@ -869,6 +869,7 @@ public final class ProjectSession {
         chat = nil
         modelReadinessGeneration = UUID()
         explicitModelChoices = []
+        workflowInstallations = [:]; preferredInstallations = [:]
         explicitModelReadiness = [:]
         explicitModelIssues = [:]; explicitModelIssueCodes = [:]; explicitModelIssueArguments = [:]
         explicitModelChecking = []
@@ -1139,6 +1140,12 @@ public final class ProjectSession {
         try rememberCurrentWorkflowModels()
         return WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] in self?.defaultWorkflowModel($0) ?? "" },
+            operationSelection: { [weak self, weak store] operation, manual in
+                guard let self, let store, self.store === store else {
+                    return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
+                }
+                return self.workflowSelection(operation: operation, manual: manual)
+            },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1181,6 +1188,12 @@ public final class ProjectSession {
         }
         let services = WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] kind in self?.defaultWorkflowModel(kind) ?? "" },
+            operationSelection: { [weak self, weak store] operation, manual in
+                guard let self, let store, self.store === store else {
+                    return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
+                }
+                return self.workflowSelection(operation: operation, manual: manual)
+            },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("项目已切换。", code: "state.failure.projectChanged") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1281,6 +1294,45 @@ public final class ProjectSession {
             await access.release(workflowDestinationLease); workflowDestinationLease = lease
             controller.setDestination(lease.url)
         } catch { report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed") }
+    }
+
+    private var workflowInstallations: [String: [ModelID]] = [:]
+    private var preferredInstallations: [String: ModelID] = [:]
+    private var workflowPreferenceVersion = UUID()
+
+    private func preferenceKey(_ operation: String, quick: Bool) -> String? {
+        guard let instance = manifest?.effectiveInstanceID, !isTemporaryChatWorkspace else { return nil }
+        return "D.Workflow.Selection.v1." + instance.uuidString + (quick ? ".quick." : ".project.") + operation
+    }
+
+    /// Only the actual user selection path calls this, never template load,
+    /// restoration, automatic installation choice or a temporary conversation.
+    public func preferWorkflowModel(_ identity: String?, operation: String, quick: Bool = false) {
+        guard let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind,
+              let key = preferenceKey(quick ? kind.rawValue : operation, quick: quick),
+              !isChangingProject, !closePending else { return }
+        if let identity {
+            guard WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: identity),
+                  WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity) != nil else { return }
+            settings.set(identity, forKey: key)
+        } else { settings.removeObject(forKey: key) }
+        workflowPreferenceVersion = UUID()
+    }
+    public func workflowSelection(operation: String, manual: String? = nil) -> WorkflowModelResolution {
+        _ = workflowPreferenceVersion
+        let project = preferenceKey(operation, quick: false).flatMap { settings.string(forKey: $0) }
+        let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind
+        let preferred = kind.flatMap { preferenceKey($0.rawValue, quick: true) }.flatMap { settings.string(forKey: $0) }
+        let all = Set(workflowInstallations.keys).union([project, preferred, manual].compactMap { $0 })
+        let compatible = all.filter {
+            WorkflowModelRoutes.draftChoice(operationID: operation, modelID: $0) != nil &&
+            WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: $0)
+        }
+        let unavailable = Set(explicitModelReadiness.compactMap { key, value in
+            value == .available || value == .unknown ? nil : key
+        })
+        return .resolve(manual: manual, project: project, quick: preferred, compatible: compatible,
+                        installations: workflowInstallations, selected: preferredInstallations, unavailable: unavailable)
     }
 
     private func defaultWorkflowModel(_ kind: WorkflowModelKind) -> String {
@@ -1498,6 +1550,8 @@ public final class ProjectSession {
         // was released. Presentation becomes current without a second full scan.
         modelReadinessGeneration = UUID()
         modelAvailabilityRevision = max(modelAvailabilityRevision, installationSnapshot.revision)
+        preferredInstallations[identity] = id
+        workflowInstallations[identity] = installationSnapshot.runnableResources(identity: identity).map { $0.record.id }
         rememberModelAvailability(identity: identity, installation: id, snapshot: installationSnapshot)
         explicitModelReadiness[identity] = .available; modelIssue(nil, identity: identity)
         if let record = installationSnapshot.records.first(where: { $0.id == id }),
@@ -1735,9 +1789,9 @@ public final class ProjectSession {
         func visit(_ graph: WorkflowGraph, depth: Int) {
             guard depth <= 16 else { return }
             for node in graph.nodes {
-                if let kind = WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind {
+                if WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind != nil {
                     let identity = node.parameters["modelID"]?.string ?? ""
-                    let required = identity.isEmpty ? defaultWorkflowModel(kind) : identity
+                    let required = identity.isEmpty ? (workflowSelection(operation: node.operationID).identity ?? "") : identity
                     if !required.isEmpty { result.insert(required) }
                 }
                 switch node.control {
@@ -1759,7 +1813,6 @@ public final class ProjectSession {
     /// Installation state can revoke an earlier readiness observation. It cannot
     /// grant execution: only the real resolver above can validate an installation.
     public func observeModelAvailability(_ snapshot: ModelLibrarySnapshot, demanded: Set<String>? = nil) {
-        let demands = demanded ?? openGraphModelIdentities
         guard snapshot.revision >= modelAvailabilityRevision else { return }
         modelAvailabilityRevision = snapshot.revision
         do {
@@ -1767,6 +1820,21 @@ public final class ProjectSession {
             let identities = try bookmarks.installationIdentities()
             modelAvailabilityObservations = modelAvailabilityObservations.filter { identities.contains($0.key) }
             let legacy = Set(try bookmarks.entries().map(\.identity))
+            var choices = [String: [ModelID]](), selected = [String: ModelID]()
+            for entry in snapshot.catalog {
+                guard let id = entry.workflowIdentity, !legacy.contains(id), let session,
+                      session.modelAdapters.contains(where: { $0.identity == id })
+                      || session.videoAdapters.contains(where: { "video:" + $0.modelIdentity == id })
+                      || WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: id)
+                      || (entry.workflowProfileID == "d.model.language" && session.validateTextModel != nil)
+                      || (entry.workflowProfileID == "d.music.generate" && session.validateMusicModel != nil)
+                      || (entry.workflowProfileID == "d.video.generate" && session.validateVideoModel != nil) else { continue }
+                choices[id] = snapshot.runnableResources(identity: id).map { $0.record.id }
+                if let installation = try bookmarks.installation(for: id) { selected[id] = installation }
+            }
+            if workflowInstallations != choices { workflowInstallations = choices }
+            if preferredInstallations != selected { preferredInstallations = selected }
+            let demands = demanded ?? openGraphModelIdentities
             let currentUnbound = Set(snapshot.catalog.compactMap(\.workflowIdentity)).subtracting(identities).subtracting(legacy)
             unboundModelAvailabilityObservations = unboundModelAvailabilityObservations.filter { currentUnbound.contains($0.key) }
             for entry in snapshot.catalog {
@@ -3317,6 +3385,7 @@ public final class ProjectSession {
             chat = nil
             modelReadinessGeneration = UUID()
             explicitModelChoices = []
+            workflowInstallations = [:]; preferredInstallations = [:]
             explicitModelReadiness = [:]
             explicitModelIssues = [:]; explicitModelIssueCodes = [:]; explicitModelIssueArguments = [:]
             explicitModelChecking = []

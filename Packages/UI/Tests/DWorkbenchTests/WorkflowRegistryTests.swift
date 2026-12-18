@@ -1,9 +1,45 @@
+import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
 
 @Suite("Workflow registry r1") @MainActor
 struct WorkflowRegistryTests {
+    @Test func resolutionPreservesIntentAndRejectsAmbiguousOrRemovedInstallations() {
+        let a = ModelID(), b = ModelID()
+        func choose(_ manual: String? = nil, project: String? = nil, quick: String? = nil,
+                    files: [String: [ModelID]], selected: [String: ModelID] = [:],
+                    unavailable: Set<String> = []) -> WorkflowModelResolution {
+            .resolve(manual: manual, project: project, quick: quick, compatible: ["a", "b"],
+                     installations: files, selected: selected, unavailable: unavailable)
+        }
+        let files = ["a": [a], "b": [b]]
+        #expect(choose(files: files).blocker == .ambiguous)
+        #expect(choose(files: ["a": [a, b]]).blocker == .multipleInstallations)
+        #expect(choose(files: ["a": [a, b]], selected: ["a": b]).installation == b)
+        #expect(choose(files: ["a": [a]], selected: ["a": b]).blocker == .unavailable)
+        #expect(choose(quick: "other", files: ["a": [a]]).source == .unique)
+        #expect(choose(quick: "a", files: files).isAutomatic)
+        #expect(choose(project: "b", quick: "a", files: files).source == .project)
+        #expect(!choose("a", project: "a", files: files).isAutomatic)
+        #expect(choose("other", project: "b", files: files).blocker == .unsupported)
+        #expect(choose("a", project: "b", files: files, unavailable: ["a"]).blocker == .unavailable)
+    }
+
+    @Test func workflowPlanFreezesByOperationWithoutChangingEditingDefaults() throws {
+        let graph = WorkflowExamples.image()
+        let plan = try WorkflowPlanCompiler().compile(graph)
+        let original = try #require(plan.steps.first(where: { $0.node.operationID == "d.text.rewrite" }))
+        let old = try WorkflowPlanBinding.freeze(plan, defaults: ["text": "text:legacy"])
+        #expect(old.steps.first { $0.id == original.id }?.node.parameters["modelID"] == .text("text:legacy"))
+        let defaults = ["text": "text:legacy", "op:d.text.rewrite": "text:preferred", "op:d.image.generate": "image:preferred"]
+        let frozen = try WorkflowPlanBinding.freeze(plan, defaults: defaults)
+        #expect(frozen.steps.first { $0.id == original.id }?.node.parameters["modelID"] == .text("text:preferred"))
+        #expect(frozen.steps.first { $0.node.operationID == "d.image.generate" }?.node.parameters["modelID"] == .text("image:preferred"))
+        #expect(original.node.parameters["modelID"] == .text(""))
+        #expect(throws: WorkflowIssue.self) { try WorkflowPlanBinding.freeze(plan, defaults: ["op:unknown": "text:bad"]) }
+    }
+
     @Test func dagBranchMergePlansDeterministicallyAndDraftMayOmitRequiredInput() throws {
         let source = operation(id: "fixture.source", inputs: [], outputs: [port("output")])
         let merge = operation(

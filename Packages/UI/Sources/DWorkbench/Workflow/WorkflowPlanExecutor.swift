@@ -387,7 +387,8 @@ import DInference
                 record.step.status = .failed
                 record.step.error = error.localizedDescription; record.step.errorCode = WorkflowIssue.presentation(for: error)?.code; record.step.errorArguments = WorkflowIssue.presentation(for: error)?.arguments
                 if let failure = error as? WorkflowOutputValidationFailure {
-                    record.step.outputs["raw"] = .asset(failure.raw); record.step.languageEnd = failure.end; record.step.errorCode = failure.end.noticeKey()
+                    if case .call = planned.kind { record.step.outputs["raw"] = .asset(failure.raw) }
+                    record.step.languageEnd = failure.end; record.step.errorCode = failure.end.noticeKey()
                     if failure.stopped { record.step.status = .cancelled }
                 }
             }
