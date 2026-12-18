@@ -102,6 +102,26 @@ final class QwenSamplingFocus {
     }
 }
 
+#if DEBUG
+// The SwiftPM host does not always expose virtual SwiftUI buttons through
+// AppKit. Tests use these actual layout bounds for window-local mouse events.
+private struct SamplingHitMarker: NSViewRepresentable {
+    let name: String
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.identifier = .init(name)
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+extension View {
+    func samplingHitMarker(_ name: String) -> some View {
+        background { SamplingHitMarker(name: name).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+}
+#endif
+
 private struct QwenSamplingMarker: NSViewRepresentable {
     let register: (NSView) -> Void
     func makeNSView(context: Context) -> NSView { NSView() }
@@ -159,6 +179,9 @@ struct QwenSamplingControls: View {
                 apply(WorkflowQwenSampling.usesThinking(node.parameters) ? thinking : ordinary, undo)
             }
         }.accessibilityIdentifier("qwen-use-recommended-sampling")
+        #if DEBUG
+        .samplingHitMarker("qwen-use-recommended-sampling")
+        #endif
         Text(workflowText(language, Self.state(node: node, raw: raw, thinking: thinking, ordinary: ordinary)))
             .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("qwen-sampling-state")
     }

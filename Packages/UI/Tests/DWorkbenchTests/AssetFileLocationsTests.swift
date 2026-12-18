@@ -12,6 +12,42 @@ struct AssetFileLocationsTests {
         try Data("原文 e\u{301} 👩🏽‍🎨".utf8).write(to: source)
         return (root, try await ProjectStore.create(at: root.appendingPathComponent("项目.dproject"), name: "位置"), source)
     }
+    @Test func readOnlyCopyPrefersProjectBytesAndVerifiesGrantedLinks() async throws {
+        let (root, store, source) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let owned = try await store.importWorkflowMediaFile(at: source, mode: .reference)
+        let first = try Data(contentsOf: source)
+        try await store.collectAsset(owned.asset.id)
+        let other = root.appendingPathComponent("only-link.txt")
+        let second = Data("external".utf8)
+        try second.write(to: other)
+        let linked = try await store.importWorkflowMediaFile(at: other, mode: .reference)
+        let project = root.appendingPathComponent("项目.dproject")
+        let target = root.appendingPathComponent("Writable.dproject")
+        await #expect(throws: (any Error).self) { try await ProjectBackup.copyReadOnlyProject(at: project, to: target) }
+        try await store.close()
+        let old = try Data(contentsOf: project.appendingPathComponent("project.json"))
+        try FileManager.default.removeItem(at: source)
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: project.appendingPathComponent(".project.lock").path)
+        #expect(ProjectBackup.requiresWritableCopy(at: project))
+        try await ProjectBackup.copyReadOnlyProject(at: project, to: target)
+        try FileManager.default.removeItem(at: other)
+        let copy = try await ProjectStore.open(at: target)
+        #expect(try await copy.workflowData(owned.record.reference) == first)
+        #expect(try await copy.workflowData(linked.record.reference) == second)
+        #expect(await copy.snapshot().assets.allSatisfy { $0.fileLocations == nil })
+        try await copy.close()
+        let absent = root.appendingPathComponent("Unresolved.dproject")
+        do {
+            try await ProjectBackup.copyReadOnlyProject(at: project, to: absent)
+            Issue.record("Missing external bytes must not be published as complete")
+        } catch ProjectBackupError.incompleteRequiresConfirmation(let paths) {
+            #expect(paths == [linked.asset.relativePath])
+        }
+        #expect(try Data(contentsOf: project.appendingPathComponent("project.json")) == old)
+        #expect(!FileManager.default.fileExists(atPath: absent.path))
+    }
+
     @Test func missingProjectFileRetainsSystemCodeWithoutChangingItsRecord() async throws {
         let (root, store, source) = try await fixture()
         let imported = try await store.importWorkflowMediaFile(at: source, mode: .copy)

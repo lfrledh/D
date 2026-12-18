@@ -80,7 +80,8 @@ struct ModelLocalFilesForm: View {
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
                 ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
-                    reasonKey: selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported")
+                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignCopy" :
+                        (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"))
                     .disabled(model.globalOperation != nil)
                 Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
                 if storage == .managed {

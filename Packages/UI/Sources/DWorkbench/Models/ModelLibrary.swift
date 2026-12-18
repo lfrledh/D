@@ -728,6 +728,7 @@ public actor ModelLibrary {
         let entry = try catalogEntry(catalogID)
         let scope = try ModelScopedLocation(selected)
         let directory = try ModelDirectory(scope.url)
+        try requireStandaloneSource(directory)
         try checkACESelection(directory)
         guard !disk.records.contains(where: { $0.record.storage == .managed &&
             $0.verifiedRoot?.sameNode(directory.identity) == true }) else {
@@ -809,10 +810,21 @@ public actor ModelLibrary {
         try root.validateLocation()
         let source = try resolved(original)
         let copyFiles = try original.control?.preparationRecipe == ModelACEPreparation.recipe ? ModelACEPreparation.requiredFiles(in: source, entry: entry) : original.control?.role == .execution ? Self.preparedFiles(in: source, entry: entry) : entry.files
-        let totalBytes = copyFiles.reduce(UInt64(0)) { $0 + $1.size }
-        try requireLocalSpace(totalBytes)
         let verifiedSource = try stored(sourceID)
         let expected = ModelRequiredTree(files: verifiedSource.verifiedFiles, directories: verifiedSource.verifiedDirectories ?? [:])
+        return try await publishIndependentCopy(original: original, source: source, root: root,
+            entry: entry, copyFiles: copyFiles, expected: expected, checkpoint: checkpoint, afterIndexRename: afterIndexRename)
+    }
+
+    // A foreign source has a temporary lease only. No selectable external row,
+    // parent link, bookmark, queue or credential is imported from its owner.
+    private func publishIndependentCopy(original: StoredRecord?, source: ModelDirectory, root: ModelDirectory,
+        entry: ModelCatalogEntry, copyFiles: [ModelFile], expected: ModelRequiredTree,
+        checkpoint: @escaping @Sendable (UInt64) throws -> Void,
+        afterIndexRename: @escaping @Sendable () throws -> Void) async throws -> ModelID {
+        let sourceID = original?.record.id ?? ModelID()
+        let totalBytes = copyFiles.reduce(UInt64(0)) { $0 + $1.size }
+        try requireLocalSpace(totalBytes)
         guard try source.requiredTree(paths: Set(copyFiles.map(\.path))) == expected else {
             throw ModelLibraryError.integrity("原始模型必要文件已改变，请重新校验。", presentationCode: "model.failure.sourceReverificationRequired")
         }
@@ -873,14 +885,14 @@ public actor ModelLibrary {
             }
             let installations = try root.child("Installations")
             try root.validateLocation(); try content.validateLocation()
-            var copiedControl = original.control ?? .init(fileState: .verified, origin: .local)
+            var copiedControl = original?.control ?? .init(fileState: .verified, origin: .local)
             copiedControl.origin = .local; copiedControl.downloadOwner = nil
             copiedControl.executionCopyID = nil // A new independent installation never inherits an alias.
-            copiedControl.parentResourceID = .init(rawValue: sourceID.rawValue)
+            copiedControl.parentResourceID = original.map { .init(rawValue: $0.record.id.rawValue) }
             let publishedRecord = StoredRecord(record: .init(id: id, catalogID: entry.id, revision: entry.revision,
-                storage: .managed, state: original.record.state,
+                storage: .managed, state: original?.record.state ?? .installed,
                 availability: .available, downloadedBytes: totalBytes, totalBytes: totalBytes,
-                error: nil, directory: installations.url.appendingPathComponent(id.description), activeLeaseCount: 0, registrationState: original.record.registrationState),
+                error: nil, directory: installations.url.appendingPathComponent(id.description), activeLeaseCount: 0, registrationState: original?.record.registrationState ?? .registered),
                 recipeIdentity: try Self.recipeIdentity(entry), verifiedFiles: verified,
                 verifiedRoot: content.identity, publicationRoot: content.identity,
                 control: copiedControl)
@@ -985,6 +997,7 @@ public actor ModelLibrary {
             throw ModelLibraryError.busy("受管理模型请通过更换模型库位置来重新定位整个模型库。", presentationCode: "model.failure.managedRelocationRequired")
         }
         let candidate = try ModelScopedLocation(selected)
+        try requireStandaloneSource(ModelDirectory(candidate.url))
         try checkACESelection(ModelDirectory(candidate.url))
         let previousScope = externalScopes[id]
         cancelledOperations.remove(id)
@@ -2991,13 +3004,121 @@ extension ModelLibrary {
 
 
 extension ModelLibrary {
+    private func requireStandaloneSource(_ source: ModelDirectory) throws {
+        let components = source.url.standardizedFileURL.pathComponents.map { $0.lowercased() }
+        guard zip(components, components.dropFirst()).contains(where: {
+            $0.0 == ".d-model-library" && $0.1 == "installations"
+        }) else { return }
+        if disk.records.contains(where: { $0.record.storage == .managed &&
+            $0.verifiedRoot?.sameNode(source.identity) == true }) { return }
+        throw ModelLibraryError.unsafePath("Choose the source library root instead of its private storage.",
+                                           presentationCode: "modelManagement.local.chooseLibraryRoot")
+    }
+
+    private struct ForeignInstallations {
+        let root: ModelDirectory
+        let installations: ModelDirectory
+        let lock: ModelFileHandle
+        let owner: UUID
+    }
+
+    private func readOnlyInstallations(_ directory: ModelDirectory) throws -> ForeignInstallations {
+        let root = try directory.child(".d-model-library")
+        let lock = ModelFileHandle(try root.openFile("library.lock"))
+        guard flock(lock.descriptor, LOCK_SH | LOCK_NB) == 0 else {
+            throw ModelLibraryError.busy("Library in use.", presentationCode: "model.failure.libraryUsedByAnotherApp")
+        }
+        let data = try root.read("owner.json", maximum: 64)
+        guard let owner = UUID(uuidString: String(decoding: data, as: UTF8.self)),
+              Data(owner.uuidString.utf8) == data, owner != disk.libraryID else {
+            throw ModelLibraryError.unsupportedLocalFiles
+        }
+        return .init(root: root, installations: try root.child("Installations"), lock: lock, owner: owner)
+    }
+
+    /// Inspect only the published UUID directories of the explicitly selected
+    /// library. Derived packs need their own validation and cannot be inferred
+    /// from the presence of raw model files.
+    private func foreignSelections(_ scope: ModelScopedLocation, directory: ModelDirectory,
+                                   entries: [ModelCatalogEntry]) async throws -> [ModelLocalFileSelection] {
+        let other = try readOnlyInstallations(directory)
+        defer { withExtendedLifetime(other) {} }
+        let names = try FileManager.default.contentsOfDirectory(atPath: other.installations.url.path)
+            .filter { UUID(uuidString: $0) != nil }.sorted()
+        var results = [ModelLocalFileSelection]()
+        var seen = Set<String>()
+        let eligible = entries.filter { $0.preparation == .none && !$0.localPreparedOnly &&
+            !ModelACEPreparation.supports($0) && Self.localVideoProfile($0) == nil }
+        var rejected: (any Error)?
+        for name in names {
+            try Task.checkCancellation()
+            let candidate = try other.installations.child(name)
+            for entry in eligible where !seen.contains(entry.id) {
+                guard let tree = try? candidate.requiredTree(paths: Set(entry.files.map(\.path))),
+                      entry.files.allSatisfy({ tree.files[$0.path]?.size == Int64(exactly: $0.size) }) else { continue }
+                let job = Task.detached { try candidate.verifyRequired(entry.files) }
+                do {
+                    let checked = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+                    try Task.checkCancellation()
+                    guard checked == tree else { throw ModelLibraryError.unsupportedLocalFiles }
+                    results.append(.init(directory: candidate.url, catalogID: entry.id, revision: entry.revision,
+                        prepared: false, supportsOriginal: false, estimatedBytes: entry.totalBytes,
+                        rootIdentity: candidate.identity,
+                        foreignSource: .init(bookmark: scope.bookmark, owner: other.owner, tree: checked)))
+                    seen.insert(entry.id)
+                    break
+                } catch {
+                    try Task.checkCancellation()
+                    rejected = error
+                }
+            }
+        }
+        try other.installations.validateLocation()
+        if results.isEmpty { throw rejected ?? ModelLibraryError.unsupportedLocalFiles }
+        return results
+    }
+
+    private func independentCopy(for entry: ModelCatalogEntry) -> StoredRecord? {
+        disk.records.first(where: { $0.record.catalogID == entry.id && $0.record.revision == entry.revision
+            && $0.record.storage == .managed && $0.record.state == .installed && $0.control?.fileState == .verified
+            && $0.record.registrationState == .registered && $0.deletion == nil && (try? resolved($0)) != nil })
+    }
+
+    private func reuseForeignInstallation(_ selection: ModelLocalFileSelection,
+        foreign: ModelLocalFileSelection.ForeignSource, storage: ModelStorageKind) async throws -> ModelID {
+        guard storage == .managed else { throw WorkflowIssue("Copy required.", code: "modelManagement.local.foreignCopy") }
+        guard let root = libraryRoot else { throw ModelLibraryError.libraryLocationRequired }
+        let scope = try ModelScopedLocation.restore(foreign.bookmark)
+        let other = try readOnlyInstallations(ModelDirectory(scope.url))
+        defer { withExtendedLifetime((scope, other)) {} }
+        let source = try other.installations.child(selection.directory.lastPathComponent)
+        let entry = try catalogEntry(selection.catalogID)
+        guard source.url == selection.directory, source.identity == selection.rootIdentity,
+              other.owner == foreign.owner, entry.revision == selection.revision, entry.preparation == .none,
+              !entry.localPreparedOnly, !ModelACEPreparation.supports(entry), Self.localVideoProfile(entry) == nil,
+              try source.requiredTree(paths: Set(entry.files.map(\.path))) == foreign.tree else {
+            throw ModelLibraryError.integrity("Selected installation changed.", presentationCode: "model.failure.selectedFolderChanged")
+        }
+        try root.validateLocation()
+        if let existing = independentCopy(for: entry) {
+            _ = try resolved(existing)
+            return existing.record.id
+        }
+        return try await publishIndependentCopy(original: nil, source: source, root: root, entry: entry,
+            copyFiles: entry.files, expected: foreign.tree, checkpoint: { _ in }, afterIndexRename: {})
+    }
+
     /// A user-selected folder only. Layout/size narrows the fixed recipes; the
     /// accepted addition still verifies every pinned digest before registration.
     public func inspectLocalCandidates(at url: URL, catalogID: String? = nil, revision: String? = nil,
         validatePrepared: (@Sendable (URL) async throws -> ModelReference)?) async throws -> [ModelLocalFileSelection] {
         if let catalogID { try requireOffered(catalogID) }
         let scope = try ModelScopedLocation(url), directory = try ModelDirectory(scope.url)
+        try requireStandaloneSource(directory)
         let entries = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && (catalogID == nil || $0.id == catalogID) && (revision == nil || $0.revision == revision) }
+        if try Self.exists(".d-model-library", in: directory) {
+            return try await foreignSelections(scope, directory: directory, entries: entries)
+        }
         let prepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
         let reference: ModelReference?
         if prepared {
@@ -3067,6 +3188,7 @@ extension ModelLibrary {
         try requireOffered(catalogID)
         let entry = try catalogEntry(catalogID), scope = try ModelScopedLocation(url)
         let directory = try ModelDirectory(scope.url)
+        try requireStandaloneSource(directory)
         let isPrepared = try Self.exists("D-VIDEO-PACK.json", in: directory) || Self.exists("D-VIDEO-PREPARED.json", in: directory)
         if isPrepared {
             guard entry.preparation != .none, let validatePrepared else { throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable") }
@@ -3107,8 +3229,12 @@ extension ModelLibrary {
         try requireAdmission(); try Task.checkCancellation()
         try requireOffered(selection.catalogID)
         try recoverLocalPublication()
+        if let foreign = selection.foreignSource {
+            return try await reuseForeignInstallation(selection, foreign: foreign, storage: storage)
+        }
         let scope = try ModelScopedLocation(selection.directory), directory = try ModelDirectory(scope.url)
         defer { withExtendedLifetime(scope) {} }
+        try requireStandaloneSource(directory)
         guard directory.identity == selection.rootIdentity else { throw ModelLibraryError.integrity("Selected model folder changed. Choose it again.", presentationCode: "model.failure.selectedFolderChanged") }
         let entry = try catalogEntry(selection.catalogID)
         guard entry.revision == selection.revision else { throw ModelLibraryError.integrity("Selected model revision changed.", presentationCode: "model.failure.selectedRevisionChanged") }
@@ -5270,6 +5396,8 @@ public extension ModelLibrary {
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) throws -> ModelFileSpace? {
         let entry = try catalogEntry(selection.catalogID)
+        let parent = try selection.foreignSource.map { try ModelScopedLocation.restore($0.bookmark) }
+        defer { withExtendedLifetime(parent) {} }
         let scope = try ModelScopedLocation(selection.directory), source = try ModelDirectory(scope.url)
         defer { withExtendedLifetime(scope) {} }
         guard entry.revision == selection.revision, source.identity.sameNode(selection.rootIdentity) else {
@@ -5357,7 +5485,7 @@ public extension ModelLibrary {
         } else {
             let rawBytes = try size(entry.files, in: source)
             let needsPreparation = entry.preparation == .required
-            let existing = original.flatMap { owner in disk.records.first {
+            let existing = selection.requiresIndependentCopy ? independentCopy(for: entry) : original.flatMap { owner in disk.records.first {
                 $0.record.storage == .managed && $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
                 $0.control?.parentResourceID?.modelID == owner.record.id &&
                 $0.control?.role == (needsPreparation ? .execution : owner.control?.role) &&

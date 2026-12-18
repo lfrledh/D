@@ -338,7 +338,9 @@ final class WorkbenchBootstrap {
                 modelLibrary: library, appearanceDirectory: libraryDirectory.deletingLastPathComponent().appendingPathComponent("Appearance", isDirectory: true), audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
             try await quickModel.projectSession.activateInternalWorkspace(quickStore)
             quickModel.projectSession.refreshWorkflowModels()
-            let quick = QuickGenerationController(store: quickStore, allowsSubmission: { [weak self, weak quickModel] in
+            let quick = QuickGenerationController(store: quickStore, ownsAdmittedBatch: { [weak quickModel] in
+                quickModel?.projectSession.currentStore === quickStore
+            }, allowsSubmission: { [weak self, weak quickModel] in
                 guard let self, let quickModel else { return false }
                 return !self.isTerminating && quickModel.projectSession.currentStore === quickStore
                     && !quickModel.projectSession.isChangingProject

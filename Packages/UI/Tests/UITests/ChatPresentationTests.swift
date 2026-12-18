@@ -156,52 +156,79 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host
         defer { window.orderOut(nil); window.contentView = nil; window.close() }
-        @MainActor func settle() async throws {
-            for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+        // Keep activation and focus run-loop stops inside this AppKit host.
+        // Otherwise SwiftPM can exit successfully before executing assertions.
+        @MainActor func settle() {
+            let until = Date(timeIntervalSinceNow: 0.18)
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                CFRunLoopRunInMode(.defaultMode, 0.02, false)
+            } while Date() < until
         }
         do {
             HostingControlClick.presentKeyWindow(window)
-            try await settle()
+            settle()
             let page = try #require(descendants(host).first { $0.accessibilityIdentifier() == "chat-left-settings" })
-            let disclosureLabel = workflowText(language, "chat.advancedModelSettings")
-            let clock = ContinuousClock()
-            let deadline = clock.now.advanced(by: .seconds(2))
-            var disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page, role: .button)
-            while disclosure == nil && clock.now < deadline {
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(20))
-                disclosure = HostingControlClick.disclosure(label: disclosureLabel, in: page, role: .button)
+            // Require the actual rendered control. This is a mouse test, not an
+            // AX exposure test. Never call its action or mutate expansion state.
+            @MainActor func reveal(_ id: String) throws -> NSView {
+                let marker = try #require(descendants(page).first {
+                    $0.identifier?.rawValue == id && !$0.isHiddenOrHasHiddenAncestor && !$0.bounds.isEmpty
+                })
+                marker.scrollToVisible(marker.bounds)
+                settle()
+                try #require(marker.window === window && !marker.visibleRect.isEmpty)
+                return marker
             }
-            let advanced = try #require(disclosure, "Visible key window: \(window.isVisible && window.isKeyWindow), settings: \(HostingControlClick.displayedStrings(in: page).contains(disclosureLabel))")
-            try #require(advanced.performPress() || HostingControlClick.send(to: advanced, in: host))
-            try await settle()
+            @MainActor func click(_ marker: NSView) throws {
+                let target = NSAccessibilityElement()
+                let rect = marker.convert(marker.bounds, to: nil)
+                try #require(marker.visibleRect.contains(CGPoint(x: marker.bounds.midX, y: marker.bounds.midY)))
+                target.setAccessibilityFrame(window.convertToScreen(rect))
+                var delivered = false
+                let loop = CFRunLoopGetCurrent()
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) {
+                    delivered = HostingControlClick.send(to: target, in: host)
+                }
+                CFRunLoopRunInMode(.defaultMode, 0.15, false)
+                try #require(delivered)
+            }
+            try click(reveal("chat-advanced-disclosure"))
+            settle()
             let temperature = try #require(descendants(page).compactMap { $0 as? NSTextField }.first {
                 $0.isEditable && $0.stringValue == "0.31"
             })
             let beforeModel = try #require(chat.selectedSession?.configuration)
             let row = try #require(WorkflowQwenSampling.recommended(operationID: config.operationID,
                 thinking: WorkflowQwenSampling.usesThinking(config.parameters)))
-            temperature.selectText(nil)
-            let editor = try #require(temperature.currentEditor() as? NSTextView)
+            @MainActor func editTemperature() throws -> NSTextView {
+                var textEditor: NSTextView?
+                let loop = CFRunLoopGetCurrent()
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) {
+                    temperature.selectText(nil)
+                    guard let editor = temperature.currentEditor() as? NSTextView,
+                          editor === window.firstResponder else { return }
+                    textEditor = editor
+                    editor.insertText("0.3", replacementRange: editor.selectedRange())
+                }
+                CFRunLoopRunInMode(.defaultMode, 0.15, false)
+                return try #require(textEditor)
+            }
+            let editor = try editTemperature()
             try #require(editor === window.firstResponder)
-            editor.insertText("0.3", replacementRange: editor.selectedRange())
-            try await settle()
+            settle()
             let original = try #require(chat.selectedSession?.configuration?.parameters)
             let originalText = chat.parameterText
             try #require(original["temperature"] == .decimal(0.3) && row.count == 6 &&
                 row.allSatisfy { original[$0.key] != $0.value })
-            let button = try #require(HostingControlClick.control("qwen-use-recommended-sampling", in: page))
-            let scroll = try #require(temperature.enclosingScrollView?.documentView)
-            let rect = scroll.convert(window.convertFromScreen(button.frame), from: nil)
-            scroll.scrollToVisible(rect)
-            try await settle()
+            let button = try reveal("qwen-use-recommended-sampling")
             try #require(window.firstResponder === editor)
-            try #require(HostingControlClick.press("qwen-use-recommended-sampling", in: host))
-            try await settle()
+            try click(button)
+            settle()
             try #require(row.allSatisfy { chat.selectedSession?.configuration?.parameters[$0.key] == $0.value })
             let undo = NSSelectorFromString("undo:")
             try #require(NSApp.sendAction(undo, to: nil, from: NSMenuItem(title: "Undo", action: undo, keyEquivalent: "z")))
-            try await settle()
+            settle()
             #expect(chat.selectedSession?.configuration?.parameters == original)
             #expect(chat.parameterText == originalText)
             #expect(chat.selectedSession?.configuration?.id == beforeModel.id)

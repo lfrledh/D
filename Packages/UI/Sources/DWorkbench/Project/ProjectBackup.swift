@@ -207,8 +207,29 @@ public enum ProjectBackup {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    /// Copy only a verified project closure. Never acquire a write lock,
-    /// recover jobs, migrate a manifest or resolve external grants on the source.
+    /// Detect a read-only lock separately from a writable directory. Never
+    /// acquire, replace or truncate it during the eligibility check.
+    public static func requiresWritableCopy(at url: URL) -> Bool {
+        guard let root = try? directory(url) else { return false }
+        defer { Darwin.close(root) }
+        var info = stat()
+        guard fstatat(root, ".project.lock", &info, AT_SYMLINK_NOFOLLOW) == 0,
+              info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { return false }
+        return faccessat(root, ".project.lock", W_OK, AT_EACCESS) != 0
+    }
+
+    private static func readOnlyInput(_ location: AssetFileLocation) throws -> Int32 {
+        try AssetLocationFiles.withResolved(location) { url in
+            let file = try absolute(url)
+            let input = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW_ANY)
+            guard input >= 0 else { throw io("open authorized asset") }
+            return input
+        }
+    }
+
+    /// Copy only a verified closure. Never acquire a write lock, recover jobs
+    /// or migrate the source. Resolve a previously authorized link only when a
+    /// verified project copy is unavailable. The new project inherits no links.
     public static func copyReadOnlyProject(at url: URL, to destination: URL) async throws {
         let work = Task.detached(priority: .userInitiated) {
             let source = try ProjectFiles.projectURL(url)
@@ -235,6 +256,8 @@ public enum ProjectBackup {
             try ProjectFiles.validate(original, allowingLegacySchema: true)
             var inputs = [ProjectBackupInput]()
             var identities = [String: Identity]()
+            var linked = [String: AssetFileLocation]()
+            var missing = [String]()
             func capture(_ path: String, expected: String? = nil) throws {
                 try validRelative(path)
                 let fd = try relativeFile(path, in: root)
@@ -282,13 +305,41 @@ public enum ProjectBackup {
                 }
             }
             for asset in original.assets {
-                guard asset.fileLocations == nil else { throw ProjectBackupError.incompleteRequiresConfirmation([asset.relativePath]) }
-                let expected = [references.removeValue(forKey: asset.id), asset.metadata.imageContentSHA256,
+                let expected = [asset.fileLocations?.sha256, references.removeValue(forKey: asset.id), asset.metadata.imageContentSHA256,
                                 asset.metadata.audio?.contentSHA256, asset.metadata.video?.contentSHA256,
                                 asset.metadata.pitch?.contentSHA256].compactMap { $0 }
                 guard Set(expected).count <= 1 else { throw ProjectBackupError.integrity(asset.relativePath) }
-                try capture(asset.relativePath, expected: expected.first)
+                guard let locations = asset.fileLocations else {
+                    try capture(asset.relativePath, expected: expected.first)
+                    continue
+                }
+                try locations.validate()
+                let path = asset.relativePath
+                try validRelative(path)
+                if locations.locations.contains(where: { $0.role == .projectCopy }),
+                   (try? capture(path, expected: locations.sha256)) != nil {
+                    guard inputs.last?.byteCount == locations.byteCount else { throw ProjectBackupError.integrity(path) }
+                    continue
+                }
+                // Inspect only already-authorized copies of the pinned version.
+                // Never ask for a parent directory or copy the bookmark.
+                for location in locations.locations where location.role != .projectCopy {
+                    try Task.checkCancellation()
+                    guard let fd = try? readOnlyInput(location) else { continue }
+                    defer { Darwin.close(fd) }
+                    guard let before = try? identity(fd), UInt64(before.size) == locations.byteCount,
+                          (try? digestFile(fd, expectedSize: locations.byteCount)) == locations.sha256,
+                          (try? identity(fd)) == before else { continue }
+                    identities[path] = before
+                    linked[path] = location
+                    inputs.append(.init(relativePath: path, sourceURL: location.url, data: nil,
+                                        sha256: locations.sha256, byteCount: locations.byteCount))
+                    break
+                }
+                if linked[path] == nil { missing.append(path) }
             }
+            try Task.checkCancellation()
+            if !missing.isEmpty { throw ProjectBackupError.incompleteRequiresConfirmation(missing) }
             guard references.isEmpty else { throw ProjectBackupError.integrity(name) }
             // Include only known, already published terminal files. The regular
             // recovery path can reconcile them on the copy without touching the source.
@@ -326,13 +377,14 @@ public enum ProjectBackup {
             } else if errno != ENOENT { throw io("check tasks") }
             let plan = ProjectBackupPlan(projectID: original.id, revision: original.revision, files: inputs)
             let manifest = try makeManifest(plan, allowIncomplete: false)
-            _ = try materialize(manifest, from: root, to: target, prepare: { stage in
+            _ = try materialize(manifest, from: root, to: target, authorizedInputs: linked, prepare: { stage in
                 for name in ["Tasks", "Audio"] {
                     let fd = try ProjectFiles.openOrCreateDirectory(name, in: stage)
                     Darwin.close(fd)
                 }
                 var migrated = try ProjectStore.loadAndMigrate(in: stage, migrationCheckpoint: nil)
                 migrated.instanceID = UUID()
+                for index in migrated.assets.indices { migrated.assets[index].fileLocations = nil }
                 try ProjectFiles.validate(migrated)
                 try ProjectFiles.writeManifest(migrated, in: stage, replacing: true)
             }, publicationCheckpoint: { _ in
@@ -342,8 +394,13 @@ public enum ProjectBackup {
                 defer { Darwin.close(now) }
                 try ProjectStore.requireExternalParent(now, outside: root)
                 guard try directoryIdentity(current) == location, try directoryIdentity(now) == directoryIdentity(parent) else { throw ProjectStoreError.externalModification }
+                if lock >= 0 {
+                    let currentLock = try relativeFile(".project.lock", in: current)
+                    defer { Darwin.close(currentLock) }
+                    guard try identity(lock) == identity(currentLock) else { throw ProjectStoreError.externalModification }
+                }
                 for (path, expected) in identities {
-                    let fd = try relativeFile(path, in: root)
+                    let fd = try linked[path].map(readOnlyInput) ?? relativeFile(path, in: root)
                     defer { Darwin.close(fd) }
                     guard try identity(fd) == expected else { throw ProjectStoreError.externalModification }
                 }
@@ -617,6 +674,7 @@ private extension ProjectBackup {
     }
 
     static func materialize(_ manifest: Manifest, from backupFD: Int32, to target: URL,
+                            authorizedInputs: [String: AssetFileLocation] = [:],
                             prepare: (Int32) throws -> Void,
                             preparationCheckpoint: (URL) throws -> Void = { _ in },
                             publicationCheckpoint: (URL) throws -> Void = { _ in }) throws -> ProjectBackupReceipt {
@@ -635,7 +693,7 @@ private extension ProjectBackup {
         guard fsync(staging.fd) == 0 else { throw io("sync restore staging parent") }
         for entry in manifest.files {
             try Task.checkCancellation()
-            let input = try relativeFile(entry.path, in: backupFD)
+            let input = try authorizedInputs[entry.path].map(readOnlyInput) ?? relativeFile(entry.path, in: backupFD)
             defer { Darwin.close(input) }
             let before = try identity(input)
             let (folder, name) = try createParent(entry.path, in: stage)

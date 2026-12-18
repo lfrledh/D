@@ -464,7 +464,7 @@ public final class WorkbenchModel {
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         var selected = url
         let attributes = try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey, .isWritableKey, .isDirectoryKey])
-        if attributes?.isDirectory == true && (attributes?.volumeIsReadOnly == true || attributes?.isWritable == false) {
+        if attributes?.isDirectory == true && (attributes?.volumeIsReadOnly == true || attributes?.isWritable == false || ProjectBackup.requiresWritableCopy(at: url)) {
             let panel = NSSavePanel()
             panel.title = nativeText("readOnlyCopy")
             panel.nameFieldStringValue = url.lastPathComponent
@@ -473,7 +473,14 @@ public final class WorkbenchModel {
             let granted = target.startAccessingSecurityScopedResource()
             defer { if granted { target.stopAccessingSecurityScopedResource() } }
             do { try await ProjectBackup.copyReadOnlyProject(at: url, to: target) }
-            catch {
+            catch ProjectBackupError.incompleteRequiresConfirmation(let missing) {
+                if navigationIntent == intent {
+                    let paths = missing.prefix(8).joined(separator: "、")
+                    projectSession.reportIssue(.init(paths, code: "workbench.native.readOnlyMissing",
+                        arguments: ["count": String(missing.count), "files": paths]))
+                }
+                return false
+            } catch {
                 if navigationIntent == intent {
                     let reason = ["reason": error.localizedDescription]
                     projectSession.reportIssue(.init(nativeText("readOnlyFailure", arguments: reason),

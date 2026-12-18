@@ -6,6 +6,61 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    @Test func foreignInstallationsRequireIdleOwnerAndExplicitIndependentCopy() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let original = try await f.library()
+        try await original.configureRoot(at: f.destination)
+        let local = try await original.registerExisting(at: f.source, catalogID: f.entry.id)
+        let managed = try await original.copyExistingToLibrary(local)
+        let records = await original.snapshot().records
+        let directory = try #require(records.first { $0.id == managed }?.directory)
+        let peer = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("peer"), catalog: [f.entry])
+        let destination = f.root.appendingPathComponent("new-location")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await peer.configureRoot(at: destination)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await peer.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        }
+        try await original.shutdown()
+        let before = try ModelDirectory(f.destination).entries()
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await peer.registerExisting(at: directory, catalogID: f.entry.id)
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await peer.inspectLocalCandidates(at: directory, validatePrepared: nil)
+        }
+        let choices = try await peer.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let selected = try #require(choices.first)
+        #expect(choices.count == 1)
+        #expect(selected.requiresIndependentCopy && !selected.supportsOriginal)
+        #expect(selected.directory.path == directory.path)
+        #expect(try ModelDirectory(directory).identity == selected.rootIdentity)
+        #expect(try await peer.localFileSpace(selected)?.additionalBytes == f.entry.totalBytes)
+        await #expect(throws: (any Error).self) {
+            _ = try await peer.registerLocalFiles(selected, storage: .external, validatePrepared: nil)
+        }
+        #expect(await peer.snapshot().records.isEmpty)
+        let copy = try await peer.registerLocalFiles(selected, storage: .managed, validatePrepared: nil)
+        #expect(try await peer.localFileSpace(selected)?.additionalBytes == 0)
+        let second = try await peer.registerLocalFiles(selected, storage: .managed, validatePrepared: nil)
+        #expect(copy == second && copy != managed)
+        let snapshot = await peer.snapshot()
+        #expect(snapshot.records.count == 1 && snapshot.downloads.isEmpty)
+        #expect(try ModelDirectory(f.destination).entries() == before)
+        let file = directory.appendingPathComponent(f.entry.files[0].path)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data([try Data(contentsOf: file)[0] ^ 255]))
+        try handle.close()
+        await #expect(throws: (any Error).self) {
+            _ = try await peer.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        }
+        try FileManager.default.moveItem(at: f.destination, to: f.root.appendingPathComponent("unplugged"))
+        let lease = try await peer.acquire(copy)
+        #expect(try ModelDirectory(lease.reference.directory).verify(f.entry.files).count == 2)
+        await peer.release(lease)
+        try await peer.shutdown()
+    }
+
     @Test func missingLocalComponentIsSpecificOnlyForUniqueLayout() async throws {
         let f = try LibraryFixture()
         defer { f.clean() }

@@ -592,6 +592,14 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
     public var splitVideoSource = false
     public var textEncoderDirectory: URL? = nil
     var textEncoderRootIdentity: ModelFileIdentity? = nil
+    // Captured by an explicit folder selection, never written to either library.
+    var foreignSource: ForeignSource?
+    struct ForeignSource: Equatable, Sendable {
+        let bookmark: Data
+        let owner: UUID
+        let tree: ModelRequiredTree
+    }
+    public var requiresIndependentCopy: Bool { foreignSource != nil }
     public var needsTextEncoder: Bool { splitVideoSource && textEncoderDirectory == nil }
 }
 

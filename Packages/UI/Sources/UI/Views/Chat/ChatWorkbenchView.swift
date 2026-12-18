@@ -2280,6 +2280,9 @@ struct ChatWorkbenchView: View {
                         }
                     }
                 }.disclosureGroupStyle(ChatSettingsDisclosureStyle())
+                #if DEBUG
+                .samplingHitMarker("chat-advanced-disclosure")
+                #endif
             }.modifier(ChatContentBlock())
             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                 Text(label("futureOnly", "更改只影响之后的生成。")).font(.caption).foregroundStyle(.secondary)
