@@ -893,7 +893,7 @@ public final class ProjectSession {
         if !isInternalWorkspace {
             // Absence remains absence. A rejected sidecar stays visible/read-only rather
             // than becoming an empty editable replacement or a global Quick workspace.
-            let restoredQuick = QuickGenerationController(store: candidate, allowsSubmission: { [weak self] in
+            let restoredQuick = QuickGenerationController(store: candidate, ownsAdmittedBatch: { [weak self] in self?.store === candidate }, allowsSubmission: { [weak self] in
                 guard let self else { return false }
                 return self.store === candidate && !self.closePending && !self.isChangingProject
             }) { [weak self] in
@@ -1041,7 +1041,7 @@ public final class ProjectSession {
 
     public func enableProjectQuick() async {
         guard !isInternalWorkspace, projectQuick == nil, let candidate = store, !isChangingProject, !closePending else { return }
-        let controller = QuickGenerationController(store: candidate, allowsSubmission: { [weak self] in
+        let controller = QuickGenerationController(store: candidate, ownsAdmittedBatch: { [weak self] in self?.store === candidate }, allowsSubmission: { [weak self] in
             guard let self else { return false }
             return self.store === candidate && !self.closePending && !self.isChangingProject
         }) { [weak self] in

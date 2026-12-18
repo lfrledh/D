@@ -2130,6 +2130,10 @@ struct ChatTests {
         #expect(try await store.chatState().sessions[0].contextChoices?.deletedAt != nil)
         let root = store.rootURL.deletingLastPathComponent()
         let archive = root.appendingPathComponent("one.dbackup")
+        let original = try #require(try await chat.exportSessionPackage(sessionID: last, to: root.appendingPathComponent("old.dbackup")))
+        try chat.updateDraft("changed after verification", sessionID: last)
+        try await chat.flush()
+        await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(original) }
         let ticket = try #require(try await chat.exportSessionPackage(sessionID: last, to: archive))
         #expect(try await store.chatState().sessions.count == 512)
         try await chat.retireArchivedSession(ticket)
@@ -2141,6 +2145,7 @@ struct ChatTests {
         _ = try await ProjectStore.restoreBackup(at: archive, to: restored)
         let independent = try await ProjectStore.open(at: restored)
         #expect(try await independent.chatState().sessions.map(\.id) == [last])
+        #expect(try await independent.chatState().sessions.first?.draft == "changed after verification")
         try await independent.close()
         try await store.close()
     }

@@ -442,6 +442,10 @@ def generate(root):
         entries.insert(node["catalogIndex"], entry)
     ids = {e["id"] for e in entries}
     identities = [e["workflowIdentity"] for e in entries if e.get("workflowIdentity")]
+    text_revisions = {e["revision"] for _, e, _, _ in rows}
+    check(len(text_revisions) == len(rows) and not any(
+        e["revision"] in text_revisions and not e.get("workflowIdentity","").startswith("text:")
+        for e in entries), "ambiguous text revision across adapter families")
     check(len(ids) == len(entries) and {e["id"] for e in original} <= ids and
           len(set(identities)) == len(identities), "lost or ambiguous catalog identity")
     check(frozen["identities"].keys() <= ids, f"missing 725fcff identity: {sorted(frozen['identities'].keys()-ids)}")
@@ -527,6 +531,8 @@ def check_image_contracts(root, catalog):
               and entry.get("imageProfile") is None
               and len(actual) == len(paths) and {item[0] for item in actual} == paths,
               f"unexpected Klein BF16 adapter contract: {path}")
+        check(all("sha256" in f and "digest" not in f and "digestAlgorithm" not in f
+                  for f in manifest["files"]), f"unsupported Klein manifest field: {path}")
         for name, size, algorithm, digest in actual:
             check(type(size) is int and 0 < size <= 16 * 1024**3 and
                   re.fullmatch("[a-f0-9]{64}" if algorithm == "sha256" else "[a-f0-9]{40}", digest),

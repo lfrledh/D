@@ -286,6 +286,11 @@ private struct ACEFileFixture: Sendable {
         let owned = wan ? base : try base.child("isolated", create: true)
         let scope = owned.url.appendingPathComponent(relative)
         try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true)
+        if wan {
+            let tokenizer = scope.deletingLastPathComponent().appendingPathComponent("tokenizer")
+            try FileManager.default.createDirectory(at: tokenizer, withIntermediateDirectories: false)
+            try Data(repeating: 1, count: 65536).write(to: tokenizer.appendingPathComponent("0000.safetensors"))
+        }
         let output = scope.appendingPathComponent(file.lastPathComponent)
         func read() -> UInt64 { owned.allocatedConversionBytes(wanLeaf: leaf, on: base.identity.device) }
         #expect(read() == 0)

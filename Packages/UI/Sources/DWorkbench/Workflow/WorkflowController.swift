@@ -2346,7 +2346,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 guard !self.cancelled else { throw CancellationError() }
                 return .outputs(cached.outputs)
             }
-            return try await self.services.executeCall(context)
+            if let confirmedExportStep, context.stepID != confirmedExportStep {
+                throw WorkflowIssue("Retry target changed.", code: "workflow.controller.changedWorkflowSnapshot")
+            }
+            let outcome = try await self.services.executeCall(context)
+            // finish() persists the receipt before honoring this pause. A second
+            // effect, including another export, requires a separate resume.
+            if confirmedExportStep != nil { self.activeExecutor?.requestPause() }
+            return outcome
         }, save: { [unowned self] value in
             self.capture(value, runIndex: ri)
             try await self.persist()

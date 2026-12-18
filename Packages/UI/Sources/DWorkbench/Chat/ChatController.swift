@@ -449,21 +449,28 @@ public enum ChatGenerationPhase: String, Sendable {
     @discardableResult
     public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws -> RecoveryReceipt? {
         if saveIssueCode != "project.failure.chatRecordSizeLimit" {
+            let captured = mutation
             let plan: ProjectBackupPlan?
             do { plan = try await sessionBackupPlan(sessionID: sessionID) }
             catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" &&
                 saveIssueCode == issue.code { plan = nil }
             if let plan {
                 let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
-                let captured = mutation, revision = diskRevision
+                guard mutation == captured, !hasUnwrittenChanges else {
+                    throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+                }
+                let revision = diskRevision
                 let result = try await ProjectBackup.create(plan, at: destination)
                 guard state.sessions.count == 512 || plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
                 guard captured == mutation, revision == diskRevision, !hasUnwrittenChanges else {
                     throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
                 }
                 try await ProjectBackup.verifyRecovery(at: destination, id: result.id, plan: plan)
-                return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: mutation,
-                    revision: diskRevision, url: destination, archiveID: result.id, plan: plan, needsReload: false)
+                guard captured == mutation, revision == diskRevision, !hasUnwrittenChanges else {
+                    throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+                }
+                return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
+                    revision: revision, url: destination, archiveID: result.id, plan: plan, needsReload: false)
             }
         }
         try requireReadable()

@@ -519,6 +519,10 @@ extension ModelLibraryPresentationTests {
                 if ["new", "target-changed", "bind-failed"].contains(scenario) {
                     let task = try #require(model.snapshot?.downloads.first)
                     #expect((model.returnTarget(for: task) != nil) == (scenario != "target-changed"))
+                    #expect(!model.isPresented)
+                    await model.confirmReturn(task)
+                    #expect(bound.isEmpty)
+                    model.isPresented = true
                     await model.confirmReturn(task)
                     await model.confirmReturn(task)
                     #expect(bound == (scenario == "new" ? [resource.record.id] : []))

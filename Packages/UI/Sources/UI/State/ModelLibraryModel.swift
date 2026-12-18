@@ -103,7 +103,9 @@ public final class ModelLibraryModel {
         }
         acquisitionRequest = nil; workspace = "resources"; selectedResource = resource.id
     }
-    public var isPresented = false
+    public var isPresented = false {
+        didSet { if oldValue && !isPresented { selectionGeneration = UUID() } }
+    }
     public var workspace = "resources"
     public var resourceSearch = ""
     public var taskSearch = ""
@@ -240,21 +242,24 @@ public final class ModelLibraryModel {
         return resolveReturn(task)?.0.target.title
     }
     func confirmReturn(_ task: ModelDownloadTask) async {
-        guard selectingReturn == nil, let (intent, model) = resolveReturn(task) else { return }
+        guard isPresented, selectingReturn == nil, let (intent, model) = resolveReturn(task) else { return }
+        let generation = selectionGeneration
         selectingReturn = intent.token
         defer { selectingReturn = nil }
         await refresh()
         let current: @MainActor () -> Bool = { [weak self] in
-            guard let self, self.selectingReturn == intent.token,
+            guard let self, self.isPresented, self.selectionGeneration == generation, self.selectingReturn == intent.token,
                   let (live, exact) = self.resolveReturn(task) else { return false }
             return live.token == intent.token && exact == model
         }
         guard current() else { return }
         do {
             try await intent.target.bind(model, current)
-            guard pendingReturn?.token == intent.token else { return }
+            guard isPresented, selectionGeneration == generation, pendingReturn?.token == intent.token else { return }
             pendingReturn = nil; isPresented = false
-        } catch { report(error, context: managementText("operationFailed")) }
+        } catch {
+            if current() { report(error, context: managementText("operationFailed")) }
+        }
     }
     private struct NodePreparation {
         let token = UUID()

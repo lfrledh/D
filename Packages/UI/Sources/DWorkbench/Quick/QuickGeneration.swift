@@ -153,6 +153,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     @ObservationIgnored private var cancelRequested = false
     public private(set) var activeRunID: UUID?
     public let store: ProjectStore
+    @ObservationIgnored private let ownsAdmittedBatch: @MainActor () -> Bool
     @ObservationIgnored private let allowsSubmission: @MainActor () -> Bool
     @ObservationIgnored private let makeServices: @MainActor () throws -> WorkflowServices
     // Observe the separately owned activity leaf even while services are detached for saving.
@@ -169,7 +170,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     @ObservationIgnored private var writeToken: QuickCreationWriteToken?
     @ObservationIgnored private var isLoading = false
 
-    public init(store: ProjectStore, allowsSubmission: @escaping @MainActor () -> Bool = { true }, makeServices: @escaping @MainActor () throws -> WorkflowServices) {
+    public init(store: ProjectStore, ownsAdmittedBatch: (@MainActor () -> Bool)? = nil, allowsSubmission: @escaping @MainActor () -> Bool = { true }, makeServices: @escaping @MainActor () throws -> WorkflowServices) {
+        self.ownsAdmittedBatch = ownsAdmittedBatch ?? allowsSubmission
         self.store = store; self.allowsSubmission = allowsSubmission; self.makeServices = makeServices
     }
     public var category: QuickCategory {
@@ -730,7 +732,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 if let pending = writeTail {
                     do { try await pending.value } catch { reportSave(error); return }
                 }
-                guard allowsSubmission(), isLoaded, saveIssue == nil else { return }
+                // Closing blocks new submissions, not an already accepted batch.
+                // Keep checking its original store until wait/cancel has drained.
+                guard ownsAdmittedBatch(), isLoaded, saveIssue == nil else { return }
                 let id = UUID()
                 let next = QuickRunRecord(id: id, draft: captured, createdAt: Date(), batchID: batch,
                     attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil)

@@ -211,7 +211,7 @@ final class ModelDirectory: Sendable {
         let aceNames = Set(["resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
         var count = 0, total: UInt64 = 0
         var seen = Set<UInt64>()
-        func walk(_ fd: Int32, depth: Int) -> Bool {
+        func walk(_ fd: Int32, depth: Int, credit: Bool = true) -> Bool {
             let cursor = Darwin.openat(fd, ".", Self.readFlags)
             guard cursor >= 0, let stream = fdopendir(cursor) else {
                 if cursor >= 0 { Darwin.close(cursor) }
@@ -232,7 +232,7 @@ final class ModelDirectory: Sendable {
                       Int64(info.st_dev) == device else { return false }
                 if info.st_mode & S_IFMT == S_IFDIR {
                     if wanLeaf != nil {
-                        guard depth == 0 && ["text","vae","diffusion"].contains(name) else { return false }
+                        guard depth == 0 && ["text","vae","diffusion","tokenizer"].contains(name) else { return false }
                     } else {
                         guard !activeDirectory else { return false }
                         activeDirectory = true
@@ -248,12 +248,12 @@ final class ModelDirectory: Sendable {
                     defer { Darwin.close(sub) }
                     var opened = stat()
                     guard fstat(sub, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino,
-                          walk(sub, depth: depth + 1) else { return false }
+                          walk(sub, depth: depth + 1, credit: name != "tokenizer") else { return false }
                 } else {
                     guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size >= 0,
                           info.st_blocks >= 0, seen.insert(info.st_ino).inserted else { return false }
                     if wanLeaf != nil {
-                        guard depth == 1, name.hasSuffix(".safetensors"), name.count == 16,
+                        guard credit, depth == 1, name.hasSuffix(".safetensors"), name.count == 16,
                               name.prefix(4).allSatisfy(\.isNumber) else { continue }
                     } else if depth < 1 || !aceNames.contains(name) { continue }
                     let (blocks, overflow) = UInt64(info.st_blocks).multipliedReportingOverflow(by: 512)

@@ -109,6 +109,46 @@ struct WorkflowValidatedReadTests {
         try await store.close()
     }
 
+    @Test func historyHundredChangesAndTwentyColdReads() async throws {
+        let (store, initial) = try await fixture()
+        let root = store.rootURL
+        func size(_ url: URL) throws -> Int64 {
+            let list = try #require(FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey,.fileSizeKey]))
+            var total: Int64 = 0
+            for case let child as URL in list {
+                let values = try child.resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey])
+                if values.isRegularFile == true { total += Int64(try #require(values.fileSize)) }
+            }
+            return total
+        }
+        func available() throws -> Int64 {
+            let values = try FileManager.default.attributesOfFileSystem(forPath: root.path)
+            return try #require(values[.systemFreeSize] as? NSNumber).int64Value
+        }
+        let start = try size(root), startFree = try available()
+        var archive = initial
+        for i in 1...100 {
+            archive.graphs[0].name = "history-" + String(i)
+            archive = try await store.saveWorkflow(graphs: archive.graphs, runs: [], expectedRevision: archive.revision)
+        }
+        let peak = try size(root)
+        let destination = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: destination))
+        #expect(ticket.count == 98)
+        #expect(try await store.retireArchivedSnapshots(ticket) == 98)
+        let after = try size(root)
+        try await store.close()
+        for _ in 0..<20 {
+            let current = try await ProjectStore.open(at: root)
+            #expect(try await current.workflowState().archive == archive)
+            try await current.close()
+        }
+        let end = try size(root)
+        #expect(end == after)
+        let saved = try size(destination), finalFree = try available()
+        print("R3_HISTORY bytes start=\(start) after100=\(peak) afterArchive=\(after) after20=\(end) backup=\(saved) freeStart=\(startFree) freeEnd=\(finalFree)")
+    }
+
     @Test func onlyRetireOwnVerifiedSupersededSnapshots() async throws {
         let (initial, archive) = try await fixture()
         let root = initial.rootURL
