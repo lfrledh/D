@@ -253,3 +253,140 @@ struct QwenVLMRealTests {
     }
 }
 }
+
+// Timings stay in the opt-in test target. Forward planning and execution without
+// reimplementing validation or allowing the next load before release() returns.
+private actor SwitchTiming {
+    struct Interval: Codable { let start, end: Double }
+    var intervals = [Interval]()
+    var lifecycle = [MLXLifecycleEvent]()
+    func append(_ event: MLXLifecycleEvent) { lifecycle.append(event) }
+    func record(start: Double, end: Double) { intervals.append(.init(start: start, end: end)) }
+}
+
+private struct TimedRelease: InferenceExecutionPlanning {
+    let base: any InferenceExecutionPlanning
+    let trace: SwitchTiming
+    var descriptor: BackendDescriptor { base.descriptor }
+    func estimate(_ request: InferenceRequest) async throws -> ResourceEstimate {
+        try await base.estimate(request)
+    }
+    func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
+        try await base.lowMemoryPlans(for: request)
+    }
+    func validate(_ plan: InferenceExecutionPlan, for original: InferenceRequest) async throws {
+        try await base.validate(plan, for: original)
+    }
+    func execute(_ request: InferenceRequest,
+                 emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+        try await base.execute(request, emit: emit)
+    }
+    func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
+                 emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
+        try await base.execute(plan, for: original, emit: emit)
+    }
+    func release() async {
+        let start = ProcessInfo.processInfo.systemUptime
+        await base.release()
+        let end = ProcessInfo.processInfo.systemUptime
+        await trace.record(start: start, end: end)
+    }
+}
+
+extension MLXHardwareTests {
+    @Test(.timeLimit(.minutes(60)), .enabled(if: ProcessInfo.processInfo.environment["D_R3_SWITCH_OUTPUT"] != nil))
+    func qwenKleinSwitchTiming() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let output = URL(fileURLWithPath: try #require(env["D_R3_SWITCH_OUTPUT"]))
+        let q = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
+        let k = URL(fileURLWithPath: try #require(env["D_TEST_IMAGE_MODEL"]))
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let trace = SwitchTiming()
+        let text = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: output,
+                                                            maximumPromptTokens: 262144, maximumOutputTokens: 262144),
+                                        observer: { await trace.append($0) })
+        let image = try MLXImageBackend(configuration: .init(artifactDirectory: output, profile: .scalableKlein4B),
+                                        observer: { await trace.append($0) })
+        let runtime = try InferenceRuntime(backends: [TimedRelease(base: text, trace: trace),
+                                                      TimedRelease(base: image, trace: trace)],
+                                           configuration: .init(memoryBudgetBytes: 12 << 30),
+                                           decideLowMemory: { _ in .allowOnce })
+        let prompts = ["What is two plus two? Answer with the number only.",
+                       "为冬日清晨的雪景写一句短诗。",
+                       "Rewrite as a single short sentence: A quiet studio filled with morning light.",
+                       "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
+        func question(_ i: Int, _ budget: Int?, layered: Bool = false) -> InferenceRequest {
+            let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
+                execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
+                messages: [.init(role: .user, parts: [.text(prompts[i])])],
+                thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
+                seed: 42, loadingStrategy: layered ? .ssdLayered : .resident,
+                topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
+            return .init(model: .init(directory: q, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
+                         input: .text(input), loadingSelection: layered ? nil : .automatic)
+        }
+        let picture = InferenceRequest(model: .init(directory: k, revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7"),
+            input: .image(.init(prompt: "雪地里的橘猫", width: 512, height: 512,
+                               steps: 4, guidanceScale: 1, seed: 42,
+                               executionProfile: ImageExecutionCapability.scalableKlein4B.profile, loadingStrategy: .staged)),
+            loadingSelection: .automatic)
+        var cases = [("cold", question(0, 0)), ("warm", question(0, 0)), ("image", picture),
+                     ("cancel", question(0, 0)), ("after-cancel", question(0, nil)),
+                     ("short", question(0, 64)), ("layered", question(0, 64, layered: true))]
+        for index in 1...3 {
+            cases += [("auto-\(index)", question(index, 0)), ("short-\(index)", question(index, 64)),
+                      ("off-\(index)", question(index, nil))]
+        }
+        do {
+            let encoder = JSONEncoder()
+            for (index, (label, request)) in cases.enumerated() {
+                let id = label == "image" ? image.descriptor.id : text.descriptor.id
+                let run = try await runtime.submit(request, backendID: id)
+                var body = "", cancelled = false
+                do {
+                    for try await event in run.events {
+                        body += event.safeTextDelta ?? ""
+                        if label == "cancel", !cancelled, (await trace.lifecycle).contains(where: {
+                            $0.runID == request.id && $0.phase == .generating
+                        }) {
+                            cancelled = true
+                            await run.cancel()
+                        }
+                    }
+                } catch is CancellationError where cancelled {
+                    // Stream cancellation is not proof of stopped work. Await the runtime below.
+                }
+                let result = await run.outcome()
+                let intervals = await trace.intervals
+                try #require(intervals.count == index + 1)
+                let events = await trace.lifecycle.filter { $0.runID == request.id }
+                let first = try #require(events.first)
+                if index > 0 { #expect(first.uptimeSeconds >= intervals[index - 1].end) }
+                let dir = output.appendingPathComponent(label)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+                try encoder.encode(request).write(to: dir.appendingPathComponent("request.json"), options: .withoutOverwriting)
+                try encoder.encode(events).write(to: dir.appendingPathComponent("events.json"), options: .withoutOverwriting)
+                try encoder.encode(intervals[index]).write(to: dir.appendingPathComponent("release.json"), options: .withoutOverwriting)
+                switch result {
+                case .completed(let value):
+                    try encoder.encode(value).write(to: dir.appendingPathComponent("result.json"), options: .withoutOverwriting)
+                    #expect(label != "cancel")
+                    if label == "image" {
+                        #expect(!value.artifacts.isEmpty)
+                    } else {
+                        let response = try #require(value.textResponse)
+                        #expect(response.finishReason == .stop)
+                        #expect(!body.isEmpty && body == response.finalText)
+                        if label == "layered" { #expect(value.metadata["loadingStrategy"] == "ssdLayered") }
+                    }
+                case .cancelled: #expect(label == "cancel" && cancelled)
+                case .failed(let failure): throw failure
+                }
+            }
+        } catch {
+            await runtime.shutdown()
+            throw error
+        }
+        await runtime.shutdown()
+    }
+}
