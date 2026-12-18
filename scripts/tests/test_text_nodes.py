@@ -31,6 +31,46 @@ class TextNodes(unittest.TestCase):
         self.file = self.nodes / "qwen35-9b-q4/node.json"
         self.node = json.loads(self.file.read_bytes())
 
+    def test_r3_observations_have_explicit_outcomes(self):
+        import subprocess
+        import sys
+        audit = ROOT / "docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py"
+        report = subprocess.run([sys.executable, "-B", str(audit)], cwd=ROOT,
+                                text=True, capture_output=True, check=True).stdout
+        lines = {line.split()[0]: line for line in report.splitlines() if line.strip()}
+        expected = {
+            "first": "ACCEPTED", "append": "ACCEPTED", "freeze": "ACCEPTED",
+            "duplicate": "duplicate manifest", "replace": "existing catalog identity changed",
+            "processor": "visual processor class", "context": "max_position_embeddings",
+            "scale": "parameter scale mismatch", "validation": "previouslyVerified",
+        }
+        for name, reason in expected.items():
+            with self.subTest(name=name):
+                self.assertIn(reason, lines[name])
+                if reason != "ACCEPTED":
+                    self.assertIn("REJECTED", lines[name])
+        self.assertTrue(lines["freeze"].endswith(" 1"), lines["freeze"])
+
+    def test_r3_processor_and_scale_positive_controls(self):
+        processor = dict(processor_class="Qwen3VLProcessor", patch_size=16,
+                         merge_size=2, temporal_patch_size=2,
+                         image_mean=[0.5]*3, image_std=[0.5]*3,
+                         size=dict(shortest_edge=65536, longest_edge=16777216))
+        validate = TOOLS["validate_processor"]
+        validate(processor)
+        for bad in (dict(min_pixels=1), dict(merge_size=True),
+                    dict(image_std=[1, 1, 0]), dict(size={})):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "processor"):
+                validate(dict(processor, **bad))
+        for d, h, k, layers, width, vocab, tied, amount, tag in (
+                (896, 14, 2, 24, 4864, 151936, True, "0.49", "0.5B"),
+                (8192, 64, 8, 80, 29568, 152064, False, "72", "72B")):
+            TOOLS["validate_qwen2_scale"](
+                dict(scale=dict(scope="total", billions=amount), sizeTag=tag),
+                dict(hidden_size=d, num_attention_heads=h, num_key_value_heads=k,
+                     num_hidden_layers=layers, intermediate_size=width,
+                     vocab_size=vocab, tie_word_embeddings=tied))
+
     def test_new_configuration_must_match_inventory_before_generation(self):
         validate = TOOLS["validate_new_config"]
         node = dict(self.node, factory="qwen2", bits=4)

@@ -43,6 +43,65 @@ def quote(text):
 FROZEN_DIGEST = "0943679f8dc7dfc8f4691c2f457d25aadd9e047284089e8b5aaa70577518310d"
 
 
+# Profile identity predates compatibility snapshots. Publishing a later
+# snapshot must never change an already generated repo@revision.
+LEGACY_PROFILES = frozenset({
+    "qwen25-0.5b-q4", "qwen25-1.5b-q4", "qwen25-7b-q4", "qwen25-32b-q4",
+    "qwen35-9b-bf16", "qwen35-9b-q4", "qwen38-27b-bf16", "qwen38-27b-q4",
+})
+VERIFIED_RECIPES = {
+    "qwen25-0.5b-q4": "144ff266fc236afabe30c1e2c2d64b75e2f4b58ff5e9506e1816e7d46d61c848",
+}
+
+
+def profile_identity(ident, repo, revision):
+    return repo if ident in LEGACY_PROFILES else f"{repo}@{revision}"
+
+
+def validate_processor(value):
+    def integer(x):
+        return type(x) is int and 0 < x < 2**63
+    check(isinstance(value, dict) and value.get("processor_class") == "Qwen3VLProcessor",
+          "invalid visual processor class")
+    size = value.get("size")
+    check(isinstance(size, dict) and set(size) == {"shortest_edge", "longest_edge"},
+          "invalid visual processor size")
+    lo, hi = size["shortest_edge"], size["longest_edge"]
+    check(integer(lo) and integer(hi) and lo <= hi, "invalid visual processor budget")
+    for key, expected in (("patch_size", 16), ("merge_size", 2), ("temporal_patch_size", 2),
+                          ("min_pixels", lo), ("max_pixels", hi)):
+        if key in ("min_pixels", "max_pixels") and key not in value:
+            continue
+        check(integer(value.get(key)) and value[key] == expected, f"invalid processor {key}")
+    for key in ("image_mean", "image_std"):
+        values = value.get(key)
+        check(isinstance(values, list) and len(values) == 3 and
+              all(type(x) in (int, float) and abs(x) <= 3.4028234e38 and
+                  math.isfinite(x) and (key != "image_std" or x > 0) for x in values),
+              f"invalid processor {key}")
+
+
+def validate_qwen2_scale(node, config):
+    # Embeddings, optional output projection, final RMSNorm. Each layer
+    # includes q/k/v biases, attention output, SwiGLU and two RMSNorms.
+    d = config["hidden_size"]
+    kv = d // config["num_attention_heads"] * config["num_key_value_heads"]
+    tie = config.get("tie_word_embeddings", False)
+    check(type(tie) is bool, "invalid tie_word_embeddings")
+    total = (d * config["vocab_size"] * (1 if tie else 2) + d +
+             config["num_hidden_layers"] *
+             (2*d*d + 2*d*kv + 3*d + 2*kv + 3*d*config["intermediate_size"]))
+    check(node["scale"]["scope"] == "total", "invalid Qwen2 scale scope")
+    for label in (node["scale"]["billions"], node["sizeTag"][:-1]):
+        check(isinstance(label, str) and re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,9})?", label),
+              "invalid Qwen2 scale")
+        unit = 10 ** (9 - len(label.partition(".")[2]))
+        reported = int(label.replace(".", "")) * unit
+        # Permit rounding or truncation at the declared precision only.
+        check(reported > 0 and -unit <= 2 * (total - reported) < 2 * unit,
+              f"Qwen2 parameter scale mismatch: {total} vs {label}B")
+
+
 def recipe_digest(entry):
     fields = ("id", "repository", "revision", "workflowProfileID", "workflowIdentity",
               "files", "preparation", "localPreparedOnly")
@@ -151,6 +210,12 @@ def check_config(node, folder, manifest, frozen):
         table = index["weight_map"]
         check(isinstance(table, dict) and 0 < len(table) <= 65536 and set(table.values()) == set(weights),
               f"{ident}: shard weight_map mismatch")
+    if node["factory"] == "qwenVLM":
+        f = files["preprocessor_config.json"]
+        if (f["algorithm"], f["checksum"], f["size"]) != (
+                "git-blob-sha1", "2ea84a437d448ff71b08df68fdd949d5cc4ebb64", 390):
+            _, processor = proof("preprocessor_config.json", "processors")
+            validate_processor(processor)
     known, config = proof("config.json", "configurations")
     if known is not None:
         shape = [node[k] for k in ("factory", "operation", "bits", "sizeTag")]
@@ -158,6 +223,8 @@ def check_config(node, folder, manifest, frozen):
               f"{ident}: configuration mismatch")
         return
     validate_new_config(node, config, files)
+    if node["factory"] == "qwen2":
+        validate_qwen2_scale(node, config)
 
 
 def validate_new_config(node, config, files):
@@ -177,6 +244,7 @@ def validate_new_config(node, config, files):
         if scaling is not None:
             check(scaling.get("type") == "linear" and positive_float(scaling.get("factor")),
                   f"{ident}: unsupported rope_scaling")
+        check(config["max_position_embeddings"] >= 8192 + 4096, f"{ident}: max_position_embeddings below default request")
         heads = config["num_attention_heads"]
         check(config["hidden_size"] % (2 * heads) == 0 and heads % config["num_key_value_heads"] == 0
               and config["hidden_size"] % 64 == config["intermediate_size"] % 64 == 0, f"{ident}: Qwen2 dimensions")
@@ -194,7 +262,7 @@ def validate_new_config(node, config, files):
         hidden, layers = shape[node["operation"]]
         small = hidden == 4096
         context = text.get("max_position_embeddings")
-        check(type(context) is int and 0 < context <= 262144, f"{ident}: max_position_embeddings")
+        check(type(context) is int and 8192 + 4096 <= context <= 262144, f"{ident}: max_position_embeddings")
         vision = dict(out_hidden_size=hidden, hidden_size=1152, intermediate_size=4304, num_heads=16,
                       num_position_embeddings=2304, in_channels=3, patch_size=16,
                       spatial_merge_size=2, temporal_patch_size=2, depth=27)
@@ -312,10 +380,12 @@ def definition(root, path, languages, frozen):
     if ident in frozen["identities"]:
         check(recipe_digest(entry) == frozen["identities"][ident], f"{ident}: frozen 725fcff identity changed")
     check_sources(node, repo, rev, {f["name"]: f for f in manifest["files"]}, frozen, path.parent)
-    profile_id = repo if ident in frozen["identities"] else f"{repo}@{rev}"
+    check(not node["previouslyVerified"] or VERIFIED_RECIPES.get(ident) == recipe_digest(entry),
+          f"{ident}: previouslyVerified requires matching reviewed evidence")
+    profile_id = profile_identity(ident, repo, rev)
     scale = node["scale"]
     check(scale["scope"] in ("total", "languageModel") and scale["sources"], ident)
-    if ident not in frozen["identities"] and not messages and not node["previouslyVerified"]:
+    if ident not in LEGACY_PROFILES and not messages and not node["previouslyVerified"]:
         # An extension cloned from an older definition must not inherit its verification claim.
         if node["validationKey"].startswith("modelNode.owned.c"):
             node["validationKey"] = "modelNode.owned.extra2"
@@ -342,6 +412,7 @@ def generate(root):
     baseline = folder / "compatibility-725fcff.json"
     check(hashlib.sha256(baseline.read_bytes()).hexdigest() == FROZEN_DIGEST, "damaged 725fcff baseline")
     frozen = read(baseline)
+    frozen["processors"] = {}
     rows = []
     for path in sorted(folder.glob("*/node.json")):
         try:
@@ -372,6 +443,12 @@ def generate(root):
         key = entry["id"]
         if key in frozen["identities"]:
             check(frozen["identities"][key] == recipe_digest(entry), f"{key}: frozen 725fcff identity changed")
+    check(len({profile_identity(n["id"], e["repository"], e["revision"])
+               for n, e, _, _ in rows}) == len(rows), "duplicate profile ID")
+    actual = {e["id"]: recipe_digest(e) for e in entries}
+    for previous in original:
+        check(actual.get(previous["id"]) == recipe_digest(previous),
+              f"{previous['id']}: existing catalog identity changed")
     document["entries"] = entries
     rows.sort(key=lambda row: row[0]["profileIndex"])
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
