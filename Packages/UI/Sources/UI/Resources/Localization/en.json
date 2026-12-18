@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "workflow.start.rewriteInstruction": "Rewrite the text concisely in English.",
     "start.picker.another": "Choose Another Folder…",
     "start.picker.add": "Add a Model You Have…",
     "start.picker.recommend": "Download a Recommended Model…",
@@ -5437,7 +5438,7 @@
     "workflow.example.resize": "Resize",
     "workflow.example.convertFormat": "Convert Format",
     "workflow.example.exportImages": "Export Images",
-    "workflow.example.completeImageWorkflow": "Image Creation Workflow",
+    "workflow.example.completeImageWorkflow": "Complete Image Workflow",
     "workflow.example.exportFiles": "Export Files",
     "workflow.example.imageFiles": "Process Image Files",
     "workflow.example.subjectInput": "input: Subject",

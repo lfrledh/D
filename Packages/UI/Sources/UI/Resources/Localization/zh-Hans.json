@@ -3,6 +3,7 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "workflow.start.rewriteInstruction": "请用简洁的英文改写这段文字。",
     "start.picker.another": "选择其他文件夹…",
     "start.picker.add": "添加已有模型…",
     "start.picker.recommend": "下载推荐模型…",
@@ -5437,7 +5438,7 @@
     "workflow.example.resize": "调整尺寸",
     "workflow.example.convertFormat": "转换格式",
     "workflow.example.exportImages": "导出图像",
-    "workflow.example.completeImageWorkflow": "完整图像工作流",
+    "workflow.example.completeImageWorkflow": "完整图像流程",
     "workflow.example.exportFiles": "导出文件",
     "workflow.example.imageFiles": "图像文件处理",
     "workflow.example.subjectInput": "input：主题",

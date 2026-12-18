@@ -58,7 +58,8 @@ public enum WorkflowExamples {
     public static func text(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var input = node("d.text.input", title: text("workflow.example.originalText", "原文"))
         input.parameters["text"] = .text(text("workflow.start.intro", "Write a short introduction for a local exhibition."))
-        let rewrite = node("d.text.rewrite", title: text("workflow.example.conciseEnglishRewrite", "简洁英文改写"))
+        var rewrite = node("d.text.rewrite", title: text("workflow.example.conciseEnglishRewrite", "简洁英文改写"))
+        rewrite.parameters["instruction"] = .text(text("workflow.start.rewriteInstruction", "Rewrite the text concisely in English."))
         let confirm = node("d.text.confirm", title: text("workflow.example.confirmRewrite", "确认改写"))
         return WorkflowGraph(
             name: text("workflow.example.textRewrite", "文字改写"),
@@ -71,7 +72,8 @@ public enum WorkflowExamples {
     public static func image(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var prompt = node("d.text.input", title: text("workflow.example.textPromptInput", "文字提示词输入"))
         prompt.parameters["text"] = .text(text("workflow.start.studio", "A quiet studio filled with morning light"))
-        let rewrite = node("d.text.rewrite", title: text("workflow.example.refinePrompt", "整理提示"))
+        var rewrite = node("d.text.rewrite", title: text("workflow.example.refinePrompt", "整理提示"))
+        rewrite.parameters["instruction"] = .text(text("workflow.start.rewriteInstruction", "Rewrite the text concisely in English."))
         let confirm = node("d.text.confirm", title: text("workflow.example.confirmPrompt", "确认提示"))
         let generate = node("d.image.generate", title: text("workflow.example.generateCandidates", "生成候选"))
         let choose = node("d.asset.choose", title: text("workflow.example.chooseImages", "选择图像"))
