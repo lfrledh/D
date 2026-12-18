@@ -221,18 +221,21 @@ public struct DualWorkbenchView: View {
         guard let intent = selectionOpportunity, intent.category == .text, let snapshot = library.snapshot else { return }
         let owner = selectionModel.projectSession, store = owner.currentStore, currentChat = chat
         var operations: [String: String] = [:], counts: [String: Int] = [:]
-        for choice in owner.explicitModelChoices {
-            let count = snapshot.runnableResources(identity: choice.id).count
-            guard count > 0, let operation = WorkflowModelRoutes.operation(for: choice),
-                  owner.supportsQuick(operationID: operation, identity: choice.id, category: intent.category,
-                                      conversation: intent.category == .text) else { continue }
-            counts[choice.id] = count
-            operations[choice.id] = operation
+        for entry in libraryEntries(forCanvas: false) {
+            guard case .operation(_, let identity?) = entry.selection,
+                  let operation = SharedModelLibraryCard.functions(entry).first(where: {
+                    owner.supportsQuick(operationID: $0.id, identity: identity, category: intent.category,
+                                        conversation: intent.category == .text)
+                  }) else { continue }
+            counts[identity] = snapshot.runnableResources(identity: identity).count
+            operations[identity] = operation.id
         }
         guard let id = FirstModelChoice.unique(counts), let operation = operations[id],
               let installation = snapshot.uniqueRunnableResource(identity: id)?.record.id else { return }
+        let previous = owner.workflowInstallationID(for: id)
+        guard previous == nil || previous == installation else { return }
         await owner.checkExplicitModelReadiness(for: [id])
-        guard !Task.isCancelled, intent == selectionOpportunity, owner.currentStore === store,
+        guard previous == owner.workflowInstallationID(for: id), !Task.isCancelled, intent == selectionOpportunity, owner.currentStore === store,
               chat === currentChat, owner.explicitModelReadiness[id] == .available,
               library.snapshot?.uniqueRunnableResource(identity: id)?.record.id == installation else { return }
         do {
