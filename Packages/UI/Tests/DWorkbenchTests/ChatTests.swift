@@ -1765,6 +1765,18 @@ struct ChatTests {
             let expected = try Data(contentsOf: target.appendingPathComponent(name))
             #expect(try Data(contentsOf: secondProject.appendingPathComponent(name)) == expected)
         }
+        let unrelated = folder.appendingPathComponent("unrelated.dproject")
+        let plain = try await ProjectStore.create(at: unrelated, name: "unrelated")
+        try FileManager.default.createDirectory(at: unrelated.appendingPathComponent("Recovery"), withIntermediateDirectories: false)
+        try Data([1]).write(to: unrelated.appendingPathComponent("Recovery/unrelated.txt"))
+        let ordinary = try await plain.backupPlan()
+        #expect(!ordinary.files.contains { $0.relativePath.hasPrefix("Recovery/") })
+        try await plain.close()
+        let source = copy.appendingPathComponent("Recovery/conversation.json")
+        let clean = try Data(contentsOf: source)
+        try (Data("{\"unrelated\":true,".utf8) + clean.dropFirst()).write(to: source)
+        await #expect(throws: (any Error).self) { _ = try await check.backupPlan() }
+        try clean.write(to: source)
         try Data("changed".utf8).write(to: copy.appendingPathComponent("Recovery/draft.txt"))
         await #expect(throws: (any Error).self) { _ = try await check.backupPlan() }
         try await check.close()

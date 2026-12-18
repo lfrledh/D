@@ -5158,12 +5158,18 @@ extension ProjectStore {
         }
         let directory = try ProjectFiles.openRelativeDirectory("Recovery", in: rootFD)
         defer { Darwin.close(directory) }
+        guard fstatat(directory, "conversation.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            if errno == ENOENT, !(try ProjectFiles.directoryNames(directory)).contains("draft.txt") { return }
+            throw ProjectBackupError.integrity("Recovery/conversation.json")
+        }
         let raw = try ProjectFiles.read(relative: "conversation.json", in: directory,
                                         limit: 32 * 1_024 * 1_024, cancellable: true)
         let chat = try JSONDecoder().decode(ChatState.self, from: raw)
         try chat.validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard chat.sessions.count == 1, let session = chat.sessions.first,
-              chat.selectedSessionID == session.id else {
+              chat.selectedSessionID == session.id, try encoder.encode(chat) == raw else {
             throw ProjectBackupError.integrity("Recovery/conversation.json")
         }
         add("Recovery/conversation.json", raw)

@@ -11,6 +11,37 @@ private actor TemporaryFixtureEngine: InferenceEngine {
 }
 @Suite("Temporary chat ownership", .serialized) @MainActor
 struct ChatTemporaryTests {
+    @Test func interruptedDiscardResumesOnlyTheRecordedRemainder() async throws {
+        let (_, store, parent, _) = try await fixture()
+        let other = try await ChatTemporaryStorage.create(in: parent)
+        for cut in 1...32 {
+            var cache: ChatTemporaryStorage? = try await ChatTemporaryStorage.create(in: parent)
+            let path = try #require(cache?.root)
+            var state = ChatState()
+            let session = ChatSession(title: "discard")
+            state.sessions = [session]; state.selectedSessionID = session.id
+            try await cache?.store.saveChatState(state, expectedRevision: 0)
+            try await cache?.store.close()
+            do {
+                try cache?.interruptDiscard(after: cut)
+                #expect(cut >= 6 && !FileManager.default.fileExists(atPath: path.path))
+                break
+            } catch is CancellationError {}
+            cache = nil
+            if cut == 1 {
+                let foreign = path.appendingPathComponent("Session.dproject/other")
+                try Data([42]).write(to: foreign, options: .withoutOverwriting)
+                try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+                #expect(try Data(contentsOf: foreign) == Data([42]))
+                try FileManager.default.removeItem(at: foreign)
+            }
+            try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+            #expect(!FileManager.default.fileExists(atPath: path.path))
+        }
+        #expect(try await other.store.chatState().sessions.isEmpty)
+        try await other.store.close(); try other.discardClosedStore()
+        try await store.close()
+    }
     @Test func isolatedMemoryBackupAndOriginalProtection() async throws {
         let (owner, longStore, parent, settings) = try await fixture()
         settings.set("long-term default", forKey: "D.Chat.NewSessionSystemPrompt.v1")

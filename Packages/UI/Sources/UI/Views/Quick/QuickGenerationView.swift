@@ -274,13 +274,16 @@ struct QuickGenerationView: View {
     @WorkbenchMenuBuilder private var modelActions: WorkbenchMenuRows {
         if let draft = quick.draft {
             WorkbenchMenuAction(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(draft) }
-            if quick.category == .audio {
-                let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == .audio }
+            if quick.category == .audio || quick.category == .image {
+                let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == quick.category }
                 if !previous.isEmpty {
                     WorkbenchMenuDivider()
                     WorkbenchSubmenu(refinementText("pastCreations")) {
                         WorkbenchMenuForEach(previous) { saved in
-                            WorkbenchMenuAction(saved.node.title) { editInput { try quick.resumeAudioDraft(saved) } }
+                            let prompt = saved.node.parameters["promptText"]?.string ?? ""
+                            WorkbenchMenuAction(quick.category == .image && !prompt.isEmpty ? String(prompt.prefix(48)) : saved.node.title) {
+                                editInput { try quick.resumeMediaDraft(saved) }
+                            }
                         }
                     }
                 }

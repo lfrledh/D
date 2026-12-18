@@ -3,6 +3,9 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "chat.transfer.imageTitle": "把这段文字带到图像生成？",
+    "chat.transfer.persist": "这段临时对话文字将长期保存在图像草稿中，备份也可能包含它。",
+    "chat.transfer.take": "带过去",
     "workflow.start.remainingOne": "运行前还差 {count} 步",
     "chat.start.imageHint": "要画图？在「图像」里画 ›",
     "workflow.start.rewriteInstruction": "请用简洁的英文改写这段文字。",

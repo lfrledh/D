@@ -138,26 +138,56 @@ public struct DualWorkbenchView: View {
     @Environment(\.isEnabled) private var controlsEnabled
     private struct PendingPicture {
         let owner: ObjectIdentifier
+        let source: ObjectIdentifier
+        let session: ChatSession
+        let temporary: Bool
+        let intent: UUID
+        let originals: [QuickDraft]
+        let navigation: QuickNavigationState?
         let text: String
     }
     @State private var pendingPicture: PendingPicture?
+    @State private var pictureConfirmation = false
 
     private func showPicturePrompt(_ text: String) {
         guard entry == .quick, controlsEnabled, quick.category == .text, !quickOwnerIsChanging,
-              !quick.isRunning, quick.pendingSaveRunID == nil else { return }
-        pendingPicture = .init(owner: ObjectIdentifier(quick), text: text)
+              !quick.isRunning, !quick.isImporting, quick.pendingSaveRunID == nil, quick.saveIssue == nil,
+              let chat, let session = chat.selectedSession, !text.isEmpty,
+              ChatImageSuggestion.prompt(session.draft) == text else { return }
+        pendingPicture = .init(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
+            session: session, temporary: chat.isTemporary, intent: navigationIntent,
+            originals: quick.state.drafts, navigation: quick.state.navigation, text: text)
+        if chat.isTemporary { pictureConfirmation = true }
+        else { beginPictureTransfer() }
+    }
+
+    private func matchesSource(_ pending: PendingPicture) -> Bool {
+        let owner = pending.temporary ? automaticQuickModel.temporaryChatModel : quickModel
+        guard let source = owner?.projectSession.chat else { return false }
+        return pending.owner == ObjectIdentifier(quick) && pending.source == ObjectIdentifier(source)
+            && pending.temporary == source.isTemporary && !source.isDiscarding
+            && source.selectedSession == pending.session && entry == .quick && !quickOwnerIsChanging
+            && !quick.isRunning && !quick.isImporting && quick.saveIssue == nil && quick.pendingSaveRunID == nil
+            && navigationIntent == pending.intent
+    }
+
+    private func beginPictureTransfer() {
+        guard let pendingPicture, matchesSource(pendingPicture), quick.category == .text,
+              quick.textPresentation == .chat, usesTemporaryChat == pendingPicture.temporary,
+              quick.state.navigation == pendingPicture.navigation, quick.state.drafts == pendingPicture.originals
+        else { self.pendingPicture = nil; return }
         selectCategory(.image)
         applyPicturePrompt()
     }
 
     private func applyPicturePrompt() {
         guard let pendingPicture else { return }
-        guard pendingPicture.owner == ObjectIdentifier(quick), entry == .quick,
-              quick.category == .image, !quickOwnerIsChanging else { self.pendingPicture = nil; return }
-        guard let draft = quick.draft, draft.node.parameters["modelID"]?.string?.isEmpty == false,
-              quick.definition?.fields.contains(where: { $0.id == "promptText" }) == true else { return }
+        guard matchesSource(pendingPicture), quick.category == .image else { self.pendingPicture = nil; return }
+        guard let draft = quick.draft, draft.node.parameters["modelID"]?.string?.isEmpty == false else { return }
         self.pendingPicture = nil
-        quick.setParameter("promptText", value: .text(pendingPicture.text), draftID: draft.id)
+        if let original = pendingPicture.originals.first(where: { $0.id == draft.id }), original != draft { return }
+        do { _ = try quick.transferImagePrompt(pendingPicture.text, to: draft) }
+        catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
     private func selectCategory(_ category: QuickCategory) {
@@ -1005,8 +1035,15 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
-        .onChange(of: quick.draft?.id) { _, _ in applyPicturePrompt() }
-        .onChange(of: quick.draft?.node.parameters["modelID"]?.string) { _, _ in applyPicturePrompt() }
+        .workbenchConfirmation(workflowText(language, "chat.transfer.imageTitle"), isPresented: $pictureConfirmation) {
+            Button(workspaceText(language, "cancel"), role: .cancel) { pendingPicture = nil }
+            Button(workflowText(language, "chat.transfer.take")) { beginPictureTransfer() }
+        } message: { Text(workflowText(language, "chat.transfer.persist")) }
+        .onChange(of: navigationIntent) { _, _ in pendingPicture = nil; pictureConfirmation = false }
+        .onChange(of: entry) { _, _ in pendingPicture = nil; pictureConfirmation = false }
+        .onChange(of: libraryVisible) { _, shown in
+            if !shown && quick.draft?.node.parameters["modelID"]?.string?.isEmpty != false { pendingPicture = nil }
+        }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in pendingPicture = nil }
         .onChange(of: quick.category) { _, category in if category != .image { pendingPicture = nil } }
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
@@ -1408,7 +1445,16 @@ public struct DualWorkbenchView: View {
             return
         }
         captureChatReading()
-        quick.select(operationID: operation, modelID: identity); applySelectedModelToChat()
+        if let pendingPicture, !matchesSource(pendingPicture) || pendingPicture.originals != quick.state.drafts {
+            self.pendingPicture = nil
+        }
+        guard quick.select(operationID: operation, modelID: identity) else {
+            pendingPicture = nil
+            throw WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
+                                arguments: quick.errorArguments)
+        }
+        if quick.category == .image { applyPicturePrompt() }
+        else { applySelectedModelToChat() }
     }
     private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {
         guard !quickOwnerIsChanging else { issueValue = WorkflowIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }

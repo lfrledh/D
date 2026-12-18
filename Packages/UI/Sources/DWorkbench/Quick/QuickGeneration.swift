@@ -291,13 +291,22 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     /// Restore an existing exact draft; never recreate simplified defaults or execute it.
     public func resumeAudioDraft(_ captured: QuickDraft) throws {
-        guard isLoaded, QuickCategory.category(for: captured.node.operationID) == .audio,
+        guard QuickCategory.category(for: captured.node.operationID) == .audio else {
+            throw WorkflowIssue("This creation has changed.", code: "quick.audio.draftChanged")
+        }
+        try resumeMediaDraft(captured)
+    }
+    public func resumeMediaDraft(_ captured: QuickDraft) throws {
+        guard isLoaded, allowsSubmission(), !isRunning, !isImporting, saveIssue == nil, pendingSaveRunID == nil,
+              let category = QuickCategory.category(for: captured.node.operationID), category == .audio || category == .image,
               state.drafts.first(where: { $0.id == captured.id }) == captured else {
             throw WorkflowIssue("This creation has changed. Select it again.", code: "quick.audio.draftChanged")
         }
         var navigation = state.navigation ?? navigationFromExistingDrafts()
-        navigation.selected = .audio; navigation.lastDrafts[QuickCategory.audio.rawValue] = captured.id
-        state.navigation = navigation; state.selectedDraftID = captured.id; scheduleSave()
+        navigation.selected = category; navigation.lastDrafts[category.rawValue] = captured.id
+        var next = state
+        next.navigation = navigation; next.selectedDraftID = captured.id
+        try acceptSelection(next)
     }
     private func selecting(operationID: String, modelID: String, preserveHistorical: Bool) -> QuickCreationState? {
         var state = self.state
@@ -491,12 +500,52 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         do { try acceptSelection(state); return true }
         catch { report(error); return false }
     }
+    public struct ImageTransferReceipt: Sendable {
+        public let draftID: String
+        public let modelID: String
+        public let created: Bool
+        public let savePending: Bool
+    }
+
+    /// Synchronous compare-and-apply. Never attach a previous draft's private
+    /// images, fields or settings to the new prompt. Retry saves via flush().
+    public func transferImagePrompt(_ text: String, to expected: QuickDraft) throws -> ImageTransferReceipt {
+        guard allowsSubmission(), isLoaded, !isRunning, !isImporting, !switchPausesAutosave,
+              saveIssue == nil, pendingSaveRunID == nil, category == .image, draft == expected,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let modelID = expected.node.parameters["modelID"]?.string, !modelID.isEmpty,
+              let operation = WorkflowRegistry.standard.operation(expected.node.operationID),
+              WorkflowModelRoutes.isImage(expected.node.operationID),
+              WorkflowModelRoutes.permitsSelection(operationID: expected.node.operationID, modelID: modelID),
+              operation.definition.fields.contains(where: { $0.id == "promptText" }) else {
+            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+        }
+        var node = operation.definition.makeNode { key, fallback in creationText(key, fallback) }
+        node.title = creationText("workflow.operation." + node.operationID + ".title", operation.definition.title)
+        node.id = expected.node.id
+        node.parameters["modelID"] = .text(modelID)
+        node.parameters["count"] = .integer(1)
+        var fresh = QuickDraft(id: expected.id, node: node)
+        let empty = expected == fresh && (expected.node.parameters["promptText"]?.string ?? "").isEmpty
+        fresh.node.parameters["promptText"] = .text(text)
+        let id: String
+        if empty, let index = state.drafts.firstIndex(where: { $0.id == expected.id }) {
+            var next = state
+            next.drafts[index] = fresh
+            try acceptSelection(next)
+            id = expected.id
+        } else {
+            id = try appendProjectDraft(fresh)
+        }
+        return .init(draftID: id, modelID: modelID, created: !empty, savePending: hasUnwrittenChanges)
+    }
+
     /// Copy a project document's settings without replacing any existing Quick
     /// draft. The caller still owns source validation; this owner controls writes.
     /// A failed flush retains this one draft and uses the ordinary save retry.
     @discardableResult public func appendProjectDraft(_ source: QuickDraft) throws -> String {
         guard allowsSubmission(), isLoaded, !isRunning, !isImporting,
-              pendingSaveRunID == nil, saveIssue == nil, state.drafts.count < 512,
+              pendingSaveRunID == nil, saveIssue == nil,
               let category = QuickCategory.category(for: source.node.operationID) else {
             throw WorkflowIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching")
         }

@@ -39,6 +39,7 @@ import Testing
 
 @Test func startImageSuggestionMatchesIntentAndPreservesContent() {
     #expect(ChatImageSuggestion.prompt("给我画一只猫") == "一只猫")
+    #expect(ChatImageSuggestion.prompt(" 画 ") == nil)
     #expect(ChatImageSuggestion.prompt("帮我画 猫") == "猫")
     #expect(ChatImageSuggestion.prompt("请画个桃子") == "请画个桃子")
     #expect(ChatImageSuggestion.prompt("  PAINT flowers") == "PAINT flowers")

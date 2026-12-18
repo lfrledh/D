@@ -952,6 +952,30 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
     }
 
+    @Test func transferredPromptProtectsOtherDraftsAndDoesNotSubmit() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev")
+        let empty = try #require(quick.draft)
+        #expect(throws: WorkflowIssue.self) { try quick.transferImagePrompt(" ", to: empty) }
+        let first = try quick.transferImagePrompt("A", to: empty)
+        #expect(first.draftID == empty.id && !first.created && first.savePending)
+        let original = try #require(quick.draft)
+        #expect(throws: WorkflowIssue.self) { try quick.transferImagePrompt("stale", to: empty) }
+        let receipt = try quick.transferImagePrompt("B", to: original)
+        let copy = try #require(quick.draft)
+        #expect(receipt.created && receipt.draftID != original.id && copy.id == receipt.draftID)
+        #expect(copy.node.parameters["promptText"] == .text("B") && copy.inputs.isEmpty)
+        try quick.resumeMediaDraft(original)
+        #expect(quick.draft == original)
+        try await quick.flush()
+        #expect(await engine.requests.isEmpty)
+        try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let recovered = try await reopened.quickCreationState()
+        #expect(recovered.drafts.contains(copy) && recovered.drafts.contains(original))
+        try await reopened.close()
+    }
+
     @Test func fullDraftLedgerRejectsSelectionAndCanvasWithoutMutation() async throws {
         let (store, _, seed, canvas) = try await fixture()
         try await seed.flush()
