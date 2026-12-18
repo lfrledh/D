@@ -20,7 +20,9 @@ import Testing
     let target = try #require(graph.nodes.last)
     let plan = try WorkflowPlanCompiler(registry: .standard).compile(graph, target: target.id)
     for (lhs, rhs) in zip(graph.layout, graph.layout.dropFirst()) {
-        let gap = rhs.x - lhs.x - ((lhs.width ?? 240) + (rhs.width ?? 240)) / 2
+        let widths = WorkflowCanvasLayoutPolicy.width(lhs.nodeID, in: graph)
+            + WorkflowCanvasLayoutPolicy.width(rhs.nodeID, in: graph)
+        let gap = rhs.x - lhs.x - Double(widths) / 2
         #expect(gap >= 40)
     }
     #expect(plan.steps.count == 4)
