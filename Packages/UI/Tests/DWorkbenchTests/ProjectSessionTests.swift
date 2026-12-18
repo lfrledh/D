@@ -81,6 +81,52 @@ private final class NavigationTestDefaults: UserDefaults, @unchecked Sendable {
 
 @Suite(.serialized) @MainActor
 struct ProjectSessionTests {
+    @Test func rememberedExportIsLocalAndRevocableAcrossSameNamedFolders() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Remember")
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root))
+        let first = root.appendingPathComponent("A/Output")
+        let second = root.appendingPathComponent("B/Output")
+        for url in [first, second] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        let controller = try #require(subject.workflow)
+        await subject.selectWorkflowDestination(at: first, remember: true)
+        #expect(subject.exportLocation == .remembered("Output"))
+        let version = controller.destinationVersion
+        let firstID = try WorkflowDirectoryIdentity.read(first)
+        await subject.selectWorkflowDestination(at: second)
+        #expect(controller.destinationVersion != version)
+        #expect(try WorkflowDirectoryIdentity.read(second) != firstID)
+        await #expect(throws: ProjectStoreError.self) {
+            try await controller.services.store.exportWorkflowDatum(.text("one"), format: "json", name: "result",
+                exportID: UUID(), directory: second, expectedDirectory: firstID)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: second.path).isEmpty)
+        #expect(await subject.requestClose())
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        #expect(subject.exportLocation == .remembered("Output"))
+        #expect(try WorkflowDirectoryIdentity.read(#require(subject.workflow?.services.destination)) == firstID)
+        await subject.selectWorkflowDestination(at: root.appendingPathComponent("Missing"), remember: true)
+        #expect(try WorkflowDirectoryIdentity.read(#require(subject.workflow?.services.destination)) == firstID)
+        #expect(await subject.requestClose())
+        try FileManager.default.removeItem(at: first)
+        try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        #expect(subject.exportLocation == .invalid("Output"))
+        #expect(subject.workflow?.services.destination == nil)
+        await subject.forgetWorkflowDestination()
+        #expect(await subject.requestClose())
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        #expect(subject.exportLocation == .unset)
+        #expect(subject.workflow?.services.destination == nil)
+        #expect(await subject.requestClose())
+    }
+
     @Test func namedWorkflowLoadsWithoutHostAcrossFiveReopensAndRecentProject() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

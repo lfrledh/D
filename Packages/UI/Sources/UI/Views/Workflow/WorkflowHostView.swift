@@ -314,10 +314,36 @@ struct WorkflowHostView: View {
     }
     static func chooseDestination(_ controller: WorkflowController, model: WorkbenchModel, language languageStore: UILanguageStore?) async {
         guard model.projectSession.workflow === controller, controller.readOnlyReason == nil, !model.isBusy, !model.isChangingProject else { return }
+        let session = model.projectSession, version = controller.destinationVersion
+        let saved: String?
+        switch session.exportLocation {
+        case .unset: saved = nil
+        case .remembered(let name): saved = name
+        case .invalid(let name): saved = name
+        }
+        if let saved {
+            let alert = NSAlert()
+            let key: String
+            if case .invalid = session.exportLocation { key = "workflow.export.invalid" }
+            else { key = "workflow.export.remembered" }
+            alert.messageText = workflowText(languageStore, key, arguments: ["name": saved])
+            alert.addButton(withTitle: workflowText(languageStore, "workflow.export.change"))
+            alert.addButton(withTitle: workflowText(languageStore, "workflow.export.forget"))
+            alert.addButton(withTitle: workflowText(languageStore, "common.action.cancelPanel"))
+            let response = await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow,
+                                                              cancelResponse: .alertThirdButtonReturn)
+            guard session.workflow === controller, version == controller.destinationVersion else { return }
+            if response == .alertSecondButtonReturn { await session.forgetWorkflowDestination(); return }
+            guard response == .alertFirstButtonReturn else { return }
+        }
+        let remember = NSButton(checkboxWithTitle: workflowText(languageStore, "workflow.export.remember"), target: nil, action: nil)
+        remember.sizeToFit()
         let panel = NSOpenPanel(); panel.title = (languageStore?.text("workflow.host.destination", fallback: "选择导出目录（新建包含媒体、配方和回执的导出包）") ?? "选择导出目录（新建包含媒体、配方和回执的导出包）")
+        panel.accessoryView = remember
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url, model.projectSession.workflow === controller, controller.readOnlyReason == nil, !model.isBusy, !model.isChangingProject else { return }
-        await model.projectSession.selectWorkflowDestination(at: url)
+        guard version == controller.destinationVersion else { return }
+        await session.selectWorkflowDestination(at: url, remember: remember.state == .on)
     }
 }
 

@@ -321,7 +321,18 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func cancelClosing() { closing = false }
     public func deactivateAfterClose() { closed = true; closing = false }
     public func close() async throws { try await prepareForClose(); deactivateAfterClose() }
-    public func setDestination(_ url: URL) { services.destination = url; destinationDescription = url.lastPathComponent }
+    public private(set) var destinationVersion = UUID()
+    public func setDestination(_ url: URL) {
+        guard !isRunning && !isSaving else { return }
+        services.destination = url
+        destinationDescription = url.lastPathComponent
+        destinationVersion = UUID()
+    }
+    func clearDestination() {
+        services.destination = nil
+        destinationDescription = ""
+        destinationVersion = UUID()
+    }
     public func preview(_ ref: WorkflowAssetReference) async throws -> Data {
         if ref.kind == .text { return Data(try await services.store.workflowText(ref).utf8) }
         return try await services.store.workflowData(ref)
@@ -1820,6 +1831,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             count: repetitions, registry: registry, nextSeed: batchSeedSource)
         for index in 0..<repetitions {
             var cp = WorkflowPlanCheckpoint(plan: plan, arguments: arguments); cp.modelDefaults = defaults
+            services.captureBindings(&cp)
             cp.batchSeeds = seeds[index]
             cp.externalInputs = try WorkflowScopePlanner.resolveHistoricalInputs(pins,
                 destination: .init(graph: frozen, selection: selection, checkpoint: cp),
@@ -2117,6 +2129,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             }
             var checkpoint = WorkflowPlanCheckpoint(plan: plan, arguments: arguments)
             checkpoint.modelDefaults = defaults
+            services.captureBindings(&checkpoint)
             if WorkflowBatchSeedSchedule.containsProjectRandom(in: plan) {
                 checkpoint.batchSeeds = try WorkflowBatchSeedSchedule.allocate(plan: plan, strategy: .fixed,
                     count: 1, registry: registry, nextSeed: batchSeedSource, singleRun: true)[0]
@@ -2221,6 +2234,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                 tools: tools, registry: registry)
             var checkpoint = WorkflowPlanCheckpoint(plan: plan, arguments: try publicArguments(plan, graph: frozen))
             checkpoint.modelDefaults = defaults
+            services.captureBindings(&checkpoint)
             if WorkflowBatchSeedSchedule.containsProjectRandom(in: plan) {
                 checkpoint.batchSeeds = try WorkflowBatchSeedSchedule.allocate(plan: plan, strategy: .fixed,
                     count: 1, registry: registry, nextSeed: batchSeedSource, singleRun: true)[0]
@@ -2262,6 +2276,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             guard let node = resolved.plan.steps.first?.node else { throw WorkflowIssue("具体调用为空。", code: "workflow.issue.emptyConcreteCall") }
             var checkpoint = WorkflowPlanCheckpoint(plan: resolved.plan, arguments: resolved.arguments)
             checkpoint.modelDefaults = resolved.modelDefaults; checkpoint.externalInputs = resolved.externalInputs
+            services.captureBindings(&checkpoint)
             var run = WorkflowRun(id: checkpoint.runID, graph: resolved.graph, targetNodeID: node.id, status: .running)
             run.scope = .init(selection: .only(node.id), originCall: reference, recomputeSelected: true)
             run.planCheckpoint = checkpoint
@@ -2318,7 +2333,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             for i in stopped.records.indices where [.queued, .running].contains(stopped.records[i].step.status) { stopped.records[i].step.status = .cancelled }
             capture(stopped, runIndex: ri); try await persist(); return
         }
-        try services.beginPlan()
+        try services.beginPlan(checkpoint: checkpoint)
+        defer { services.clearPlanBindings() }
         let executor = WorkflowPlanExecutor(registry: registry, executeCall: { [unowned self] context in
             self.progressMessage = context.node.title
             let top = context.address?.path.count == 1
@@ -2847,6 +2863,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
             var checkpoint = WorkflowPlanCheckpoint(plan: originalCheckpoint.plan, arguments: originalCheckpoint.arguments)
             checkpoint.modelDefaults = originalCheckpoint.modelDefaults
+            checkpoint.installationIDs = originalCheckpoint.installationIDs
+            checkpoint.exportDirectoryIdentity = originalCheckpoint.exportDirectoryIdentity
             checkpoint.externalInputs = originalCheckpoint.externalInputs
             checkpoint.batchSeeds = originalCheckpoint.batchSeeds
             // Persist explicit recomputation before dispatch. A prior successful

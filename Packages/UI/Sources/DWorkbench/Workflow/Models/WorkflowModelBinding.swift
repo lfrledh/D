@@ -16,7 +16,7 @@ public struct WorkflowModelResolution: Sendable, Equatable {
 
     static func resolve(manual: String?, project: String?, quick: String?,
                         compatible: Set<String>, installations: [String: [ModelID]],
-                        selected: [String: ModelID], unavailable: Set<String>) -> Self {
+                        selected: [String: ModelID], unavailable: Set<String>, verifiedLegacy: Set<String> = []) -> Self {
         func choice(_ id: String, source: Source) -> Self {
             let files = installations[id] ?? []
             let exact = selected[id] ?? (files.count == 1 ? files.first : nil)
@@ -25,14 +25,14 @@ public struct WorkflowModelResolution: Sendable, Equatable {
             else if let exact, !files.contains(exact) { blocker = .unavailable }
             else if files.count > 1 && exact == nil { blocker = .multipleInstallations }
             else if unavailable.contains(id) { blocker = .unavailable }
-            else if files.isEmpty { blocker = .notInstalled }
+            else if files.isEmpty && !verifiedLegacy.contains(id) { blocker = .notInstalled }
             else { blocker = nil }
             return .init(identity: id, installation: exact, source: source, blocker: blocker)
         }
         if let manual, !manual.isEmpty { return choice(manual, source: .manual) }
         if let project { return choice(project, source: .project) }
         if let quick, compatible.contains(quick) { return choice(quick, source: .quick) }
-        let eligible = compatible.filter { installations[$0]?.isEmpty == false && !unavailable.contains($0) }
+        let eligible = compatible.filter { (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0) }
         guard eligible.count == 1, let only = eligible.first else {
             return .init(identity: nil, installation: nil, source: .unresolved,
                          blocker: eligible.isEmpty ? .notInstalled : .ambiguous)
@@ -132,6 +132,7 @@ public struct WorkflowModelAdapter: Sendable {
 }
 
 @MainActor public struct WorkflowModelBinding {
+    public let installationID: ModelID?
     public let identity: String
     public let reference: ModelReference
     public let backendID: String
@@ -140,11 +141,12 @@ public struct WorkflowModelAdapter: Sendable {
     public let imageRecipe: WorkflowImageRecipe?
     public let videoRecipe: WorkflowVideoRecipe?
     public let release: @MainActor () async -> Void
-    public init(identity: String, reference: ModelReference, backendID: String,
+    public init(identity: String, reference: ModelReference, backendID: String, installationID: ModelID? = nil,
                 operationID: String? = nil, textCapability: TextExecutionCapability? = nil,
                 imageRecipe: WorkflowImageRecipe? = nil,
                 videoRecipe: WorkflowVideoRecipe? = nil,
                 release: @escaping @MainActor () async -> Void = {}) {
+        self.installationID = installationID
         self.identity = identity; self.reference = reference; self.backendID = backendID
         self.operationID = operationID; self.textCapability = textCapability
         self.imageRecipe = imageRecipe; self.videoRecipe = videoRecipe; self.release = release

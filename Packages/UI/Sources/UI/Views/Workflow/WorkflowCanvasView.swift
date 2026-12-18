@@ -768,7 +768,7 @@ public struct WorkflowCanvasView: View {
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true },
                     recheck: { refreshPlan(draft) }, chooseModel: chooseMissingModel,
                     chooseFolder: destinationEnabled ? guarded(onDestination) : nil)
-                    .onChange(of: controller.destinationDescription) { _, _ in refreshPlan(draft) }
+                    .onChange(of: controller.destinationVersion) { _, _ in refreshPlan(draft) }
                     .onChange(of: controller.graph?.nodes.map { $0.parameters["modelID"]?.string }) { _, _ in
                         if controller.graph?.nodes.map({ $0.id }) == draft.graph.nodes.map({ $0.id }) { refreshPlan(draft) }
                     }

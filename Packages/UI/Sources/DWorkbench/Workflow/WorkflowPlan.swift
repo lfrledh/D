@@ -123,6 +123,9 @@ public struct WorkflowPlanCheckpoint: Codable, Sendable, Equatable {
     public var plan: WorkflowPlan
     public var arguments: [String: WorkflowDatum]
     public var modelDefaults: [String: String]?
+    /// Optional for legacy checkpoints. Neither field grants access.
+    public var installationIDs: [String: UUID]?
+    public var exportDirectoryIdentity: String?
     /// Optional for old archives. Allocated once before dispatch, never on resume.
     public var batchSeeds: WorkflowBatchSeedSchedule?
     public var records: [WorkflowPlanCallRecord]

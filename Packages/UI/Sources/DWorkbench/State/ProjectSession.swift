@@ -1135,17 +1135,21 @@ public final class ProjectSession {
     public func makeExplicitOperationServices() throws -> WorkflowServices {
         try makeExplicitOperationServices(allowDrainingQuick: false)
     }
+    private func selectionProvider(_ store: ProjectStore) -> (@MainActor (String, String?) -> WorkflowModelResolution)? {
+        guard modelLibrary != nil else { return nil }
+        return { [weak self, weak store] operation, manual in
+            guard let self, let store, self.store === store else {
+                return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
+            }
+            return self.workflowSelection(operation: operation, manual: manual)
+        }
+    }
     private func makeExplicitOperationServices(allowDrainingQuick: Bool) throws -> WorkflowServices {
         guard let store, let session, !closePending || allowDrainingQuick else { throw WorkflowIssue("工作区尚未准备。", code: "state.failure.workspaceNotPrepared") }
         try rememberCurrentWorkflowModels()
         return WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] in self?.defaultWorkflowModel($0) ?? "" },
-            operationSelection: { [weak self, weak store] operation, manual in
-                guard let self, let store, self.store === store else {
-                    return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
-                }
-                return self.workflowSelection(operation: operation, manual: manual)
-            },
+            operationSelection: selectionProvider(store),
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1188,12 +1192,7 @@ public final class ProjectSession {
         }
         let services = WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] kind in self?.defaultWorkflowModel(kind) ?? "" },
-            operationSelection: { [weak self, weak store] operation, manual in
-                guard let self, let store, self.store === store else {
-                    return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
-                }
-                return self.workflowSelection(operation: operation, manual: manual)
-            },
+            operationSelection: selectionProvider(store),
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("项目已切换。", code: "state.failure.projectChanged") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1279,6 +1278,8 @@ public final class ProjectSession {
             workflowOpenTask?.collectionWrite = nil
             if let initializedManifest { applyManifest(initializedManifest) }
             workflow = controller
+            await restoreWorkflowDestination(controller)
+            guard workflow === controller, self.store === store else { return }
             isOpeningWorkflow = false
             refreshWorkflowModels()
             await checkExplicitModelReadiness(for: openGraphModelIdentities)
@@ -1286,14 +1287,76 @@ public final class ProjectSession {
         }
     }
 
-    public func selectWorkflowDestination(at url: URL) async {
-        guard !isBusy, !isChangingProject, !closePending, let controller = workflow else { return }
+    public enum ExportLocation: Sendable, Equatable {
+        case unset, remembered(String), invalid(String)
+    }
+    private struct LocalExportGrant: Codable {
+        let name: String
+        let identity: String
+        let bookmark: Data
+    }
+    public private(set) var exportLocation: ExportLocation = .unset
+    private var destinationIntent = UUID()
+    private var exportKey: String? {
+        guard let store, let instance = manifest?.effectiveInstanceID,
+              let entity = try? WorkflowDirectoryIdentity.read(store.rootURL) else { return nil }
+        return "D.LocalExport.v1." + instance.uuidString + "." + entity
+    }
+    private func restoreWorkflowDestination(_ controller: WorkflowController) async {
+        guard let key = exportKey, let data = settings.data(forKey: key),
+              let saved = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else { return }
+        exportLocation = .invalid(saved.name)
+        let token = destinationIntent
+        guard let lease = try? await access.restore(saved.bookmark, requireCurrent: true) else { return }
+        guard token == destinationIntent, workflow === controller, exportKey == key, !closePending,
+              !controller.isRunning, !controller.isSaving,
+              saved.identity == (try? WorkflowDirectoryIdentity.read(lease.url)),
+              FileManager.default.isWritableFile(atPath: lease.url.path) else {
+            await access.release(lease)
+            return
+        }
+        workflowDestinationLease = lease
+        controller.setDestination(lease.url)
+        exportLocation = .remembered(lease.url.lastPathComponent)
+    }
+    public func selectWorkflowDestination(at url: URL, remember: Bool = false) async {
+        guard !isBusy, !isChangingProject, !closePending, let controller = workflow,
+              controller.readOnlyReason == nil else { return }
+        let token = UUID(), key = exportKey
+        destinationIntent = token
         do {
             let lease = try await access.acquire(selected: url)
-            guard workflow === controller, !closePending else { await access.release(lease); return }
-            await access.release(workflowDestinationLease); workflowDestinationLease = lease
-            controller.setDestination(lease.url)
-        } catch { report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed") }
+            guard workflow === controller, token == destinationIntent, !isBusy, !isChangingProject,
+                  !closePending, exportKey == key else { await access.release(lease); return }
+            do {
+                let identity = try WorkflowDirectoryIdentity.read(lease.url)
+                guard FileManager.default.isWritableFile(atPath: lease.url.path) else { throw LocationAccess.AccessError.unavailable }
+                if remember {
+                    guard let key else { throw LocationAccess.AccessError.unavailable }
+                    let grant = LocalExportGrant(name: lease.url.lastPathComponent, identity: identity, bookmark: lease.bookmark)
+                    let data = try JSONEncoder().encode(grant)
+                    settings.set(data, forKey: key)
+                    exportLocation = .remembered(grant.name)
+                }
+                let previous = workflowDestinationLease
+                workflowDestinationLease = lease
+                controller.setDestination(lease.url)
+                await access.release(previous)
+            } catch { await access.release(lease); throw error }
+        } catch {
+            guard workflow === controller, token == destinationIntent else { return }
+            report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed")
+        }
+    }
+    public func forgetWorkflowDestination() async {
+        guard let key = exportKey, !isBusy, !isChangingProject, !closePending, let controller = workflow else { return }
+        destinationIntent = UUID()
+        settings.removeObject(forKey: key)
+        exportLocation = .unset
+        let previous = workflowDestinationLease
+        workflowDestinationLease = nil
+        controller.clearDestination()
+        await access.release(previous)
     }
 
     private var workflowInstallations: [String: [ModelID]] = [:]
@@ -1323,7 +1386,12 @@ public final class ProjectSession {
         let project = preferenceKey(operation, quick: false).flatMap { settings.string(forKey: $0) }
         let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind
         let preferred = kind.flatMap { preferenceKey($0.rawValue, quick: true) }.flatMap { settings.string(forKey: $0) }
-        let all = Set(workflowInstallations.keys).union([project, preferred, manual].compactMap { $0 })
+        let verifiedLegacy = Set(explicitModelChoices.compactMap { item -> String? in
+            guard item.kind == kind, explicitModelReadiness[item.id] == .available,
+                  preferredInstallations[item.id] == nil, workflowInstallations[item.id] == nil else { return nil }
+            return item.id
+        })
+        let all = Set(workflowInstallations.keys).union(verifiedLegacy).union([project, preferred, manual].compactMap { $0 })
         let compatible = all.filter {
             WorkflowModelRoutes.draftChoice(operationID: operation, modelID: $0) != nil &&
             WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: $0)
@@ -1332,7 +1400,8 @@ public final class ProjectSession {
             value == .available || value == .unknown ? nil : key
         })
         return .resolve(manual: manual, project: project, quick: preferred, compatible: compatible,
-                        installations: workflowInstallations, selected: preferredInstallations, unavailable: unavailable)
+                        installations: workflowInstallations, selected: preferredInstallations, unavailable: unavailable,
+                        verifiedLegacy: verifiedLegacy)
     }
 
     private func defaultWorkflowModel(_ kind: WorkflowModelKind) -> String {
@@ -1499,7 +1568,7 @@ public final class ProjectSession {
             } else { throw WorkflowIssue("已取得模型文件，但此应用尚未准备对应的执行引擎。", code: "state.failure.modelExecutionEngineNotPrepared") }
             guard isFixedPitch ? reference.revision == PitchAnalysisRequest.modelSHA256
                 : reference.revision == lease.reference.revision else { throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
-            return .init(identity: identity, reference: reference, backendID: backendID, operationID: operationID,
+            return .init(identity: identity, reference: reference, backendID: backendID, installationID: id, operationID: operationID,
                 textCapability: textCapability, imageRecipe: imageRecipe, videoRecipe: videoRecipe,
                 release: { await library.release(lease) })
         } catch { await library.release(lease); throw error }
@@ -3406,6 +3475,8 @@ public final class ProjectSession {
             textSources = nil
             textModelState = .choose
             await access.release(modelLease)
+            destinationIntent = UUID()
+            exportLocation = .unset
             await access.release(workflowDestinationLease)
             workflowDestinationLease = nil
             await access.release(projectLease)
