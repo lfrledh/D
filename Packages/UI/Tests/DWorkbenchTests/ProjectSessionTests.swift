@@ -81,6 +81,34 @@ private final class NavigationTestDefaults: UserDefaults, @unchecked Sendable {
 
 @Suite(.serialized) @MainActor
 struct ProjectSessionTests {
+    @Test func modelSelectionScopesDisambiguateRepeatedBodies() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try await savedWorkflowProject(in: root, name: "Selection")
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("ModelLibraryState"))
+        let subject = model(root: root, backend: WorkbenchTestBackend(root: root), library: library)
+        await subject.openProject(at: fixture.url)
+        await subject.openWorkflow()
+        let controller = try #require(subject.workflow)
+        let model = try #require(WorkflowRegistry.standard.operation("d.image.generate")).definition.makeNode()
+        let body = WorkflowPlan(graphID: UUID(), graphRevision: UUID(), steps: [.init(node: model, inputs: [])])
+        let parent = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition
+        let parents = (0..<2).map { _ in
+            WorkflowPlannedStep(node: parent.makeNode(), inputs: [],
+                                kind: .map(body: body, continueOnFailure: false))
+        }
+        let rootPlan = WorkflowPlan(graphID: fixture.graph.id, graphRevision: fixture.graph.revision, steps: parents)
+        let items = controller.modelSelections(in: rootPlan)
+        try #require(items.count == 2)
+        #expect(items.map(\.nodeID) == [model.id, model.id])
+        #expect(items.map { $0.path.first?.nodeID } == parents.map { Optional($0.id) })
+        #expect(items.allSatisfy { $0.instanceID != nil && $0.instanceID == controller.projectInstanceID
+            && $0.rootRevision == fixture.graph.revision && $0.graphID == body.graphID
+            && $0.resolution.blocker != nil && !$0.resolution.isAutomatic })
+        #expect(await subject.requestClose())
+        try await library.shutdown()
+    }
+
     @Test func rememberedExportIsLocalAndRevocableAcrossSameNamedFolders() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -98,12 +126,22 @@ struct ProjectSessionTests {
         let firstID = try WorkflowDirectoryIdentity.read(first)
         await subject.selectWorkflowDestination(at: second)
         #expect(controller.destinationVersion != version)
+        #expect(subject.exportAccess.version == controller.destinationVersion)
+        #expect(subject.exportAccess.activeName == "Output")
+        #expect(subject.exportAccess.invalidReason == nil)
         #expect(try WorkflowDirectoryIdentity.read(second) != firstID)
         await #expect(throws: ProjectStoreError.self) {
             try await controller.services.store.exportWorkflowDatum(.text("one"), format: "json", name: "result",
                 exportID: UUID(), directory: second, expectedDirectory: firstID)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: second.path).isEmpty)
+        let moved = second.deletingLastPathComponent().appendingPathComponent("Old")
+        try FileManager.default.moveItem(at: second, to: moved)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        await subject.recheckWorkflowDestination()
+        #expect(subject.exportAccess.activeName == nil)
+        #expect(subject.exportAccess.saved == .remembered("Output"))
+        #expect(subject.exportAccess.invalidReason == nil)
         #expect(await subject.requestClose())
         await subject.openProject(at: fixture.url)
         await subject.openWorkflow()
@@ -111,18 +149,24 @@ struct ProjectSessionTests {
         #expect(try WorkflowDirectoryIdentity.read(#require(subject.workflow?.services.destination)) == firstID)
         await subject.selectWorkflowDestination(at: root.appendingPathComponent("Missing"), remember: true)
         #expect(try WorkflowDirectoryIdentity.read(#require(subject.workflow?.services.destination)) == firstID)
-        #expect(await subject.requestClose())
         try FileManager.default.removeItem(at: first)
         try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
+        await subject.recheckWorkflowDestination()
+        #expect(subject.exportAccess.saved == .invalid("Output"))
+        #expect(subject.exportAccess.invalidReason == .differentDirectory)
+        #expect(subject.exportAccess.activeName == nil)
+        #expect(await subject.requestClose())
         await subject.openProject(at: fixture.url)
         await subject.openWorkflow()
         #expect(subject.exportLocation == .invalid("Output"))
+        #expect(subject.exportAccess.invalidReason != nil && subject.exportAccess.activeName == nil)
         #expect(subject.workflow?.services.destination == nil)
         await subject.forgetWorkflowDestination()
         #expect(await subject.requestClose())
         await subject.openProject(at: fixture.url)
         await subject.openWorkflow()
         #expect(subject.exportLocation == .unset)
+        #expect(subject.exportAccess.invalidReason == nil)
         #expect(subject.workflow?.services.destination == nil)
         #expect(await subject.requestClose())
     }

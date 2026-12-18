@@ -277,6 +277,68 @@ extension WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_R3_LONG_HISTORY"] == "1"))
+    func historyHundredRuns() async throws {
+        let (parent, store, _, controller) = try await fixture()
+        let root = store.rootURL
+        func size(_ url: URL) throws -> Int64 {
+            let list = try #require(FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey,.fileSizeKey]))
+            var total: Int64 = 0
+            for case let child as URL in list {
+                let values = try child.resourceValues(forKeys: [.fileSizeKey,.isRegularFileKey])
+                if values.isRegularFile == true { total += Int64(try #require(values.fileSize)) }
+            }
+            return total
+        }
+        func available() throws -> Int64 {
+            let values = try FileManager.default.attributesOfFileSystem(forPath: root.path)
+            return try #require(values[.systemFreeSize] as? NSNumber).int64Value
+        }
+        let start = try size(root), startFree = try available()
+        controller.addExample("text")
+        let node = try #require(controller.graph?.nodes.first)
+        try #require(node.operationID == "d.text.input")
+        for i in 1...100 {
+            controller.setParameter(nodeID: node.id, key: "text", value: .text("entry-\(i)"))
+            await controller.run(target: node.id, only: false)
+            try #require(controller.errorMessage == nil, Comment(rawValue: controller.errorMessage ?? ""))
+            let run = try #require(controller.runs.last)
+            try #require(controller.runs.count == i && run.status == .completed)
+            try #require(run.steps.contains { $0.node.id == node.id && $0.node.parameters["text"] == .text("entry-\(i)") })
+        }
+        try await controller.close()
+        let archive = try #require(try await store.workflowState().archive)
+        try #require(Set(archive.runs.map(\.id)).count == 100)
+        let peak = try size(root)
+        let backup = parent.appendingPathComponent("R3.dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: backup))
+        try #require(ticket.count > 0)
+        let retired = try await store.retireArchivedSnapshots(ticket)
+        #expect(retired == ticket.count)
+        try await store.close()
+        let after = try size(root)
+        for _ in 0..<20 {
+            let next = try await ProjectStore.open(at: root)
+            #expect(try await next.workflowState().archive == archive)
+            try await next.close()
+        }
+        let end = try size(root)
+        #expect(end == after)
+        let saved = try size(backup), finalFree = try available()
+        print("R3_RUNS bytes start=\(start) after100=\(peak) retired=\(retired) afterArchive=\(after) after20=\(end) backup=\(saved) freeStart=\(startFree) freeEnd=\(finalFree)")
+        let copy = parent.appendingPathComponent("Reopened.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: copy)
+        let other = try await ProjectStore.open(at: copy)
+        var restored = try #require(try await other.workflowState().archive)
+        try #require(restored.runs == archive.runs && !restored.graphs.isEmpty)
+        restored.graphs[0].name = "After recovery"
+        _ = try await other.saveWorkflow(graphs: restored.graphs, runs: restored.runs, expectedRevision: restored.revision)
+        try await other.close()
+        let again = try await ProjectStore.open(at: copy)
+        #expect(try await again.workflowState().archive?.graphs.first?.name == "After recovery")
+        try await again.close()
+    }
+
     @Test func cardDeletionUsesIdentityAndScopeAndIsOneUndo() async throws {
         let (_, store, _, c) = try await fixture()
         c.addExample("text")
@@ -3470,11 +3532,38 @@ extension WorkflowLifecycleTests {
         try await f.source.close()
     }
 
-    @Test(arguments: [false, true], [false, true])
-    func imageAuthoritativeFailuresReachControllerHistory(cleanup: Bool, cancel: Bool) async throws {
+    @Test func quickPressureStopsFrozenImageBatch() async throws {
+        let f = try await imageRepairFixture(count: 1)
+        try await f.controller.close()
+        let q = QuickGenerationController(store: f.destination) { f.controller.services }
+        await q.load()
+        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        let id = try #require(q.draft?.id)
+        q.setParameter("promptText", value: .text("frozen image"), draftID: id)
+        q.setAttempts(3, draftID: id)
+        try await q.flush()
+        await f.engine.configure(action: {
+            let i = await f.engine.requests.count
+            let snapshot = try #require(q.executionSnapshot)
+            #expect(snapshot.candidateIndex == i && snapshot.candidateCount == 3)
+            if i == 2 { await f.engine.configure(failure: .memoryPressureStopped) }
+        })
+        q.start()
+        await q.waitForCompletion()
+        #expect(await f.engine.requests.count == 2)
+        #expect(q.state.runs.map(\.status) == [.completed, .failed])
+        #expect(q.executionSnapshot?.stage == "failed")
+        #expect(await f.destination.snapshot().assets.count == 1)
+        #expect(f.probe.releases == 2)
+        try await f.destination.close()
+        try await f.source.close()
+    }
+
+    @Test(arguments: [InferenceFailure.inputIntegrityChanged("controlled image input integrity"),
+                      .resourceCleanupUnconfirmed("controlled image cleanup uncertainty"),
+                      .memoryPressureStopped], [false, true])
+    func imageAuthoritativeFailuresReachControllerHistory(failure: InferenceFailure, cancel: Bool) async throws {
         let f = try await imageRepairFixture(count: 3); let c = f.controller
-        let failure: InferenceFailure = cleanup ? .resourceCleanupUnconfirmed("controlled image cleanup uncertainty")
-            : .inputIntegrityChanged("controlled image input integrity")
         await f.engine.configure(action: { if cancel { await c.cancel() } }, failure: failure)
         await c.run(target: f.nodeID, only: false)
         let run = try #require(c.runs.last)

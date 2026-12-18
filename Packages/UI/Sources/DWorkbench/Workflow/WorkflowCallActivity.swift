@@ -25,6 +25,29 @@ public struct WorkflowCallActivity: Equatable, Sendable {
     public fileprivate(set) var candidateIndex: Int?
     public fileprivate(set) var candidateCount: Int?
     public fileprivate(set) var runtimeState: String?
+    public fileprivate(set) var batchID: UUID?
+    public fileprivate(set) var attemptIndex: Int?
+
+    // Quick submits a single candidate per attempt. Report its place in the
+    // frozen batch rather than the service's per-request 1/1 count.
+    func quickSnapshot(_ run: QuickRunRecord) -> Self {
+        var value = self
+        value.batchID = run.batchID
+        value.attemptIndex = run.attemptIndex
+        if WorkflowModelRoutes.isImage(run.draft.node.operationID), let index = run.attemptIndex {
+            value.candidateIndex = index
+            value.candidateCount = run.draft.attempts
+            if let message, ["generatingCandidate", "candidateProgress"].contains(message.code) {
+                var arguments = message.arguments
+                arguments["index"] = String(index)
+                arguments["count"] = String(run.draft.attempts)
+                value.message = .init(message.code, arguments)
+            }
+        }
+        if finished && (run.status == .failed || run.status == .partial) { value.phase = run.status.rawValue }
+        return value
+    }
+
     public var stage: String {
         if finished || phase == "cancelling" || phase == "releasing" { return phase }
         if waitingForReleaseID != nil { return "waitingForRelease" }

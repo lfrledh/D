@@ -660,6 +660,41 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test(arguments: [3, 4]) func collectionTargetLostAfterPublicationIsRecoverable(_ invalidAt: Int) async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let published = try await source.publishWorkflowAsset(data: Data("same name".utf8), mediaType: "text/plain",
+                                                               name: "Result", operationID: "d.asset.import")
+        let metadata = await destination.snapshot()
+        let origin = await source.snapshot()
+        #expect(metadata.name == origin.name && metadata.effectiveInstanceID != origin.effectiveInstanceID)
+        let action = WorkflowController.CollectionTarget(instanceID: metadata.effectiveInstanceID, name: metadata.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: published.record.reference)
+        guard case .cancelled = await canvas.collectResult(action, from: source, isCurrent: { false }) else {
+            Issue.record("Stale request advanced"); return
+        }
+        #expect(await destination.snapshot() == metadata)
+        var probes = 0
+        let result = await canvas.collectResult(action, from: source, isCurrent: {
+            probes += 1
+            return probes < invalidAt
+        })
+        guard case .failed(let target, let error) = result else {
+            Issue.record("A published file was reported as a no-op cancellation"); return
+        }
+        #expect(error.code == "workflow.issue.collectionCopyRetained")
+        #expect(target.operationID == action.operationID)
+        #expect(await destination.snapshot().assets.count == 1)
+        guard case .saved(_, let copy, true) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+            Issue.record("Retry did not reuse the committed copy"); return
+        }
+        #expect(canvas.isCollected(.asset(copy)))
+        #expect(await destination.snapshot().assets.count == 1)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
     @Test func collectionReceiptPinsInstanceAcrossSameNameProjectsAndSourceClose() async throws {
         let (source, _, quick, _) = try await fixture()
         let (destination, _, targetQuick, canvas) = try await fixture()

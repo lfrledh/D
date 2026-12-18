@@ -159,8 +159,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     // Observe the separately owned activity leaf even while services are detached for saving.
     private var executionActivity: WorkflowCallActivityState?
     public var executionSnapshot: WorkflowCallActivity? {
-        guard let value = executionActivity?.current else { return nil }
-        return activeRunID == value.stepID || (activeRunID == nil && value.finished) ? value : nil
+        guard let value = executionActivity?.current,
+              activeRunID == value.stepID || (activeRunID == nil && value.finished),
+              let run = state.runs.last(where: { $0.id == value.stepID }) else { return nil }
+        return value.quickSnapshot(run)
     }
     @ObservationIgnored private var services: WorkflowServices?
     @ObservationIgnored private var runTask: Task<Void, Never>?
@@ -839,10 +841,28 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 }
                 self.report(error)
                 if let specialized = LowMemoryExecutionPresentation.nonExecutionCode(services?.executionRecords(for: id)) ?? (error as? WorkflowOutputValidationFailure)?.end.noticeKey(reasoningOnly: services?.retainedLanguageContent(stepID: id)?.reasoningOnly == true) {
-                    errorCode = specialized; errorArguments = [:]
+                    if !(error is WorkflowImageHistoryFailure) { errorCode = specialized; errorArguments = [:] }
                 }
                 phase = "运行已结束"; progressPresentation = .init("quick.ended")
-                do { try await flush() } catch { self.report(WorkflowIssue("结果或状态尚未保存：" + error.localizedDescription, code: "quick.failure.stateSavePending", arguments: WorkflowIssue.causeArguments(for: error))) }
+                do { try await flush() } catch {
+                    // Keep both failures. Preserve specific storage codes from flush,
+                    // and supply the localized save context for unclassified errors.
+                    if saveIssueCode == nil {
+                        reportSave(WorkflowIssue(error.localizedDescription, code: "quick.failure.stateSavePending",
+                                                 arguments: WorkflowIssue.causeArguments(for: error)))
+                    }
+                    return
+                }
+                if let end = (error as? WorkflowOutputValidationFailure)?.end ?? services?.retainedLanguageContent(stepID: id)?.end,
+                   end.cause == .pressureStopped || end.inspectionOnly { return }
+                // A terminal runtime fault is authoritative even during cancellation.
+                // Do not launch the next frozen attempt in a compromised session.
+                if let failure = (error as? InferenceFailure) ?? (error as? WorkflowImageHistoryFailure)?.failure {
+                    switch failure {
+                    case .memoryPressureStopped, .inputIntegrityChanged, .resourceCleanupUnconfirmed: return
+                    default: break
+                    }
+                }
             }
                 if pendingSaveRunID != nil || saveIssue != nil { break }
                 services = nil

@@ -34,6 +34,19 @@ private struct MetadataHostProbe: NSViewRepresentable {
 }
 
 @Suite(.serialized) @MainActor struct WorkflowWorkspacePresentationTests {
+    @Test func repeatedInnerModelUsesParentAndBranchSlots() throws {
+        let model = try #require(WorkflowRegistry.standard.operation("d.image.generate")).definition.makeNode()
+        let body = WorkflowPlan(graphID: UUID(), graphRevision: UUID(), steps: [.init(node: model, inputs: [])])
+        let outer = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition
+        let parent = WorkflowPlannedStep(node: outer.makeNode(), inputs: [],
+            kind: .branch(predicate: .init(comparison: .exists), then: body, otherwise: body))
+        let rows = WorkflowWorkspaceRunDraft.nestedSteps(parent)
+        try #require(rows.count == 2)
+        #expect(rows[0].node.id == rows[1].node.id)
+        #expect(rows.map { $0.path.first?.slot } == ["then", "otherwise"])
+        #expect(rows.allSatisfy { $0.path.first?.nodeID == parent.id && $0.depth == 1 })
+    }
+
     @Test func savedVideoMissingSelectionDisplaysItsActualFixedRecipeWithoutMutation() throws {
         for profile in ExternalVideoExecutionProfile.allCases {
             let recipe = WorkflowVideoRecipe(profile: profile)

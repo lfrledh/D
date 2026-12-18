@@ -17,6 +17,25 @@ import SwiftUI
     let recheck: () -> Void
     var chooseModel: (UUID) -> Void = { _ in }
     var chooseFolder: (() -> Void)?
+    private func nestedTitle(_ row: WorkflowWorkspaceRunDraft.NestedStep,
+                             definition: WorkflowOperationDefinition, kind: WorkflowModelKind) -> String {
+        let choice = row.resolution(in: draft.selections)
+        let manual = row.node.parameters["modelID"]?.string ?? ""
+        let id = choice?.identity ?? (manual.isEmpty
+            ? WorkflowPlanBinding.identity(for: row.node.operationID, kind: kind, defaults: draft.defaults) : manual)
+        let name = WorkbenchModelCard.selectedName(definition: definition, modelID: id,
+                                                   choices: controller.modelChoices, language: language)
+        let status: String?
+        switch choice?.blocker {
+        case .multipleInstallations: status = workflowText(language, "modelManagement.multipleFiles")
+        case .ambiguous: status = workflowText(language, "workflow.validation.nodeModelSelectionRequired")
+        case .notInstalled: status = workflowText(language, "state.failure.installedModelRequiredForNode")
+        case .unavailable, .unsupported: status = workflowText(language, "model.failure.unavailable")
+        case nil: status = choice?.isAutomatic == true ? consistencyText(language, "copy.usingDefault") : nil
+        }
+        let parts = [name, status].compactMap { $0 }
+        return parts.isEmpty ? workflowText(language, "workflow.validation.nodeModelSelectionRequired") : parts.joined(separator: " · ")
+    }
     private var missingModels: [UUID] {
         draft.slice.plan.steps.compactMap { step in
             guard let definition = controller.registry.definition(for: step.node, tools: draft.tools),
@@ -123,9 +142,10 @@ import SwiftUI
                                 }
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
                                     let selected = step.node.parameters["modelID"]?.string ?? ""
-                                    let modelID = selected.isEmpty ? WorkflowPlanBinding.identity(for: step.node.operationID, kind: kind, defaults: draft.defaults) : selected
+                                    let choice = draft.selections.first { $0.path.isEmpty && $0.nodeID == step.id }?.resolution
+                                    let modelID = choice?.identity ?? (selected.isEmpty ? WorkflowPlanBinding.identity(for: step.node.operationID, kind: kind, defaults: draft.defaults) : selected)
                                     WorkbenchModelCard(definition:definition,modelID:modelID,choices:controller.modelChoices,
-                                        status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:selected.isEmpty)
+                                        status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:choice?.isAutomatic ?? selected.isEmpty)
                                 }
                                 let nested = WorkflowWorkspaceRunDraft.nestedSteps(step)
                                 ForEach(nested.indices, id: \.self) { i in
@@ -134,14 +154,7 @@ import SwiftUI
                                         Text(workflowText(language, row.context)).font(.caption).foregroundStyle(.secondary)
                                         Text(WorkflowHumanPresentation.name(row.node, in: row.siblings, language: language))
                                         if let operation = controller.registry.definition(for: row.node, tools: draft.tools), let kind = operation.modelKind {
-                                            let explicit = row.node.parameters["modelID"]?.string ?? ""
-                                            let id = explicit.isEmpty ? WorkflowPlanBinding.identity(for: row.node.operationID, kind: kind, defaults: draft.defaults) : explicit
-                                            if let title = WorkbenchModelCard.selectedName(definition: operation, modelID: id,
-                                                choices: controller.modelChoices, language: language) {
-                                                Text(title).font(.caption)
-                                            } else if id?.isEmpty != false {
-                                                Text(workflowText(language, "workflow.validation.nodeModelSelectionRequired")).font(.caption)
-                                            }
+                                            Text(nestedTitle(row, definition: operation, kind: kind)).font(.caption)
                                         }
                                     }.padding(.leading, CGFloat(min(row.depth, 4)) * 12)
                                 }

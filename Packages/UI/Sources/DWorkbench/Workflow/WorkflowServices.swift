@@ -27,7 +27,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     init?(failure: any Error, saving: any Error) {
         guard let failure = failure as? InferenceFailure else { return nil }
         switch failure {
-        case .inputIntegrityChanged, .resourceCleanupUnconfirmed: break
+        case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: break
         default: return nil
         }
         self.failure = failure
@@ -125,7 +125,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public var destination: URL? {
         didSet { destinationIdentity = destination.flatMap { try? WorkflowDirectoryIdentity.read($0) } }
     }
-    private var destinationIdentity: String?
+    private(set) var destinationIdentity: String?
     private var capturedDestination: String?
     private var requiresCapturedDestination = false
     private var confirmedExportStep: UUID?
@@ -1119,7 +1119,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     await retainExecutionRecord(run)
                     if case .failed(let failure) = outcome {
                         switch failure {
-                        case .inputIntegrityChanged, .resourceCleanupUnconfirmed: throw failure
+                        case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped: throw failure
                         default: break
                         }
                     }
@@ -1157,7 +1157,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 items[i] = WorkflowCandidate(id: old.id, attemptID: attempt, error: error.localizedDescription, seed: old.seed, errorCode: WorkflowIssue.presentation(for: error)?.code, errorArguments: WorkflowIssue.presentation(for: error)?.arguments)
                 if let failure = error as? InferenceFailure {
                     switch failure {
-                    case .inputIntegrityChanged, .resourceCleanupUnconfirmed:
+                    case .inputIntegrityChanged, .resourceCleanupUnconfirmed, .memoryPressureStopped:
                         candidateProgress[context.stepID] = items
                         // Persist through the actual history consumer before surfacing
                         // the authoritative failure. Never start another unsafe attempt.
@@ -1231,7 +1231,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         return try await publish(context)
     }
     public func export(_ value: WorkflowValue, context: WorkflowExecutionContext) async throws -> WorkflowExportReceipt {
-        guard let destination else { throw WorkflowIssue("请先显式选择导出目录；重开项目后需重新授权目的地。", code: "workflow.issue.exportGrantRequired") }
+        guard let destination else { throw WorkflowIssue("请先选择导出文件夹。", code: "workflow.issue.exportGrantRequired") }
         // Without a historical destination an old bound call may only reconcile
         // an existing matching receipt. It cannot publish into a newly chosen folder.
         let legacy = requiresCapturedDestination && capturedDestination == nil

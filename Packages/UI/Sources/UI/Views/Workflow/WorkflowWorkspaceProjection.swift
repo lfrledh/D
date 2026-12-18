@@ -162,23 +162,14 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
     let graph: WorkflowGraph
     let tools: [WorkflowToolDefinition]
     let defaults: [String:String]
-    let selections: [WorkflowModelResolution]
+    let selections: [WorkflowController.ScopedSelection]
     let target: UUID
     let mode: Int
     let slice: WorkflowScopeSlice
     let reusableIDs: Set<UUID>
     let runs: [WorkflowRun]
     var selection: WorkflowGraphSelection { Self.selection(target:target,mode:mode) }
-    @MainActor private static func resolutions(_ plan: WorkflowPlan, _ controller: WorkflowController) -> [WorkflowModelResolution] {
-        var result = [WorkflowModelResolution]()
-        for step in plan.steps {
-            for node in [step.node] + nestedSteps(step).map({ $0.node }) {
-                guard controller.registry.operation(node.operationID)?.definition.modelKind != nil else { continue }
-                if let item = controller.services.selection(for: node) { result.append(item) }
-            }
-        }
-        return result
-    }
+
     static func selection(target: UUID, mode: Int) -> WorkflowGraphSelection {
         switch mode { case 1: .only(target); case 2: .downstream(target,includingAnchor:true); case 3: .downstream(target,includingAnchor:false); default: .through(target) }
     }
@@ -188,7 +179,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         self.graph=graph;tools=controller.tools;defaults=controller.services.capturedModelDefaults()
         self.target=target;self.mode=mode; runs=controller.runs
         slice=try WorkflowScopePlanner.select(graph:graph,selection:Self.selection(target:target,mode:mode),tools:controller.tools,registry:controller.registry)
-        selections = Self.resolutions(slice.plan, controller)
+        selections = controller.modelSelections(in: slice.plan)
         reusableIDs = Set(slice.plan.steps.compactMap { step in
             guard case .call = step.kind,
                   controller.registry.operation(step.node.operationID)?.definition.permitsResultReuse(for: step.node) == true else { return nil }
@@ -198,7 +189,7 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
     @MainActor func isCurrent(in controller:WorkflowController) -> Bool {
         owner == ObjectIdentifier(controller) && project == controller.projectID && instance == controller.projectInstanceID
             && graph == controller.rootGraph && tools == controller.tools && defaults == controller.services.capturedModelDefaults()
-            && selections == Self.resolutions(slice.plan, controller)
+            && selections == controller.modelSelections(in: slice.plan)
             && controller.bodyPath.isEmpty && controller.canReadLibraryMetadata
             && (mode == 0 || runs == controller.runs)
     }
@@ -217,32 +208,37 @@ struct WorkflowWorkspaceRunDraft: Identifiable {
         let node: WorkflowNode
         let siblings: [WorkflowNode]
         let context: String
-        let depth: Int
+        let path: [WorkflowBodyLocation]
+        var depth: Int { path.count }
+        func resolution(in selections: [WorkflowController.ScopedSelection]) -> WorkflowModelResolution? {
+            selections.first { $0.path == path && $0.nodeID == node.id }?.resolution
+        }
     }
 
     /// The plan already contains tool bodies and both conditional branches.
     /// Describe them without predicting a branch, an iteration count or a cache hit.
     static func nestedSteps(_ step: WorkflowPlannedStep) -> [NestedStep] {
         var rows: [NestedStep] = []
-        func append(_ kind: WorkflowPlanStepKind, depth: Int) {
-            func body(_ plan: WorkflowPlan, _ key: String) {
+        func append(_ parent: WorkflowPlannedStep, path: [WorkflowBodyLocation]) {
+            func body(_ plan: WorkflowPlan, _ key: String, slot: String = "body") {
+                let location = path + [WorkflowBodyLocation(nodeID: parent.id, slot: slot)]
                 let siblings = plan.steps.map(\.node)
                 for child in plan.steps {
-                    rows.append(.init(node: child.node, siblings: siblings, context: key, depth: depth))
-                    append(child.kind, depth: depth + 1)
+                    rows.append(.init(node: child.node, siblings: siblings, context: key, path: location))
+                    append(child, path: location)
                 }
             }
-            switch kind {
+            switch parent.kind {
             case .call: break
             case .map(let plan, _): body(plan, "workflow.plan.each")
             case .loop(let plan, _, _, _): body(plan, "workflow.plan.iteration")
             case .invoke(_, let plan): body(plan, "workflow.plan.internal")
             case .branch(_, let yes, let no):
-                body(yes, "workflow.plan.match")
-                body(no, "workflow.plan.otherwise")
+                body(yes, "workflow.plan.match", slot: "then")
+                body(no, "workflow.plan.otherwise", slot: "otherwise")
             }
         }
-        append(step.kind, depth: 1)
+        append(step, path: [])
         return rows
     }
 

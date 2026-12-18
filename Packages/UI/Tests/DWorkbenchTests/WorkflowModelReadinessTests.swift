@@ -220,12 +220,12 @@ struct WorkflowModelReadinessTests {
             #expect(await fixture.validator.calls == 1)
             #expect(quick.explicitModelReadiness[identity] == .available)
             #expect(canvas.explicitModelReadiness[identity] == .available)
-            await quick.checkExplicitModelReadiness(for: [identity])
+            #expect(await quick.verifyPictureTarget(identity))
             #expect(await fixture.validator.calls == 1, "Unchanged cold demand reuses successful readiness")
             #expect(await fixture.engine.submissions == 0)
 
             try Data(repeating: 0x41, count: fixture.bytes.count + 1).write(to: fixture.model.appendingPathComponent("weights.bin"))
-            await quick.checkExplicitModelReadiness(for: [identity])
+            #expect(!(await quick.verifyPictureTarget(identity)))
             #expect(quick.explicitModelReadiness[identity] == .unavailable,
                     "A changed required file must revoke the cached ready state")
             #expect(await fixture.engine.submissions == 0)

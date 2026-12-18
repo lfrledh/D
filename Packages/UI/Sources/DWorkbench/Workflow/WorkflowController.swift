@@ -313,7 +313,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     var hasUnwrittenChanges: Bool { readOnlyReason == nil && contentGeneration != savedContentGeneration }
 
     public func prepareForClose(discardEdits: Bool = false) async throws {
-        guard !isRunning, !toolPublicationBusy, !collectionWriting, !collectingAssets, !services.hasPendingSaves else { throw WorkflowIssue("请先取消运行或恢复待保存结果。", code: "workflow.issue.cancelOrRecoverSave") }
+        guard !isRunning, !toolPublicationBusy, !collectionWriting, !collectingAssets, !copyingCollection, !services.hasPendingSaves else { throw WorkflowIssue("请先取消运行或恢复待保存结果。", code: "workflow.issue.cancelOrRecoverSave") }
         closing = true
         do { if readOnlyReason == nil && !discardEdits { try await persist() } }
         catch { closing = false; throw error }
@@ -430,8 +430,19 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
             let existed = manifest.assets.contains(where: { $0.id == request.source.assetID })
             let copy = try await target.copyWorkflowAsset(request.source, from: source)
-            guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
-            try await setCollected([.asset(copy)], collected: true, owner: owner)
+            // Once a cross-project publication has committed, "cancelled"
+            // would hide the retained asset. A retry verifies and reuses it.
+            guard !Task.isCancelled, isCurrent() else {
+                if source !== target && !existed {
+                    return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"))
+                }
+                return .cancelled(request)
+            }
+            do {
+                try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent)
+            } catch is CancellationError where source !== target && !existed {
+                return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"))
+            }
             await refreshAssets()
             return .saved(request, destination: copy, reused: source === target || existed)
         } catch is CancellationError { return .cancelled(request) }
@@ -439,7 +450,8 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     private var copyingCollection = false
 
-    public func setCollected(_ sources: [WorkflowLibrarySource], collected: Bool, owner: WorkflowAssetLibraryOwner) async throws {
+    public func setCollected(_ sources: [WorkflowLibrarySource], collected: Bool, owner: WorkflowAssetLibraryOwner,
+                             isCurrent: () -> Bool = { true }) async throws {
         guard assetLibraryOwner == owner, canEditLibraryMetadata, !collectionWriting, readOnlyReason == nil, let baseline = assetCollection else {
             throw WorkflowIssue("Project asset library is not ready.", code: "container.issue.targetChanged")
         }
@@ -451,6 +463,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canEditLibraryMetadata, projectID == project, projectInstanceID == instance, assetCollection == baseline else {
             throw WorkflowIssue("Asset collection target changed.", code: "container.issue.targetChanged")
         }
+        guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
         let next = try await services.store.setAssetCollection(sources, collected: collected, expected: baseline)
         if next != baseline {
             collectionUndo.append(baseline); if collectionUndo.count > 50 { collectionUndo.removeFirst() }
@@ -1171,6 +1184,50 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             }
         }, changesConfiguration: false)
     }
+    /// A read-only selection for one occurrence in a preflight. A tool can
+    /// occur twice with identical node IDs, so the parent slots are required.
+    public struct ScopedSelection: Equatable, Sendable {
+        public let projectID: UUID?
+        public let instanceID: UUID?
+        public let rootID: UUID
+        public let rootRevision: UUID
+        public let graphID: UUID
+        public let graphRevision: UUID
+        public let path: [WorkflowBodyLocation]
+        public let nodeID: UUID
+        public let operationID: String
+        public let resolution: WorkflowModelResolution
+    }
+
+    public func modelSelections(in plan: WorkflowPlan) -> [ScopedSelection] {
+        var result = [ScopedSelection]()
+        func visit(_ body: WorkflowPlan, path: [WorkflowBodyLocation]) {
+            for step in body.steps {
+                let node = step.node
+                if registry.operation(node.operationID)?.definition.modelKind != nil,
+                   let value = services.selection(for: node) {
+                    result.append(.init(projectID: projectID, instanceID: projectInstanceID,
+                        rootID: plan.graphID, rootRevision: plan.graphRevision,
+                        graphID: body.graphID, graphRevision: body.graphRevision, path: path,
+                        nodeID: node.id, operationID: node.operationID, resolution: value))
+                }
+                func child(_ target: WorkflowPlan, _ slot: String) {
+                    visit(target, path: path + [.init(nodeID: node.id, slot: slot)])
+                }
+                switch step.kind {
+                case .call: break
+                case .map(let inner, _), .loop(let inner, _, _, _), .invoke(_, let inner):
+                    child(inner, "body")
+                case .branch(_, let yes, let no):
+                    child(yes, "then")
+                    child(no, "otherwise")
+                }
+            }
+        }
+        visit(plan, path: [])
+        return result
+    }
+
     public func modelSelectionTarget(nodeID: UUID? = nil) -> WorkflowModelSelectionTarget? {
         guard canEditCanvas, let graph else { return nil }
         let candidate = nodeID == nil ? selectedNode : graph.nodes.first { $0.id == nodeID }

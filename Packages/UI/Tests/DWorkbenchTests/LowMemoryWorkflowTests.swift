@@ -236,6 +236,34 @@ struct LowMemoryWorkflowTests {
         try await store.close(); await runtime.shutdown()
     }
 
+    @Test func declinedPressureStopsQuickAttemptsAfterPartialText() async throws {
+        let store = try await ProjectStore.create(at: root(), name: "Pressure save recovery")
+        let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Save." + UUID().uuidString)))
+        let backend = MemoryRecordBackend(), probe = WorkflowPressureProbe()
+        await backend.pressure { if await backend.calls == 1 { await probe.warn() } }
+        let runtime = try InferenceRuntime(backends: [backend], configuration: .init(memoryBudgetBytes: 100),
+            observeMemoryPressure: { await probe.observe($0) })
+        let service = service(store: store, runtime: runtime, owner: owner)
+        let quick = QuickGenerationController(store: store) { service }
+        await quick.load()
+        quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "text:fixture")
+        let draft = try #require(quick.draft)
+        quick.setParameter("maximumOutputTokens", value: .integer(256), draftID: draft.id)
+        quick.setAttempts(3, draftID: draft.id)
+        try #require(quick.draft?.attempts == 3 && quick.canStart)
+        quick.start()
+        for _ in 0..<3000 where owner.pendingPressureRetry == nil { try await Task.sleep(for: .milliseconds(1)) }
+        let proposal = try #require(owner.pendingPressureRetry)
+        #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: false))
+        await quick.waitForCompletion()
+        #expect(await backend.calls == 1)
+        #expect(quick.state.runs.count == 1)
+        #expect(quick.state.runs.first?.languageEnd?.cause == .pressureStopped)
+        #expect(quick.presentedLanguageResult?.rawText == "preserved partial")
+        await runtime.shutdown()
+        try await store.close()
+    }
+
     @Test func quickPressureSaveRecoveryNeverAutomaticallyRetriesInference() async throws {
         let store = try await ProjectStore.create(at: root(), name: "Pressure save recovery")
         let owner = LowMemoryDecisionStore(settings: try #require(UserDefaults(suiteName: "D.Pressure.Save." + UUID().uuidString)))

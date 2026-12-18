@@ -1296,6 +1296,21 @@ public final class ProjectSession {
         let bookmark: Data
     }
     public private(set) var exportLocation: ExportLocation = .unset
+    public enum ExportInvalidReason: Sendable, Equatable {
+        case unreadableGrant, accessUnavailable, differentDirectory, notWritable
+    }
+    public struct ExportAccess: Sendable, Equatable {
+        public let saved: ExportLocation
+        public let invalidReason: ExportInvalidReason?
+        public let activeName: String?
+        public let version: UUID?
+    }
+    public var exportAccess: ExportAccess {
+        let name = workflow?.services.destination?.lastPathComponent
+        return .init(saved: exportLocation, invalidReason: invalidExportReason,
+                     activeName: name?.isEmpty == false ? name : nil, version: workflow?.destinationVersion)
+    }
+    private var invalidExportReason: ExportInvalidReason?
     private var destinationIntent = UUID()
     private var exportKey: String? {
         guard let store, let instance = manifest?.effectiveInstanceID,
@@ -1303,22 +1318,64 @@ public final class ProjectSession {
         return "D.LocalExport.v1." + instance.uuidString + "." + entity
     }
     private func restoreWorkflowDestination(_ controller: WorkflowController) async {
-        guard let key = exportKey, let data = settings.data(forKey: key),
-              let saved = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else { return }
+        guard let key = exportKey, let data = settings.data(forKey: key) else { return }
+        guard let saved = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else {
+            exportLocation = .invalid("")
+            invalidExportReason = .unreadableGrant
+            return
+        }
         exportLocation = .invalid(saved.name)
+        invalidExportReason = .accessUnavailable
         let token = destinationIntent
         guard let lease = try? await access.restore(saved.bookmark, requireCurrent: true) else { return }
         guard token == destinationIntent, workflow === controller, exportKey == key, !closePending,
               !controller.isRunning, !controller.isSaving,
-              saved.identity == (try? WorkflowDirectoryIdentity.read(lease.url)),
-              FileManager.default.isWritableFile(atPath: lease.url.path) else {
+              let currentIdentity = try? WorkflowDirectoryIdentity.read(lease.url) else {
             await access.release(lease)
             return
         }
+        guard saved.identity == currentIdentity else {
+            invalidExportReason = .differentDirectory
+            await access.release(lease)
+            return
+        }
+        guard FileManager.default.isWritableFile(atPath: lease.url.path) else {
+            invalidExportReason = .notWritable
+            await access.release(lease)
+            return
+        }
+        invalidExportReason = nil
         workflowDestinationLease = lease
         controller.setDestination(lease.url)
         exportLocation = .remembered(lease.url.lastPathComponent)
     }
+    /// Check an existing lease at explicit entry points, never from a view body.
+    /// A once-only choice can differ from the saved folder even if names match.
+    public func recheckWorkflowDestination() async {
+        guard let controller = workflow, !controller.isRunning, !controller.isSaving,
+              !isChangingProject, !closePending, let url = controller.services.destination,
+              let lease = workflowDestinationLease, lease.url == url else { return }
+        let intent = destinationIntent, version = controller.destinationVersion
+        let expected = controller.services.destinationIdentity
+        let reason = await Task.detached(priority: .userInitiated) { () -> ExportInvalidReason? in
+            guard let actual = try? WorkflowDirectoryIdentity.read(url) else { return .accessUnavailable }
+            guard actual == expected else { return .differentDirectory }
+            return FileManager.default.isWritableFile(atPath: url.path) ? nil : .notWritable
+        }.value
+        guard let reason, !Task.isCancelled, workflow === controller, intent == destinationIntent,
+              version == controller.destinationVersion, !controller.isRunning, !controller.isSaving,
+              !isChangingProject, !closePending else { return }
+        if let key = exportKey, let data = settings.data(forKey: key),
+           let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data),
+           grant.identity == expected {
+            exportLocation = .invalid(grant.name)
+            invalidExportReason = reason
+        }
+        workflowDestinationLease = nil
+        controller.clearDestination()
+        await access.release(lease)
+    }
+
     public func selectWorkflowDestination(at url: URL, remember: Bool = false) async {
         guard !isBusy, !isChangingProject, !closePending, let controller = workflow,
               controller.readOnlyReason == nil else { return }
@@ -1336,6 +1393,7 @@ public final class ProjectSession {
                     let grant = LocalExportGrant(name: lease.url.lastPathComponent, identity: identity, bookmark: lease.bookmark)
                     let data = try JSONEncoder().encode(grant)
                     settings.set(data, forKey: key)
+                    invalidExportReason = nil
                     exportLocation = .remembered(grant.name)
                 }
                 let previous = workflowDestinationLease
@@ -1352,6 +1410,7 @@ public final class ProjectSession {
         guard let key = exportKey, !isBusy, !isChangingProject, !closePending, let controller = workflow else { return }
         destinationIntent = UUID()
         settings.removeObject(forKey: key)
+        invalidExportReason = nil
         exportLocation = .unset
         let previous = workflowDestinationLease
         workflowDestinationLease = nil
@@ -1977,6 +2036,18 @@ public final class ProjectSession {
     /// Passing identities requests only visible Quick/graph dependencies. The
     /// no-argument form is the deliberate full-library inspection.
     public func checkExplicitModelReadiness(for identities: Set<String>? = nil) async {
+        await checkExplicitModelReadiness(for: identities, onVerified: { _ in })
+    }
+
+    /// A previous .available observation is not a result of this check.
+    public func verifyPictureTarget(_ identity: String) async -> Bool {
+        var verified = false
+        await checkExplicitModelReadiness(for: [identity]) { verified = $0 == identity }
+        return verified
+    }
+
+    private func checkExplicitModelReadiness(for identities: Set<String>?,
+                                             onVerified: @MainActor (String) -> Void) async {
         guard let session, let capturedStore = store, !isChangingProject, !closePending else { return }
         let generation = modelReadinessGeneration
         var choices = explicitModelChoices.filter { identities?.contains($0.id) ?? true }
@@ -2123,6 +2194,7 @@ public final class ProjectSession {
                       workflowBindingMatches(choice, installation: checkedInstallation, bookmark: checkedBookmark),
                       store === capturedStore, modelReadinessGeneration == generation else { return }
                 explicitModelReadiness[choice.id] = .available; modelIssue(nil, identity: choice.id)
+                onVerified(choice.id)
             } catch is CancellationError { return
             } catch {
                 guard !Task.isCancelled, modelReadinessRequests[choice.id] == request,
@@ -3476,6 +3548,7 @@ public final class ProjectSession {
             textModelState = .choose
             await access.release(modelLease)
             destinationIntent = UUID()
+            invalidExportReason = nil
             exportLocation = .unset
             await access.release(workflowDestinationLease)
             workflowDestinationLease = nil

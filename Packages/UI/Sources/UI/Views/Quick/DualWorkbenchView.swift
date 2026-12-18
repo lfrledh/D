@@ -142,10 +142,11 @@ public struct DualWorkbenchView: View {
         let session: ChatSession
         let temporary: Bool
         var intent: UUID
-        let originals: [QuickDraft]
+        var originals: [QuickDraft]
         let navigation: QuickNavigationState?
         let text: String
     }
+    @State private var pictureCheck: UUID?
     @State private var pendingPicture: PendingPicture?
     @State private var pictureConfirmation: PendingPicture?
 
@@ -177,6 +178,7 @@ public struct DualWorkbenchView: View {
               quick.textPresentation == .chat, usesTemporaryChat == pendingPicture.temporary,
               quick.state.navigation == pendingPicture.navigation, quick.state.drafts == pendingPicture.originals
         else { self.pendingPicture = nil; return }
+        pictureCheck = nil
         self.pendingPicture = pendingPicture
         selectCategory(.image)
         applyPicturePrompt()
@@ -185,11 +187,33 @@ public struct DualWorkbenchView: View {
     private func applyPicturePrompt() {
         guard let pendingPicture else { return }
         guard matchesSource(pendingPicture), quick.category == .image else { self.pendingPicture = nil; return }
-        guard let draft = quick.draft, draft.node.parameters["modelID"]?.string?.isEmpty == false else { return }
+        guard let draft = quick.draft, let id = draft.node.parameters["modelID"]?.string, !id.isEmpty else { return }
         self.pendingPicture = nil
         if let original = pendingPicture.originals.first(where: { $0.id == draft.id }), original != draft { return }
-        do { _ = try quick.transferImagePrompt(pendingPicture.text, to: draft) }
-        catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        let owner = quickModel.projectSession
+        let operation = draft.node.operationID
+        let token = UUID()
+        let before = owner.workflowSelection(operation: operation, manual: id).installation
+        let selected = owner.workflowInstallationID(for: id)
+        pictureCheck = token
+        Task { @MainActor in
+            let ok = await owner.verifyPictureTarget(id)
+            guard pictureCheck == token else { return }
+            pictureCheck = nil
+            guard !Task.isCancelled, matchesSource(pendingPicture), quick.category == .image,
+                  quick.draft == draft, quickModel.projectSession === owner, owner.currentStore === quick.store,
+                  owner.workflowInstallationID(for: id) == selected else { return }
+            let now = owner.workflowSelection(operation: operation, manual: id)
+            guard before == now.installation else { return }
+            guard ok, now.blocker == nil, owner.supportsQuick(operationID: operation,
+                    identity: id, category: .image, conversation: false) else {
+                self.pendingPicture = pendingPicture
+                if !libraryVisible && !library.isPresented { openModelChoices(.image) }
+                return
+            }
+            do { _ = try quick.transferImagePrompt(pendingPicture.text, to: draft) }
+            catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        }
     }
 
     private func selectCategory(_ category: QuickCategory) {
@@ -473,6 +497,7 @@ public struct DualWorkbenchView: View {
                 }
                 guard let operation = route(choice) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
                 if !preservingConfiguration { try selectModel(operation: operation, identity: choice.id); navigate(to: .quick) }
+                else if controller.category == .image, pendingPicture != nil { applyPicturePrompt() }
                 returnToLibrary = false; library.isPresented = false
                 await refreshLibrary(checkModels: false)
             } catch is CancellationError { } catch { library.report(error, context: library.managementText("operationFailed")) }
@@ -502,6 +527,7 @@ public struct DualWorkbenchView: View {
                 let choice = WorkflowModelChoice(id: item.identity, kind: kind, displayName: item.title)
                 guard let operation = route(choice) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
                 if !preservingConfiguration { try selectModel(operation: operation, identity: choice.id); navigate(to: .quick) }
+                else if controller.category == .image, pendingPicture != nil { applyPicturePrompt() }
                 returnToLibrary = false; library.isPresented = false
                 await refreshLibrary(checkModels: false)
             } catch { library.report(error, context: library.managementText("operationFailed")) }
@@ -1058,11 +1084,11 @@ public struct DualWorkbenchView: View {
             if pendingPicture?.intent != current { pendingPicture = nil }
             pictureConfirmation = nil
         }
-        .onChange(of: entry) { _, _ in pendingPicture = nil; pictureConfirmation = nil }
-        .onChange(of: ObjectIdentifier(quick)) { _, _ in pendingPicture = nil; pictureConfirmation = nil }
+        .onChange(of: entry) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil }
+        .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil }
         .onChange(of: quick.category) { _, category in
             pictureConfirmation = nil
-            if category != .image { pendingPicture = nil }
+            if category != .image { pendingPicture = nil; pictureCheck = nil }
         }
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
@@ -1473,7 +1499,11 @@ public struct DualWorkbenchView: View {
                                 arguments: quick.errorArguments)
         }
         if !automatic { quickModel.projectSession.preferWorkflowModel(identity, operation: operation, quick: true) }
-        if quick.category == .image { applyPicturePrompt() }
+        if quick.category == .image {
+            // Accept only the synchronous selection delta guarded above.
+            pendingPicture?.originals = quick.state.drafts
+            applyPicturePrompt()
+        }
         else { applySelectedModelToChat() }
     }
     private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {

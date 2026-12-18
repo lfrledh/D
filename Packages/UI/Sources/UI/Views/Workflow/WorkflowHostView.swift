@@ -314,7 +314,11 @@ struct WorkflowHostView: View {
     }
     static func chooseDestination(_ controller: WorkflowController, model: WorkbenchModel, language languageStore: UILanguageStore?) async {
         guard model.projectSession.workflow === controller, controller.readOnlyReason == nil, !model.isBusy, !model.isChangingProject else { return }
-        let session = model.projectSession, version = controller.destinationVersion
+        let session = model.projectSession
+        await session.recheckWorkflowDestination()
+        guard !Task.isCancelled, session.workflow === controller, controller.readOnlyReason == nil,
+              !model.isBusy, !model.isChangingProject else { return }
+        let version = controller.destinationVersion
         let saved: String?
         switch session.exportLocation {
         case .unset: saved = nil

@@ -3546,6 +3546,7 @@ extension ProjectStore {
         }
         var next = expected; try next.set(sources, collected: collected)
         if next == expected { return next }
+        try Task.checkCancellation()
         archive.assetCollection = next; archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets)
         return next
@@ -4965,7 +4966,9 @@ extension ProjectStore {
         if source === self { _ = try workflowData(reference); return reference }
         var visited: [WorkflowAssetReference: WorkflowAssetReference] = [:]
         var active = Set<WorkflowAssetReference>()
+        var published = false
         func copy(_ ref: WorkflowAssetReference) async throws -> WorkflowAssetReference {
+            try Task.checkCancellation()
             if let existing = visited[ref] { return existing }
             guard visited.count + active.count < 128, active.insert(ref).inserted else { throw WorkflowIssue("素材来源循环或超过一次复制的安全范围。", code: "project.failure.assetSourceCopyScopeExceeded") }
             defer { active.remove(ref) }
@@ -5012,14 +5015,19 @@ extension ProjectStore {
                       existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("复制期间目标身份已有不同来源，未替换。", code: "project.failure.copyDestinationIdentityOriginChanged") }
                 _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
+            try Task.checkCancellation()
             let result = try publishWorkflowAsset(data: data, mediaType: snapshot.asset.mediaType,
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
                 copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image)
+            published = true
             visited[ref] = result.record.reference; return result.record.reference
         }
-        return try await copy(reference)
+        do { return try await copy(reference) }
+        catch is CancellationError where published {
+            throw WorkflowIssue("Cancelled after publishing dependencies.", code: "workflow.issue.collectionCopyRetained")
+        }
     }
     private func workflowCopySnapshot(_ ref: WorkflowAssetReference) throws -> (data: Data, asset: ProjectAsset, record: WorkflowAssetRecord) {
         let data = try workflowData(ref)

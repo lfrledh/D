@@ -1920,6 +1920,10 @@ public struct WorkflowCanvasView: View {
             runSettingsVisible = false
             Task { @MainActor in
                 guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller) else { return }
+                if let session = viewerModel?.projectSession, session.workflow === controller {
+                    await session.recheckWorkflowDestination()
+                    guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller) else { return }
+                }
                 let issue = await controller.previewIssue(in: draft.slice, allowReuse: mode == 0 && !batch)
                 guard workspaceDraft?.id == draft.id, draft.isCurrent(in: controller), batch == runOptions.batch else { return }
                 workspaceDraft?.blocker = issue
