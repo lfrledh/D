@@ -34,7 +34,7 @@ public enum WorkflowExamples {
             connections: [connect(prompt, generate, targetPort: "prompt"), connect(generate, candidates),
                 .init(sourceNode: candidates.id, sourcePort: "successful", targetNode: preview.id)],
             layout: [place(prompt, 0, 0), place(generate, 280, 0),
-                     place(candidates, 560, 0), place(preview, 840, 0)])
+                     place(candidates, 560, 0), .init(nodeID: preview.id, x: 870, y: 0, width: 300)])
     }
 
     public static func imageContainerReview(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {

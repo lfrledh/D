@@ -1185,13 +1185,20 @@ private struct WorkflowConnectionInteraction: View {
         let ends = WorkflowConnectionGeometry.endpoints(for: connection,
             geometry: geometry, portCenters: portCenters, nodeFrames: nodeFrames)
         let middle = CGPoint(x: (ends.start.x + ends.end.x) / 2, y: (ends.start.y + ends.end.y) / 2)
-        WorkflowConnectionReceiver(path: hit.cgPath, midpoint: middle,
-            canDisconnect: canDisconnect,
-            cutAvailable: WorkflowConnectionGeometry.canShowCut(at: middle,
-                portCenters: Array(portCenters.values), controls: controlBounds + Array(nodeFrames.values)), label: label,
+        // AppKit also exports the representable's frame to accessibility. Keep
+        // the host itself local to the stroke and cut button, in canvas points.
+        let cut = WorkflowConnectionGeometry.canShowCut(at: middle,
+            portCenters: Array(portCenters.values), controls: controlBounds + Array(nodeFrames.values))
+        let bounds = hit.boundingRect.union(CGRect(x: middle.x - 13, y: middle.y - 13, width: 26, height: 26)).integral
+        let local = hit.applying(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+        WorkflowConnectionReceiver(path: local.cgPath,
+            midpoint: CGPoint(x: middle.x - bounds.minX, y: middle.y - bounds.minY),
+            canDisconnect: canDisconnect, cutAvailable: cut, label: label,
             disconnectTitle: workflowText(language, "workflow.connection.disconnect", fallback: "断开连接"),
             identifier: "workflow-connection-" + connection.id.uuidString,
             onSelect: onSelect, onDisconnect: onDisconnect)
+            .frame(width: bounds.width, height: bounds.height)
+            .offset(x: bounds.minX, y: bounds.minY)
     }
 }
 

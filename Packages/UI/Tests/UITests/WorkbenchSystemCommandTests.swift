@@ -19,6 +19,10 @@ import Testing
     #expect(graph.nodes[1].parameters["count"] == .integer(1))
     let target = try #require(graph.nodes.last)
     let plan = try WorkflowPlanCompiler(registry: .standard).compile(graph, target: target.id)
+    for (lhs, rhs) in zip(graph.layout, graph.layout.dropFirst()) {
+        let gap = rhs.x - lhs.x - ((lhs.width ?? 240) + (rhs.width ?? 240)) / 2
+        #expect(gap >= 40)
+    }
     #expect(plan.steps.count == 4)
     #expect(!plan.steps.contains { $0.effect == .externalExport })
     #expect(WorkflowRunEndpoint.resolve(nil, ids: graph.nodes.map(\.id), sources: Set(graph.connections.map(\.sourceNode))) == target.id)
