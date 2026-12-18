@@ -24,6 +24,13 @@ import Testing
     #expect(WorkflowRunEndpoint.resolve(nil, ids: graph.nodes.map(\.id), sources: Set(graph.connections.map(\.sourceNode))) == target.id)
 }
 
+@Test func startPickerRanksVerifiedBeforeEstimatedAndUnknown() {
+    #expect(PickerModelFacts.rank(installed: true, estimate: 128, physical: 16) == 0)
+    #expect(PickerModelFacts.rank(installed: false, estimate: 8, physical: 16) == 1)
+    #expect(PickerModelFacts.rank(installed: false, estimate: nil, physical: 16) == 2)
+    #expect(PickerModelFacts.rank(installed: false, estimate: 128, physical: 16) == 3)
+}
+
 @Test func startWorkflowRunEndpoints() {
     let a = UUID(), b = UUID(), c = UUID()
     #expect(WorkflowRunEndpoint.resolve(nil, ids: [], sources: []) == nil)

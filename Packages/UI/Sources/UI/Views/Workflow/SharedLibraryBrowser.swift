@@ -527,19 +527,21 @@ public struct SharedLibraryBrowser: View {
     private var captureFileImport: (() -> WorkbenchAssetImportCommand?)?
     private var headerOnly = false
     private var selectingQuickModel = false
+    private var pickerInventory: ModelLibrarySnapshot?
 
     private var downloadNeeded: (String, String) -> Bool = { _, _ in false }
     private var pickerIdentity: String?
     private var preferredOperation: String?
     private var acceptsFunction: (String, String) -> Bool = { _, _ in true }
     private var requiresFiles: (String) -> Bool = { _ in false }
-    func quickModelSelection(_ value: Bool, current: String? = nil,
+    func quickModelSelection(_ value: Bool, current: String? = nil, inventory: ModelLibrarySnapshot? = nil,
                              preferred: String? = nil,
                              download: @escaping (String, String) -> Bool = { _, _ in false },
                              accepts: @escaping (String, String) -> Bool = { _, _ in true },
                              needsFiles: @escaping (String) -> Bool = { _ in false }) -> Self {
         var copy = self
         copy.selectingQuickModel = value
+        copy.pickerInventory = inventory
         if value { copy.downloadNeeded = download; copy.pickerIdentity = current; copy.preferredOperation = preferred; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
         return copy
     }
@@ -884,6 +886,7 @@ public struct SharedLibraryBrowser: View {
         HStack(spacing: 8) {
             Button(action: onClose) { Label(word("back", "返回"), systemImage: "chevron.left") }
                 .accessibilityIdentifier("shared-library-close")
+            if !selectingQuickModel {
             VStack(alignment: .leading, spacing: 2) {
                 Text(layoutText(language, allowsImport ? "assetLibrary" : "nodeLibrary")).font(.headline).lineLimit(1)
                 Text(scopeDescription.isEmpty ? word("registered", "已登记条目") : scopeDescription).font(.caption2).foregroundStyle(.secondary)
@@ -900,6 +903,7 @@ public struct SharedLibraryBrowser: View {
                 .disabled(!store.canUndo).help(word("undo", "撤销")).accessibilityLabel(word("undo", "撤销")).workbenchHelp("MENU-LIBRARY-UNDO")
             Button { perform { try store.redo() } } label: { Image(systemName: "arrow.uturn.forward") }
                 .disabled(!store.canRedo).help(word("redo", "重做")).accessibilityLabel(word("redo", "重做")).workbenchHelp("MENU-LIBRARY-REDO")
+            }
         }.buttonStyle(WorkbenchGlassButtonStyle()).padding(.horizontal, 12).padding(.vertical, 10)
     }
 
@@ -914,7 +918,7 @@ public struct SharedLibraryBrowser: View {
     private var compactBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             searchControls
-            if !validSelection.isEmpty { bulkControls }
+            if !selectingQuickModel && !validSelection.isEmpty { bulkControls }
             WorkbenchScrollView {
                 LazyVStack(spacing: canvasNodeList ? WorkbenchDesign.Space.segmentGap : WorkbenchDesign.Space.iconLabelGap) {
                     if canvasMode == .nodes { modelGroups }
@@ -926,7 +930,7 @@ public struct SharedLibraryBrowser: View {
                     else { ForEach(visible) { entry in entryRow(entry, compact: true) } }
                 }.padding(.bottom, 16)
             }.scrollPosition(navigationScroll)
-            searchFooter
+            if !selectingQuickModel { searchFooter }
         }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 16).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1053,12 +1057,20 @@ public struct SharedLibraryBrowser: View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
         let modes = state.modelGroupsCache.tree(models, language: language)
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
-            if !selectingQuickModel { modelTypeFilter }
+            if selectingQuickModel {
+                let sorted = models.map { ($0, PickerModelFacts(entry: $0, inventory: pickerInventory)) }
+                    .sorted { $0.1.rank < $1.1.rank }
+                ForEach(sorted, id: \.0.id) { entry, facts in
+                    modelCard(entry, facts: facts).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+            modelTypeFilter
             ForEach(modes) { mode in
                 if state.modelModality == nil { Text(mode.title).font(canvasNodeList ? sidebarFont(WorkbenchDesign.Font.caption, weight: .semibold) : .title3).foregroundStyle(canvasNodeList ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)).frame(maxWidth: .infinity, alignment: .leading) }
                 ForEach(mode.children?.contains(where: { $0.entry != nil }) == true ? [mode] : mode.children ?? []) { group in
                     modelFamily(group)
                 }
+            }
             }
             if models.isEmpty { Text(word("empty", "没有符合条件的条目")).foregroundStyle(.secondary) }
         }.scrollTargetLayout().frame(maxWidth: .infinity, alignment: .leading)
@@ -1092,12 +1104,12 @@ public struct SharedLibraryBrowser: View {
            symbolProvider: { CreatorMode(rawValue: $0)?.symbol ?? "square.grid.2x2" },
            measurementScope: "shared-library-model-filter")
     }
-    private func modelCard(_ entry: SharedLibraryBrowserEntry) -> some View {
+    private func modelCard(_ entry: SharedLibraryBrowserEntry, facts: PickerModelFacts? = nil) -> some View {
         let identity: String? = { if case .operation(_, let id) = entry.selection { return id }; return nil }()
         return SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
             readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
             currentModel: pickerIdentity != nil && pickerIdentity == identity,
-            pickerTitle: useTitle(entry), permitted: modelFunctions(entry),
+            pickerTitle: useTitle(entry), facts: facts, permitted: modelFunctions(entry),
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
             choose: { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id },
             info: { selectedKeys = [entry.id]; focusedKey = entry.id; compactDetailKey = entry.id },
@@ -1110,7 +1122,7 @@ public struct SharedLibraryBrowser: View {
                 guard let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries), SharedLibraryBrowserLogic.allows(selectingQuickModel ? .use : .add, entry: current) else { return word("unavailable", "当前不可用") }
                 return selectingQuickModel ? nil : insertionIssue(current)
             }, prepare: { dispatch(.prepare, key: entry.id) },
-            prepareTitle: SharedLibraryBrowserLogic.allows(.prepare, entry: entry) ? prepareLabel(for: entry) : nil)
+            prepareTitle: !needsDownload(entry) && SharedLibraryBrowserLogic.allows(.prepare, entry: entry) ? prepareLabel(for: entry) : nil)
             .focusable().focused($entryKeyboardFocus, equals: entry.id).focusEffectDisabled()
             .workbenchContextMenu(beforeOpen: { selectForMenu(entry) }) { resourceActions(entry) }
     }
@@ -1251,8 +1263,10 @@ public struct SharedLibraryBrowser: View {
     private var results: some View {
         VStack(alignment: .leading, spacing: 12) {
             searchControls
-            Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
-            bulkControls
+            if !selectingQuickModel {
+                Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
+                bulkControls
+            }
             if (canvasMode == .nodes && scope != .kind(.component)) || (canvasMode == nil && scope == .kind(.model)) {
                 WorkbenchScrollView { modelGroups.padding(.bottom, 16) }.scrollPosition(navigationScroll)
             } else if canvasMode == .programs, query.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1270,7 +1284,7 @@ public struct SharedLibraryBrowser: View {
                     ForEach(visible) { entry in entryRow(entry, compact: false).tag(entry.id) }
                 }.listStyle(.plain).contentMargins(.bottom, 16, for: .scrollContent).scrollPosition(navigationScroll).accessibilityIdentifier("shared-library-results")
             }
-            searchFooter
+            if !selectingQuickModel { searchFooter }
         }.padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 16)
     }
 

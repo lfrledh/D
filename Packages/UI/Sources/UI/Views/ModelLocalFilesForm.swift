@@ -134,7 +134,7 @@ struct ModelLocalFilesForm: View {
             }
             if initialInspectionID != nil { ProgressView() }
             if model.globalOperation != nil { ProgressView(); Button(t("cancel")) { model.cancelImport() } }
-            if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
         }
         .background(WorkbenchChildFileDrop(enabled: knownSource == nil && copyingModelID == nil && surfaceActive &&

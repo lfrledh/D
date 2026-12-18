@@ -196,6 +196,7 @@ public struct DualWorkbenchView: View {
         var category: QuickCategory
         var resources: [String]
         var choices: [String]
+        var verified: [String]
         var draft: String?
     }
 
@@ -214,11 +215,12 @@ public struct DualWorkbenchView: View {
         }
         return SelectionOpportunity(project: ObjectIdentifier(owner), controller: ObjectIdentifier(quick),
             session: chat?.state.selectedSessionID, category: quick.category, resources: installationStates,
-            choices: owner.explicitModelChoices.map(\.id), draft: quick.draft?.id)
+            choices: owner.explicitModelChoices.map(\.id),
+            verified: owner.explicitModelReadiness.filter { $0.value == .available }.keys.sorted(), draft: quick.draft?.id)
     }
 
     private func chooseOnlyInstalledModel() async {
-        guard let intent = selectionOpportunity, intent.category == .text, let snapshot = library.snapshot else { return }
+        guard let intent = selectionOpportunity, let snapshot = library.snapshot else { return }
         let owner = selectionModel.projectSession, store = owner.currentStore, currentChat = chat
         var operations: [String: String] = [:], counts: [String: Int] = [:]
         for entry in libraryEntries(forCanvas: false) {
@@ -239,8 +241,17 @@ public struct DualWorkbenchView: View {
               chat === currentChat, owner.explicitModelReadiness[id] == .available,
               library.snapshot?.uniqueRunnableResource(identity: id)?.record.id == installation else { return }
         do {
-            try selectModel(operation: operation, identity: id, chatOnly: true)
+            try selectModel(operation: operation, identity: id, chatOnly: intent.category == .text)
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+    }
+
+    private func pickerTitle(_ category: QuickCategory) -> String {
+        switch category {
+        case .image: workflowText(language, "start.picker.image")
+        case .video: workflowText(language, "start.picker.video")
+        case .audio: workflowText(language, "start.picker.audio")
+        case .text: workflowText(language, "start.picker.text")
+        }
     }
 
     private func openModelChoices(_ category: QuickCategory) {
@@ -823,7 +834,7 @@ public struct DualWorkbenchView: View {
             }
         }
         .onChange(of: libraryVisible) { _, shown in if shown { model.beginNavigationIntent() } }
-        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory != nil ? workflowText(language, "quick.action.chooseModel") : CommonText.library.text(language),
+        .workbenchSheet(isPresented: $libraryVisible, title: modelPickerCategory.map { pickerTitle($0) } ?? CommonText.library.text(language),
             size: .init(width: expandedLibraryMode == .nodes ? 1160 : 840), positionID: modelPickerCategory == nil ? "library" : "picker", onDismiss: finishLibraryDismissal) {
             VStack(spacing: 0) {
                 if !libraryOwner(forCanvas: expandedLibraryForCanvas).projectSession.explicitModelChecking.isEmpty {
@@ -935,6 +946,13 @@ public struct DualWorkbenchView: View {
         workspacePanels
         .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), positionID: library.workspace == "downloads" ? "downloads" : "models", onDismiss: restoreLibraryIfNeeded) {
             ModelLibraryView(model: library)
+                .startModelPicker(returnAfterDownload: returnToLibrary && modelPickerCategory != nil,
+                                  recommend: entry == .quick && library.selectionAction == nil ? {
+                    openModelChoices(quick.category)
+                    libraryVisible = false
+                    returnToLibrary = true
+                    library.isPresented = false
+                } : nil)
             .workbenchPresentation(state: automaticQuickModel.chatDisplaySettings)
         }
 
@@ -1097,6 +1115,7 @@ public struct DualWorkbenchView: View {
                 annotationSave: libraryAnnotationSave)
                 .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
+                    inventory: forCanvas || modelPickerCategory == nil ? nil : library.snapshot,
                     preferred: quick.category == .text && quick.textPresentation == .chat
                         ? chat?.selectedSession?.configuration?.operationID : quick.draft?.node.operationID,
                     download: { op, identity in

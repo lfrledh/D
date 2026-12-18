@@ -1,6 +1,58 @@
 import AppKit
+import DInference
 import DWorkbench
 import SwiftUI
+
+/// A comparison with the catalog's ordinary execution estimate only. This never
+/// approves a run or withdraws a user's already installed low-memory option.
+struct PickerModelFacts {
+    let bytes: UInt64?
+    let estimate: UInt64?
+    let downloading: Int?
+    let installed: Bool
+    var rank: Int { Self.rank(installed: installed, estimate: estimate, physical: ProcessInfo.processInfo.physicalMemory) }
+    static func rank(installed: Bool, estimate: UInt64?, physical: UInt64) -> Int {
+        if installed { return 0 }
+        guard let estimate, estimate > 0 else { return 2 }
+        return estimate <= physical ? 1 : 3
+    }
+
+    @MainActor init(entry: SharedLibraryBrowserEntry, inventory: ModelLibrarySnapshot?) {
+        var catalog: ModelCatalogEntry?
+        var ready = entry.item.readiness == .available
+        var progress: Int?
+        if let inventory, case .operation(let operation, let id?) = entry.selection {
+            catalog = ModelLibraryModel.nodeDownloadEntry(operationID: operation, identity: id, catalog: inventory.catalog)
+            ready = ready || !inventory.runnableResources(identity: id).isEmpty
+            if let catalog {
+                let matched = ModelLibraryModel.acquisitionResources(catalog, snapshot: inventory)
+                if let row = matched.first(where: { resource in
+                    inventory.downloads.contains { $0.resourceID == resource.id && $0.state == .downloading }
+                }), catalog.totalBytes > 0 {
+                    progress = Int(min(100, Double(row.record.downloadedBytes) / Double(catalog.totalBytes) * 100))
+                }
+            }
+        }
+        bytes = catalog?.totalBytes
+        estimate = catalog?.imageProfile?.estimatedPeakBytes ?? (catalog?.workflowProfileID == WorkflowModelRoutes.fluxDev
+            ? try? ImageExecutionCapability.flux2Dev.estimatedPeakBytes(width: 512, height: 512) : nil)
+        installed = ready
+        downloading = progress
+    }
+
+    @MainActor func subtitle(_ language: UILanguageStore?) -> String {
+        var elements: [String] = []
+        if let bytes, bytes > 0 { elements.append(ModelLibraryModel.formatBytes(bytes)) }
+        if let estimate, estimate > 0 {
+            let fits = estimate <= ProcessInfo.processInfo.physicalMemory
+            if fits { elements.append(workflowText(language, "start.picker.fits")) }
+            else if !installed {
+                elements.append(workflowText(language, "start.picker.memory", arguments: ["size": ModelLibraryModel.formatBytes(estimate)]))
+            }
+        }
+        return elements.joined(separator: " · ")
+    }
+}
 
 /// Functions are executable routes, not descriptive recipe IDs or a model-kind cross product.
 @MainActor enum SharedModelLibraryCard {
@@ -61,6 +113,7 @@ struct SharedModelVariantCard: View {
     var canvasSidebar = false
     var currentModel = false
     var pickerTitle = ""
+    var facts: PickerModelFacts?
     var permitted: [WorkflowOperationDefinition]? = nil
     @Binding var expanded: Bool
     let choose: () -> Void
@@ -84,10 +137,11 @@ struct SharedModelVariantCard: View {
     }
 
     private var pickerCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let viewOnly = facts?.rank == 3 || facts?.downloading != nil
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 Button {
-                    if let first = functions.first, insertionIssue(first.id) == nil { add(first.id) }
+                    if !viewOnly, let first = functions.first, insertionIssue(first.id) == nil { add(first.id) }
                     else { info() }
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
@@ -96,13 +150,25 @@ struct SharedModelVariantCard: View {
                             Label(workflowText(language, "library.currentModel"), systemImage: "checkmark")
                                 .foregroundStyle(Color.accentColor)
                         }
-                        ModelSpecificationFields(descriptor: SharedModelLibraryCard.descriptor(entry), font: .caption)
-                        Text(readiness).font(.caption).foregroundStyle(.secondary)
+                        if let facts {
+                            let subtitle = facts.subtitle(language)
+                            if !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
+                        }
+                        if let percent = facts?.downloading {
+                            Text(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
+                        } else if facts?.installed == true {
+                            Text(workflowText(language, "start.picker.ready"))
+                        } else if entry.item.readiness != .unknown {
+                            Text(readiness).font(.caption).foregroundStyle(.secondary)
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block))
                 Button(action: info) { Image(systemName: "info.circle") }
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
             }
+            if viewOnly {
+                Button(workflowText(language, "canvas.assets.preview"), action: info)
+            } else {
             ForEach(functions, id: \.id) { function in
                 HStack {
                     if functions.count > 1 { Text(WorkflowCanvasPresentation.operationTitle(function, language: language)).font(.callout) }
@@ -113,7 +179,9 @@ struct SharedModelVariantCard: View {
                 }
             }
             if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
+            }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(facts?.rank == 3 ? 0.6 : 1)
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
             .accessibilityElement(children: .contain).accessibilityIdentifier("model-variant-card-" + entry.id)
     }

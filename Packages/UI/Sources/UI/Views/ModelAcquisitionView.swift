@@ -38,7 +38,10 @@ enum ModelAcquisitionPresentation {
 struct ModelAcquisitionView: View {
     @Bindable var model: ModelLibraryModel
     let request: ModelLibraryModel.AcquisitionRequest
-    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest) {
+    let returningToPicker: Bool
+    @State private var agreed = false
+    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false) {
+        self.returningToPicker = returningToPicker
         self.model = model
         self.request = request
         _selection = State(initialValue: Set(request.catalogIDs))
@@ -100,7 +103,13 @@ struct ModelAcquisitionView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(selected) { entry in
-                            ModelAcquisitionInformation(entry: entry)
+                            Text(entry.title).font(.headline)
+                            let licenses = Set(entry.acquisitionDisclosure?.components.compactMap { $0.license } ?? [])
+                            DisclosureGroup(workflowText(language, "start.picker.license", arguments: [
+                                "license": licenses.isEmpty ? t("unverified") : licenses.sorted().joined(separator: ", ")
+                            ])) {
+                                ModelAcquisitionInformation(entry: entry)
+                            }
                             if let extra = entry.additionalPreparationBytes {
                                 let kind = entry.preparation == .none ? "aceDerived"
                                     : entry.id == "wan21-t2v-1.3b-bf16" ? "conversionHelp" : "packagingHelp"
@@ -122,19 +131,24 @@ struct ModelAcquisitionView: View {
                                 .disabled(!target.isCurrent())
                             if !target.isCurrent() { Text(t("targetChanged")).foregroundStyle(.orange) }
                         }
-                        Text(t("queueNotice")).font(.caption)
+                        DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                            Text(t("queueNotice")).font(.caption)
+                        }
+                        if needsAgreement {
+                            Toggle(workflowText(language, "start.picker.agree"), isOn: $agreed)
+                        }
                         if held { Text(t("queuePaused")).font(.caption) }
                         if available.count != selected.count {
                             Text(t("available", ["selected": String(selected.count), "available": String(available.count)])).font(.caption)
                         }
-                        if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+                        if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
                     }.padding(20)
                 }
             }
             Divider()
             HStack(spacing: 8) {
                 WorkbenchRequestCloseButton(title: CommonText.cancelPanel.text(language), fallback: { model.acquisitionRequest = nil })
-                if confirming, request.target == nil { Button(t("back")) { confirming = false } }
+                if confirming, request.target == nil { Button(t("back")) { if returningToPicker { model.acquisitionRequest = nil } else { agreed = false; confirming = false } } }
                 Spacer(minLength: 8)
                 primary
             }.buttonStyle(WorkbenchGlassButtonStyle()).environment(\.workbenchActionHeight, 36).padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 16)
@@ -156,18 +170,31 @@ struct ModelAcquisitionView: View {
             Text(t("additional", ["size": bytes.allSatisfy { $0 != nil } ? ModelLibraryModel.formatBytes(bytes.compactMap { $0 }.reduce(0, +)) : t("unknownBytes")]))
                 .help(t("additional.help"))
             HStack {
-                Text(model.rootURL?.path ?? t("noRoot")).textSelection(.enabled)
+                Text(model.rootURL?.path ?? workflowText(language, "start.picker.destination", arguments: ["free": defaultFree]))
+                    .textSelection(.enabled)
                 Spacer()
                 Button(t("changeRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
             }
         }.font(.callout)
     }
+    private var needsAgreement: Bool {
+        selected.contains { $0.acquisitionDisclosure?.access == .sourceWebsiteApproval }
+    }
+    private var defaultFolder: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("Models", isDirectory: true)
+    }
+    private var defaultFree: String {
+        var url = defaultFolder
+        while !FileManager.default.fileExists(atPath: url.path), url.path != "/" { url.deleteLastPathComponent() }
+        guard let bytes = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
+              bytes >= 0 else { return t("unknownBytes") }
+        return ModelLibraryModel.formatBytes(UInt64(bytes))
+    }
+
     @ViewBuilder private var primary: some View {
         if !confirming {
             Button(t("review", ["count": String(selection.count)])) { confirming = true }
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
-        } else if model.rootURL == nil && available.count > 0 {
-            Button(t("chooseRoot")) { Task { await model.chooseRoot() } }.buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(!model.canChooseRoot)
         } else if selected.count == 1, let entry = selected.first, matchingResources(entry).count > 1 {
             Button(t("viewExisting")) { model.showExistingAcquisition(requestID: request.id, entry: entry) }.buttonStyle(WorkbenchPrimaryButtonStyle())
         } else if selected.count == 1, let entry = selected.first, let current = task(entry) {
@@ -191,7 +218,11 @@ struct ModelAcquisitionView: View {
         } else {
             let held = self.held, available = self.available
             let partial = available.count != selected.count
-            Button(t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])) { submit(available, queueOnly: held) }
+            let title = t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])
+            let size = available.first.map { ModelLibraryModel.formatBytes($0.totalBytes) } ?? ""
+            Button(!held && !partial && available.count == 1 ? workflowText(language, "start.picker.download", arguments: ["size": size]) : title) {
+                submit(available, queueOnly: held)
+            }.disabled((needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
                 .keyboardShortcut(.defaultAction)
         }
@@ -233,7 +264,26 @@ struct ModelAcquisitionView: View {
     }
     private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool) {
         let use = useTarget
-        Task { await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly) }
+        guard !needsAgreement || agreed else { return }
+        let root = model.rootURL ?? defaultFolder
+        Task {
+            guard model.acquisitionRequest?.id == request.id, !pending else { return }
+            if model.rootURL == nil {
+                guard model.canChooseRoot, model.snapshot != nil else { return }
+                do {
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                    let values = try root.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+                    guard values.isSymbolicLink == false, values.isDirectory == true else { throw CocoaError(.fileWriteNoPermission) }
+                } catch {
+                    model.report(error, context: workflowText(language, "modelManagement.rootFailed"))
+                    return
+                }
+                await model.configureRoot(at: root)
+            }
+            guard model.acquisitionRequest?.id == request.id,
+                  model.rootURL?.standardizedFileURL == root.standardizedFileURL else { return }
+            await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly)
+        }
     }
     private func viewResource(_ resource: ModelResource) {
         guard let entry = model.presentationEntry(for: resource.record) else { return }

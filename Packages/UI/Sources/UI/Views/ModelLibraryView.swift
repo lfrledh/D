@@ -4,6 +4,14 @@ import SwiftUI
 /// One application-owned inventory and queue. Local view state only controls presentation.
 public struct ModelLibraryView: View {
     @Bindable private var model: ModelLibraryModel
+    private var returnAfterDownload = false
+    private var recommend: (() -> Void)?
+    func startModelPicker(returnAfterDownload: Bool, recommend: (() -> Void)?) -> Self {
+        var result = self
+        result.returnAfterDownload = returnAfterDownload
+        result.recommend = recommend
+        return result
+    }
     private let selectedModelID: ModelID?
     private let canSelect: Bool
     private let onSelect: @MainActor (ModelID) async -> Void
@@ -117,7 +125,7 @@ public struct ModelLibraryView: View {
                     }.padding(.horizontal, 12)
                 }
             }
-            if let error = model.errorMessage ?? model.snapshot?.queueError {
+            if let error = model.errorMessage ?? model.snapshot?.queueError, model.errorCode != "model.failure.otherLibraryLocation" {
                 let code = model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode
                 let arguments = model.errorMessage != nil ? model.errorArguments : model.snapshot?.queueErrorArguments ?? [:]
                 HStack(alignment: .firstTextBaseline) {
@@ -184,8 +192,10 @@ public struct ModelLibraryView: View {
         .onChange(of: model.snapshot?.revision, initial: true) { _, _ in sampleTransfer() }
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
-        .workbenchSheet(item: $model.acquisitionRequest, title: workflowText(language, "modelAcquisition.title"), size: .init(width: 760, height: 600, download: true)) { request in
-            ModelAcquisitionView(model: model, request: request).id(request.id)
+        .workbenchSheet(item: $model.acquisitionRequest, title: workflowText(language, "modelAcquisition.title"), size: .init(width: 760, height: 600, download: true), onDismiss: {
+            if returnAfterDownload && model.acquisitionRequest == nil { model.isPresented = false }
+        }) { request in
+            ModelAcquisitionView(model: model, request: request, returningToPicker: returnAfterDownload).id(request.id)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
             let presentation = importPresentationID
@@ -437,7 +447,26 @@ public struct ModelLibraryView: View {
                     }
                 }
             }.listStyle(.inset).focusEffectDisabled().scrollPosition($model.resourceListScroll).accessibilityIdentifier("model-manager-resources")
-                .overlay { if resources.isEmpty && (model.resourceFilter != "all" || configurations.isEmpty) { ContentUnavailableView(text("noResources", "没有匹配资源"), systemImage: "shippingbox") } }
+                .overlay {
+                    if resources.isEmpty && (model.resourceFilter != "all" || configurations.isEmpty) {
+                        VStack(spacing: 12) {
+                            if model.resourceFilter != "all" || !model.resourceSearch.isEmpty || model.selectionIdentity != nil {
+                                Text(text("noResources", "没有匹配资源"))
+                                if model.resourceFilter != "all" || !model.resourceSearch.isEmpty {
+                                    Button(workflowText(language, "canvas.library.clear")) {
+                                        model.resourceFilter = "all"; model.resourceSearch = ""
+                                    }
+                                }
+                            } else {
+                                Text(workflowText(language, "start.picker.empty")).font(.headline)
+                                Button(workflowText(language, "start.picker.recommend")) {
+                                    if let recommend { recommend() } else { model.requestAcquisition() }
+                                }
+                                Button(workflowText(language, "start.picker.add")) { presentLocalFiles() }
+                            }
+                        }.buttonStyle(WorkbenchGlassButtonStyle())
+                    }
+                }
         } else { downloadRows }
     }
 
@@ -752,7 +781,7 @@ public struct ModelLibraryView: View {
             Text(text("deleteTaskHelp", "不会删除已完成的模型文件。"))
             if !task.state.isTerminal { Text(text("deleteActiveHelp", "此任务会先停止，正在写入的内容处理结束后再删除记录。")) }
             if canCleanPartial(task) { Toggle(text("cleanupPartial", "同时删除这项任务未完成的下载文件"), isOn: $cleanupPartial) }
-            if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
             HStack {
                 Button(text("cancel", "取消")) { deletingTask = nil }
                 Spacer()
@@ -846,7 +875,12 @@ struct ModelStorageDownloadSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(text("storageTitle")).font(.headline)
             Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
-            Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
+            if model.errorCode == "model.failure.otherLibraryLocation", let error = model.errorMessage {
+                WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange)
+                Button(workflowText(language, "start.picker.another")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
+            } else {
+                Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
+            }
             Text(text("rootHelp")).font(.caption).foregroundStyle(.secondary)
             Divider()
             Text(text("accessToken")).font(.headline)
@@ -858,7 +892,7 @@ struct ModelStorageDownloadSettings: View {
             Button(text("credentialRemove")) { Task { await model.removeDownloadCredential() } }
                 .disabled(!model.canChangeDownloadCredential).accessibilityIdentifier("model-credential-remove")
             Text(text("credentialHelp")).font(.caption).foregroundStyle(.secondary)
-            if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.buttonStyle(WorkbenchGlassButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
     }
