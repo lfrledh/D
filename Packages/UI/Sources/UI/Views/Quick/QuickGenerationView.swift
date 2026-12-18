@@ -1035,6 +1035,8 @@ struct QuickGenerationView: View {
             var saved: URL?
             let didExport = try await command.perform {
                 let panel = NSSavePanel()
+                // Let AppKit remember save destinations separately from file import.
+                panel.identifier = NSUserInterfaceItemIdentifier("D.Quick.ExportResult")
                 panel.title = workflowText(language, "quick.export.title")
                 panel.prompt = workflowText(language, "quick.export.save")
                 let type = UTType(mimeType: mime)

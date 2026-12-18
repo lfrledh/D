@@ -461,6 +461,7 @@ public final class ModelLibraryModel {
         guard canChooseRoot else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.LibraryRoot")
         let reconnecting = records.contains { $0.storage == .managed }
         panel.title = reconnecting ? managementText("relocateTitle", "重新定位模型库") : managementText("rootTitle", "选择模型库位置")
         panel.message = reconnecting
@@ -490,6 +491,7 @@ public final class ModelLibraryModel {
         guard !isChoosingLocation, acceptsResult(), let intent = beginLocalInspection() else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")
         panel.title = managementText("local.title")
         panel.message = managementText("importExternalMessage")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
@@ -516,6 +518,7 @@ public final class ModelLibraryModel {
         isChoosingLocation = true
         defer { isChoosingLocation = false }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.TextEncoder")
         panel.allowsMultipleSelection = false; panel.title = managementText("local.chooseTextEncoder")
         guard await panel.begin() == .OK, let url = panel.url, acceptsResult(),
               localInspectionID == intent, localFileSelection == selection else { return }
@@ -575,6 +578,7 @@ public final class ModelLibraryModel {
         }
         isChoosingLocation = true
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")
         panel.title = managementText("importPrefix", "添加模型") + ": " + entry.title
         panel.message = storage == .external
             ? managementText("importExternalMessage", "选择此模型的准确文件夹；校验必要文件并保留原位置。")
@@ -656,6 +660,7 @@ public final class ModelLibraryModel {
             return
         }
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Prepared")
         panel.title = managementText("preparedTitle", "选择执行包存放位置")
         panel.message = managementText("preparedMessage", "D 将创建独立执行包并校验文件，保留原始模型。优先使用同一 APFS 外盘；不会加载模型。")
         panel.canChooseFiles = false; panel.canChooseDirectories = true
@@ -717,6 +722,7 @@ public final class ModelLibraryModel {
         }
         isChoosingLocation = true
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Relocate")
         panel.title = managementText("relinkTitle", "重新定位模型")
         panel.message = managementText("relinkMessage", "选择这个模型当前所在的文件夹。D 会重新校验内容，保留模型在项目中的身份。")
         panel.canChooseFiles = false
@@ -872,6 +878,7 @@ extension ModelLibraryModel {
         guard !isChoosingLocation, globalOperation == nil, let register = explicitRegistration else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
+        panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")
         panel.title = managementText("importExact", "添加本地模型…")
         panel.message = managementText("importExactHelp", "沿用现有引擎的精确校验。保留原位置，不自动选用，不创建下载任务。")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
