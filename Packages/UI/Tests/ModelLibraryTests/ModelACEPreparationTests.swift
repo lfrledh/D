@@ -274,6 +274,28 @@ private struct ACEFileFixture: Sendable {
         try await library!.shutdown()
     }
 
+    @Test(arguments: [false, true])
+    func conversionSpaceCountsOnlyOwnedAllocatedBytes(wan: Bool) throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let base = try ModelDirectory(f.root)
+        let leaf = wan ? ".d-wan-preparing-" + UUID().uuidString : nil
+        let relative = (leaf.map { $0 + "/text" }) ?? ".ace-convert-test/.ace-prepare-test"
+        let dir = f.root.appendingPathComponent(relative)
+        let file = dir.appendingPathComponent(wan ? "0000.safetensors" : "resident.safetensors")
+        // ACE private containers have only a receipt before conversion.
+        let owned = wan ? base : try base.child("isolated", create: true)
+        let scope = owned.url.appendingPathComponent(relative)
+        try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true)
+        let output = scope.appendingPathComponent(file.lastPathComponent)
+        func read() -> UInt64 { owned.allocatedConversionBytes(wanLeaf: leaf, on: base.identity.device) }
+        #expect(read() == 0)
+        try Data(repeating: 7, count: 131072).write(to: output)
+        #expect(read() == 131072)
+        #expect(owned.allocatedConversionBytes(wanLeaf: leaf, on: -1) == 0)
+        try FileManager.default.linkItem(at: output, to: scope.appendingPathComponent("alias"))
+        #expect(read() == 0)
+    }
+
     @Test func activePreparationRetainsSpaceUntilDrained() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let download = try LibraryFixture(payloadBytes: 1_048_576); defer { download.clean() }

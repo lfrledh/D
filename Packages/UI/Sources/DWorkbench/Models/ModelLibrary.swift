@@ -106,6 +106,8 @@ public actor ModelLibrary {
     // the library volume until the owning job confirms cleanup.
     // Detached conversion reports only completed files. One job owns the
     // reservation until drain, even after the last byte has reached the volume.
+    private nonisolated let wanStaging = Mutex<(ModelDirectory, String)?>(nil)
+    private var aceStaging: ModelDirectory?
     private nonisolated let remainingConversion = Mutex<UInt64>(0)
     private var conversionBytes: UInt64 {
         get { remainingConversion.withLock { $0 } }
@@ -1135,6 +1137,8 @@ public actor ModelLibrary {
             if ModelWanPreparation.supports(entry), let converter {
                 return try await ModelWanPreparation.prepare(source: source, entry: entry, parent: parent, name: name,
                     externalRawProjection: original.record.storage == .external && ModelWanPreparation.allowsExternalRawProjection(entry), converter: { source, destination in
+                        self.wanStaging.withLock { $0 = (parent, destination.lastPathComponent) }
+                        defer { self.wanStaging.withLock { $0 = nil } }
                         try await converter(source, destination)
                         self.remainingConversion.withLock { $0 = 0 }
                     }, beforePublish: writeIntent)
@@ -1801,9 +1805,18 @@ public actor ModelLibrary {
     private func requireQueueSpace() throws {
         // The active conversion is already represented by its download when
         // it belongs to this queue. Local writes share the same free space.
-        let admitted = max(additionBytes, conversionBytes, currentCopy?.totalBytes ?? 0)
+        let remaining = conversionBytes
+        var onDisk: UInt64 = 0
+        if remaining > 0, let device = libraryRoot?.identity.device {
+            if let aceStaging {
+                onDisk = aceStaging.allocatedConversionBytes(wanLeaf: nil, on: device)
+            } else if let (parent, leaf) = wanStaging.withLock({ $0 }) {
+                onDisk = parent.allocatedConversionBytes(wanLeaf: leaf, on: device)
+            }
+        }
+        let admitted = max(additionBytes, remaining - min(remaining, onDisk), currentCopy?.totalBytes ?? 0)
         let pending = admitted - min(admitted, currentCopy?.copiedBytes ?? 0)
-        let queued = try reservedDownloadBytes(excluding: admitted > 0 || !preparationJobs.isEmpty ? downloadPreparationID : nil)
+        let queued = try reservedDownloadBytes(excluding: admitted > 0 || !preparationJobs.isEmpty || acePreparationJob != nil ? downloadPreparationID : nil)
         let total = try addingBytes(pending, queued)
         if total > 0 { try requireSpace(total) }
     }
@@ -5055,7 +5068,11 @@ private extension ModelLibrary {
         var drained = true, complete = resumeComplete
         additionBytes = 0
         conversionBytes = space
-        defer { if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() } }
+        aceStaging = resumeComplete ? nil : container
+        defer {
+            aceStaging = nil
+            if drained { release(lease); acePreparationJob = nil; conversionBytes = 0; scheduleDownloads() }
+        }
         let job = Task {
             if !resumeComplete { try await converter(source.url, stageURL) }
         }

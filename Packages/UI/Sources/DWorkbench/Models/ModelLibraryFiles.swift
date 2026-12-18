@@ -204,6 +204,73 @@ final class ModelDirectory: Sendable {
         }
     }
 
+    /// Inspect only this conversion's private staging tree, never the source or
+    /// a library-wide prefix. Races and unexpected trees earn no space credit.
+    func allocatedConversionBytes(wanLeaf: String?, on device: Int64) -> UInt64 {
+        guard identity.device == device, (try? validateLocation()) != nil else { return 0 }
+        let aceNames = Set(["resident.safetensors"] + (0..<32).map { String(format: "layer-%03d.safetensors", $0) })
+        var count = 0, total: UInt64 = 0
+        var seen = Set<UInt64>()
+        func walk(_ fd: Int32, depth: Int) -> Bool {
+            let cursor = Darwin.openat(fd, ".", Self.readFlags)
+            guard cursor >= 0, let stream = fdopendir(cursor) else {
+                if cursor >= 0 { Darwin.close(cursor) }
+                return false
+            }
+            defer { closedir(stream) }
+            var activeDirectory = false
+            while true {
+                errno = 0
+                guard let entry = readdir(stream) else { return errno == 0 }
+                let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+                }
+                if name == "." || name == ".." { continue }
+                count += 1
+                var info = stat()
+                guard count < 2048, fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      Int64(info.st_dev) == device else { return false }
+                if info.st_mode & S_IFMT == S_IFDIR {
+                    if wanLeaf != nil {
+                        guard depth == 0 && ["text","vae","diffusion"].contains(name) else { return false }
+                    } else {
+                        guard !activeDirectory else { return false }
+                        activeDirectory = true
+                        switch depth {
+                        case 0: guard name.hasPrefix(".ace-convert-") || name == "Content" else { return false }
+                        case 1: guard name.hasPrefix(".ace-prepare-") || name == "reused"
+                            || (name.count == 64 && name.allSatisfy(\.isHexDigit)) else { return false }
+                        default: return false
+                        }
+                    }
+                    let sub = Darwin.openat(fd, name, Self.readFlags)
+                    guard sub >= 0 else { return false }
+                    defer { Darwin.close(sub) }
+                    var opened = stat()
+                    guard fstat(sub, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino,
+                          walk(sub, depth: depth + 1) else { return false }
+                } else {
+                    guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size >= 0,
+                          info.st_blocks >= 0, seen.insert(info.st_ino).inserted else { return false }
+                    if wanLeaf != nil {
+                        guard depth == 1, name.hasSuffix(".safetensors"), name.count == 16,
+                              name.prefix(4).allSatisfy(\.isNumber) else { continue }
+                    } else if depth < 1 || !aceNames.contains(name) { continue }
+                    let (blocks, overflow) = UInt64(info.st_blocks).multipliedReportingOverflow(by: 512)
+                    let (next, wrapped) = total.addingReportingOverflow(min(UInt64(info.st_size), blocks))
+                    guard !overflow, !wrapped else { return false }
+                    total = next
+                }
+            }
+        }
+        if let wanLeaf {
+            guard wanLeaf.hasPrefix(".d-wan-preparing-"), !wanLeaf.contains("/"),
+                  let stage = try? child(wanLeaf), stage.identity.device == device,
+                  walk(stage.descriptor, depth: 0), (try? stage.validateLocation()) != nil else { return 0 }
+        } else if !walk(descriptor, depth: 0) { return 0 }
+        return (try? validateLocation()) != nil ? total : 0
+    }
+
     func entries(expectedPaths: Set<String>? = nil) throws -> [String: ModelFileIdentity] {
         try validateLocation()
         let allowedDirectories = expectedPaths.map { paths in Set(paths.flatMap { path -> [String] in

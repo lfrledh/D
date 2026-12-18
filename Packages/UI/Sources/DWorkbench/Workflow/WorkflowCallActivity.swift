@@ -28,6 +28,7 @@ public struct WorkflowCallActivity: Equatable, Sendable {
     public var stage: String {
         if finished || phase == "cancelling" || phase == "releasing" { return phase }
         if waitingForReleaseID != nil { return "waitingForRelease" }
+        if let runtimeState, ["releasing", "cancelling"].contains(runtimeState) { return runtimeState }
         if reasoning { return "reasoning" }
         return runtimeState ?? phase
     }
@@ -71,7 +72,13 @@ public struct WorkflowCallActivity: Equatable, Sendable {
               !["releasing", "cancelling"].contains(value.phase) else { return }
         let queued = status.queuedRunIDs.contains(requestID) && status.activeRunID != requestID
         value.waitingForReleaseID = queued && status.state == .releasing ? status.activeRunID : nil
-        value.runtimeState = queued ? "queued" : status.activeRunID == requestID ? status.state?.rawValue : nil
+        if queued { value.runtimeState = "queued" }
+        else if status.activeRunID == requestID {
+            // Preserve the exact stage even if presentation substitutes a low-memory badge.
+            if status.state == .releasing || status.state == .cancelling {
+                value.runtimeState = status.state?.rawValue
+            } else { value.runtimeState = status.phaseCode ?? status.state?.rawValue }
+        } else { value.runtimeState = nil }
         if value != current { current = value }
     }
     func observeReasoning(_ active: Bool, requestID: UUID) {

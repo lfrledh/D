@@ -881,6 +881,9 @@ struct WorkflowLifecycleTests {
         #expect(activity.current?.candidateIndex == nil)
         activity.observe(.init(activeRunID: previous, phase: nil, queuedRunIDs: [id], state: .generating), requestID: id)
         #expect(activity.current?.stage == "queued" && activity.current?.waitingForReleaseID == nil)
+        activity.observe(.init(activeRunID: id, phase: nil, queuedRunIDs: [], state: .generating,
+                               phaseCode: "loadingModel", lowMemoryMethod: .layered), requestID: id)
+        #expect(activity.current?.stage == "loadingModel")
         let draining = WorkbenchRuntimeStatus(activeRunID: previous, phase: nil, queuedRunIDs: [id], state: .releasing)
         activity.observe(draining, requestID: id)
         #expect(activity.current?.stage == "waitingForRelease" && activity.current?.waitingForReleaseID == previous)
