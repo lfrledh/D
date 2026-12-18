@@ -528,6 +528,10 @@ struct ChatWorkbenchView: View {
     @Bindable var chat: ChatController
     let model: WorkbenchModel
     let onChooseModel: () -> Void
+    let onImagePrompt: ((String) -> Void)?
+    @State private var dismissedSuggestions: Set<UUID> = []
+    @State private var suggestedSession: UUID?
+    @State private var suggestedDraft = ""
     let onRecoverModel: () -> Void
     let onOpenLibrary: () -> Void
     let onImportAsset: () -> Void
@@ -617,6 +621,7 @@ struct ChatWorkbenchView: View {
 
     init(chat: ChatController, model: WorkbenchModel,
          onChooseModel: @escaping () -> Void,
+         onImagePrompt: ((String) -> Void)? = nil,
          onRecoverModel: (() -> Void)? = nil,
          onOpenLibrary: @escaping () -> Void = {},
          onImportAsset: @escaping () -> Void = {},
@@ -640,6 +645,7 @@ struct ChatWorkbenchView: View {
         self.openToolsRequest = openToolsRequest
         self.onToolsOpened = onToolsOpened
         self.chat = chat; self.model = model; self.onChooseModel = onChooseModel
+        self.onImagePrompt = onImagePrompt
         self.onRecoverModel = onRecoverModel ?? onChooseModel
         self.onOpenLibrary = onOpenLibrary; self.onImportAsset = onImportAsset; self.importTargetTitle = importTargetTitle
         self.scrollStates = model.readingState(for: chat)
@@ -777,6 +783,16 @@ struct ChatWorkbenchView: View {
         .focusedSceneValue(\.workbenchChat, workspaceVisible ? chatCommands : nil)
         .coordinateSpace(name: ChatLayoutSpace.name)
         .environment(\.workbenchMenuContext, "chat:\(ObjectIdentifier(chat)):\(ObjectIdentifier(chat.store)):\(chat.state.selectedSessionID?.uuidString ?? "none")")
+        .task(id: chat.selectedSession?.draft) {
+            suggestedSession = nil
+            guard onImagePrompt != nil, let selected = chat.selectedSession, !selected.draft.isEmpty,
+                  !dismissedSuggestions.contains(selected.id) else { return }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled, chat.selectedSession?.id == selected.id,
+                  chat.selectedSession?.draft == selected.draft, ChatImageSuggestion.prompt(selected.draft) != nil else { return }
+            suggestedDraft = selected.draft
+            suggestedSession = selected.id
+        }
         .task(id: openToolsRequest) {
             if let openToolsRequest {
                 guard openToolsRequest.matches(chat) else { onToolsOpened(openToolsRequest.id); return }
@@ -2483,6 +2499,19 @@ struct ChatWorkbenchView: View {
         let extensionShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         return VStack(alignment: .leading, spacing: 8) {
+            if let onImagePrompt, suggestedSession == session.id, suggestedDraft == session.draft,
+               !dismissedSuggestions.contains(session.id), let prompt = ChatImageSuggestion.prompt(suggestedDraft) {
+                HStack {
+                    Button {
+                        guard composerIsCurrent(session.id), chat.selectedSession?.draft == suggestedDraft else { return }
+                        onImagePrompt(prompt)
+                    } label: { Text(workflowText(language, "chat.start.imageHint")) }.buttonStyle(.link)
+                    Spacer()
+                    Button { dismissedSuggestions.insert(session.id) } label: { Image(systemName: "xmark") }
+                        .buttonStyle(WorkbenchIconButtonStyle())
+                        .accessibilityLabel(workflowText(language, "workflow.preview.close"))
+                }.padding(.horizontal, 12)
+            }
             if chat.isAssisting {
                 HStack {
                     Text(newLabel("assistanceRunning")).font(.caption)

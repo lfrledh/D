@@ -136,6 +136,30 @@ public struct DualWorkbenchView: View {
     @State private var windowFullScreen = false
     @State private var sidebarState = WorkbenchSidebarState()
     @Environment(\.isEnabled) private var controlsEnabled
+    private struct PendingPicture {
+        let owner: ObjectIdentifier
+        let text: String
+    }
+    @State private var pendingPicture: PendingPicture?
+
+    private func showPicturePrompt(_ text: String) {
+        guard entry == .quick, controlsEnabled, quick.category == .text, !quickOwnerIsChanging,
+              !quick.isRunning, quick.pendingSaveRunID == nil else { return }
+        pendingPicture = .init(owner: ObjectIdentifier(quick), text: text)
+        selectCategory(.image)
+        applyPicturePrompt()
+    }
+
+    private func applyPicturePrompt() {
+        guard let pendingPicture else { return }
+        guard pendingPicture.owner == ObjectIdentifier(quick), entry == .quick,
+              quick.category == .image, !quickOwnerIsChanging else { self.pendingPicture = nil; return }
+        guard let draft = quick.draft, draft.node.parameters["modelID"]?.string?.isEmpty == false,
+              quick.definition?.fields.contains(where: { $0.id == "promptText" }) == true else { return }
+        self.pendingPicture = nil
+        quick.setParameter("promptText", value: .text(pendingPicture.text), draftID: draft.id)
+    }
+
     private func selectCategory(_ category: QuickCategory) {
         guard controlsEnabled, !quickOwnerIsChanging, quick.category != category else { return }
         captureChatReading(); quick.selectCategory(category)
@@ -659,6 +683,7 @@ public struct DualWorkbenchView: View {
                                 if quick.textPresentation == .chat {
                                     ChatWorkbenchView(chat: chat, model: chatModel,
                                         onChooseModel: { openModelChoices(.text) },
+                                        onImagePrompt: showPicturePrompt,
                                         onRecoverModel: { presentQuickModelSelection(expectedIdentity: quickModelIdentity, preservingConfiguration: true) },
                                         onOpenLibrary: { openLibrary(.assets, forCanvas: false) },
                                         onImportAsset: { beginLibraryImport(forCanvas: false) },
@@ -980,6 +1005,10 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
+        .onChange(of: quick.draft?.id) { _, _ in applyPicturePrompt() }
+        .onChange(of: quick.draft?.node.parameters["modelID"]?.string) { _, _ in applyPicturePrompt() }
+        .onChange(of: ObjectIdentifier(quick)) { _, _ in pendingPicture = nil }
+        .onChange(of: quick.category) { _, category in if category != .image { pendingPicture = nil } }
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
         // result/publication boundaries, not on every typing pause.

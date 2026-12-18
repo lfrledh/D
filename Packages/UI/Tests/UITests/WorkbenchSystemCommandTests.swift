@@ -31,6 +31,15 @@ import Testing
     #expect(PickerModelFacts.rank(installed: false, estimate: 128, physical: 16) == 3)
 }
 
+@Test func startImageSuggestionMatchesIntentAndPreservesContent() {
+    #expect(ChatImageSuggestion.prompt("给我画一只猫") == "一只猫")
+    #expect(ChatImageSuggestion.prompt("帮我画 猫") == "猫")
+    #expect(ChatImageSuggestion.prompt("请画个桃子") == "请画个桃子")
+    #expect(ChatImageSuggestion.prompt("  PAINT flowers") == "PAINT flowers")
+    #expect(ChatImageSuggestion.prompt("Generate an image of snow") == "Generate an image of snow")
+    #expect(ChatImageSuggestion.prompt("Tell me about painting") == nil)
+}
+
 @Test func startWorkflowRunEndpoints() {
     let a = UUID(), b = UUID(), c = UUID()
     #expect(WorkflowRunEndpoint.resolve(nil, ids: [], sources: []) == nil)

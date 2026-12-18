@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "chat.start.imageHint": "Want a picture? Make it in Image ›",
     "workflow.start.rewriteInstruction": "Rewrite the text concisely in English.",
     "start.picker.another": "Choose Another Folder…",
     "start.picker.add": "Add a Model You Have…",

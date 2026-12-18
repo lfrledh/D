@@ -3,6 +3,7 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "chat.start.imageHint": "要画图？在「图像」里画 ›",
     "workflow.start.rewriteInstruction": "请用简洁的英文改写这段文字。",
     "start.picker.another": "选择其他文件夹…",
     "start.picker.add": "添加已有模型…",
