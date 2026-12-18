@@ -71,7 +71,8 @@ extension TextModelProfiles {
 public struct KleinBF16Registration: Sendable {
     public let id, repository, revision, title: String
     public let offered: Bool
+    public let scaleCheckedAt: String
     public static let all: [Self] = [
-        .init(id: "flux2-klein-4b-bf16", repository: "black-forest-labs/FLUX.2-klein-4B", revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294", title: "FLUX.2-klein-4B · BF16", offered: true)
+        .init(id: "flux2-klein-4b-bf16", repository: "black-forest-labs/FLUX.2-klein-4B", revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294", title: "FLUX.2-klein-4B · BF16", offered: true, scaleCheckedAt: "2026-10-21")
     ]
 }

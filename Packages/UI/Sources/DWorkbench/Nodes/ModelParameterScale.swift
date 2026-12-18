@@ -52,8 +52,8 @@ public extension ModelNodeCatalog {
         }, uniquingKeysWith: { first, _ in first })
     static func parameterScale(modelIdentity: String, revision: String) -> ModelParameterScale? {
         if let node = TextModelProfiles.byRevision[revision], node.profile.repository == modelIdentity { return node.scale }
-        if KleinBF16Registration.all.contains(where: { $0.repository == modelIdentity && $0.revision == revision }) {
-            return .init(publishedBillions: "4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md"], checkedAt: "2026-10-21")
+        if let profile = KleinBF16Registration.all.first(where: { $0.repository == modelIdentity && $0.revision == revision }) {
+            return .init(publishedBillions: "4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/\(profile.revision)/README.md"], checkedAt: profile.scaleCheckedAt)
         }
         switch (modelIdentity, revision) {
         case ("black-forest-labs/FLUX.2-dev", "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"):

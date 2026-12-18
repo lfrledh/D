@@ -7,6 +7,12 @@
 3. 新配置在节点目录附固定的 `config.json`、权重索引及发布者声明原文（README.md 或 LICENSE）。如引用另一发布者的上游证据，卡片的 base_model 须对应，附 `upstream-<引用原文 SHA256>`。补实际双语资源、独立状态说明和核对日期。历史实测标签不能继承。模型文件留在工作树外。
 4. 运行 `python3 -B scripts/generate-text-nodes.py --write`，审阅目录和两个索引的差分、重算目录摘要并人工核对后才更新相邻 sha256 文件。再次无参数运行确认可重建，跑 `python3 -B -m unittest scripts.tests.test_text_nodes` 和 `ReleaseModelContractTests`。独立 QA 以 `D_NODE_TEST_CATALOG_ID` 和 `D_TEST_TEXT_MODEL` 指定单次提示节点及其本地目录，运行 `NodeIntegrationTests`。真实模型、普通包和冷开分别验收。撤供后复查模板、新建、旧成果和显式重定位。
 
+### 同契约 Klein 4B BF16 新修订（R3）
+
+1. 仅在隔离演练线追加已核的官方修订。后端 Resources 新建 `flux2-<标识>-model.json`，按原文件排列写完整 18 项、算法、字节数和摘要。用该修订 README 核对 4B Transformer，记录 `scaleCheckedAt`。同字节修订仍须由用户明确选择。
+2. 在目录追加独立 ID 和准确 revision，`workflowIdentity` 为 `image:<revision>`，沿用 `d.image.generate`。把 provenance 指向新清单，补齐准入与来源字段、两种语言的授权摘要、`modelManagement.catalog.<id>.memory` 和 `.spec`。不得继承不同修订的实测状态。
+3. 同上重新生成，核对新增的 UI 注册项、后端资源名和清单摘要、旧项未变及目录 sha256。先拒收错清单、错语言和不兼容文件，再用准确权重核对安装、按修订选择、取消释放、生成、保存恢复。验证撤供及已有结果访问。演练线不得合入首发目录。
+
 ## 节点边界整理增量（D-NODE-BOUNDARY-01，已本地集成）
 
 以下是已本地集成M0与节点边界的实现范围，不将未整合AP1/CORE/I2V升级为已实现。当前版本、测试、接纳及同步状态只见[当前行动](CURRENT_ACTIONS.zh-CN.md)。本节替代下文在2026-09-24所作的“尚无节点执行”时态；其未覆盖模态/发行责任继续有效。

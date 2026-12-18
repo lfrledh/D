@@ -324,9 +324,13 @@ def definition(root, path, languages, frozen):
               node["scale"]["billions"] == dimensions[node["operation"]] and
               node["scale"]["scope"] == "languageModel", f"{ident}: size/operation mismatch")
     precision = "BF16" if node["bits"] == 0 else f'{node["bits"]}-bit'
-    check(precision in node["modelSpec"] and precision in node["displayTitle"], f"{ident}: precision mismatch")
-    check(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?B", node["sizeTag"]) and
-          node["sizeTag"] in node["displayTitle"], f"{ident}: size label")
+    def has_label(text, label):
+        return re.search(r"(?<![a-zA-Z0-9.])" + re.escape(label) + r"(?![a-zA-Z0-9])", text) is not None
+    check(all(has_label(node[field], precision) for field in ("modelSpec", "displayTitle")) and
+          (has_label(node["title"], precision) or (node["bits"] and has_label(node["title"], f'Q{node["bits"]}'))),
+          f"{ident}: precision mismatch")
+    check(re.fullmatch(r"[0-9]+(?:[.][0-9]+)?B", node["sizeTag"]) and
+          all(has_label(node[field], node["sizeTag"]) for field in ("title", "displayTitle")), f"{ident}: size label")
     disclosure = node["acquisitionDisclosure"]
     check(any(c["id"] == "weights" for c in disclosure["components"])
           and all(c["id"] == "readme-disagreement" or (c["sources"] and c["license"])
@@ -463,20 +467,20 @@ def generate(root):
     rows.sort(key=lambda row: row[0]["profileIndex"])
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
            for n, e, _, _ in rows if n["orderedMessages"]]
-    images = check_image_contracts(root, document)
+    images = check_image_contracts(root, document, languages)
     descriptors = ",\n".join(
         f'        .init(id: {quote(e["id"])}, repository: {quote(e["repository"])}, revision: {quote(e["revision"])}, '
-        f'title: {quote(title)}, offered: {str(offered).lower()})'
-        for e, _, _, offered, title in images)
+        f'title: {quote(title)}, offered: {str(offered).lower()}, scaleCheckedAt: {quote(date)})'
+        for e, _, _, offered, title, date in images)
     bundles = ",\n".join(
         f'        {quote(e["revision"])}: ({quote(resource)}, {quote(sha)})'
-        for e, resource, sha, _, _ in images)
+        for e, resource, sha, _, _, _ in images)
     return {
         CATALOG: json.dumps(document, indent=2, ensure_ascii=False) + "\n",
         INDEX: HEADER + "extension TextModelProfiles {\n    static let definitions: [ExpectedSpecification] = [\n"
         + ",\n".join(r[2] for r in rows) + "\n    ]\n}\n"
         + "\npublic struct KleinBF16Registration: Sendable {\n"
-        + "    public let id, repository, revision, title: String\n    public let offered: Bool\n"
+        + "    public let id, repository, revision, title: String\n    public let offered: Bool\n    public let scaleCheckedAt: String\n"
         + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n",
         BACKEND: HEADER + "extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
@@ -488,9 +492,12 @@ def generate(root):
     }
 
 
-def check_image_contracts(root, catalog):
+def check_image_contracts(root, catalog, languages=None):
     """Join the release projections to the backends by repository and revision."""
     entries = [e for e in catalog["entries"] if (e.get("workflowIdentity") or "").startswith("image:")]
+    if languages is None:
+        loc = root / "Packages/UI/Sources/UI/Resources/Localization"
+        languages = [read(loc / name)["strings"] for name in ("en.json", "zh-Hans.json")]
     pending = {(e["repository"], e["revision"]): e for e in entries}
     check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
     resources = root / BACKEND.parent / "Resources"
@@ -502,6 +509,14 @@ def check_image_contracts(root, catalog):
         manifest = read(path)
         entry = pending.pop((manifest["repository"], manifest["revision"]), None)
         check(entry and entry["workflowIdentity"] == "image:" + manifest["revision"], path)
+        check(type(manifest["schemaVersion"]) is int and manifest["schemaVersion"] == 1, f"image schema: {path}")
+        check(entry["provenance"] == str(path.relative_to(root)), f"image provenance mismatch: {path}")
+        disclosure = entry["acquisitionDisclosure"]
+        keys = [f'modelManagement.catalog.{entry["id"]}.{field}' for field in ("memory", "spec")]
+        keys += [disclosure["summaryKey"]] + [c["summaryKey"] for c in disclosure["components"]]
+        for key in keys:
+            check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
+                  f"image localization missing: {key}")
         # The Dev adapter has its own operation. Both Klein encodings use
         # the same adapter. Check this independently of the catalog route.
         profile = manifest.get("profile")
@@ -540,7 +555,12 @@ def check_image_contracts(root, catalog):
         offered = manifest.get("offered", True)
         check(type(offered) is bool, f"invalid image availability: {path}")
         title = "FLUX.2-klein-4B · BF16" if path.stem == "flux2-klein-bf16-model" else entry["title"]
-        rows.append((entry, path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), offered, title))
+        # Keep the verified historical card date only for that revision.
+        date = ("2026-10-21" if manifest["revision"] == "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+                else manifest.get("scaleCheckedAt"))
+        check(isinstance(date, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date),
+              f"missing Klein scale source date: {path}")
+        rows.append((entry, path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), offered, title, date))
     check(not pending, f"missing image adapter resources: {list(pending)}")
     check(rows and len({row[0]["revision"] for row in rows}) == len(rows), "duplicate Klein BF16 adapter")
     return rows

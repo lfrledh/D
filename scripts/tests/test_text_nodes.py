@@ -50,8 +50,10 @@ class TextNodes(unittest.TestCase):
                 self.assertIn(reason, lines[name])
                 if reason != "ACCEPTED":
                     self.assertIn("REJECTED", lines[name])
-        for projection in (TOOLS["INDEX"], TOOLS["BACKEND"], CATALOG):
-            self.assertIn(str(projection), lines["image"])
+        # The audit clone still points at the original manifest and omits
+        # locale materials. The paired valid case below checks all projections.
+        self.assertIn("REJECTED", lines["image"])
+        self.assertIn("image provenance mismatch", lines["image"])
         self.assertTrue(lines["freeze"].endswith(" 1"), lines["freeze"])
 
     def test_r3_processor_and_scale_positive_controls(self):
@@ -135,6 +137,53 @@ class TextNodes(unittest.TestCase):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
                 generate(self.root)
 
+    def test_public_numbers_are_complete_tokens(self):
+        for field, old, bad in [("displayTitle", "9B", "19B"), ("displayTitle", "4-bit", "14-bit"),
+                                ("modelSpec", "4-bit", "14-bit"), ("title", "Q4", "Q8")]:
+            node = dict(self.node)
+            node[field] = node[field].replace(old, bad)
+            write(self.file, node)
+            with self.subTest(field=field, bad=bad), self.assertRaisesRegex(ValueError, "precision|size label"):
+                generate(self.root)
+
+    def test_image_provenance_and_bilingual_materials(self):
+        import copy
+        catalog = json.loads((self.root / CATALOG).read_bytes())
+        original = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-bf16")
+        entry = copy.deepcopy(original)
+        manifest = json.loads((self.root / entry["provenance"]).read_bytes())
+        manifest["revision"] = "a" * 40
+        entry.update(id="qa-bf16", revision=manifest["revision"], workflowIdentity="image:" + manifest["revision"])
+        path = Path(entry["provenance"]).with_name("flux2-qa-bf16-model.json")
+        write(self.root / path, manifest)
+        catalog["entries"].append(entry)
+        write(self.root / CATALOG, catalog)
+        with self.assertRaisesRegex(ValueError, "image provenance"):
+            generate(self.root)
+        entry["provenance"] = str(path)
+        write(self.root / CATALOG, catalog)
+        for locale in ("zh-Hans", "en"):
+            with self.assertRaisesRegex(ValueError, "image localization"):
+                generate(self.root)
+            file = self.root / LANG / (locale + ".json")
+            lang = json.loads(file.read_bytes())
+            for key in ("memory", "spec"):
+                prefix = "modelManagement.catalog."
+                lang["strings"][prefix + entry["id"] + "." + key] = lang["strings"][prefix + original["id"] + "." + key]
+            write(file, lang)
+        with self.assertRaisesRegex(ValueError, "scale source date"):
+            generate(self.root)
+        manifest["scaleCheckedAt"] = "2026-12-19"
+        write(self.root / path, manifest)
+        result = generate(self.root)
+        for projection in (TOOLS["INDEX"], TOOLS["BACKEND"], CATALOG):
+            self.assertIn(manifest["revision"], result[projection])
+        self.assertEqual(result, generate(self.root))
+        manifest["schemaVersion"] = True
+        write(self.root / path, manifest)
+        with self.assertRaisesRegex(ValueError, "image schema"):
+            generate(self.root)
+
     def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
         catalog = json.loads(generate(self.root)[CATALOG])
         check = TOOLS["check_image_contracts"]
@@ -215,7 +264,7 @@ class TextNodes(unittest.TestCase):
                 node["operation"] = "d.model.qwen38-27b"
                 node["scale"]["billions"] = "27"
                 if case == "configuration mismatch":
-                    node.update(sizeTag="27B", displayTitle="27B · 4-bit")
+                    node.update(sizeTag="27B", title="27B · Q4", displayTitle="27B · 4-bit")
             elif case == "weights source":
                 source = next(c for c in node["acquisitionDisclosure"]["components"] if c["id"] == "weights")
                 source["sources"][0]["url"] = "https://example.org/unrelated"
