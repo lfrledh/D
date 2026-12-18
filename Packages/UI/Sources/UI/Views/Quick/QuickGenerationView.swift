@@ -22,6 +22,12 @@ enum QuickStartPresentation {
         code == "workflow.input.promptRequired" && !attempted
     }
 
+    static func numberedCopy(_ first: String, number: Int) -> String {
+        let url = URL(fileURLWithPath: first)
+        let ext = url.pathExtension
+        return url.deletingPathExtension().lastPathComponent + " (" + String(number) + ")" + (ext.isEmpty ? "" : "." + ext)
+    }
+
     static func filename(prompt: String, fallback: String, suffix: String) -> String {
         let forbidden = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "/:"))
         let clean = prompt.components(separatedBy: forbidden).joined().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,6 +59,8 @@ struct QuickGenerationView: View {
     var onImportAsset: () -> Void = {}
     var importTargetTitle: String = ""
     var onAssetsChanged: () -> Void = {}
+    var collectionProject: ProjectSession? = nil
+    var independentQuick: Bool = false
     var onResolveSharedAsset: QuickInputImport.SharedAssetResolver? = nil
     var textWorkspaceActions: AnyView = AnyView(EmptyView())
     @Environment(\.workbenchSidebars) private var sharedSidebars
@@ -758,6 +766,7 @@ struct QuickGenerationView: View {
         let reference: WorkflowAssetReference
         let origin: ResultActionOrigin
         let issue: WorkflowIssue?
+        var target: WorkflowController.CollectionTarget? = nil
     }
 
     private func isShowingResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) -> Bool {
@@ -775,7 +784,8 @@ struct QuickGenerationView: View {
             WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                 .foregroundStyle(.red)
         } else {
-            Text(CommonText.savedToProjectAssetLibrary.text(language)).foregroundStyle(.secondary)
+            Text(feedback.target.map { workflowText(language, "quick.collect.saved", arguments: ["project": $0.name]) }
+                 ?? CommonText.savedToProjectAssetLibrary.text(language)).foregroundStyle(.secondary)
         }
     }
 
@@ -795,21 +805,47 @@ struct QuickGenerationView: View {
         inputIssue = nil
         inputNotice = nil
         defer { savingResult = false }
-        do {
-            guard beganInProject else { throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged") }
-            if owner.workflow == nil { await owner.openWorkflow() }
-            guard owner.currentStore === source, let controller = owner.workflow,
-                  controller.services.store === source, let identity = controller.assetLibraryOwner else {
-                throw WorkflowIssue("Project changed.", code: "container.issue.targetChanged")
-            }
-            try await controller.setCollected([.asset(reference)], collected: true, owner: identity)
-            guard owner.currentStore === source else { return }
-            onAssetsChanged()
-            if stillVisible() { collectionFeedback = .init(reference: reference, origin: origin, issue: nil) }
-        } catch {
-            guard stillVisible() else { return }
+        guard beganInProject, let original = owner.manifest else { return }
+        let other = collectionProject, otherStore = other?.currentStore, otherManifest = other?.manifest
+        let hasOther = other !== owner && otherStore != nil && otherManifest != nil
+        var chosen = owner
+        if independentQuick {
+            let panel = NSAlert()
+            panel.messageText = CommonText.saveToProjectAssetLibrary.text(language)
+            panel.informativeText = workflowText(language, "quick.collect.choose")
+            if hasOther, let otherManifest { panel.addButton(withTitle: otherManifest.name) }
+            panel.addButton(withTitle: workflowText(language, "quick.collect.quick", arguments: ["project": original.name]))
+            panel.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
+            let response = await WorkbenchConfirmation.present(panel, owner: NSApp.keyWindow ?? NSApp.mainWindow,
+                cancelResponse: hasOther ? .alertThirdButtonReturn : .alertSecondButtonReturn)
+            if hasOther, response == .alertFirstButtonReturn, let other { chosen = other }
+            else if response != (hasOther ? .alertSecondButtonReturn : .alertFirstButtonReturn) { return }
+        }
+        guard let destination = chosen === owner ? source : otherStore,
+              let manifest = chosen === owner ? original : otherManifest else { return }
+        let target = WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID, name: manifest.name,
+                                                       sourceInstanceID: original.effectiveInstanceID, source: reference)
+        func current() -> Bool {
+            stillVisible() && !chosen.isChangingProject && chosen.currentStore === destination &&
+                chosen.manifest?.effectiveInstanceID == target.instanceID && owner.currentStore === source
+        }
+        guard current() else { return }
+        if chosen.workflow == nil { await chosen.openWorkflow() }
+        guard current() else { return }
+        guard let controller = chosen.workflow, controller.services.store === destination else {
             collectionFeedback = .init(reference: reference, origin: origin,
-                issue: WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription))
+                                       issue: .init("Project changed.", code: "container.issue.targetChanged"), target: target)
+            return
+        }
+        let result = await controller.collectResult(target, from: source, isCurrent: current)
+        guard stillVisible() else { return }
+        switch result {
+        case .saved(let captured, _, _):
+            onAssetsChanged()
+            collectionFeedback = .init(reference: reference, origin: origin, issue: nil, target: captured)
+        case .failed(let captured, let issue):
+            collectionFeedback = .init(reference: reference, origin: origin, issue: issue, target: captured)
+        case .cancelled: break
         }
     }
     private var currentRuns: [QuickRunRecord] {
@@ -1036,19 +1072,36 @@ struct QuickGenerationView: View {
             formatter.dateFormat = "yyyy-MM-dd HH.mm"
             let fallback = "D " + name + " " + formatter.string(from: Date())
             var saved: URL?
-            let didExport = try await command.perform {
-                let panel = NSSavePanel()
-                // Let AppKit remember save destinations separately from file import.
-                panel.identifier = NSUserInterfaceItemIdentifier("D.Quick.ExportResult")
-                panel.title = workflowText(language, "quick.export.title")
-                panel.prompt = workflowText(language, "quick.export.save")
-                let type = UTType(mimeType: mime)
-                if let type { panel.allowedContentTypes = [type] }
-                panel.nameFieldStringValue = QuickStartPresentation.filename(prompt: prompt, fallback: fallback,
-                    suffix: type?.preferredFilenameExtension ?? "bin")
-                guard await panel.begin() == .OK else { return nil }
-                saved = panel.url
-                return saved
+            let type = UTType(mimeType: mime)
+            let suggested = QuickStartPresentation.filename(prompt: prompt, fallback: fallback,
+                suffix: type?.preferredFilenameExtension ?? "bin")
+            var attempt = 1
+            var first = suggested
+            var didExport = false
+            while command.isCurrent() {
+                do {
+                    didExport = try await command.perform {
+                        let panel = NSSavePanel()
+                        panel.identifier = NSUserInterfaceItemIdentifier("D.Quick.ExportResult")
+                        panel.title = workflowText(language, "quick.export.title")
+                        panel.prompt = workflowText(language, "quick.export.save")
+                        panel.message = workflowText(language, attempt == 1 ? "quick.export.onlyNew" : "quick.export.conflict")
+                        if let type { panel.allowedContentTypes = [type] }
+                        panel.nameFieldStringValue = attempt == 1 ? first : QuickStartPresentation.numberedCopy(first, number: attempt)
+                        guard await panel.begin() == .OK, let url = panel.url else { return nil }
+                        saved = url
+                        if FileManager.default.fileExists(atPath: url.path) {
+                            throw ProjectStoreError.alreadyExists(url.lastPathComponent)
+                        }
+                        return url
+                    }
+                    break
+                } catch {
+                    guard command.isCurrent(), let saved,
+                          WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists" else { throw error }
+                    if attempt == 1 { first = saved.lastPathComponent }
+                    attempt += 1
+                }
             }
             if didExport, command.isCurrent(), let saved {
                 let ticket = UUID()

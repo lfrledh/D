@@ -643,6 +643,52 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test(arguments: [true, false]) func firstQuickInsertionOwnsItsGraph(settings: Bool) async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let empty = try #require(canvas.canvasInsertionTarget())
+        #expect(empty.rootID == nil)
+        if settings {
+            quick.setInput("content", value: .data(.text("body")), draftID: try #require(quick.draft?.id))
+            try await canvas.insertQuickSettings(try #require(quick.draft), target: empty)
+        } else {
+            try await canvas.insertQuickValue(.text("body"), target: empty)
+        }
+        #expect(canvas.graph?.nodes.count == (settings ? 2 : 1))
+        canvas.undo()
+        #expect(canvas.graphs.isEmpty)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    @Test func collectionReceiptPinsInstanceAcrossSameNameProjectsAndSourceClose() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let published = try await source.publishWorkflowAsset(data: Data("same name".utf8), mediaType: "text/plain",
+                                                               name: "Result", operationID: "d.asset.import")
+        let metadata = await destination.snapshot()
+        let origin = await source.snapshot()
+        #expect(metadata.name == origin.name && metadata.effectiveInstanceID != origin.effectiveInstanceID)
+        let action = WorkflowController.CollectionTarget(instanceID: metadata.effectiveInstanceID, name: metadata.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: published.record.reference)
+        guard case .cancelled = await canvas.collectResult(action, from: source, isCurrent: { false }) else {
+            Issue.record("Stale request advanced"); return
+        }
+        #expect(await destination.snapshot() == metadata)
+        guard case .saved(let receipt, let copy, false) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+            Issue.record("Explicit cross-project collection failed"); return
+        }
+        #expect(receipt.operationID == action.operationID && copy.projectID == metadata.id)
+        #expect(canvas.isCollected(.asset(copy)))
+        guard case .saved(_, let again, true) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+            Issue.record("Duplicate submission created a second copy"); return
+        }
+        #expect(again == copy && canvas.graphs.isEmpty)
+        try await quick.flush(); try await source.close()
+        #expect(try await destination.workflowData(copy) == Data("same name".utf8))
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
     @Test func copiedSettingsAndResultDoNotRunAndStaleTargetRejected() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.setInput("content", value: .data(.text("原文 e\u{301}")), draftID: try #require(quick.draft?.id))

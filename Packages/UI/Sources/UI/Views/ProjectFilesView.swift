@@ -69,9 +69,9 @@ enum ProjectFilesPresentation {
     let staleMessage: String
     var staleCode: String = "systemMenu.stale"
     let isCurrent: () -> Bool
-    func perform(choose: () async -> URL?) async throws -> Bool {
+    func perform(choose: () async throws -> URL?) async throws -> Bool {
         guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
-        guard let destination = await choose() else { return false }
+        guard let destination = try await choose() else { return false }
         guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }

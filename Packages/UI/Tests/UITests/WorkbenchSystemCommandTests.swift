@@ -152,6 +152,19 @@ import Testing
         #expect(try await command.perform { file })
         #expect(try Data(contentsOf: file) == Data("Original".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 1)
+        do {
+            _ = try await command.perform { file }
+            Issue.record("An existing export must never be replaced")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
+        }
+        #expect(try Data(contentsOf: file) == Data("Original".utf8))
+        let next = QuickStartPresentation.numberedCopy(file.lastPathComponent, number: 2)
+        #expect(next == "Result (2).txt")
+        #expect(try await command.perform { nil } == false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 1)
+        #expect(try await command.perform { destination.appendingPathComponent(next) })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 2)
         #expect(await store.snapshot() == before)
         #expect(await other.snapshot() == otherBefore)
         #expect(try Data(contentsOf: source) == Data("Original".utf8))

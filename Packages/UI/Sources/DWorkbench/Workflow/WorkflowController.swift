@@ -384,6 +384,50 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         return assetCollection.contains(source)
     }
+    public struct CollectionTarget: Equatable, Sendable {
+        public let operationID: UUID
+        public let instanceID: UUID
+        public let name: String
+        public let sourceInstanceID: UUID
+        public let source: WorkflowAssetReference
+        public init(instanceID: UUID, name: String, sourceInstanceID: UUID, source: WorkflowAssetReference) {
+            operationID = UUID()
+            self.instanceID = instanceID; self.name = name
+            self.sourceInstanceID = sourceInstanceID; self.source = source
+        }
+    }
+    public enum CollectionReceipt: Sendable {
+        case saved(CollectionTarget, destination: WorkflowAssetReference, reused: Bool)
+        case cancelled(CollectionTarget)
+        case failed(CollectionTarget, WorkflowIssue)
+    }
+    public func collectResult(_ request: CollectionTarget, from source: ProjectStore,
+                              isCurrent: () -> Bool) async -> CollectionReceipt {
+        let target = services.store
+        let stale = WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+        do {
+            guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
+            guard let owner = assetLibraryOwner, owner.instanceID == request.instanceID,
+                  !collectionWriting, canEditLibraryMetadata, readOnlyReason == nil,
+                  assetCollection != nil, !copyingCollection else { throw stale }
+            copyingCollection = true; defer { copyingCollection = false }
+            let origin = await source.snapshot()
+            let manifest = await target.snapshot()
+            guard origin.effectiveInstanceID == request.sourceInstanceID, request.source.projectID == origin.id,
+                  manifest.effectiveInstanceID == request.instanceID, manifest.name == request.name,
+                  assetLibraryOwner == owner else { throw stale }
+            guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
+            let existed = manifest.assets.contains(where: { $0.id == request.source.assetID })
+            let copy = try await target.copyWorkflowAsset(request.source, from: source)
+            guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
+            try await setCollected([.asset(copy)], collected: true, owner: owner)
+            await refreshAssets()
+            return .saved(request, destination: copy, reused: source === target || existed)
+        } catch is CancellationError { return .cancelled(request) }
+        catch { return .failed(request, WorkflowIssue.presentation(for: error) ?? stale) }
+    }
+    private var copyingCollection = false
+
     public func setCollected(_ sources: [WorkflowLibrarySource], collected: Bool, owner: WorkflowAssetLibraryOwner) async throws {
         guard assetLibraryOwner == owner, canEditLibraryMetadata, !collectionWriting, readOnlyReason == nil, let baseline = assetCollection else {
             throw WorkflowIssue("Project asset library is not ready.", code: "container.issue.targetChanged")
@@ -837,9 +881,21 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
 
     /// Copy explicit settings and input snapshots; no runner is invoked by this command.
+    private func insertFromQuick(_ target: WorkflowCanvasInsertionTarget,
+                                 _ update: (inout WorkflowGraph) -> Void) throws -> Bool {
+        guard isCurrent(target) else { return false }
+        if target.rootID != nil { return edit(update) }
+        var next = WorkflowGraph(name: creationText("workspace.blankFlow", "New workflow"))
+        update(&next)
+        try registry.validate(next, tools: tools)
+        undoStack.append(editSnapshot); redoStack = []
+        graphs.append(next); selectedGraphID = next.id
+        return true
+    }
+
     public func insertQuickSettings(_ draft: QuickDraft, target: WorkflowCanvasInsertionTarget) async throws {
         if let issue = QuickGenerationController.validationIssue(draft, forCanvas: true) { throw issue }
-        guard isCurrent(target), target.rootID != nil else { throw WorkflowIssue("目标流程已改变，未添加到其他流程。", code: "workflow.issue.workflowChangedNotAdded") }
+        guard isCurrent(target) else { throw WorkflowIssue("目标流程已改变，未添加到其他流程。", code: "workflow.issue.workflowChangedNotAdded") }
         try registry.validate(draft.node)
         var model = draft.node; model.id = UUID()
         var inputs: [(WorkflowNode, String)] = []
@@ -851,7 +907,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             node.dataConfiguration = .init(value: datum)
             inputs.append((node, port))
         }
-        guard edit({ graph in
+        guard try insertFromQuick(target, { graph in
             graph.nodes.append(model)
             graph.layout.append(.init(nodeID: model.id, x: 400, y: 100))
             for (index, input) in inputs.enumerated() {
@@ -954,17 +1010,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard isCurrent(target) else { throw WorkflowIssue("读取期间流程已改变。", code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.assetReference = reference
         if let title { node.title = title }
-        if target.rootID == nil {
-            // Do not create an empty graph before the asynchronous copy/read succeeds.
-            // First graph and first asset are a single user insertion and undo step.
-            let next = WorkflowGraph(name: creationText("workspace.blankFlow", "New workflow"), nodes: [node],
-                layout: [.init(nodeID: node.id, x: x, y: y)])
-            try registry.validate(next, tools: tools)
-            undoStack.append(editSnapshot); redoStack = []; graphs.append(next)
-            selectedGraphID = next.id
-        } else {
-            edit { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: x, y: y)) }
-        }
+        _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: x, y: y)) }
         guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw WorkflowIssue("没有插入结果节点。", code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()
@@ -973,13 +1019,13 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     /// A structured published result is a frozen value input, not a generator or hidden execution.
     public func insertQuickValue(_ value: WorkflowDatum, target: WorkflowCanvasInsertionTarget) async throws {
         try Task.checkCancellation()
-        guard isCurrent(target), target.rootID != nil, let definition = registry.operation("d.value.input")?.definition else { throw WorkflowIssue("目标流程已改变。", code: "workflow.issue.targetWorkflowChanged") }
+        guard isCurrent(target), let definition = registry.operation("d.value.input")?.definition else { throw WorkflowIssue("目标流程已改变。", code: "workflow.issue.targetWorkflowChanged") }
         try value.validate()
         for reference in value.assetReferences { _ = try await services.store.workflowData(reference) }
         try Task.checkCancellation()
         guard isCurrent(target) else { throw WorkflowIssue("读取期间流程已改变。", code: "workflow.issue.workflowChangedDuringRead") }
         var node = makeNewNode(definition); node.dataConfiguration = .init(value: value)
-        edit { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: 80, y: 100)) }
+        _ = try insertFromQuick(target) { $0.nodes.append(node); $0.layout.append(.init(nodeID: node.id, x: 80, y: 100)) }
         guard graph?.nodes.contains(where: { $0.id == node.id }) == true else { throw WorkflowIssue("没有插入结果节点。", code: "workflow.issue.resultNodeNotInserted") }
         selectedNodeID = node.id
         try await persist(); await onChange()

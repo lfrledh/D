@@ -1410,6 +1410,7 @@ public struct DualWorkbenchView: View {
                     onImportAsset: { beginLibraryImport(forCanvas: false) },
                     importTargetTitle: quickImportTitle,
             onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
+                    collectionProject: model.projectSession, independentQuick: quickModel === automaticQuickModel,
                     onResolveSharedAsset: { projectID, instanceID in
                         try await store(for: projectID, instanceID: instanceID)
                     }, textWorkspaceActions: AnyView(singleTextActions))
@@ -1756,7 +1757,6 @@ public struct DualWorkbenchView: View {
             issueValue = WorkflowIssue(t("openWorkflowBeforeAdd"), code: "refinement.shell.openWorkflowBeforeAdd")
             return
         }
-        if controller.graph == nil { controller.addBlankGraph() }
         guard let scope = controller.canvasInsertionTarget() else { return }
         Task { await addLibraryEntry(value, at: point, owner: owner, controller: controller, scope: scope, navigationIntent: intent, wasLibraryVisible: wasLibraryVisible) }
     }
@@ -1830,10 +1830,11 @@ public struct DualWorkbenchView: View {
         return true
     }
     private func settingsToCanvas(_ draft: QuickDraft, from source: ProjectStore) async {
-        let target = canvasModel
+        let target = canvasModel, intent = navigationIntent
+        guard let destination = target.projectSession.currentStore, quick.store === source else { return }
         await target.projectSession.openWorkflow()
-        guard let controller = target.projectSession.workflow else { return }
-        if controller.graph == nil { controller.addBlankGraph() }
+        guard canvasModel === target, navigationIntent == intent, target.projectSession.currentStore === destination,
+              quick.store === source, let controller = target.projectSession.workflow, controller.services.store === destination else { return }
         guard let scope = controller.canvasInsertionTarget() else { issueValue = WorkflowIssue("Workflow is not editable.", code: "workflow.failure.notEditable"); return }
         do {
             var copy = draft
@@ -1841,43 +1842,45 @@ public struct DualWorkbenchView: View {
                 guard let datum = value.datum else { throw WorkflowIssue("请先选择单项输入，不能隐式复制候选集合。", code: "consistency.ownedIssue.e17") }
                 copy.inputs[port] = .data(try await copiedDatum(datum, from: source, to: controller.services.store))
             }
-            guard target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变，未放入其他流程。", code: "consistency.ownedIssue.e18") }
+            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变，未放入其他流程。", code: "consistency.ownedIssue.e18") }
             try await controller.insertQuickSettings(copy, target: scope)
-            navigate(to: .workflow)
+            if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
     private func resultToCanvas(_ ref: WorkflowAssetReference, from source: ProjectStore) async {
-        let target = canvasModel
+        let target = canvasModel, intent = navigationIntent
+        guard let destination = target.projectSession.currentStore, quick.store === source else { return }
         await target.projectSession.openWorkflow()
         guard !Task.isCancelled else { return }
-        guard let controller = target.projectSession.workflow else { return }
-        if controller.graph == nil { controller.addBlankGraph() }
+        guard canvasModel === target, navigationIntent == intent, target.projectSession.currentStore === destination,
+              quick.store === source, let controller = target.projectSession.workflow, controller.services.store === destination else { return }
         guard let scope = controller.canvasInsertionTarget() else { issueValue = WorkflowIssue("Workflow is not editable.", code: "workflow.failure.notEditable"); return }
         do {
             try Task.checkCancellation()
             let copy = try await copiedReference(ref, from: source, to: controller.services.store)
             try Task.checkCancellation()
-            guard target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
+            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
             try await controller.insertQuickResult(copy, target: scope)
             try Task.checkCancellation()
-            navigate(to: .workflow)
+            if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
     private func valueToCanvas(_ value: WorkflowDatum, from source: ProjectStore) async {
-        let target = canvasModel
+        let target = canvasModel, intent = navigationIntent
+        guard let destination = target.projectSession.currentStore, quick.store === source else { return }
         await target.projectSession.openWorkflow()
         guard !Task.isCancelled else { return }
-        guard let controller = target.projectSession.workflow else { return }
-        if controller.graph == nil { controller.addBlankGraph() }
+        guard canvasModel === target, navigationIntent == intent, target.projectSession.currentStore === destination,
+              quick.store === source, let controller = target.projectSession.workflow, controller.services.store === destination else { return }
         guard let scope = controller.canvasInsertionTarget() else { issueValue = WorkflowIssue("Workflow is not editable.", code: "workflow.failure.notEditable"); return }
         do {
             try Task.checkCancellation()
             let copy = try await copiedDatum(value, from: source, to: controller.services.store)
             try Task.checkCancellation()
-            guard target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
+            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
             try await controller.insertQuickValue(copy, target: scope)
             try Task.checkCancellation()
-            navigate(to: .workflow)
+            if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 }
