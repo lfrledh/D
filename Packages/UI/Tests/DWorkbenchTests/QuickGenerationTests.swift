@@ -952,6 +952,35 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
     }
 
+    @Test func fullDraftLedgerRejectsSelectionAndCanvasWithoutMutation() async throws {
+        let (store, _, seed, canvas) = try await fixture()
+        try await seed.flush()
+        var ledger = seed.state
+        let template = try #require(seed.draft)
+        for _ in 1..<511 {
+            var copy = template
+            copy.id = UUID().uuidString
+            copy.node.id = UUID()
+            ledger.drafts.append(copy)
+        }
+        try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        let quick = QuickGenerationController(store: store) { canvas.services }
+        await quick.load()
+        quick.select(operationID: "d.model.language", modelID: "text:B")
+        try await quick.flush()
+        let before = quick.state
+        try #require(before.drafts.count == 512)
+        quick.select(operationID: "d.model.language", modelID: "text:C")
+        #expect(quick.state == before)
+        var fromCanvas = template.node
+        fromCanvas.parameters["modelID"] = .text("text:D")
+        #expect(!quick.useSettings(fromCanvas))
+        #expect(quick.state == before)
+        try await quick.prepareForTermination()
+        #expect(try await store.quickCreationState() == before)
+        try await canvas.close(); try await store.close()
+    }
+
     @Test func onlyFirstBatchItemFitsAndRetryPreservesItsOutput() async throws {
         let (store, engine, seed, canvas) = try await fixture()
         seed.setAttempts(3, draftID: try #require(seed.draft?.id))
@@ -966,10 +995,15 @@ struct QuickGenerationTests {
         let quick = QuickGenerationController(store: store) { canvas.services }
         await quick.load()
         quick.start(); await quick.waitForCompletion()
+        #expect(quick.errorCode == "project.failure.quickRecordSizeLimit")
+        #expect(quick.state.runs == ledger.runs)
+        #expect(await engine.requests.isEmpty)
+        quick.setAttempts(1, draftID: draft.id)
+        quick.start(); await quick.waitForCompletion()
         try #require(quick.state.runs.count == 10_000)
         let kept = try #require(quick.state.runs.last)
         #expect(kept.status == .completed && kept.attemptIndex == 1 && !kept.outputs.isEmpty)
-        #expect(quick.errorCode == "project.failure.quickRecordSizeLimit")
+        #expect(quick.errorCode == nil)
         #expect(quick.saveIssue == nil)
         let failed = try #require(quick.state.runs.first)
         try #require(quick.canRetry(failed))

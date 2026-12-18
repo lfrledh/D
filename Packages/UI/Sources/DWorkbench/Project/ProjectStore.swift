@@ -2408,6 +2408,9 @@ public actor ProjectStore {
     }
 
     #if DEBUG
+    func checkManifestAfterRename(_ value: ProjectManifest, failure: @Sendable () throws -> Void) throws {
+        try withoutActuallyEscaping(failure) { try commit(value, afterRename: $0) }
+    }
     func checkManifestInterruption(_ value: ProjectManifest, beforeWrite: @Sendable () throws -> Void) throws {
         try withoutActuallyEscaping(beforeWrite) { try commit(value, beforeWrite: $0) }
     }
@@ -5113,6 +5116,7 @@ extension ProjectStore {
         }
         if let bytes = try readQuickCreationState().bytes { inline("quick-creation.json", bytes) }
         if let bytes = try readChatState().bytes { inline("quick-chat.json", bytes) }
+        try includeRecoveredConversation(inline)
         for index in manifest.assets.indices {
             try Task.checkCancellation()
             let asset = manifest.assets[index]
@@ -5144,6 +5148,42 @@ extension ProjectStore {
                      modelDependencies: dependencies, missing: Array(Set(missing)).sorted())
     }
 
+    // Only rescue files produced by chatSessionBackupPlan belong to a second backup.
+    // Never adopt unrelated siblings or merge the rescue into the size-limited live chat.
+    private func includeRecoveredConversation(_ add: (String, Data) -> Void) throws {
+        var info = stat()
+        guard fstatat(rootFD, "Recovery", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            if errno == ENOENT { return }
+            throw ProjectFiles.error()
+        }
+        let directory = try ProjectFiles.openRelativeDirectory("Recovery", in: rootFD)
+        defer { Darwin.close(directory) }
+        let raw = try ProjectFiles.read(relative: "conversation.json", in: directory,
+                                        limit: 32 * 1_024 * 1_024, cancellable: true)
+        let chat = try JSONDecoder().decode(ChatState.self, from: raw)
+        try chat.validate()
+        guard chat.sessions.count == 1, let session = chat.sessions.first,
+              chat.selectedSessionID == session.id else {
+            throw ProjectBackupError.integrity("Recovery/conversation.json")
+        }
+        add("Recovery/conversation.json", raw)
+        func include(_ path: String, _ text: String) throws {
+            try Task.checkCancellation()
+            let bytes = try ProjectFiles.read(relative: path, in: directory,
+                                              limit: text.utf8.count, cancellable: true)
+            guard bytes.elementsEqual(text.utf8) else { throw ProjectBackupError.integrity("Recovery/" + path) }
+            add("Recovery/" + path, bytes)
+        }
+        try include("draft.txt", session.draft)
+        for (index, message) in session.messages.enumerated() {
+            try include("messages/\(index)-\(message.id).txt",
+                        session.selectedAnswer(messageID: message.id)?.text ?? message.text)
+        }
+        for attempt in session.attempts where !attempt.rawText.isEmpty {
+            try include("attempts/\(attempt.id).txt", attempt.rawText)
+        }
+    }
+
     /// A recoverable single-session package uses the existing backup container. Only
     /// selected immutable dependency bytes are copied; unrelated projects/graphs,
     /// preferences, bookmarks, and model weights never enter this projection.
@@ -5165,14 +5205,14 @@ extension ProjectStore {
     // A recovery snapshot is only used to build a new, independent backup.
     // It never authorizes an update to this project's write baseline.
     func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?) throws -> ProjectBackupPlan {
+        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
+        try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         if let recovery {
             guard pendingManifest == nil, chatPendingBytes == nil, recovery.revision == expectedChatRevision else {
                 throw ProjectStoreError.externalModification
             }
             try recovery.validate()
         }
-        guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
-        try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
         let captured = try readChatState()
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
               captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }

@@ -1750,6 +1750,23 @@ struct ChatTests {
         try await restored.close()
         let check = try await ProjectStore.open(at: copy)
         #expect(try await check.chatState().sessions.first?.draft == "edit")
+        let second = folder.appendingPathComponent("second.dbackup")
+        let secondProject = folder.appendingPathComponent("second.dproject")
+        try Data("private".utf8).write(to: copy.appendingPathComponent("Recovery/unrelated.txt"))
+        let plan = try await check.backupPlan()
+        _ = try await ProjectBackup.create(plan, at: second)
+        _ = try await ProjectBackup.verify(at: second)
+        _ = try await ProjectStore.restoreBackup(at: second, to: secondProject)
+        let recovered = try await ProjectStore.open(at: secondProject)
+        #expect(try await recovered.chatState().sessions.first?.draft == "edit")
+        try await recovered.close()
+        #expect(!FileManager.default.fileExists(atPath: secondProject.appendingPathComponent("Recovery/unrelated.txt").path))
+        for name in ["Recovery/conversation.json", "Recovery/draft.txt"] {
+            let expected = try Data(contentsOf: target.appendingPathComponent(name))
+            #expect(try Data(contentsOf: secondProject.appendingPathComponent(name)) == expected)
+        }
+        try Data("changed".utf8).write(to: copy.appendingPathComponent("Recovery/draft.txt"))
+        await #expect(throws: (any Error).self) { _ = try await check.backupPlan() }
         try await check.close()
         if editWhileBlocked {
             let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
@@ -1969,6 +1986,9 @@ struct ChatTests {
             }
             try await owner.flush()
             #expect(await owner.snapshot() == manifest)
+            await #expect(throws: failure) {
+                try await owner.checkManifestAfterRename(manifest, failure: { throw failure })
+            }
         }
         let backup = folder.appendingPathComponent("saved.dbackup")
         let destination = folder.appendingPathComponent("restored.dproject")

@@ -63,7 +63,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(self)
-        guard runs.count <= 10_000, data.count <= 16 * 1_024 * 1_024 else {
+        guard drafts.count <= 512, runs.count <= 10_000, data.count <= 16 * 1_024 * 1_024 else {
             throw WorkflowIssue("快速记录超过安全上限；原记录未被替换。", code: "project.failure.quickRecordSizeLimit")
         }
         return data
@@ -274,9 +274,20 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             if state != original { try await flush() }
         } catch { self.report(error) }
     }
-    public func select(operationID: String, modelID: String) {
-        guard WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID) else { return }
-        selectDraft(operationID: operationID, modelID: modelID, preserveHistorical: false)
+    @discardableResult public func select(operationID: String, modelID: String) -> Bool {
+        guard WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
+              let next = selecting(operationID: operationID, modelID: modelID, preserveHistorical: false) else { return false }
+        do { try acceptSelection(next); return true }
+        catch { report(error); return false }
+    }
+    private func acceptSelection(_ next: QuickCreationState) throws {
+        guard diskRevision < UInt64.max else { throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit") }
+        var proposed = next
+        proposed.revision = diskRevision + 1
+        _ = try proposed.checkedPublication()
+        try proposed.validate()
+        state = next
+        scheduleSave()
     }
     /// Restore an existing exact draft; never recreate simplified defaults or execute it.
     public func resumeAudioDraft(_ captured: QuickDraft) throws {
@@ -288,12 +299,13 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         navigation.selected = .audio; navigation.lastDrafts[QuickCategory.audio.rawValue] = captured.id
         state.navigation = navigation; state.selectedDraftID = captured.id; scheduleSave()
     }
-    private func selectDraft(operationID: String, modelID: String, preserveHistorical: Bool) {
+    private func selecting(operationID: String, modelID: String, preserveHistorical: Bool) -> QuickCreationState? {
+        var state = self.state
         guard isLoaded, let operation = WorkflowRegistry.standard.operation(operationID),
-              operation.definition.modelKind != nil else { return }
+              operation.definition.modelKind != nil else { return nil }
         let key = operationID + "|" + modelID
         if !state.drafts.contains(where: { $0.id == key }) {
-            guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return }
+            guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return nil }
             var node = operation.definition.makeNode { key, fallback in creationText(key, fallback) }
             node.title = creationText("workflow.operation." + operationID + ".title", operation.definition.title)
             node.parameters["modelID"] = .text(modelID)
@@ -308,7 +320,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             navigation.selected = family; navigation.lastDrafts[family.rawValue] = key
         }
         state.navigation = navigation
-        state.selectedDraftID = key; scheduleSave()
+        state.selectedDraftID = key
+        return state
     }
     public func setParameter(_ key: String, value: WorkflowScalar, draftID: String) {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }), key != "modelID" else { return }
@@ -467,15 +480,16 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if WorkflowModelRoutes.isImage(node.operationID), !(1...8).contains(node.parameters["count"]?.integer ?? 1) {
             error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return false
         }
-        selectDraft(operationID: node.operationID, modelID: model, preserveHistorical: true)
+        guard var state = selecting(operationID: node.operationID, modelID: model, preserveHistorical: true) else { return false }
         guard let index = state.drafts.firstIndex(where: { $0.id == state.selectedDraftID }) else { return false }
         state.drafts[index].node = node; state.drafts[index].inputs = inputs
         if WorkflowModelRoutes.isImage(node.operationID) {
             state.drafts[index].attempts = node.parameters["count"]?.integer ?? 1
             state.drafts[index].node.parameters["count"] = .integer(1)
         }
-        state.drafts[index].fieldText = [:]; scheduleSave()
-        return true
+        state.drafts[index].fieldText = [:]
+        do { try acceptSelection(state); return true }
+        catch { report(error); return false }
     }
     /// Copy a project document's settings without replacing any existing Quick
     /// draft. The caller still owns source validation; this owner controls writes.
@@ -493,8 +507,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         var navigation = next.navigation ?? .init(selected: category)
         navigation.selected = category; navigation.lastDrafts[category.rawValue] = copy.id
         next.navigation = navigation
-        try next.validate()
-        state = next; scheduleSave()
+        try acceptSelection(next)
         return copy.id
     }
     private var editGeneration: UInt64 = 0
@@ -680,6 +693,21 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     candidate.runs[last].status = .interrupted
                     candidate.runs[last].issue = "上次运行中断；已保存的结果仍保留，不会自动重跑。"
                     candidate.runs[last].issueCode = "quick.failure.interrupted"
+                    if offset == 0, attempts.count > 1 {
+                        // Admit the entire known input batch before submitting even the first item.
+                        // Output bytes cannot be predicted. Keep the per-item publication checks.
+                        for (index, draft) in attempts.enumerated().dropFirst() {
+                            guard candidate.revision <= UInt64.max - 2 else {
+                                throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit")
+                            }
+                            candidate.revision += 2
+                            var reserve = QuickRunRecord(id: UUID(), draft: draft, createdAt: next.createdAt,
+                                batchID: batch, attemptIndex: index + 1, retryOf: retryOf, status: .interrupted,
+                                outputs: [:], candidates: [], issue: candidate.runs[last].issue)
+                            reserve.issueCode = candidate.runs[last].issueCode
+                            candidate.runs.append(reserve)
+                        }
+                    }
                     _ = try candidate.checkedPublication()
                 } catch {
                     report(error)
