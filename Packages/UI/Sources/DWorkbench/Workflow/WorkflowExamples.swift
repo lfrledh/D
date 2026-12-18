@@ -33,8 +33,8 @@ public enum WorkflowExamples {
             nodes: [prompt, generate, candidates, preview],
             connections: [connect(prompt, generate, targetPort: "prompt"), connect(generate, candidates),
                 .init(sourceNode: candidates.id, sourcePort: "successful", targetNode: preview.id)],
-            layout: [place(prompt, 0, 0), place(generate, 340, 0),
-                     place(candidates, 0, 360), place(preview, 340, 360)])
+            layout: [place(prompt, 0, 0), place(generate, 280, 0),
+                     place(candidates, 560, 0), place(preview, 840, 0)])
     }
 
     public static func imageContainerReview(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {
