@@ -83,6 +83,17 @@ final class WorkflowConnectionHitView: NSView {
     private func containsCut(_ point: CGPoint) -> Bool {
         hovering && canDisconnect && cutAvailable && cutPath.contains(point)
     }
+    override func accessibilityFrame() -> NSRect {
+        let bounds = wirePath.boundingBoxOfPath.intersection(visibleRect)
+        guard !bounds.isEmpty, let window else { return .zero }
+        return window.convertToScreen(convert(bounds, to: nil))
+    }
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        guard let window, !isHiddenOrHasHiddenAncestor else { return nil }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        guard visibleRect.contains(local), wirePath.contains(local) else { return nil }
+        return self
+    }
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHiddenOrHasHiddenAncestor else { return nil }
         let local = convert(point, from: superview)

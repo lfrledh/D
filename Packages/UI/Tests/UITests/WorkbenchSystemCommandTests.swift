@@ -13,6 +13,17 @@ import Testing
     override var attachedSheet: NSWindow? { modal }
 }
 
+@Test func startTextToImageTemplateCompilesWithoutExport() throws {
+    let graph = WorkflowExamples.textToImage()
+    #expect(graph.nodes.first?.parameters["text"] == .text("雪地里的橘猫"))
+    #expect(graph.nodes[1].parameters["count"] == .integer(1))
+    let target = try #require(graph.nodes.last)
+    let plan = try WorkflowPlanCompiler(registry: .standard).compile(graph, target: target.id)
+    #expect(plan.steps.count == 4)
+    #expect(!plan.steps.contains { $0.effect == .externalExport })
+    #expect(WorkflowRunEndpoint.resolve(nil, ids: graph.nodes.map(\.id), sources: Set(graph.connections.map(\.sourceNode))) == target.id)
+}
+
 @Test func startWorkflowRunEndpoints() {
     let a = UUID(), b = UUID(), c = UUID()
     #expect(WorkflowRunEndpoint.resolve(nil, ids: [], sources: []) == nil)

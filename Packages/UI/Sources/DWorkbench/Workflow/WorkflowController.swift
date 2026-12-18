@@ -1163,6 +1163,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func canAddExample(_ name: String) -> Bool {
         guard canEditCanvas else { return false }
         switch name {
+        case "textToImage": return WorkflowModelRoutes.offersOperation("d.image.generate")
         case "container": return WorkflowModelRoutes.offersOperation(WorkflowModelRoutes.qwen35)
         case "file", "template", "containerImages": return true
         default: return WorkflowModelRoutes.offersOperation("d.text.rewrite")
@@ -1172,6 +1173,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard canAddExample(name) else { return }
         let next: WorkflowGraph
         switch name {
+        case "textToImage": next = WorkflowExamples.textToImage(text: creationText)
         case "containerImages":
             do { next = try WorkflowExamples.imageContainerReview(text: creationText) } catch { reportIssue(WorkflowIssue.presentation(for: error) ?? .init(error.localizedDescription, code: "workflow.stepStatus.failed")); return }
         case "container": next = WorkflowExamples.assetReview(text: creationText); case "image": next = WorkflowExamples.image(text: creationText); case "file": next = WorkflowExamples.file(text: creationText)

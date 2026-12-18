@@ -81,7 +81,16 @@ struct WorkflowOperationTree: Identifiable {
         func build(_ values:[(SharedLibraryBrowserEntry,[Segment])],prefix:String)->[Self] {
             var result:[Self]=[]
             let groups=Dictionary(grouping:values,by:{$0.1.first?.id ?? ""})
-            for title in groups.keys.sorted(by:{$0.localizedStandardCompare($1) == .orderedAscending}) {
+            let order = ["mode:image", "mode:text", "mode:video", "mode:audio"]
+            let keys = groups.keys.sorted { lhs, rhs in
+                if prefix == "models" {
+                    let l = order.firstIndex(of: lhs) ?? order.count
+                    let r = order.firstIndex(of: rhs) ?? order.count
+                    if l != r { return l < r }
+                }
+                return lhs.localizedStandardCompare(rhs) == .orderedAscending
+            }
+            for title in keys {
                 let items=groups[title]!
                 if title.isEmpty {
                     result += items.map { .init(id:$0.0.id,title:$0.0.item.detail,entry:$0.0,children:nil) }

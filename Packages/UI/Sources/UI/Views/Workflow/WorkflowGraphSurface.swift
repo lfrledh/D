@@ -55,6 +55,8 @@ struct WorkflowGraphSurface: View {
     var onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool = { _, _, _, _ in false }
     var onInspect: (UUID) -> Void = { _ in }
     var onChooseModel: (UUID) -> Void = { _ in }
+    var editText: (UUID) -> Void = { _ in }
+    var starters: (() -> AnyView)?
     var onClearSelection: () -> Void = {}
     var onRequestKeyboardFocus: () -> Void = {}
     var onQuickUse: ((WorkflowNode) -> Void)? = nil
@@ -161,7 +163,7 @@ struct WorkflowGraphSurface: View {
                                 onSetRunTarget: onSetRunTarget,
                                 onPlanRange: onPlanRange, onViewResults: onViewResults, onQuickUse: onQuickUse,
                                 onBindAsset: onBindAsset,
-                                onInspect: onInspect, onChooseModel: onChooseModel, onViewInternals: onViewInternals, selectionMenu: selectionMenu,
+                                onInspect: onInspect, onChooseModel: onChooseModel, editText: editText, onViewInternals: onViewInternals, selectionMenu: selectionMenu,
                                 selectForMenu: {
                                     guard scope.isCurrent(in: controller) else { return }
                                     if !selectedIDs.contains(node.id) {
@@ -525,6 +527,11 @@ struct WorkflowGraphSurface: View {
                     .position(x: operationRect.midX, y: operationRect.midY)
                 }
                 if self.graph == nil || (self.graph?.nodes.isEmpty == true && !readOnly) {
+                    if !readOnly, let starters {
+                        starters()
+                            .frame(width: operationRect.width, height: operationRect.height)
+                            .position(x: operationRect.midX, y: operationRect.midY)
+                    } else {
                     WorkflowEmptyCanvasMessage(title: workflowText(languageStore,
                         self.graph == nil ? "workflow.canvas.empty" : "workflow.canvas.noNodes"),
                         detail: workflowText(languageStore,
@@ -532,6 +539,7 @@ struct WorkflowGraphSurface: View {
                         .frame(width: operationRect.width, height: operationRect.height)
                         .position(x: operationRect.midX, y: operationRect.midY)
                         .allowsHitTesting(false)
+                    }
                 }
                 }
         }
@@ -692,12 +700,7 @@ struct WorkflowGraphSurface: View {
                     case .cancelled:
                         nodeDrag.cancel(sessionID: update.sessionID); restoreMeasuredHits(); viewportInteractionLocked = false
                     case .clicked:
-                        let raw = layout.rawPoint(screenPoint: update.startPoint, offset: update.startOffset)
-                        let displayY = raw.y + geometry.translation.height
-                        let center = geometry.displayPosition(id)
-                        if !update.extendingSelection, !readOnly, displayY < center.y + WorkflowNodePortLayout.titleHeight / 2 + WorkbenchDesign.Space.inset {
-                            controller.toggleCollapsed(id)
-                        } else { onInspect(id) }
+                        onInspect(id)
                     }
                 case .blank:
                     let start = CGPoint(x: (update.startPoint.x + update.startOffset.x) / zoom,
@@ -1463,6 +1466,7 @@ private struct WorkflowNodeCard: View {
     let onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool
     let onInspect: (UUID) -> Void
     let onChooseModel: (UUID) -> Void
+    let editText: (UUID) -> Void
     let onViewInternals: ((WorkflowToolReference) -> Void)?
     let selectionMenu: (() -> WorkbenchMenuRows)?
     let selectForMenu: () -> Void
@@ -1531,12 +1535,12 @@ private struct WorkflowNodeCard: View {
         let container = WorkflowAssetContainerView(controller: controller, node: node, scale: scale, height: cardHeight - WorkbenchDesign.Workflow.containerHeaderReserve, presentation: containerPresentation, compactNode: true)
         return VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap * scale) {
             HStack(spacing: 6 * scale) {
-                if isContainer {
+                Group {
                     Button { if scope.isCurrent(in: controller) { controller.toggleCollapsed(node.id) } } label: {
                         Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 12 * scale)).frame(width: 28 * scale, height: 28 * scale)
                     }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).workflowNodeControl(node.id)
                         .accessibilityLabel(workflowText(languageStore, collapsed ? "container.expand" : "container.collapse"))
-                } else { Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9 * scale)).allowsHitTesting(false) }
+                }.disabled(readOnly)
                 VStack(alignment: .leading, spacing: scale) {
                     let title = WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)
                     if let modelName = collapsedModelTitle, let definition {
@@ -1591,6 +1595,19 @@ private struct WorkflowNodeCard: View {
                 .padding(.horizontal, WorkbenchDesign.Space.block * scale)
             if let definition {
                 portGrid(definition)
+            }
+            if !collapsed, let definition, definition.inputs.isEmpty,
+               definition.outputs.contains(where: { $0.kinds.contains(.text) }),
+               let value = node.parameters["text"]?.string, !value.isEmpty {
+                Button {
+                    if scope.isCurrent(in: controller) { editText(node.id) }
+                } label: {
+                    Text(value).lineLimit(3).multilineTextAlignment(.leading)
+                        .font(nodeFont(WorkbenchDesign.Font.body))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, WorkbenchDesign.Space.block * scale)
+                }.workflowNodeControl(node.id).disabled(readOnly)
+                    .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
             }
             if let status = controller.presentationStatus(for: node.id), status.comparison != .matching {
                 Text(WorkflowOutputComparisonText.title(status.comparison, language: languageStore))

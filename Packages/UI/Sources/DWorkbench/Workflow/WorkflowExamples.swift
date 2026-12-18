@@ -5,23 +5,41 @@ public enum WorkflowExamples {
     /// their original IDs, ports and editable text/single-choice semantics.
     public static func assetReview(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var generate = node(WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B")
-        generate.parameters["task"] = .text("Write one short exhibition title, under eight words. Return only the title.")
+        generate.parameters["task"] = .text(text("workflow.start.title", "Write one short exhibition title, under eight words. Return only the title."))
         generate.parameters["maximumPromptTokens"] = .integer(512)
         generate.parameters["maximumOutputTokens"] = .integer(64)
         generate.parameters["thinking"] = .text("off")
         var first = node(WorkflowAssetContainer.filterID, title: text("workflow.example.containerA", "资产容器 A"))
         first.dataConfiguration = .init(schema: .text)
         var template = node("d.text.template", title: text("workflow.example.titleTemplate", "标题模板"))
-        template.parameters["template"] = .text("Selected title: {{input}}")
+        template.parameters["template"] = .text(text("workflow.start.chosen", "Selected title: {input}")
+            .replacingOccurrences(of: "{input}", with: "{{input}}"))
         let second = node(WorkflowAssetContainer.filterID, title: text("workflow.example.containerB", "资产容器 B"))
         return WorkflowGraph(name: text("workflow.example.generateSelectContinue", "生成、筛选与继续"), nodes: [generate, first, template, second],
             connections: [connect(generate, first), connect(first, template), connect(template, second)],
             layout: [place(generate, 120, 120), place(first, 480, 120), place(template, 900, 120), place(second, 1260, 120)])
     }
 
+    public static func textToImage(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
+        var prompt = node("d.text.input", title: text("workflow.start.description", "文字描述"))
+        prompt.parameters["text"] = .text(text("workflow.start.cat", "雪地里的橘猫"))
+        var generate = node("d.image.generate", title: text("workflow.start.generate", "生成图像"))
+        generate.parameters["count"] = .integer(1)
+        // The image operation always returns candidates, even for a single image.
+        let candidates = node("d.value.candidates", title: text("workflow.example.candidatesToList", "候选转列表"))
+        var preview = node(WorkflowAssetContainer.previewID, title: text("workflow.start.results", "查看结果"))
+        preview.parameters["kind"] = .text("list")
+        return WorkflowGraph(name: text("workflow.start.textToImage", "文字生图"),
+            nodes: [prompt, generate, candidates, preview],
+            connections: [connect(prompt, generate, targetPort: "prompt"), connect(generate, candidates),
+                .init(sourceNode: candidates.id, sourcePort: "successful", targetNode: preview.id)],
+            layout: [place(prompt, 0, 0), place(generate, 340, 0),
+                     place(candidates, 0, 360), place(preview, 340, 360)])
+    }
+
     public static func imageContainerReview(text: (String, String) -> String = { _, fallback in fallback }) throws -> WorkflowGraph {
         var prompt = node("d.text.input", title: text("workflow.example.textPromptInput", "文字提示词输入"))
-        prompt.parameters["text"] = .text("A quiet studio filled with morning light")
+        prompt.parameters["text"] = .text(text("workflow.start.studio", "A quiet studio filled with morning light"))
         var generate = node("d.image.generate", title: text("workflow.example.generateImages", "生成图像组"))
         generate.parameters["count"] = .integer(6)
         var filter = node(WorkflowAssetContainer.filterID, title: text("workflow.example.selectImages", "选择图像"))
@@ -39,7 +57,7 @@ public enum WorkflowExamples {
 
     public static func text(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var input = node("d.text.input", title: text("workflow.example.originalText", "原文"))
-        input.parameters["text"] = .text("Write a short introduction for a local exhibition.")
+        input.parameters["text"] = .text(text("workflow.start.intro", "Write a short introduction for a local exhibition."))
         let rewrite = node("d.text.rewrite", title: text("workflow.example.conciseEnglishRewrite", "简洁英文改写"))
         let confirm = node("d.text.confirm", title: text("workflow.example.confirmRewrite", "确认改写"))
         return WorkflowGraph(
@@ -52,7 +70,7 @@ public enum WorkflowExamples {
 
     public static func image(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var prompt = node("d.text.input", title: text("workflow.example.textPromptInput", "文字提示词输入"))
-        prompt.parameters["text"] = .text("A quiet studio filled with morning light")
+        prompt.parameters["text"] = .text(text("workflow.start.studio", "A quiet studio filled with morning light"))
         let rewrite = node("d.text.rewrite", title: text("workflow.example.refinePrompt", "整理提示"))
         let confirm = node("d.text.confirm", title: text("workflow.example.confirmPrompt", "确认提示"))
         let generate = node("d.image.generate", title: text("workflow.example.generateCandidates", "生成候选"))
@@ -74,8 +92,8 @@ public enum WorkflowExamples {
             ],
             layout: [
                 place(prompt, 0, 0), place(rewrite, 280, 0), place(confirm, 560, 0),
-                place(generate, 840, 0), place(choose, 1_120, 0), place(resize, 1_400, 0),
-                place(convert, 1_680, 0), place(export, 1_960, 0),
+                place(generate, 840, 0), place(choose, 0, 400), place(resize, 280, 400),
+                place(convert, 560, 400), place(export, 840, 400),
             ]
         )
     }
@@ -95,11 +113,13 @@ public enum WorkflowExamples {
 
     public static func template(text: (String, String) -> String = { _, fallback in fallback }) -> WorkflowGraph {
         var input = node("d.text.input", title: text("workflow.example.subjectInput", "input：主题"))
-        input.parameters["text"] = .text("a moonlit garden")
+        input.parameters["text"] = .text(text("workflow.start.garden", "a moonlit garden"))
         var other = node("d.text.input", title: text("workflow.example.toneInput", "other：语气"))
-        other.parameters["text"] = .text("a restrained editorial tone")
+        other.parameters["text"] = .text(text("workflow.start.tone", "a restrained editorial tone"))
         var template = node("d.text.template", title: text("workflow.example.namedTemplate", "命名模板"))
-        template.parameters["template"] = .text("Describe {{input}} in {{other}}.")
+        template.parameters["template"] = .text(text("workflow.start.describe", "Describe {input} in {other}.")
+            .replacingOccurrences(of: "{input}", with: "{{input}}")
+            .replacingOccurrences(of: "{other}", with: "{{other}}"))
         let confirm = node("d.text.confirm", title: text("workflow.example.confirmTemplate", "确认模板结果"))
         return WorkflowGraph(
             name: text("workflow.example.twoInputTemplate", "双输入文字模板"),

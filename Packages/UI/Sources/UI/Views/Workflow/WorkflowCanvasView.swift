@@ -23,6 +23,7 @@ private final class WorkflowCanvasCameraPresentation {
     @ObservationIgnored var context: WorkflowCanvasViewContext?
     @ObservationIgnored var owner: ObjectIdentifier?
     @ObservationIgnored var restoredOwner: ObjectIdentifier?
+    @ObservationIgnored var pendingFirstFit: WorkflowCanvasViewContext?
     @ObservationIgnored var restoringCenter: CGPoint?
 
     init(context: WorkflowCanvasViewContext? = nil, owner: ObjectIdentifier? = nil) {
@@ -235,6 +236,7 @@ public struct WorkflowCanvasView: View {
     @State private var pendingConnection: WorkflowPendingConnection?
     @State private var selectedConnectionID: UUID?
     @State private var runPreview: WorkflowRunPreview?
+    @State private var pendingTextFocus: UUID?
     @State private var runTarget: WorkflowRunTarget?
     @State private var runRange = 0
     @State private var scopePresentation: WorkflowScopePresentation?
@@ -590,11 +592,13 @@ public struct WorkflowCanvasView: View {
                         guard camera.owner == ObjectIdentifier(controller),
                               camera.context == measuredContext, viewContext == measuredContext else { return }
                         measuredCardSizes[id] = size
+                        fitNewGraphIfMeasured()
                         nodeSizeObserver?(id, size)
                     },
                     viewportSizeObserver: { measurement in
                         guard viewContext == measuredContext else { return }
                         camera.recordViewport(measurement)
+                        fitNewGraphIfMeasured()
                     },
                     portCenterObserver: portCenterObserver,
                     onScrollObservation: { context, observation in
@@ -621,7 +625,7 @@ public struct WorkflowCanvasView: View {
                     onNavigationTakeover: {
                         guard camera.owner == ObjectIdentifier(controller),
                               camera.context == measuredContext, viewContext == measuredContext else { return }
-                        camera.restoringCenter = nil; navigationRequest = nil
+                        camera.pendingFirstFit = nil; camera.restoringCenter = nil; navigationRequest = nil
                     },
                     onDropItem: dropItem,
                     onDropCanvasFile: onDropCanvasFile,
@@ -636,7 +640,9 @@ public struct WorkflowCanvasView: View {
                               let target = controller.assetBindingTarget(nodeID: node) else { return false }
                         Task { await controller.bindLibraryAsset(projectID: project, assetID: asset, target: target) }
                         return true
-                    }, onInspect: inspectNode, onChooseModel: chooseMissingModel, onClearSelection: { panelsState.clearSelection() },
+                    }, onInspect: inspectNode, onChooseModel: chooseMissingModel,
+                    editText: { id in inspectNode(id); pendingTextFocus = id },
+                    starters: { AnyView(WorkflowStarters(commands: canvasCommands)) }, onClearSelection: { panelsState.clearSelection() },
                     onRequestKeyboardFocus: {
                         if contentVisible { workspaceKeyboardFocused = true }
                     }, onQuickUse: onQuickUse, onViewInternals: { nodeToolDetails = .init(reference: $0) },
@@ -798,7 +804,7 @@ public struct WorkflowCanvasView: View {
                 Spacer()
             }.padding(14)
         } else if let node = selectedNodes.first {
-            WorkflowNodeInspector(controller: controller, metadata: metadata, filterInspector: filterInspector, menu: inspectorMenu(for: node), node: node,
+            WorkflowNodeInspector(controller: controller, metadata: metadata, filterInspector: filterInspector, menu: inspectorMenu(for: node), pendingTextFocus: $pendingTextFocus, node: node,
                     readOnly: isReadOnly, onTextModel: { guard selectForAction(node) else { return }; guarded(onTextModel)() }, onImageModel: { guard selectForAction(node) else { return }; guarded(onImageModel)() },
                     onAdditionalModel: { kind in guard selectForAction(node) else { return }; guarded { onAdditionalModel(kind) }() },
                     onImport: { id in guard !isReadOnly else { return }; onImport(id) },
@@ -1388,14 +1394,22 @@ public struct WorkflowCanvasView: View {
             return .init(.init(title: graph.name, isEnabled: change.isEnabled, action: change.action), selected: controller.selectedGraphID == graph.id)
         }
         commands.save = sharedSaveCommand ?? action("layoutInteraction.save", enabled: !isReadOnly && !controller.isSaving) { Task { await controller.save() } }
-        commands.templates = WorkflowLanguageExample.allCases.map { example in action("workflow.language.example." + example.rawValue, enabled: controller.canAddLanguageExample(example)) { controller.addLanguageExample(example) } }
-            + WorkflowExampleChoice.allCases.map { example in
-                let command = action("systemMenu.templates", enabled: controller.canAddExample(example.rawValue)) { controller.addExample(example.rawValue) }
-                return .init(title: example.title(languageStore), isEnabled: command.isEnabled, action: command.action)
+        func template(_ example: WorkflowExampleChoice) -> WorkbenchGenerationCommand {
+            let command = action("systemMenu.templates", enabled: controller.canAddExample(example.rawValue)) {
+                controller.addExample(example.rawValue)
             }
+            return .init(title: example.title(languageStore), isEnabled: command.isEnabled, action: command.action)
+        }
+        commands.templates = [.textToImage, .text, .image, .file, .container, .containerImages].map(template)
+        for example in [WorkflowLanguageExample.images, .multimodal, .music, .data] {
+            commands.templates.append(action("workflow.language.example." + example.rawValue,
+                enabled: controller.canAddLanguageExample(example)) { controller.addLanguageExample(example) })
+        }
+        commands.templates.append(template(.template))
         return commands
     }
     private func userChangedZoom() {
+        camera.pendingFirstFit = nil
         camera.restoringCenter = nil; navigationRequest = nil
         rememberViewContext()
     }
@@ -1775,7 +1789,14 @@ public struct WorkflowCanvasView: View {
         }
     }
 
-    private func fitAllNodes(targetWidth: CGFloat) {
+    private func fitNewGraphIfMeasured() {
+        guard let pending = camera.pendingFirstFit, pending == viewContext,
+              let width = camera.viewport?.clip.width, let graph = controller.graph,
+              graph.nodes.allSatisfy({ measuredCardSizes[$0.id] != nil }) else { return }
+        fitAllNodes(targetWidth: width, initial: true)
+    }
+
+    private func fitAllNodes(targetWidth: CGFloat, initial: Bool = false) {
         guard camera.owner == ObjectIdentifier(controller),
               !viewportInteractionLocked, camera.context == viewContext,
               let canvasViewport = camera.viewport, canvasViewport.permitsFit(targetWidth: targetWidth), let graph = controller.graph,
@@ -1790,10 +1811,16 @@ public struct WorkflowCanvasView: View {
         var visible = shell.center.offsetBy(dx: -Self.canvasInset, dy: 0)
         visible.size.height -= WorkbenchDesign.Height.runDock + WorkbenchDesign.Space.edge
         guard let fitted = WorkflowCanvasFit.view(for: bounds, clip: canvasViewport.clip, visible: visible) else { return }
-        camera.restoringCenter = nil
-        camera.zoom = fitted.zoom
+        camera.pendingFirstFit = nil
+        let zoom = initial ? max(fitted.zoom, 0.75) : fitted.zoom
+        let center = zoom == fitted.zoom ? fitted.center : CGPoint(
+            x: bounds.minX + (canvasViewport.clip.width / 2 - visible.minX - 28) / zoom,
+            y: bounds.minY + (canvasViewport.clip.height / 2 - visible.minY - 28) / zoom)
+        camera.restoringCenter = center
+        camera.zoom = zoom
+        camera.visibleCenter = center
         rememberViewContext()
-        navigationRequest = WorkflowCanvasNavigationRequest(rawCenter: fitted.center)
+        navigationRequest = WorkflowCanvasNavigationRequest(rawCenter: center)
     }
 
     private func restoreInitialViewContext() {
@@ -1825,6 +1852,7 @@ public struct WorkflowCanvasView: View {
 
     private func restoreViewContext(_ context: WorkflowCanvasViewContext) {
         camera.context = nil
+        camera.pendingFirstFit = nil
         camera.restoringCenter = nil
         runTarget = nil
         if let saved = viewStates.state(for: context) {
@@ -1840,6 +1868,7 @@ public struct WorkflowCanvasView: View {
         } else {
             camera.zoom = 1
             if let graph = controller.graph {
+                if !graph.nodes.isEmpty { camera.pendingFirstFit = context }
                 let geometry = WorkflowGraphGeometry(graph: graph, tools: controller.tools,
                     registry: controller.registry)
                 camera.visibleCenter = CGPoint(
@@ -1922,6 +1951,7 @@ private struct WorkflowNodeInspector: View {
     var metadata: SharedLibraryStore? = nil
     var filterInspector: WorkflowFilterInspectorProjection? = nil
     var menu: WorkflowNodeMenu? = nil
+    @Binding var pendingTextFocus: UUID?
     let node: WorkflowNode?
     let readOnly: Bool
     let onTextModel: () -> Void
@@ -2347,7 +2377,7 @@ private struct WorkflowNodeInspector: View {
     }
 
     @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode, definition: WorkflowOperationDefinition) -> some View {
-        WorkflowFieldEditor(field: field, operationID: node.operationID,
+        WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
             modelIdentity: node.parameters["modelID"]?.string,
             value: WorkflowParameterPresentation.value(field, node: node),
             readOnly: readOnly || !controller.canEditCanvas,
@@ -2666,6 +2696,9 @@ struct WorkflowVideoPresetAction: Equatable {
 private struct WorkflowFieldEditor: View {
     let field: WorkflowFieldDefinition
     let operationID: String
+    let nodeID: UUID
+    @Binding var pendingTextFocus: UUID?
+    @FocusState private var editingText: Bool
     let modelIdentity: String?
     let value: WorkflowScalar
     let readOnly: Bool
@@ -2703,6 +2736,12 @@ private struct WorkflowFieldEditor: View {
         case .text(let multiline):
             if multiline {
                 TextEditor(text: textBinding)
+                    .focused($editingText)
+                    .onChange(of: pendingTextFocus, initial: true) { _, id in
+                        guard id == nodeID, field.id == "text", !readOnly else { return }
+                        editingText = true
+                        pendingTextFocus = nil
+                    }
                     .font(.body)
                     .frame(minHeight: 72)
                     .workbenchInputSurface()
@@ -3478,17 +3517,77 @@ struct WorkflowStatusBadge: View {
     }
 }
 
+@MainActor @WorkbenchMenuBuilder
+private func workflowTemplateMenu(_ entries: [WorkbenchGenerationCommand], language: UILanguageStore?) -> WorkbenchMenuRows {
+    WorkbenchMenuText(workflowText(language, "workflow.start.common"))
+    WorkbenchMenuForEach(Array(entries.indices), id: \.self) { i in
+        if i == 4 {
+            WorkbenchMenuDivider()
+            WorkbenchMenuText(workflowText(language, "workflow.start.advanced"))
+        }
+        let item = entries[i]
+        WorkbenchMenuAction(item.title, action: item.action).disabled(!item.isEnabled)
+    }
+}
+
+@MainActor private struct WorkflowStarters: View {
+    let commands: WorkbenchCanvasCommands
+    @Environment(\.dLanguageStore) private var language
+    private func title(_ key: String) -> String { workflowText(language, key) }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            choices.fixedSize(horizontal: false, vertical: true)
+            WorkbenchScrollView { choices }
+        }.frame(maxWidth: 420).padding(12)
+    }
+
+    private var choices: some View {
+        VStack(spacing: 8) {
+            Text(workflowText(language, "workflow.canvas.empty")).font(.headline)
+            card(0, "photo", "workflow.start.textToImage", "workflow.start.createPicture", "workflow.start.needsImage")
+            card(1, "text.alignleft", "workflow.start.rewrite", "workflow.start.rewriteHint", "workflow.start.needsText")
+            card(3, "photo.stack", "workflow.start.batch", "workflow.start.batchHint", "workflow.start.needsNone")
+            HStack {
+                if let blank = commands.workflow.first {
+                    Button(title("workflow.start.blank"), action: blank.action).disabled(!blank.isEnabled)
+                }
+                WorkbenchMenu(title("workflow.start.more")) { workflowTemplateMenu(commands.templates, language: language) }
+            }.buttonStyle(.link)
+        }
+    }
+
+    @ViewBuilder private func card(_ index: Int, _ icon: String, _ key: String, _ detail: String, _ need: String) -> some View {
+        if commands.templates.indices.contains(index) {
+            let item = commands.templates[index]
+            Button(action: item.action) {
+                HStack(spacing: 12) {
+                    Image(systemName: icon).font(.title2).frame(width: 32)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title(key)).font(.headline)
+                        Text(title(detail)).font(.body)
+                        Text(title(need)).font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(10).contentShape(Rectangle())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
+                .workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
+                .disabled(!item.isEnabled).accessibilityIdentifier("workflow-starter-" + key)
+        }
+    }
+}
+
 private enum WorkflowExampleChoice: String, CaseIterable, Identifiable {
-    case container, containerImages, text, image, file, template
+    case textToImage, container, containerImages, text, image, file, template
     var id: String { rawValue }
     @MainActor func title(_ language: UILanguageStore?) -> String {
         switch self {
-        case .container: workflowText(language, "container.example")
-        case .containerImages: workflowText(language, "container.imageExample")
-        case .text: workflowText(language, "workflow.example.text")
-        case .image: workflowText(language, "workflow.example.image")
-        case .file: workflowText(language, "workflow.example.file")
-        case .template: workflowText(language, "workflow.example.template")
+        case .textToImage: workflowText(language, "workflow.start.textToImage")
+        case .container: workflowText(language, "workflow.example.generateSelectContinue")
+        case .containerImages: workflowText(language, "workflow.example.imageSelectionAndProcessing")
+        case .text: workflowText(language, "workflow.start.rewrite")
+        case .image: workflowText(language, "workflow.example.completeImageWorkflow")
+        case .file: workflowText(language, "workflow.example.imageFiles")
+        case .template: workflowText(language, "workflow.example.twoInputTemplate")
         }
     }
 }
@@ -3829,10 +3928,7 @@ struct WorkbenchWorkflowNavigation: View {
                 WorkbenchMenuDivider()
                 if let new = commands.workflow.first { WorkbenchMenuAction(new.title, action: new.action).disabled(!new.isEnabled) }
                 WorkbenchSubmenu(consistencyText(languageStore, "menu.flow.templates")) {
-                    WorkbenchMenuForEach(Array(commands.templates.indices), id: \.self) { i in
-                        let item = commands.templates[i]
-                        WorkbenchMenuAction(item.title, action: item.action).disabled(!item.isEnabled)
-                    }
+                    workflowTemplateMenu(commands.templates, language: languageStore)
                 }
                 WorkbenchMenuDivider()
                 WorkbenchMenuForEach(Array(commands.workflow.dropFirst().indices), id: \.self) { i in

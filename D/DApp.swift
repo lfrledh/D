@@ -338,7 +338,14 @@ private struct WorkbenchCommands: Commands {
             button(canvas?.workflow.first, title: text("blankFlow"))
             if let canvas, !canvas.templates.isEmpty {
                 Menu(text("templates")) {
-                    ForEach(Array(canvas.templates.enumerated()), id: \.offset) { _, command in button(command, title: "") }
+                    Text(label("workflow.start.common"))
+                    ForEach(Array(canvas.templates.enumerated()), id: \.offset) { i, command in
+                        if i == 4 {
+                            Divider()
+                            Text(label("workflow.start.advanced"))
+                        }
+                        button(command, title: "")
+                    }
                 }
             } else {
                 button(nil, title: text("templates"))
