@@ -40,21 +40,31 @@ struct ChatChannelPresentation {
 @MainActor
 struct ChatEmptyConversationView: View {
     let onNew: () -> Void
-    var showsNewButton = true
+    var hasModel = false
     @Environment(\.dLanguageStore) private var language
 
-    private func label(_ key: String, _ fallback: String) -> String {
-        workflowText(language, "chat." + key, fallback: fallback)
-    }
-
     var body: some View {
-        VStack {
-            ContentUnavailableView(label("empty", "开始新对话"), systemImage: "bubble.left.and.bubble.right",
-                description: Text(label("emptyHelp", "新建对话后选择模型。不会自动发送。")))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if showsNewButton {
-                Button(label("new", "新建"), systemImage: "plus", action: onNew).padding(20)
+        VStack(spacing: 14) {
+            Image(systemName: "sparkles").font(.system(size: 28, weight: .light)).foregroundStyle(.secondary)
+            Text(workflowText(language, "refinement.chat.begin")).font(.title2.weight(.semibold))
+            Text(workflowText(language, hasModel ? "refinement.chat.beginReady" : "refinement.chat.beginModel"))
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if !hasModel {
+                Button(workflowText(language, "chat.start.choose"), action: onNew)
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("chat-empty-choose")
             }
+        }.frame(maxWidth: .infinity).padding(.vertical, 44)
+    }
+}
+
+struct WorkbenchElapsedLabel: View {
+    let start: Date
+    let label: (String) -> String
+    var body: some View {
+        TimelineView(.periodic(from: start, by: 1)) { event in
+            let seconds = max(0, Int(event.date.timeIntervalSince(start)))
+            Text(label(String(format: "%d:%02d", seconds / 60, seconds % 60))).monospacedDigit()
         }
     }
 }
@@ -65,6 +75,7 @@ struct ChatMessageContent: View {
     let message: ChatMessage
     let attempt: ChatAttempt?
     var selectedAnswer: ChatSelectedAnswer? = nil
+    var activePhase: ChatGenerationPhase? = nil
     let onPreview: (WorkflowAssetReference) -> Void
     var onAdjustLimits: (() -> Void)? = nil
 
@@ -101,7 +112,16 @@ struct ChatMessageContent: View {
                     emptyNoticeContent(notice)
                 }
             }
-            if selectedAnswer?.revisionID != nil {
+            if let phase = activePhase, let attempt, attempt.status == .running, primaryText.isEmpty {
+                WorkbenchElapsedLabel(start: attempt.createdAt) { time in
+                    switch phase {
+                    case .preparing, .generating, .lowMemoryExecution, .reasoning, .lowMemoryReasoning:
+                        workflowText(language, phase == .preparing ? "chat.start.preparing" : "chat.start.thinking",
+                                     arguments: ["time": time])
+                    default: workflowText(language, "chat.phase." + phase.rawValue) + " · " + time
+                    }
+                }.foregroundStyle(.secondary).accessibilityIdentifier("chat-waiting")
+            } else if selectedAnswer?.revisionID != nil {
                 ChatMarkdownView(messageID: message.id, text: primaryText,
                                  rawText: primaryText, isStreaming: false)
             } else {

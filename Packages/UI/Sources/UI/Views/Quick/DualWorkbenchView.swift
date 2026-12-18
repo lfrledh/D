@@ -3,6 +3,14 @@ import DWorkbench
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum FirstModelChoice {
+    static func unique(_ installed: [String: Int]) -> String? {
+        let available = installed.filter { $0.value > 0 }
+        guard available.count == 1, let only = available.first, only.value == 1 else { return nil }
+        return only.key
+    }
+}
+
 /// Two peers share real services and assets; navigation does not own inference.
 public struct DualWorkbenchView: View {
     public enum Entry: String, CaseIterable { case quick, workflow }
@@ -181,6 +189,57 @@ public struct DualWorkbenchView: View {
         modelPickerCategory = nil; libraryVisible = true
         Task { await refreshLibrary(checkModels: false) }
     }
+    private struct SelectionOpportunity: Equatable {
+        var project: ObjectIdentifier
+        var controller: ObjectIdentifier
+        var session: UUID?
+        var category: QuickCategory
+        var resources: [String]
+        var choices: [String]
+        var draft: String?
+    }
+
+    private var selectionOpportunity: SelectionOpportunity? {
+        guard entry == .quick, quick.isLoaded, !quickOwnerIsChanging, !temporaryChatChanging,
+              !quick.isRunning, quick.pendingSaveRunID == nil, !libraryVisible, !library.isPresented,
+              library.snapshot != nil, (quickModelIdentity ?? "").isEmpty else { return nil }
+        let owner = selectionModel.projectSession
+        if quick.category == .text {
+            guard quick.textPresentation == .chat, let chat, chat.isLoaded, !chat.isRunning,
+                  chat.pendingSaveAttemptID == nil, chat.saveIssue == nil else { return nil }
+            if let session = chat.selectedSession {
+                guard session.messages.isEmpty, session.configuration == nil, !session.archived,
+                      session.contextChoices?.deletedAt == nil else { return nil }
+            }
+        }
+        return SelectionOpportunity(project: ObjectIdentifier(owner), controller: ObjectIdentifier(quick),
+            session: chat?.state.selectedSessionID, category: quick.category, resources: installationStates,
+            choices: owner.explicitModelChoices.map(\.id), draft: quick.draft?.id)
+    }
+
+    private func chooseOnlyInstalledModel() async {
+        guard let intent = selectionOpportunity, intent.category == .text, let snapshot = library.snapshot else { return }
+        let owner = selectionModel.projectSession, store = owner.currentStore, currentChat = chat
+        var operations: [String: String] = [:], counts: [String: Int] = [:]
+        for choice in owner.explicitModelChoices {
+            let count = snapshot.runnableResources(identity: choice.id).count
+            guard count > 0, let operation = WorkflowModelRoutes.operation(for: choice),
+                  owner.supportsQuick(operationID: operation, identity: choice.id, category: intent.category,
+                                      conversation: intent.category == .text) else { continue }
+            counts[choice.id] = count
+            operations[choice.id] = operation
+        }
+        guard let id = FirstModelChoice.unique(counts), let operation = operations[id],
+              let installation = snapshot.uniqueRunnableResource(identity: id)?.record.id else { return }
+        await owner.checkExplicitModelReadiness(for: [id])
+        guard !Task.isCancelled, intent == selectionOpportunity, owner.currentStore === store,
+              chat === currentChat, owner.explicitModelReadiness[id] == .available,
+              library.snapshot?.uniqueRunnableResource(identity: id)?.record.id == installation else { return }
+        do {
+            try selectModel(operation: operation, identity: id, chatOnly: true)
+        } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+    }
+
     private func openModelChoices(_ category: QuickCategory) {
         expandedLibraryMode = .nodes; expandedLibraryForCanvas = false; expandedLibraryContext = nil; clearExpandedContext = {}
         pickerState = SharedLibraryBrowserState()
@@ -900,6 +959,7 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
+        .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
         // result/publication boundaries, not on every typing pause.
         .onChange(of: quick.isRunning) { _, running in if !running { Task { await refreshLibrary(checkModels: false) } } }
@@ -1283,8 +1343,8 @@ public struct DualWorkbenchView: View {
     }
 
     /// Temporary selection never writes the ordinary Quick draft or its navigation.
-    private func selectModel(operation: String, identity: String) throws {
-        if usesTemporaryChat, let chat {
+    private func selectModel(operation: String, identity: String, chatOnly: Bool = false) throws {
+        if usesTemporaryChat || chatOnly, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
                   let definition = WorkflowRegistry.standard.operation(operation)?.definition else {
                 throw WorkflowIssue("临时聊天需要支持有序消息的文字模型；其他能力请返回普通快速生成。", code: "consistency.ownedIssue.e7")

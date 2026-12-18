@@ -173,7 +173,7 @@ import Testing
         #expect(state.preferences.textPointSize == 14)
         #expect(state.preferences.transcriptWidth == 760)
         #expect(!state.preferences.wrapsCode)
-        #expect(state.preferences.sendShortcut == .commandReturn)
+        #expect(state.preferences.sendShortcut == .return)
         #expect(state.preferences.preferredColorScheme == nil)
 
         var choice = state.preferences
@@ -182,6 +182,32 @@ import Testing
         #expect(state.update(choice))
         #expect(state.preferences.preferredColorScheme == .dark)
         #expect(ChatDisplayPreferencesState().preferences == ChatDisplayPreferences())
+    }
+
+    @Test func automaticChoiceRequiresOneUsableInstallation() {
+        #expect(FirstModelChoice.unique([:]) == nil)
+        #expect(FirstModelChoice.unique(["a": 0, "b": 1]) == "b")
+        #expect(FirstModelChoice.unique(["a": 1, "b": 1]) == nil)
+        #expect(FirstModelChoice.unique(["a": 2]) == nil)
+        #expect(FirstModelChoice.unique(["a": 2, "b": 1]) == nil)
+    }
+
+    @Test func legacyCommandReturnMigratesOnce() throws {
+        let name = UUID().uuidString
+        let suite = try #require(UserDefaults(suiteName: name))
+        defer { suite.removePersistentDomain(forName: name) }
+        let key = ChatDisplayPreferences.storageKey
+        let record = Data(#"{"theme":"dark","textPointSize":15,"transcriptWidth":760,"wrapsCode":true,"sendShortcut":"commandReturn","custom":"kept"}"#.utf8)
+        suite.set(record, forKey: key)
+        let state = ChatDisplayPreferencesState(settings: suite)
+        #expect(state.preferences.sendShortcut == .return)
+        let saved = try #require(suite.data(forKey: key))
+        let raw = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(raw["custom"] as? String == "kept")
+        var choice = state.preferences
+        choice.sendShortcut = .commandReturn
+        #expect(state.update(choice))
+        #expect(ChatDisplayPreferencesState(settings: suite).preferences.sendShortcut == .commandReturn)
     }
 
     @Test func validRecordPersistsOnlyInInjectedSuite() throws {

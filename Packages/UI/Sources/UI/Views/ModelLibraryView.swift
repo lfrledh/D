@@ -389,7 +389,11 @@ public struct ModelLibraryView: View {
                         ModelSpecificationFields(descriptor: descriptor(model.presentationEntry(for: resource.record)), font: .caption)
                         HStack {
                             if !WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID) { Text(text("unavailable")); Text("·") }
-                            Text(fileState(resource)); Text("·"); Text(registration(resource.record.registrationState)); Text("·"); Text(preparation(resource)); Spacer()
+                            Text(fileState(resource)); Text("·"); Text(registration(resource.record.registrationState))
+                            if resource.control.role == .execution || model.presentationEntry(for: resource.record)?.preparation != ModelPreparation.none {
+                                Text("·"); Text(preparation(resource))
+                            }
+                            Spacer()
                             Text(ModelLibraryModel.formatBytes(resource.record.totalBytes))
                         }.font(.caption).foregroundStyle(.secondary)
                         if model.snapshot?.aceRecoveryModelIDs.contains(resource.record.id) == true {
@@ -791,7 +795,7 @@ public struct ModelLibraryView: View {
             return text("executionCopy", "独立执行副本（仍需文件与登记有效）")
         }
         guard let entry = model.presentationEntry(for: resource.record) else { return text("unknownPreparation", "准备要求未知") }
-        return entry.preparation == .required ? text("needsPreparation", "需要准备") : text("notRequired", "不需要")
+        return entry.preparation == .required ? text("needsPreparation", "需要准备") : text("noPreparation")
     }
     private func catalogText(_ entry: ModelCatalogEntry, field: String) -> String {
         text("catalog." + entry.id + "." + field, field == "spec" ? entry.modelSpec : entry.memoryGuidance)

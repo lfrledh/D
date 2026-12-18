@@ -932,7 +932,10 @@ struct ChatWorkbenchView: View {
     private func emptyConversation(width: CGFloat, sidebarShown: Bool) -> some View {
         VStack(spacing: 0) {
             conversationTitle(nil)
-            ChatEmptyConversationView(onNew: { createSession() }, showsNewButton: false)
+            ChatEmptyConversationView(onNew: {
+                createSession()
+                if chat.state.selectedSessionID != nil { onChooseModel() }
+            }).disabled(chat.saveIssue != nil).frame(maxHeight: .infinity)
         }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .chatMeasured("empty-conversation", probe: layoutProbe)
@@ -1251,16 +1254,6 @@ struct ChatWorkbenchView: View {
         let draftIsEmpty = session.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 0) {
             conversationTitle(session, leaves: structure.leaves)
-            if chat.isRunning, let active = chat.activeSessionID,
-               let owner = chat.state.sessions.first(where: { $0.id == active }) {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(owner.title + " · " + workflowText(language, "chat.phase." + chat.displayPhase.rawValue))
-                        .font(.caption).lineLimit(2)
-                        .help([.lowMemoryExecution, .lowMemoryReasoning].contains(chat.displayPhase) ? workflowText(language, "memory.runningHelp") : "")
-                    Spacer()
-                }.padding(.horizontal, 16).padding(.vertical, 8)
-            }
               ScrollViewReader { scrollProxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -1302,14 +1295,8 @@ struct ChatWorkbenchView: View {
                                 .chatMeasured("message-\(message.id.uuidString)", probe: layoutProbe)
                         }
                         if session.selectedLeafID == nil {
-                            VStack(spacing: 14) {
-                                Image(systemName: "sparkles").font(.system(size: 28, weight: .light)).foregroundStyle(.secondary)
-                                Text(refinement("begin", "What would you like to create?", "从一个想法开始")).font(.title2.weight(.semibold))
-                                Text(session.configuration == nil
-                                    ? refinement("beginModel", "Choose a local model, then write your first message.", "先选择本地模型，再写下你的第一条消息。")
-                                    : refinement("beginReady", "Write a thought, ask a question, or add reference materials.", "写下想法、提出问题，或加入参考资料。"))
-                                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            }.frame(maxWidth: .infinity).padding(.vertical, 44)
+                            ChatEmptyConversationView(onNew: onChooseModel, hasModel: Self.hasModel(session))
+                                .disabled(chat.saveIssue != nil || session.archived || session.contextChoices?.deletedAt != nil)
                             // Only empty conversations use this fallback target.
                             // With messages, an extra row adds trailing stack spacing.
                             Color.clear.frame(height: 1).id("chat-transcript-bottom")
@@ -2134,7 +2121,8 @@ struct ChatWorkbenchView: View {
         return ChatBubbleLayout(user: message.role == .user) {
             ChatMessageChrome(user: message.role == .user, latestAnswer: latestAnswer) { open in
                 ChatMessageContent(message: message, attempt: attempt,
-                    selectedAnswer: selectedAnswer, onPreview: { present(.preview($0)) }, onAdjustLimits: {
+                    selectedAnswer: selectedAnswer, activePhase: attempt?.id == chat.activeAttemptID ? chat.displayPhase : nil,
+                    onPreview: { present(.preview($0)) }, onAdjustLimits: {
                         guard chat.state.selectedSessionID == session.id else { return }
                         preparationTab = .settings
                         showSidebar = true
@@ -2575,7 +2563,7 @@ struct ChatWorkbenchView: View {
                         }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
                         foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
                         placeholder: chat.saveIssue == nil
-                            ? refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
+                            ? !Self.hasModel(session) ? workflowText(language, "chat.start.first") : refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
                             : newLabel("draftSaveBlocked"),
                         focusRequest: composerFocusRequest,
                         liveValue: Binding(get: {
@@ -2718,6 +2706,10 @@ struct ChatWorkbenchView: View {
         } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }
 
+    private static func hasModel(_ session: ChatSession) -> Bool {
+        session.configuration?.parameters["modelID"]?.string?.isEmpty == false
+    }
+
     private var composerShortcutHint: String {
         workflowText(language, model.chatDisplaySettings.preferences.sendShortcut == .return
             ? "refinement.chat.returnHint" : "refinement.chat.commandHint")
@@ -2745,8 +2737,8 @@ struct ChatWorkbenchView: View {
             }
                 .buttonStyle(ChatComposerButtonStyle())
                 .accessibilityLabel(label("send", "发送"))
-                .help(composerShortcutHint)
-                .accessibilityHint(composerShortcutHint)
+                .help(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
+                .accessibilityHint(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
                 .disabled(!(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                     hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
                     invalidFields: chat.invalidParameterFields)))

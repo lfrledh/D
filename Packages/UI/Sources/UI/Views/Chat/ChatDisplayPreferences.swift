@@ -22,7 +22,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
     var textPointSize = ChatDisplayPreferences.defaultTextPointSize
     var transcriptWidth = ChatDisplayPreferences.defaultTranscriptWidth
     var wrapsCode = false
-    var sendShortcut: SendShortcut = .commandReturn
+    var sendShortcut: SendShortcut = .return
     var appearance: WorkbenchAppearance? = nil
     var canvasNavigation: WorkflowCanvasNavigationPreferences? = nil
     var workflowKeyboard: WorkflowKeyboardPreferences? = nil
@@ -53,7 +53,7 @@ struct ChatDisplayPreferences: Codable, Equatable {
     }
 
     /// Publish the same effective choice to native surfaces and the settings picker.
-    /// Decoding and opening a stored record do not rewrite its bytes.
+    /// Resolving appearance never rewrites the stored palette.
     fileprivate var resolvedForDisplay: Self {
         var value = self
         value.appearance = resolvedAppearance
@@ -147,7 +147,18 @@ final class ChatDisplayPreferencesState {
             return
         }
         preferences = decoded.resolvedForDisplay
+        if !settings.bool(forKey: Self.returnMigrationKey), decoded.sendShortcut == .commandReturn {
+            // Patch only the shortcut. Keep unknown keys and legacy appearance fields.
+            guard var raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            raw["sendShortcut"] = ChatDisplayPreferences.SendShortcut.return.rawValue
+            guard let migrated = try? JSONSerialization.data(withJSONObject: raw) else { return }
+            settings.set(migrated, forKey: ChatDisplayPreferences.storageKey)
+            preferences.sendShortcut = .return
+        }
+        settings.set(true, forKey: Self.returnMigrationKey)
     }
+
+    private static let returnMigrationKey = ChatDisplayPreferences.storageKey + ".returnMigrated"
 
     /// Returns false for an invalid candidate or while a damaged record is protected.
     @discardableResult
@@ -162,6 +173,7 @@ final class ChatDisplayPreferencesState {
             }
         }
         guard let data = try? JSONEncoder().encode(candidate) else { return false }
+        settings?.set(true, forKey: Self.returnMigrationKey)
         settings?.set(data, forKey: ChatDisplayPreferences.storageKey)
         if preferences.appearance?.local?.wallpaper != candidate.appearance?.local?.wallpaper {
             backgroundTextures.clear()
