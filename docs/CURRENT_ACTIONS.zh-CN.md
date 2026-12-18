@@ -2,7 +2,11 @@
 
 ## 当前任务 · D-1.0-NONVISUAL-R3
 
-2026-12-18 · codex/ui-consolidated-20261020 由 32043c5d 快进至 a29c5994。仅交开发线，保留 START-01、现行包和用户数据。[已批准范围](tasks/D-1.0-nonvisual-r3.zh-CN.md) · [执行与证据](tasks/D-1.0-nonvisual-r3-results.zh-CN.md) · [Claude 接口](tasks/D-1.0-nonvisual-r3-interfaces.zh-CN.md)。视觉与商店由产品方负责。
+2026-12-19 · 开发线 `codex/ui-consolidated-20261020`，交接 a29c5994，产品 `e86016638dc989a00813129f1ca369f1dfdae1c5`，只推开发线。**试用版 2026.12.19-0313** 在外盘 `D-Development/AgentTrials/D-REL-01/run-20261218-nonvisual-r3/candidates/e86016638dc989a00813129f1ca369f1dfdae1c5/D.app`。单独打开该包，在应用内新建项目。独立 QA 容器，旧版关联不变，0207 回退保留。
+
+[范围](tasks/D-1.0-nonvisual-r3.zh-CN.md) · [逐项结果与证据](tasks/D-1.0-nonvisual-r3-results.zh-CN.md) 第 0 节 SSD、第 2 节 Claude 可调用接口和反例、第 3–6 节验收与接入、第 7–8 节性能和实机回执 · [原接口约定](tasks/D-1.0-nonvisual-r3-interfaces.zh-CN.md)。本机两模型默认问答、Quick、完整图像模板、人工选择、冷开后仅导出通过。S0 同容器净增 92.005 GB，清理结束可用 125.478 GB，未达 200 GB。后续大写入前重读容量。
+
+仍开放首键读回 P95 5.763 s、长单段草稿切换停顿、带图第三问出现两个关闭标记而保留部分结果。须另验干净 Mac、原标识升级、断网、只读介质及异常中断。独立演练为旧型号重接和同字节新修订。正式目录 20 项不变，视觉、首发名单及商店由产品方处理。
 
 ## 上一轮 · D-UI-START-01
 
