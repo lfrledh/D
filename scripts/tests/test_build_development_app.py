@@ -1120,6 +1120,27 @@ class PreparedIdentityTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.root), *args], stderr=subprocess.DEVNULL).decode()
 
+    def test_finder_metadata_only_after_publication_is_recorded_not_deleted(self):
+        stage = self.root / ".d-candidate-fixture"
+        stage.mkdir()
+        info = stage / ".DS_Store"
+        info.write_bytes(b"finder")
+        with self.assertRaises(OSError):
+            self.core._finish_app_stage(stage, {})
+        report = {"finalApp": str(self.root / "D.app")}
+        self.core._finish_app_stage(stage, report)
+        self.assertEqual(report["retainedFinderMetadataStage"], str(stage))
+        self.assertEqual(info.read_bytes(), b"finder")
+        (stage / "unexpected").touch()
+        with self.assertRaises(OSError):
+            self.core._finish_app_stage(stage, report)
+        (stage / "unexpected").unlink()
+        info.unlink()
+        info.symlink_to(self.root / "D/Main.swift")
+        with self.assertRaises(OSError):
+            self.core._finish_app_stage(stage, report)
+        self.assertTrue(info.is_symlink())
+
     def test_clean_and_document_successor_identify_actual_product_bytes(self):
         value = self.core._prepared_source(self.root, self.production, self.delivery)
         self.assertEqual(value["production"], self.production)

@@ -5119,7 +5119,7 @@ extension ProjectStore {
         }
         if let bytes = try readQuickCreationState().bytes { inline("quick-creation.json", bytes) }
         if let bytes = try readChatState().bytes { inline("quick-chat.json", bytes) }
-        try includeRecoveredConversation(inline)
+        try Self.includeRecoveredConversation(in: rootFD, inline)
         for index in manifest.assets.indices {
             try Task.checkCancellation()
             let asset = manifest.assets[index]
@@ -5153,7 +5153,7 @@ extension ProjectStore {
 
     // Only rescue files produced by chatSessionBackupPlan belong to a second backup.
     // Never adopt unrelated siblings or merge the rescue into the size-limited live chat.
-    private func includeRecoveredConversation(_ add: (String, Data) -> Void) throws {
+    static func includeRecoveredConversation(in rootFD: Int32, _ add: (String, Data) throws -> Void) throws {
         var info = stat()
         guard fstatat(rootFD, "Recovery", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
             if errno == ENOENT { return }
@@ -5162,7 +5162,10 @@ extension ProjectStore {
         let directory = try ProjectFiles.openRelativeDirectory("Recovery", in: rootFD)
         defer { Darwin.close(directory) }
         guard fstatat(directory, "conversation.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
-            if errno == ENOENT, !(try ProjectFiles.directoryNames(directory)).contains("draft.txt") { return }
+            if errno == ENOENT {
+                let names = try ProjectFiles.directoryNames(directory)
+                if Set(names).isDisjoint(with: ["draft.txt", "messages", "attempts"]) { return }
+            }
             throw ProjectBackupError.integrity("Recovery/conversation.json")
         }
         let raw = try ProjectFiles.read(relative: "conversation.json", in: directory,
@@ -5175,13 +5178,13 @@ extension ProjectStore {
               chat.selectedSessionID == session.id, try encoder.encode(chat) == raw else {
             throw ProjectBackupError.integrity("Recovery/conversation.json")
         }
-        add("Recovery/conversation.json", raw)
+        try add("Recovery/conversation.json", raw)
         func include(_ path: String, _ text: String) throws {
             try Task.checkCancellation()
             let bytes = try ProjectFiles.read(relative: path, in: directory,
                                               limit: text.utf8.count, cancellable: true)
             guard bytes.elementsEqual(text.utf8) else { throw ProjectBackupError.integrity("Recovery/" + path) }
-            add("Recovery/" + path, bytes)
+            try add("Recovery/" + path, bytes)
         }
         try include("draft.txt", session.draft)
         for (index, message) in session.messages.enumerated() {

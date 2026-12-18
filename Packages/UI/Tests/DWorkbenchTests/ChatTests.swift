@@ -1743,6 +1743,19 @@ struct ChatTests {
         #expect(decoded.sessions.first?.draft == draft)
         let copy = folder.appendingPathComponent("rescue.dproject")
         _ = try await ProjectStore.restoreBackup(at: target, to: copy)
+        let unrelatedRecovery = copy.appendingPathComponent("Recovery/unrelated.txt")
+        try Data("private".utf8).write(to: unrelatedRecovery)
+        let writable = folder.appendingPathComponent("writable.dproject")
+        try await ProjectBackup.copyReadOnlyProject(at: copy, to: writable)
+        #expect(!FileManager.default.fileExists(atPath: writable.appendingPathComponent("Recovery/unrelated.txt").path))
+        let rescuePaths = ["Recovery/conversation.json", "Recovery/draft.txt"] + session.messages.enumerated().map {
+            "Recovery/messages/\($0.offset)-\($0.element.id).txt"
+        }
+        for name in rescuePaths {
+            let leaf = writable.appendingPathComponent(name)
+            try #require(FileManager.default.fileExists(atPath: leaf.path))
+            #expect(try Data(contentsOf: leaf) == Data(contentsOf: copy.appendingPathComponent(name)))
+        }
         let restored = try await ProjectStore.open(at: copy)
         var edit = try await restored.chatState()
         edit.sessions[0].draft = "edit"
@@ -1780,6 +1793,20 @@ struct ChatTests {
         try Data("changed".utf8).write(to: copy.appendingPathComponent("Recovery/draft.txt"))
         await #expect(throws: (any Error).self) { _ = try await check.backupPlan() }
         try await check.close()
+        let damaged = folder.appendingPathComponent("damaged.dproject")
+        await #expect(throws: (any Error).self) {
+            try await ProjectBackup.copyReadOnlyProject(at: copy, to: damaged)
+        }
+        #expect(!FileManager.default.fileExists(atPath: damaged.path))
+        // Only the disposable test copy is modified here. A recovery directory
+        // without its metadata must not be mistaken for an ordinary empty chat.
+        for name in ["conversation.json", "draft.txt"] {
+            try FileManager.default.removeItem(at: writable.appendingPathComponent("Recovery/" + name))
+        }
+        await #expect(throws: (any Error).self) {
+            try await ProjectBackup.copyReadOnlyProject(at: writable, to: damaged)
+        }
+        #expect(!FileManager.default.fileExists(atPath: damaged.path))
         if editWhileBlocked {
             let (entered, signal) = AsyncStream<Void>.makeStream(), release = DispatchSemaphore(value: 0)
             let blocker = Task.detached { await store.holdChatReadFixture(entered: signal, release: release) }

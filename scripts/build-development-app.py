@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import ast
 import email.parser
+import errno
 import hashlib
 import fcntl
 import json
@@ -1416,6 +1417,18 @@ def _ordinary_cache(root: Path, cfg: dict[str, str], run_root: Path) -> tuple[Pa
         lock.close(); raise
 
 
+def _finish_app_stage(stage: Path, report: dict[str, Any]) -> None:
+    """Finder can add metadata after exclusive publication. Never remove unknown files."""
+    try:
+        stage.rmdir()
+    except OSError as exc:
+        if (exc.errno != errno.ENOTEMPTY or not report.get("finalApp")
+                or {path.name for path in stage.iterdir()} != {".DS_Store"}
+                or not stat.S_ISREG((stage / ".DS_Store").lstat().st_mode)):
+            raise
+        report["retainedFinderMetadataStage"] = str(stage)
+
+
 def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tuple[dict[str, Any], Path]:
     """Current seven-engine path. Signed by Xcode, never mutate signed inputs."""
     cfg = _read_json(config_path, "prepared build configuration")
@@ -1552,7 +1565,7 @@ def _execute_prepared(config_path: Path, run_root: Path, timeout: float) -> tupl
                 report["retainedUnpublishedStage"] = str(stage_parent)
             else:
                 if staged_app.exists(): shutil.rmtree(staged_app)
-                stage_parent.rmdir()
+                _finish_app_stage(stage_parent, report)
         report.update(status="packaged", finalApp=str(output), executableSHA256=_sha256(output / "Contents/MacOS/D"))
     except (Exception, KeyboardInterrupt) as error:
         report.update(status="cancelled" if isinstance(error, (Cancelled, KeyboardInterrupt)) else "failed", error=str(error))

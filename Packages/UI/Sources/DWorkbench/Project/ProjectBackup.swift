@@ -273,6 +273,11 @@ public enum ProjectBackup {
                                     data: nil, sha256: hash, byteCount: count))
             }
             try capture(name, expected: digest(bytes))
+            // A size-limited live chat can be a stub. Preserve its verified recovery
+            // set, without adopting arbitrary siblings from the Recovery directory.
+            try ProjectStore.includeRecoveredConversation(in: root) { path, data in
+                try capture(path, expected: digest(data))
+            }
             var absent = [String]()
             for path in ["quick-chat.json", "quick-creation.json"] {
                 var info = stat()
