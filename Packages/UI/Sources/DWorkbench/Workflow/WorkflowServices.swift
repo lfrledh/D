@@ -106,6 +106,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     self.reportProgress(raw)
                 }
                 self.activity.update(requestID: request, phase: phase)
+                if let request { self.activity.observe(status, requestID: request) }
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             }
         }
@@ -493,9 +494,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             var reasoning = false
             while !Task.isCancelled {
                 let snapshot = await collector.snapshot()
+                guard !Task.isCancelled, self?.activity.current?.requestID == request.id else { return }
                 let thinking = snapshot.text.isEmpty && snapshot.partialResponse?.reasoningText?.isEmpty == false
                 if thinking != reasoning {
                     reasoning = thinking
+                    self?.activity.observeReasoning(thinking, requestID: request.id)
                     self?.languageReasoningChanged(request.id, thinking)
                 }
                 // Stage is observable before the first event; numeric progress is
@@ -526,6 +529,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let final = await collector.snapshot()
         let text = final.text
         languagePreview = text
+        activity.observeReasoning(false, requestID: request.id)
         languageReasoningChanged(request.id, false)
         languagePreviewChanged(request.id, text)
         let outcome = await run.outcome(); activeRun = nil

@@ -149,6 +149,12 @@ public enum ChatGenerationPhase: String, Sendable {
     public let store: ProjectStore
     @ObservationIgnored private let allowsSubmission: @MainActor () -> Bool
     @ObservationIgnored private let makeServices: @MainActor () throws -> WorkflowServices
+    // Observe the separately owned activity leaf even while services are detached for saving.
+    private var executionActivity: WorkflowCallActivityState?
+    public var executionSnapshot: WorkflowCallActivity? {
+        guard let value = executionActivity?.current else { return nil }
+        return activeAttemptID == value.stepID || (activeAttemptID == nil && value.finished) ? value : nil
+    }
     @ObservationIgnored private var services: WorkflowServices?
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
@@ -2002,7 +2008,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try admit(candidate, startingRequest: true)
         state = candidate
-        changed(); isCancelling = false; error = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
+        changed(); isCancelling = false; error = nil; executionActivity = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
         pendingTerminalNotices.insert(attemptID)
         runTask = Task { [self] in
             defer { isRunning = false; isCancelling = false; activeSessionID = nil; activeAttemptID = nil; runTask = nil
@@ -2012,7 +2018,7 @@ public enum ChatGenerationPhase: String, Sendable {
             do {
                 try await flush() // Immutable attempt is durable before model admission.
                 if isCancelling { throw CancellationError() }
-                let service = try makeServices(); services = service
+                let service = try makeServices(); services = service; executionActivity = service.activity
                 service.progress = { [weak self] value in
                     guard let self, self.activeAttemptID == attemptID else { return }
                     self.phase = value

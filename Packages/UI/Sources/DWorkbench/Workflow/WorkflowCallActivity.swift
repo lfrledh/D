@@ -20,6 +20,17 @@ public struct WorkflowCallActivity: Equatable, Sendable {
     public var message: WorkflowProgressMessage? = nil
     public var elapsedSeconds: Double
     public var finished: Bool
+    public fileprivate(set) var waitingForReleaseID: UUID?
+    public fileprivate(set) var reasoning = false
+    public fileprivate(set) var candidateIndex: Int?
+    public fileprivate(set) var candidateCount: Int?
+    public fileprivate(set) var runtimeState: String?
+    public var stage: String {
+        if finished || phase == "cancelling" || phase == "releasing" { return phase }
+        if waitingForReleaseID != nil { return "waitingForRelease" }
+        if reasoning { return "reasoning" }
+        return runtimeState ?? phase
+    }
 }
 /// One service-owned presentation leaf. No checkpoint writes, history revisions,
 /// model leases or per-card clocks. Lifetime and clearing follow the service.
@@ -34,7 +45,18 @@ public struct WorkflowCallActivity: Equatable, Sendable {
     }
     func update(requestID: UUID? = nil, phase: String? = nil, progress: String? = nil, message: WorkflowProgressMessage? = nil) {
         guard var value = current, !value.finished else { return }
-        if let requestID { value.requestID = requestID }
+        if let requestID, value.requestID != requestID {
+            value.requestID = requestID
+            value.waitingForReleaseID = nil
+            value.runtimeState = nil
+            value.reasoning = false
+        }
+        if let message, message.code == "generatingCandidate",
+           let index = message.arguments["index"].flatMap(Int.init),
+           let count = message.arguments["count"].flatMap(Int.init), index > 0, count >= index {
+            value.candidateIndex = index
+            value.candidateCount = count
+        }
         if let phase { value.phase = phase }
         if let progress { value.progress = progress; value.message = message }
         if let started {
@@ -43,6 +65,18 @@ public struct WorkflowCallActivity: Equatable, Sendable {
             value.elapsedSeconds = value.elapsedSeconds.rounded(.down) / 10
         }
         if value != current { current = value }
+    }
+    func observe(_ status: WorkbenchRuntimeStatus, requestID: UUID) {
+        guard var value = current, !value.finished, value.requestID == requestID,
+              !["releasing", "cancelling"].contains(value.phase) else { return }
+        let queued = status.queuedRunIDs.contains(requestID) && status.activeRunID != requestID
+        value.waitingForReleaseID = queued && status.state == .releasing ? status.activeRunID : nil
+        value.runtimeState = queued ? "queued" : status.activeRunID == requestID ? status.state?.rawValue : nil
+        if value != current { current = value }
+    }
+    func observeReasoning(_ active: Bool, requestID: UUID) {
+        guard current?.requestID == requestID, current?.finished == false, current?.reasoning != active else { return }
+        current?.reasoning = active
     }
     /// A frozen adopted prefix does not execute again. Retire only its exact
     /// settled waiting call; other calls and in-flight/releasing activity remain.
@@ -54,5 +88,12 @@ public struct WorkflowCallActivity: Equatable, Sendable {
               }), [.completed, .rejected].contains(record.step.status) else { return }
         current = nil
     }
-    func end(phase: String) { update(phase: phase, progress: ""); current?.finished = true; started = nil }
+    func end(phase: String) {
+        update(phase: phase, progress: "")
+        current?.finished = true
+        current?.waitingForReleaseID = nil
+        current?.reasoning = false
+        current?.runtimeState = nil
+        started = nil
+    }
 }

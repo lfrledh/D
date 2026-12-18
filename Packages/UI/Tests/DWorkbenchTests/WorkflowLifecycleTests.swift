@@ -872,6 +872,31 @@ struct WorkflowLifecycleTests {
         try await c.close(); try await store.close()
     }
 
+    @Test func runtimeObservationNeedsBothQueueAndReleaseAndExactRequest() async throws {
+        let activity = WorkflowCallActivityState()
+        let node = try #require(WorkflowRegistry.standard.operation("d.value.input")).definition.makeNode()
+        let id = UUID(), previous = UUID()
+        activity.begin(.init(node: node, stepID: UUID(), inputs: [:]))
+        activity.update(requestID: id)
+        #expect(activity.current?.candidateIndex == nil)
+        activity.observe(.init(activeRunID: previous, phase: nil, queuedRunIDs: [id], state: .generating), requestID: id)
+        #expect(activity.current?.stage == "queued" && activity.current?.waitingForReleaseID == nil)
+        let draining = WorkbenchRuntimeStatus(activeRunID: previous, phase: nil, queuedRunIDs: [id], state: .releasing)
+        activity.observe(draining, requestID: id)
+        #expect(activity.current?.stage == "waitingForRelease" && activity.current?.waitingForReleaseID == previous)
+        activity.observe(.init(activeRunID: id, phase: nil, queuedRunIDs: [], state: .generating), requestID: id)
+        activity.observeReasoning(true, requestID: id)
+        #expect(activity.current?.stage == "reasoning" && activity.current?.waitingForReleaseID == nil)
+        activity.observeReasoning(false, requestID: id)
+        #expect(activity.current?.stage == "generating")
+        activity.update(requestID: UUID(), phase: "preparing", message: .init("generatingCandidate", ["index":"2","count":"3"]))
+        activity.observe(draining, requestID: id)
+        activity.observeReasoning(true, requestID: id)
+        #expect(activity.current?.stage == "preparing" && activity.current?.candidateIndex == 2 && activity.current?.candidateCount == 3)
+        activity.end(phase: "failed")
+        #expect(activity.current?.stage == "failed" && activity.current?.finished == true)
+    }
+
     @Test func retryPublishedExportChecksExistingBytes() async throws {
         let (root, store, _, c) = try await fixture()
         let id = UUID()

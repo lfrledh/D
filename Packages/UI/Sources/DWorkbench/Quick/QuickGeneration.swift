@@ -155,6 +155,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public let store: ProjectStore
     @ObservationIgnored private let allowsSubmission: @MainActor () -> Bool
     @ObservationIgnored private let makeServices: @MainActor () throws -> WorkflowServices
+    // Observe the separately owned activity leaf even while services are detached for saving.
+    private var executionActivity: WorkflowCallActivityState?
+    public var executionSnapshot: WorkflowCallActivity? {
+        guard let value = executionActivity?.current else { return nil }
+        return activeRunID == value.stepID || (activeRunID == nil && value.finished) ? value : nil
+    }
     @ObservationIgnored private var services: WorkflowServices?
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
@@ -707,7 +713,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil) {
         guard !attempts.isEmpty else { return }
         if let issue = attempts.compactMap({ Self.validationIssue($0) }).first { report(issue); return }
-        isRunning = true; cancelRequested = false; error = nil; streamingText = ""; progressPresentation = .init("quick.savingInputs"); phase = "正在保存输入…"
+        executionActivity = nil; isRunning = true; cancelRequested = false; error = nil; streamingText = ""; progressPresentation = .init("quick.savingInputs"); phase = "正在保存输入…"
         let batch = UUID()
         runTask = Task { [self] in
             defer { isRunning = false; activeRunID = nil; streamingText = ""; if pendingSaveRunID == nil { services = nil }; runTask = nil }
@@ -768,7 +774,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             do {
                 try await flush()
                 if cancelRequested { throw CancellationError() }
-                let service = try makeServices(); services = service
+                let service = try makeServices(); services = service; executionActivity = service.activity
                 service.progress = { [weak self] text in
                     guard let self, self.isRunning, self.activeRunID == id else { return }
                     self.phase = text; self.progressPresentation = nil
