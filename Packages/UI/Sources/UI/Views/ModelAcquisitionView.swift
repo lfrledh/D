@@ -39,8 +39,10 @@ struct ModelAcquisitionView: View {
     @Bindable var model: ModelLibraryModel
     let request: ModelLibraryModel.AcquisitionRequest
     let returningToPicker: Bool
+    let stayInManager: () -> Void
     @State private var agreed = false
-    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false) {
+    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false, stayInManager: @escaping () -> Void = {}) {
+        self.stayInManager = stayInManager
         self.returningToPicker = returningToPicker
         self.model = model
         self.request = request
@@ -196,9 +198,9 @@ struct ModelAcquisitionView: View {
             Button(t("review", ["count": String(selection.count)])) { confirming = true }
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
         } else if selected.count == 1, let entry = selected.first, matchingResources(entry).count > 1 {
-            Button(t("viewExisting")) { model.showExistingAcquisition(requestID: request.id, entry: entry) }.buttonStyle(WorkbenchPrimaryButtonStyle())
+            Button(t("viewExisting")) { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }.buttonStyle(WorkbenchPrimaryButtonStyle())
         } else if selected.count == 1, let entry = selected.first, let current = task(entry) {
-            Button(t(ModelAcquisitionPresentation.taskActionKey(current.state))) { model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }.buttonStyle(WorkbenchPrimaryButtonStyle())
+            Button(t(ModelAcquisitionPresentation.taskActionKey(current.state))) { stayInManager(); model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }.buttonStyle(WorkbenchPrimaryButtonStyle())
         } else if selected.count == 1, let entry = selected.first, let current = resource(entry), current.control.fileState == .verified {
             if useTarget, request.target != nil, current.record.state == .installed {
                 Button(t(ModelAcquisitionPresentation.existingUseKey(registered: current.record.registrationState == .registered))) {
@@ -229,10 +231,10 @@ struct ModelAcquisitionView: View {
     }
     @ViewBuilder private func existingActions(_ entry: ModelCatalogEntry) -> some View {
         if matchingResources(entry).count > 1 {
-            Button(t("viewExisting")) { model.showExistingAcquisition(requestID: request.id, entry: entry) }
+            Button(t("viewExisting")) { stayInManager(); model.showExistingAcquisition(requestID: request.id, entry: entry) }
         } else if let current = task(entry) {
             Text(t(ModelAcquisitionPresentation.taskMessageKey(current.state))).font(.caption)
-            Button(t(ModelAcquisitionPresentation.taskActionKey(current.state))) { model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }
+            Button(t(ModelAcquisitionPresentation.taskActionKey(current.state))) { stayInManager(); model.selectedTask = current.id; model.workspace = "downloads"; model.acquisitionRequest = nil }
         } else if let current = resource(entry), current.control.fileState == .verified {
             Text(t("existingFiles")).font(.caption)
             Button(t("viewExisting")) { viewResource(current) }
@@ -265,10 +267,11 @@ struct ModelAcquisitionView: View {
     private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool) {
         let use = useTarget
         guard !needsAgreement || agreed else { return }
-        let root = model.rootURL ?? defaultFolder
+        let configuredRoot = model.rootURL
+        let root = configuredRoot ?? defaultFolder
         Task {
-            guard model.acquisitionRequest?.id == request.id, !pending else { return }
-            if model.rootURL == nil {
+            guard model.acquisitionRequest?.id == request.id, !pending, model.rootURL == configuredRoot else { return }
+            if configuredRoot == nil {
                 guard model.canChooseRoot, model.snapshot != nil else { return }
                 do {
                     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -287,6 +290,7 @@ struct ModelAcquisitionView: View {
     }
     private func viewResource(_ resource: ModelResource) {
         guard let entry = model.presentationEntry(for: resource.record) else { return }
+        stayInManager()
         model.showExistingAcquisition(requestID: request.id, entry: entry, resource: resource)
     }
 }

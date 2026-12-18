@@ -4,6 +4,7 @@ import SwiftUI
 /// One application-owned inventory and queue. Local view state only controls presentation.
 public struct ModelLibraryView: View {
     @Bindable private var model: ModelLibraryModel
+    @State private var inspectingDownload = false
     private var returnAfterDownload = false
     private var recommend: (() -> Void)?
     func startModelPicker(returnAfterDownload: Bool, recommend: (() -> Void)?) -> Self {
@@ -193,9 +194,11 @@ public struct ModelLibraryView: View {
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
         .workbenchSheet(item: $model.acquisitionRequest, title: workflowText(language, "modelAcquisition.title"), size: .init(width: 760, height: 600, download: true), onDismiss: {
-            if returnAfterDownload && model.acquisitionRequest == nil { model.isPresented = false }
+            if returnAfterDownload && !inspectingDownload && model.acquisitionRequest == nil { model.isPresented = false }
+            inspectingDownload = false
         }) { request in
-            ModelAcquisitionView(model: model, request: request, returningToPicker: returnAfterDownload).id(request.id)
+            ModelAcquisitionView(model: model, request: request, returningToPicker: returnAfterDownload,
+                                 stayInManager: { inspectingDownload = true }).id(request.id)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
             let presentation = importPresentationID

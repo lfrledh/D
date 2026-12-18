@@ -1130,7 +1130,7 @@ public struct DualWorkbenchView: View {
                 importTargetDescription: forCanvas ? canvasModel.manifest?.name ?? "—" : quickImportTitle,
                 state: !forCanvas && modelPickerCategory != nil ? pickerState : (canvasMode.flatMap { canvasLibraryStates[$0] } ?? (compact ? compactLibraryState : fullLibraryState)),
                 onCollect: collectAction,
-                onUse: useLibraryEntry, onAdd: { value in
+                onUse: { useLibraryEntry($0, category: forCanvas ? nil : modelPickerCategory) }, onAdd: { value in
                     guard let insertionPoint = point() else { return }
                     beginAddingLibraryEntry(value, at: insertionPoint)
                 },
@@ -1151,7 +1151,8 @@ public struct DualWorkbenchView: View {
                         guard let snapshot = library.snapshot,
                               let catalog = ModelLibraryModel.nodeDownloadEntry(operationID: op, identity: identity,
                                   catalog: snapshot.catalog) else { return false }
-                        return !snapshot.resources.contains { $0.record.catalogID == catalog.id }
+                        return ModelLibraryModel.acquisitionResources(catalog, snapshot: snapshot).isEmpty
+                            && snapshot.runnableResources(identity: identity).isEmpty
                             && selectionModel.projectSession.explicitModelReadiness[identity] != .available
                     },
                     accepts: { op, identity in
@@ -1409,11 +1410,11 @@ public struct DualWorkbenchView: View {
         captureChatReading()
         quick.select(operationID: operation, modelID: identity); applySelectedModelToChat()
     }
-    private func useLibraryEntry(_ value: SharedLibraryBrowserEntry) {
+    private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {
         guard !quickOwnerIsChanging else { issueValue = WorkflowIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }
         guard case .operation(let operation, let id) = value.selection,
               let id, WorkflowRegistry.standard.operation(operation)?.definition.modelKind != nil else { presentLibraryDestination(.info(value)); return }
-        if let family = modelPickerCategory,
+        if let family = category,
            !selectionModel.projectSession.supportsQuick(operationID: operation, identity: id, category: family,
                 conversation: family == .text && quick.textPresentation == .chat) { issueValue = WorkflowIssue("Incompatible task", code: "quick.incompatibleTask"); return }
         let owner = selectionModel.projectSession

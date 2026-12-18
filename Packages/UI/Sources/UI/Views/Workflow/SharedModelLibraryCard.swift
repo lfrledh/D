@@ -10,7 +10,9 @@ struct PickerModelFacts {
     let estimate: UInt64?
     let downloading: Int?
     let installed: Bool
-    var rank: Int { Self.rank(installed: installed, estimate: estimate, physical: ProcessInfo.processInfo.physicalMemory) }
+    let hasFiles: Bool
+    var viewOnly: Bool { rank == 3 || downloading != nil }
+    var rank: Int { Self.rank(installed: installed, estimate: hasFiles && !installed ? nil : estimate, physical: ProcessInfo.processInfo.physicalMemory) }
     static func rank(installed: Bool, estimate: UInt64?, physical: UInt64) -> Int {
         if installed { return 0 }
         guard let estimate, estimate > 0 else { return 2 }
@@ -19,11 +21,11 @@ struct PickerModelFacts {
 
     @MainActor init(entry: SharedLibraryBrowserEntry, inventory: ModelLibrarySnapshot?) {
         var catalog: ModelCatalogEntry?
-        var ready = entry.item.readiness == .available
+        var files = false
         var progress: Int?
         if let inventory, case .operation(let operation, let id?) = entry.selection {
             catalog = ModelLibraryModel.nodeDownloadEntry(operationID: operation, identity: id, catalog: inventory.catalog)
-            ready = ready || !inventory.runnableResources(identity: id).isEmpty
+            files = !inventory.runnableResources(identity: id).isEmpty
             if let catalog {
                 let matched = ModelLibraryModel.acquisitionResources(catalog, snapshot: inventory)
                 if let row = matched.first(where: { resource in
@@ -36,7 +38,8 @@ struct PickerModelFacts {
         bytes = catalog?.totalBytes
         estimate = catalog?.imageProfile?.estimatedPeakBytes ?? (catalog?.workflowProfileID == WorkflowModelRoutes.fluxDev
             ? try? ImageExecutionCapability.flux2Dev.estimatedPeakBytes(width: 512, height: 512) : nil)
-        installed = ready
+        installed = entry.item.readiness == .available
+        hasFiles = files
         downloading = progress
     }
 
@@ -46,7 +49,7 @@ struct PickerModelFacts {
         if let estimate, estimate > 0 {
             let fits = estimate <= ProcessInfo.processInfo.physicalMemory
             if fits { elements.append(workflowText(language, "start.picker.fits")) }
-            else if !installed {
+            else if !installed && !hasFiles {
                 elements.append(workflowText(language, "start.picker.memory", arguments: ["size": ModelLibraryModel.formatBytes(estimate)]))
             }
         }
@@ -137,7 +140,7 @@ struct SharedModelVariantCard: View {
     }
 
     private var pickerCard: some View {
-        let viewOnly = facts?.rank == 3 || facts?.downloading != nil
+        let viewOnly = facts?.viewOnly == true
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 Button {

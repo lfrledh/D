@@ -1703,7 +1703,7 @@ public struct SharedLibraryBrowser: View {
             Text(word("legend", "能力 / 我的标签")).font(.caption2).foregroundStyle(.secondary)
             Divider()
             let functions = entry.item.kind == .model ? modelFunctions(entry) : []
-            if functions.count > 1 {
+            if functions.count > 1 && !pickerViewOnly(entry) {
                 ForEach(functions, id: \.id) { function in
                     HStack {
                         Text(WorkflowCanvasPresentation.operationTitle(function, language: language))
@@ -1735,7 +1735,7 @@ public struct SharedLibraryBrowser: View {
             }
             WorkbenchMenu(word("more")) { resourceActions(entry) }
                 .accessibilityIdentifier("shared-library-detail-actions-" + entry.id)
-            if SharedLibraryBrowserLogic.allows(.prepare, entry: entry) {
+            if !pickerViewOnly(entry), !needsDownload(entry), SharedLibraryBrowserLogic.allows(.prepare, entry: entry) {
                 Button(prepareLabel(for: entry)) { dispatch(.prepare, key: entry.id) }
                     .accessibilityIdentifier("shared-library-prepare")
             }
@@ -2191,7 +2191,7 @@ public struct SharedLibraryBrowser: View {
         catch { errorMessage = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed"); return false }
     }
     private func dispatchFunction(_ action: SharedLibraryBrowserAction, entry: SharedLibraryBrowserEntry, function: String) {
-        guard modelFunctions(entry).contains(where: { $0.id == function }),
+        guard !pickerViewOnly(entry), modelFunctions(entry).contains(where: { $0.id == function }),
               let current = SharedModelLibraryCard.resolve(entry, function: function, current: entries),
               SharedLibraryBrowserLogic.allows(action, entry: current) else {
             errorMessage = WorkflowIssue("staleEntry", code: "baseline02.library.staleEntry"); return
@@ -2208,13 +2208,13 @@ public struct SharedLibraryBrowser: View {
             return
         }
         switch action {
-        case .use: if needsDownload(current) { onPrepare(current) } else { onUse(current) }
+        case .use: guard !pickerViewOnly(current) else { return }; if needsDownload(current) { onPrepare(current) } else { onUse(current) }
         case .add:
             if let reason = insertionIssue(current) { errorMessage = SharedLibraryBrowserLogic.insertionFailure(for: current, controller: insertionController); return }
             onAdd(current)
         case .preview: onPreview(current)
         case .location: onLocation(current)
-        case .prepare: onPrepare(current)
+        case .prepare: if !pickerViewOnly(current) { onPrepare(current) }
         }
     }
     private func acceptCollectionDrop(_ values: [WorkflowCanvasTransfer], into target: SharedLibraryBrowserScope) -> Bool {
@@ -2315,8 +2315,11 @@ public struct SharedLibraryBrowser: View {
         }
         return depth
     }
+    private func pickerViewOnly(_ entry: SharedLibraryBrowserEntry) -> Bool {
+        selectingQuickModel && PickerModelFacts(entry: entry, inventory: pickerInventory).viewOnly
+    }
     private func canUse(_ entry: SharedLibraryBrowserEntry) -> Bool {
-        SharedLibraryBrowserLogic.allows(.use, entry: entry)
+        !pickerViewOnly(entry) && SharedLibraryBrowserLogic.allows(.use, entry: entry)
     }
     private func canAdd(_ entry: SharedLibraryBrowserEntry) -> Bool {
         SharedLibraryBrowserLogic.allows(.add, entry: entry) && insertionIssue(entry) == nil
