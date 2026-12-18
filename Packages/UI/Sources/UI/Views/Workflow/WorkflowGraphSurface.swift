@@ -54,6 +54,7 @@ struct WorkflowGraphSurface: View {
     var onDropCanvasFile: @MainActor (URL, CGPoint) async -> Bool = { _, _ in false }
     var onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool = { _, _, _, _ in false }
     var onInspect: (UUID) -> Void = { _ in }
+    var onChooseModel: (UUID) -> Void = { _ in }
     var onClearSelection: () -> Void = {}
     var onRequestKeyboardFocus: () -> Void = {}
     var onQuickUse: ((WorkflowNode) -> Void)? = nil
@@ -160,7 +161,7 @@ struct WorkflowGraphSurface: View {
                                 onSetRunTarget: onSetRunTarget,
                                 onPlanRange: onPlanRange, onViewResults: onViewResults, onQuickUse: onQuickUse,
                                 onBindAsset: onBindAsset,
-                                onInspect: onInspect, onViewInternals: onViewInternals, selectionMenu: selectionMenu,
+                                onInspect: onInspect, onChooseModel: onChooseModel, onViewInternals: onViewInternals, selectionMenu: selectionMenu,
                                 selectForMenu: {
                                     guard scope.isCurrent(in: controller) else { return }
                                     if !selectedIDs.contains(node.id) {
@@ -1461,6 +1462,7 @@ private struct WorkflowNodeCard: View {
     let onQuickUse: ((WorkflowNode) -> Void)?
     let onBindAsset: (UUID, UUID?, UUID, UUID) -> Bool
     let onInspect: (UUID) -> Void
+    let onChooseModel: (UUID) -> Void
     let onViewInternals: ((WorkflowToolReference) -> Void)?
     let selectionMenu: (() -> WorkbenchMenuRows)?
     let selectForMenu: () -> Void
@@ -1551,11 +1553,16 @@ private struct WorkflowNodeCard: View {
                     } else {
                         Text(title).font(nodeFont(WorkbenchDesign.Font.body, weight: .semibold)).lineLimit(1).help(title)
                     }
-                    if !collapsed {
+                    if definition?.modelKind != nil && modelIdentity.isEmpty {
+                        Button {
+                            if scope.isCurrent(in: controller) { onChooseModel(node.id) }
+                        } label: { Text(workflowText(languageStore, "workflow.start.noModel")) }.buttonStyle(.link).font(nodeFont(WorkbenchDesign.Font.caption))
+                            .disabled(!controller.canEditCanvas).workflowNodeControl(node.id)
+                    } else if !collapsed {
                         Text(subtitle).font(nodeFont(WorkbenchDesign.Font.caption)).foregroundStyle(palette.secondaryColor)
                             .lineLimit(1).help(subtitle)
                     }
-                }.allowsHitTesting(collapsedModelTitle != nil)
+                }.allowsHitTesting(collapsedModelTitle != nil || (definition?.modelKind != nil && modelIdentity.isEmpty))
                 Spacer(minLength: 0)
                 if let status = controller.presentationStatus(for: node.id) {
                     let live = (status.status == .running || status.status == .cancelling)

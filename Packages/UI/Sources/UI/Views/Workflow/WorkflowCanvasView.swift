@@ -351,7 +351,7 @@ public struct WorkflowCanvasView: View {
             runPreview = nil
         }
         .onChange(of: runContext) { _, _ in
-            runTarget = nil; runPreview = nil; scopePresentation = nil; runOptions.choices = [:]
+            runPreview = nil; scopePresentation = nil; runOptions.choices = [:]
         }
         .onChange(of: ObjectIdentifier(controller)) { _, _ in
             panelsState = .init(); workspaceDraft=nil;runOptions = .init();runSettingsVisible=false;recordsDetail=false;visitedRecords=false;visitedRecordsDetail=false;resourceContext=nil;returnResourceCategory=nil
@@ -362,7 +362,10 @@ public struct WorkflowCanvasView: View {
         .onChange(of: panelsState.output) { _, tab in visitedOutput.insert(tab) }
         .onChange(of: resourceCategory) { _,tab in visitedResources.insert(tab) }
         .onChange(of: controller.graph) { _, _ in
-            if runTarget?.isCurrent(in: controller) != true { runTarget = nil }
+            if let runTarget, runTarget.context == runContext, !runTarget.isCurrent(in: controller) {
+                self.runTarget = nil
+                viewStates.rememberTarget(nil, for: viewContext)
+            }
             if let runPreview, !runPreview.isCurrent(in: controller) { self.runPreview = nil }
         }
         .onChange(of: selectedConnectionID) { _, value in
@@ -633,7 +636,7 @@ public struct WorkflowCanvasView: View {
                               let target = controller.assetBindingTarget(nodeID: node) else { return false }
                         Task { await controller.bindLibraryAsset(projectID: project, assetID: asset, target: target) }
                         return true
-                    }, onInspect: inspectNode, onClearSelection: { panelsState.clearSelection() },
+                    }, onInspect: inspectNode, onChooseModel: chooseMissingModel, onClearSelection: { panelsState.clearSelection() },
                     onRequestKeyboardFocus: {
                         if contentVisible { workspaceKeyboardFocused = true }
                     }, onQuickUse: onQuickUse, onViewInternals: { nodeToolDetails = .init(reference: $0) },
@@ -756,7 +759,12 @@ public struct WorkflowCanvasView: View {
                 WorkflowWorkspaceRunPlan(controller: controller, draft: draft, close: { workspaceDraft = nil },
                     inputsChanged: { planInputLabels = $0 }, preview: { value, call, title, port in openValue(value, call, title, port: port) },
                     options: $runOptions, settings: { workspaceDraft = nil; runSettingsVisible = true },
-                    recheck: { presentWorkspacePlan(draft.target, mode: draft.mode) })
+                    recheck: { refreshPlan(draft) }, chooseModel: chooseMissingModel,
+                    chooseFolder: destinationEnabled ? guarded(onDestination) : nil)
+                    .onChange(of: controller.destinationDescription) { _, _ in refreshPlan(draft) }
+                    .onChange(of: controller.graph?.nodes.map { $0.parameters["modelID"]?.string }) { _, _ in
+                        if controller.graph?.nodes.map({ $0.id }) == draft.graph.nodes.map({ $0.id }) { refreshPlan(draft) }
+                    }
                     .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
                     .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
             } else if runSettingsVisible {
@@ -826,6 +834,25 @@ public struct WorkflowCanvasView: View {
         guard controller.graph?.nodes.contains(where: { $0.id == id }) == true else { return }
         controller.selectedNodeIDs = []; controller.selectedNodeID = id; selectedConnectionID = nil
         panelsState.inspect(id); showInspector = true; narrowLibrary = false
+    }
+
+    private func chooseMissingModel(_ id: UUID) {
+        guard !isReadOnly, controller.canEditCanvas,
+              let node = controller.graph?.nodes.first(where: { $0.id == id }),
+              let definition = controller.registry.definition(for: node, tools: controller.tools),
+              let kind = definition.modelKind,
+              WorkflowNodeIdentity.modelIdentity(node: node, definition: definition,
+                defaults: controller.services.capturedModelDefaults())?.isEmpty != false else { return }
+        inspectNode(id)
+        onAdditionalModel(kind)
+    }
+
+    private func refreshPlan(_ draft: WorkflowWorkspaceRunDraft) {
+        guard workspaceDraft?.id == draft.id, ObjectIdentifier(controller) == draft.owner,
+              controller.projectID == draft.project, controller.projectInstanceID == draft.instance,
+              controller.rootGraph?.id == draft.graph.id, controller.bodyPath.isEmpty,
+              controller.rootGraph?.nodes.contains(where: { $0.id == draft.target }) == true else { return }
+        presentWorkspacePlan(draft.target, mode: draft.mode)
     }
 
     private func viewNodeResults(_ id: UUID) {
@@ -1260,17 +1287,28 @@ public struct WorkflowCanvasView: View {
     private var runHelpReason: String? {
         if let reason = canvasHelpReason(controller, language: languageStore) { return reason }
         if !controller.bodyPath.isEmpty { return consistencyText(languageStore, "help.reason.body") }
-        if validRunTarget == nil { return consistencyText(languageStore, "help.reason.target") }
+        if controller.graph?.nodes.isEmpty != false { return workflowText(languageStore, "workflow.start.empty") }
         return nil
     }
     private var runContext: WorkflowRunTarget.Context { .init(controller) }
     private var validRunTarget: WorkflowNode? {
-        guard let runTarget, runTarget.isCurrent(in: controller) else { return nil }
-        return controller.graph?.nodes.first { $0.id == runTarget.nodeID }
+        guard let graph = controller.graph else { return nil }
+        let chosen = runTarget?.context == runContext ? runTarget?.nodeID : nil
+        let id = WorkflowRunEndpoint.resolve(chosen, ids: graph.nodes.map(\.id), sources: Set(graph.connections.map(\.sourceNode)))
+        return graph.nodes.first { $0.id == id }
+    }
+    private func endpointRow(_ node: WorkflowNode) -> WorkbenchMenuRows {
+        let context = runContext
+        return WorkbenchMenuAction(WorkflowHumanPresentation.name(node, in: controller.graph?.nodes ?? [], language: languageStore)) {
+            guard context == runContext, controller.canEditCanvas,
+                  controller.graph?.nodes.contains(where: { $0.id == node.id }) == true else { return }
+            planNodeRange(node.id, mode: runRange)
+        }
     }
     private func setRunTarget(_ id: UUID) {
         guard controller.graph?.nodes.contains(where: { $0.id == id }) == true else { return }
         runTarget = WorkflowRunTarget(context: runContext, nodeID: id)
+        viewStates.rememberTarget(id, for: viewContext)
         runPreview = nil;workspaceDraft=nil;planInputLabels=[:];runOptions.choices=[:]
     }
     private func setRunRange(_ value:Int) {
@@ -1415,9 +1453,15 @@ public struct WorkflowCanvasView: View {
         }
         if !pendingCalls.isEmpty { return dockText("waiting") + " · \(pendingCalls.count)" }
         if let run = recoveryRun, run.planCheckpoint?.state == .paused { return dockText("paused") + " · " + run.graph.name }
-        guard let target = validRunTarget else { return dockText("chooseTarget") }
+        guard let target = validRunTarget else {
+            return workflowText(languageStore, controller.graph?.nodes.isEmpty == false ? "workflow.start.choose" : "workflow.start.empty")
+        }
         if let progress = controller.progressPresentation, progress.code == "runSaved" {
             return workflowProgressText(progress, language: languageStore)
+        }
+        if runRange == 0 {
+            let name = WorkflowHumanPresentation.name(target, in: controller.graph?.nodes ?? [], language: languageStore)
+            return workflowText(languageStore, "workflow.start.to", arguments: ["node": name])
         }
         return dockText("range." + String(runRange)) + " · " + target.title
     }
@@ -1471,12 +1515,22 @@ public struct WorkflowCanvasView: View {
             }.buttonStyle(WorkflowDockButtonStyle())
         } else {
             HStack(spacing: 0) {
-                Button { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } } label: {
-                    HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
+                let runLabel = HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
                         Image(systemName: "play.fill").font(.system(size: WorkbenchDesign.Icon.small))
                         Text(dockText("run"))
                     }.padding(.leading, WorkbenchDesign.Space.wideLabelInset).padding(.trailing, WorkbenchDesign.Space.labelInset).frame(height: WorkbenchDesign.Workflow.runControlHeight)
-                }.disabled(validRunTarget == nil || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
+                Group {
+                    if let graph = controller.graph, !graph.nodes.isEmpty, validRunTarget == nil {
+                        let sources = Set(graph.connections.map(\.sourceNode))
+                        WorkbenchMenu(dockText("run"), keyboardFocusable: true) {
+                            WorkbenchMenuForEach(graph.nodes.filter { !sources.contains($0.id) }) { endpointRow($0) }
+                            WorkbenchMenuDivider()
+                            WorkbenchMenuForEach(graph.nodes.filter { sources.contains($0.id) }) { endpointRow($0) }
+                        } label: { runLabel }
+                    } else {
+                        Button { if let target = validRunTarget { presentWorkspacePlan(target.id, mode: runRange) } } label: { runLabel }
+                    }
+                }.disabled(controller.graph?.nodes.isEmpty != false || !controller.canEditCanvas || !controller.bodyPath.isEmpty)
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                     .help(runHelpReason ?? dockText("run"))
                     .accessibilityHint(runHelpReason ?? "")
@@ -1497,7 +1551,7 @@ public struct WorkflowCanvasView: View {
             WorkbenchScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     WorkbenchPicker(dockText("target"), selection: Binding(get: { validRunTarget?.id }, set: { id in
-                        if let id { setRunTarget(id) } else { runTarget = nil; workspaceDraft = nil; runOptions.choices = [:] }
+                        if let id { setRunTarget(id) } else { runTarget = nil; viewStates.rememberTarget(nil, for: viewContext); workspaceDraft = nil; runOptions.choices = [:] }
                     })) {
                         WorkbenchChoice(dockText("chooseTarget"), value: UUID?.none)
                         WorkbenchChoiceForEach(controller.graph?.nodes ?? []) { node in
@@ -1772,7 +1826,11 @@ public struct WorkflowCanvasView: View {
     private func restoreViewContext(_ context: WorkflowCanvasViewContext) {
         camera.context = nil
         camera.restoringCenter = nil
+        runTarget = nil
         if let saved = viewStates.state(for: context) {
+            if let id = saved.runTargetID, controller.graph?.nodes.contains(where: { $0.id == id }) == true {
+                runTarget = .init(context: runContext, nodeID: id)
+            } else if saved.runTargetID != nil { viewStates.rememberTarget(nil, for: context) }
             camera.zoom = WorkflowCanvasLayoutPolicy.restoredZoom(saved.zoom)
             camera.visibleCenter = saved.rawVisibleCenter
             camera.restoringCenter = saved.rawVisibleCenter
@@ -2195,7 +2253,8 @@ private struct WorkflowNodeInspector: View {
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 WorkbenchModelCard(definition: definition, modelID: resolvedModelID(node, definition: definition),
                     choices: controller.modelChoices, status: workbenchModelReadinessText(modelReadiness[resolvedModelID(node, definition: definition) ?? ""] ?? .unknown, language: languageStore),
-                    change: nil,
+                    change: definition.modelKind != nil && resolvedModelID(node, definition: definition)?.isEmpty != false
+                        ? modelPicker(for: definition.modelKind) : nil,
                     canChange: !readOnly && controller.canEditCanvas,
                     changeUnavailableReason: canvasHelpReason(controller, readOnly: readOnly, language: languageStore),
                     usingDefault: node.parameters["modelID"]?.string?.isEmpty != false)
@@ -3441,6 +3500,14 @@ struct WorkflowPendingConnection: Equatable {
 }
 
 /// A small, view-owned target: inspection never changes it, and it is never serialized.
+enum WorkflowRunEndpoint {
+    static func resolve(_ chosen: UUID?, ids: [UUID], sources: Set<UUID>) -> UUID? {
+        if let chosen, ids.contains(chosen) { return chosen }
+        let ends = ids.filter { !sources.contains($0) }
+        return ends.count == 1 ? ends.first : nil
+    }
+}
+
 struct WorkflowRunTarget: Equatable {
     struct Context: Equatable {
         let owner: ObjectIdentifier

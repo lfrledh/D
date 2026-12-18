@@ -13,6 +13,15 @@ import Testing
     override var attachedSheet: NSWindow? { modal }
 }
 
+@Test func startWorkflowRunEndpoints() {
+    let a = UUID(), b = UUID(), c = UUID()
+    #expect(WorkflowRunEndpoint.resolve(nil, ids: [], sources: []) == nil)
+    #expect(WorkflowRunEndpoint.resolve(nil, ids: [a,b,c], sources: [a]) == nil)
+    #expect(WorkflowRunEndpoint.resolve(nil, ids: [a,b,c], sources: [a,b]) == c)
+    #expect(WorkflowRunEndpoint.resolve(a, ids: [a,b,c], sources: [a,b]) == a)
+    #expect(WorkflowRunEndpoint.resolve(c, ids: [a,b], sources: [a]) == b)
+}
+
 @Suite(.serialized) @MainActor struct WorkbenchSystemCommandTests {
     @Test func retiringCommandBridgeCannotUnbindItsSameWindowReplacement() {
         let window = MenuScopeWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400),

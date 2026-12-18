@@ -15,7 +15,29 @@ import SwiftUI
     private func key(_ boundary:WorkflowScopeBoundary)->String { boundary.destinationNodeID.uuidString+":"+boundary.destinationPort }
     private var current:Bool { draft.isCurrent(in:controller) }
     let recheck: () -> Void
-    private var ready: Bool { current && draft.checkedBatch == options.batch && draft.blocker == nil }
+    var chooseModel: (UUID) -> Void = { _ in }
+    var chooseFolder: (() -> Void)?
+    private var missingModels: [UUID] {
+        draft.slice.plan.steps.compactMap { step in
+            guard let definition = controller.registry.definition(for: step.node, tools: draft.tools),
+                  definition.modelKind != nil,
+                  WorkflowNodeIdentity.modelIdentity(node: step.node, definition: definition, defaults: draft.defaults)?.isEmpty != false
+            else { return nil }
+            return step.node.id
+        }
+    }
+    private var missingFolders: [UUID] {
+        guard controller.services.destination == nil else { return [] }
+        return draft.slice.plan.steps.compactMap { $0.effect == .externalExport ? $0.node.id : nil }
+    }
+    private var otherIssue: WorkflowIssue? {
+        guard let issue = draft.blocker else { return nil }
+        if issue.code == "workflow.issue.exportGrantRequired", !missingFolders.isEmpty { return nil }
+        if let id = issue.nodeID, missingModels.contains(id),
+           issue.code == "state.failure.installedModelRequiredForNode" || issue.code == "workflow.validation.nodeModelSelectionRequired" || issue.code == "state.failure.localModelDirectoryNotRegistered" { return nil }
+        return issue
+    }
+    private var ready: Bool { current && draft.checkedBatch == options.batch && draft.blocker == nil && missingModels.isEmpty && missingFolders.isEmpty }
     private var pins:[WorkflowHistoricalInput] {
         draft.slice.boundaries.compactMap { boundary in
             guard let choice=options.choices[key(boundary)],controller.historicalCalls(for:boundary).contains(where:{$0.address == choice.address && $0.id == choice.stepID}) else { return nil }
@@ -33,15 +55,30 @@ import SwiftUI
             if !current { Label(text("stalePlan"),systemImage:"exclamationmark.triangle").foregroundStyle(.orange) }
             WorkbenchScrollView {
                 VStack(alignment:.leading,spacing:10) {
-                    Text(options.batch ? text("batchFresh") : draft.mode == 0 ? text("reuseNote") : draft.mode == 1 ? text("singleNote") : text("boundaryNote"))
-                        .font(.callout).foregroundStyle(.secondary)
-                    Text(workflowText(language, "workflow.dock.range." + String(draft.mode))).font(.subheadline)
-                    if draft.mode >= 1 || options.batch {
-                        ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
+                    let models = missingModels, folders = missingFolders
+                    let count = models.count + folders.count + (otherIssue == nil ? 0 : 1)
+                    if count > 0 {
+                        Text(workflowText(language, "workflow.start.remaining", arguments: ["count": String(count)])).font(.headline)
+                        ForEach(models, id: \.self) { id in
+                            HStack {
+                                Text(workflowText(language, "workflow.start.model", arguments: ["node": name(id)]))
+                                Spacer()
+                                Button(workflowText(language, "quick.action.chooseModel")) { chooseModel(id) }
+                                    .disabled(!current || !controller.canEditCanvas)
+                            }
+                        }
+                        ForEach(folders, id: \.self) { id in
+                            HStack {
+                                Text(workflowText(language, "workflow.start.folder", arguments: ["node": name(id)]))
+                                Spacer()
+                                Button(workflowText(language, "chat.knowledgePanel.chooseFolder")) { chooseFolder?() }
+                                    .disabled(!current || chooseFolder == nil)
+                            }
+                        }
                     }
                     if current && draft.checkedBatch != options.batch {
                         Text(workflowText(language, "state.model.checkingFiles"))
-                    } else if let blocker = draft.blocker {
+                    } else if let blocker = otherIssue {
                         if let id = blocker.nodeID {
                             Label(name(id), systemImage: "exclamationmark.triangle")
                         }
@@ -57,11 +94,17 @@ import SwiftUI
                             Text(workflowText(language, "state.failure.installedModelRequiredForNode"))
                         }
                     }
+                    Text(options.batch ? text("batchFresh") : draft.mode == 0 ? text("reuseNote") : draft.mode == 1 ? text("singleNote") : text("boundaryNote"))
+                        .font(.callout).foregroundStyle(.secondary)
+                    Text(workflowText(language, "workflow.dock.range." + String(draft.mode))).font(.subheadline)
+                    if draft.mode >= 1 || options.batch {
+                        ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
+                    }
                     DisclosureGroup(workflowText(language, "workflow.dock.steps")) {
                     let layers=WorkflowWorkspaceRunDraft.layers(draft.slice.plan)
                     ForEach(layers.indices,id:\.self) { index in
                         VStack(alignment:.leading,spacing:5) {
-                            Text(text("frontier")+" \(index+1)").font(.caption.weight(.semibold))
+                            Text(workflowText(language, "metadata.panel.workspace.frontier", arguments: ["n": String(index + 1)])).font(.caption.weight(.semibold))
                             ForEach(layers[index]) { step in
                                 HStack {
                                     let mark=draft.marks(batch: options.batch)[step.id]!

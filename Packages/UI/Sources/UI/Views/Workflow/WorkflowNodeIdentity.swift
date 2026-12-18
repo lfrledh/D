@@ -66,6 +66,7 @@ struct WorkflowCanvasViewMemory: Codable, Equatable {
     let zoom: CGFloat
     let rawVisibleCenter: CGPoint
     let selectedNodeID: UUID?
+    var runTargetID: UUID? = nil
 }
 
 /// Owned by the existing workbench facade. Continuous camera updates stay in
@@ -142,7 +143,13 @@ struct WorkflowCanvasViewMemory: Codable, Equatable {
     func capture(zoom: CGFloat, rawVisibleCenter: CGPoint,
                  selectedNodeID: UUID?, for context: WorkflowCanvasViewContext, makeCurrent: Bool = true) {
         save(WorkflowCanvasViewMemory(zoom: zoom, rawVisibleCenter: rawVisibleCenter,
-            selectedNodeID: selectedNodeID), for: context, makeCurrent: makeCurrent)
+            selectedNodeID: selectedNodeID, runTargetID: values[context]?.runTargetID), for: context, makeCurrent: makeCurrent)
+    }
+
+    func rememberTarget(_ id: UUID?, for context: WorkflowCanvasViewContext) {
+        guard var state = values[context] else { return }
+        state.runTargetID = id
+        save(state, for: context)
     }
 
     func state(for context: WorkflowCanvasViewContext) -> WorkflowCanvasViewMemory? {
