@@ -24,6 +24,7 @@ struct ModelLocalFilesForm: View {
     private struct CopySpaceContext: Equatable {
         let selection: ModelLocalFileSelection
         let root: URL?
+        let connection: UUID?
     }
     init(model: ModelLibraryModel, knownSource: ProjectRestoredModel? = nil,
          copyingModelID: ModelID? = nil, initialStorage: ModelStorageKind = .external,
@@ -48,7 +49,7 @@ struct ModelLocalFilesForm: View {
     }
     private var currentCopySpace: ModelFileSpace? {
         guard let selection = model.localFileSelection,
-              spaceContext == CopySpaceContext(selection: selection, root: model.rootURL) else { return nil }
+              spaceContext == CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID) else { return nil }
         return space
     }
     private var copySpaceUnavailable: Bool {
@@ -100,19 +101,19 @@ struct ModelLocalFilesForm: View {
                         WorkbenchIssueText(raw: spaceIssue.reason, key: spaceIssue.code, arguments: spaceIssue.arguments ?? [:])
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    Color.clear.frame(height: 0).task(id: CopySpaceContext(selection: selection, root: model.rootURL)) {
-                        let expected = CopySpaceContext(selection: selection, root: model.rootURL)
+                    Color.clear.frame(height: 0).task(id: CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID)) {
+                        let expected = CopySpaceContext(selection: selection, root: model.rootURL, connection: model.snapshot?.connectedRootID)
                         space = nil; spaceContext = nil; spaceIssue = nil
                         do {
                             guard let checked = try await model.localFileSpace(selection) else {
                                 throw WorkflowIssue("Model copy space could not be determined.", code: "modelManagement.local.spaceUnknown")
                             }
                             guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
-                                  model.rootURL == expected.root else { return }
+                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
                             space = checked; spaceContext = expected
                         } catch {
                             guard !Task.isCancelled, surfaceActive, model.localFileSelection == selection,
-                                  model.rootURL == expected.root else { return }
+                                  model.rootURL == expected.root, model.snapshot?.connectedRootID == expected.connection else { return }
                             spaceIssue = WorkflowIssue(presenting: error, fallbackCode: "modelManagement.local.spaceUnknown")
                         }
                     }
@@ -135,7 +136,7 @@ struct ModelLocalFilesForm: View {
             }
             if initialInspectionID != nil { ProgressView() }
             if model.globalOperation != nil { ProgressView(); Button(t("cancel")) { model.cancelImport() } }
-            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.padding(20).frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
         }
         .background(WorkbenchChildFileDrop(enabled: knownSource == nil && copyingModelID == nil && surfaceActive &&

@@ -884,10 +884,9 @@ struct ModelStorageDownloadSettings: View {
             Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
             if model.errorCode == "model.failure.otherLibraryLocation", let error = model.errorMessage {
                 WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange)
-                if let recovery = model.recovery {
-                    Button(workflowText(language, "start.picker.another")) { Task { await model.recover(recovery) } }
-                        .disabled(recovery.action == nil)
-                }
+            }
+            if model.errorCode == "model.failure.otherLibraryLocation", let recovery = model.recovery, recovery.action != nil {
+                Button(workflowText(language, "start.picker.another")) { Task { await model.recover(recovery) } }
             } else {
                 Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
             }

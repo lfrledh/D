@@ -619,6 +619,7 @@ public final class ModelLibraryModel {
     struct LocalSubmission {
         let selection: ModelLocalFileSelection
         let inspectionID: UUID
+        let connectedRootID: UUID?
     }
     func captureLocalSubmission(matching source: ProjectRestoredModel? = nil) -> LocalSubmission? {
         guard let selection = localFileSelection, !selection.needsTextEncoder else { return nil }
@@ -626,7 +627,7 @@ public final class ModelLibraryModel {
             guard source.directory?.standardizedFileURL == selection.directory.standardizedFileURL,
                   source.catalogID == selection.catalogID, source.revision == selection.revision else { return nil }
         }
-        return .init(selection: selection, inspectionID: localInspectionID)
+        return .init(selection: selection, inspectionID: localInspectionID, connectedRootID: snapshot?.connectedRootID)
     }
     func isCurrentLocalSubmission(_ value: LocalSubmission) -> Bool { localInspectionID == value.inspectionID }
     @discardableResult
@@ -637,13 +638,17 @@ public final class ModelLibraryModel {
     func submitLocalFiles(_ submission: LocalSubmission, storage: ModelStorageKind) async -> ModelResourceID? {
         guard localInspectionID == submission.inspectionID, localFileSelection == submission.selection,
               globalOperation == nil, !isChoosingLocation else { return nil }
+        if storage == .managed, submission.connectedRootID == nil || submission.connectedRootID != snapshot?.connectedRootID {
+            report(ModelLibraryError.busy("Library location changed.", presentationCode: "model.failure.downloadSelectionChanged"), context: managementText("importFailed"))
+            return nil
+        }
         let selection = submission.selection
         var committed: ModelResourceID?
         globalOperation = storage == .managed ? .copying : .registering; errorMessage = nil; preparationNoticeKey = nil
         // Retained by the application model, not a sheet task or selected node.
         let task = Task { @MainActor in
             do {
-                let id = try await library.registerLocalFiles(selection, storage: storage, validatePrepared: preparedValidator)
+                let id = try await library.registerLocalFiles(selection, storage: storage, expectedRoot: submission.connectedRootID, validatePrepared: preparedValidator)
                 let resource = ModelResourceID(rawValue: id.rawValue)
                 selectedResource = resource
                 preparationNoticeKey = storage == .managed ? "modelManagement.local.copied" : "modelManagement.local.registered"

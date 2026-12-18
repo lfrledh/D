@@ -6,6 +6,52 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    @Test(arguments: ["owner.json", "library.lock"])
+    func detachedAuthorityCannotDeleteManagedContents(file: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library()
+        try await library.configureRoot(at: f.destination)
+        #expect(await library.snapshot().connectedRootID != nil)
+        let copy = try await library.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        let original = try await library.resolve(copy).directory
+        let target = f.destination.appendingPathComponent(".d-model-library").appendingPathComponent(file)
+        try Data((file == "library.lock" ? "" : UUID().uuidString).utf8).write(to: target, options: .atomic)
+        #expect(await library.snapshot().connectedRootID == nil)
+        do {
+            let pin = try await library.acquire(copy)
+            await library.release(pin)
+            Issue.record("Stale root acquired an installation")
+        } catch is ModelLibraryError {}
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.deleteOwnedCopy(.init(rawValue: copy.rawValue))
+        }
+        #expect(FileManager.default.fileExists(atPath: original.appendingPathComponent("config.json").path))
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["owner.json", "library.lock"])
+    func replacedLibraryAuthorityCannotAuthorizeEnqueueOrCopy(file: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library()
+        try await library.configureRoot(at: f.destination)
+        let snapshot = await library.snapshot()
+        let id = try #require(snapshot.connectedRootID)
+        let selection = try await library.inspectLocalCandidates(at: f.source, validatePrepared: nil)
+        let target = f.destination.appendingPathComponent(".d-model-library").appendingPathComponent(file)
+        // Atomic replacement changes the inode even for an empty lock file.
+        try Data((file == "library.lock" ? "" : UUID().uuidString).utf8).write(to: target, options: .atomic)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.enqueueDownloads([f.entry.id], startIfIdle: false, expectedRoot: id)
+        }
+        #expect(await library.snapshot().records.isEmpty)
+        let local = try #require(selection.first)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.registerLocalFiles(local, storage: .managed, validatePrepared: nil)
+        }
+        #expect(await library.snapshot().records.isEmpty)
+        try await library.shutdown()
+    }
+
     @Test func foreignInstallationsRequireIdleOwnerAndExplicitIndependentCopy() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let original = try await f.library()

@@ -178,7 +178,7 @@ struct ModelAcquisitionView: View {
                 if let recovery = model.recovery, let title = recovery.actionTitleKey {
                     Button(workflowText(language, title)) { Task { await model.recover(recovery) } }
                 } else {
-                    Button(t("changeRoot")) { Task { await model.chooseRoot { model.acquisitionRequest?.id == request.id } } }
+                    Button(t("changeRoot")) { Task { await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false } } }
                         .disabled(!model.canChooseRoot)
                 }
             }
@@ -276,7 +276,7 @@ struct ModelAcquisitionView: View {
         let connected = model.snapshot?.connectedRootID
         let root = configuredRoot ?? defaultFolder
         Task {
-            guard model.acquisitionRequest?.id == request.id, !pending, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
+            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false, !pending, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
             if connected == nil {
                 guard model.canChooseRoot, model.snapshot != nil else { return }
                 if configuredRoot != nil {
@@ -293,7 +293,7 @@ struct ModelAcquisitionView: View {
                 }
                 guard await model.configureRoot(at: root) else { return }
             }
-            guard model.acquisitionRequest?.id == request.id,
+            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false,
                   model.snapshot?.connectedRootID != nil, model.rootURL?.standardizedFileURL == root.standardizedFileURL else { return }
             await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly)
         }
