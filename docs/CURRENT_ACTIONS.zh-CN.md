@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前任务 · D-UI-START-01
+## 当前任务 · D-1.0-NONVISUAL-R3
+
+2026-12-18 · codex/ui-consolidated-20261020 由 32043c5d 快进至 a29c5994。仅交开发线，保留 START-01、现行包和用户数据。[已批准范围](tasks/D-1.0-nonvisual-r3.zh-CN.md) · [执行与证据](tasks/D-1.0-nonvisual-r3-results.zh-CN.md) · [Claude 接口](tasks/D-1.0-nonvisual-r3-interfaces.zh-CN.md)。视觉与商店由产品方负责。
+
+## 上一轮 · D-UI-START-01
 
 2026-12-18 · [新手第一条路及验收](tasks/D-UI-START-01.md) · [问题表 R067](tasks/D-REL-01-issues.tsv)。开发线 `codex/ui-consolidated-20261020`，未合 main。**D 1.0 · 2026.12.18-1153**，外盘 `D-Development/AgentTrials/D-REL-01/run-20261218-start01/candidates/9819e62141146fbb4184e6d6a9d88d5919ec773a/D.app`，已读回 .dproject 关联。审阅图见同轮 `review/index.html`。
 
