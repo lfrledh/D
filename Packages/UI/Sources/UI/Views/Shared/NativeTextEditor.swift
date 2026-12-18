@@ -13,6 +13,7 @@ struct NativeTextEditor: NSViewRepresentable {
     let onEdit: (String) -> Void
     var pointSize: CGFloat? = nil
     var sendsOnReturn = false
+    var alwaysSubmitCommandReturn = false
     var onSubmit: (() -> Void)? = nil
     var onFileDrop: (([URL]) -> Void)? = nil
     var onImagePromise: ((Result<[QuickDropFileRead], Error>) -> Bool)? = nil
@@ -32,7 +33,11 @@ struct NativeTextEditor: NSViewRepresentable {
     // native update boundary; it introduces no second input or persistence owner.
     var liveValue: Binding<String>? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator {
+        let coordinator = Coordinator()
+        coordinator.alwaysSubmitCommandReturn = alwaysSubmitCommandReturn
+        return coordinator
+    }
 
     func makeNSView(context: Context) -> NSScrollView {
         // Only submit/attachment composers opt in. Other question/system editors
@@ -139,6 +144,7 @@ struct NativeTextEditor: NSViewRepresentable {
         fileprivate weak var editor: NSTextView?
         private var replacing = false
         private var sendsOnReturn = false
+        fileprivate var alwaysSubmitCommandReturn = false
         private var pendingPreferences: (pointSize: CGFloat?, sendsOnReturn: Bool)?
         private var lastFocusRequest: UUID?
         private var mayFocus = false
@@ -234,16 +240,16 @@ struct NativeTextEditor: NSViewRepresentable {
         func submitIfAllowed(_ editor: NSTextView, modifiers: NSEvent.ModifierFlags) -> Bool {
             applyPendingPreferences(editor)
             guard self.editor === editor, editor.isEditable, let onSubmit,
-                  Self.shouldSubmit(markedText: editor.hasMarkedText(), sendsOnReturn: sendsOnReturn,
+                  Self.shouldSubmit(markedText: editor.hasMarkedText(), sendsOnReturn: sendsOnReturn, alwaysSubmitCommandReturn: alwaysSubmitCommandReturn,
                                     modifiers: modifiers) else { return false }
             onSubmit(); return true
         }
         fileprivate var onSubmit: (() -> Void)?
 
-        static func shouldSubmit(markedText: Bool, sendsOnReturn: Bool, modifiers: NSEvent.ModifierFlags) -> Bool {
+        static func shouldSubmit(markedText: Bool, sendsOnReturn: Bool, alwaysSubmitCommandReturn: Bool = false, modifiers: NSEvent.ModifierFlags) -> Bool {
             guard !markedText else { return false }
             let keys = modifiers.intersection([.shift, .control, .option, .command])
-            return sendsOnReturn ? keys.isEmpty : keys == .command
+            return (sendsOnReturn && keys.isEmpty) || ((!sendsOnReturn || alwaysSubmitCommandReturn) && keys == .command)
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

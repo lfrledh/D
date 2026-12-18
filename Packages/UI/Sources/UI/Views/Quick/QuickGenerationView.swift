@@ -17,12 +17,29 @@ enum QuickRunStatus {
     }
 }
 
+enum QuickStartPresentation {
+    static func hideMissingPrompt(_ code: String?, attempted: Bool) -> Bool {
+        code == "workflow.input.promptRequired" && !attempted
+    }
+
+    static func filename(prompt: String, fallback: String, suffix: String) -> String {
+        let forbidden = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "/:"))
+        let clean = prompt.components(separatedBy: forbidden).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let stem = String(clean.prefix(24)).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        return (stem.isEmpty ? fallback : stem) + "." + suffix
+    }
+}
+
 struct QuickGenerationView: View {
     private struct InputAction {
         let ticket: UUID
         var feedbackValid = true
     }
 
+    @State private var triedEmpty = false
+    @State private var exportedFile: URL?
+    @State private var exportTicket: UUID?
+    @State private var runningSince = Date()
     @State private var samplingFocus = QwenSamplingFocus()
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
@@ -68,7 +85,8 @@ struct QuickGenerationView: View {
     @State private var inputIssueArguments: [String: String] = [:]
     private func visibleIssue(suppressComplexAudio: Bool = false) -> WorkflowIssue? {
         if let raw = inputIssue { return WorkflowIssue(raw, code: inputIssueCode, arguments: inputIssueArguments) }
-        if let raw = quick.inputIssue, !(suppressComplexAudio && quick.category == .audio && quick.inputIssueCode == "quick.audio.complex") {
+        if let raw = quick.inputIssue,
+           !QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty), !(suppressComplexAudio && quick.category == .audio && quick.inputIssueCode == "quick.audio.complex") {
             var arguments = quick.inputIssueArguments
             if let definition {
                 if let id = arguments["field"], let field = definition.fields.first(where: { $0.id == id }) {
@@ -103,6 +121,9 @@ struct QuickGenerationView: View {
     }
     @Environment(\.workbenchNavigationTop) private var navigationTop
     private var runningStatus: String {
+        if let progress = quick.progressPresentation, progress.code == "generatingCandidate" {
+            return workflowProgressText(progress, language: language)
+        }
         if let phase = quick.executionPhase, ["awaitingLowMemoryDecision", "lowMemoryExecution"].contains(phase) {
             let label = workflowProgressText(.init("phase." + phase), language: language)
             if phase == "lowMemoryExecution", quick.progressPresentation == nil {
@@ -189,13 +210,21 @@ struct QuickGenerationView: View {
                 QuickAssetPreview(store: quick.store, reference: reference, compact: false)
             }.padding(20).frame(minWidth: 560, minHeight: 360) }
         }
+        .onChange(of: quick.isRunning) { _, running in
+            if running { runningSince = Date(); exportedFile = nil }
+        }
+        .onChange(of: quick.inputIssueCode) { _, code in
+            if code != "workflow.input.promptRequired" { triedEmpty = false }
+        }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
             inputAction?.feedbackValid = false
+            exportedFile = nil; triedEmpty = false
             collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil; history = false
         }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in
             inputAction?.feedbackValid = false
+            exportedFile = nil; triedEmpty = false
             collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil
         }
@@ -265,8 +294,6 @@ struct QuickGenerationView: View {
             QuickCountRow(title: workflowText(language, "quick.field.count"), count: draft.attempts) {
                 quick.setAttempts($0, draftID: draft.id)
             }
-            Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
-                .font(.caption).foregroundStyle(.secondary)
             if let field = definition.fields.first(where: { $0.id == "referenceAutoFit" }),
                let input = draft.inputs["ref"], let port = definition.inputs.first(where: { $0.id == "ref" }),
                WorkflowParameterPresentation.isVisible(field, node: draft.node,
@@ -275,6 +302,8 @@ struct QuickGenerationView: View {
             }
             DisclosureGroup(baselineText(language, "label.advancedSettings"), isExpanded: $advanced) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.textBaselineGap) {
+                    Text(baselineText(language, "label.eachAttemptIsQueuedAndSavedSeparatelySupportedSeedsIncrementAttempts"))
+                        .font(.caption).foregroundStyle(.secondary)
                     ForEach(definition.fields.filter {
                         WorkflowParameterPresentation.isVisible($0, node: draft.node) && !["modelID", "task", "promptText", "count"].contains($0.id)
                     }) { field in
@@ -456,7 +485,8 @@ struct QuickGenerationView: View {
             ForEach(definition.fields.filter { ["task", "promptText"].contains($0.id) }) { field in
                 QuickPromptEditor(value: WorkflowParameterPresentation.value(field, node: draft.node).string ?? "",
                     id: "quick-field-" + field.id, label: CommonText.prompt.text(language),
-                    placeholder: nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
+                    placeholder: quick.category == .image || quick.category == .video
+                        ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
                     onSubmit: submitDraft).id([draft.id, field.id])
             }
             if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
@@ -471,7 +501,9 @@ struct QuickGenerationView: View {
     }
 
     private func submitDraft() {
-        guard contentVisible, quick.canStart, !quick.isRunning, quick.saveIssue == nil, quick.pendingSaveRunID == nil else { return }
+        guard contentVisible else { return }
+        if quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true; return }
+        guard quick.canStart, !quick.isRunning, quick.saveIssue == nil, quick.pendingSaveRunID == nil else { return }
         quick.start()
     }
 
@@ -488,10 +520,16 @@ struct QuickGenerationView: View {
                 } else if !quick.isRunning, let feedback = collectionFeedback, feedback.origin == .toolbar,
                           isShowingResult(feedback.reference, from: .toolbar) {
                     collectionStatus(feedback)
-                } else {
-                    Text(quick.isRunning ? runningStatus : inputNotice ?? refinementText("saveNote"))
+                } else if quick.isRunning {
+                    WorkbenchElapsedLabel(start: runningSince) { runningStatus + " · " + $0 }
                         .foregroundStyle(.secondary)
                         .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
+                } else if let url = exportedFile {
+                    Button(workflowText(language, "quick.export.success")) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }.buttonStyle(.link).accessibilityIdentifier("quick-export-reveal")
+                } else {
+                    Text(inputNotice ?? "").foregroundStyle(.secondary)
                 }
             }.font(.system(size: captionSize)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             let stopping = quick.isRunning
@@ -518,11 +556,14 @@ struct QuickGenerationView: View {
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 } else {
                     plate.opacity(WorkbenchDesign.Ink.disabled)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true } }
                         .accessibilityRepresentation { Button(name) {}.disabled(true) }
                 }
             }
                 .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
-                .help(visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
+                .help(QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty)
+                      ? workflowText(language, "quick.start.first") : visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
         }.frame(height: WorkbenchDesign.Control.rowControl)
     }
 
@@ -530,7 +571,7 @@ struct QuickGenerationView: View {
         HStack(spacing: WorkbenchDesign.Space.iconLabelGap) {
             Image(systemName: symbol).font(.system(size: size))
             Text(text).fontWeight(.semibold)
-            if shortcut { Text(verbatim: "⌘↩").fontWeight(.medium).opacity(WorkbenchDesign.Ink.shortcut).accessibilityHidden(true) }
+            if shortcut { Text(verbatim: preferences.sendShortcut == .return ? "↩" : "⌘↩").fontWeight(.medium).opacity(WorkbenchDesign.Ink.shortcut).accessibilityHidden(true) }
         }.fixedSize()
     }
 
@@ -977,10 +1018,32 @@ struct QuickGenerationView: View {
                     && quick.visibleRuns.contains { references($0).contains(reference) }
             })
         do {
-            _ = try await command.perform {
-                let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
-                panel.title = systemMenuText(language, "export")
-                return await panel.begin() == .OK ? panel.url : nil
+            let mime = try await source.assetMetadataSnapshot(id: reference.assetID, reference: reference).asset.mediaType
+            let draft = run(containing: reference)?.draft
+            let prompt = draft?.node.parameters["promptText"]?.string ?? draft?.node.parameters["task"]?.string ?? ""
+            let name = workflowText(language, "quick.category." + category.rawValue)
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH.mm"
+            let fallback = "D " + name + " " + formatter.string(from: Date())
+            var saved: URL?
+            let didExport = try await command.perform {
+                let panel = NSSavePanel()
+                panel.title = workflowText(language, "quick.export.title")
+                panel.prompt = workflowText(language, "quick.export.save")
+                let type = UTType(mimeType: mime)
+                if let type { panel.allowedContentTypes = [type] }
+                panel.nameFieldStringValue = QuickStartPresentation.filename(prompt: prompt, fallback: fallback,
+                    suffix: type?.preferredFilenameExtension ?? "bin")
+                guard await panel.begin() == .OK else { return nil }
+                saved = panel.url
+                return saved
+            }
+            if didExport, command.isCurrent(), let saved {
+                let ticket = UUID()
+                exportTicket = ticket; exportedFile = saved; inputIssue = nil
+                try? await Task.sleep(for: .seconds(8))
+                if exportTicket == ticket { exportedFile = nil }
             }
         } catch { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] }
     }

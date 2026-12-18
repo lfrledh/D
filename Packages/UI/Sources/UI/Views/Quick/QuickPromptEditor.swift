@@ -19,7 +19,7 @@ struct QuickPromptEditor: View {
         let minimum = max(WorkbenchDesign.Material.promptMinimumHeight, line + WorkbenchDesign.Space.contentInset)
         NativeTextEditor(value: value, editEpoch: 0, isEditable: true,
             accessibilityIdentifier: id, accessibilityLabel: label, onEdit: onEdit, pointSize: size,
-            sendsOnReturn: false, onSubmit: onSubmit, contentHeight: minimum...(minimum + CGFloat(maxLines - 1) * line),
+            sendsOnReturn: preferences.sendShortcut == .return, alwaysSubmitCommandReturn: true, onSubmit: onSubmit, contentHeight: minimum...(minimum + CGFloat(maxLines - 1) * line),
             placeholder: placeholder)
             .fixedSize(horizontal: false, vertical: true)
     }

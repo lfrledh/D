@@ -61,7 +61,7 @@ enum ProjectFilesPresentation {
     }
 }
 
-/// Existing package exporter, with one immutable source/reference admission on
+/// Export a single immutable result. Recheck the source and selection on
 /// both sides of the destination panel. No external application is launched.
 @MainActor struct WorkbenchAssetExportCommand {
     let store: ProjectStore
@@ -75,7 +75,9 @@ enum ProjectFilesPresentation {
         guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
         let scoped = destination.startAccessingSecurityScopedResource()
         defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-        _ = try await store.exportWorkflowAssets([reference], name: "D-" + UUID().uuidString.prefix(8), exportID: UUID(), directory: destination)
+        let token = try await store.readOnlyAsset(id: reference.assetID, reference: reference).token
+        guard isCurrent() else { throw WorkflowIssue(staleMessage, code: staleCode) }
+        try await store.exportReadOnlyCopy(token, to: destination)
         return true
     }
 }

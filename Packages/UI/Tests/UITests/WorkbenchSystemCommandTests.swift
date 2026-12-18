@@ -105,12 +105,28 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).isEmpty)
         active = store
         #expect(try await command.perform { nil } == false)
-        #expect(try await command.perform { destination })
+        let file = destination.appendingPathComponent("Result.txt")
+        #expect(try await command.perform { file })
+        #expect(try Data(contentsOf: file) == Data("Original".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 1)
         #expect(await store.snapshot() == before)
         #expect(await other.snapshot() == otherBefore)
         #expect(try Data(contentsOf: source) == Data("Original".utf8))
         try await store.close(); try await other.close()
+    }
+
+    @Test func promptAndExportRules() {
+        typealias S = QuickStartPresentation
+        #expect(S.hideMissingPrompt("workflow.input.promptRequired", attempted: false))
+        #expect(!S.hideMissingPrompt("workflow.input.promptRequired", attempted: true))
+        #expect(!S.hideMissingPrompt("quick.failure.portInput", attempted: false))
+        #expect(S.filename(prompt: "雪/地:里\n的橘猫", fallback: "D", suffix: "png") == "雪地里的橘猫.png")
+        #expect(S.filename(prompt: " /..:", fallback: "D Image", suffix: "jpg") == "D Image.jpg")
+        let long = String(repeating: "🐈", count: 32)
+        #expect(S.filename(prompt: long, fallback: "D", suffix: "png") == String(long.prefix(24)) + ".png")
+        typealias C = NativeTextEditor.Coordinator
+        #expect(C.shouldSubmit(markedText: false, sendsOnReturn: true, alwaysSubmitCommandReturn: true, modifiers: .command))
+        #expect(!C.shouldSubmit(markedText: true, sendsOnReturn: true, alwaysSubmitCommandReturn: true, modifiers: .command))
     }
 
     @Test func recoveryKeepsStagesAndRunsDistinctAndNeverChoosesAMixedQueue() {
