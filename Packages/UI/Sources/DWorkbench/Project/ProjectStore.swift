@@ -5213,6 +5213,92 @@ extension ProjectStore {
 
     // A recovery snapshot is only used to build a new, independent backup.
     // It never authorizes an update to this project's write baseline.
+    private func portableArchive(_ archive: WorkflowArchive) throws -> ([ProjectAsset], [ProjectBackupInput], Data) {
+        let known = Dictionary(uniqueKeysWithValues: manifest.assets.map { ($0.id, $0) })
+        var assets: [ProjectAsset] = [], files: [ProjectBackupInput] = []
+        var missing: [String] = []
+        for record in archive.assets {
+            try Task.checkCancellation()
+            guard var asset = known[record.reference.assetID],
+                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw ProjectStoreError.missingAsset }
+            let data: Data
+            do { data = try readAssetData(asset, limit: format.maximumBytes) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                missing.append(asset.relativePath)
+                continue
+            }
+            guard AssetLocationFiles.hash(data) == record.reference.sha256 else { throw ProjectStoreError.externalModification }
+            let source = try assetURL(for: asset)
+            // Physical placement is local to this restored copy; logical asset IDs,
+            // media metadata, request snapshots and provenance remain unchanged.
+            if asset.metadata.audio?.origin != .microphone {
+                asset.relativePath = "WorkflowAssets/\(asset.id.uuidString)/content.\(format.suffix)"
+            } // A microphone original keeps its checked Audio/<id>/source.caf location and origin.
+            asset.jobID = nil; asset.fileLocations = nil
+            assets.append(asset)
+            files.append(.init(relativePath: asset.relativePath, sourceURL: source, data: nil,
+                sha256: record.reference.sha256, byteCount: UInt64(data.count)))
+        }
+        guard missing.isEmpty else {
+            throw WorkflowIssue("Missing required assets: " + missing.joined(separator: ", "),
+                                code: "project.failure.requiredArchiveAssets", arguments: ["count": String(missing.count)])
+        }
+        try validateWorkflowArchive(archive, assets: assets)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let archiveData = try encoder.encode(archive)
+        return (assets, files, archiveData)
+    }
+
+    /// Single-run recovery uses only frozen references and their provenance.
+    /// It never makes the complete project portable by dropping missing files.
+    func quickRunBackupPlan(_ ledger: QuickCreationState, token: QuickCreationWriteToken) throws -> ProjectBackupPlan {
+        try checkLocation()
+        try verifyUnchangedManifest()
+        let live = try readQuickCreationState()
+        guard !isTemporaryChatStorage, token.storeID == quickStoreID, token.bytes == live.bytes,
+              token.revision == live.state.revision, quickPendingPublication == nil,
+              let original = try workflowState().archive else { throw ProjectStoreError.externalModification }
+        try ledger.validate()
+        let bytes = try ledger.checkedPublication()
+        var references = [WorkflowAssetReference]()
+        for run in ledger.runs {
+            for value in Array(run.draft.inputs.values) + Array(run.outputs.values) {
+                references.append(contentsOf: WorkflowAssetContainer.references(in: value))
+            }
+            references.append(contentsOf: run.candidates.compactMap(\.asset))
+        }
+        let records = Dictionary(uniqueKeysWithValues: original.assets.map { ($0.reference.assetID, $0) })
+        var ids = Set<UUID>()
+        while let ref = references.popLast() {
+            try Task.checkCancellation()
+            guard let record = records[ref.assetID], record.reference == ref else { throw ProjectStoreError.missingAsset }
+            if ids.insert(ref.assetID).inserted { references.append(contentsOf: record.parents) }
+        }
+        var subset = WorkflowArchive(revision: original.revision, assets: original.assets.filter { ids.contains($0.reference.assetID) })
+        subset.version = original.version
+        let (assets, packaged, data) = try portableArchive(subset)
+        guard data.count <= 32 * 1_024 * 1_024 else { throw WorkflowIssue("Quick recovery exceeds the archive limit.", code: "project.failure.quickRecordSizeLimit") }
+        let pointer = WorkflowSnapshotPointer(generation: UUID(), byteCount: data.count, sha256: AssetLocationFiles.hash(data))
+        var portable = ProjectManifest(revision: manifest.revision, id: manifest.id,
+                                       name: manifest.name, createdAt: manifest.createdAt, assets: assets)
+        portable.workflowSnapshot = pointer
+        try ProjectFiles.validate(portable)
+        var files = packaged
+        for (path, content) in [(pointer.relativePath, data), ("quick-creation.json", bytes),
+                                (Self.manifestFilename, try ProjectFiles.manifestData(portable))] {
+            files.append(.init(relativePath: path, sourceURL: nil, data: content,
+                               sha256: AssetLocationFiles.hash(content), byteCount: UInt64(content.count)))
+        }
+        let models = Set(ledger.runs.compactMap { $0.draft.node.parameters["modelID"]?.string })
+        let revisions = Set(subset.assets.compactMap { $0.request?.model.revision })
+        let dependencies = try ModelCatalog.entries().filter {
+            revisions.contains($0.revision) || $0.workflowIdentity.map(models.contains) == true
+        }.map { ProjectBackupModelDependency(catalogID: $0.id, revision: $0.revision, files: $0.files) }
+        try verifyUnchangedManifest()
+        return .init(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
+    }
+
     func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?) throws -> ProjectBackupPlan {
         guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
@@ -5232,28 +5318,9 @@ extension ProjectStore {
                                 code: "chat.issue.backupWorkflowUnavailable")
         }
         let selection = try ChatSessionArchiveSelection.make(state: chat, archive: archive, sessionID: sessionID)
-        let known = Dictionary(uniqueKeysWithValues: manifest.assets.map { ($0.id, $0) })
-        var assets: [ProjectAsset] = [], files: [ProjectBackupInput] = []
-        for record in selection.archive.assets {
-            try Task.checkCancellation()
-            guard var asset = known[record.reference.assetID],
-                  let format = WorkflowMediaFormat.descriptor(asset.mediaType) else { throw ProjectStoreError.missingAsset }
-            let data = try readAssetData(asset, limit: format.maximumBytes)
-            guard AssetLocationFiles.hash(data) == record.reference.sha256 else { throw ProjectStoreError.externalModification }
-            let source = try assetURL(for: asset)
-            // Physical placement is local to this restored copy; logical asset IDs,
-            // media metadata, request snapshots and provenance remain unchanged.
-            if asset.metadata.audio?.origin != .microphone {
-                asset.relativePath = "WorkflowAssets/\(asset.id.uuidString)/content.\(format.suffix)"
-            } // A microphone original keeps its checked Audio/<id>/source.caf location and origin.
-            asset.jobID = nil; asset.fileLocations = nil
-            assets.append(asset)
-            files.append(.init(relativePath: asset.relativePath, sourceURL: source, data: nil,
-                sha256: record.reference.sha256, byteCount: UInt64(data.count)))
-        }
-        try validateWorkflowArchive(selection.archive, assets: assets)
+        let (assets, packaged, archiveData) = try portableArchive(selection.archive)
+        var files = packaged
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let archiveData = try encoder.encode(selection.archive)
         // Test the next real save, including slash escaping and revision digit growth.
         // Keep an oversized tree outside the live sidecar. It is a rescue copy,
         // never a license to admit a bigger state or silently truncate an answer.

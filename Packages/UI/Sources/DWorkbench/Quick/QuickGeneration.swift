@@ -662,11 +662,13 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard let run = captured.runs.first(where: { $0.id == id }), run.status != .running else {
             throw ProjectStoreError.externalModification
         }
-        let plan = try await store.backupPlan()
+        let fits = (try? captured.checkedPublication()) != nil
+        let plan = fits ? try await store.backupPlan() : nil
         var portable = captured
+        let archive: ProjectBackupPlan
         // When the complete ledger no longer fits, preserve the selected
         // run and its retry lineage, without changing the live ledger.
-        if (try? portable.checkedPublication()) == nil {
+        if plan?.missing.isEmpty != true {
             var ids: Set<UUID> = [id]
             var previous = run.retryOf
             while let parent = previous, ids.insert(parent).inserted {
@@ -678,15 +680,18 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             portable.drafts = [run.draft]
             portable.selectedDraftID = run.draft.id
             portable.navigation = nil
-        }
-        try portable.validate()
-        let data = try portable.checkedPublication()
-        let path = "quick-creation.json"
-        var files = plan.files.filter { $0.relativePath != path }
-        files.append(.init(relativePath: path, sourceURL: nil, data: data,
-                           sha256: AssetLocationFiles.hash(data), byteCount: UInt64(data.count)))
-        let archive = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision,
-            files: files, modelDependencies: plan.modelDependencies, missing: plan.missing)
+            guard let writeToken else { throw ProjectStoreError.externalModification }
+            archive = try await store.quickRunBackupPlan(portable, token: writeToken)
+        } else if let plan {
+            try portable.validate()
+            let data = try portable.checkedPublication()
+            let path = "quick-creation.json"
+            var files = plan.files.filter { $0.relativePath != path }
+            files.append(.init(relativePath: path, sourceURL: nil, data: data,
+                               sha256: AssetLocationFiles.hash(data), byteCount: UInt64(data.count)))
+            archive = ProjectBackupPlan(projectID: plan.projectID, revision: plan.revision,
+                files: files, modelDependencies: plan.modelDependencies, missing: plan.missing)
+        } else { throw ProjectStoreError.externalModification }
         try check()
         let receipt = try await ProjectBackup.create(archive, at: destination)
         try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)

@@ -2128,6 +2128,20 @@ struct ChatTests {
         #expect(throws: WorkflowIssue.self) { try chat.forkSession(last) }
         #expect(chat.state.selectedSessionID == last && chat.state.sessions.count == 512)
         #expect(try await store.chatState().sessions[0].contextChoices?.deletedAt != nil)
+        let root = store.rootURL.deletingLastPathComponent()
+        let archive = root.appendingPathComponent("one.dbackup")
+        let ticket = try #require(try await chat.exportSessionPackage(sessionID: last, to: archive))
+        #expect(try await store.chatState().sessions.count == 512)
+        try await chat.retireArchivedSession(ticket)
+        await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(ticket) }
+        #expect(try await store.chatState().sessions.count == 511)
+        _ = try chat.newSession()
+        try await chat.flush()
+        let restored = root.appendingPathComponent("one.dproject")
+        _ = try await ProjectStore.restoreBackup(at: archive, to: restored)
+        let independent = try await ProjectStore.open(at: restored)
+        #expect(try await independent.chatState().sessions.map(\.id) == [last])
+        try await independent.close()
         try await store.close()
     }
 

@@ -455,8 +455,12 @@ public enum ChatGenerationPhase: String, Sendable {
                 saveIssueCode == issue.code { plan = nil }
             if let plan {
                 let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
+                let captured = mutation, revision = diskRevision
                 let result = try await ProjectBackup.create(plan, at: destination)
-                guard plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
+                guard state.sessions.count == 512 || plan.files.contains(where: { $0.relativePath == "Recovery/conversation.json" }) else { return nil }
+                guard captured == mutation, revision == diskRevision, !hasUnwrittenChanges else {
+                    throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+                }
                 try await ProjectBackup.verifyRecovery(at: destination, id: result.id, plan: plan)
                 return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: mutation,
                     revision: diskRevision, url: destination, archiveID: result.id, plan: plan, needsReload: false)
@@ -497,6 +501,40 @@ public enum ChatGenerationPhase: String, Sendable {
         try checkSnapshot()
         return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
             revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan, needsReload: true)
+    }
+
+    /// A normal portable archive can release one slot only after a second action.
+    /// Recovery-only packages and sessions with pending work are never removed here.
+    public func retireArchivedSession(_ receipt: RecoveryReceipt) async throws {
+        guard !isTemporary, !isBusy, !isDiscarding, !receipt.needsReload, !receipt.independentFiles,
+              receipt.owner == recoveryOwner, state.sessions.count == 512 else {
+            throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+        }
+        let activity = try beginExternalActivity()
+        defer { endExternalActivity(activity) }
+        try requirePublishedChatResults()
+        func check() throws {
+            try Task.checkCancellation()
+            guard receipt.generation == mutation, receipt.revision == diskRevision, writingRevision == nil,
+                  !hasUnwrittenChanges, saveIssue == nil, !switchPausesAutosave, allowsSubmission(),
+                  externalActivities == [activity], !isRunning, !isToolRunning, !isAssisting,
+                  !isRerankingKnowledge, !isTranscribing, !isDiscarding, preparingSendSessionID == nil else {
+                throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
+            }
+        }
+        try check()
+        var next = state
+        let i = try index(receipt.sessionID)
+        next.sessions.remove(at: i)
+        if next.selectedSessionID == receipt.sessionID { next.selectedSessionID = next.sessions.first?.id }
+        try next.validate()
+        _ = try ProjectStore.chatWrite(next, after: diskRevision)
+        _ = try await store.verifiedChatBaseline(revision: diskRevision)
+        try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
+        try check()
+        state = next
+        changed()
+        try await flush()
     }
 
     /// Called only after a second, explicit user action. Other sessions and

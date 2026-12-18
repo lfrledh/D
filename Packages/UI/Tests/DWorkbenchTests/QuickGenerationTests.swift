@@ -976,6 +976,31 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    @Test func takeoutIgnoresUnrelatedUnavailableAssetAndKeepsSelectedResult() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.start(); await quick.waitForCompletion()
+        let selected = try #require(quick.state.runs.first)
+        let root = store.rootURL.deletingLastPathComponent()
+        let unrelated = try await store.publishWorkflowAsset(data: imageData(), mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "offline", operationID: "d.asset.import").record.reference
+        let file = try #require(await store.snapshot().assets.first { $0.id == unrelated.assetID })
+        let source = try await store.assetURL(for: file)
+        let isolated = root.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.moveItem(at: source, to: isolated)
+        defer { try? FileManager.default.moveItem(at: isolated, to: source) }
+        #expect(try await store.backupPlan().missing.isEmpty == false)
+        let backup = root.appendingPathComponent("selected.dbackup")
+        try await quick.archiveRun(selected.id, to: backup) { false }
+        let project = root.appendingPathComponent("independent.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: project)
+        let recovered = try await ProjectStore.open(at: project)
+        #expect(try await recovered.quickCreationState().runs == [selected])
+        #expect(await recovered.snapshot().assets.contains(where: { $0.id == unrelated.assetID }) == false)
+        #expect(try await recovered.backupPlan().missing.isEmpty)
+        #expect(quick.state.runs == [selected])
+        #expect(await engine.requests.count == 1)
+        try await recovered.close(); try await canvas.close(); try await store.close()
+    }
     @Test func archiveHistoryChecksBackupBeforeSelectiveRemoval() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.start(); await quick.waitForCompletion()

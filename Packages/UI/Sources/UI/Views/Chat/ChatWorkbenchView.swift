@@ -3255,6 +3255,16 @@ struct ChatWorkbenchView: View {
                owner === chat {
                 let alert = NSAlert()
                 alert.messageText = workflowText(language, "chat.recovery.verified")
+                if !receipt.needsReload && !receipt.independentFiles {
+                    alert.informativeText = workflowText(language, "chat.recovery.retireAtCapacity")
+                    alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
+                    alert.addButton(withTitle: workflowText(language, "quick.archive.remove"))
+                    if alert.runModal() == .alertSecondButtonReturn, owner === chat {
+                        try await owner.retireArchivedSession(receipt)
+                    }
+                    report(nil, for: sessionID)
+                    return
+                }
                 if !receipt.needsReload {
                     alert.informativeText = workflowText(language, "chat.recovery.filesOnly")
                     alert.runModal()
