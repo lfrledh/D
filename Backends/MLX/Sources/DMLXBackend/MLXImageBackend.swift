@@ -80,7 +80,8 @@ public actor MLXImageBackend: InferenceExecutionPlanning {
         return try ModelExecutionSeal.capture(request.model, backend: descriptor, names: inventory.admittedPaths)
     }
     public func lowMemoryPlans(for request: InferenceRequest) async throws -> [InferenceExecutionPlan] {
-        guard [LocalImageModelInventory.fullRevision, LocalImageModelInventory.revision].contains(request.model.revision ?? LocalImageModelInventory.revision) else { return [] }
+        let revision = request.model.revision ?? LocalImageModelInventory.revision
+        guard revision == LocalImageModelInventory.revision || LocalImageModelInventory.bf16Bundles[revision] != nil else { return [] }
         let seal = try planSeal(request)
         return [.init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
             strategyVersion: 1, modelIdentityToken: seal.token)]

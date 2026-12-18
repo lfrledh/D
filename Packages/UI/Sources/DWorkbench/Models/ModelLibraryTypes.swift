@@ -153,11 +153,13 @@ public enum ModelLibrarySelection {
 /// Workbench availability is independent of installed bytes and historical registration.
 public enum WorkbenchModelAvailability {
     public static func offers(catalogID: String) -> Bool {
-        catalogID != "stable-audio-small-music" &&
+        KleinBF16Registration.all.first(where: { $0.id == catalogID })?.offered != false &&
+            catalogID != "stable-audio-small-music" &&
             TextModelProfiles.definitions.first(where: { $0.catalogID == catalogID })?.offered != false
     }
 
     public static func offers(descriptorID: String) -> Bool {
+        if let image = KleinBF16Registration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
         switch descriptorID {
         case "sm-music", "sm-sfx", "medium", "audio.singing.qixuan": return false
@@ -168,6 +170,7 @@ public enum WorkbenchModelAvailability {
     // Old sound-editor references used the pinned SA3 revision across its three profiles.
     // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
     public static func offers(configurationIdentity: String) -> Bool {
+        if let image = KleinBF16Registration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if configurationIdentity.hasPrefix("text:") {
             return TextModelProfiles.byRevision[String(configurationIdentity.dropFirst(5))]?.offered != false
         }

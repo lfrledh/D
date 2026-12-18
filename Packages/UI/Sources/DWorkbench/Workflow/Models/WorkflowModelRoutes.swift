@@ -83,6 +83,9 @@ public enum WorkflowModelRoutes {
     }
 
     public static func offersOperation(_ id: String) -> Bool {
+        if isImage(id) {
+            return catalogEntries.contains { $0.workflowProfileID == id && WorkbenchModelAvailability.offers(catalogID: $0.id) }
+        }
         if id == "d.text.rewrite" {
             return TextModelProfiles.definitions.contains { $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains(id)) }
         }

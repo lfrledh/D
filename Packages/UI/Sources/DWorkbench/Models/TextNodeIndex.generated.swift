@@ -67,3 +67,11 @@ extension TextModelProfiles {
                   scope: .languageModel, sourceURLs: ["https://huggingface.co/Qwen/Qwen3.8-27B/raw/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0/README.md", "https://huggingface.co/mlx-community/Qwen3.8-27B-4bit/raw/10c35caafbb80f7dc6a7a432cdd11af10a6d4818/README.md"], checkedAt: "2026-10-21"))
     ]
 }
+
+public struct KleinBF16Registration: Sendable {
+    public let id, repository, revision, title: String
+    public let offered: Bool
+    public static let all: [Self] = [
+        .init(id: "flux2-klein-4b-bf16", repository: "black-forest-labs/FLUX.2-klein-4B", revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294", title: "FLUX.2-klein-4B · BF16", offered: true)
+    ]
+}

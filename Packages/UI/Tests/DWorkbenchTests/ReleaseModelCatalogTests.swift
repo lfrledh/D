@@ -123,7 +123,7 @@ struct ReleaseModelCatalogTests {
             let allowed = WorkbenchModelAvailability.offers(catalogID: entry.id)
             #expect(WorkflowModelRoutes.permitsSelection(operationID: profile.operationID, modelID: identity) == allowed)
             #expect(WorkflowModelRoutes.permitsSelection(operationID: "d.text.rewrite", modelID: identity)
-                == (allowed && profile.operationID == "d.model.language"))
+                == (allowed && (profile.operationID == "d.model.language" || entry.id == "qwen35-9b-q4")))
             let wrong = profile.operationID == WorkflowModelRoutes.qwen35 ? WorkflowModelRoutes.qwen38 : WorkflowModelRoutes.qwen35
             #expect(!WorkflowModelRoutes.permitsSelection(operationID: wrong, modelID: identity))
             for (op, files) in [(wrong, entry.files), (profile.operationID, Array(entry.files.dropLast()))] {

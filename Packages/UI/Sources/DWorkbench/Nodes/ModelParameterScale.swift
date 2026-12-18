@@ -19,9 +19,10 @@ public extension ModelNodeDescriptor {
     var weightSummary: String? {
         if let value = ModelNodeCatalog.weightSummaries[modelIdentity + "@" + revision] { return value }
         guard ModelNodeCatalog.entries.contains(where: { $0.id == id && $0.modelIdentity == modelIdentity && $0.revision == revision }) else { return nil }
+        if KleinBF16Registration.all.contains(where: { $0.id == id }) { return "BF16" }
         switch id {
         case "flux2-klein-4b-q8": return "model.spec.weight.q8Compute"
-        case "flux2-klein-4b-bf16", "flux2-dev-bf16": return "BF16"
+        case "flux2-dev-bf16": return "BF16"
         case "sm-music", "sm-sfx", "medium": return "FP16 · codec FP32"
         case "wan21-t2v-1.3b-bf16-v1": return "model.spec.weight.wanMixed"
         case "ace-step-1.5-xl-sft-f32-no-lm": return "FP32"
@@ -51,9 +52,10 @@ public extension ModelNodeCatalog {
         }, uniquingKeysWith: { first, _ in first })
     static func parameterScale(modelIdentity: String, revision: String) -> ModelParameterScale? {
         if let node = TextModelProfiles.byRevision[revision], node.profile.repository == modelIdentity { return node.scale }
-        switch (modelIdentity, revision) {
-        case ("black-forest-labs/FLUX.2-klein-4B", "e7b7dc27f91deacad38e78976d1f2b499d76a294"):
+        if KleinBF16Registration.all.contains(where: { $0.repository == modelIdentity && $0.revision == revision }) {
             return .init(publishedBillions: "4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/e7b7dc27f91deacad38e78976d1f2b499d76a294/README.md"], checkedAt: "2026-10-21")
+        }
+        switch (modelIdentity, revision) {
         case ("black-forest-labs/FLUX.2-dev", "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"):
             // Public official model card; fixed revision README required authorization.
             return .init(publishedBillions: "32", activeBillions: nil, scope: .transformer,

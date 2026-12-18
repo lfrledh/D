@@ -10,9 +10,11 @@ enum ReleaseModelDescriptors {
                 precision: profile.quantizationBits == 0 ? "consistency.model.precision.originalBF16" : "modelNode.precision.affineBits",
                 arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.operationID)
         }
-        values.append(descriptor(id: "flux2-klein-4b-bf16", mode: .image, title: "FLUX.2-klein-4B · BF16",
-            model: "black-forest-labs/FLUX.2-klein-4B", revision: "e7b7dc27f91deacad38e78976d1f2b499d76a294",
-            precision: "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
+        for registration in KleinBF16Registration.all {
+            values.append(descriptor(id: registration.id, mode: .image, title: registration.title,
+                model: registration.repository, revision: registration.revision,
+                precision: "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
+        }
         values.append(descriptor(id: "flux2-dev-bf16", mode: .image, title: "FLUX.2-dev · BF16",
             model: "black-forest-labs/FLUX.2-dev", revision: "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c",
             precision: "consistency.model.precision.originalBF16", engine: "mlx.image.flux2-dev · Flux2", operation: WorkflowModelRoutes.fluxDev))

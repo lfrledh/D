@@ -25,6 +25,7 @@ class TextNodes(unittest.TestCase):
         self.nodes = self.root / "ModelNodes/Text"
         shutil.copytree(ROOT / "ModelNodes/Text", self.nodes)
         files = [RES / json.loads(p.read_bytes())["manifest"] for p in self.nodes.glob("*/node.json")]
+        files.extend(p.relative_to(ROOT) for p in (ROOT / TOOLS["BACKEND"].parent / "Resources").glob("flux2-*-model.json"))
         for path in [CATALOG, LANG / "en.json", LANG / "zh-Hans.json", *files]:
             (self.root / path.parent).mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / path, self.root / path)
@@ -49,6 +50,8 @@ class TextNodes(unittest.TestCase):
                 self.assertIn(reason, lines[name])
                 if reason != "ACCEPTED":
                     self.assertIn("REJECTED", lines[name])
+        for projection in (TOOLS["INDEX"], TOOLS["BACKEND"], CATALOG):
+            self.assertIn(str(projection), lines["image"])
         self.assertTrue(lines["freeze"].endswith(" 1"), lines["freeze"])
 
     def test_r3_processor_and_scale_positive_controls(self):

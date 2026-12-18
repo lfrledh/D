@@ -34,10 +34,12 @@ enum AppSessionFactory {
                     return reference
                 }))
         }
-        modelAdapters.append(.init(kind: .image, modelRevision: MLXImageBackend.fullRevision,
-            operationID: "d.image.generate", title: "FLUX.2-klein-4B · BF16", backendID: backend.descriptor.id,
-            imageRecipe: .klein(capability: backend.executionCapability),
-            validateModel: { try await backend.validateModel(at: $0, revision: MLXImageBackend.fullRevision) }))
+        for registration in KleinBF16Registration.all where registration.offered {
+            modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
+                operationID: "d.image.generate", title: registration.title, backendID: backend.descriptor.id,
+                imageRecipe: .klein(capability: backend.executionCapability),
+                validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
+        }
         modelAdapters.append(.init(kind: .image, modelRevision: MLXFluxDevBackend.revision,
             operationID: WorkflowModelRoutes.fluxDev, title: "FLUX.2-dev · BF16", backendID: devBackend.descriptor.id,
             imageRecipe: .fluxDev(capability: devBackend.executionCapability),

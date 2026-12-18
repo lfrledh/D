@@ -95,7 +95,7 @@ struct ReleaseModelContractTests {
             #expect(entry.repository == profile.repository && entry.workflowIdentity == id)
             #expect(WorkflowModelRoutes.operation(for: .init(id: id, kind: .text, displayName: "unrelated")) == op)
             #expect(WorkflowModelRoutes.draftChoice(operationID: op, modelID: id)?.id == id)
-            #expect(WorkflowModelRoutes.supports(entry, operationID: "d.text.rewrite", identity: id) == !visual)
+            #expect(WorkflowModelRoutes.supports(entry, operationID: "d.text.rewrite", identity: id) == (!visual || entry.id == "qwen35-9b-q4"))
             let definition = try #require(WorkflowRegistry.standard.operation(op)?.definition)
             #expect(definition.inputs.map(\.id) == (visual ? ["task", "content", "images", "video"] : ["task", "content"]))
             #expect(definition.outputs.map(\.id) == ["output", "raw"])

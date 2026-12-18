@@ -43,22 +43,30 @@ struct LocalImageModelInventory: Sendable {
         let files: [File]
 
         static func bundled(revision: String? = nil) throws -> Self {
-            guard revision == nil || revision == LocalImageModelInventory.revision || revision == LocalImageModelInventory.fullRevision else {
+            let expected = revision ?? LocalImageModelInventory.revision
+            let full = LocalImageModelInventory.bf16Bundles[expected]
+            guard expected == LocalImageModelInventory.revision || full != nil else {
                 throw InferenceFailure.invalidRequest("Unsupported image model revision.")
             }
-            let resource = revision == LocalImageModelInventory.fullRevision ? "flux2-klein-bf16-model" : "flux2-klein-model"
+            let resource = full?.resource ?? "flux2-klein-model"
             guard let url = Bundle.module.url(forResource: resource, withExtension: "json") else {
                 throw InferenceFailure.backendFailed("The bundled FLUX.2 model manifest is missing.")
             }
             do {
-                return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+                let data = try Data(contentsOf: url)
+                if let full, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() != full.sha256 {
+                    throw InferenceFailure.invalidRequest("Klein manifest differs from its reviewed registration.")
+                }
+                let value = try JSONDecoder().decode(Self.self, from: data)
+                guard value.revision == expected else { throw InferenceFailure.invalidRequest("Klein revision mismatch.") }
+                return value
             } catch {
                 throw InferenceFailure.backendFailed("Cannot decode the bundled FLUX.2 model manifest: \(error.localizedDescription)")
             }
         }
 
         fileprivate func validate() throws {
-            let full = repository == LocalImageModelInventory.fullRepository && revision == LocalImageModelInventory.fullRevision
+            let full = repository == LocalImageModelInventory.fullRepository && LocalImageModelInventory.bf16Bundles[revision] != nil
             let required = full ? LocalImageModelInventory.fullRequiredPaths : LocalImageModelInventory.requiredPaths
             guard schemaVersion == 1,
                   full || (repository == LocalImageModelInventory.repository && revision == LocalImageModelInventory.revision),
@@ -148,7 +156,7 @@ struct LocalImageModelInventory: Sendable {
             peak = try layeredPeak(stageBytes: stage.bytes, transformerWidth: stage.transformerWidth,
                                    textWidth: stage.textWidth, image: image,
                                    textTokens: resolvedCapability.maximumTextTokens)
-        } else if manifest.revision == fullRevision {
+        } else if bf16Bundles[manifest.revision] != nil {
             let (resident, overflow) = weightBytes.addingReportingOverflow(8 * 1024 * 1024 * 1024)
             guard !overflow else { throw InferenceFailure.invalidRequest("Image estimate exceeds UInt64 capacity.") }
             peak = max(estimatedPeakBytes, resident)

@@ -459,14 +459,28 @@ def generate(root):
     rows.sort(key=lambda row: row[0]["profileIndex"])
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
            for n, e, _, _ in rows if n["orderedMessages"]]
+    images = check_image_contracts(root, document)
+    descriptors = ",\n".join(
+        f'        .init(id: {quote(e["id"])}, repository: {quote(e["repository"])}, revision: {quote(e["revision"])}, '
+        f'title: {quote(title)}, offered: {str(offered).lower()})'
+        for e, _, _, offered, title in images)
+    bundles = ",\n".join(
+        f'        {quote(e["revision"])}: ({quote(resource)}, {quote(sha)})'
+        for e, resource, sha, _, _ in images)
     return {
         CATALOG: json.dumps(document, indent=2, ensure_ascii=False) + "\n",
         INDEX: HEADER + "extension TextModelProfiles {\n    static let definitions: [ExpectedSpecification] = [\n"
-        + ",\n".join(r[2] for r in rows) + "\n    ]\n}\n",
+        + ",\n".join(r[2] for r in rows) + "\n    ]\n}\n"
+        + "\npublic struct KleinBF16Registration: Sendable {\n"
+        + "    public let id, repository, revision, title: String\n    public let offered: Bool\n"
+        + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n",
         BACKEND: HEADER + "extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
         + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
-        + (",\n".join(vlm) or "        :") + "\n    ]\n}\n",
+        + (",\n".join(vlm) or "        :") + "\n    ]\n}\n"
+        + "\nextension LocalImageModelInventory {\n"
+        + "    static let bf16Bundles: [String: (resource: String, sha256: String)] = [\n"
+        + bundles + "\n    ]\n}\n",
     }
 
 
@@ -477,6 +491,9 @@ def check_image_contracts(root, catalog):
     check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
     resources = root / BACKEND.parent / "Resources"
     algorithms = {"sha256": "sha256", "git-blob-sha1": "gitBlobSHA1"}
+    rows = []
+    full = read(resources / "flux2-klein-bf16-model.json")
+    paths = {item["path"] for item in full["files"]}
     for path in sorted(resources.glob("flux2-*-model.json")):
         manifest = read(path)
         entry = pending.pop((manifest["repository"], manifest["revision"]), None)
@@ -494,7 +511,33 @@ def check_image_contracts(root, catalog):
             expected.append((f["path"], f["size"], algorithms[algorithm], f.get("digest", f.get("sha256"))))
         actual = [(f["path"], f["size"], f["digestAlgorithm"], f["sha256"]) for f in entry["files"]]
         check(expected and expected == actual, f"image file mismatch: {path}")
+        if path.stem == "flux2-dev-model":
+            check(profile and manifest["revision"] == "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"
+                  and manifest["repository"] == "black-forest-labs/FLUX.2-dev", path)
+            continue
+        check(not profile, f"unexpected alternate image operation: {path}")
+        if path.stem == "flux2-klein-model":
+            check(manifest["revision"] == "ef52ee019fd1d0e75ae4deb40476ba65989716d7"
+                  and manifest["repository"] == "mzbac/FLUX.2-klein-4B-q8", path)
+            continue
+        check(manifest["schemaVersion"] == 1 and manifest["repository"] == full["repository"]
+              and manifest["repository"] == "black-forest-labs/FLUX.2-klein-4B"
+              and re.fullmatch("[a-f0-9]{40}", entry["revision"])
+              and re.fullmatch("flux2-[a-z0-9-]+-model", path.stem)
+              and entry.get("imageProfile") is None
+              and len(actual) == len(paths) and {item[0] for item in actual} == paths,
+              f"unexpected Klein BF16 adapter contract: {path}")
+        for name, size, algorithm, digest in actual:
+            check(type(size) is int and 0 < size <= 16 * 1024**3 and
+                  re.fullmatch("[a-f0-9]{64}" if algorithm == "sha256" else "[a-f0-9]{40}", digest),
+                  f"invalid Klein BF16 file: {name}")
+        offered = manifest.get("offered", True)
+        check(type(offered) is bool, f"invalid image availability: {path}")
+        title = "FLUX.2-klein-4B · BF16" if path.stem == "flux2-klein-bf16-model" else entry["title"]
+        rows.append((entry, path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), offered, title))
     check(not pending, f"missing image adapter resources: {list(pending)}")
+    check(rows and len({row[0]["revision"] for row in rows}) == len(rows), "duplicate Klein BF16 adapter")
+    return rows
 
 
 def main():
@@ -502,7 +545,6 @@ def main():
     parser.add_argument("--write", action="store_true", help="Write outputs. Review any catalog change before pinning.")
     args = parser.parse_args()
     outputs = generate(ROOT)
-    check_image_contracts(ROOT, json.loads(outputs[CATALOG]))
     for path, output in outputs.items():
         destination = ROOT / path
         if args.write:
