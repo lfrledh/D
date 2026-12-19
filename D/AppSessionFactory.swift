@@ -105,10 +105,17 @@ enum AppSessionFactory {
         if let musicBackend { backends.append(musicBackend) }
         if let aceBackend { backends.append(aceBackend) }
         if let audioBackend { backends.append(audioBackend) }
-        let optionalModules = try AppModelModules.available(CompiledImageRegistration.all, from: AppModelModules.factories,
+        var optionalModules = try AppModelModules.available(CompiledImageRegistration.all, from: AppModelModules.factories,
             reserved: Set(backends.map { $0.descriptor.id }), artifactDirectory: artifactDirectory) { key, error in
                 NSLog("D image module %@ unavailable (code %d)", key, (error as NSError).code)
             }
+        optionalModules += try AppModelModules.availableText(CompiledTextRegistration.all,
+            from: AppModelModules.textFactories,
+            reserved: Set(backends.map { $0.descriptor.id } + optionalModules.map { $0.backend.descriptor.id }),
+            artifactDirectory: artifactDirectory) { key, error in
+                NSLog("D text module %@ unavailable (code %d)", key, (error as NSError).code)
+            }
+        let installed = optionalModules
         backends += optionalModules.map(\.backend)
         modelAdapters += optionalModules.flatMap(\.adapters)
         let decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)?
@@ -188,7 +195,7 @@ enum AppSessionFactory {
             cleanup: {
                 var failure: (any Error)?
                 do { try await modules.cleanup() } catch { failure = error }
-                for module in optionalModules {
+                for module in installed {
                     do { try await module.cleanup() } catch { failure = failure ?? error }
                 }
                 if let failure { throw failure }

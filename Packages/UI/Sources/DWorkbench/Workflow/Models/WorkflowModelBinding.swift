@@ -1,13 +1,17 @@
 import DInference
 import Foundation
 
+private func modelRecipeMismatch() -> WorkflowIssue {
+    WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch")
+}
+
 /// Application model selection, not a graph node identity or a model installation.
 public enum WorkflowModelKind: String, Sendable, Codable, CaseIterable { case text, image, music, video, pitch }
 /// A selection is advisory. Lease acquisition, file integrity and the
 /// inference memory plan remain mandatory for every submitted operation.
 public struct WorkflowModelResolution: Sendable, Equatable {
     public enum Source: Sendable { case manual, project, quick, unique, unresolved }
-    public enum Blocker: Sendable { case unavailable, unsupported, multipleInstallations, ambiguous, notInstalled }
+    public enum Blocker: Sendable { case unavailable, unsupported, withdrawn, multipleInstallations, ambiguous, notInstalled }
     public let identity: String?
     public let installation: ModelID?
     public let source: Source
@@ -20,12 +24,8 @@ public struct WorkflowModelResolution: Sendable, Equatable {
         case .ambiguous: "workflow.validation.nodeModelSelectionRequired"
         case .notInstalled: "state.failure.installedModelRequiredForNode"
         case .unavailable: "state.model.installationUnavailable"
-        case .unsupported:
-            if let identity, !WorkbenchModelAvailability.offers(configurationIdentity: identity) {
-                "model.availability.notInThisVersion"
-            } else {
-                "workflow.validation.nodeModelUnavailable"
-            }
+        case .unsupported: "workflow.validation.nodeModelUnavailable"
+        case .withdrawn: "model.availability.notInThisVersion"
         case nil: nil
         }
     }
@@ -33,11 +33,13 @@ public struct WorkflowModelResolution: Sendable, Equatable {
     static func resolve(manual: String?, project: String?, quick: String?,
                         compatible: Set<String>, installations: [String: [ModelID]],
                         selected: [String: ModelID], unavailable: Set<String>, verifiedLegacy: Set<String> = []) -> Self {
+        func offered(_ id: String) -> Bool { WorkbenchModelAvailability.offers(configurationIdentity: id) }
         func choice(_ id: String, source: Source) -> Self {
             let files = installations[id] ?? []
             let exact = selected[id] ?? (files.count == 1 ? files.first : nil)
             let blocker: Blocker?
-            if !compatible.contains(id) || !WorkbenchModelAvailability.offers(configurationIdentity: id) { blocker = .unsupported }
+            if !offered(id) { blocker = .withdrawn }
+            else if !compatible.contains(id) { blocker = .unsupported }
             else if let exact, !files.contains(exact) { blocker = .unavailable }
             else if files.count > 1 && exact == nil { blocker = .multipleInstallations }
             else if unavailable.contains(id) { blocker = .unavailable }
@@ -47,10 +49,14 @@ public struct WorkflowModelResolution: Sendable, Equatable {
         }
         if let manual, !manual.isEmpty { return choice(manual, source: .manual) }
         if let project, !project.isEmpty { return choice(project, source: .project) }
-        if let quick, !quick.isEmpty, compatible.contains(quick) { return choice(quick, source: .quick) }
-        let eligible = compatible.filter {
-            WorkbenchModelAvailability.offers(configurationIdentity: $0) &&
-                (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0)
+        if let quick, !quick.isEmpty, compatible.contains(quick) || !offered(quick) { return choice(quick, source: .quick) }
+        let supplied = compatible.filter(offered)
+        if !compatible.isEmpty && supplied.isEmpty {
+            return .init(identity: nil, installation: nil, source: .unresolved, blocker: .withdrawn)
+        }
+        let eligible = supplied.filter { (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0) }
+        if eligible.isEmpty && !supplied.isDisjoint(with: unavailable) {
+            return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unavailable)
         }
         guard eligible.count == 1, let only = eligible.first else {
             return .init(identity: nil, installation: nil, source: .unresolved,
@@ -117,11 +123,11 @@ public struct WorkflowImageRecipe: Sendable {
             let profile: ExecutionProfileReference
             if let saved = p["projectImageProfile"] {
                 guard let identifier = saved.string, let revision = p["projectImageProfileRevision"]?.integer,
-                      revision > 0 else { throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch") }
+                      revision > 0 else { throw modelRecipeMismatch() }
                 let base = ExecutionProfileReference(identifier: identifier, revision: revision)
                 guard !dev, [ImageExecutionCapability.verified512.profile, capability.profile,
                              ImageExecutionCapability.referenceKlein4B.profile].contains(base) else {
-                    throw WorkflowIssue("所选模型与此节点的执行配方不同；不会静默替换。", code: "workflow.issue.modelRecipeMismatch")
+                    throw modelRecipeMismatch()
                 }
                 profile = references.isEmpty ? base : ImageExecutionCapability.referenceKlein4B.profile
             } else {
@@ -157,7 +163,32 @@ public struct WorkflowModelAdapter: Sendable {
                 validateModel: @escaping @Sendable (URL) async throws -> ModelReference) {
         self.kind = kind; self.modelRevision = modelRevision; self.operationID = operationID
         self.title = title; self.backendID = backendID; self.textCapability = textCapability
-        self.imageRecipe = imageRecipe; self.validateModel = validateModel
+        self.imageRecipe = imageRecipe
+        // A validator for a different revision or engine cannot establish
+        // readiness. Keep the original validator for legacy adapters.
+        let module = CompiledTextRegistration.identity(kind.rawValue + ":" + modelRevision)
+        if module != nil || CompiledTextRegistration.operation(operationID) != nil {
+            self.validateModel = { directory in
+                guard let module, imageRecipe == nil,
+                      module.acceptsAdapter(operationID: operationID, backendID: backendID, capability: textCapability) else {
+                    throw modelRecipeMismatch()
+                }
+                let reference = try await validateModel(directory)
+                guard reference.revision == module.revision else {
+                    throw modelRecipeMismatch()
+                }
+                return reference
+            }
+        } else {
+            self.validateModel = validateModel
+        }
+    }
+}
+
+extension CompiledTextRegistration {
+    // Rewrite is an additional request on the same adapter, never its primary operation.
+    func acceptsAdapter(operationID: String, backendID: String, capability: TextExecutionCapability?) -> Bool {
+        offered && operation == operationID && self.backendID == backendID && self.capability == capability
     }
 }
 

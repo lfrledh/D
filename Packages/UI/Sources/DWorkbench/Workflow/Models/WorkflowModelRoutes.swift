@@ -1,17 +1,56 @@
 import Foundation
 import DInference
 
+extension CompiledTextRegistration {
+    /// Also catch partial or conflicting identities before another adapter sees them.
+    static func claims(_ entry: ModelCatalogEntry) -> Bool {
+        all.contains {
+            $0.id == entry.id || $0.revision == entry.revision ||
+            $0.operation == entry.workflowProfileID || "text:" + $0.revision == entry.workflowIdentity
+        }
+    }
+
+    static func matchingEntry(_ entry: ModelCatalogEntry) -> Self? {
+        guard let id = entry.workflowIdentity, let module = identity(id), module.matches(entry) else { return nil }
+        return module
+    }
+
+    func supportsOperation(_ id: String) -> Bool {
+        id == operation || (rewrite && id == "d.text.rewrite")
+    }
+
+    func permitsOperation(_ id: String) -> Bool {
+        offered && supportsOperation(id)
+    }
+
+    func rejectsLoading(_ strategy: String) -> Bool {
+        switch strategy {
+        case "automatic", "resident": false
+        case "ssdLayered": !layered
+        default: true
+        }
+    }
+}
+
 /// Explicit operation identity. Titles and description strings never choose a backend.
 public enum WorkflowModelRoutes {
     public static let qwen35 = "d.model.qwen35-9b"
     public static let qwen38 = "d.model.qwen38-27b"
     public static let fluxDev = "d.image.flux2-dev"
     public static let ace = "d.music.ace-step-1.5-xl-sft"
-    public static func acceptsOrderedMessages(_ id: String) -> Bool { TextModelProfiles.messageOperations.contains(id) }
-    public static func isLanguage(_ id: String) -> Bool { id == "d.model.language" || acceptsOrderedMessages(id) }
+    public static func acceptsOrderedMessages(_ id: String) -> Bool {
+        CompiledTextRegistration.operation(id)?.orderedMessages ?? TextModelProfiles.messageOperations.contains(id)
+    }
+    public static func isLanguage(_ id: String) -> Bool {
+        id == "d.model.language" || TextModelProfiles.messageOperations.contains(id) ||
+            CompiledTextRegistration.operation(id) != nil
+    }
     public static func isImage(_ id: String) -> Bool { ["d.image.generate", fluxDev].contains(id) }
     public static func operation(for choice: WorkflowModelChoice) -> String? {
         guard choice.id.hasPrefix(choice.kind.rawValue + ":") else { return nil }
+        if choice.kind == .text, let module = CompiledTextRegistration.identity(choice.id) {
+            return module.operation
+        }
         // Prepared video identities include the exact execution profile, not just
         // the raw download revision. Use the catalog's canonical identity when set.
         if let entry = try? ModelCatalog.entries().first(where: {
@@ -20,7 +59,7 @@ public enum WorkflowModelRoutes {
             guard choice.kind != .pitch || ModelCatalog.isPitch(entry) else { return nil }
             return operation
         }
-        if choice.kind == .text, let profile = try? TextModelProfiles.registeredVLM().first(where: { "text:" + $0.revision == choice.id }) {
+        if choice.kind == .text, let profile = textProfiles.first(where: { "text:" + $0.revision == choice.id }) {
             return profile.operationID
         }
         return nil
@@ -30,6 +69,12 @@ public enum WorkflowModelRoutes {
     /// Unregistered local configurations still go through the existing adapter checks.
     public static func permitsSelection(operationID: String, modelID: String) -> Bool {
         guard offersOperation(operationID), WorkbenchModelAvailability.offers(configurationIdentity: modelID) else { return false }
+        if let module = CompiledTextRegistration.identity(modelID) {
+            return module.permitsOperation(operationID) && catalogEntries.contains { module.matches($0) }
+        }
+        // Empty is an automatic selection. A concrete ID on a module operation
+        // must belong to that operation, even for an unknown local bookmark.
+        if CompiledTextRegistration.operation(operationID) != nil { return modelID.isEmpty }
         if modelID.hasPrefix("image:"), let entry = try? ModelCatalog.entries().first(where: {
             $0.workflowIdentity == modelID
         }) {
@@ -44,7 +89,11 @@ public enum WorkflowModelRoutes {
     /// Fixed descriptive routes may be placed as drafts before installation.
     /// This lookup is not registration, readiness, or runtime admission.
     public static func draftChoice(operationID: String, modelID: String) -> WorkflowModelChoice? {
-        draftRoutes.first { $0.choice.id == modelID && ($0.operation == operationID || additionalOperations(identity: modelID).contains(operationID)) }?.choice
+        if let module = CompiledTextRegistration.identity(modelID) {
+            guard module.supportsOperation(operationID) else { return nil }
+            return .init(id: modelID, kind: .text, displayName: module.title)
+        }
+        return draftRoutes.first { $0.choice.id == modelID && ($0.operation == operationID || additionalOperations(identity: modelID).contains(operationID)) }?.choice
     }
     /// The existing Qwen2.5 backend implements exactly these two prompt operations.
     /// No type/title similarity grants compatibility to other models or operations.
@@ -53,6 +102,9 @@ public enum WorkflowModelRoutes {
     }
     /// Historical capabilities survive withdrawal. New selections also need offersOperation.
     public static func additionalOperations(identity: String) -> Set<String> {
+        if let module = CompiledTextRegistration.identity(identity) {
+            return module.rewrite ? ["d.text.rewrite"] : []
+        }
         guard identity.hasPrefix("text:"),
               let spec = TextModelProfiles.byRevision[String(identity.dropFirst(5))] else { return [] }
         return spec.factory == .qwen2 ? legacyTextOperations(identity: identity) : spec.additionalOperations
@@ -60,15 +112,17 @@ public enum WorkflowModelRoutes {
     private static let legacyTextIdentities = Set(((try? TextModelProfiles.registered()) ?? []).map { "text:" + $0.revision })
     public static func supports(_ entry: ModelCatalogEntry, operationID: String, identity: String) -> Bool {
         guard entry.workflowIdentity == identity else { return false }
+        if CompiledTextRegistration.claims(entry) {
+            return CompiledTextRegistration.matchingEntry(entry)?.supportsOperation(operationID) == true
+        }
         if entry.workflowProfileID == operationID { return true }
         return TextModelProfiles.matches(entry) && additionalOperations(identity: identity).contains(operationID)
     }
     /// A restriction from the fixed adapter catalog, not a claim of runtime readiness.
     /// Unknown/local identities still require the backend's full inventory validation.
     public static func rejectsTextLoading(modelIdentity: String?, strategy: String) -> Bool {
-        // Dense Qwen3.5 Q4/Q8 now load their original packed modules per layer.
-        // Other text families expose no layered choice in their operation definition.
-        false
+        guard let modelIdentity, let module = CompiledTextRegistration.identity(modelIdentity) else { return false }
+        return module.rejectsLoading(strategy)
     }
 
     // Immutable bundle contracts. A descriptor alone never authorizes a new job.
@@ -87,8 +141,14 @@ public enum WorkflowModelRoutes {
         if isImage(id) {
             return catalogEntries.contains { $0.workflowProfileID == id && WorkbenchModelAvailability.offers(catalogID: $0.id) }
         }
-        if id == "d.text.rewrite" {
-            return TextModelProfiles.definitions.contains { $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains(id)) }
+        if id == "d.text.rewrite" || CompiledTextRegistration.operation(id) != nil {
+            if id == "d.text.rewrite", TextModelProfiles.definitions.contains(where: {
+                $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains(id))
+            }) { return true }
+            // The representative contract can belong to a withdrawn sibling.
+            return CompiledTextRegistration.all.contains { module in
+                module.permitsOperation(id) && catalogEntries.contains { module.matches($0) }
+            }
         }
         let operation = id
         guard isLanguage(operation) else { return true }
@@ -100,6 +160,11 @@ public enum WorkflowModelRoutes {
     private static let catalogEntries = (try? ModelCatalog.entries()) ?? []
 
     public static func kind(for descriptor: ModelNodeDescriptor) -> WorkflowModelKind? {
+        if descriptor.modality == .text, let module = CompiledTextRegistration.identity("text:" + descriptor.revision) {
+            guard module.id == descriptor.id, module.repository == descriptor.modelIdentity,
+                  descriptor.operations.contains(where: { $0.id == module.operation }) else { return nil }
+            return .text
+        }
         if ExternalVideoExecutionProfile.allCases.contains(where: { descriptor.id == "video.model." + $0.rawValue }) {
             return .video
         }
@@ -129,7 +194,9 @@ public enum WorkflowModelRoutes {
                 kind: kind, displayName: descriptor.title)
             let fallback: String
             switch kind {
-            case .text: fallback = "d.model.language"
+            case .text:
+                guard let exact = operation(for: choice) else { return nil }
+                return (exact, choice)
             case .image: fallback = "d.image.generate"
             case .music: fallback = "d.music.generate"
             case .video: fallback = "d.video.generate"

@@ -92,3 +92,9 @@ public struct KleinRegistration: Sendable {
         .init(id: "flux2-klein-4b-q8", repository: "mzbac/FLUX.2-klein-4B-q8", revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7", title: "FLUX.2 Klein 4B · Q8", offered: true, scaleCheckedAt: "2026-10-26", q8: true)
     ]
 }
+
+extension CompiledTextRegistration {
+    public static let all: [CompiledTextRegistration] = [
+
+    ]
+}

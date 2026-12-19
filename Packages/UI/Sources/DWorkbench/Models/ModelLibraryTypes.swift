@@ -129,6 +129,9 @@ public enum ModelLibrarySelection {
               !hasPendingAction, WorkbenchModelAvailability.offers(catalogID: record.catalogID),
               let entry, entry.id == record.catalogID,
               entry.revision == record.revision, entry.preparation == .none else { return false }
+        if CompiledTextRegistration.claims(entry) {
+            return CompiledTextRegistration.matchingEntry(entry)?.offered == true
+        }
         // Old Klein installations predate the workflow fields.
         if entry.imageProfile != nil, entry.workflowProfileID == nil, entry.workflowIdentity == nil { return true }
         guard let operationID = entry.workflowProfileID,
@@ -154,6 +157,7 @@ public enum ModelLibrarySelection {
 public enum WorkbenchModelAvailability {
     public static func offers(catalogID: String) -> Bool {
         (catalogID != FluxDevRegistration.id || FluxDevRegistration.offered) &&
+        CompiledTextRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         CompiledImageRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         KleinRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
             catalogID != "stable-audio-small-music" &&
@@ -162,6 +166,7 @@ public enum WorkbenchModelAvailability {
 
     public static func offers(descriptorID: String) -> Bool {
         if descriptorID == FluxDevRegistration.id { return FluxDevRegistration.offered }
+        if let text = CompiledTextRegistration.all.first(where: { $0.id == descriptorID }) { return text.offered }
         if let image = CompiledImageRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let image = KleinRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
@@ -178,6 +183,7 @@ public enum WorkbenchModelAvailability {
         if let image = CompiledImageRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if let image = KleinRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if configurationIdentity.hasPrefix("text:") {
+            if let text = CompiledTextRegistration.identity(configurationIdentity) { return text.offered }
             return TextModelProfiles.byRevision[String(configurationIdentity.dropFirst(5))]?.offered != false
         }
         return configurationIdentity != "audio:da6edc54ddba10bfd79a077102ded687f80e882b"
@@ -188,8 +194,11 @@ extension ModelCatalogEntry {
     /// An independently compiled local implementation may use user-supplied
     /// files without claiming a public download endpoint for its repository.
     public var acceptsDownload: Bool {
-        WorkbenchModelAvailability.offers(catalogID: id) &&
-            !localPreparedOnly && !CompiledImageRegistration.all.contains { $0.id == id }
+        guard !localPreparedOnly, WorkbenchModelAvailability.offers(catalogID: id) else { return false }
+        if CompiledTextRegistration.claims(self) {
+            return !repository.hasPrefix("local-only/") && CompiledTextRegistration.matchingEntry(self)?.offered == true
+        }
+        return !CompiledImageRegistration.all.contains { $0.id == id }
     }
 }
 
@@ -647,7 +656,12 @@ extension ModelLibrarySnapshot {
             guard resource.record.registrationState == .registered, resource.record.state == .installed,
                   WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID),
                   resource.record.availability == .available, resource.control.fileState == .verified,
+                  WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID),
                   let entry = catalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }) else { return false }
+            if CompiledTextRegistration.claims(entry) {
+                return resource.control.role != .execution && entry.preparation == .none && entry.workflowIdentity == identity &&
+                    CompiledTextRegistration.matchingEntry(entry)?.offered == true
+            }
             if resource.control.role == .execution {
                 return identity == "video:" + (resource.control.executionRevision ?? "")
             }

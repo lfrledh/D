@@ -9,8 +9,21 @@ public struct WorkflowRegistry: Sendable {
 
     private let orderedOperations: [WorkflowOperation]
     private let operationsByID: [String: WorkflowOperation]
+    private let compiledText: @Sendable (WorkflowNode) -> CompiledTextRegistration?
 
     public init(operations: [WorkflowOperation]) throws {
+        try self.init(operations: operations) { node in
+            if node.operationID == "d.text.rewrite" {
+                guard let identity = node.parameters["modelID"]?.string else { return nil }
+                return CompiledTextRegistration.identity(identity)
+            }
+            return CompiledTextRegistration.operation(node.operationID)
+        }
+    }
+
+    init(operations: [WorkflowOperation],
+         compiledText: @escaping @Sendable (WorkflowNode) -> CompiledTextRegistration?) throws {
+        self.compiledText = compiledText
         var table: [String: WorkflowOperation] = [:]
         for operation in operations {
             let definition = operation.definition
@@ -37,6 +50,23 @@ public struct WorkflowRegistry: Sendable {
     /// Project the instance's typed interface; display strings never define validation.
     public func definition(for node: WorkflowNode, tools: [WorkflowToolDefinition] = []) -> WorkflowOperationDefinition? {
         guard var result = operation(node.operationID)?.definition else { return nil }
+        if result.modelKind == .text, let model = compiledText(node) {
+            if node.operationID == "d.text.rewrite" {
+                // Project defaults and choices without changing any frozen node values.
+                let parameters = WorkflowLanguageOperations.compiledParameters(model)
+                result.fields = result.fields.map { field in
+                    parameters.first { $0.id == field.id } ?? field
+                }
+            } else if let index = result.outputs.firstIndex(where: { $0.id == "output" }) {
+                let schema: WorkflowDataSchema? = node.parameters["outputMode"] == .text("json")
+                    ? node.dataConfiguration?.schema : .text
+                if let schema, (try? WorkflowStructuredText.validateSchema(schema)) != nil {
+                    result.outputs[index] = .init("output", result.outputs[index].title, kinds: schema.portKinds)
+                } else {
+                    result.outputs.remove(at: index)
+                }
+            }
+        }
         // These fields preserve exact settings from existing project documents.
         // Historical nodes without them retain their original schema and meaning.
         if WorkflowModelRoutes.isImage(node.operationID), node.parameters["randomSeed"] != nil {
@@ -109,6 +139,7 @@ public struct WorkflowRegistry: Sendable {
             , code: "workflow.validation.unsupportedOperationVersion", arguments: ["operationID": String(describing: node.operationID), "savedVersion": String(describing: node.definitionVersion), "currentVersion": String(describing: definition.version)])
         }
 
+        let textModel = definition.modelKind == .text ? compiledText(node) : nil
         let fields = Dictionary(uniqueKeysWithValues: definition.fields.map { ($0.id, $0) })
         for key in node.parameters.keys where fields[key] == nil {
             throw WorkflowIssue("未知字段：\(key)。", nodeID: node.id, code: "workflow.validation.unknownField", arguments: ["fieldID": String(describing: key)])
@@ -122,18 +153,21 @@ public struct WorkflowRegistry: Sendable {
                 if node.operationID == WorkflowModelRoutes.ace, ["loadingStrategy", "memoryBudgetGiB"].contains(field.id) { continue }
                 // N25 defaults affect only newly created nodes. Missing stored
                 // fields retain the old fixed request; no history is rewritten.
-                if ["d.model.language", "d.text.rewrite"].contains(node.operationID),
+                if textModel == nil, ["d.model.language", "d.text.rewrite"].contains(node.operationID),
                    ["loadingStrategy", "memoryBudgetGiB"].contains(field.id) { continue }
                 if ["d.video.generate", "d.music.generate"].contains(node.operationID), field.id == "loadingStrategy" { continue }
                 if field.id == "memoryStrategySelection",
                    ExternalVideoExecutionProfile.allCases.contains(where: { "d.video." + $0.rawValue == node.operationID }) { continue }
-                if WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
+                if textModel == nil, WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
                    WorkflowLanguageMessageForm.optionalFields.contains(field.id) { continue }
                 throw WorkflowIssue("缺少字段：\(field.id)。", nodeID: node.id, code: "workflow.validation.requiredFieldMissing", arguments: ["fieldID": String(describing: field.id)])
             }
             try Self.validate(value, for: field, nodeID: node.id)
         }
         try operation.validate(node)
+        if node.operationID == "d.text.rewrite", let textModel {
+            try WorkflowLanguageOperations.validateCompiledParameters(node, contract: textModel)
+        }
     }
 
     public func validate(_ graph: WorkflowGraph, tools: [WorkflowToolDefinition] = []) throws {

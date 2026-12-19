@@ -7,6 +7,29 @@ struct TextExecutionCapabilityTests {
     private let capability = TextExecutionCapability(maximumPromptTokens: 2048,
                                                      maximumOutputTokens: 256)
 
+    @Test func moduleRequiresExactContractAndRefusesUnsupportedControls() throws {
+        let policy = TextModulePolicy(operation: "study.autoregressive", contextTokens: 256,
+                                      orderedMessages: false, layered: false)
+        let cap = TextExecutionCapability(maximumPromptTokens: 240, maximumOutputTokens: 64,
+                                          profile: policy.profile, module: policy)
+        let selection = TextExecutionSelection(profile: cap.profile, maximumPromptTokens: 224)
+        let good = TextRequest(prompt: "test", maxTokens: 32, execution: selection)
+        #expect(try cap.resolvedPromptTokens(for: good) == 224)
+        #expect(try JSONDecoder().decode(TextExecutionCapability.self, from: JSONEncoder().encode(cap)) == cap)
+        let old = try JSONDecoder().decode(TextExecutionCapability.self, from: JSONEncoder().encode(capability))
+        #expect(old.module == nil)
+        #expect(!cap.supportsOrderedMessages)
+        for bad in [TextRequest(prompt: "test", maxTokens: 33, execution: selection),
+                    TextRequest(prompt: "test", maxTokens: 32, execution: selection, loadingStrategy: .ssdLayered),
+                    TextRequest(prompt: "test", maxTokens: 32, execution: selection, seed: 1),
+                    TextRequest(prompt: "test", maxTokens: 32, execution: selection, topK: 1),
+                    TextRequest(prompt: "test", maxTokens: 32, execution: .init(profile: .init(identifier: cap.profile.identifier, revision: 2), maximumPromptTokens: 224)),
+                    TextRequest(prompt: "test", maxTokens: 32)] {
+            #expect(throws: InferenceFailure.self) { try cap.validate(bad) }
+        }
+        #expect(throws: InferenceFailure.self) { try old.validate(good) }
+    }
+
     @Test func samplingRoundTripAndMissingFieldsPreserveLegacyMeaning() throws {
         let old = Data(#"{"prompt":"legacy","maxTokens":256,"temperature":0.7,"topP":0.95}"#.utf8)
         let legacy = try JSONDecoder().decode(TextRequest.self, from: old)

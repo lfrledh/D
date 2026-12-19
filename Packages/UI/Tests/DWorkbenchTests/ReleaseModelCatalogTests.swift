@@ -189,7 +189,16 @@ struct ReleaseModelCatalogTests {
 
     /// These assertions describe this release only, not the loader schema.
     @Test func allFrozenProfilesAndPinsArePresent() throws {
-        let entries = try ModelCatalog.entries()
+        let catalog = try ModelCatalog.entries()
+        // Check each optional registration in addition to the fixed release snapshot.
+        let modules = CompiledTextRegistration.all
+        for module in modules {
+            let entry = try #require(catalog.first { $0.id == module.id })
+            #expect(module.matches(entry))
+        }
+        let entries = catalog.filter { entry in !modules.contains { $0.id == entry.id } }
+        #expect(catalog.count == 20 + modules.count)
+        #expect(Set(catalog.map(\.id)).count == catalog.count)
         #expect(entries.count == 20)
         #expect(Set(entries.map(\.id)).count == 20)
         #expect(entries.filter { !$0.localPreparedOnly }.count == 18)
@@ -210,7 +219,7 @@ struct ReleaseModelCatalogTests {
         #expect(ace.files.count == 22)
         #expect(ace.files.contains { $0.sourceRepository == "ACE-Step/Ace-Step1.5" && $0.path.hasPrefix("checkpoints/vae/") })
         #expect(ace.files.contains { $0.sourceRepository == "ACE-Step/acestep-v15-xl-sft" && $0.remotePath == "config.json" })
-        #expect(entries.allSatisfy { !$0.files.isEmpty && $0.provenance != nil })
+        #expect(catalog.allSatisfy { !$0.files.isEmpty && $0.provenance != nil })
     }
 
     @Test func legacyFileAndEntryCodableDefaults() throws {

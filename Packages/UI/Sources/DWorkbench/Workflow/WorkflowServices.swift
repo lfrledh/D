@@ -495,6 +495,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
         try requireSupply(node, identity: binding.identity)
+        if let module = CompiledTextRegistration.identity(binding.identity) {
+            guard module.offered, binding.reference.revision == module.revision,
+                  binding.backendID == module.backendID, binding.textCapability == module.capability,
+                  binding.operationID == module.operation,
+                  node.operationID == module.operation || (module.rewrite && node.operationID == "d.text.rewrite") else {
+                throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+            }
+            return
+        }
+        if CompiledTextRegistration.operation(node.operationID) != nil || binding.textCapability?.module != nil {
+            throw WorkflowIssue("Unregistered model", code: "workflow.issue.modelCapabilityMismatch")
+        }
         if node.operationID == "d.text.rewrite" {
             let spec = binding.identity.hasPrefix("text:")
                 ? TextModelProfiles.byRevision[String(binding.identity.dropFirst(5))] : nil
@@ -741,7 +753,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         admissionStarted = true
         var p = context.node.parameters
         if context.node.operationID == "d.text.rewrite" {
-            p["thinking"] = .text("off")
+            if binding.textCapability?.module == nil { p["thinking"] = .text("off") }
             if p["maximumOutputTokens"] == nil { p["maximumOutputTokens"] = .integer(128) }
         }
         let messagesJSON = p["messagesJSON"]?.string ?? ""
@@ -808,6 +820,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         try registry.validate(node)
         guard WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
+              CompiledTextRegistration.operation(node.operationID) == nil,
               let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
             throw WorkflowIssue("请选择支持模板预览的明确文字模型。", code: "workflow.issue.templateModelRequired")
         }
@@ -1039,7 +1052,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         try validate(binding: binding, node: context.node)
         let p = context.node.parameters
-        if binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile {
+        if binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile ||
+            binding.textCapability?.module != nil {
             try checkCancellation()
             reportProgress(.init("rewritingPreview"))
             let instruction = p["instruction"]?.string ?? ""
@@ -1280,7 +1294,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             try checkRewriteOwner(context)
             return ["output": .asset(try await publish(context))]
         }
-        guard (["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
+        guard WorkflowModelRoutes.isLanguage(context.node.operationID) || ([WorkflowModelRoutes.ace, "d.music.generate", "d.video.generate", "d.music.pitch"]
             + ExternalVideoExecutionProfile.allCases.map { WorkflowVideoRecipe(profile: $0).operationID }).contains(context.node.operationID) else {
             throw WorkflowIssue("此操作不支持快速保存恢复。", code: "workflow.issue.quickSaveUnsupported")
         }

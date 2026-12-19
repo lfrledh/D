@@ -838,7 +838,7 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel")
         }
         var chatNode = node
-        chatNode.parameters["outputMode"] = .text("response")
+        chatNode.parameters["outputMode"] = .text(CompiledTextRegistration.operation(node.operationID) == nil ? "response" : "text")
         chatNode.parameters["task"] = .text("")
         chatNode.parameters["messagesJSON"] = .text("")
         try WorkflowRegistry.standard.validate(chatNode)
@@ -894,8 +894,11 @@ public enum ChatGenerationPhase: String, Sendable {
         // readable, but applying one is a new selection, never a model substitution.
         if let node = preset.configuration {
             guard let id = node.parameters["modelID"]?.string, id.hasPrefix("text:"),
-                  let spec = TextModelProfiles.byRevision[String(id.dropFirst(5))],
-                  spec.offered, spec.factory == .qwenVLM, spec.profile.operationID == node.operationID else {
+                  TextModelProfiles.byRevision[String(id.dropFirst(5))].map({
+                      $0.offered && $0.factory == .qwenVLM && $0.profile.operationID == node.operationID
+                  }) ?? (CompiledTextRegistration.identity(id).map({
+                      $0.offered && $0.orderedMessages && $0.operation == node.operationID
+                  }) == true) else {
                 throw WorkflowIssue("请选择支持有序消息的明确文字模型。", code: "chat.error.orderedMessageModel")
             }
         }
@@ -1887,7 +1890,8 @@ public enum ChatGenerationPhase: String, Sendable {
         let limit = source.parameters["maximumPromptTokens"]?.integer ?? 0
         guard limit > 0, plan.estimatedTokens <= limit else { throw WorkflowIssue("保守估计输入约\(plan.estimatedTokens) token，超过所选上限\(limit)；这不是精确分词。请显式排除消息或分叉较短路径。", code: "chat.error.contextBudget", arguments: ["estimatedTokens": String(plan.estimatedTokens), "limit": String(limit)]) }
         var node = source
-        if (node.parameters["seed"]?.string ?? "").isEmpty {
+        if CompiledTextRegistration.operation(node.operationID) == nil,
+           (node.parameters["seed"]?.string ?? "").isEmpty {
             node.parameters["seed"] = .text(String(UInt64.random(in: .min ... .max)))
         }
         node.parameters["task"] = .text("")
@@ -2025,7 +2029,8 @@ public enum ChatGenerationPhase: String, Sendable {
         var node = try Self.chatConfiguration(configuration)
         node.parameters["task"] = .text("")
         node.parameters["messagesJSON"] = .text(original.messagesJSON)
-        if (node.parameters["seed"]?.string ?? "").isEmpty {
+        if CompiledTextRegistration.operation(node.operationID) == nil,
+           (node.parameters["seed"]?.string ?? "").isEmpty {
             node.parameters["seed"] = .text(String(UInt64.random(in: .min ... .max)))
         }
         try WorkflowRegistry.standard.validate(node)

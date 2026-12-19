@@ -10,6 +10,15 @@ enum ReleaseModelDescriptors {
                 precision: profile.quantizationBits == 0 ? "consistency.model.precision.originalBF16" : "modelNode.precision.affineBits",
                 arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.operationID)
         }
+        for module in CompiledTextRegistration.all {
+            // Keep withdrawn definitions visible for old drafts. A missing
+            // operation cannot supply ports and must not borrow another recipe.
+            guard WorkflowRegistry.standard.operation(module.operation)?.definition.modelKind == .text else { continue }
+            values.append(descriptor(id: module.id, mode: .text, title: module.title,
+                model: module.repository, revision: module.revision, precision: module.precision,
+                engine: module.backendID, operation: module.operation, device: module.device,
+                specification: "modelManagement.catalog." + module.id + ".spec"))
+        }
         for module in CompiledImageRegistration.all {
             values.append(descriptor(id: module.id, mode: .image, title: module.title,
                 model: module.repository, revision: module.revision, precision: module.precision,

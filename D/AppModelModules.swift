@@ -12,6 +12,15 @@ protocol SignedImageModule: Sendable {
     static func install(registrations: [CompiledImageRegistration], artifactDirectory: URL) throws -> ModuleInstallation
 }
 
+/// Registration is part of the application signature. Factories only create
+/// idle objects. Acquire model resources in the scheduled run, never at install.
+protocol SignedTextModule: Sendable {
+    static var backendID: String { get }
+    static var version: String { get }
+    static func accepts(_ spec: CompiledTextRegistration) -> Bool
+    static func install(registrations: [CompiledTextRegistration], artifactDirectory: URL) throws -> ModuleInstallation
+}
+
 struct ModuleInstallation: Sendable {
     let backend: any InferenceBackend
     let adapters: [WorkflowModelAdapter]
@@ -20,6 +29,46 @@ struct ModuleInstallation: Sendable {
 
 struct AppModelModules: Sendable {
     static let factories: [any SignedImageModule.Type] = []
+    static let textFactories: [any SignedTextModule.Type] = []
+
+    static func availableText(_ registrations: [CompiledTextRegistration],
+                              from factories: [any SignedTextModule.Type],
+                              reserved: Set<String>, artifactDirectory: URL,
+                              rejected: (String, any Error) -> Void) throws -> [ModuleInstallation] {
+        let invalid = InferenceFailure.invalidRequest("Inconsistent compiled text registration.")
+        let groups = Dictionary(grouping: registrations.filter(\.offered), by: \.backendID)
+        let ids = Dictionary(grouping: registrations, by: \.id)
+        let revisions = Dictionary(grouping: registrations, by: \.revision)
+        var result: [ModuleInstallation] = []
+        for key in groups.keys.sorted() {
+            try Task.checkCancellation()
+            do {
+                let providers = factories.filter { $0.backendID == key }
+                guard providers.count == 1, let factory = providers.first, !reserved.contains(key),
+                      let specs = groups[key] else { throw invalid }
+                let eligible = specs.filter { spec in
+                    ids[spec.id]?.count == 1 && revisions[spec.revision]?.count == 1 &&
+                        spec.version == factory.version && factory.accepts(spec)
+                }
+                if eligible.count != specs.count { rejected(key, invalid) }
+                guard !eligible.isEmpty else { continue }
+                let module = try factory.install(registrations: eligible, artifactDirectory: artifactDirectory)
+                let descriptor = module.backend.descriptor
+                guard descriptor.id == key, descriptor.version == factory.version,
+                      descriptor.capabilities == [.textGeneration],
+                      module.adapters.count == eligible.count,
+                      Set(module.adapters.map(\.modelRevision)) == Set(eligible.map(\.revision)),
+                      eligible.allSatisfy({ spec in module.adapters.contains { adapter in
+                          adapter.kind == .text && adapter.backendID == key &&
+                              adapter.operationID == spec.operation && adapter.modelRevision == spec.revision &&
+                              adapter.imageRecipe == nil && adapter.textCapability == spec.capability
+                      } }) else { throw invalid }
+                result.append(module)
+            } catch is CancellationError { throw CancellationError() }
+            catch { rejected(key, error) }
+        }
+        return result
+    }
     let primaryImage: MLXImageBackend
     let primaryText: MLXTextBackend
     let adapters: [WorkflowModelAdapter]

@@ -135,3 +135,44 @@
 已有安装的兼容回退必须保留原目录 ID、修订、配方、操作与历史解码材料。把需下线的节点声明中 `offered` 置为 false，重建索引；不得把新定义从目录连根删除。用同标识隔离容器核对旧项目、原图、导出、下载、模板、选模及重开。允许再次提供时要恢复同一身份；换权重另增 ID。
 
 老二进制没有未来声明。在 [R4 冷开对照](investigations/D-1.0-NONVISUAL-R4/README.md#同标识逐版升级撤供及回退) 中旧版校验拒绝新记录。保留未知输入，禁止删索引或改写书签。回到旧二进制只能在匹配的升级前隔离副本上做，不能覆盖升级后的数据。若另做跨版本只读救援，必须让未知记录完全不能提交、修改或删除，且不影响恢复原版本。
+
+## R5 编译式文字模块 v1
+
+开发者负责新实现和证据。只有签名包内显式登记的实现可以执行。模型目录、项目和下载资料不得携带可执行扩展。产品目录与隔离演练目录分开。
+
+| 家族 | 谁解释输入和能力 | 接入边界 |
+|---|---|---|
+| 旧 Qwen2.5 | TextModelProfiles、原文字后端 | 单问和文稿改写，原有冻结参数 |
+| Qwen3.5、3.8 | 声明指定的 VLM 适配、模板及响应解析器 | 多轮、视觉、工具及思考限声明和真实能力。历史模板不迁移 |
+| 已签名图像适配 | SignedImageModule 和 WorkflowImageRecipe | 同一生成操作仍须分别拒绝不支持的参考图、设备和加载方式 |
+| 独立文字 v1 | CompiledTextRegistration、SignedTextModule 和自己的 InferenceBackend | 单次文字、工作流结构化解析。可单独声明纯文字多轮、改写、分层。没有自定义模板、种子、媒体、工具或思考通道 |
+| 其他已有音视频和分析 | 既有专用端口、配方和引擎 | 新端口类型、新产物或新资源语义仍需扩展公共契约 |
+
+### 从空白到可运行
+
+1. 先固定上游、实现版本、设备、精度、测试输入、权重文件长度及 SHA-256。放入 `ModelNodes/TextModules/<id>/module.json`，将一条记录追加到 `Packages/UI/Sources/DWorkbench/Models/Resources/release-model-catalog.json`，按 [完整最小样例](../scripts/tests/test_registered_text.py) 的 `add_text_module` 提供取得说明和双语键。填入该模型的真实依据。仅本地取得的来源用 `local-only/`，不得提供虚构的下载。示意声明如下，两个占位值必须由实物替换。
+
+```json
+{
+  "contractVersion": 1, "identity": "text:<revision>", "filesSHA256": "<digest>",
+  "backendID": "org.example.story", "version": "1.0", "operation": "d.model.story",
+  "device": "CPU", "precision": "F32", "offered": true,
+  "maximumPromptTokens": 96, "maximumOutputTokens": 32, "contextTokens": 128,
+  "defaultInput": 64, "defaultOutput": 16, "temperature": 0.5, "topP": 1.0,
+  "orderedMessages": false, "rewrite": false, "layered": false
+}
+```
+
+2. 同一操作的字段、默认值、范围和能力必须一致。同一引擎只允许一个实现版本。不同权重分别绑定实际修订。先运行 `python3.12 -B scripts/generate-text-nodes.py --write`。新增目录时，生成后摘要未批准的非零退出是预期停点。人工逐项核查差异、来源、文件和说明。按 `test_real_cli_review_and_pins` 把本次 `module_registration_digest(entry, spec)` 及目录摘要追加到 `ModelNodes/Text/published-recipes.json` 的 releases，更新同名目录的 .sha256，再运行 `--review`。不得修改旧登记。生成物应只增加自己的资料，不能进入 Qwen 工厂表。
+3. 在 D 目标的专属 Swift 文件中实现 [SignedTextModule](../D/AppModelModules.swift)。在 `AppModelModules.textFactories` 追加该类型的 `.self`。实现 `accepts` 逐一核对设备、版本、精度及能力。`install` 返回一个空闲的 ModuleInstallation。其后端 descriptor 使用声明的 id、version 和唯一能力 `.textGeneration`。对收到的每项 spec 提供一个适配器，返回准确授权目录，并对包结构、修订和所需文件做独立校验。
+
+```swift
+WorkflowModelAdapter(kind: .text, modelRevision: spec.revision,
+    operationID: spec.operation, title: spec.title, backendID: spec.backendID,
+    textCapability: spec.capability, validateModel: { url in
+        try await MyModel.verify(url, spec: spec)
+    })
+```
+
+4. 实现 [InferenceBackend](../Sources/DInference/InferenceBackend.swift)。`estimate` 不加载权重，依据修订、`spec.capability.validate`、上下文与真实工作区给出峰值。实际分词后再次验证长度，不截断。温度 0 时贪心，非零时实现真实采样与 topP，拒绝非法值。声明分层还须实现 InferenceExecutionPlanning 的同精度方案。不得在适配器里另起调度器或自行导出。按真实次序 await emit，保留已生成部分并准确区分结束、长度、取消和失败。错误经现有 InferenceFailure 报出。逐段检查取消，退出前等待实际计算停止，`release` 幂等释放，包括加载中断情形。运行服务按租约、工作流快照和项目目标统一保存。
+5. 正反两路测试包括真实分词、准确推理、上下界、错型号、坏文件、错误设备或能力、缺工厂、取消与重提、保存重开与导出。先做 Python 登记与 Swift 组件，再做普通签名隔离包。不得在 Quick、Chat、ProjectSession、工作流和 UI 追加按新型号分支。新操作超出现有 v1 能力时先改契约再独立接入。撤供保留旧定义和材料，仅设 `offered=false`、重新生成并复核。取出旧作在受保护副本上验证。

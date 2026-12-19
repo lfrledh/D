@@ -49,11 +49,19 @@ enum FrozenModelCatalog {
             throw ModelLibraryError.invalidCatalog("固定目录版本、条目数或身份无效。", presentationCode: "model.failure.catalogIdentityInvalid")
         }
         try ModelLibrary.validateCatalog(document.entries)
-        for entry in document.entries where entry.workflowIdentity?.hasPrefix("text:") == true ||
-                TextModelProfiles.byRevision[entry.revision] != nil ||
-                TextModelProfiles.definitions.contains(where: { $0.catalogID == entry.id }) {
-            guard try TextModelProfiles.validatesFiles(entry) else {
-                throw ModelLibraryError.invalidCatalog("Invalid text registration.", presentationCode: "model.failure.catalogIdentityInvalid")
+        for entry in document.entries {
+            // Reserve both namespaces even when the workflow fields have been
+            // stripped or changed. A module must never bypass a legacy manifest.
+            let legacy = TextModelProfiles.byRevision[entry.revision] != nil ||
+                TextModelProfiles.definitions.contains { $0.catalogID == entry.id }
+            if CompiledTextRegistration.claims(entry) {
+                guard !legacy, CompiledTextRegistration.matchingEntry(entry) != nil else {
+                    throw ModelLibraryError.invalidCatalog("Invalid text registration.", presentationCode: "model.failure.catalogIdentityInvalid")
+                }
+            } else if legacy || entry.workflowIdentity?.hasPrefix("text:") == true {
+                guard try TextModelProfiles.validatesFiles(entry) else {
+                    throw ModelLibraryError.invalidCatalog("Invalid text registration.", presentationCode: "model.failure.catalogIdentityInvalid")
+                }
             }
         }
         return document.entries

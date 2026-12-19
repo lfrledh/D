@@ -30,6 +30,7 @@ import SwiftUI
         case .multipleInstallations: status = workflowText(language, "modelManagement.multipleFiles")
         case .ambiguous: status = workflowText(language, "workflow.validation.nodeModelSelectionRequired")
         case .notInstalled: status = workflowText(language, "state.failure.installedModelRequiredForNode")
+        case .withdrawn: status = workflowText(language, "model.availability.notInThisVersion")
         case .unavailable, .unsupported: status = workflowText(language, "model.failure.unavailable")
         case nil: status = choice?.isAutomatic == true ? consistencyText(language, "copy.usingDefault") : nil
         }

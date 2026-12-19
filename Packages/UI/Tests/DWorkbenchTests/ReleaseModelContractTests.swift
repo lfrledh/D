@@ -157,10 +157,12 @@ struct ReleaseModelContractTests {
         for op in ["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
             let supplied = TextModelProfiles.definitions.contains { $0.profile.operationID == op && $0.offered }
             #expect(WorkflowModelRoutes.permitsSelection(operationID: op, modelID: "") == supplied)
-            if op == "d.model.language" {
-                #expect(WorkflowModelRoutes.offersOperation("d.text.rewrite") == supplied)
-            }
         }
+        let legacyRewrite = TextModelProfiles.definitions.contains {
+            $0.offered && ($0.factory == .qwen2 || $0.additionalOperations.contains("d.text.rewrite"))
+        }
+        let compiledRewrite = CompiledTextRegistration.all.contains { $0.rewrite && $0.offered }
+        #expect(WorkflowModelRoutes.offersOperation("d.text.rewrite") == (legacyRewrite || compiledRewrite))
         for entry in try ModelCatalog.entries() {
             guard let identity = entry.workflowIdentity, let operation = entry.workflowProfileID else { continue }
             let draft = try #require(WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity),
@@ -173,7 +175,11 @@ struct ReleaseModelContractTests {
                 #expect(WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: identity) == (entry.imageProfile != nil))
                 #expect(!WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: "image:other"))
             }
-            if draft.kind == .text {
+            if draft.kind == .text, let module = CompiledTextRegistration.identity(identity) {
+                #expect(module.matches(entry))
+                #expect(WorkbenchModelAvailability.offers(descriptorID: module.id) == offered)
+                #expect(WorkflowModelRoutes.acceptsOrderedMessages(operation) == module.orderedMessages)
+            } else if draft.kind == .text {
                 let profile = try #require(TextModelProfiles.definitions.first { $0.catalogID == entry.id })
                 #expect(profile.profile.repository == entry.repository)
                 #expect(WorkbenchModelAvailability.offers(descriptorID: profile.profile.id) == offered)
@@ -185,7 +191,10 @@ struct ReleaseModelContractTests {
     @Test func modelDefinitionMatchesLegacyTextContracts() throws {
         let legacy = try TextModelProfiles.registered(), vlm = try TextModelProfiles.registeredVLM()
         let catalog = try ModelCatalog.entries().filter { $0.workflowIdentity?.hasPrefix("text:") == true }
-        #expect(Set(catalog.map(\.revision)) == Set((legacy + vlm).map(\.revision)))
+        let original = Set((legacy + vlm).map(\.revision))
+        let compiled = Set(CompiledTextRegistration.all.map(\.revision))
+        #expect(original.isDisjoint(with: compiled))
+        #expect(Set(catalog.map(\.revision)) == original.union(compiled))
         for profile in legacy + vlm {
             let entry = try #require(catalog.first { $0.revision == profile.revision })
             let id = "text:" + profile.revision, visual = vlm.contains(profile)

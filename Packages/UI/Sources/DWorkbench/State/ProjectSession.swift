@@ -1591,7 +1591,10 @@ public final class ProjectSession {
             do {
                 let reference = try await adapter.validateModel(lease.url)
                 try await modelLibrary?.checkKnownResourceRegistration(reference)
-                guard reference.revision == adapter.modelRevision else { throw WorkflowIssue("模型固定版本与所选身份不符。", code: "state.failure.fixedModelVersionIdentityMismatch") }
+                guard reference.revision == adapter.modelRevision,
+                      reference.directory.isFileURL,
+                      reference.directory.standardizedFileURL == lease.url.standardizedFileURL,
+                      CompiledTextRegistration.identity(identity)?.accepts(adapter) != false else { throw WorkflowIssue("模型固定版本与所选身份不符。", code: "state.failure.fixedModelVersionIdentityMismatch") }
                 let access = self.access
                 return .init(identity: identity, reference: reference, backendID: adapter.backendID,
                     operationID: adapter.operationID, textCapability: adapter.textCapability, imageRecipe: adapter.imageRecipe,
@@ -1664,6 +1667,11 @@ public final class ProjectSession {
             let backendID: String
             var operationID: String?, textCapability: TextExecutionCapability?, imageRecipe: WorkflowImageRecipe?, videoRecipe: WorkflowVideoRecipe?
             if let adapter = session.modelAdapters.first(where: { $0.identity == identity && $0.kind == kind }) {
+                if let text = CompiledTextRegistration.identity(identity) {
+                    guard text.matches(entry), text.accepts(adapter) else {
+                        throw WorkflowIssue("Incompatible model", code: "workflow.issue.modelCapabilityMismatch")
+                    }
+                }
                 if kind == .image {
                     guard entry.workflowIdentity == identity, entry.workflowProfileID == adapter.operationID else {
                         throw WorkflowIssue("安装记录与节点的固定模型身份不符。", code: "state.failure.installationNodeModelIdentityMismatch")
@@ -2176,7 +2184,10 @@ public final class ProjectSession {
                 }
             case .text:
                 let capability = adapter == nil ? session.textCapability : adapter?.textCapability
-                if let spec = TextModelProfiles.byRevision[entry.revision], spec.factory == .qwenVLM {
+                if let text = CompiledTextRegistration.identity(id) {
+                    guard let adapter, text.matches(entry), text.accepts(adapter),
+                          node.operationID == text.operation || (text.rewrite && node.operationID == "d.text.rewrite") else { return false }
+                } else if let spec = TextModelProfiles.byRevision[entry.revision], spec.factory == .qwenVLM {
                     guard adapter?.operationID == spec.profile.operationID,
                           capability?.supportsOrderedMessages == true else { return false }
                 } else if adapter == nil {

@@ -16,6 +16,14 @@ enum WorkflowLanguageMessageForm {
         .init("seed", "文字随机种子（留空随机）", .text(multiline: false), .text("")),
     ]
     static let loadingFields = fields.filter { ["memoryBudgetGiB", "loadingStrategy"].contains($0.id) }
+    static func loadingFields(layered: Bool) -> [WorkflowFieldDefinition] {
+        guard !layered else { return loadingFields }
+        return loadingFields.map { field in
+            guard field.id == "loadingStrategy" else { return field }
+            return .init(field.id, field.title, .choice(["automatic", "resident"]), field.defaultValue)
+        }
+    }
+
     static func loadingStrategy(_ parameters: [String: WorkflowScalar]) throws -> TextLoadingStrategy? {
         guard let value = parameters["loadingStrategy"] else { return nil }
         if value == .text("automatic") { return .resident }

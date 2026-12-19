@@ -247,6 +247,40 @@ private struct TinyBundledEngine {
 }
 
 struct OptionalModelIsolationTests {
+    private enum TextEngine: SignedTextModule {
+        static let backendID = "test.text.engine"
+        static let version = "1"
+        static func accepts(_ spec: CompiledTextRegistration) -> Bool { spec.precision == "F32" }
+        static func install(registrations: [CompiledTextRegistration], artifactDirectory: URL) throws -> ModuleInstallation {
+            #expect(registrations.map(\.id) == ["good"])
+            throw CancellationError()
+        }
+    }
+
+    @Test func textModulesRequireExactFactoryAndIsolateBadSiblings() throws {
+        func module(_ id: String, _ precision: String = "F32") -> CompiledTextRegistration {
+            .init(id: id, repository: "test/local", revision: id, title: id, backendID: TextEngine.backendID,
+                  version: "1", operation: "d.model.fixture", device: "CPU", precision: precision, offered: true,
+                  maximumPromptTokens: 96, maximumOutputTokens: 32, contextTokens: 128,
+                  defaultInput: 72, defaultOutput: 16, temperature: 0.6, topP: 1,
+                  orderedMessages: false, rewrite: false, layered: false)
+        }
+        for factories: [any SignedTextModule.Type] in [[], [TextEngine.self, TextEngine.self]] {
+            var errors = [String]()
+            let skipped = try AppModelModules.availableText([module("good")], from: factories,
+                reserved: [], artifactDirectory: FileManager.default.temporaryDirectory) { id, _ in errors.append(id) }
+            #expect(skipped.isEmpty && errors == [TextEngine.backendID])
+        }
+        var errors = [String]()
+        #expect(throws: CancellationError.self) {
+            _ = try AppModelModules.availableText([module("bad", "Q4"), module("good")],
+                from: [TextEngine.self], reserved: [], artifactDirectory: FileManager.default.temporaryDirectory) {
+                    id, _ in errors.append(id)
+                }
+        }
+        #expect(errors == [TextEngine.backendID])
+    }
+
     private enum Incompatible: SignedImageModule {
         static let backendID = "test.unavailable"
         static let version = "1"

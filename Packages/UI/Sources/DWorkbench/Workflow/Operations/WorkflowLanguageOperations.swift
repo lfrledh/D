@@ -19,8 +19,106 @@ enum WorkflowLanguageOperations {
     static let operations: [WorkflowOperation] = [language,
         makeLanguage(id: WorkflowModelRoutes.qwen35, title: "Qwen3.5-9B", visual: true, skipsPriorReasoningForNewQuery: true),
         makeLanguage(id: WorkflowModelRoutes.qwen38, title: "Qwen3.8-27B", visual: true), video]
+        + compiledOperations(CompiledTextRegistration.all)
     static let modelField = WorkflowFieldDefinition("modelID", "模型内容身份", .text(multiline: false), .text(""))
     static let language = makeLanguage(id: "d.model.language", title: "Qwen2.5 Instruct · 兼容", visual: false)
+
+    // One definition per operation, including withdrawn definitions for saved graphs.
+    // Availability and installation checks belong to selection and admission.
+    static func compiledOperations(_ registrations: [CompiledTextRegistration]) -> [WorkflowOperation] {
+        let groups = Dictionary(grouping: registrations, by: \.operation)
+        return groups.keys.sorted().compactMap { id in
+            guard let models = groups[id], let contract = models.first else { return nil }
+            // Conflicting contracts must not depend on registration order.
+            guard Set(models.map(\.revision)).count == models.count, models.allSatisfy({
+                $0.maximumPromptTokens == contract.maximumPromptTokens &&
+                $0.maximumOutputTokens == contract.maximumOutputTokens &&
+                $0.contextTokens == contract.contextTokens && $0.defaultInput == contract.defaultInput &&
+                $0.defaultOutput == contract.defaultOutput && $0.temperature == contract.temperature &&
+                $0.topP == contract.topP && $0.orderedMessages == contract.orderedMessages &&
+                $0.rewrite == contract.rewrite && $0.layered == contract.layered &&
+                $0.device == contract.device && $0.capability == contract.capability
+            }) else { return nil }
+            // Ordered turns carry text only. No implicit tools or reasoning channels.
+            let fields: [WorkflowFieldDefinition] = [
+                .init("task", "任务", .text(multiline: true), .text("Write a short creative proposal."), localizesDefaultText: true),
+                .init("outputMode", "输出", .choice(["text", "json"]), .text("text"))
+            ] + (contract.orderedMessages ? WorkflowLanguageMessageForm.fields.filter { $0.id == "messagesJSON" } : [])
+                + compiledParameters(contract)
+            let definition = WorkflowOperationDefinition(id: id, title: contract.title,
+                detail: language.definition.detail, inputs: language.definition.inputs,
+                outputs: language.definition.outputs, fields: fields, modelKind: .text, quickCategory: .text)
+            return WorkflowOperation(definition: definition, validate: { node in
+                let identity = try WorkflowScalarReader.text("modelID", in: node)
+                let selected = identity.isEmpty ? contract : models.first { identity == "text:" + $0.revision }
+                guard node.operationID == id, let selected else {
+                    throw WorkflowIssue("Incompatible model", nodeID: node.id, code: "workflow.issue.modelCapabilityMismatch")
+                }
+                try validateCompiledParameters(node, contract: selected)
+                switch node.parameters["outputMode"] {
+                case .text("text"): break
+                case .text("json"):
+                    guard let schema = node.dataConfiguration?.schema else {
+                        throw WorkflowIssue("请明确 JSON 输出结构。", nodeID: node.id, code: "workflow.issue.jsonSchemaRequired")
+                    }
+                    try WorkflowStructuredText.validateSchema(schema)
+                default:
+                    throw WorkflowIssue("输出模式无效。", nodeID: node.id, code: "workflow.issue.outputModeInvalid")
+                }
+            }, execute: language.execute)
+        }
+    }
+
+    static func compiledParameters(_ contract: CompiledTextRegistration) -> [WorkflowFieldDefinition] {
+        [
+            .init("maximumPromptTokens", "输入 token 上限", .integer, .integer(contract.defaultInput)),
+            .init("maximumOutputTokens", "输出 token 上限", .integer, .integer(contract.defaultOutput)),
+            .init("temperature", "温度", .decimal, .decimal(contract.temperature)),
+            .init("topP", "Top P", .decimal, .decimal(contract.topP)), modelField
+        ] + WorkflowLanguageMessageForm.loadingFields(layered: contract.layered)
+    }
+
+    static func validateCompiledParameters(_ node: WorkflowNode, contract: CompiledTextRegistration) throws {
+        let rewrite = node.operationID == "d.text.rewrite"
+        guard (rewrite ? contract.rewrite : node.operationID == contract.operation),
+              node.control == nil, node.assetReference == nil, node.librarySources == nil,
+              node.dataConfiguration.map({ !rewrite && $0 == WorkflowDataConfiguration(schema: $0.schema) }) ?? true else {
+            throw WorkflowIssue("Incompatible model", nodeID: node.id, code: "workflow.issue.modelCapabilityMismatch")
+        }
+        let input = try WorkflowScalarReader.integer("maximumPromptTokens", in: node)
+        let output = try WorkflowScalarReader.integer("maximumOutputTokens", in: node)
+        guard input > 0, input <= contract.maximumPromptTokens,
+              output > 0, output <= contract.maximumOutputTokens,
+              input <= contract.contextTokens, output <= contract.contextTokens - input else {
+            throw WorkflowIssue("文字 token 范围无效。", nodeID: node.id, code: "workflow.issue.textTokenRangeInvalid")
+        }
+        let temperature = try WorkflowScalarReader.decimal("temperature", in: node)
+        let topP = try WorkflowScalarReader.decimal("topP", in: node)
+        // TextRequest stores Float. Reject overflow and positive values rounded to zero.
+        if temperature != 0 {
+            try WorkflowLimits.range(temperature, Double(Float.leastNonzeroMagnitude)...Double(Float.greatestFiniteMagnitude),
+                                     field: "temperature", node: node)
+        }
+        try WorkflowLimits.positiveUnit(topP, field: "topP", node: node)
+        try WorkflowLimits.positiveUnit(Double(Float(topP)), field: "topP", node: node)
+        let loading = try WorkflowLanguageMessageForm.loadingStrategy(node.parameters)
+        guard contract.layered || loading != .ssdLayered else {
+            throw WorkflowIssue("文字加载方式无效；不会静默切换模型或精度。", nodeID: node.id, code: "workflow.issue.textLoadingInvalid")
+        }
+        _ = try WorkflowLanguageMessageForm.memoryBudgetBytes(node.parameters)
+        // Inputs can be connected later. Check just the declared request controls here.
+        let capability = contract.capability
+        let turns = try WorkflowLanguageMessageForm.messages(node.parameters["messagesJSON"]?.string ?? "",
+                                                             images: [], videos: [])
+        if let turns, turns.isEmpty || !contract.orderedMessages || !(node.parameters["task"]?.string ?? "").isEmpty {
+            throw WorkflowIssue("Invalid message sequence.", code: "workflow.issue.orderedMessageConflict")
+        }
+        try capability.validate(TextRequest(prompt: "", maxTokens: output,
+            temperature: Float(temperature), topP: Float(topP),
+            execution: .init(profile: capability.profile, maximumPromptTokens: input),
+            messages: turns, loadingStrategy: loading))
+    }
+
     static func makeLanguage(id: String, title: String, visual: Bool,
                              skipsPriorReasoningForNewQuery: Bool = false) -> WorkflowOperation {
         let tokens = tokenDefaults(visual: visual)

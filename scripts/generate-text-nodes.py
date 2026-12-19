@@ -14,6 +14,7 @@ RESOURCES = MODELS / "Resources"
 CATALOG = RESOURCES / "release-model-catalog.json"
 INDEX = MODELS / "TextNodeIndex.generated.swift"
 BACKEND = Path("Backends/MLX/Sources/DMLXBackend/TextFileIndex.generated.swift")
+TEXT_MODULES = Path("ModelNodes/TextModules")
 # Registered contracts. A declaration can select one but cannot supply a new implementation.
 FACTORIES = {
     "qwen2": ({"d.model.language"}, {4}, False),
@@ -533,7 +534,14 @@ def registration_digest(entry, declarations):
     return hashlib.sha256(json.dumps([recipe_digest(entry), adapter], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def check_publications(folder, entries, rows, require_review):
+def module_registration_digest(entry, module):
+    """Developer review pin for a compiled adapter. Withdrawal preserves its contract."""
+    immutable = {k: v for k, v in module.items() if k != "offered"}
+    return hashlib.sha256(json.dumps([registration_digest(entry, {}), immutable],
+                                     sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_publications(folder, entries, rows, modules, require_review):
     # Separate input: never written by --write, even when a catalog and its stamp are edited together.
     history = read(folder / "published-recipes.json")
     check(history["releases"] and history["releases"][0]["source"] == "59b6fbcc9edc4910483005f2680dd626030add92",
@@ -549,12 +557,9 @@ def check_publications(folder, entries, rows, require_review):
             check(any(previous == item.get("catalogSHA256") for item in history["releases"]),
                   "unreviewed previous catalog: pin its registrations before replacing it")
     definitions = {n["id"]: n for n, *_ in rows}
-    modules = {e["id"]: d for e, d in image_modules(root, entries)}
     current = {e["id"]: registration_digest(e, definitions) for e in entries}
-    for ident, module in modules.items():
-        immutable = {k: v for k, v in module.items() if k != "offered"}
-        current[ident] = hashlib.sha256(json.dumps([current[ident], immutable], sort_keys=True,
-                                                  separators=(",", ":")).encode()).hexdigest()
+    for entry, module in modules:
+        current[entry["id"]] = module_registration_digest(entry, module)
     seen = set()
     for release in history["releases"]:
         added = release["added"]
@@ -742,6 +747,28 @@ def check_klein(entry, languages, q8):
           f"{ident}: image source mismatch")
 
 
+def check_module_files(entry, module):
+    ident, files = entry["id"], entry["files"]
+    check(isinstance(files, list) and files and
+          hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+          == module["filesSHA256"], f"{ident}: module digest")
+    paths = set()
+    directories = set()
+    for f in files:
+        check(isinstance(f, dict) and set(f) == {"path", "size", "digestAlgorithm", "sha256"},
+              f"{ident}: invalid module fields")
+        key = f["path"].casefold()
+        parts = key.split("/")
+        parents = {"/".join(parts[:i]) for i in range(1, len(parts))}
+        check(all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*", part) for part in f["path"].split("/"))
+              and key not in paths and key not in directories and paths.isdisjoint(parents)
+              and type(f["size"]) is int and 0 < f["size"] <= 16 * 1024**3
+              and f["digestAlgorithm"] == "sha256" and re.fullmatch("[a-f0-9]{64}", f["sha256"]),
+              f"{ident}: invalid module file")
+        paths.add(key)
+        directories.update(parents)
+
+
 def image_modules(root, entries):
     """Data-only registration. Executable factories must separately be compiled into D."""
     seen = set()
@@ -768,21 +795,7 @@ def image_modules(root, entries):
               and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", e["repository"])
               and all(segment not in (".", "..") for segment in e["repository"].split("/")) and e["title"].strip(),
               f"{ident}: module binding")
-        files = e["files"]
-        check(files and hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-              == d["filesSHA256"], f"{ident}: module digest")
-        paths = set()
-        for f in files:
-            check(set(f) == {"path", "size", "digestAlgorithm", "sha256"}, f"{ident}: invalid module fields")
-            name = f["path"]
-            parts = name.split("/")
-            key = name.casefold()
-            check(all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*", part) for part in parts)
-                  and not any(key == a or key.startswith(a + "/") or a.startswith(key + "/") for a in paths)
-                  and type(f["size"]) is int and 0 < f["size"] <= 16 * 1024**3
-                  and f["digestAlgorithm"] == "sha256" and re.fullmatch("[a-f0-9]{64}", f["sha256"]),
-                  f"{ident}: invalid module file")
-            paths.add(key)
+        check_module_files(e, d)
         check((d["backendID"], d["filesSHA256"]) not in seen, f"{ident}: duplicate module files")
         if d["offered"]:
             version, first = engines.setdefault(d["backendID"], (d["version"], ident))
@@ -790,6 +803,120 @@ def image_modules(root, entries):
                   f"{d['backendID']}: conflicting implementation versions for {first} ({version}) and {ident} ({d['version']})")
         seen.add((d["backendID"], d["filesSHA256"]))
         yield e, d
+
+
+# The tuple order is the Swift memberwise initializer order. Identity and
+# manifest pins are checked here, never passed as extra constructor arguments.
+TEXT_STRINGS = ("backendID", "version", "operation", "device", "precision")
+TEXT_LIMITS = ("maximumPromptTokens", "maximumOutputTokens", "contextTokens", "defaultInput", "defaultOutput")
+TEXT_SAMPLING = ("temperature", "topP")
+TEXT_FLAGS = ("orderedMessages", "rewrite", "layered")
+TEXT_CONTRACT = TEXT_STRINGS + TEXT_LIMITS + TEXT_SAMPLING + TEXT_FLAGS
+
+
+def check_text_contract(ident, d):
+    keys = {"contractVersion", "identity", "filesSHA256", "offered", *TEXT_CONTRACT}
+    check(isinstance(d, dict) and set(d) == keys and type(d["contractVersion"]) is int
+          and d["contractVersion"] == 1, f"{ident}: invalid text module contract")
+    for key in ("offered", *TEXT_FLAGS):
+        check(type(d[key]) is bool, f"{ident}: invalid {key}")
+    for key in TEXT_LIMITS:
+        check(type(d[key]) is int and 0 < d[key] < 2**63, f"{ident}: invalid {key}")
+    context = d["contextTokens"]
+    check(d["defaultInput"] <= d["maximumPromptTokens"] < context
+          and d["defaultOutput"] <= d["maximumOutputTokens"] < context
+          and d["defaultInput"] + d["defaultOutput"] <= context, f"{ident}: invalid text token budget")
+    check(type(d["temperature"]) in (int, float) and 0 <= d["temperature"] <= 2,
+          f"{ident}: invalid temperature")
+    check(type(d["topP"]) in (int, float) and 0 < d["topP"] <= 1, f"{ident}: invalid topP")
+    for key in ("backendID", "version", "operation"):
+        check(isinstance(d[key], str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_+.-]{0,100}", d[key]),
+              f"{ident}: invalid {key}")
+    check(d["device"] in ("CPU", "GPU"), f"{ident}: invalid device")
+    check(isinstance(d["precision"], str) and re.fullmatch(PRECISION_MARK, d["precision"]),
+          f"{ident}: invalid precision")
+    check(re.fullmatch(r"d\.(?:model|text)\.[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*", d["operation"])
+          and d["operation"] != "d.text.rewrite"
+          and all(d["operation"] not in ops for ops, _, _ in FACTORIES.values()),
+          f"{ident}: invalid or reserved text operation")
+
+
+def check_text_module(path, entry, d, languages, shared):
+    ident = path.parent.name
+    check_text_contract(ident, d)
+    required = {"id", "provenance", "workflowProfileID", "workflowIdentity", "revision", "repository",
+                "title", "files", "acquisitionDisclosure", "modelSpec", "memoryGuidance"}
+    check(entry is not None and required <= entry.keys() <= required | {"preparation", "localPreparedOnly"}
+          and entry["provenance"] == (TEXT_MODULES / ident / "module.json").as_posix()
+          and entry["workflowProfileID"] == d["operation"]
+          and entry["workflowIdentity"] == d["identity"] == "text:" + entry["revision"]
+          and re.fullmatch("[0-9a-f]{40}", entry["revision"])
+          and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", entry["repository"])
+          and all(p not in (".", "..") for p in entry["repository"].split("/"))
+          and entry.get("preparation", "none") == "none" and entry.get("localPreparedOnly", False) is False,
+          f"{ident}: text module binding")
+    files = entry["files"]
+    check(len(files) <= 16384 and all(len(f["path"]) < 1024 and
+          all(len(part) <= 255 for part in f["path"].split("/")) for f in files),
+          f"{ident}: invalid text module inventory")
+    check_module_files(entry, d)
+    disclosure = entry["acquisitionDisclosure"]
+    for key in [f"modelManagement.catalog.{ident}.{field}" for field in ("memory", "spec")] + [
+            disclosure["summaryKey"]] + [c["summaryKey"] for c in disclosure["components"]]:
+        check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
+              f"{ident}: text module localization missing: {key}")
+    check_module_materials(entry, d, languages, shared)
+    for label in (entry["title"], entry["modelSpec"], entry["memoryGuidance"],
+                  *(lang[f"modelManagement.catalog.{ident}.{key}"] for lang in languages for key in ("spec", "memory"))):
+        check(label.strip() and not commercial_claim(label), f"{ident}: invalid text module label")
+
+
+def text_modules(root, entries, qwen_ids, images, languages, shared):
+    """Resolve both sides of the join, including withdrawn identities."""
+    folder = root / TEXT_MODULES
+    check(not folder.is_symlink(), "unsafe TextModules directory")
+    pending = {e["id"]: e for e in entries if e["id"] not in qwen_ids and
+               (e.get("workflowIdentity", "").startswith("text:") or
+                e.get("provenance", "").startswith(TEXT_MODULES.as_posix() + "/"))}
+    reserved = set(FACTORIES) | {m["backendID"] for _, m in images}
+    versions, contracts, inventories = {}, {}, {}
+    sizes = {}
+    for path in sorted(folder.glob("*/module.json")):
+        ident = path.parent.name
+        check(ident not in {"sm-music", "sm-sfx", "medium"} and ident not in qwen_ids,
+              f"{ident}: reserved descriptor")
+        check(re.fullmatch("[a-z0-9][a-z0-9.-]{0,79}", ident) and path.name == "module.json"
+              and not path.parent.is_symlink() and not path.is_symlink() and path.is_file(),
+              f"unsafe module path: {path}")
+        entry = pending.pop(ident, None)
+        try:
+            module = read(path)
+            check_text_module(path, entry, module, languages, shared)
+        except (KeyError, TypeError, AttributeError, IndexError, OSError) as exc:
+            raise ValueError(f"{ident}: malformed text module: {exc}") from exc
+        engine, version, operation = (module[k] for k in ("backendID", "version", "operation"))
+        check(engine not in reserved, f"{ident}: reserved backendID {engine}")
+        previous, first = versions.setdefault(engine, (version, ident))
+        check(previous == version, f"{engine}: conflicting implementation versions for {first} ({previous}) "
+              f"and {ident} ({version}); register a separate backendID and operation")
+        contract = tuple(module[k] for k in TEXT_CONTRACT)
+        previous, first = contracts.setdefault(operation, (contract, ident))
+        check(previous == contract, f"{operation}: conflicting text contracts for {first} and {ident}")
+        inventory = tuple(sorted((f["path"], f["sha256"]) for f in entry["files"]))
+        first = inventories.setdefault((engine, inventory), ident)
+        check(first == ident, f"{engine}: duplicate module files for {first} and {ident}")
+        for f in entry["files"]:
+            check(sizes.setdefault(f["sha256"], f["size"]) == f["size"],
+                  f"{ident}: conflicting size for {f['path']}")
+        yield entry, module
+    check(not pending, f"missing text modules: {sorted(pending)}")
+
+
+def text_registration(entry, module):
+    fields = [f"{k}: {quote(entry[k])}" for k in ("id", "repository", "revision", "title")]
+    fields.extend(f"{k}: {quote(module[k])}" for k in TEXT_STRINGS)
+    fields.extend(f"{k}: {json.dumps(module[k])}" for k in ("offered", *TEXT_LIMITS, *TEXT_SAMPLING, *TEXT_FLAGS))
+    return "        .init(" + ", ".join(fields) + ")"
 
 
 def generate(root, *, require_review=False):
@@ -812,19 +939,23 @@ def generate(root, *, require_review=False):
             check(len({row[index][field] for row in rows}) == len(rows), f"duplicate {field}")
     check(len({(n["factory"], json.dumps(sorted(e["files"], key=lambda f: f["path"]), sort_keys=True))
                for n, e, _, _ in rows}) == len(rows), "duplicate manifest contents for a factory")
-    # Non-text entries are still authored in the release document. Preserve their
-    # relative order, historic definitions and all existing installation IDs.
+    # Rebuild only Qwen projections. Independent text modules, like image
+    # modules, have developer-authored catalog entries, even when withdrawn.
     document = read(root / CATALOG)
     check(document["schemaVersion"] == 1, CATALOG)
     original = document["entries"]
-    entries = [e for e in original if not e.get("workflowIdentity", "").startswith("text:")]
+    qwen_ids = {e["id"] for _, e, *_ in rows}
+    check(len({e["id"] for e in original}) == len(original), "duplicate catalog ID")
+    entries = [e for e in original if e["id"] not in qwen_ids or
+               not e.get("workflowIdentity", "").startswith("text:")]
     for node, entry, _, _ in sorted(rows, key=lambda row: row[0]["catalogIndex"]):
         check(node["catalogIndex"] <= len(entries), node["id"])
         entries.insert(node["catalogIndex"], entry)
     ids = {e["id"] for e in entries}
     identities = [e["workflowIdentity"] for e in entries if e.get("workflowIdentity")]
-    text_revisions = {e["revision"] for _, e, _, _ in rows}
-    check(len(text_revisions) == len(rows) and not any(
+    text_entries = [e for e in entries if e.get("workflowIdentity", "").startswith("text:")]
+    text_revisions = {e["revision"] for e in text_entries}
+    check(len(text_revisions) == len(text_entries) and not any(
         e["revision"] in text_revisions and not e.get("workflowIdentity","").startswith("text:")
         for e in entries), "ambiguous text revision across adapter families")
     check(len(ids) == len(entries) and {e["id"] for e in original} <= ids and
@@ -844,7 +975,10 @@ def generate(root, *, require_review=False):
     rows.sort(key=lambda row: row[0]["profileIndex"])
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
            for n, e, _, _ in rows if n["orderedMessages"]]
-    images = check_image_contracts(root, document, languages)
+    shared = {}
+    images = check_image_contracts(root, document, languages, shared=shared)
+    image_adapters = list(image_modules(root, entries))
+    text_adapters = list(text_modules(root, entries, qwen_ids, image_adapters, languages, shared))
     dev = read(root / BACKEND.parent / "Resources/flux2-dev-model.json")
     dev_entry = next(e for e in entries if e["revision"] == dev["revision"] and e["repository"] == dev["repository"])
     dev_offer = str(dev.get("offered", True)).lower()
@@ -854,8 +988,8 @@ def generate(root, *, require_review=False):
             ("id", e["id"]), ("repository", e["repository"]), ("revision", e["revision"]), ("title", e["title"]),
             ("backendID", d["backendID"]), ("version", d["version"]), ("recipe", d["recipe"]),
             ("operation", d["operation"]), ("device", d["device"]), ("precision", d["precision"])
-        ]) + f', offered: {str(d["offered"]).lower()})' for e, d in image_modules(root, entries))
-    check_publications(folder, entries, rows, require_review)
+        ]) + f', offered: {str(d["offered"]).lower()})' for e, d in image_adapters)
+    check_publications(folder, entries, rows, image_adapters + text_adapters, require_review)
     descriptors = ",\n".join(
         f'        .init(id: {quote(e["id"])}, repository: {quote(e["repository"])}, revision: {quote(e["revision"])}, '
         f'title: {quote(title)}, offered: {str(offered).lower()}, scaleCheckedAt: {quote(date)}, q8: {str(e.get("imageProfile") is not None).lower()})'
@@ -875,7 +1009,9 @@ def generate(root, *, require_review=False):
         + f"    public static let offered = {dev_offer}\n}}\n"
         + "\npublic struct KleinRegistration: Sendable {\n"
         + "    public let id, repository, revision, title: String\n    public let offered: Bool\n    public let scaleCheckedAt: String\n    public let q8: Bool\n"
-        + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n",
+        + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n"
+        + "\nextension CompiledTextRegistration {\n    public static let all: [CompiledTextRegistration] = [\n"
+        + ",\n".join(text_registration(e, d) for e, d in text_adapters) + "\n    ]\n}\n",
         BACKEND: HEADER + "extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
         + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
@@ -887,7 +1023,7 @@ def generate(root, *, require_review=False):
     }
 
 
-def check_image_contracts(root, catalog, languages=None):
+def check_image_contracts(root, catalog, languages=None, *, shared=None):
     """Join the release projections to the backends by repository and revision."""
     entries = [e for e in catalog["entries"] if (e.get("workflowIdentity") or "").startswith("image:")]
     if languages is None:
@@ -895,7 +1031,8 @@ def check_image_contracts(root, catalog, languages=None):
         languages = [read(loc / name)["strings"] for name in ("en.json", "zh-Hans.json")]
     pending = {(e["repository"], e["revision"]): e for e in entries}
     check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
-    shared = {}
+    if shared is None:
+        shared = {}
     for entry, module in image_modules(root, entries):
         check(pending.pop((entry["repository"], entry["revision"]), None) == entry, "module collision")
         d = entry["acquisitionDisclosure"]
@@ -995,7 +1132,9 @@ def check_image_contracts(root, catalog, languages=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="Write outputs. Review any catalog change before pinning.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="Write outputs. Review any catalog change before pinning.")
+    mode.add_argument("--review", action="store_true", help="Check publications, generated files and release digest (default).")
     args = parser.parse_args()
     outputs = generate(ROOT, require_review=not args.write)
     for path, output in outputs.items():

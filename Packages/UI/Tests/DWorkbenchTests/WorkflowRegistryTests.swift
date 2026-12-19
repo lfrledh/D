@@ -196,6 +196,183 @@ struct WorkflowRegistryTests {
         #expect(services.publishedParents.last == [])
     }
 
+    private func registration(_ revision: String = "a", ordered: Bool = false,
+                              rewrite: Bool = false, layered: Bool = false) -> CompiledTextRegistration {
+        .init(id: "fixture-" + revision, repository: "fixture/text", revision: String(repeating: revision, count: 40),
+              title: "Fixture text", backendID: "fixture.text", version: "1.0", operation: "fixture.generate",
+              device: layered ? "gpu" : "cpu", precision: "fp16", offered: revision != "b",
+              maximumPromptTokens: 96, maximumOutputTokens: 48, contextTokens: 112,
+              defaultInput: 80, defaultOutput: 20, temperature: 0.4, topP: 0.8,
+              orderedMessages: ordered, rewrite: rewrite, layered: layered)
+    }
+
+    private func textRegistry(_ models: [CompiledTextRegistration]) throws -> WorkflowRegistry {
+        let operations = WorkflowLanguageOperations.compiledOperations(models) + [WorkflowTextOperations.textRewrite]
+        return try WorkflowRegistry(operations: operations) { node in
+            if node.operationID == "d.text.rewrite" {
+                return models.first { node.parameters["modelID"] == .text("text:" + $0.revision) }
+            }
+            return models.first { $0.operation == node.operationID }
+        }
+    }
+
+    @Test func compiledTextSharesOneOperationWithoutRebindingSavedWeights() throws {
+        let a = registration(), b = registration("b")
+        let registry = try textRegistry([a, b])
+        #expect(registry.definitions.filter { $0.id == a.operation }.count == 1)
+        let definition = try #require(registry.operation(a.operation)?.definition)
+        #expect(definition.inputs.map(\.id) == ["task", "content"])
+        #expect(definition.outputs.map(\.id) == ["output", "raw"])
+        #expect(definition.fields.map(\.id) == ["task", "outputMode", "maximumPromptTokens",
+            "maximumOutputTokens", "temperature", "topP", "modelID", "memoryBudgetGiB", "loadingStrategy"])
+        var draft = definition.makeNode()
+        #expect(registry.definition(for: draft)?.outputs.first?.kinds == [.text])
+        #expect(draft.parameters["modelID"] == .text(""))
+        #expect(draft.parameters["maximumPromptTokens"] == .integer(80))
+        #expect(draft.parameters["maximumOutputTokens"] == .integer(20))
+        #expect(draft.parameters["temperature"] == .decimal(0.4))
+        #expect(draft.parameters["topP"] == .decimal(0.8))
+        try registry.validate(draft)
+        for model in [a, b] {
+            draft.parameters["modelID"] = .text("text:" + model.revision)
+            let saved = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(draft))
+            try registry.validate(saved)
+            #expect(saved == draft)
+        }
+        draft.parameters["modelID"] = .text("text:other")
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        #expect(WorkflowLanguageOperations.compiledOperations([a, registration("b", ordered: true)]).isEmpty)
+    }
+
+    @Test func compiledTextRejectsUndeclaredControlsAndOutOfBudgetValues() throws {
+        let model = registration()
+        let registry = try textRegistry([model])
+        let draft = try node(model.operation, in: registry)
+        for key in ["seed", "toolsJSON", "messagesJSON", "thinking", "preserveThinking", "reasoningEffort",
+                    "thinkingBudgetTokens", "chatTemplateOverride", "topK", "minP", "presencePenalty",
+                    "repetitionPenalty", "minimumPixels", "maximumPixels", "maximumVideoFrames",
+                    "device", "precision", "rewrite", "unknown"] {
+            var invalid = draft
+            invalid.parameters[key] = .text("")
+            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+        }
+        for key in draft.parameters.keys {
+            var incomplete = draft
+            incomplete.parameters.removeValue(forKey: key)
+            #expect(throws: WorkflowIssue.self) { try registry.validate(incomplete) }
+        }
+        let cases: [(String, WorkflowScalar)] = [
+            ("maximumPromptTokens", .integer(0)), ("maximumPromptTokens", .integer(Int.max)),
+            ("maximumOutputTokens", .integer(0)), ("maximumOutputTokens", .integer(33)),
+            ("temperature", .decimal(-0.1)), ("temperature", .decimal(.greatestFiniteMagnitude)),
+            ("temperature", .integer(1)), ("topP", .decimal(0)), ("topP", .decimal(1.01)),
+            ("topP", .decimal(.leastNonzeroMagnitude)), ("memoryBudgetGiB", .integer(Int.max)),
+            ("memoryBudgetGiB", .integer(-1)), ("loadingStrategy", .text("ssdLayered")),
+            ("outputMode", .text("response"))
+        ]
+        for (key, value) in cases {
+            var invalid = draft
+            invalid.parameters[key] = value
+            #expect(throws: WorkflowIssue.self) { try registry.validate(invalid) }
+        }
+        for port in ["images", "video"] {
+            #expect(throws: WorkflowIssue.self) {
+                try registry.validateInputs([:], node: draft, connectedPorts: [port])
+            }
+        }
+        var boundary = draft
+        boundary.parameters["maximumPromptTokens"] = .integer(96)
+        boundary.parameters["maximumOutputTokens"] = .integer(16)
+        try registry.validate(boundary)
+        boundary.parameters["maximumPromptTokens"] = .integer(97)
+        boundary.parameters["maximumOutputTokens"] = .integer(1)
+        #expect(throws: WorkflowIssue.self) { try registry.validate(boundary) }
+        boundary.parameters["maximumPromptTokens"] = .integer(1)
+        boundary.parameters["maximumOutputTokens"] = .integer(49)
+        #expect(throws: WorkflowIssue.self) { try registry.validate(boundary) }
+    }
+
+    @Test func compiledTextAllowsOnlyDeclaredOrderedText() throws {
+        let model = registration(ordered: true)
+        let registry = try textRegistry([model])
+        var draft = try node(model.operation, in: registry)
+        draft.parameters["modelID"] = .text("text:" + model.revision)
+        draft.parameters["task"] = .text("")
+        draft.parameters["messagesJSON"] = .text(#"[{"role":"user","parts":[{"type":"text","text":"one"}]},{"role":"assistant","parts":[{"type":"text","text":"two"}]},{"role":"user","parts":[{"type":"text","text":"three"}]}]"#)
+        try registry.validate(draft)
+        draft.parameters["messagesJSON"] = .text(#"[{"role":"user","parts":[{"type":"image","index":0}]}]"#)
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+    }
+
+    @Test func compiledTextJSONUsesWorkflowParserAndKeepsRawOutput() async throws {
+        let model = registration(ordered: true, layered: true)
+        let registry = try textRegistry([model])
+        let operation = try #require(registry.operation(model.operation))
+        var draft = operation.definition.makeNode()
+        draft.parameters["modelID"] = .text("text:" + model.revision)
+        draft.parameters["loadingStrategy"] = .text("ssdLayered")
+        var missingBudget = draft
+        missingBudget.parameters.removeValue(forKey: "memoryBudgetGiB")
+        #expect(throws: WorkflowIssue.self) { try registry.validate(missingBudget) }
+        var unsupported = draft
+        unsupported.parameters["messagesJSON"] = .text("[]")
+        #expect(throws: WorkflowIssue.self) { try registry.validate(unsupported) }
+        draft.parameters["outputMode"] = .text("response")
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        draft.parameters["outputMode"] = .text("json")
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        draft.dataConfiguration = .init(schema: .asset(.image))
+        #expect(registry.definition(for: draft)?.outputs.map(\.id) == ["raw"])
+        #expect(throws: StructuredTextError.self) { try registry.validate(draft) }
+        draft.dataConfiguration = .init(schema: .boolean)
+        #expect(registry.definition(for: draft)?.outputs.first?.kinds == [.boolean])
+        let inputs: [String: WorkflowValue] = ["task": .data(.text("task")), "content": .data(.text("content"))]
+        try registry.validateInputs(inputs, node: draft, connectedPorts: ["task", "content"])
+        let services = RegistryServices()
+        services.languageResult = "true"
+        let result = try await operation.execute(.init(node: draft, stepID: UUID(), inputs: inputs), services)
+        guard case .outputs(let outputs) = result else { Issue.record("Missing language outputs"); return }
+        #expect(outputs["output"] == .data(.boolean(true)))
+        #expect(outputs["raw"]?.asset?.kind == .text)
+        #expect(services.generatedNode == draft)
+        #expect(services.languageTask == "task" && services.languageContent == "content")
+        services.languageResult = "not JSON"
+        do {
+            _ = try await operation.execute(.init(node: draft, stepID: UUID(), inputs: inputs), services)
+            Issue.record("Invalid JSON reached downstream")
+        } catch let failure as WorkflowOutputValidationFailure {
+            #expect(failure.raw.kind == .text)
+            #expect(failure.end.cause == .invalidOutput)
+        }
+    }
+
+    @Test func compiledRewriteRequiresOptInAndChecksTheSameLimits() throws {
+        let model = registration(rewrite: true)
+        let registry = try textRegistry([model])
+        var draft = try node("d.text.rewrite", in: registry)
+        draft.parameters["modelID"] = .text("text:" + model.revision)
+        // Existing large budgets must be rejected, never clamped to the new defaults.
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+        let projected = try #require(registry.definition(for: draft))
+        #expect(projected.fields.first { $0.id == "loadingStrategy" }?.kind == .choice(["automatic", "resident"]))
+        draft = projected.makeNode()
+        draft.parameters["modelID"] = .text("text:" + model.revision)
+        try registry.validate(draft)
+        let disabled = try textRegistry([registration()])
+        #expect(throws: WorkflowIssue.self) { try disabled.validate(draft) }
+        draft.parameters["maximumOutputTokens"] = .integer(33)
+        #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
+    }
+
+    @Test func legacyQwenStillAcceptsResponseAndOmittedOptionalControls() throws {
+        for id in [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
+            var legacy = try node(id, in: .standard)
+            legacy.parameters["outputMode"] = .text("response")
+            for key in WorkflowLanguageMessageForm.optionalFields { legacy.parameters.removeValue(forKey: key) }
+            try WorkflowRegistry.standard.validate(legacy)
+        }
+    }
+
     @Test func topPRejectsZeroButAcceptsPositiveUnitValues() throws {
         let registry = WorkflowRegistry.standard
         var rewrite = try node("d.text.rewrite", in: registry)
@@ -362,7 +539,17 @@ struct WorkflowRegistryTests {
     private(set) var publishedParents: [[WorkflowAssetReference]] = []
     private(set) var generatedNode: WorkflowNode?
 
-    func readText(_ reference: WorkflowAssetReference) async throws -> String { "fixture text" }
+    var languageResult: String?
+    private(set) var languageTask: String?
+    private(set) var languageContent: String?
+    func generateLanguage(task: String, content: String?, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference {
+        guard languageResult != nil else { throw WorkflowIssue("Missing fixture result") }
+        generatedNode = context.node
+        languageTask = task
+        languageContent = content
+        return reference(kind: .text)
+    }
+    func readText(_ reference: WorkflowAssetReference) async throws -> String { languageResult ?? "fixture text" }
     func verifyAsset(_ reference: WorkflowAssetReference) async throws {}
 
     func publishText(
