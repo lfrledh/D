@@ -83,7 +83,7 @@ git diff --exit-code
 
 ### 最终产品源码上的同一增量
 
-F 为 `a26d8aa2f706397f9a7fb183962e5addc5128993`。本机隔离提交 `abe6fb225c5ebe48d62f2884f7f1c35ac6672c61`，应得树 `e645d46b8ed4e42311b6797abd44370539fba4fc`。F 新增草稿恢复等文字使 B4 原补丁的两个末尾上下文不匹配。按原增量各加 19 项，无其他重写。仓库根目录执行以下子 Shell，先指定 REPLAY 为外盘证据目录下全新空目录。只用独立索引，未接管产品文件。可将所得树导入另一隔离源码副本，核对生成器并运行演练。请勿把演练索引用于产品提交。
+F 为 `6f897ce9b1a39726eb12a83835cdf0c76b74e955`。本机隔离提交 `fa65c7853f90dc5dc1f72d3f6f227223faf82cff`，应得树 `58d7c5b5e8cb3996567d688ce906cab4b4cff9ed`。F 新增草稿恢复等文字使 B4 原补丁的两个末尾上下文不匹配。按原增量各加 19 项，无其他重写。仓库根目录执行以下子 Shell，先指定 REPLAY 为外盘证据目录下全新空目录。只用独立索引，未接管产品文件。可将所得树导入另一隔离源码副本，核对生成器并运行演练。请勿把演练索引用于产品提交。
 
 ```sh
 (
@@ -91,7 +91,7 @@ set -e
 export GIT_INDEX_FILE="${REPLAY:?}/index"
 test ! -e "$GIT_INDEX_FILE"
 A=6a94adb75948f3790df9ec55b11df24c70af270f
-F=a26d8aa2f706397f9a7fb183962e5addc5128993
+F=6f897ce9b1a39726eb12a83835cdf0c76b74e955
 inc=docs/investigations/D-1.0-NONVISUAL-R5/stories260K.patch.gz
 git read-tree "$A"
 gzip -dc "$inc" | git apply --cached -
