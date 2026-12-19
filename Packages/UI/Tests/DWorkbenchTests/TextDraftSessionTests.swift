@@ -200,6 +200,22 @@ struct TextDraftSessionTests {
         #expect(selected.selectedText == "中")
     }
 
+    @Test func incompleteRewritesRemainReadableButCannotBeAccepted() async throws {
+        for (body, reason) in [("partial", "length"), ("  ", "stop"), ("uncertain", "unknown")] {
+            let engine = ImmediateTextDraftEngine(outputs: [.textDelta(body)],
+                outcome: .completed(.init(metadata: ["stopReason": reason])))
+            let subject = TextDraftSession(document: try TextDraftDocument(text: "original"), engine: engine, backendID: "fixture")
+            let selection = try subject.selection(inUTF16: NSRange(location: 0, length: 8))
+            do {
+                try await subject.requestRewrite(selection: selection, instruction: "Improve", model: model)
+                Issue.record("Unexpected rewrite offered")
+            } catch TextDraftError.noAcceptableCandidate {}
+            #expect(subject.partialText == body)
+            #expect(!subject.canAcceptCandidate)
+            #expect(subject.document.text == "original")
+        }
+    }
+
     @Test func acceptedCandidateOnlyReplacesSelectionAndCanBeUndoneOnce() async throws {
         let engine = ImmediateTextDraftEngine(outputs: [.textDelta("better")])
         let subject = TextDraftSession(document: try TextDraftDocument(text: "before old after"), engine: engine, backendID: "fixture")

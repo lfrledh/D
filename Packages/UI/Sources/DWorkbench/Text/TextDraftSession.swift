@@ -14,6 +14,8 @@ public final class TextDraftSession {
     public private(set) var isCancelling = false
     public private(set) var errorMessage: String?
 
+    // A failed validation can still be published as a recoverable partial result.
+    @ObservationIgnored private(set) var rejectedRewrite: (InferenceRequest, InferenceResult)?
     private let engine: any InferenceEngine
     private let backendID: String
     private var activeRun: InferenceRun?
@@ -95,6 +97,7 @@ public final class TextDraftSession {
 
         candidate = nil
         executionRecord = nil
+        rejectedRewrite = nil
         partialText = ""
         errorMessage = nil
         runningSelection = selection
@@ -172,11 +175,19 @@ public final class TextDraftSession {
             if let localError { throw localError }
             switch outcome {
             case .completed(let result):
-                if let response = result.textResponse {
-                    guard response.finishReason != .incomplete, response.toolCalls.isEmpty,
-                          response.finalText == replacement else { throw TextDraftError.noAcceptableCandidate }
+                // Legacy text-only engines report termination in metadata. A
+                // structured response must agree with both the stream and metadata.
+                let stop = result.metadata["stopReason"]
+                let response = result.textResponse
+                let validResponse = response.map {
+                    $0.finishReason == .stop && $0.toolCalls.isEmpty && $0.finalText == replacement
+                } ?? true
+                guard !replacement.isEmpty || response != nil else { throw TextDraftError.emptyReplacement }
+                guard validResponse, stop == nil || stop == "stop",
+                      !replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    rejectedRewrite = (request, result)
+                    throw TextDraftError.noAcceptableCandidate
                 }
-                guard !replacement.isEmpty else { throw TextDraftError.emptyReplacement }
                 candidate = TextRewriteCandidate(runID: run.id, selection: selection,
                                                  replacement: replacement, request: request, result: result, backendID: backendID,
                                                  executionRecord: executionRecord)

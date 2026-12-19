@@ -1537,7 +1537,13 @@ public struct DualWorkbenchView: View {
     }
     private func useNode(_ node: WorkflowNode) {
         guard !quickOwnerIsChanging else { issueValue = WorkflowIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }
-        guard let controller = canvasModel.projectSession.workflow else { return }
+        guard entry == .workflow, !canvasModel.projectSession.isChangingProject,
+              quickModel.projectSession.currentStore === quick.store,
+              let controller = canvasModel.projectSession.workflow,
+              controller.graph?.nodes.contains(node) == true else {
+            issueValue = WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
+            return
+        }
         // Connected values are not silently guessed from stale history; the graph is untouched.
         guard controller.graph?.connections.contains(where: { $0.targetNode == node.id }) != true else {
             issueValue = WorkflowIssue("此节点包含连线输入。请先把所需结果存为素材，再在快速界面显式选择；未忽略连线或修改原节点。", code: "refinement.shell.connectedInput"); return
@@ -1547,7 +1553,11 @@ public struct DualWorkbenchView: View {
             issueValue = WorkflowIssue("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")
             return
         }
-        guard quick.useSettings(node) else { return }
+        guard quick.useSettings(node) else {
+            issueValue = WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
+                                       arguments: quick.errorArguments)
+            return
+        }
         applySelectedModelToChat(); navigate(to: .quick)
     }
     private func store(for projectID: UUID, instanceID: UUID? = nil) async throws -> ProjectStore {

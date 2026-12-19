@@ -1001,11 +1001,27 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let selection = try editor.selection(inUTF16: NSRange(location: 0, length: text.utf16.count))
         try checkCancellation()
         reportProgress(.init("rewritingPreview"))
-        try await editor.requestRewrite(selection: selection, instruction: p["instruction"]?.string ?? "",
-            model: binding.reference, temperature: Float(p["temperature"]?.decimal ?? 0.7), topP: Float(p["topP"]?.decimal ?? 0.95),
-            loadingStrategy: try WorkflowLanguageMessageForm.loadingStrategy(p),
-            memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
-            loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
+        do {
+            try await editor.requestRewrite(selection: selection, instruction: p["instruction"]?.string ?? "",
+                model: binding.reference, temperature: Float(p["temperature"]?.decimal ?? 0.7), topP: Float(p["topP"]?.decimal ?? 0.95),
+                loadingStrategy: try WorkflowLanguageMessageForm.loadingStrategy(p),
+                memoryBudgetBytes: try WorkflowLanguageMessageForm.memoryBudgetBytes(p),
+                loadingSelection: p["loadingStrategy"] == .text("automatic") ? .automatic : nil)
+        } catch TextDraftError.noAcceptableCandidate {
+            guard let (request, result) = editor.rejectedRewrite else { throw TextDraftError.noAcceptableCandidate }
+            let truncated = result.metadata["stopReason"] == "length" || result.textResponse?.finishReason == .length
+            let end = WorkflowLanguageEnd(truncated ? .length : .invalidOutput)
+            let content = WorkflowLanguageContent(rawText: result.textResponse?.rawText ?? editor.partialText,
+                response: result.textResponse, end: end)
+            guard !content.rawText.isEmpty else { throw TextDraftError.noAcceptableCandidate }
+            lastLanguageContent = (context.stepID, content)
+            languageContentChanged(context.stepID, content)
+            pending[context.stepID] = Publication(id: UUID(), data: Data(), mediaType: WorkflowTextResponseFile.mediaType,
+                metadata: .init(), parents: parents, request: request,
+                details: ["modelIdentity": binding.identity, "backend": binding.backendID], languageContent: content)
+            do { return try await publish(context) }
+            catch var error as WorkflowSaveFailure { error.languageEnd = end; throw error }
+        }
         try checkCancellation()
         guard let candidate = editor.candidate else { throw WorkflowIssue("后端没有返回可发布文字。", code: "workflow.issue.missingPublishableText") }
         pending[context.stepID] = Publication(id: UUID(), data: Data(candidate.replacement.utf8), mediaType: "text/plain",

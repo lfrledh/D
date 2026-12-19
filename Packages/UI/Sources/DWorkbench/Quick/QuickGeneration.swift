@@ -257,7 +257,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         case .decimal: if let value = Double(text), value.isFinite { state.drafts[index].node.parameters[key] = .decimal(value) }
         default: return
         }
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     public func load() async {
         guard !isLoaded, !isLoading else { return }
@@ -308,7 +308,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     public func resumeMediaDraft(_ captured: QuickDraft) throws {
         guard isLoaded, allowsSubmission(), !isRunning, !isImporting, saveIssue == nil, pendingSaveRunID == nil,
-              let category = QuickCategory.category(for: captured.node.operationID), category == .audio || category == .image,
+              let category = QuickCategory.category(for: captured.node.operationID), !switchPausesAutosave,
               state.drafts.first(where: { $0.id == captured.id }) == captured else {
             throw WorkflowIssue("This creation has changed. Select it again.", code: "quick.audio.draftChanged")
         }
@@ -318,6 +318,21 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         next.navigation = navigation; next.selectedDraftID = captured.id
         try acceptSelection(next)
     }
+    private func blankDraft(_ definition: WorkflowOperationDefinition, modelID: String, id: String) -> QuickDraft {
+        var node = definition.makeNode { key, fallback in creationText(key, fallback) }
+        node.title = creationText("workflow.operation." + definition.id + ".title", definition.title)
+        node.parameters["modelID"] = .text(modelID)
+        if definition.quickAudio != nil { node.parameters["promptText"] = .text("") }
+        // The text field remains editable; no output from a previous model is reused.
+        if WorkflowModelRoutes.isLanguage(definition.id) { node.parameters["outputMode"] = .text("text") }
+        if WorkflowModelRoutes.isImage(definition.id) { node.parameters["count"] = .integer(1) }
+        return QuickDraft(id: id, node: node)
+    }
+
+    private func canFill(_ draft: QuickDraft, blank: QuickDraft) -> Bool {
+        draft == blank && (editedDrafts[draft.id] ?? 0) <= persistedEditGeneration &&
+            !state.runs.contains { $0.draft.id == draft.id }
+    }
     private func selecting(operationID: String, modelID: String, preserveHistorical: Bool) -> QuickCreationState? {
         var state = self.state
         guard isLoaded, let operation = WorkflowRegistry.standard.operation(operationID),
@@ -325,14 +340,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let key = operationID + "|" + modelID
         if !state.drafts.contains(where: { $0.id == key }) {
             guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return nil }
-            var node = operation.definition.makeNode { key, fallback in creationText(key, fallback) }
-            node.title = creationText("workflow.operation." + operationID + ".title", operation.definition.title)
-            node.parameters["modelID"] = .text(modelID)
-            if operation.definition.quickAudio != nil { node.parameters["promptText"] = .text("") }
-            // The text field remains editable; no output from a previous model is reused.
-            if WorkflowModelRoutes.isLanguage(operationID) { node.parameters["outputMode"] = .text("text") }
-            if WorkflowModelRoutes.isImage(operationID) { node.parameters["count"] = .integer(1) }
-            state.drafts.append(.init(id: key, node: node))
+            state.drafts.append(blankDraft(operation.definition, modelID: modelID, id: key))
         }
         var navigation = state.navigation ?? navigationFromExistingDrafts()
         if let family = QuickCategory.category(for: operationID) {
@@ -344,7 +352,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     public func setParameter(_ key: String, value: WorkflowScalar, draftID: String) {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }), key != "modelID" else { return }
-        state.drafts[index].node.parameters[key] = value; scheduleSave()
+        state.drafts[index].node.parameters[key] = value; scheduleSave(edited: draftID)
     }
     /// Replace only this captured draft's six sampler fields and their numeric editor text.
     /// Missing values stay absent on undo of a legacy draft.
@@ -359,7 +367,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             state.drafts[index].node.parameters[key] = values[key]
             state.drafts[index].fieldText[key] = fieldText[key]
         }
-        scheduleSave()
+        scheduleSave(edited: draftID)
         return true
     }
     public func setAudioDurationSeconds(_ text: String, draftID: String) {
@@ -369,7 +377,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if let frames = QuickAudioPresentation.frames(seconds: text) {
             state.drafts[index].node.parameters["durationFrames"] = .integer(frames)
         }
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     public func canRetry(_ run: QuickRunRecord) -> Bool {
         allowsSubmission() && isLoaded && !isRunning && saveIssue == nil && pendingSaveRunID == nil &&
@@ -377,15 +385,15 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     public func setAttempts(_ count: Int, draftID: String) {
         guard (1...8).contains(count), let index = state.drafts.firstIndex(where: { $0.id == draftID }) else { return }
-        state.drafts[index].attempts = count; scheduleSave()
+        state.drafts[index].attempts = count; scheduleSave(edited: draftID)
     }
     public func setDataConfiguration(_ value: WorkflowDataConfiguration?, draftID: String) {
         guard let index = state.drafts.firstIndex(where: { $0.id == draftID }) else { return }
-        state.drafts[index].node.dataConfiguration = value; scheduleSave()
+        state.drafts[index].node.dataConfiguration = value; scheduleSave(edited: draftID)
     }
     public func setInput(_ port: String, value: WorkflowValue?, draftID: String) {
         guard isLoaded, let index = state.drafts.firstIndex(where: { $0.id == draftID }) else { return }
-        state.drafts[index].inputs[port] = value; scheduleSave()
+        state.drafts[index].inputs[port] = value; scheduleSave(edited: draftID)
     }
     /// The panel and Store can suspend while a different draft or input is selected.
     /// Commit the whole imported batch only against the state captured before opening it.
@@ -419,7 +427,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             }
             state.drafts[index].inputs[port.id] = .asset(asset)
         }
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     public func inputAssetItems(port: WorkflowPortDefinition, draftID: String) throws -> [WorkflowDataItem] {
         guard let draft = state.drafts.first(where: { $0.id == draftID }),
@@ -441,7 +449,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             throw WorkflowIssue("输入已改变；原有输入未清空。", port: port.id, code: "quick.failure.inputChangedOriginalRetained")
         }
         state.drafts[index].inputs[port.id] = nil
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     public func moveInputAsset(_ itemID: String, by offset: Int, port: WorkflowPortDefinition, draftID: String) throws {
         let index = try editableAssetListIndex(port: port, draftID: draftID)
@@ -451,7 +459,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               items.indices.contains(source + offset) else { return }
         items.swapAt(source, source + offset)
         state.drafts[index].inputs[port.id] = .data(.list(element: .asset(kind), items: items))
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     public func removeInputAsset(_ itemID: String, port: WorkflowPortDefinition, draftID: String) throws {
         let index = try editableAssetListIndex(port: port, draftID: draftID)
@@ -461,7 +469,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         items.remove(at: source)
         state.drafts[index].inputs[port.id] = items.isEmpty ? nil :
             .data(.list(element: .asset(kind), items: items))
-        scheduleSave()
+        scheduleSave(edited: draftID)
     }
     private func editableAssetListIndex(port: WorkflowPortDefinition, draftID: String) throws -> Int {
         guard isLoaded, state.selectedDraftID == draftID, port.assetListKind != nil,
@@ -499,16 +507,31 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if WorkflowModelRoutes.isImage(node.operationID), !(1...8).contains(node.parameters["count"]?.integer ?? 1) {
             error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return false
         }
-        guard var state = selecting(operationID: node.operationID, modelID: model, preserveHistorical: true) else { return false }
-        guard let index = state.drafts.firstIndex(where: { $0.id == state.selectedDraftID }) else { return false }
-        state.drafts[index].node = node; state.drafts[index].inputs = inputs
-        if WorkflowModelRoutes.isImage(node.operationID) {
-            state.drafts[index].attempts = node.parameters["count"]?.integer ?? 1
-            state.drafts[index].node.parameters["count"] = .integer(1)
-        }
-        state.drafts[index].fieldText = [:]
-        do { try acceptSelection(state); return true }
-        catch { report(error); return false }
+        do {
+            guard allowsSubmission(), !switchPausesAutosave, !isRunning, !isImporting,
+                  saveIssue == nil, pendingSaveRunID == nil,
+                  let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition,
+                  var next = selecting(operationID: node.operationID, modelID: model, preserveHistorical: true),
+                  let index = next.drafts.firstIndex(where: { $0.id == next.selectedDraftID }) else {
+                throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+            }
+            let target = next.drafts[index]
+            var incoming = QuickDraft(id: target.id, node: node, inputs: inputs)
+            if WorkflowModelRoutes.isImage(node.operationID) {
+                incoming.attempts = node.parameters["count"]?.integer ?? 1
+                incoming.node.parameters["count"] = .integer(1)
+            }
+            var blank = blankDraft(definition, modelID: model, id: target.id)
+            blank.node.id = target.node.id
+            if !canFill(target, blank: blank) {
+                try appendProjectDraft(incoming)
+            } else {
+                incoming.node.id = UUID()
+                next.drafts[index] = incoming
+                try acceptSelection(next)
+            }
+            return true
+        } catch { report(error); return false }
     }
     public struct ImageTransferReceipt: Sendable {
         public let draftID: String
@@ -530,13 +553,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               operation.definition.fields.contains(where: { $0.id == "promptText" }) else {
             throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
-        var node = operation.definition.makeNode { key, fallback in creationText(key, fallback) }
-        node.title = creationText("workflow.operation." + node.operationID + ".title", operation.definition.title)
-        node.id = expected.node.id
-        node.parameters["modelID"] = .text(modelID)
-        node.parameters["count"] = .integer(1)
-        var fresh = QuickDraft(id: expected.id, node: node)
-        let empty = expected == fresh && (expected.node.parameters["promptText"]?.string ?? "").isEmpty
+        var fresh = blankDraft(operation.definition, modelID: modelID, id: expected.id)
+        fresh.node.id = expected.node.id
+        let empty = canFill(expected, blank: fresh)
         fresh.node.parameters["promptText"] = .text(text)
         let id: String
         if empty, let index = state.drafts.firstIndex(where: { $0.id == expected.id }) {
@@ -554,7 +573,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     /// draft. The caller still owns source validation; this owner controls writes.
     /// A failed flush retains this one draft and uses the ordinary save retry.
     @discardableResult public func appendProjectDraft(_ source: QuickDraft) throws -> String {
-        guard allowsSubmission(), isLoaded, !isRunning, !isImporting,
+        guard allowsSubmission(), isLoaded, !isRunning, !isImporting, !switchPausesAutosave,
               pendingSaveRunID == nil, saveIssue == nil,
               let category = QuickCategory.category(for: source.node.operationID) else {
             throw WorkflowIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching")
@@ -563,7 +582,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         copy.id = UUID().uuidString; copy.node.id = UUID()
         var next = state
         next.drafts.append(copy); next.selectedDraftID = copy.id
-        var navigation = next.navigation ?? .init(selected: category)
+        var navigation = next.navigation ?? navigationFromExistingDrafts()
         navigation.selected = category; navigation.lastDrafts[category.rawValue] = copy.id
         next.navigation = navigation
         try acceptSelection(next)
@@ -584,8 +603,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         if hasUnwrittenChanges { schedulePendingSave() }
     }
 
-    private func scheduleSave() {
+    @ObservationIgnored private var editedDrafts: [String: UInt64] = [:]
+    private func scheduleSave(edited: String? = nil) {
         editGeneration &+= 1
+        if let edited { editedDrafts[edited] = editGeneration }
         schedulePendingSave()
     }
     private func schedulePendingSave() {

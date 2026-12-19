@@ -408,6 +408,30 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test func canvasSettingsPreserveUnsavedImageDraftAfterReopen() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev")
+        let id = try #require(quick.draft?.id)
+        let asset = try await store.publishWorkflowAsset(data: imageData(), mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "ref", operationID: "d.asset.import").record.reference
+        quick.setParameter("promptText", value: .text("A"), draftID: id)
+        quick.setInput("ref", value: .asset(asset), draftID: id)
+        let original = try #require(quick.draft)
+        var node = original.node
+        node.parameters["promptText"] = .text("B")
+        #expect(quick.useSettings(node))
+        #expect(quick.draft?.id != original.id)
+        #expect(quick.draft?.inputs.isEmpty == true)
+        #expect(quick.state.drafts.contains(original))
+        try await quick.flush(); try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.quickCreationState()
+        #expect(saved.drafts.contains(original))
+        #expect(saved.drafts.first { $0.id == saved.selectedDraftID }?.node.parameters["promptText"] == .text("B"))
+        #expect(await engine.requests.isEmpty)
+        try await reopened.close()
+    }
+
     @Test func newImageAndLanguageRoutesKeepQuickCandidateAndJSONControls() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         for route in [WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38] {
@@ -596,6 +620,7 @@ struct QuickGenerationTests {
         let (store, engine, quick, canvas) = try await fixture()
         let png = try PNGFixture.png()
         let reference = try await store.importWorkflowPNG(png, name: "Reference").record.reference
+        var originals = [QuickDraft]()
         for operation in ["d.image.generate", WorkflowModelRoutes.fluxDev] {
             let definition = try #require(WorkflowRegistry.standard.operation(operation)?.definition)
             let field = try #require(definition.fields.first { $0.id == "referenceAutoFit" })
@@ -612,7 +637,8 @@ struct QuickGenerationTests {
             try await canvas.insertQuickSettings(draft, target: target)
             let copied = try #require(canvas.selectedNode)
             #expect(copied.parameters["referenceAutoFit"] == .flag(true))
-            quick.useSettings(copied)
+            originals.append(draft)
+            #expect(quick.useSettings(copied))
             #expect(quick.draft?.node.parameters["referenceAutoFit"] == .flag(true))
             #expect(quick.draft?.inputs["ref"] == nil)
             let restoredID = try #require(quick.draft?.id)
@@ -630,8 +656,9 @@ struct QuickGenerationTests {
         let archive = try #require(workflow.archive)
         let savedNodes = archive.graphs.flatMap(\.nodes)
         let drafts = state.drafts.filter { WorkflowModelRoutes.isImage($0.node.operationID) }
-        #expect(drafts.count == 2)
-        for draft in drafts {
+        #expect(drafts.count == 4)
+        for original in originals { #expect(drafts.contains(original)) }
+        for draft in drafts where !originals.contains(draft) {
             #expect(savedNodes.first { $0.operationID == draft.node.operationID }?.parameters["referenceAutoFit"] == .flag(true))
             #expect(draft.node.parameters["referenceAutoFit"] == .flag(true))
             #expect(draft.inputs["ref"] == .asset(reference))
