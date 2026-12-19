@@ -3434,6 +3434,10 @@ extension ProjectStore {
 
     public func workflowState() throws -> WorkflowStoredState {
         try checkLocation(); try verifyUnchangedManifest()
+        return try readWorkflowState(for: manifest)
+    }
+
+    private func readWorkflowState(for manifest: ProjectManifest) throws -> WorkflowStoredState {
         guard let pointer = manifest.workflowSnapshot else { return .init(archive: WorkflowArchive(revision: emptyWorkflowRevision)) }
         guard pointer.byteCount > 0, pointer.byteCount <= 32 * 1_024 * 1_024,
               PitchSourceIdentity.isDigest(pointer.sha256) else { throw WorkflowIssue("流程快照索引无效。", code: "project.failure.workflowSnapshotIndexInvalid") }
@@ -4802,6 +4806,7 @@ extension ProjectStore {
     func saveChatState(_ state: ChatState, expectedRevision: UInt64,
                        afterPublication: (@Sendable () throws -> Void)?) throws -> UInt64 {
         try checkLocation(); try state.validate()
+        try verifyUnchangedManifest()
         let expectedBytes = chatValidatedBytes
         let read = try readChatState()
         let previous = read.state
@@ -4929,6 +4934,7 @@ extension ProjectStore {
                 return token
             }
         }
+        try verifyUnchangedManifest()
         value.revision = previous.revision
         let data: Data
         if ownPublishedFailure, let existing = read.bytes, try encoder.encode(value) == existing {
@@ -5269,8 +5275,8 @@ extension ProjectStore {
 
     // A recovery snapshot is only used to build a new, independent backup.
     // It never authorizes an update to this project's write baseline.
-    private func portableArchive(_ archive: WorkflowArchive) throws -> ([ProjectAsset], [ProjectBackupInput], Data) {
-        let known = Dictionary(uniqueKeysWithValues: manifest.assets.map { ($0.id, $0) })
+    private func portableArchive(_ archive: WorkflowArchive, detached: ProjectManifest? = nil) throws -> ([ProjectAsset], [ProjectBackupInput], Data) {
+        let known = Dictionary(uniqueKeysWithValues: (detached ?? manifest).assets.map { ($0.id, $0) })
         var assets: [ProjectAsset] = [], files: [ProjectBackupInput] = []
         var missing: [String] = []
         for record in archive.assets {
@@ -5285,7 +5291,18 @@ extension ProjectStore {
                 continue
             }
             guard AssetLocationFiles.hash(data) == record.reference.sha256 else { throw ProjectStoreError.externalModification }
-            let source = try assetURL(for: asset)
+            // Do not populate AssetInputs in a project owned by another writer.
+            let source: URL
+            var scoped: AssetFileLocation?
+            if detached == nil { source = try assetURL(for: asset) }
+            else if let locations = asset.fileLocations,
+                    let location = locations.locations.first(where: { $0.id == locations.preferredLocationID }),
+                    location.role != .projectCopy {
+                scoped = location
+                source = try AssetLocationFiles.withResolved(location) { $0 }
+            } else {
+                source = rootURL.appendingPathComponent(asset.relativePath)
+            }
             // Physical placement is local to this restored copy; logical asset IDs,
             // media metadata, request snapshots and provenance remain unchanged.
             if asset.metadata.audio?.origin != .microphone {
@@ -5293,8 +5310,10 @@ extension ProjectStore {
             } // A microphone original keeps its checked Audio/<id>/source.caf location and origin.
             asset.jobID = nil; asset.fileLocations = nil
             assets.append(asset)
-            files.append(.init(relativePath: asset.relativePath, sourceURL: source, data: nil,
-                sha256: record.reference.sha256, byteCount: UInt64(data.count)))
+            var input = ProjectBackupInput(relativePath: asset.relativePath, sourceURL: source, data: nil,
+                sha256: record.reference.sha256, byteCount: UInt64(data.count))
+            input.scopedSource = scoped
+            files.append(input)
         }
         guard missing.isEmpty else {
             throw WorkflowIssue("Missing required assets: " + missing.joined(separator: ", "),
@@ -5355,11 +5374,21 @@ extension ProjectStore {
         return .init(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
     }
 
-    func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?) throws -> ProjectBackupPlan {
+    func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?, allowDetached: Bool = false) throws -> ProjectBackupPlan {
         guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
-        try checkLocation(); try verifyUnchangedManifest(); try Task.checkCancellation()
+        try checkLocation(); try Task.checkCancellation()
+        let detached: ProjectManifest?
+        do {
+            try verifyUnchangedManifest()
+            detached = nil
+        } catch ProjectStoreError.externalModification where allowDetached && recovery != nil {
+            // Only our previously validated state can supply a rescue. Never adopt
+            // the other writer's manifest, advance our revision or clear a receipt.
+            detached = pendingManifest?.value ?? self.manifest
+        }
+        let manifest = detached ?? self.manifest
         if let recovery {
-            guard pendingManifest == nil, chatPendingBytes == nil, recovery.revision == expectedChatRevision else {
+            guard (detached != nil || pendingManifest == nil), chatPendingBytes == nil, recovery.revision == expectedChatRevision else {
                 throw ProjectStoreError.externalModification
             }
             try recovery.validate()
@@ -5368,13 +5397,13 @@ extension ProjectStore {
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
               captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
         let chat = recovery ?? recoveringForkEvidence(captured.state)
-        let stored = try workflowState()
+        let stored = try readWorkflowState(for: manifest)
         guard let archive = stored.archive else {
             throw WorkflowIssue(stored.readOnlyReason ?? "The source workflow archive could not be interpreted.",
                                 code: "chat.issue.backupWorkflowUnavailable")
         }
         let selection = try ChatSessionArchiveSelection.make(state: chat, archive: archive, sessionID: sessionID)
-        let (assets, packaged, archiveData) = try portableArchive(selection.archive)
+        let (assets, packaged, archiveData) = try portableArchive(selection.archive, detached: detached)
         var files = packaged
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Test the next real save, including slash escaping and revision digit growth.
@@ -5420,9 +5449,11 @@ extension ProjectStore {
         let revisions = Set(selection.archive.assets.compactMap { $0.request?.model.revision })
         let dependencies = try ModelCatalog.entries().filter { revisions.contains($0.revision) }
             .map { ProjectBackupModelDependency(catalogID: $0.id, revision: $0.revision, files: $0.files) }
-        try verifyUnchangedManifest()
+        if detached == nil { try verifyUnchangedManifest() }
         guard try readChatState().bytes == captured.bytes else { throw ProjectStoreError.externalModification }
-        return .init(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
+        var plan = ProjectBackupPlan(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
+        if detached != nil { plan.detachedFrom = rootURL }
+        return plan
     }
 
     /// Restore into a new independent instance; historical content references retain logical identity.

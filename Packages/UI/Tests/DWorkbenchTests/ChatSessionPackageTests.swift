@@ -97,6 +97,62 @@ struct ChatSessionPackageTests {
         #expect(try Data(contentsOf: url) == bytes)
         try await store.close()
     }
+    @Test func r5ConflictRescuesOnlyRequiredAttachments() async throws {
+        let (root, store, chat) = try await fixture()
+        let id = try chat.newSession()
+        let required = try await store.publishWorkflowAsset(data: Data("required".utf8), mediaType: "text/plain",
+            name: "needed", operationID: "fixture").record.reference
+        let extra = try await store.publishWorkflowAsset(data: Data("other".utf8), mediaType: "text/plain",
+            name: "unrelated", operationID: "fixture").record.reference
+        _ = try await chat.addAttachment(required, name: "needed", sessionID: id)
+        try await chat.flush()
+        var manifest = await store.snapshot()
+        manifest.name = "Changed"
+        let path = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let changed = try ProjectFiles.manifestData(manifest)
+        try changed.write(to: path, options: .atomic)
+        try chat.updateDraft("retain this edit", sessionID: id)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.flush() }
+        let backup = root.appendingPathComponent("recover.dbackup")
+        let requiredFile = store.rootURL.appendingPathComponent(try #require(manifest.assets.first { $0.id == required.assetID }).relativePath)
+        let extraFile = store.rootURL.appendingPathComponent(try #require(manifest.assets.first { $0.id == extra.assetID }).relativePath)
+        let away = root.appendingPathComponent("needed-offline")
+        try FileManager.default.moveItem(at: requiredFile, to: away)
+        try FileManager.default.moveItem(at: extraFile, to: root.appendingPathComponent("extra-offline"))
+        do {
+            _ = try await chat.exportSessionPackage(sessionID: id, to: backup)
+            Issue.record("missing input accepted")
+        } catch let error as WorkflowIssue {
+            #expect(error.code == "project.failure.requiredArchiveAssets")
+        }
+        #expect(!FileManager.default.fileExists(atPath: backup.path))
+        try FileManager.default.moveItem(at: away, to: requiredFile)
+        let inside = store.rootURL.appendingPathComponent("invalid.dbackup")
+        await #expect(throws: ProjectStoreError.self) { _ = try await chat.exportSessionPackage(sessionID: id, to: inside) }
+        #expect(!FileManager.default.fileExists(atPath: inside.path))
+        let receipt = try await chat.exportSessionPackage(sessionID: id, to: backup)
+        #expect(receipt == nil && chat.hasUnwrittenChanges)
+        #expect(try Data(contentsOf: path) == changed)
+        try await store.close(preserveExternalChanges: true)
+        let url = root.appendingPathComponent("recover.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: url)
+        let restored = try await ProjectStore.open(at: url)
+        var snapshot = try await restored.chatState()
+        #expect(snapshot.sessions.first?.draft == "retain this edit")
+        #expect(try await restored.workflowText(required) == "required")
+        #expect(await restored.snapshot().assets.map(\.id) == [required.assetID])
+        snapshot.sessions[0].draft += " and continue"
+        _ = try await restored.saveChatState(snapshot, expectedRevision: snapshot.revision)
+        let next = root.appendingPathComponent("second.dbackup")
+        _ = try await restored.createBackup(at: next)
+        try await restored.close()
+        let nextURL = root.appendingPathComponent("second.dproject")
+        _ = try await ProjectStore.restoreBackup(at: next, to: nextURL)
+        let reopened = try await ProjectStore.open(at: nextURL)
+        #expect(try await reopened.chatState().sessions.first?.draft == "retain this edit and continue")
+        #expect(try await reopened.workflowText(required) == "required")
+        try await reopened.close()
+    }
     @Test func microphoneOriginalAndTranscriptRestoreWithRealOrigin() async throws {
         let (root, store, chat) = try await fixture()
         let capture = try await store.reserveAudioCapture(name: "recorded fixture")

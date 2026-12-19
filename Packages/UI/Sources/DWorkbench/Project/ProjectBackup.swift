@@ -8,6 +8,8 @@ public struct ProjectBackupInput: Sendable {
     public let data: Data?
     public let sha256: String
     public let byteCount: UInt64
+    // Resolved only for the duration of the verified transfer, never serialized.
+    var scopedSource: AssetFileLocation?
     public init(relativePath: String, sourceURL: URL?, data: Data?, sha256: String, byteCount: UInt64) {
         self.relativePath = relativePath; self.sourceURL = sourceURL; self.data = data
         self.sha256 = sha256; self.byteCount = byteCount
@@ -39,6 +41,7 @@ public struct ProjectBackupPlan: Sendable {
     public let projectID: UUID
     public let revision: UInt64
     public let files: [ProjectBackupInput]
+    var detachedFrom: URL?
     public let modelDependencies: [ProjectBackupModelDependency]
     public let missing: [String]
     public init(projectID: UUID, revision: UInt64, files: [ProjectBackupInput],
@@ -543,6 +546,9 @@ private extension ProjectBackup {
         let manifest = try makeManifest(plan, allowIncomplete: allowIncomplete)
         let parent = try directory(target.deletingLastPathComponent())
         defer { Darwin.close(parent) }
+        let excluded = try plan.detachedFrom.map { try directory($0) }
+        defer { if let excluded { Darwin.close(excluded) } }
+        if let excluded { try ProjectStore.requireExternalParent(parent, outside: excluded) }
         try absent(target.lastPathComponent, in: parent)
         for input in plan.files where input.sourceURL != nil {
             let source = try absolute(input.sourceURL!)
@@ -589,21 +595,26 @@ private extension ProjectBackup {
                     }
                     try write(data, to: output)
                 } else if let sourceURL = input.sourceURL {
-                    let source = try sourceFile(sourceURL)
-                    defer { Darwin.close(source) }
-                    let before = try identity(source)
-                    guard before.size >= 0, UInt64(before.size) == input.byteCount else {
-                        throw ProjectBackupError.integrity(input.relativePath)
+                    func copyVerified(_ sourceURL: URL) throws {
+                        let source = try sourceFile(sourceURL)
+                        defer { Darwin.close(source) }
+                        let before = try identity(source)
+                        guard before.size >= 0, UInt64(before.size) == input.byteCount else {
+                            throw ProjectBackupError.integrity(input.relativePath)
+                        }
+                        let copied = try transfer(source, to: output, expectedSize: input.byteCount)
+                        try checkpoint(index)
+                        guard copied == input.sha256,
+                              try identity(source) == before,
+                              try digestFile(source, expectedSize: input.byteCount) == input.sha256,
+                              try identity(source) == before else { throw ProjectBackupError.integrity(input.relativePath) }
+                        let current = try sourceFile(sourceURL)
+                        defer { Darwin.close(current) }
+                        guard try identity(current) == before else { throw ProjectBackupError.integrity(input.relativePath) }
                     }
-                    let copied = try transfer(source, to: output, expectedSize: input.byteCount)
-                    try checkpoint(index)
-                    guard copied == input.sha256,
-                          try identity(source) == before,
-                          try digestFile(source, expectedSize: input.byteCount) == input.sha256,
-                          try identity(source) == before else { throw ProjectBackupError.integrity(input.relativePath) }
-                    let current = try sourceFile(sourceURL)
-                    defer { Darwin.close(current) }
-                    guard try identity(current) == before else { throw ProjectBackupError.integrity(input.relativePath) }
+                    if let scoped = input.scopedSource {
+                        try AssetLocationFiles.withResolved(scoped, copyVerified)
+                    } else { try copyVerified(sourceURL) }
                 }
                 guard fsync(output) == 0 else { throw io("sync backup file") }
             } catch {
@@ -634,6 +645,7 @@ private extension ProjectBackup {
         try checkPublicationRoute(parent: parent, parentURL: target.deletingLastPathComponent(),
                                   stagingParent: staging.fd, stagingURL: staging.url,
                                   stage: stage, stageName: stageName, stageIdentity: ownedStage)
+        if let excluded { try ProjectStore.requireExternalParent(parent, outside: excluded) }
         guard renameatx_np(staging.fd, stageName, parent, target.lastPathComponent, UInt32(RENAME_EXCL)) == 0 else {
             let failure = errno
             if failure == EEXIST { throw ProjectBackupError.alreadyExists(target.path) }

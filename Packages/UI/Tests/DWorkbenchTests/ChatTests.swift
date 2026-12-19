@@ -2015,6 +2015,27 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func r5ManifestConflictProtectsBothSidecars() async throws {
+        let (store, _, _) = try await fixture()
+        let chat = try await store.chatState()
+        let quick = try await store.quickCreationState()
+        let url = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        var other = await store.snapshot()
+        other.name += " changed"
+        let bytes = try ProjectFiles.manifestData(other)
+        try bytes.write(to: url, options: .atomic)
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.saveChatState(chat, expectedRevision: chat.revision)
+        }
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.saveQuickCreationState(quick, expectedRevision: quick.revision)
+        }
+        #expect(try await store.chatState() == chat)
+        #expect(try await store.quickCreationState() == quick)
+        #expect(try Data(contentsOf: url) == bytes)
+        try await store.close(preserveExternalChanges: true)
+    }
+
     enum ManifestScenario: CaseIterable, Sendable { case normal, interrupted, externallyEdited }
 
     @Test(arguments: ManifestScenario.allCases)
@@ -2052,11 +2073,30 @@ struct ChatTests {
                 changed.name = "External edit"
                 let external = try ProjectFiles.manifestData(changed)
                 try external.write(to: url, options: .atomic)
-                await #expect(throws: ProjectStoreError.externalModification) {
-                    _ = try await live.exportSessionPackage(sessionID: id, to: backup)
-                }
+                let receipt = try await live.exportSessionPackage(sessionID: id, to: backup)
+                #expect(receipt == nil) // An independent rescue cannot authorize in-place retirement.
                 #expect(try Data(contentsOf: url) == external)
-                #expect(!FileManager.default.fileExists(atPath: backup.path))
+                _ = try await ProjectBackup.verify(at: backup)
+                let independent = folder.appendingPathComponent("local.dproject")
+                _ = try await ProjectStore.restoreBackup(at: backup, to: independent)
+                let rescued = try await ProjectStore.open(at: independent)
+                var editable = try await rescued.chatState()
+                #expect(editable.sessions.first?.attempts.first?.output == output)
+                #expect(try await rescued.workflowText(output) == text)
+                editable.sessions[0].draft = "continue independently"
+                _ = try await rescued.saveChatState(editable, expectedRevision: editable.revision)
+                try await rescued.close()
+                let resumed = try await ProjectStore.open(at: independent)
+                #expect(try await resumed.chatState().sessions[0].draft == "continue independently")
+                let second = folder.appendingPathComponent("again.dbackup")
+                _ = try await resumed.createBackup(at: second)
+                try await resumed.close()
+                let last = folder.appendingPathComponent("again.dproject")
+                _ = try await ProjectStore.restoreBackup(at: second, to: last)
+                let checked = try await ProjectStore.open(at: last)
+                #expect(try await checked.workflowText(output) == text)
+                #expect(try await checked.chatState().sessions[0].draft == "continue independently")
+                try await checked.close()
                 #expect(await owner.snapshot() == manifest)
                 #expect(try await owner.chatState() == original)
                 #expect(live.hasUnwrittenChanges && live.saveIssueCode == "project.failure.chatRecordSizeLimit")
@@ -2070,6 +2110,16 @@ struct ChatTests {
                 #expect(await runtime.requests.count == 1)
                 try await owner.close(preserveExternalChanges: true)
                 #expect(try Data(contentsOf: url) == external)
+                let other = try await ProjectStore.open(at: owner.rootURL)
+                #expect(await other.snapshot().name == "External edit")
+                var alternate = try await other.chatState()
+                alternate.sessions[0].draft = "external continuation"
+                _ = try await other.saveChatState(alternate, expectedRevision: alternate.revision)
+                try await other.close()
+                let verified = try await ProjectStore.open(at: owner.rootURL)
+                #expect(try await verified.chatState().sessions[0].draft == "external continuation")
+                try await verified.close()
+                #expect(await runtime.requests.count == 1)
                 return
             }
         }

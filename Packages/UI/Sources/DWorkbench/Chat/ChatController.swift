@@ -455,12 +455,16 @@ public enum ChatGenerationPhase: String, Sendable {
 
     @discardableResult
     public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws -> RecoveryReceipt? {
-        if saveIssueCode != "project.failure.chatRecordSizeLimit" {
+        let recoverable = ["project.failure.chatRecordSizeLimit", "files.error.projectChanged"]
+        if !recoverable.contains(saveIssueCode ?? "") {
             let captured = mutation
             let plan: ProjectBackupPlan?
             do { plan = try await sessionBackupPlan(sessionID: sessionID) }
             catch let issue as WorkflowIssue where issue.code == "project.failure.chatRecordSizeLimit" &&
                 saveIssueCode == issue.code { plan = nil }
+            catch ProjectStoreError.externalModification where saveIssueCode == "files.error.projectChanged" {
+                plan = nil
+            }
             if let plan {
                 let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
                 guard mutation == captured, !hasUnwrittenChanges else {
@@ -502,17 +506,21 @@ public enum ChatGenerationPhase: String, Sendable {
             try requireReadable()
             try requirePublishedChatResults()
             guard mutation == captured, !switchPausesAutosave, allowsSubmission(),
-                  saveIssueCode == "project.failure.chatRecordSizeLimit", writingRevision == nil else {
+                  recoverable.contains(saveIssueCode ?? ""), writingRevision == nil else {
                 throw WorkflowIssue("聊天已改变，请重新导出会话包。", code: "chat.error.exportChanged")
             }
         }
         try checkSnapshot()
         let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: diskRevision,
-                                                         recovery: state)
+                                                         recovery: state, allowDetached: true)
+        guard saveIssueCode == "project.failure.chatRecordSizeLimit" || plan.detachedFrom != nil else {
+            throw ProjectStoreError.externalModification
+        }
         try checkSnapshot()
         let receipt = try await ProjectBackup.create(plan, at: destination)
         try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: plan)
         try checkSnapshot()
+        guard plan.detachedFrom == nil else { return nil }
         return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
             revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan, needsReload: true)
     }
