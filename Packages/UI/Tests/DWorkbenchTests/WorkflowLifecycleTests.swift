@@ -2298,6 +2298,36 @@ extension WorkflowLifecycleTests {
         #expect(choices.map { $0.path.last?.slot } == ["then", "otherwise"])
         #expect(choices.map { $0.resolution.isAutomatic } == [true, false])
         #expect(choices.allSatisfy { $0.resolution.identity == "text:fixture" })
+
+        // Identical IDs in sibling bodies must not cause an automatic choice to pin
+        // its sibling, nor may a later default rewrite a persisted selection.
+        let editing = try #require(c.rootGraph)
+        let oldDefaults = ["op:d.model.language": "text:fixture"]
+        let newDefaults = ["op:d.model.language": "text:new"]
+        let upstream = try WorkflowScopePlanner.rebuild(graph: editing, selection: .through(flag.id),
+                                                        modelDefaults: oldDefaults)
+        #expect(upstream.steps.map { $0.node.id } == [flag.id])
+        let oldPlan = try WorkflowScopePlanner.rebuild(graph: editing, selection: .through(branch.id),
+                                                       modelDefaults: oldDefaults)
+        let saved = try JSONEncoder().encode(oldPlan)
+        let updated = try WorkflowScopePlanner.rebuild(graph: editing, selection: .through(branch.id),
+                                                       modelDefaults: newDefaults)
+        func modelIDs(_ plan: WorkflowPlan) throws -> [String] {
+            let step = try #require(plan.steps.first { $0.node.id == branch.id })
+            guard case .branch(_, let yes, let no) = step.kind else {
+                Issue.record("Missing branch in scoped plan")
+                return []
+            }
+            return try [yes, no].map { body in
+                let node = try #require(body.steps.first { $0.node.id == model.id })
+                return try #require(node.node.parameters["modelID"]?.string)
+            }
+        }
+        let restored = try JSONDecoder().decode(WorkflowPlan.self, from: saved)
+        #expect(try modelIDs(plan) == ["", "text:fixture"])
+        #expect(try modelIDs(updated) == ["text:new", "text:fixture"])
+        #expect(try modelIDs(restored) == ["text:fixture", "text:fixture"])
+        #expect(c.rootGraph == editing)
         try await c.close(); try await store.close()
     }
 
