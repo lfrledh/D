@@ -50,7 +50,7 @@ public final class ModelLibraryModel {
         let intent = queueOnly ?? snapshot?.holdsNewDownloads
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
-        guard !entries.isEmpty, entries.allSatisfy({ !$0.localPreparedOnly && acquisitionCatalog.contains($0) }) else {
+        guard !entries.isEmpty, entries.allSatisfy({ $0.acceptsDownload && acquisitionCatalog.contains($0) }) else {
             errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
             return
         }
@@ -1032,7 +1032,7 @@ extension ModelLibraryModel {
                                   catalog: [ModelCatalogEntry]) -> ModelCatalogEntry? {
         guard let choice = WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity),
               WorkflowRegistry.standard.operation(operationID)?.definition.modelKind == choice.kind else { return nil }
-        let matches = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && !$0.localPreparedOnly && WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
+        let matches = catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) && $0.acceptsDownload && WorkflowModelRoutes.supports($0, operationID: operationID, identity: identity) }
         return matches.count == 1 ? matches.first : nil
     }
 

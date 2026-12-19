@@ -2090,7 +2090,7 @@ extension ModelLibrary {
         do {
         for (entry, recipe) in recipes {
             let catalogID = entry.id
-            guard !entry.localPreparedOnly else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.", presentationCode: "model.failure.localRecipeOnly") }
+            guard entry.acceptsDownload else { throw ModelLibraryError.unavailable("This fixed recipe accepts local files only.", presentationCode: "model.failure.localRecipeOnly") }
             let existing = existingResource(catalogID: catalogID, recipe: recipe)
             let id: ModelID
             if let existing {

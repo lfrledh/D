@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile pinned text registrations. No downloads, imports of node code or automatic re-pinning."""
 import argparse
+import datetime
 import hashlib
 import json
 import math
@@ -415,7 +416,121 @@ def definition(root, path, languages, frozen):
     return node, entry, spec, f"        {quote(rev)}: [{table}]"
 
 
-def generate(root):
+def registration_digest(entry, declarations):
+    """Pin executor and typed recipe in addition to the legacy installation seal."""
+    node = declarations.get(entry["id"])
+    adapter = ([node["factory"], node["bits"], node["orderedMessages"],
+                node.get("additionalOperations", []), profile_identity(node["id"], entry["repository"], entry["revision"])]
+               if node else [entry.get("imageProfile"), entry.get("provenance")])
+    return hashlib.sha256(json.dumps([recipe_digest(entry), adapter], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_publications(folder, entries, rows, require_review):
+    # Separate input: never written by --write, even when a catalog and its stamp are edited together.
+    history = read(folder / "published-recipes.json")
+    check(history["releases"] and history["releases"][0]["source"] == "59b6fbcc9edc4910483005f2680dd626030add92",
+          "missing audited model history")
+    audited = json.dumps(history["releases"][0], sort_keys=True, separators=(",", ":")).encode()
+    check(hashlib.sha256(audited).hexdigest() == "33b06faa4cd95c286a16420824058a56c87fe6331787be4a3fbea9a82fdf0772",
+          "damaged 59b6fbc publication")
+    root = folder.parent.parent
+    stamp = root / CATALOG.with_suffix(".sha256")
+    if stamp.is_file():
+        previous = stamp.read_text().strip()
+        if previous != hashlib.sha256((root / CATALOG).read_bytes()).hexdigest():
+            check(any(previous == item.get("catalogSHA256") for item in history["releases"]),
+                  "unreviewed previous catalog: pin its registrations before replacing it")
+    definitions = {n["id"]: n for n, *_ in rows}
+    modules = {e["id"]: d for e, d in image_modules(root, entries)}
+    current = {e["id"]: registration_digest(e, definitions) for e in entries}
+    for ident, module in modules.items():
+        immutable = {k: v for k, v in module.items() if k != "offered"}
+        current[ident] = hashlib.sha256(json.dumps([current[ident], immutable], sort_keys=True,
+                                                  separators=(",", ":")).encode()).hexdigest()
+    seen = set()
+    for release in history["releases"]:
+        added = release["added"]
+        check(not seen.intersection(added), "reused publication ID")
+        for key, pin in added.items():
+            check(current.get(key) == pin, f"{key}: published model recipe changed or removed")
+        seen.update(added)
+    if require_review:
+        check(current.keys() == seen, f"unreviewed model registrations: {sorted(current.keys()-seen)}")
+
+
+def valid_date(value, label):
+    try:
+        check(isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value), label)
+        datetime.date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(label) from exc
+
+
+def check_klein(entry, languages, q8):
+    ident, rev, repo = entry["id"], entry["revision"], entry["repository"]
+    for label in [entry["title"], entry["modelSpec"],
+                  *(lang[f"modelManagement.catalog.{ident}.spec"] for lang in languages)]:
+        check(isinstance(label, str) and "Klein" in label and
+              re.findall(r"(?<![a-zA-Z0-9.])[0-9]+(?:\.[0-9]+)?B(?![A-Za-z0-9])", label) == ["4B"],
+              f"{ident}: Klein size label")
+        marks = re.findall(r"(?<![A-Za-z0-9.])(?:BF[0-9]+|F[P]?[0-9]+|Q[0-9]+|[0-9]+(?:-bit|\s*位))(?![A-Za-z0-9])", label, re.I)
+        check(len(marks) == 1 and (re.fullmatch(r"Q8|8-bit|8\s*位", marks[0]) if q8 else marks[0] == "BF16"),
+              f"{ident}: Klein precision mismatch")
+    disclosure = entry["acquisitionDisclosure"]
+    valid_date(disclosure.get("checkedAt"), f"{ident}: invalid checkedAt")
+    components = disclosure["components"]
+    check(len(components) == 1 and components[0]["id"] == "weights" and
+          components[0]["scopes"] == ["weights"], f"{ident}: image source component")
+    expected = dict(revision=rev, url=f"https://huggingface.co/{repo}/" + (f"tree/{rev}" if q8 else f"raw/{rev}/LICENSE.md"),
+                    evidence="unverified" if q8 else "fixedLicenseText",
+                    sha256=None if q8 else "ca02bc51900ab07789d1b70283329e7137f5af98f5161c23a1c81fc38a4af1fe")
+    check(components[0].get("sources") == [expected] and components[0].get("license") == (None if q8 else "Apache-2.0"),
+          f"{ident}: image source mismatch")
+
+
+def image_modules(root, entries):
+    """Data-only registration. Executable factories must separately be compiled into D."""
+    seen = set()
+    for path in sorted((root / "ModelNodes/Image").glob("*/module.json")):
+        ident = path.parent.name
+        check(re.fullmatch("[a-z0-9][a-z0-9-]{0,79}", ident) and not path.is_symlink()
+              and not path.parent.is_symlink(), f"unsafe module path: {path}")
+        d = read(path)
+        keys = {"backendID", "version", "device", "precision", "recipe", "offered", "operationVersion",
+                "filesSHA256", "operation", "identity"}
+        check(set(d) == keys and type(d["offered"]) is bool and type(d["operationVersion"]) is int
+              and d["operationVersion"] == 1 and d["operation"] == "d.image.generate", f"{ident}: module contract")
+        for k in ["backendID", "version", "device", "precision", "recipe"]:
+            check(isinstance(d[k], str) and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.+ -]{0,100}", d[k]),
+                  f"{ident}: invalid {k}")
+        e = next((e for e in entries if e["id"] == ident), None)
+        check(e is not None and e["provenance"] == path.relative_to(root).as_posix()
+              and e["workflowProfileID"] == d["operation"]
+              and e["workflowIdentity"] == d["identity"] == "image:" + e["revision"]
+              and re.fullmatch("[0-9a-f]{40}", e["revision"]) and not e.get("imageProfile")
+              and e.get("preparation", "none") == "none" and not e.get("localPreparedOnly", False)
+              and re.fullmatch(r"[\w-]+/[\w.-]+", e["repository"]) and e["title"].strip(),
+              f"{ident}: module binding")
+        files = e["files"]
+        check(files and hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+              == d["filesSHA256"], f"{ident}: module digest")
+        paths = set()
+        for f in files:
+            name = f["path"]
+            parts = name.split("/")
+            key = name.casefold()
+            check(all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._-]*", part) for part in parts)
+                  and not any(key == a or key.startswith(a + "/") or a.startswith(key + "/") for a in paths)
+                  and type(f["size"]) is int and 0 < f["size"] <= 16 * 1024**3
+                  and f["digestAlgorithm"] == "sha256" and re.fullmatch("[a-f0-9]{64}", f["sha256"]),
+                  f"{ident}: invalid module file")
+            paths.add(key)
+        check((d["backendID"], d["filesSHA256"]) not in seen, f"{ident}: duplicate module files")
+        seen.add((d["backendID"], d["filesSHA256"]))
+        yield e, d
+
+
+def generate(root, *, require_review=False):
     loc = root / "Packages/UI/Sources/UI/Resources/Localization"
     languages = [read(loc / name)["strings"] for name in ("en.json", "zh-Hans.json")]
     folder = root / "ModelNodes/Text"
@@ -468,26 +583,36 @@ def generate(root):
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
            for n, e, _, _ in rows if n["orderedMessages"]]
     images = check_image_contracts(root, document, languages)
+    modules = ",\n".join(
+        "        .init(" + ", ".join(f"{name}: {quote(value)}" for name, value in [
+            ("id", e["id"]), ("repository", e["repository"]), ("revision", e["revision"]), ("title", e["title"]),
+            ("backendID", d["backendID"]), ("version", d["version"]), ("recipe", d["recipe"]),
+            ("operation", d["operation"]), ("device", d["device"]), ("precision", d["precision"])
+        ]) + f', offered: {str(d["offered"]).lower()})' for e, d in image_modules(root, entries))
+    check_publications(folder, entries, rows, require_review)
     descriptors = ",\n".join(
         f'        .init(id: {quote(e["id"])}, repository: {quote(e["repository"])}, revision: {quote(e["revision"])}, '
-        f'title: {quote(title)}, offered: {str(offered).lower()}, scaleCheckedAt: {quote(date)})'
+        f'title: {quote(title)}, offered: {str(offered).lower()}, scaleCheckedAt: {quote(date)}, q8: {str(e.get("imageProfile") is not None).lower()})'
         for e, _, _, offered, title, date in images)
     bundles = ",\n".join(
-        f'        {quote(e["revision"])}: ({quote(resource)}, {quote(sha)})'
-        for e, resource, sha, _, _, _ in images)
+        f'        {quote(e["revision"])}: ({quote(resource)}, {quote(sha)}, {str(e.get("imageProfile") is not None).lower()}, {str(offered).lower()})'
+        for e, resource, sha, offered, _, _ in images)
     return {
         CATALOG: json.dumps(document, indent=2, ensure_ascii=False) + "\n",
         INDEX: HEADER + "extension TextModelProfiles {\n    static let definitions: [ExpectedSpecification] = [\n"
         + ",\n".join(r[2] for r in rows) + "\n    ]\n}\n"
-        + "\npublic struct KleinBF16Registration: Sendable {\n"
-        + "    public let id, repository, revision, title: String\n    public let offered: Bool\n    public let scaleCheckedAt: String\n"
+        + "\npublic struct CompiledImageRegistration: Sendable {\n"
+        + "    public let id, repository, revision, title, backendID, version, recipe, operation, device, precision: String\n"
+        + "    public let offered: Bool\n    public static let all: [Self] = [\n" + modules + "\n    ]\n}\n"
+        + "\npublic struct KleinRegistration: Sendable {\n"
+        + "    public let id, repository, revision, title: String\n    public let offered: Bool\n    public let scaleCheckedAt: String\n    public let q8: Bool\n"
         + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n",
         BACKEND: HEADER + "extension LocalModelFileSet {\n    static let catalog: [String: [String: UInt64]] = [\n"
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
         + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
         + (",\n".join(vlm) or "        :") + "\n    ]\n}\n"
         + "\nextension LocalImageModelInventory {\n"
-        + "    static let bf16Bundles: [String: (resource: String, sha256: String)] = [\n"
+        + "    static let kleinBundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [\n"
         + bundles + "\n    ]\n}\n",
     }
 
@@ -500,11 +625,20 @@ def check_image_contracts(root, catalog, languages=None):
         languages = [read(loc / name)["strings"] for name in ("en.json", "zh-Hans.json")]
     pending = {(e["repository"], e["revision"]): e for e in entries}
     check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
+    for entry, module in image_modules(root, entries):
+        check(pending.pop((entry["repository"], entry["revision"]), None) == entry, "module collision")
+        d = entry["acquisitionDisclosure"]
+        for key in [f'modelManagement.catalog.{entry["id"]}.{field}' for field in ("memory", "spec")] + [
+                d["summaryKey"]] + [c["summaryKey"] for c in d["components"]]:
+            check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
+                  f"image localization missing: {key}")
     resources = root / BACKEND.parent / "Resources"
     algorithms = {"sha256": "sha256", "git-blob-sha1": "gitBlobSHA1"}
     rows = []
     full = read(resources / "flux2-klein-bf16-model.json")
-    paths = {item["path"] for item in full["files"]}
+    quantized = read(resources / "flux2-klein-model.json")
+    known_sizes = {(f.get("algorithm", "sha256"), f["sha256"]): f["size"]
+                   for original in (full, quantized) for f in original["files"]}
     for path in sorted(resources.glob("flux2-*-model.json")):
         manifest = read(path)
         entry = pending.pop((manifest["repository"], manifest["revision"]), None)
@@ -538,14 +672,23 @@ def check_image_contracts(root, catalog, languages=None):
         if path.stem == "flux2-klein-model":
             check(manifest["revision"] == "ef52ee019fd1d0e75ae4deb40476ba65989716d7"
                   and manifest["repository"] == "mzbac/FLUX.2-klein-4B-q8", path)
-            continue
-        check(manifest["schemaVersion"] == 1 and manifest["repository"] == full["repository"]
-              and manifest["repository"] == "black-forest-labs/FLUX.2-klein-4B"
+        q8 = manifest["repository"] == "mzbac/FLUX.2-klein-4B-q8"
+        paths = {f["path"] for f in (quantized if q8 else full)["files"]}
+        expected_profile = dict(estimatedPeakBytes=8589934592, guidanceScale=1, height=512,
+                                maximumPromptTokens=512, steps=4, width=512) if q8 else None
+        check((q8 or manifest["repository"] == "black-forest-labs/FLUX.2-klein-4B")
               and re.fullmatch("[a-f0-9]{40}", entry["revision"])
               and re.fullmatch("flux2-[a-z0-9-]+-model", path.stem)
-              and entry.get("imageProfile") is None
+              and json.dumps(entry.get("imageProfile"), sort_keys=True) == json.dumps(expected_profile, sort_keys=True)
               and len(actual) == len(paths) and {item[0] for item in actual} == paths,
-              f"unexpected Klein BF16 adapter contract: {path}")
+              f"unexpected Klein adapter contract: {path}")
+        check(all(set(f) == {"path", "size", "digestAlgorithm", "sha256"} for f in entry["files"]),
+              f"unexpected image source redirect: {path}")
+        for f in manifest["files"]:
+            key = (f.get("algorithm", "sha256"), f["sha256"])
+            check(type(f["size"]) is int and (not q8 or key[0] == "sha256") and
+                  (not f["path"].endswith(".safetensors") or (key[0] == "sha256" and f["size"] > 8))
+                  and known_sizes.setdefault(key, f["size"]) == f["size"], f"invalid weight or conflicting size: {f['path']}")
         check(all("sha256" in f and "digest" not in f and "digestAlgorithm" not in f
                   for f in manifest["files"]), f"unsupported Klein manifest field: {path}")
         for name, size, algorithm, digest in actual:
@@ -558,8 +701,12 @@ def check_image_contracts(root, catalog, languages=None):
         # Keep the verified historical card date only for that revision.
         date = ("2026-10-21" if manifest["revision"] == "e7b7dc27f91deacad38e78976d1f2b499d76a294"
                 else manifest.get("scaleCheckedAt"))
-        check(isinstance(date, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date),
-              f"missing Klein scale source date: {path}")
+        if path.stem == "flux2-klein-model":
+            date = disclosure["checkedAt"]
+        valid_date(date, f"missing or invalid Klein scale source date: {path}")
+        if "scaleCheckedAt" in manifest:
+            valid_date(manifest["scaleCheckedAt"], f"invalid Klein scale source date: {path}")
+        check_klein(entry, languages, q8)
         rows.append((entry, path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), offered, title, date))
     check(not pending, f"missing image adapter resources: {list(pending)}")
     check(rows and len({row[0]["revision"] for row in rows}) == len(rows), "duplicate Klein BF16 adapter")
@@ -570,7 +717,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="Write outputs. Review any catalog change before pinning.")
     args = parser.parse_args()
-    outputs = generate(ROOT)
+    outputs = generate(ROOT, require_review=not args.write)
     for path, output in outputs.items():
         destination = ROOT / path
         if args.write:

@@ -47,7 +47,7 @@ struct WorkflowLibraryEntry: Identifiable {
                     key = descriptor.id // Preserve the existing model-card tag key.
                     let display = ModelNodeUILocalization.display(descriptor, language: language)
                     facts += [display.engine, display.precision]
-                    if descriptor.id == "flux2-klein-4b-q8" { facts += ["4B", "q8"] }
+                    if KleinRegistration.all.contains(where: { $0.id == descriptor.id && $0.q8 }) { facts += ["4B", "q8"] }
                 }
                 if let profile = profiles.first(where: { model.id == "text:" + $0.revision }) {
                     facts.append("\(profile.quantizationBits)-bit")

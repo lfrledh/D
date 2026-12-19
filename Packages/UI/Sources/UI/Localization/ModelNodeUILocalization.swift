@@ -9,7 +9,7 @@ import Foundation
         return workflowText(language, key, fallback: choice.displayName)
     }
 
-    static let registryBackedIDs = TextModelProfiles.registryDescriptorIDs.union(KleinBF16Registration.all.map { $0.id }).union([
+    static let registryBackedIDs = TextModelProfiles.registryDescriptorIDs.union(KleinRegistration.all.filter { $0.id != ModelCatalog.flux2ID }.map { $0.id }).union([
         "flux2-dev-bf16", "ace-step-1.5-xl-sft-f32-no-lm",
         "video.model.minimax-h3-fl2va-bf16-full-v1", "video.model.ltx-2.3-dev-bf16-full-v1",
         "video.model.ltx-2.3-dev-q8-gemma3-q4-test-v1", "video.model.ltx-2.5-dev-bf16-full-v1"

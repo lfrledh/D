@@ -60,20 +60,31 @@ public struct WorkflowModelChoice: Identifiable, Sendable, Equatable {
 /// reference profile from a visible page or another model's capability.
 public struct WorkflowImageRecipe: Sendable {
     private(set) var capability: ImageExecutionCapability?
+    private let check: @Sendable (WorkflowNode, Bool) throws -> Void
+    public func preflight(node: WorkflowNode, hasReference: Bool) throws {
+        try check(node, hasReference)
+    }
     private let make: @Sendable (WorkflowNode, String, UInt64, [ImageReference]) throws -> ImageRequest
     /// Compatibility for existing one-image adapters. Never silently drops extra references.
     public init(make: @escaping @Sendable (WorkflowNode, String, UInt64, ImageReference?) throws -> ImageRequest) {
+        self.check = { _, _ in }
         self.make = { node, prompt, seed, references in
             guard references.count <= 1 else { throw WorkflowIssue("此旧实现只接受单张参考图；不会丢弃其余输入。", code: "workflow.issue.legacySingleReferenceImage") }
             return try make(node, prompt, seed, references.first)
         }
     }
-    public init(ordered: @escaping @Sendable (WorkflowNode, String, UInt64, [ImageReference]) throws -> ImageRequest) { make = ordered }
+    public init(preflight: @escaping @Sendable (WorkflowNode, Bool) throws -> Void = { _, _ in },
+                ordered: @escaping @Sendable (WorkflowNode, String, UInt64, [ImageReference]) throws -> ImageRequest) {
+        check = preflight
+        make = ordered
+    }
     public func request(node: WorkflowNode, prompt: String, seed: UInt64, reference: ImageReference?) throws -> ImageRequest {
-        try make(node, prompt, seed, reference.map { [$0] } ?? [])
+        try check(node, reference != nil)
+        return try make(node, prompt, seed, reference.map { [$0] } ?? [])
     }
     public func request(node: WorkflowNode, prompt: String, seed: UInt64, references: [ImageReference]) throws -> ImageRequest {
-        try make(node, prompt, seed, references)
+        try check(node, !references.isEmpty)
+        return try make(node, prompt, seed, references)
     }
     public static func klein(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: false) }
     public static func fluxDev(capability: ImageExecutionCapability) -> Self { flux(capability: capability, dev: true) }

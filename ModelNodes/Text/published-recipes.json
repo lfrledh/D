@@ -1,0 +1,30 @@
+{
+  "releases": [
+    {
+      "source": "59b6fbcc9edc4910483005f2680dd626030add92",
+      "added": {
+        "qwen35-9b-bf16": "15a655e32fa976fb1803c69974599806b68cd83fdeab2b8ab87aa61e36cd2d6e",
+        "qwen35-9b-q4": "70b6724db036b96c405f71a6b0d50caa600d32ea8687eabbcdc200519196ad0a",
+        "qwen38-27b-bf16": "cf2da6b5e121471c7150918f3ca6beebd04ed70eed9fef2f7d7149eb3ca6e5f9",
+        "qwen38-27b-q4": "9692b7e81f66e74ede43cb2bd6799b184242fd0389598832bcd36d5b19879202",
+        "flux2-klein-4b-q8": "d93a5fba811881679580abc3d10d9d528ac27a2aeda834b5b67efc3513a49bf0",
+        "flux2-klein-4b-bf16": "48773f2430b2dc5577da6739e096d6b27db02e2860142b813821f0d8e1b242e9",
+        "flux2-dev-bf16": "91db763619c45c2366a1c07fbaa8470a009d637a7f45f7d7a4b23dcf2c562c22",
+        "minimax-h3-fl2va-bf16": "c593c35ba1e09a58a34c8753ca2caf36c31b8d15c743bb7ca3b4fdfe01568caf",
+        "ltx-2.5-bf16": "bee52b75024b7d892b92d3a8a35b3cc1a46cd75f6779c782fbf17777e73c99ed",
+        "wan21-t2v-1.3b-bf16": "2d5fad2a522568b6cf65c60dd306a88d59a5b6c04c58ab0183488a74d7b7c8d1",
+        "mrt2-small-export-v1": "2bdea9bd528ed4290b3a21a6adb6b1677308e3f7fb648eb8058d40746e930998",
+        "ace-step-1.5-xl-sft-f32-no-lm": "adeec1835ed4853ef2c954a20c5e17a2b50b64fb7a24ccd40c09c66671879449",
+        "qwen25-0.5b-q4": "3b915f2a0bba9207937cf50dce647967d41c2bea0c7be1020304a88bee25b75d",
+        "qwen25-1.5b-q4": "cf1e6d6e03fffb7738573ec1aea4a026152734b48811b16f72341ba9dce35f1a",
+        "qwen25-7b-q4": "1ffed785336f75b9cc6df802f1a6faf417a701fc9bebe09f545445617e04a393",
+        "qwen25-32b-q4": "65a0a4a21e67c7c84fcb7e7872a8c2a2a2642398e65a0310eb5c0a7905fcf738",
+        "stable-audio-small-music": "e5147fc74b865127d6073804ce8e50240260994da994ef00347433fdf37ff6f1",
+        "swift-f0-0.1.2-cpu-v1": "1ca2435a8ded14c2909581eafde1fea227e2c0ff6d4b5815f63c85141141475f",
+        "local-ltx-2.3-dev-bf16-full-v1": "96fd816ca03d6d3bc01001936af2d050e604aa36721ed3c732964f07b23df47b",
+        "local-ltx-2.3-dev-q8-gemma3-q4-test-v1": "e8fc7d2786d730df840b11efa42bdcb6f068e06430db9d612968ceae4bf066ea"
+      },
+      "catalogSHA256": "2c064e21445fae5433908211959f6dc5296fcda4240ba82f1036d8a7656e0c6c"
+    }
+  ]
+}

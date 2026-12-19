@@ -75,7 +75,8 @@ public enum WorkflowModelRoutes {
     /// The original image inventory predates workflowIdentity. Require the
     /// exact legacy installation and revision; never infer an adapter for an unknown model.
     static func usesPrimaryImageBackend(_ entry: ModelCatalogEntry, identity: String) -> Bool {
-        guard entry.workflowProfileID == "d.image.generate", identity == "image:" + entry.revision,
+        guard entry.id == ModelCatalog.flux2ID, WorkbenchModelAvailability.offers(catalogID: entry.id),
+              entry.workflowProfileID == "d.image.generate", identity == "image:" + entry.revision,
               entry.workflowIdentity == nil || entry.workflowIdentity == identity else { return false }
         return catalogEntries.contains { $0.id == entry.id && $0.revision == entry.revision &&
             $0.workflowIdentity == identity && $0.workflowProfileID == entry.workflowProfileID &&

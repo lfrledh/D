@@ -231,6 +231,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 throw WorkflowIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
+            try binding.imageRecipe?.preflight(node: node, hasReference: hasReference)
             if let capability = binding.imageRecipe?.capability, WorkflowModelRoutes.isImage(node.operationID) {
                 let p = node.parameters
                 let envelope = !hasReference && p["projectImageProfile"]?.string == ImageExecutionCapability.verified512.profile.identifier

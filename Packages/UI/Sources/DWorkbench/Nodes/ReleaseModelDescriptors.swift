@@ -10,10 +10,15 @@ enum ReleaseModelDescriptors {
                 precision: profile.quantizationBits == 0 ? "consistency.model.precision.originalBF16" : "modelNode.precision.affineBits",
                 arguments: ["bits": String(profile.quantizationBits)], engine: "mlx.vlm.qwen35 · MLX LM 3.31.4", operation: profile.operationID)
         }
-        for registration in KleinBF16Registration.all {
+        for module in CompiledImageRegistration.all {
+            values.append(descriptor(id: module.id, mode: .image, title: module.title,
+                model: module.repository, revision: module.revision, precision: module.precision,
+                engine: module.backendID, operation: module.operation, device: module.device))
+        }
+        for registration in KleinRegistration.all where registration.id != ModelCatalog.flux2ID {
             values.append(descriptor(id: registration.id, mode: .image, title: registration.title,
                 model: registration.repository, revision: registration.revision,
-                precision: "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
+                precision: registration.q8 ? "modelNode.owned.c038" : "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
         }
         values.append(descriptor(id: "flux2-dev-bf16", mode: .image, title: "FLUX.2-dev · BF16",
             model: "black-forest-labs/FLUX.2-dev", revision: "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c",
@@ -25,7 +30,7 @@ enum ReleaseModelDescriptors {
         return values
     }
     static func descriptor(id: String, mode: CreatorMode, title: String, model: String,
-                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String) -> ModelNodeDescriptor {
+                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String, device: String = "MLX GPU") -> ModelNodeDescriptor {
         let definition = WorkflowRegistry.standard.operation(operation)!.definition
         func port(_ value: WorkflowPortDefinition) -> ModelNodePort {
             .init(id: value.id, title: value.title,
@@ -33,7 +38,7 @@ enum ReleaseModelDescriptors {
                 requirement: value.required ? .required : .optional, detail: "")
         }
         return .init(id: id, modality: mode, title: title, summary: definition.detail,
-            modelIdentity: model, revision: revision, engine: engine, device: "MLX GPU",
+            modelIdentity: model, revision: revision, engine: engine, device: device,
             precision: precision, availability: .evaluation,
             deploymentNote: "modelNode.owned.c235",
             operations: [.init(id: definition.id, title: definition.title, summary: definition.detail,

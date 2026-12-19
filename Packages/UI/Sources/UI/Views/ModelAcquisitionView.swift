@@ -61,7 +61,7 @@ struct ModelAcquisitionView: View {
     private func t(_ key: String, _ arguments: [String: String] = [:]) -> String {
         workflowText(language, "modelAcquisition." + key, arguments: arguments)
     }
-    private var selected: [ModelCatalogEntry] { model.acquisitionCatalog.filter { !$0.localPreparedOnly && selection.contains($0.id) } }
+    private var selected: [ModelCatalogEntry] { model.acquisitionCatalog.filter { $0.acceptsDownload && selection.contains($0.id) } }
     private var pending: Bool { !model.pendingCatalogIDs.isEmpty || checking != nil || model.acquisitionSubmissionID != nil || model.globalOperation != nil }
     private func matchingResources(_ entry: ModelCatalogEntry) -> [ModelResource] {
         ModelLibraryModel.acquisitionResources(entry, snapshot: model.snapshot)
@@ -92,7 +92,7 @@ struct ModelAcquisitionView: View {
                 TextField(t("search"), text: $search).textFieldStyle(WorkbenchGlassTextFieldStyle()).padding(20)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(model.acquisitionCatalog.filter { !$0.localPreparedOnly && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in
+                        ForEach(model.acquisitionCatalog.filter { $0.acceptsDownload && (search.isEmpty || $0.title.localizedStandardContains(search)) }) { entry in
                             VStack(alignment: .leading, spacing: 8) {
                                 Toggle(entry.title, isOn: Binding(get: { selection.contains(entry.id) }, set: { if $0 { selection.insert(entry.id) } else { selection.remove(entry.id) } }))
                                 ModelSpecificationFields(descriptor: ModelAcquisitionInformation.descriptor(entry), font: .caption)

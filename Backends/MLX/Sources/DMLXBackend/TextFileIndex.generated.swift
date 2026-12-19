@@ -19,7 +19,8 @@ extension LocalModelFileSet {
 }
 
 extension LocalImageModelInventory {
-    static let bf16Bundles: [String: (resource: String, sha256: String)] = [
-        "e7b7dc27f91deacad38e78976d1f2b499d76a294": ("flux2-klein-bf16-model", "7656931115231d287df86f103300d13a3fd6a6bcae3deb96c0cc16cf68522dfd")
+    static let kleinBundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [
+        "e7b7dc27f91deacad38e78976d1f2b499d76a294": ("flux2-klein-bf16-model", "7656931115231d287df86f103300d13a3fd6a6bcae3deb96c0cc16cf68522dfd", false, true),
+        "ef52ee019fd1d0e75ae4deb40476ba65989716d7": ("flux2-klein-model", "4868860df31cc3f17e52ec286f17171d0269f42088278ca758ae707ae00f5f6a", true, true)
     ]
 }

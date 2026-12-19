@@ -16,34 +16,10 @@ enum AppSessionFactory {
         bundledExternalVideoEngine: BundledAudioEngine? = nil, bundledACEEngine: BundledAudioEngine? = nil,
         modelLibrary: ModelLibrary? = nil, lowMemoryDecisions: LowMemoryDecisionStore? = nil) async throws -> WorkbenchSession {
         let stages = BackendStageMonitor()
-        let backend = try MLXImageBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .scalableKlein4B),
-                                         observer: { await stages.record($0) })
-        let textBackend = try MLXTextBackend(configuration: .init(maximumPromptTokens: 32768, maximumOutputTokens: 8192), observer: { await stages.record($0) })
-        let vlmBackend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: artifactDirectory,
-            maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
-        let devBackend = try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev))
-        var modelAdapters: [WorkflowModelAdapter] = []
-        for profile in try TextModelProfiles.registeredVLM()
-            where WorkbenchModelAvailability.offers(descriptorID: profile.id) {
-            let operation = profile.operationID
-            modelAdapters.append(.init(kind: .text, modelRevision: profile.revision, operationID: operation,
-                title: profile.displayTitle, backendID: vlmBackend.descriptor.id, textCapability: vlmBackend.executionCapability,
-                validateModel: { directory in
-                    let reference = try await TextModelProfiles.verifyVLM(at: directory, profileID: profile.id)
-                    _ = try MLXQwenVLMBackend.validateModel(at: directory, revision: reference.revision)
-                    return reference
-                }))
-        }
-        for registration in KleinBF16Registration.all where registration.offered {
-            modelAdapters.append(.init(kind: .image, modelRevision: registration.revision,
-                operationID: "d.image.generate", title: registration.title, backendID: backend.descriptor.id,
-                imageRecipe: .klein(capability: backend.executionCapability),
-                validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
-        }
-        modelAdapters.append(.init(kind: .image, modelRevision: MLXFluxDevBackend.revision,
-            operationID: WorkflowModelRoutes.fluxDev, title: "FLUX.2-dev · BF16", backendID: devBackend.descriptor.id,
-            imageRecipe: .fluxDev(capability: devBackend.executionCapability),
-            validateModel: { try await devBackend.validateModel(at: $0) }))
+        let modules = try AppModelModules.assemble(artifactDirectory: artifactDirectory, stages: stages)
+        let backend = modules.primaryImage
+        let textBackend = modules.primaryText
+        var modelAdapters = modules.adapters
 
         let aceBackend: ExternalACEBackend?
         if let engine = bundledACEEngine, let accessRoot = audioAccessRoot {
@@ -122,7 +98,7 @@ enum AppSessionFactory {
                 NSLog("D pitch backend unavailable after validation (code %d)", (error as NSError).code)
             }
         }
-        var backends: [any InferenceBackend] = [backend, textBackend, vlmBackend, devBackend]
+        var backends = modules.backends
         if let pitchBackend { backends.append(pitchBackend) }
         if let videoBackend { backends.append(videoBackend) }
         backends.append(contentsOf: externalVideoBackends)
@@ -204,8 +180,7 @@ enum AppSessionFactory {
             },
             shutdown: { await runtime.shutdown() },
             cleanup: {
-                try await backend.cleanupUnpublishedArtifacts()
-                try await devBackend.cleanupUnpublishedArtifacts()
+                try await modules.cleanup()
             },
             validateModel: { directory in
                 // Registration checks layout and configuration without loading weights.
@@ -338,7 +313,7 @@ enum AppSessionFactory {
 }
 
 /// A single latest event is enough; old task stages cannot label a new active task.
-private actor BackendStageMonitor {
+actor BackendStageMonitor {
     private var latest: MLXLifecycleEvent?
 
     func record(_ event: MLXLifecycleEvent) { latest = event }

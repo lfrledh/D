@@ -19,9 +19,10 @@ public extension ModelNodeDescriptor {
     var weightSummary: String? {
         if let value = ModelNodeCatalog.weightSummaries[modelIdentity + "@" + revision] { return value }
         guard ModelNodeCatalog.entries.contains(where: { $0.id == id && $0.modelIdentity == modelIdentity && $0.revision == revision }) else { return nil }
-        if KleinBF16Registration.all.contains(where: { $0.id == id }) { return "BF16" }
+        if let registration = KleinRegistration.all.first(where: { $0.id == id }) {
+            return registration.q8 ? "model.spec.weight.q8Compute" : "BF16"
+        }
         switch id {
-        case "flux2-klein-4b-q8": return "model.spec.weight.q8Compute"
         case "flux2-dev-bf16": return "BF16"
         case "sm-music", "sm-sfx", "medium": return "FP16 · codec FP32"
         case "wan21-t2v-1.3b-bf16-v1": return "model.spec.weight.wanMixed"
@@ -36,8 +37,8 @@ public extension ModelNodeDescriptor {
     }
     var unrecordedScaleReasonKey: String? {
         guard ModelNodeCatalog.entries.contains(where: { $0.id == id && $0.modelIdentity == modelIdentity && $0.revision == revision }) else { return nil }
+        if KleinRegistration.all.contains(where: { $0.id == id && $0.q8 }) { return "model.spec.unknown.convertedCount" }
         switch id {
-        case "flux2-klein-4b-q8": return "model.spec.unknown.convertedCount"
         case "sm-music", "sm-sfx": return "model.spec.unknown.stableAudioConflict"
         case "swift-f0-0.1.2-cpu-v1": return "model.spec.unknown.swiftVersion"
         case "video.model.ltx-2.5-dev-bf16-full-v1": return "model.spec.unknown.ltx25"
@@ -52,7 +53,7 @@ public extension ModelNodeCatalog {
         }, uniquingKeysWith: { first, _ in first })
     static func parameterScale(modelIdentity: String, revision: String) -> ModelParameterScale? {
         if let node = TextModelProfiles.byRevision[revision], node.profile.repository == modelIdentity { return node.scale }
-        if let profile = KleinBF16Registration.all.first(where: { $0.repository == modelIdentity && $0.revision == revision }) {
+        if let profile = KleinRegistration.all.first(where: { !$0.q8 && $0.repository == modelIdentity && $0.revision == revision }) {
             return .init(publishedBillions: "4", activeBillions: nil, scope: .transformer, sourceURLs: ["https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/raw/\(profile.revision)/README.md"], checkedAt: profile.scaleCheckedAt)
         }
         switch (modelIdentity, revision) {

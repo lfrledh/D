@@ -44,17 +44,16 @@ struct LocalImageModelInventory: Sendable {
 
         static func bundled(revision: String? = nil) throws -> Self {
             let expected = revision ?? LocalImageModelInventory.revision
-            let full = LocalImageModelInventory.bf16Bundles[expected]
-            guard expected == LocalImageModelInventory.revision || full != nil else {
+            guard let row = LocalImageModelInventory.kleinBundles[expected], row.offered else {
                 throw InferenceFailure.invalidRequest("Unsupported image model revision.")
             }
-            let resource = full?.resource ?? "flux2-klein-model"
+            let resource = row.resource
             guard let url = Bundle.module.url(forResource: resource, withExtension: "json") else {
                 throw InferenceFailure.backendFailed("The bundled FLUX.2 model manifest is missing.")
             }
             do {
                 let data = try Data(contentsOf: url)
-                if let full, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() != full.sha256 {
+                if SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() != row.sha256 {
                     throw InferenceFailure.invalidRequest("Klein manifest differs from its reviewed registration.")
                 }
                 let value = try JSONDecoder().decode(Self.self, from: data)
@@ -66,10 +65,10 @@ struct LocalImageModelInventory: Sendable {
         }
 
         fileprivate func validate() throws {
-            let full = repository == LocalImageModelInventory.fullRepository && LocalImageModelInventory.bf16Bundles[revision] != nil
+            let full = repository == LocalImageModelInventory.fullRepository && LocalImageModelInventory.kleinBundles[revision]?.q8 == false
             let required = full ? LocalImageModelInventory.fullRequiredPaths : LocalImageModelInventory.requiredPaths
             guard schemaVersion == 1,
-                  full || (repository == LocalImageModelInventory.repository && revision == LocalImageModelInventory.revision),
+                  full || (repository == LocalImageModelInventory.repository && LocalImageModelInventory.kleinBundles[revision]?.q8 == true),
                   files.count == required.count, Set(files.map(\.path)) == required else {
                 throw InferenceFailure.invalidRequest("The image manifest must describe the complete pinned FLUX.2 Klein installation.")
             }
@@ -156,7 +155,7 @@ struct LocalImageModelInventory: Sendable {
             peak = try layeredPeak(stageBytes: stage.bytes, transformerWidth: stage.transformerWidth,
                                    textWidth: stage.textWidth, image: image,
                                    textTokens: resolvedCapability.maximumTextTokens)
-        } else if bf16Bundles[manifest.revision] != nil {
+        } else if kleinBundles[manifest.revision]?.q8 == false {
             let (resident, overflow) = weightBytes.addingReportingOverflow(8 * 1024 * 1024 * 1024)
             guard !overflow else { throw InferenceFailure.invalidRequest("Image estimate exceeds UInt64 capacity.") }
             peak = max(estimatedPeakBytes, resident)

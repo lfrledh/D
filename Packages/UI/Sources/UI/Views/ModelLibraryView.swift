@@ -535,7 +535,7 @@ public struct ModelLibraryView: View {
                     (resource.control.requiresTokenizerUpgrade == true && resource.control.role != .execution && record.storage == .external) {
                     Button(text("reverify", "重新校验文件")) { Task { await model.reverify(resource) } }.help(text("reverify.help")).disabled(record.activeLeaseCount > 0 || model.hasActiveWork || model.globalOperation != nil)
                 }
-                if offered, resource.control.fileState == .deleted, entry?.localPreparedOnly != true {
+                if offered, resource.control.fileState == .deleted, entry?.acceptsDownload == true {
                     Button(text("getSame", "新建下载…")) { model.requestAcquisition(catalogIDs: [record.catalogID]) }
                 }
                 if offered, record.registrationState != .registered {

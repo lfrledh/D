@@ -121,3 +121,11 @@
 待用户决定：节点粒度/操作分组、连接手势与数据查看、暴露哪些内部步骤、候选/批次/快捷键、图保存版本体验及首发节点范围。当前说明页继续只读能力盘点，用户标签例外可编辑；本轮不决定上述体验。
 
 先用户UI方案→必要显式应用接线/节点数据执行→同一整合包真实组合与编辑恢复→模型自助准备/无权重部署/干净Mac首次使用/升级恢复/渠道验收→用户明确发布授权。AP1/CORE/I2V缺口、SwiftF0包内权重及许可unknown、歌声/HUM责任、最终包安全/硬件/外部用户验收见[发布支持表](MODEL_SUPPORT_AND_RELEASE.zh-CN.md)。没有批量重写后端，没有新增节点执行器，也没有取消首发责任。
+
+## R4 从注册到执行
+
+- 文字走 ModelNodes/Text/<id>/node.json、清单及证据、双语资源。生成的 TextModelProfiles 经 WorkflowModelRoutes 选到原操作。ProjectSession 取得租约，WorkflowServices 构造请求，Qwen2 复用主文字后端，有序消息走 AppModelModules 中的适配器。两者均进入 InferenceRuntime。
+- 图像走目录 image:revision、ReleaseModelDescriptors、d.image.generate、安装租约、WorkflowImageRecipe 和同一个运行时。Klein 两种精度按索引取各自清单。原主图像兼容旧书签。Dev、音视频和音高保留专用路径。
+- 其他图像技术使用现成端口时，在 D 下增加随应用签名的 SignedImageModule 实现，在 AppModelModules.factories 登记类型。install 只组装，返回 ModuleInstallation，包含 InferenceBackend、逐修订 WorkflowModelAdapter 和只清未发布产物的 cleanup。先核实际配方。preflight 与 request 共用检查，拒绝不支持的参数、引用或加载方式。执行响应取消，release 归还资源。不得按模型文件中的字符串动态装载代码。
+- 编写 ModelNodes/Image/<id>/module.json，字段见 scripts/generate-text-nodes.py 的 image_modules 和 test_compiled_image_module_is_local_separate_and_pinned。操作 d.image.generate 版本 1，filesSHA256 是 files 数组按 json.dumps(sort_keys=True, separators=(',', ':')) 编码的 SHA-256。目录 provenance 指向该声明，不设 Klein 的 imageProfile。补全来源、设备、双语说明和真实文件。此接口只接受本地文件。
+- python3 scripts/generate-text-nodes.py --write 后审核差异。向 ModelNodes/Text/published-recipes.json 追加 release，登记 source、catalogSHA256 和 added。文字使用 registration_digest(entry,按声明 id 索引的字典)，独立模块还按 check_publications 固定不可变配方。不改写历史行。复跑不带 --write 的检查并在独立包实测，演练配置不得并入产品。撤供只改 offered。

@@ -161,6 +161,8 @@ class TextNodes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image provenance"):
             generate(self.root)
         entry["provenance"] = str(path)
+        entry["acquisitionDisclosure"] = json.loads(json.dumps(entry["acquisitionDisclosure"]).replace(
+            original["revision"], manifest["revision"]))
         write(self.root / CATALOG, catalog)
         for locale in ("zh-Hans", "en"):
             with self.assertRaisesRegex(ValueError, "image localization"):
@@ -182,6 +184,160 @@ class TextNodes(unittest.TestCase):
         manifest["schemaVersion"] = True
         write(self.root / path, manifest)
         with self.assertRaisesRegex(ValueError, "image schema"):
+            generate(self.root)
+
+    def add_klein(self, kind="bf16", ident="qa-image", revision="a" * 40):
+        catalog = json.loads((self.root / CATALOG).read_bytes())
+        source = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-" + kind)
+        def changed(data):
+            return json.loads(json.dumps(data).replace(source["revision"], revision))
+        entry = changed(source)
+        manifest = changed(json.loads((self.root / source["provenance"]).read_bytes()))
+        entry["id"] = ident
+        entry["provenance"] = str(Path(entry["provenance"]).with_name("flux2-" + ident + "-model.json"))
+        manifest["scaleCheckedAt"] = "2024-02-29"
+        catalog["entries"].append(entry)
+        write(self.root / CATALOG, catalog)
+        write(self.root / entry["provenance"], manifest)
+        for lang in ("en", "zh-Hans"):
+            path = self.root / LANG / (lang + ".json")
+            data = json.loads(path.read_bytes())
+            for suffix in (".spec", ".memory"):
+                prefix = "modelManagement.catalog."
+                data["strings"][prefix + ident + suffix] = data["strings"][prefix + source["id"] + suffix]
+            write(path, data)
+        return catalog, entry, manifest
+
+    def test_r4_q8extension_and_invalid_precision(self):
+        original = generate(self.root)
+        catalog, entry, manifest = self.add_klein("q8")
+        output = generate(self.root)
+        self.assertEqual(output, generate(self.root))
+        self.assertEqual(json.loads(output[CATALOG])["entries"][:-1], json.loads(original[CATALOG])["entries"])
+        self.assertTrue(all(entry["revision"] in text for text in output.values()))
+        self.assertIn("q8: true", next(line for line in output[TOOLS["INDEX"]].splitlines() if "qa-image" in line))
+        self.assertIn("true, true)", next(line for line in output[TOOLS["BACKEND"]].splitlines() if "qa-image" in line))
+        del entry["imageProfile"]
+        write(self.root / CATALOG, catalog)
+        with self.assertRaisesRegex(ValueError, "adapter contract"):
+            generate(self.root)
+
+    def test_compiled_image_module_is_local_separate_and_pinned(self):
+        catalog = json.loads((self.root / CATALOG).read_bytes())
+        sample = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-q8")
+        folder = self.root / "ModelNodes/Image/local-study"
+        folder.mkdir(parents=True)
+        file = folder / "module.json"
+        contents = [{"path": "parameters.bin", "size": 32, "digestAlgorithm": "sha256", "sha256": "c"*64}]
+        entry = dict(sample, id="local-study", repository="Example/Study", revision="c"*40, files=contents,
+                     workflowIdentity="image:"+"c"*40, title="Study", provenance=str(file.relative_to(self.root)))
+        entry.pop("imageProfile")
+        catalog["entries"].append(entry)
+        write(self.root / CATALOG, catalog)
+        for loc in ("en.json", "zh-Hans.json"):
+            path = self.root / LANG / loc
+            obj = json.loads(path.read_bytes())
+            for key in ("memory", "spec"):
+                obj["strings"][f"modelManagement.catalog.local-study.{key}"] = "Study"
+            write(path, obj)
+        spec = dict(backendID="org.study.cpu", version="1.0", recipe="linear-v1", device="CPU",
+                    precision="F32", operationVersion=1, operation=entry["workflowProfileID"],
+                    identity=entry["workflowIdentity"], offered=True,
+                    filesSHA256=hashlib.sha256(json.dumps(contents, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+        write(file, spec)
+        index = generate(self.root)
+        self.assertIn("org.study.cpu", index[TOOLS["INDEX"]])
+        self.assertNotIn(entry["revision"], index[TOOLS["BACKEND"]])
+        for change in [dict(operationVersion=2), dict(operation="d.model.language"), dict(filesSHA256="f"*64),
+                       dict(identity="image:"+"b"*40), dict(backendID="../load")]:
+            write(file, dict(spec, **change))
+            with self.assertRaisesRegex(ValueError, "local-study"):
+                generate(self.root)
+
+    def test_r4_q8offer_and_unavailable(self):
+        baseline = generate(self.root)
+        for kind in ["q8", "bf16"]:
+            entry = next(e for e in json.loads(baseline[CATALOG])["entries"] if e["id"] == "flux2-klein-4b-" + kind)
+            path = self.root / entry["provenance"]
+            original = path.read_bytes()
+            write(path, dict(json.loads(original), offered=False))
+            out = generate(self.root, require_review=True)
+            self.assertEqual(baseline[CATALOG], out[CATALOG])
+            self.assertIn("offered: false", next(l for l in out[TOOLS["INDEX"]].splitlines() if entry["revision"] in l))
+            self.assertIn(", false)", next(l for l in out[TOOLS["BACKEND"]].splitlines() if entry["revision"] in l))
+            path.write_bytes(original)
+
+    def test_r4_normal_then_freeze_replace_and_coexist(self):
+        before = generate(self.root)
+        catalog, entry, manifest = self.add_klein()
+        out = generate(self.root)
+        self.assertEqual(generate(self.root), out)
+        self.assertTrue(all(entry["revision"] in text for text in out.values()))
+        self.assertEqual(json.loads(out[CATALOG])["entries"][:-1], json.loads(before[CATALOG])["entries"])
+        with self.assertRaisesRegex(ValueError, "unreviewed model registrations"):
+            generate(self.root, require_review=True)
+        history = self.nodes / "published-recipes.json"
+        frozen = json.loads(history.read_bytes())
+        frozen["releases"].append({"source": "fixture-a", "added": {entry["id"]: TOOLS["registration_digest"](entry, {})}})
+        write(history, frozen)
+        self.assertEqual(generate(self.root, require_review=True), out)
+        path = self.root / entry["provenance"]
+        for file in [path, self.root / CATALOG]:
+            file.write_text(file.read_text().replace(entry["revision"], "b" * 40))
+        stamp = (self.root / CATALOG).with_suffix(".sha256")
+        stamp.write_text(hashlib.sha256((self.root / CATALOG).read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, "published model recipe"):
+            generate(self.root)
+        write(self.root / CATALOG, catalog)
+        write(path, manifest)
+        stamp.unlink()
+        self.add_klein(ident="qa-next", revision="b" * 40)
+        both = generate(self.root)
+        self.assertEqual(len(json.loads(both[CATALOG])["entries"]), 22)
+        for text in both.values():
+            self.assertIn("a" * 40, text)
+            self.assertIn("b" * 40, text)
+
+    def test_r4_label_and_localized_precision(self):
+        catalog, entry, _ = self.add_klein()
+        original = entry["title"]
+        entry["title"] = "FLUX.2 Klein 99B · Q2"
+        write(self.root / CATALOG, catalog)
+        with self.assertRaisesRegex(ValueError, "size label"):
+            generate(self.root)
+        entry["title"] = original
+        write(self.root / CATALOG, catalog)
+        for lang in ("zh-Hans", "en"):
+            path = self.root / LANG / (lang + ".json")
+            saved = path.read_bytes()
+            data = json.loads(saved)
+            data["strings"]["modelManagement.catalog.qa-image.spec"] = "Klein 4B Q2"
+            write(path, data)
+            with self.assertRaisesRegex(ValueError, "precision mismatch"):
+                generate(self.root)
+            path.write_bytes(saved)
+
+    def test_r4_date_origin_and_small(self):
+        catalog, entry, manifest = self.add_klein()
+        generate(self.root)  # Leap day.
+        path = self.root / entry["provenance"]
+        for bad in ("2026-99-95", "2026-02-29"):
+            write(path, dict(manifest, scaleCheckedAt=bad))
+            with self.assertRaisesRegex(ValueError, "scale source date"):
+                generate(self.root)
+        write(path, manifest)
+        source = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-bf16")
+        own = entry["acquisitionDisclosure"]
+        entry["acquisitionDisclosure"] = source["acquisitionDisclosure"]
+        write(self.root / CATALOG, catalog)
+        with self.assertRaisesRegex(ValueError, "source mismatch"):
+            generate(self.root)
+        entry["acquisitionDisclosure"] = own
+        for obj in [manifest, entry]:
+            next(f for f in obj["files"] if f["path"].endswith(".safetensors"))["size"] = 1
+        write(path, manifest)
+        write(self.root / CATALOG, catalog)
+        with self.assertRaisesRegex(ValueError, "invalid weight"):
             generate(self.root)
 
     def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
