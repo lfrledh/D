@@ -76,6 +76,8 @@ struct ChatMessageContent: View {
     let attempt: ChatAttempt?
     var selectedAnswer: ChatSelectedAnswer? = nil
     var activePhase: ChatGenerationPhase? = nil
+    var activityOwner: ChatController? = nil
+    var thoughtPreview: ChatThoughtPreview? = nil
     let onPreview: (WorkflowAssetReference) -> Void
     var onAdjustLimits: (() -> Void)? = nil
 
@@ -98,7 +100,8 @@ struct ChatMessageContent: View {
     }
 
     var recordedReasoning: String? {
-        guard attempt?.status != .running, let value = attempt?.response?.reasoningText, !value.isEmpty else { return nil }
+        guard attempt?.status != .running, attempt?.node.parameters["thinking"]?.string != "off",
+              let value = attempt?.response?.reasoningText, !value.isEmpty else { return nil }
         return value
     }
 
@@ -112,20 +115,31 @@ struct ChatMessageContent: View {
                     emptyNoticeContent(notice)
                 }
             }
-            if let phase = activePhase, let attempt, attempt.status == .running, primaryText.isEmpty {
+            if let phase = activePhase, let attempt, attempt.status == .running {
                 WorkbenchElapsedLabel(start: attempt.createdAt) { time in
+                    if let owner = activityOwner, let activity = owner.executionSnapshot,
+                       activity.stepID == attempt.id, phase != .stopping, phase != .saving,
+                       let label = executionStageText(activity, language: language) {
+                        return label + " · " + time
+                    }
                     switch phase {
                     case .preparing, .reasoning, .lowMemoryReasoning:
-                        workflowText(language, phase == .preparing ? "chat.start.preparing" : "chat.start.thinking",
+                        return workflowText(language, phase == .preparing ? "chat.start.preparing" : "chat.start.thinking",
                                      arguments: ["time": time])
-                    default: workflowText(language, "chat.phase." + phase.rawValue) + " · " + time
+                    default: return workflowText(language, "chat.phase." + phase.rawValue) + " · " + time
                     }
                 }.foregroundStyle(.secondary).accessibilityIdentifier("chat-waiting")
-            } else if selectedAnswer?.revisionID != nil {
+            }
+            if selectedAnswer?.revisionID != nil {
                 ChatMarkdownView(messageID: message.id, text: primaryText,
                                  rawText: primaryText, isStreaming: false)
-            } else {
+            } else if activePhase == nil || attempt?.status != .running || !primaryText.isEmpty {
                 sourceContent
+            }
+            if let thoughtPreview {
+                LiveChatThought(preview: thoughtPreview, hasAnswer: !primaryText.isEmpty,
+                    title: label("reasoning", "思考过程"), pointSize: CGFloat(displayPreferences.textPointSize))
+                    .id(message.id)
             }
             if let reasoning = recordedReasoning {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.compactInset) {
@@ -262,5 +276,25 @@ struct ChatSelectableText: NSViewRepresentable {
         manager.ensureLayout(for: container)
         let used = manager.usedRect(for: container)
         return CGSize(width: ceil(used.width), height: ceil(used.height))
+    }
+}
+
+/// Only this subview observes the changing reasoning channel.
+@MainActor private struct LiveChatThought: View {
+    let preview: ChatThoughtPreview
+    let hasAnswer: Bool
+    let title: String
+    let pointSize: CGFloat
+    @State private var expanded = true
+
+    var body: some View {
+        if !preview.text.isEmpty {
+            DisclosureGroup(title, isExpanded: $expanded) {
+                ChatSelectableText(text: preview.text, pointSize: pointSize, color: .labelColor)
+            }
+            .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
+            .accessibilityIdentifier("chat-live-reasoning")
+            .onChange(of: hasAnswer, initial: true) { _, visible in if visible { expanded = false } }
+        }
     }
 }

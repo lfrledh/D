@@ -134,6 +134,7 @@ struct WorkflowEventCollectorTests {
         #expect(await collector.consume(run) != nil)
         let snapshot = await collector.snapshot()
         #expect(snapshot.text.isEmpty && snapshot.byteCount == 0)
+        #expect(snapshot.reasoningRevision == 1 && snapshot.revision == 0)
         #expect(snapshot.partialResponse?.rawText == "中")
         #expect(snapshot.partialResponse?.reasoningText == "中")
         #expect(snapshot.partialResponse?.finalText == nil)
@@ -165,6 +166,7 @@ private actor StopPrefixBackend: InferenceBackend {
     func execute(_ request: InferenceRequest, emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
         for value in ["中", "e\u{301}", "👩🏽‍💻"] {
             try await emit(thoughtOnly ? .textPartial(raw: value, reasoning: value, text: "") : .textDelta(value))
+            if thoughtOnly { try await Task.sleep(for: .milliseconds(125)) }
         }
         sent = true
         while true { try await Task.sleep(for: .milliseconds(5)) }
@@ -190,11 +192,20 @@ private actor StopPrefixBackend: InferenceBackend {
         var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition.makeNode())
         node.parameters["modelID"] = .text("fixture")
         let id = UUID(); var terminal: WorkflowLanguageContent?
+        var sizes = [Int]()
+        service.languageThoughtPreviewChanged = { step, value in
+            #expect(step == id)
+            sizes.append(value.utf8.count)
+        }
         service.languageContentChanged = { step, value in #expect(step == id); terminal = value }
         try service.beginPlan()
         let operation = Task { try await service.executeCall(.init(node: node, stepID: id, inputs: [:])) }
         for _ in 0..<400 { if await backend.sent { break }; try await Task.sleep(for: .milliseconds(5)) }
         #expect(await backend.sent)
+        if thoughtOnly {
+            #expect(sizes.count >= 2 && sizes == sizes.sorted())
+            #expect(service.streamedTextCharacterCount == 0)
+        } else { #expect(sizes.isEmpty) }
         let stopping = Task { await service.cancel() }
         for _ in 0..<400 { if await backend.releaseEntered { break }; try await Task.sleep(for: .milliseconds(5)) }
         #expect(await backend.releaseEntered)

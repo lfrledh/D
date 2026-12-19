@@ -6,13 +6,17 @@ import Foundation
 enum QwenTextResponse {
     static func assemble(raw: String, reasoning: String?, final: String?, stopped: String,
                          tools: [TextToolDefinition]?, runID: UUID? = nil) -> TextResponse {
-        guard let final else {
+        guard let final, stopped == "length" || stopped == "stop" else {
             return TextResponse(rawText: raw, reasoningText: reasoning, finishReason: .incomplete)
         }
         guard !final.contains("<think>"), !final.contains("</think>") else {
             return TextResponse(rawText: raw, reasoningText: reasoning, finishReason: .incomplete)
         }
         let parsed = parseFinal(final, tools: tools ?? [])
+        guard !parsed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !parsed.calls.isEmpty else {
+            return TextResponse(rawText: raw, reasoningText: reasoning,
+                                finishReason: stopped == "length" && parsed.error == nil ? .length : .incomplete)
+        }
         let reason: TextFinishReason = parsed.error != nil ? .incomplete :
             stopped == "length" ? .length : parsed.calls.isEmpty ? .stop : .toolCalls
         return TextResponse(rawText: raw, reasoningText: reasoning,

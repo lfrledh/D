@@ -411,6 +411,9 @@ public actor MLXQwenVLMBackend: InferenceExecutionPlanning {
                             metadata["thinkingOpenTokenID"] = String(budget.openID)
                             metadata["thinkingCloseTokenID"] = String(budget.closeID)
                             metadata["effectiveThinking"] = String(input.thinking?.enableThinking ?? true)
+                            #if DEBUG
+                            metadata["channelBoundaries"] = budget.boundaries.joined(separator: ",")
+                            #endif
                             let response = finished.response
                             let end = budget.finalEnd(stopped: stop)
                             if let limit = budget.limit { metadata["effectiveThinkingBudgetTokens"] = String(limit) }

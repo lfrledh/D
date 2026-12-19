@@ -12,7 +12,7 @@ enum GenerationTermination {
             throw InferenceFailure.backendFailed("Generation reported an invalid token count.")
         }
         switch info.stopReason {
-        case .stop: return "stop"
+        case .stop: return info.tokenTiming?.terminationKind == "unknown" ? "unknown" : "stop"
         case .length:
             guard info.generationTokenCount == requestedTokens else {
                 throw InferenceFailure.backendFailed("Generation ended before its declared token limit.")

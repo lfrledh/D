@@ -30,7 +30,13 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 }
 
+/// A transient projection for just the active bubble. Excluded from ChatState and autosaves.
+@MainActor @Observable public final class ChatThoughtPreview {
+    public fileprivate(set) var text = ""
+}
+
 @MainActor @Observable public final class ChatController {
+    public let thoughtPreview = ChatThoughtPreview()
     // Invalidate even on streaming updates or a save advancing the revision.
     @ObservationIgnored private var promptBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
     @ObservationIgnored private var configurationBudget: (sessionID: UUID, revision: UInt64, otherBytes: Int)?
@@ -99,6 +105,7 @@ public enum ChatGenerationPhase: String, Sendable {
     public func discardTemporary() async throws {
         guard isTemporary else { throw WorkflowIssue("仅可丢弃临时会话。", code: "chat.error.discardTemporaryOnly") }
         isDiscarding = true
+        thoughtPreview.text = ""
         await cancelAll()
         while isBusy { try await Task.sleep(for: .milliseconds(50)) }
         debounce?.cancel(); debounce = nil
@@ -2055,8 +2062,9 @@ public enum ChatGenerationPhase: String, Sendable {
         state = candidate
         changed(); isCancelling = false; error = nil; executionActivity = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
         pendingTerminalNotices.insert(attemptID)
+        thoughtPreview.text = ""
         runTask = Task { [self] in
-            defer { isRunning = false; isCancelling = false; activeSessionID = nil; activeAttemptID = nil; runTask = nil
+            defer { thoughtPreview.text = ""; isRunning = false; isCancelling = false; activeSessionID = nil; activeAttemptID = nil; runTask = nil
                     if pendingSaveAttemptID == nil { services = nil }
                     if let finished = state.sessions.first(where: { $0.id == sessionID })?.attempts.first(where: { $0.id == attemptID }),
                        finished.status == .completed, pendingSaveAttemptID == nil { scheduleAssistance(sessionID: sessionID) } }
@@ -2074,6 +2082,14 @@ public enum ChatGenerationPhase: String, Sendable {
                     if ["phase.running", "phase.generatingRaw"].contains(message.code) {
                         self.markSearchGenerationStarted(sessionID: sessionID, attemptID: attemptID)
                     }
+                }
+                service.languageThoughtPreviewChanged = { [weak self] stepID, value in
+                    guard let self, self.isRunning, !self.isCancelling, !self.isDiscarding,
+                          stepID == attemptID, self.activeAttemptID == attemptID, self.activeSessionID == sessionID,
+                          let owner = self.state.sessions.first(where: { $0.id == sessionID }),
+                          owner.attempts.last(where: { $0.id == stepID && $0.assistantMessageID == assistantID })?.status == .running
+                    else { return }
+                    self.thoughtPreview.text = value
                 }
                 service.languageReasoningChanged = { [weak self] stepID, active in
                     guard let self, self.activeAttemptID == stepID, stepID == attemptID, self.isRunning else { return }
@@ -2093,6 +2109,7 @@ public enum ChatGenerationPhase: String, Sendable {
                     guard let self, stepID == attemptID,
                           let si = self.state.sessions.firstIndex(where: { $0.id == sessionID }),
                           let ai = self.state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) else { return }
+                    if self.activeAttemptID == stepID { self.thoughtPreview.text = "" }
                     if !content.rawText.isEmpty { self.markSearchGenerationStarted(sessionID: sessionID, attemptID: attemptID) }
                     self.state.sessions[si].attempts[ai].rawText = content.rawText
                     self.state.sessions[si].attempts[ai].response = content.response
@@ -2104,6 +2121,7 @@ public enum ChatGenerationPhase: String, Sendable {
                     guard let self, stepID == attemptID, self.activeAttemptID == attemptID, !self.isCancelling,
                           let si = self.state.sessions.firstIndex(where: { $0.id == sessionID }),
                           let ai = self.state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) else { return }
+                    self.thoughtPreview.text = ""
                     // The stopped prefix is already a durable asset. Reopen the
                     // stream projection for this explicitly authorized submission.
                     self.state.sessions[si].attempts[ai].status = .running
@@ -2235,6 +2253,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
 
     public func cancel() async {
+        thoughtPreview.text = ""
         if preparingSendSessionID != nil, runTask == nil {
             preparingSendCancelled = true
             isCancelling = true

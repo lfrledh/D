@@ -6,6 +6,7 @@ import Foundation
 actor WorkflowEventCollector {
     struct Snapshot: Sendable {
         let revision: Int
+        let reasoningRevision: Int
         let text: String
         let progress: String?
         let deltaCount: Int
@@ -17,6 +18,7 @@ actor WorkflowEventCollector {
     private var byteCount = 0
     private var deltaCount = 0
     private var revision = 0
+    private var reasoningRevision = 0
     private var progress: String?
     private var raw = ""
     private var reasoning = ""
@@ -47,6 +49,7 @@ actor WorkflowEventCollector {
                     retainedChannelBytes += rawDelta.utf8.count + thoughtDelta.utf8.count
                     byteCount += bodyDelta.utf8.count
                     hasPartial = true
+                    if !thoughtDelta.isEmpty { reasoningRevision += 1 }
                     if !bodyDelta.isEmpty { deltaCount += 1; revision += 1 }
                 case .progress(let completed, let total):
                     progress = "\(completed)/\(total)"; revision += 1
@@ -65,7 +68,7 @@ actor WorkflowEventCollector {
     }
 
     func snapshot() -> Snapshot {
-        Snapshot(revision: revision, text: text, progress: progress,
+        Snapshot(revision: revision, reasoningRevision: reasoningRevision, text: text, progress: progress,
                  deltaCount: deltaCount, byteCount: byteCount,
                  partialResponse: hasPartial ? .init(rawText: raw,
                      reasoningText: reasoning.isEmpty ? nil : reasoning,

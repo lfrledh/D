@@ -118,12 +118,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     public var languageContentChanged: @MainActor (UUID, WorkflowLanguageContent) -> Void = { _, _ in }
     /// A stage transition, never the private reasoning text or an estimated token count.
+    public var languageThoughtPreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
     public var languageReasoningChanged: @MainActor (UUID, Bool) -> Void = { _, _ in }
     public var languagePreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
     public var languageRetryStarted: @MainActor (UUID) -> Void = { _ in }
     public var candidatesChanged: @MainActor (UUID, [WorkflowCandidate]) async throws -> Void = { _, _ in }
     public var destination: URL? {
         didSet { destinationIdentity = destination.flatMap { try? WorkflowDirectoryIdentity.read($0) } }
+    }
+    // Pin the identity authorized by the caller across any path replacement.
+    func bindDestination(_ url: URL, identity: String) {
+        destination = url
+        destinationIdentity = identity
     }
     private(set) var destinationIdentity: String?
     private var capturedDestination: String?
@@ -496,13 +502,22 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let consumer = Task { await collector.consume(run) }
         var displayedRevision = -1, displayPublications = 0
         var displayedProgress: String?
+        var displayedThought = 0
+        let showThought: Bool = if case .text(let input) = request.input {
+            input.thinking?.enableThinking != false && binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
+        } else { false }
         let collectionStarted = ContinuousClock.now
         let display = Task { @MainActor [weak self] in
             var reasoning = false
             while !Task.isCancelled {
                 let snapshot = await collector.snapshot()
                 guard !Task.isCancelled, self?.activity.current?.requestID == request.id else { return }
-                let thinking = snapshot.text.isEmpty && snapshot.partialResponse?.reasoningText?.isEmpty == false
+                if showThought, displayedThought != snapshot.reasoningRevision,
+                   let value = snapshot.partialResponse?.reasoningText {
+                    displayedThought = snapshot.reasoningRevision
+                    self?.languageThoughtPreviewChanged(request.id, value)
+                }
+                let thinking = showThought && snapshot.text.isEmpty && snapshot.partialResponse?.reasoningText?.isEmpty == false
                 if thinking != reasoning {
                     reasoning = thinking
                     self?.activity.observeReasoning(thinking, requestID: request.id)
@@ -535,6 +550,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         // Flush the last prefix even for failure/cancellation, before caller persistence.
         let final = await collector.snapshot()
         let text = final.text
+        if showThought, final.reasoningRevision != displayedThought, let value = final.partialResponse?.reasoningText {
+            languageThoughtPreviewChanged(request.id, value)
+        }
         languagePreview = text
         activity.observeReasoning(false, requestID: request.id)
         languageReasoningChanged(request.id, false)
@@ -597,7 +615,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 case .completed:
                     if let collectorError { end = .init(.executionError, diagnostic: collectorError.localizedDescription) }
                     else if result?.metadata["stopReason"] == "length" || result?.textResponse?.finishReason == .length { end = .init(.length) }
-                    else if result?.textResponse?.finishReason == .incomplete { end = .init(.unknown) }
+                    else if result?.textResponse?.finishReason == .incomplete || result?.metadata["stopReason"] == "unknown" { end = .init(.unknown) }
                     else { end = .init(.completed) }
                 }
                 terminalMetadata = result?.metadata ?? [:]

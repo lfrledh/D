@@ -10,11 +10,44 @@ struct QwenResponseStream {
     private var inReasoning: Bool
     private var endedReasoning: Bool
     private var malformedChannel = false
+    private var budgetClosed = false
+    private var repeatedCloseOffset: Int?
+    private var sawClose = false
+    private var sawOpen = false
     private var thoughtTokens = [Int]()
     private var finalTokens = [Int]()
     private var decoder = IncrementalTextDecoder()
     private var rawDecoder = IncrementalTextDecoder()
     private var reasoningDecoder = IncrementalTextDecoder()
+    private var thoughtFilter = ThoughtFilter()
+
+    /// Hold an ambiguous tail only. Keep raw untouched, never use it as preview.
+    /// A control block embedded inside thought is not an answer/tool invocation.
+    private struct ThoughtFilter {
+        private static let tags = ["<tool_call", "</tool_call", "<function=", "</function",
+                                   "<parameter=", "</parameter", "<think>", "</think>", "<|"]
+        var tail = ""
+        var blocked = false
+        mutating func take(_ delta: String) -> String {
+            guard !blocked else { return "" }
+            tail += delta
+            var output = ""
+            while let start = tail.firstIndex(of: "<") {
+                output += tail[..<start]
+                tail.removeSubrange(..<start)
+                if Self.tags.contains(where: { tail.hasPrefix($0) }) {
+                    blocked = true
+                    tail = ""
+                    return output
+                }
+                if Self.tags.contains(where: { $0.hasPrefix(tail) }) { return output }
+                output.append(tail.removeFirst())
+            }
+            output += tail
+            tail = ""
+            return output
+        }
+    }
     private var pending = ""
     private var blocked = false
     private var toolBlock: String?
@@ -33,13 +66,22 @@ struct QwenResponseStream {
 
     mutating func accept(_ token: Int, decode: ([Int]) -> String) throws -> String? {
         if token == openID {
-            if !inReasoning && !finalTokens.isEmpty { malformedChannel = true }
+            if sawOpen || sawClose || !finalTokens.isEmpty { malformedChannel = true }
+            sawOpen = true
             inReasoning = true
             endedReasoning = false
             return nil
         }
         if token == closeID {
-            if !inReasoning { malformedChannel = true }
+            if !inReasoning {
+                if !malformedChannel && budgetClosed && !sawOpen && !finalTokens.isEmpty {
+                    repeatedCloseOffset = finalTokens.count
+                } else {
+                    repeatedCloseOffset = nil
+                }
+                malformedChannel = true
+            }
+            sawClose = true
             inReasoning = false
             endedReasoning = true
             return nil
@@ -60,6 +102,7 @@ struct QwenResponseStream {
                                 decode: ([Int]) -> String) throws -> InferenceOutput? {
         // Consume the injected channel marker, but keep the explanatory text
         // and its surrounding newlines in raw alone.
+        if hiddenByBudget && token == closeID && inReasoning && !sawClose { budgetClosed = true }
         let text = hiddenByBudget && token != closeID ? "" : try accept(token, decode: decode) ?? ""
         return try partial(raw: raw, text: text, final: false, decode: decode)
     }
@@ -69,15 +112,32 @@ struct QwenResponseStream {
     mutating func partial(raw: String, text: String, final: Bool,
                           decode: ([Int]) -> String) throws -> InferenceOutput? {
         let rawDelta = try rawDecoder.consume(raw, final: final) ?? ""
-        let reasoning = try reasoningDecoder.consume(decode(thoughtTokens), final: final) ?? ""
+        let reasoning = thoughtFilter.take(try reasoningDecoder.consume(decode(thoughtTokens), final: final) ?? "")
         guard !rawDelta.isEmpty || !reasoning.isEmpty || !text.isEmpty else { return nil }
         return .textPartial(raw: rawDelta, reasoning: reasoning, text: text)
     }
 
     mutating func finish(raw: String, stopped: String, tools: [TextToolDefinition]?, runID: UUID?,
                          decode: ([Int]) -> String) throws -> (response: TextResponse, delta: String?) {
-        let final = inReasoning || malformedChannel || !endedReasoning ? nil : decode(finalTokens)
-        let reasoning = thoughtTokens.isEmpty ? nil : decode(thoughtTokens)
+        var final = inReasoning || malformedChannel || !endedReasoning ? nil : decode(finalTokens)
+        // Only the exact budget-boundary echo has an unambiguous body. Compare
+        // both complete payloads as bytes, including spaces. Do not trim user
+        // content, parse markup twice, or select one of two different answers.
+        if let offset = repeatedCloseOffset, !inReasoning, !sawOpen, stopped == "stop",
+           self.tools.isEmpty, tools?.isEmpty != false, !blocked, toolBlock == nil {
+            let first = decode(Array(finalTokens.prefix(offset)))
+            let second = decode(Array(finalTokens.dropFirst(offset)))
+            let line = String(first.dropLast())
+            if first.last == "\n", !line.isEmpty, !line.contains(where: \.isNewline), !line.contains("<"),
+               second.utf8.elementsEqual(("\n\n" + line).utf8),
+               raw.utf8.suffix(("</think>\n\n" + first + "</think>" + second).utf8.count)
+                   .elementsEqual(("</think>\n\n" + first + "</think>" + second).utf8) {
+                final = first
+            }
+        }
+        var completeFilter = ThoughtFilter()
+        let visible = completeFilter.take(decode(thoughtTokens))
+        let reasoning = visible.isEmpty ? nil : visible
         let response = QwenTextResponse.assemble(raw: raw, reasoning: reasoning, final: final,
                                                   stopped: stopped, tools: tools, runID: runID)
         guard let complete = response.finalText else { return (response, nil) }

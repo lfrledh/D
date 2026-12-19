@@ -49,10 +49,10 @@ struct QwenResponseStreamTests {
             for scalar in value.unicodeScalars { try text(String(scalar)) }
         }
 
-        mutating func token(_ id: Int) throws {
+        mutating func token(_ id: Int, injected: Bool = false) throws {
             tokens.append(id)
             let table = pieces
-            if let event = try stream.acceptPartial(id, raw: tokens.map { table[$0]! }.joined(),
+            if let event = try stream.acceptPartial(id, hiddenByBudget: injected, raw: tokens.map { table[$0]! }.joined(),
                                                       decode: { ids in ids.map { table[$0]! }.joined() }) {
                 events.append(event)
                 if let delta = event.safeTextDelta, !delta.isEmpty { output += delta; deltas.append(delta) }
@@ -70,6 +70,44 @@ struct QwenResponseStreamTests {
                 if let delta = event.safeTextDelta, !delta.isEmpty { output += delta; deltas.append(delta) }
             }
             return result.response
+        }
+    }
+
+    @Test func onlyAnExactBudgetEchoCanCollapseToASingleBody() throws {
+        for (injected, copy, good) in [(true, "oak75", true), (false, "oak75", false),
+            (true, "oak75 ", false), (true, "Oak75", false), (true, "oak75\n", false)] {
+            var feed = Feed(thinking: true)
+            try feed.text("reason")
+            try feed.token(close, injected: injected)
+            feed.pieces[9_001] = "\n\n"
+            try feed.token(9_001, injected: injected)
+            try feed.scalarTokens("oak75\n")
+            try feed.token(close)
+            try feed.text("\n")
+            try feed.text("\n" + copy)
+            let response = try feed.finish()
+            #expect(response.finishReason == (good ? .stop : .incomplete))
+            #expect(response.finalText == (good ? "oak75\n" : nil))
+            #expect(response.rawText == "reason</think>\n\noak75\n</think>\n\n" + copy)
+            if good { #expect(feed.output == response.finalText) }
+        }
+    }
+
+    @Test func splitControlBlocksNeverEnterThoughtPreviewOrFinalThought() throws {
+        for block in ["<tool_call>secret</tool_call>", "<|im_end|>", "<think>hidden", "<function=test>"] {
+            var feed = Feed(thinking: true)
+            try feed.scalarTokens("x < 4" + block)
+            try feed.token(close)
+            try feed.text("ok")
+            let response = try feed.finish()
+            let shown = feed.events.compactMap { event -> String? in
+                if case .textPartial(_, let value, _) = event { return value }
+                return nil
+            }.joined()
+            #expect(shown == "x < 4")
+            #expect(response.reasoningText == shown)
+            #expect(response.rawText.contains(block))
+            #expect(response.finalText == "ok")
         }
     }
 
@@ -92,6 +130,26 @@ struct QwenResponseStreamTests {
         #expect(try disabled.finish().finalText == "immediate")
     }
 
+    @Test func ambiguousBoundariesAndEmptyAnswersNeverFinishSuccessfully() throws {
+        var reentry = Feed(thinking: true)
+        try reentry.text("analysis")
+        try reentry.token(close)
+        try reentry.token(open)
+        try reentry.text("other")
+        try reentry.token(close)
+        try reentry.text("result")
+        #expect(try reentry.finish().finishReason == .incomplete)
+        #expect(reentry.output.isEmpty)
+        var empty = Feed(thinking: true)
+        try empty.token(close)
+        try empty.text("  ")
+        #expect(try empty.finish().finishReason == .incomplete)
+        for stop in ["unknown", "error"] {
+            let r = QwenTextResponse.assemble(raw: "uncertain", reasoning: nil, final: "uncertain",
+                                              stopped: stop, tools: nil)
+            #expect(r.finishReason == .incomplete && r.finalText == nil)
+        }
+    }
     @Test func channelMisuseStaysIncomplete() throws {
         var late = Feed(thinking: false)
         try late.text("preview")

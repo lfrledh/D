@@ -2138,6 +2138,11 @@ struct ChatWorkbenchView: View {
             ChatMessageChrome(user: message.role == .user, latestAnswer: latestAnswer) { open in
                 ChatMessageContent(message: message, attempt: attempt,
                     selectedAnswer: selectedAnswer, activePhase: attempt?.id == chat.activeAttemptID ? chat.displayPhase : nil,
+                    activityOwner: attempt?.id == chat.activeAttemptID && chat.activeSessionID == session.id &&
+                        attempt?.assistantMessageID == message.id && selectedAnswer?.revisionID == nil ? chat : nil,
+                    thoughtPreview: attempt?.status == .running && attempt?.id == chat.activeAttemptID &&
+                        chat.activeSessionID == session.id && attempt?.assistantMessageID == message.id &&
+                        selectedAnswer?.revisionID == nil ? chat.thoughtPreview : nil,
                     onPreview: { present(.preview($0)) }, onAdjustLimits: {
                         guard chat.state.selectedSessionID == session.id else { return }
                         preparationTab = .settings

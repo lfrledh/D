@@ -17,6 +17,11 @@ struct QwenReasoningBudget {
     private(set) var reasoningCount = 0
     private(set) var end: TextReasoningEnd?
     private var injectedCount = 0
+    #if DEBUG
+    // Diagnostic positions only. Never store token payloads or prompts.
+    private var delivered = 0
+    private(set) var boundaries: [String] = []
+    #endif
 
     init(limit: Int?, maximum: Int, enabled: Bool, initiallyThinking: Bool,
          openID: Int, closeID: Int, closingTokens: [Int]) {
@@ -39,6 +44,13 @@ struct QwenReasoningBudget {
     /// whitespace. Identical text spontaneously emitted by a model stays visible.
     @discardableResult
     mutating func record(_ id: Int) -> Bool {
+        #if DEBUG
+        if boundaries.count < 16, id == closeID || id == openID {
+            let source = nextForced == id ? "budget" : "model"
+            boundaries.append("\(delivered):\(id == closeID ? "end" : "start"):\(source)")
+        }
+        delivered += 1
+        #endif
         if nextForced == id {
             injectedCount += 1
             if id == closeID { inReasoning = false; end = .budget }

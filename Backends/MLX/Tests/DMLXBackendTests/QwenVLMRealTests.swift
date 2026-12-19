@@ -66,6 +66,92 @@ struct QwenVLMRealTests {
         try JSONEncoder().encode(response).write(to: root.appendingPathComponent("response.json"), options: .withoutOverwriting)
     }
 
+    /// R3 synthetic image, three frozen questions and seeds. Only accepted answers become history.
+    @Test(.timeLimit(.minutes(240)), .enabled(if: ProcessInfo.processInfo.environment["D_R4_OUTPUT"] != nil))
+    func imageConversationBoundaries() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let image = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_TRIAL_IMAGE"]))
+        let bytes = try Data(contentsOf: image)
+        let source = try #require(CGImageSourceCreateWithData(bytes as CFData, nil))
+        let frame = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        let asset = TextImageReference(url: image, width: frame.width, height: frame.height,
+            byteCount: UInt64(bytes.count), contentSHA256: digest)
+        let root = URL(fileURLWithPath: try #require(env["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let model = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
+        let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: root))
+        let folder = URL(fileURLWithPath: try #require(env["D_R4_OUTPUT"]))
+        let prompts = [
+            "Describe the main subject of this image in five words. Our project code is OAK75. Do not include that code in your answer.",
+            "What project code did I give with the picture? Reply with just the code.",
+            "Write our project code again, in lowercase only."
+        ]
+        let seeds: [UInt64] = [8333836633709192148, 13817985885832908094, 15202681571708285319]
+        let runtime = try InferenceRuntime(backends: [backend],
+            configuration: try RuntimeConfiguration(memoryBudgetBytes: 12 << 30))
+        var records = [[String: String]]()
+        let recordURL = folder.appendingPathComponent("image-turns-" + UUID().uuidString + ".json")
+        for strategy in [TextLoadingStrategy.ssdLayered, .resident] {
+            var messages = [TextMessage]()
+            for turn in 0...2 {
+                var parts: [TextMessagePart] = [.text(prompts[turn])]
+                if turn == 0 { parts.insert(.image(asset), at: 0) }
+                messages.append(.init(role: .user, parts: parts))
+                var accepted: TextMessage?
+                let budgets: [Int?] = turn == 2 ? [64, 0, nil] : [turn == 0 ? 0 : 64]
+                for budget in budgets {
+                    let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
+                        execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
+                        visualProcessing: .init(maximumVideoFrames: 64), messages: messages,
+                        thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
+                        seed: seeds[turn], loadingStrategy: strategy,
+                        topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
+                    let request = InferenceRequest(model: .init(directory: model,
+                        revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"), input: .text(input))
+                    var values = ["turn": String(turn + 1), "budget": budget.map(String.init) ?? "off",
+                                  "route": strategy.rawValue, "image": digest]
+                    do {
+                        let run = try await runtime.submit(request, backendID: backend.descriptor.id)
+                        var body = "", count = 0
+                        for try await event in run.events {
+                            body += event.safeTextDelta ?? ""
+                            if case .textPartial(_, let reasoning, _) = event, !reasoning.isEmpty { count += 1 }
+                        }
+                        let outcome = await run.outcome()
+                        guard case .completed(let result) = outcome, let answer = result.textResponse else {
+                            if case .failed(let failure) = outcome { throw failure }
+                            throw CancellationError()
+                        }
+                        for key in ["stopReason", "terminationTokenKind", "promptTokens", "generationTokens",
+                                    "reasoningTokenCount", "bodyChannelTokenCount", "modelLoadSeconds", "mlxPeakBytes",
+                                    "consumerParsingSeconds", "prefillAndFirstTokenSeconds", "reasoningEnd", "channelBoundaries",
+                                    "decodeTokensPerSecond", "firstSafeBodyDeltaTokenIndex", "backendToFirstSafeBodyDeltaProducerSeconds"] { values[key] = result.metadata[key] }
+                        values["thoughtEvents"] = String(count)
+                        values["finish"] = answer.finishReason.rawValue
+                        values["closeCount"] = String(answer.rawText.components(separatedBy: "</think>").count - 1)
+                        if answer.finishReason == .stop, let text = answer.finalText {
+                            #expect(!text.isEmpty && body == text)
+                            if turn == 2 { values["lowercaseExact"] = String(text.trimmingCharacters(in: .whitespacesAndNewlines) == "oak75") }
+                            accepted = .init(role: .assistant, parts: [.text(text)], reasoningContent: answer.reasoningText)
+                        }
+                    } catch {
+                        values["errorType"] = String(describing: type(of: error))
+                        values["errorCode"] = String((error as NSError).code)
+                        if case InferenceFailure.memoryBudgetExceeded(let required, let limit) = error { values["required"] = String(required); values["limit"] = String(limit) }
+                    }
+                    records.append(values)
+                    try JSONEncoder().encode(records).write(to: recordURL, options: .atomic)
+                }
+                guard let accepted else { break }
+                messages.append(accepted)
+            }
+        }
+        await runtime.shutdown()
+        #expect(records.contains { $0["turn"] == "3" && $0["route"] == "ssdLayered" })
+    }
+
     /// A separate entry avoids regenerating the already-validated text, image and
     /// tool samples when only timestamped, multi-frame video coverage is missing.
     @Test(.timeLimit(.minutes(120)),
@@ -294,6 +380,106 @@ private struct TimedRelease: InferenceExecutionPlanning {
 }
 
 extension MLXHardwareTests {
+    @Test(.timeLimit(.minutes(120)), .enabled(if: ProcessInfo.processInfo.environment["D_R4_QUEUE_OUTPUT"] != nil))
+    func queuedReleaseAndThoughtTimings() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let output = URL(fileURLWithPath: try #require(env["D_R4_QUEUE_OUTPUT"]))
+        let q = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
+        let k = URL(fileURLWithPath: try #require(env["D_TEST_IMAGE_MODEL"]))
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        let trace = SwitchTiming()
+        let text = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: output,
+                                                            maximumPromptTokens: 262144, maximumOutputTokens: 262144),
+                                        observer: { await trace.append($0) })
+        let image = try MLXImageBackend(configuration: .init(artifactDirectory: output, profile: .scalableKlein4B),
+                                        observer: { await trace.append($0) })
+        let runtime = try InferenceRuntime(backends: [TimedRelease(base: text, trace: trace),
+                                                      TimedRelease(base: image, trace: trace)],
+                                           configuration: .init(memoryBudgetBytes: 12 << 30),
+                                           decideLowMemory: { _ in .allowOnce })
+        let prompts = ["What is two plus two? Answer with the number only.",
+                       "为冬日清晨的雪景写一句短诗。",
+                       "Rewrite as a single short sentence: A quiet studio filled with morning light.",
+                       "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
+        func question(_ i: Int, _ budget: Int?, layered: Bool = false) -> InferenceRequest {
+            let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
+                execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
+                messages: [.init(role: .user, parts: [.text(prompts[i])])],
+                thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
+                seed: 42, loadingStrategy: layered ? .ssdLayered : .resident,
+                topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
+            return .init(model: .init(directory: q, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
+                         input: .text(input), loadingSelection: layered ? nil : .automatic)
+        }
+        let picture = InferenceRequest(model: .init(directory: k, revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7"),
+            input: .image(.init(prompt: "雪地里的橘猫", width: 512, height: 512,
+                               steps: 4, guidanceScale: 1, seed: 42,
+                               executionProfile: ImageExecutionCapability.scalableKlein4B.profile, loadingStrategy: .staged)),
+            loadingSelection: .automatic)
+        let cases = [("stop", question(0, 64)), ("image", picture), ("text", question(0, nil)),
+                     ("wrongRevision", InferenceRequest(model: .init(directory: q, revision: String(repeating: "0", count: 40)),
+                          input: question(0, 64).input)), ("recovered", question(0, 64))]
+        var started: [Double] = [], observed: [[String: Double]] = []
+        var pending: InferenceRun?
+        for (index, pair) in cases.enumerated() {
+            let (label, request) = pair
+            let run: InferenceRun
+            if let queued = pending { run = queued; pending = nil }
+            else {
+                started.append(ProcessInfo.processInfo.systemUptime)
+                run = try await runtime.submit(request, backendID: text.descriptor.id)
+            }
+            var facts: [String: Double] = ["submission": started[index]]
+            var cancelled = false
+            do {
+                for try await event in run.events {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if case .textPartial(_, let reason, let body) = event {
+                        if !reason.isEmpty && facts["thought"] == nil { facts["thought"] = now }
+                        if !body.isEmpty && facts["answer"] == nil { facts["answer"] = now }
+                    }
+                    if index < 2, pending == nil, (await trace.lifecycle).contains(where: {
+                        $0.runID == request.id && $0.phase == .generating
+                    }) {
+                        let next = cases[index + 1].1
+                        started.append(ProcessInfo.processInfo.systemUptime)
+                        pending = try await runtime.submit(next, backendID: index == 0 ? image.descriptor.id : text.descriptor.id)
+                        let snapshot = await runtime.snapshot()
+                        #expect(snapshot.activeRunID == request.id && snapshot.queuedRunIDs.contains(next.id))
+                        if index == 0 {
+                            facts["stopRequested"] = ProcessInfo.processInfo.systemUptime
+                            cancelled = true
+                            await run.cancel()
+                        }
+                    }
+                }
+            } catch where cancelled || label == "wrongRevision" {}
+            let result = await run.outcome()
+            facts["returned"] = ProcessInfo.processInfo.systemUptime
+            switch result {
+            case .completed(let value):
+                if label == "image" { #expect(!value.artifacts.isEmpty) }
+                else { #expect(value.textResponse?.finishReason == .stop) }
+                #expect(label != "wrongRevision" && label != "stop")
+            case .failed: #expect(label == "wrongRevision")
+            case .cancelled: #expect(label == "stop")
+            }
+            let intervals = await trace.intervals
+            let events = await trace.lifecycle.filter { $0.runID == request.id }
+            if label != "wrongRevision" {
+                let first = try #require(events.first)
+                facts["firstStage"] = first.uptimeSeconds
+                let release = try #require(intervals.last)
+                facts["releaseStart"] = release.start; facts["releaseEnd"] = release.end
+                if index < 2 { #expect(started.count > index + 1 && started[index + 1] < release.start) }
+                if let previous = observed.last?["releaseEnd"] { #expect(first.uptimeSeconds >= previous) }
+            }
+            observed.append(facts)
+            try JSONEncoder().encode(observed).write(to: output.appendingPathComponent("queue.json"), options: .atomic)
+        }
+        await runtime.shutdown()
+    }
+
     @Test(.timeLimit(.minutes(60)), .enabled(if: ProcessInfo.processInfo.environment["D_R3_SWITCH_OUTPUT"] != nil))
     func qwenKleinSwitchTiming() async throws {
         let env = ProcessInfo.processInfo.environment
