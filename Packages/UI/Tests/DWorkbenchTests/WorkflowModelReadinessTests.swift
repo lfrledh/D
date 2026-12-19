@@ -593,6 +593,118 @@ struct WorkflowModelReadinessTests {
         }
     }
 
+    @Test func workflowPreferencesRespectFixedNodesAndProjectInstances() async throws {
+        try await withColdFixture(indexed: true) { fixture in
+            let operation = "d.image.generate", identity = fixture.identity
+            let a = await fixture.owner(at: "preference-a")
+            let b = await fixture.owner(at: "preference-b")
+            let snapshot = await fixture.library.snapshot()
+            a.observeModelAvailability(snapshot)
+            b.observeModelAvailability(snapshot)
+            let installation = try #require(a.workflowInstallationID(for: identity))
+            let instance = try #require(a.manifest?.effectiveInstanceID)
+            let prefix = "D.Workflow.Selection.v1." + instance.uuidString
+            let projectKey = prefix + ".project." + operation, quickKey = prefix + ".quick.image"
+            await a.openWorkflow()
+            let controller = try #require(a.workflow)
+            controller.addNode(operationID: operation)
+            try await controller.saveExplicitEdits()
+            let node = try #require(controller.selectedNode)
+            let automatic = try #require(controller.modelSelection(for: node))
+            #expect(automatic.source == .unique && automatic.installation == installation)
+            #expect(fixture.settings.object(forKey: projectKey) == nil)
+            #expect(fixture.settings.object(forKey: quickKey) == nil)
+
+            try #require(await a.preferWorkflowModel(identity, operation: operation, quick: true))
+            #expect(fixture.settings.string(forKey: quickKey) == identity)
+            #expect(a.workflowModelPreference(operation: WorkflowModelRoutes.fluxDev, quick: true) == identity)
+            #expect(a.workflowModelPreference(operation: "d.text.rewrite", quick: true) == nil)
+            #expect(controller.modelSelection(for: node)?.source == .quick)
+            let target = try #require(controller.modelSelectionTarget(nodeID: node.id))
+            let choice = try #require(controller.modelSelection(for: node))
+            controller.bindModel(try controller.validateAutomaticModel(choice, for: target), to: target)
+            try await controller.saveExplicitEdits()
+            let fixed = try #require(controller.selectedNode)
+            let graph = controller.graph
+            #expect(fixture.settings.object(forKey: projectKey) == nil)
+            try #require(await a.preferWorkflowModel(identity, operation: operation))
+            #expect(fixture.settings.string(forKey: projectKey) == identity)
+            #expect(a.workflowModelPreference(operation: WorkflowModelRoutes.fluxDev) == nil)
+            #expect(controller.graph == graph)
+            #expect(controller.modelSelection(for: fixed)?.source == .manual)
+            #expect(a.workflowSelection(operation: operation, manual: "image:missing").identity == "image:missing")
+            #expect(a.workflowSelection(operation: operation).source == .project)
+            #expect(b.workflowSelection(operation: operation).source == .unique)
+            #expect(b.workflowModelPreference(operation: operation, quick: true) == nil)
+            #expect(await b.preferWorkflowModel(nil, operation: operation) == false)
+            controller.followDefault(try #require(controller.modelSelectionTarget(nodeID: node.id)))
+            let restored = try #require(controller.selectedNode)
+            #expect(restored.parameters["modelID"] == .text(""))
+            #expect(controller.modelSelection(for: restored)?.source == .project)
+            #expect(controller.services.capturedModelDefaults()["op:" + operation] == identity)
+            try await controller.saveExplicitEdits()
+            #expect(await a.requestClose())
+
+            let reopened = await fixture.owner(at: "preference-a", reopen: true)
+            reopened.observeModelAvailability(await fixture.library.snapshot())
+            #expect(reopened.workflowSelection(operation: operation).source == .project)
+            try #require(await reopened.preferWorkflowModel(nil, operation: operation))
+            #expect(reopened.workflowSelection(operation: operation).source == .quick)
+            try #require(await reopened.preferWorkflowModel(nil, operation: operation, quick: true))
+            #expect(reopened.workflowSelection(operation: operation).source == .unique)
+            #expect(fixture.settings.object(forKey: projectKey) == nil)
+            #expect(fixture.settings.object(forKey: quickKey) == nil)
+            #expect(reopened.workflowInstallationID(for: identity) == installation)
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await reopened.requestClose())
+            #expect(await b.requestClose())
+        }
+    }
+
+    @Test func stalePreferenceCommandsCannotWriteOrRebindAnInstallation() async throws {
+        try await withColdFixture(indexed: true) { fixture in
+            let owner = await fixture.owner(at: "stale-preference")
+            let operation = "d.image.generate", identity = fixture.identity
+            let second = fixture.root.appendingPathComponent("second-copy")
+            try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+            try fixture.bytes.write(to: second.appendingPathComponent("weights.bin"))
+            let otherID = try await fixture.library.registerExisting(at: second, catalogID: ModelCatalog.flux2ID)
+            owner.observeModelAvailability(await fixture.library.snapshot())
+            let id = try #require(owner.workflowInstallationID(for: identity))
+            #expect(id != otherID)
+            #expect(owner.workflowSelection(operation: operation).installation == id)
+            #expect(await owner.preferWorkflowModel(identity, operation: "d.text.rewrite") == false)
+            #expect(await owner.preferWorkflowModel("", operation: operation) == false)
+            await fixture.validator.arm(fail: false)
+            var current = true
+            let delayed = Task { @MainActor in
+                await owner.preferWorkflowModel(identity, operation: operation) { current }
+            }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !(await fixture.validator.waiting) && ContinuousClock.now < deadline { await Task.yield() }
+            let waiting = await fixture.validator.waiting
+            current = false
+            await fixture.validator.finish()
+            #expect(waiting)
+            #expect(await delayed.value == false)
+            #expect(owner.workflowModelPreference(operation: operation) == nil)
+            try #require(await owner.preferWorkflowModel(identity, operation: operation, quick: true))
+            try await fixture.library.unregister(id)
+            #expect(await owner.preferWorkflowModel(identity, operation: operation) == false)
+            owner.observeModelAvailability(await fixture.library.snapshot())
+            #expect(owner.workflowModelPreference(operation: operation) == nil)
+            #expect(owner.workflowSelection(operation: operation).blocker == .unavailable)
+            #expect(owner.workflowSelection(operation: operation).installation == id)
+            #expect(await fixture.library.snapshot().uniqueRunnableResource(identity: identity)?.record.id == otherID)
+            #expect(owner.workflowModelPreference(operation: operation, quick: true) == identity)
+            #expect(await owner.preferWorkflowModel(nil, operation: operation, quick: true, isCurrent: { false }) == false)
+            #expect(await owner.preferWorkflowModel(nil, operation: operation, quick: true))
+            #expect(owner.workflowInstallationID(for: identity) == id)
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await owner.requestClose())
+        }
+    }
+
     @MainActor private struct ColdFixture {
         let root: URL
         let model: URL
@@ -616,7 +728,7 @@ struct WorkflowModelReadinessTests {
         }
     }
 
-    private func withColdFixture(secondKlein: KleinRegistration? = nil,
+    private func withColdFixture(indexed: Bool = false, secondKlein: KleinRegistration? = nil,
                                  _ body: @MainActor (ColdFixture) async throws -> Void) async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("cold-readiness-" + UUID().uuidString)
@@ -630,7 +742,7 @@ struct WorkflowModelReadinessTests {
             files: [.init(path: "weights.bin", size: UInt64(bytes.count),
                           sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())],
             imageProfile: .flux2Klein, workflowProfileID: "d.image.generate",
-            workflowIdentity: secondKlein == nil ? nil : realEntry.workflowIdentity)
+            workflowIdentity: indexed ? "image:" + realEntry.revision : (secondKlein == nil ? nil : realEntry.workflowIdentity))
         var catalog = [entry]
         if let other = secondKlein {
             catalog.append(ModelCatalogEntry(id: other.id, title: other.title, repository: "fixture/other",

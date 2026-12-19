@@ -1,4 +1,5 @@
 import DInference
+import CryptoKit
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -737,6 +738,29 @@ struct QuickGenerationTests {
         quick.start(); await quick.waitForCompletion()
         #expect(await engine.requests.count == 1)
         #expect(quick.state.runs.last?.status == .completed)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    @Test func immediateStopIsBoundToOneAttemptAndCannotCancelItsRetry() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.setAttempts(3, draftID: try #require(quick.draft?.id))
+        quick.start()
+        let id = try #require(quick.activeRunID)
+        #expect(quick.requestStop(for: id))
+        #expect(quick.isRunning && quick.isCancelling && !quick.canStart)
+        #expect(quick.progressPresentation?.code == "quick.cancelling")
+        #expect(!quick.requestStop(for: id))
+        await quick.cancel()
+        #expect(await engine.requests.isEmpty)
+        #expect(quick.state.runs.map(\.id) == [id] && quick.state.runs.first?.status == .cancelled)
+        #expect(!quick.isCancelling && !quick.isRunning)
+        quick.retryAttempt(id)
+        #expect(quick.activeRunID != nil && quick.activeRunID != id)
+        #expect(!quick.requestStop(for: id))
+        #expect(!quick.isCancelling && quick.progressPresentation?.code == "quick.savingInputs")
+        await quick.waitForCompletion()
+        #expect(await engine.requests.count == 1)
+        #expect(quick.state.runs.map(\.status) == [.cancelled, .completed])
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
@@ -2270,6 +2294,92 @@ struct QuickGenerationTests {
         // The original controller is deliberately stale; it must not overwrite this externally advanced version.
         await #expect(throws: (any Error).self) { try await quick.flush() }
         try await canvas.close(); try await store.close()
+    }
+
+    @Test func recoveryGroupsInterleavedPublicationsByRunAndAttemptInArchiveOrder() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        try await quick.flush()
+        let draft = try #require(quick.draft)
+        let failed = UUID(), interrupted = UUID(), completed = UUID(), attempt = WorkflowCandidate(seed: "7")
+        var ledger = quick.state
+        ledger.runs = [
+            .init(id: failed, draft: draft, createdAt: Date(), status: .failed, outputs: [:], candidates: [attempt], issue: nil),
+            .init(id: completed, draft: draft, createdAt: Date(), status: .completed, outputs: [:], candidates: [], issue: nil),
+            .init(id: interrupted, draft: draft, createdAt: Date(), status: .interrupted, outputs: [:], candidates: [], issue: nil)
+        ]
+        try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        func publish(_ name: String, _ stepID: UUID) async throws -> WorkflowAssetReference {
+            let asset = try await store.publishWorkflowAsset(data: Data(name.utf8), mediaType: "text/plain",
+                name: name, operationID: draft.node.operationID, stepID: stepID)
+            return asset.record.reference
+        }
+        let first = try await publish("first", failed)
+        let other = try await publish("other", interrupted)
+        let candidate = try await publish("attempt", attempt.attemptID)
+        _ = try await publish("skip", completed)
+        let last = try await publish("last", failed)
+        let grouped = try await store.workflowAssets(forStepIDs: [interrupted, failed, attempt.attemptID])
+        #expect(grouped == [failed: [first, last], interrupted: [other], attempt.attemptID: [candidate]])
+
+        let restored = QuickGenerationController(store: store) { throw WorkflowIssue("unexpected inference") }
+        await restored.load()
+        #expect(restored.isLoaded && restored.error == nil)
+        let runs = try await store.quickCreationState().runs
+        try #require(runs.map(\.id) == [failed, completed, interrupted])
+        #expect(Set(runs[0].outputs.values.compactMap(\.asset)) == Set([first, last, candidate]))
+        #expect(runs[1].outputs.isEmpty)
+        #expect(runs[2].outputs.values.compactMap(\.asset) == [other])
+        #expect(await engine.requests.isEmpty)
+        try await canvas.close(); try await store.close()
+    }
+
+    @Test(arguments: ["corrupt", "future", "nothingToRecover"])
+    func recoveryRequiresVerifiedEditableWorkflowOnlyForPendingRecords(scenario: String) async throws {
+        let (store, _, quick, canvas) = try await fixture()
+        try await quick.flush()
+        let draft = try #require(quick.draft)
+        let id = UUID(), skip = scenario == "nothingToRecover"
+        var ledger = quick.state
+        ledger.runs = [.init(id: id, draft: draft, createdAt: Date(), status: skip ? .partial : .running,
+            outputs: [:], candidates: [WorkflowCandidate(seed: "42")], issue: nil)]
+        try await store.saveQuickCreationState(ledger, expectedRevision: ledger.revision)
+        _ = try await store.publishWorkflowAsset(data: Data("kept".utf8), mediaType: "text/plain",
+            name: "kept", operationID: draft.node.operationID, stepID: id)
+        try await canvas.close()
+        var manifest = await store.snapshot()
+        let pointer = try #require(manifest.workflowSnapshot)
+        let workflow = store.rootURL.appendingPathComponent(pointer.relativePath)
+        let sidecar = store.rootURL.appendingPathComponent("quick-creation.json")
+        let before = try Data(contentsOf: sidecar)
+        try await store.close()
+        let future = scenario == "future"
+        var bytes = try Data(contentsOf: workflow)
+        if future {
+            bytes = Data(#"{"version":999,"extra":"keep"}"#.utf8)
+            try bytes.write(to: workflow)
+            manifest.workflowSnapshot = .init(generation: pointer.generation, byteCount: bytes.count,
+                sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+            try JSONEncoder().encode(manifest).write(to: store.rootURL.appendingPathComponent(ProjectStore.manifestFilename))
+        }
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        if !future {
+            // Warm the validated archive, then change its bytes without changing the length.
+            let prior = try await reopened.workflowAssets(forStepID: id)
+            try #require(prior.count == 1)
+            bytes[0] ^= 1
+            try bytes.write(to: workflow)
+        }
+        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("unexpected inference") }
+        await restored.load()
+        let code = future ? "workflow.readOnly.version" : "project.failure.workflowSnapshotDigestMismatch"
+        #expect(restored.isLoaded == skip)
+        #expect(restored.errorCode == (skip ? nil : code))
+        let metadata = try await reopened.libraryMetadataSnapshots()
+        let item = try #require(metadata.first)
+        #expect(item.record == nil && item.sourceIssueCode == code)
+        try await reopened.close()
+        #expect(try Data(contentsOf: sidecar) == before)
+        #expect(try Data(contentsOf: workflow) == bytes)
     }
 
     @Test(arguments: [QuickRunRecord.Status.running, .failed, .cancelled])

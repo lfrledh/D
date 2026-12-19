@@ -3545,7 +3545,11 @@ extension ProjectStore {
         try checkLocation(); try verifyUnchangedManifest()
         var archive: WorkflowArchive?, issue: String?, issueCode: String?
         var issueArguments: [String: String] = [:]
-        do { let state = try workflowState(); archive = state.archive; issue = state.readOnlyReason; issueCode = state.readOnlyCode; issueArguments = state.readOnlyArguments ?? [:] }
+        do {
+            let state = try readWorkflowState(for: manifest)
+            archive = state.archive; issue = state.readOnlyReason
+            issueCode = state.readOnlyCode; issueArguments = state.readOnlyArguments ?? [:]
+        }
         catch { issue = error.localizedDescription; let presentation = WorkflowIssue.presentation(for: error); issueCode = presentation?.code ?? "workflow.stepStatus.failed"; issueArguments = presentation?.arguments ?? ["domain": (error as NSError).domain, "systemCode": String((error as NSError).code)] }
         let records = Dictionary(grouping: (archive?.assets ?? []).filter { exactReference == nil || $0.reference == exactReference }, by: { $0.reference.assetID })
         let jobs = Dictionary(manifest.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -5022,7 +5026,9 @@ extension ProjectStore {
         func normalized(_ value: Data) throws -> Data {
             try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
         }
-        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues") }
+        if data != reencoded, try normalized(data) != normalized(reencoded) {
+            throw WorkflowIssue("聊天记录含未知字段或数值，原件保持只读。", code: "project.failure.chatRecordUnknownFieldsOrValues")
+        }
         try state.validate()
         return (state, data)
     }
@@ -5218,7 +5224,9 @@ extension ProjectStore {
         func normalized(_ value: Data) throws -> Data {
             try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: value), options: [.sortedKeys, .fragmentsAllowed])
         }
-        guard try normalized(data) == normalized(reencoded) else { throw WorkflowIssue("快速记录含有不能安全保存的扩展或数值，原件未改。", code: "project.failure.quickRecordUnsafeExtensionsOrValues") }
+        if data != reencoded, try normalized(data) != normalized(reencoded) {
+            throw WorkflowIssue("快速记录含有不能安全保存的扩展或数值，原件未改。", code: "project.failure.quickRecordUnsafeExtensionsOrValues")
+        }
         try state.validate(); return (state, data)
     }
     @discardableResult public func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64) throws -> UInt64 {
@@ -5235,6 +5243,23 @@ extension ProjectStore {
         quickLegacyWriteToken = saved
         return saved.revision
     }
+    /// A split may have published only the reduced ledger. Acknowledge
+    /// that exact publication before retrying an oversized in-memory ledger.
+    func confirmDraftPublication(_ token: QuickCreationWriteToken) throws -> QuickCreationWriteToken {
+        guard let pending = quickPendingPublication else { return token }
+        try checkLocation()
+        let read = try readQuickCreationState()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard token.storeID == quickStoreID, token.ownerID == pending.ownerID,
+              token.revision == pending.baseRevision, token.bytes == pending.baseBytes,
+              read.bytes == pending.bytes, read.state.revision == pending.revision,
+              try encoder.encode(read.state) == pending.bytes else {
+            throw ProjectStoreError.externalModification
+        }
+        return try saveQuickCreationState(read.state, expectedRevision: token.revision, token: token)
+    }
+
     func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64,
                                token: QuickCreationWriteToken, skipUnchanged: Bool = false,
                                retiring: HistoryRetirement? = nil,
@@ -5295,7 +5320,7 @@ extension ProjectStore {
                     if let retiring { try requireRetirement(retiring) }
                     try verifyUnchangedManifest()
                     guard try readQuickCreationState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
-                    if retiring != nil { try Task.checkCancellation() }
+                    if retiring != nil || beforeRename != nil { try Task.checkCancellation() }
                 }, afterRename: { published = true }) { fd in
                     try beforeWrite?()
                     try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
@@ -5325,6 +5350,16 @@ extension ProjectStore {
     }
     public func workflowAssets(forStepID stepID: UUID) throws -> [WorkflowAssetReference] {
         try editableWorkflow().assets.filter { $0.stepID == stepID }.map(\.reference)
+    }
+
+    func workflowAssets(forStepIDs stepIDs: Set<UUID>) throws -> [UUID: [WorkflowAssetReference]] {
+        guard !stepIDs.isEmpty else { return [:] }
+        var grouped: [UUID: [WorkflowAssetReference]] = [:]
+        for record in try editableWorkflow().assets {
+            guard let id = record.stepID, stepIDs.contains(id) else { continue }
+            grouped[id, default: []].append(record.reference)
+        }
+        return grouped
     }
 
     /// Explicit project-to-project publication. Source bytes stay immutable; source IDs are

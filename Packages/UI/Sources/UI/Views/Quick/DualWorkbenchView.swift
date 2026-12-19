@@ -332,16 +332,16 @@ public struct DualWorkbenchView: View {
             counts[identity] = snapshot.runnableResources(identity: identity).count
             operations[identity] = operation.id
         }
-        guard let id = FirstModelChoice.unique(counts), let operation = operations[id],
+        guard let id = FirstModelChoice.unique(counts), !library.isAwaitingExplicitReturn(id), let operation = operations[id],
               let installation = snapshot.uniqueRunnableResource(identity: id)?.record.id else { return }
         let previous = owner.workflowInstallationID(for: id)
         guard previous == nil || previous == installation else { return }
         await owner.checkExplicitModelReadiness(for: [id])
-        guard previous == owner.workflowInstallationID(for: id), !Task.isCancelled, intent == selectionOpportunity, owner.currentStore === store,
+        guard previous == owner.workflowInstallationID(for: id), !library.isAwaitingExplicitReturn(id), !Task.isCancelled, intent == selectionOpportunity, owner.currentStore === store,
               chat === currentChat, owner.explicitModelReadiness[id] == .available,
               library.snapshot?.uniqueRunnableResource(identity: id)?.record.id == installation else { return }
         do {
-            try selectModel(operation: operation, identity: id, chatOnly: intent.category == .text, automatic: true)
+            try selectModel(operation: operation, identity: id, chatOnly: intent.category == .text)
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
@@ -630,6 +630,7 @@ public struct DualWorkbenchView: View {
         let owner = displayedOwner, instance = displayedOwner.manifest?.effectiveInstanceID
         let store = owner.projectSession.currentStore, epoch = owner.projectSession.navigationEpoch
         let capturedEntry = entry, intent = navigationIntent, originalQuick = quick
+        let stopID = originalQuick.activeRunID
         let projectQuick = model.projectSession.projectQuick, targetInstance = model.manifest?.effectiveInstanceID
         let targetName = model.manifest?.name
         func action(_ title: String, enabled: Bool = true, _ perform: @escaping () -> Void) -> WorkbenchGenerationCommand {
@@ -686,7 +687,9 @@ public struct DualWorkbenchView: View {
                        action(systemMenuText(language, sidebarState.trailing ? "hideRight" : "showRight")) { sidebarState.trailing.toggle() }],
             help: action(systemMenuText(language, "guide")) { featureHelp.presentation = .init(featureID: nil, token: nil, context: nil) },
             thirdPartyNotices: action(workflowText(language, "notices.title")) { noticesVisible = true },
-            stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(CommonText.stopGeneration.text(language), enabled: originalQuick.isRunning) { Task { await originalQuick.cancel() } } : nil,
+            stop: entry == .quick && (quick.category != .text || quick.textPresentation == .single) ? action(CommonText.stopGeneration.text(language), enabled: originalQuick.isRunning && stopID != nil && !originalQuick.isCancelling) {
+                if let stopID { originalQuick.requestStop(for: stopID) }
+            } : nil,
             retrySave: entry == .quick && (originalQuick.pendingSaveRunID != nil || originalQuick.saveIssue != nil) ? action(CommonText.retrySaving.text(language), enabled: !originalQuick.isRunning) { Task { await originalQuick.retrySave() } } : nil)
     }
     private func performProjectNavigation(_ operation: @escaping @MainActor (@escaping (WorkflowIssue) -> Void) async -> Bool) {
@@ -1544,7 +1547,7 @@ public struct DualWorkbenchView: View {
     }
 
     /// Temporary selection never writes the ordinary Quick draft or its navigation.
-    private func selectModel(operation: String, identity: String, chatOnly: Bool = false, automatic: Bool = false,
+    private func selectModel(operation: String, identity: String, chatOnly: Bool = false,
                              prepared: (@MainActor () -> Bool)? = nil) throws {
         try Task.checkCancellation()
         if usesTemporaryChat || chatOnly, let chat {
@@ -1590,7 +1593,6 @@ public struct DualWorkbenchView: View {
                     issueValue = WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
                     return
                 }
-                if !automatic { owner.preferWorkflowModel(identity, operation: operation, quick: true) }
             }
             return
         }
@@ -1599,7 +1601,6 @@ public struct DualWorkbenchView: View {
             throw WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
                                 arguments: quick.errorArguments)
         }
-        if !automatic { quickModel.projectSession.preferWorkflowModel(identity, operation: operation, quick: true) }
         if quick.category != .image { applySelectedModelToChat() }
     }
     private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {

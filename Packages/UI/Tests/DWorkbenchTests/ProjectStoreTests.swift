@@ -8,6 +8,37 @@ import UniformTypeIdentifiers
 
 @Suite("Project package durability and recovery")
 struct ProjectStoreTests {
+    @Test func sidecarsAcceptFormattingChangesButRejectUnknownFieldsWithoutRewriting() async throws {
+        try await withFixture { fixture in
+            let store = try await ProjectStore.create(at: fixture.project, name: "Sidecars")
+            let chatState = try await store.chatState()
+            let quickState = try await store.quickCreationState()
+            try await store.saveChatState(chatState, expectedRevision: chatState.revision)
+            try await store.saveQuickCreationState(quickState, expectedRevision: quickState.revision)
+            let chat = fixture.project.appendingPathComponent("quick-chat.json")
+            let quick = fixture.project.appendingPathComponent("quick-creation.json")
+            for file in [chat, quick] {
+                let formatted = try Data(contentsOf: file) + Data([0x0a])
+                try formatted.write(to: file)
+            }
+            #expect(try await store.chatState().revision == 1)
+            #expect(try await store.quickCreationState().revision == 1)
+            for file in [chat, quick] {
+                var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+                object["futureField"] = "preserve"
+                let bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+                try bytes.write(to: file)
+                if file == chat {
+                    await #expect(throws: WorkflowIssue.self) { _ = try await store.chatState() }
+                } else {
+                    await #expect(throws: WorkflowIssue.self) { _ = try await store.quickCreationState() }
+                }
+                #expect(try Data(contentsOf: file) == bytes)
+            }
+            try await store.close()
+        }
+    }
+
     @Test func taskFailureMetadataSurvivesColdOpenAndOldRecordsDecodeWithoutIt() async throws {
         try await withFixture { fixture in
             let store = try await ProjectStore.create(at: fixture.project, name: "Task metadata")
@@ -358,6 +389,7 @@ struct ProjectStoreTests {
             external.name = "其他程序修改的名称"
             let changedBytes = try JSONEncoder().encode(external)
             try changedBytes.write(to: file, options: .atomic)
+            await #expect(throws: ProjectStoreError.externalModification) { _ = try await store.libraryMetadataSnapshots() }
             await #expect(throws: ProjectStoreError.self) { try await store.enqueue(request: fixture.request()) }
             await #expect(throws: ProjectStoreError.self) { try await store.flush() }
             #expect(await store.snapshot() == before)

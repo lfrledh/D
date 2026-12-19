@@ -1489,28 +1489,59 @@ public final class ProjectSession {
     private var workflowPreferenceVersion = UUID()
 
     private func preferenceKey(_ operation: String, quick: Bool) -> String? {
-        guard let instance = manifest?.effectiveInstanceID, !isTemporaryChatWorkspace else { return nil }
-        return "D.Workflow.Selection.v1." + instance.uuidString + (quick ? ".quick." : ".project.") + operation
+        guard let instance = manifest?.effectiveInstanceID, !isTemporaryChatWorkspace,
+              let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind else { return nil }
+        return "D.Workflow.Selection.v1." + instance.uuidString + (quick ? ".quick." + kind.rawValue : ".project." + operation)
     }
 
-    /// Only the actual user selection path calls this, never template load,
-    /// restoration, automatic installation choice or a temporary conversation.
-    public func preferWorkflowModel(_ identity: String?, operation: String, quick: Bool = false) {
-        guard let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind,
-              let key = preferenceKey(quick ? kind.rawValue : operation, quick: quick),
-              !isChangingProject, !closePending else { return }
+    /// Read the stored intent even when a fixed node masks it or its files are gone.
+    public func workflowModelPreference(operation: String, quick: Bool = false) -> String? {
+        _ = workflowPreferenceVersion
+        return preferenceKey(operation, quick: quick).flatMap { settings.object(forKey: $0) as? String }
+    }
+
+    /// Only explicit preference commands write. Never bind an installation or edit
+    /// a node/draft here. Clearing a stale preference requires no model access.
+    public func preferWorkflowModel(_ identity: String?, operation: String, quick: Bool = false,
+                                    isCurrent: @MainActor () -> Bool = { true }) async -> Bool {
+        guard let owner = store, let library = modelLibrary,
+              let key = preferenceKey(operation, quick: quick) else { return false }
+        let previous = workflowModelPreference(operation: operation, quick: quick)
+        let version = workflowPreferenceVersion
+        func current() -> Bool {
+            guard !Task.isCancelled, !isChangingProject, !closePending, !isBusy, store === owner,
+                  key == preferenceKey(operation, quick: quick), version == workflowPreferenceVersion,
+                  isCurrent() else { return false }
+            guard let stored = settings.object(forKey: key) else { return previous == nil }
+            return stored is String && (stored as? String) == previous
+        }
+        guard previous != identity, current() else { return false }
         if let identity {
-            guard WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: identity),
-                  WorkflowModelRoutes.draftChoice(operationID: operation, modelID: identity) != nil else { return }
+            let choice = workflowSelection(operation: operation, manual: identity)
+            guard !identity.isEmpty, choice.source == .manual, choice.blocker == nil else { return false }
+            let bookmarks = WorkflowModelBookmarks(settings: settings)
+            do {
+                let bound = try bookmarks.installation(for: identity)
+                guard bound == preferredInstallations[identity], await verifyPictureTarget(identity) else { return false }
+                if let id = choice.installation {
+                    let snapshot = await library.snapshot()
+                    let files = snapshot.runnableResources(identity: identity)
+                    guard snapshot.revision >= modelAvailabilityRevision, files.contains(where: { $0.record.id == id }),
+                          bound == id || (bound == nil && files.count == 1) else { return false }
+                }
+                guard try bookmarks.installation(for: identity) == bound, current(),
+                      explicitModelReadiness[identity] == .available,
+                      workflowSelection(operation: operation, manual: identity) == choice else { return false }
+            } catch { return false }
             settings.set(identity, forKey: key)
         } else { settings.removeObject(forKey: key) }
         workflowPreferenceVersion = UUID()
+        return workflowModelPreference(operation: operation, quick: quick) == identity
     }
     public func workflowSelection(operation: String, manual: String? = nil) -> WorkflowModelResolution {
-        _ = workflowPreferenceVersion
-        let project = preferenceKey(operation, quick: false).flatMap { settings.string(forKey: $0) }
+        let project = workflowModelPreference(operation: operation)
         let kind = WorkflowRegistry.standard.operation(operation)?.definition.modelKind
-        let preferred = kind.flatMap { preferenceKey($0.rawValue, quick: true) }.flatMap { settings.string(forKey: $0) }
+        let preferred = workflowModelPreference(operation: operation, quick: true)
         let verifiedLegacy = Set(explicitModelChoices.compactMap { item -> String? in
             guard item.kind == kind, explicitModelReadiness[item.id] == .available,
                   preferredInstallations[item.id] == nil, workflowInstallations[item.id] == nil else { return nil }

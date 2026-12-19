@@ -169,6 +169,9 @@ struct QuickGenerationView: View {
     }
     @Environment(\.workbenchNavigationTop) private var navigationTop
     private var runningStatus: String {
+        if quick.isRunning && quick.activeRunID == nil {
+            return workflowProgressText(.init("savingResult"), language: language)
+        }
         if let status = executionStageText(quick.executionSnapshot, language: language) { return status }
         if let progress = quick.progressPresentation,
            ["generatingCandidate", "candidateProgress"].contains(progress.code),
@@ -330,6 +333,19 @@ struct QuickGenerationView: View {
     @WorkbenchMenuBuilder private var modelActions: WorkbenchMenuRows {
         if let draft = quick.draft {
             WorkbenchMenuAction(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(draft) }
+            let owner = model.projectSession, generation = quick.modelSelectionGeneration
+            let operation = draft.node.operationID
+            let identity = draft.node.parameters["modelID"]?.string ?? ""
+            workflowModelPreferenceRows(owner: owner, operation: operation, quick: true,
+                selection: identity.isEmpty ? nil : owner.workflowSelection(operation: operation, manual: identity),
+                language: language, isCurrent: {
+                    contentVisible && commandScope.sourceView?.isHiddenOrHasHiddenAncestor == false &&
+                        owner.currentStore === quick.store && quick.draft == draft &&
+                        quick.modelSelectionGeneration == generation && quick.isLoaded && !quick.isRunning &&
+                        !quick.isImporting && quick.pendingSaveRunID == nil && draftArchiveTicket == nil &&
+                        (quick.category != .text || quick.textPresentation == .single)
+                }, report: { issue in inputIssue = issue.reason; inputIssueCode = issue.code })
+            WorkbenchMenuDivider()
             draftArchiveMenu
             let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == quick.category }
             if !previous.isEmpty {
@@ -348,6 +364,17 @@ struct QuickGenerationView: View {
     @WorkbenchMenuBuilder private var draftArchiveMenu: WorkbenchMenuRows {
         let drafts = quick.state.drafts
         if !drafts.isEmpty {
+            if quick.saveIssueCode == "project.failure.quickRecordSizeLimit" {
+                WorkbenchSubmenu(workflowText(language, "quick.draftArchive.edit")) {
+                    WorkbenchMenuForEach(drafts.indices, id: \.self) { index in
+                        let draft = drafts[index]
+                        WorkbenchMenuAction(draftArchiveLabel(draft, number: index + 1),
+                                            checked: draft.id == quick.state.selectedDraftID, id: "edit-" + draft.id) {
+                            editInput { try quick.editDraftAfterSizeFailure(draft) }
+                        }
+                    }
+                }.disabled(quick.isRunning || quick.isImporting || quick.pendingSaveRunID != nil || draftArchiveTicket != nil)
+            }
             WorkbenchSubmenu(workflowText(language, "quick.draftArchive.choose")) {
                 WorkbenchMenuForEach(drafts.indices, id: \.self) { index in
                     let draft = drafts[index]
@@ -376,22 +403,55 @@ struct QuickGenerationView: View {
         let current: @MainActor () -> Bool = {
             draftArchiveTicket == ticket && controller === quick && contentVisible && owner.currentStore === controller.store
         }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "D-\(UUID().uuidString).dbackup"
-        panel.message = label + "\n" + workflowText(language, "quick.draftArchive.scope")
-        guard await panel.begin() == .OK, let target = panel.url, current() else { return }
-        let access = target.startAccessingSecurityScopedResource()
-        defer { if access { target.stopAccessingSecurityScopedResource() } }
+        var scoped = [URL]()
+        var selections = [String]()
+        defer { for url in scoped { url.stopAccessingSecurityScopedResource() } }
+        @MainActor func destination(for title: String) async -> URL? {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "D-\(UUID().uuidString).dbackup"
+            panel.message = title + "\n" + workflowText(language, "quick.draftArchive.scope")
+            guard await panel.begin() == .OK, let target = panel.url, current() else { return nil }
+            if target.startAccessingSecurityScopedResource() { scoped.append(target) }
+            selections.append(title + "\n" + target.lastPathComponent)
+            return target
+        }
+        guard let target = await destination(for: label) else { return }
         do {
-            try await controller.archiveDraft(draft, to: target, isCurrent: current) {
-                guard current() else { return false }
+            let result = try await controller.archiveDraft(draft, to: target, isCurrent: current, nextDraft: { remaining in
+                guard current() else { return nil }
                 let alert = NSAlert()
-                alert.messageText = workflowText(language, "quick.draftArchive.confirm")
-                alert.informativeText = label + "\n" + target.lastPathComponent + "\n" +
-                    workflowText(language, "quick.draftArchive.effect")
+                alert.messageText = workflowText(language, "quick.draftArchive.more")
+                alert.informativeText = workflowText(language, "quick.draftArchive.moreDetail")
+                let choices = NSPopUpButton(frame: .zero, pullsDown: false)
+                for item in remaining {
+                    guard let index = controller.state.drafts.firstIndex(where: { $0.id == item.id }) else { return nil }
+                    choices.addItem(withTitle: draftArchiveLabel(item, number: index + 1))
+                }
+                choices.sizeToFit()
+                alert.accessoryView = choices
                 alert.addButton(withTitle: workflowText(language, "quick.draftArchive.keep"))
-                alert.addButton(withTitle: workflowText(language, "quick.draftArchive.remove")).hasDestructiveAction = true
+                alert.addButton(withTitle: workflowText(language, "quick.draftArchive.continue"))
+                guard alert.runModal() == .alertSecondButtonReturn, current() else { return nil }
+                let index = choices.indexOfSelectedItem
+                guard remaining.indices.contains(index), let title = choices.titleOfSelectedItem,
+                      let url = await destination(for: title) else { return nil }
+                return (remaining[index], url)
+            }) {
+                guard current() else { return false }
+                let batch = selections.count > 1
+                let alert = NSAlert()
+                alert.messageText = workflowText(language, batch ? "quick.draftArchive.confirmBatch" : "quick.draftArchive.confirm")
+                alert.informativeText = selections.joined(separator: "\n\n") + "\n\n" +
+                    workflowText(language, batch ? "quick.draftArchive.effectBatch" : "quick.draftArchive.effect")
+                alert.addButton(withTitle: workflowText(language, "quick.draftArchive.keep"))
+                alert.addButton(withTitle: workflowText(language, batch ? "quick.draftArchive.removeBatch" : "quick.draftArchive.remove")).hasDestructiveAction = true
                 return alert.runModal() == .alertSecondButtonReturn && current()
+            }
+            if current(), case .filesOnly(let url) = result {
+                let alert = NSAlert()
+                alert.messageText = workflowText(language, "quick.draftArchive.filesOnly")
+                alert.informativeText = url.lastPathComponent + "\n" + workflowText(language, "quick.draftArchive.filesDetail")
+                alert.runModal()
             }
             if current() { inputIssue = nil }
         } catch {
@@ -636,7 +696,11 @@ struct QuickGenerationView: View {
             add
             if quick.category == .audio { QuickAudioLanguageField(quick: quick) }
             Group {
-                if let result = inputImportResult, result.display(language) != nil {
+                if quick.isRunning && quick.saveIssue == nil && quick.error == nil {
+                    WorkbenchElapsedLabel(start: runningSince) { runningStatus + " · " + $0 }
+                        .foregroundStyle(.secondary)
+                        .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
+                } else if let result = inputImportResult, result.display(language) != nil {
                     Text(result.display(language) ?? "").foregroundStyle(.red).help(result.display(language) ?? "")
                 } else if let feedback = exportFeedback, feedback.origin == .toolbar,
                           !quick.isRunning, quick.saveIssue == nil,
@@ -658,22 +722,20 @@ struct QuickGenerationView: View {
                 } else if !quick.isRunning, let feedback = toolbarCollection,
                           isShowingResult(feedback.reference, from: .toolbar) {
                     collectionStatus(feedback)
-                } else if quick.isRunning {
-                    WorkbenchElapsedLabel(start: runningSince) { runningStatus + " · " + $0 }
-                        .foregroundStyle(.secondary)
-                        .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
                 } else {
                     Text(inputNotice ?? "").foregroundStyle(.secondary)
                 }
             }.font(.system(size: captionSize)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            let stopping = quick.isRunning
+            let requestID = quick.activeRunID
+            let stopping = requestID != nil
             let retry = !stopping && (quick.pendingSaveRunID != nil || quick.saveIssue != nil)
             let name = stopping ? CommonText.stopGeneration.text(language) : retry ? CommonText.retrySaving.text(language) : workflowText(language, "quick.action.generate")
-            let canPerform = stopping || retry || quick.canStart
+            let actionName = quick.isCancelling ? workflowText(language, "chat.stopping") : name
+            let canPerform = stopping ? !quick.isCancelling : !quick.isRunning && (retry || quick.canStart)
             let plate =
                 ZStack {
                     actionLabel(workflowText(language, "quick.action.generate"), symbol: "sparkles", size: WorkbenchDesign.Icon.tool, shortcut: true).hidden()
-                    actionLabel(name, symbol: stopping ? "stop.fill" : retry ? "arrow.clockwise" : "sparkles",
+                    actionLabel(actionName, symbol: stopping ? "stop.fill" : retry ? "arrow.clockwise" : "sparkles",
                         size: stopping ? WorkbenchDesign.Icon.small : retry ? WorkbenchDesign.Icon.compactAction : WorkbenchDesign.Icon.tool, shortcut: !stopping && !retry)
                 }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.wideLabelInset).frame(height: WorkbenchDesign.Control.rowControl)
                     .foregroundStyle(stopping ? palette.foregroundColor : palette.canvasColor)
@@ -683,7 +745,7 @@ struct QuickGenerationView: View {
             Group {
                 if canPerform {
                     Button {
-                        if stopping { Task { await quick.cancel() } }
+                        if let requestID { quick.requestStop(for: requestID) }
                         else if retry { Task { await quick.retrySave() } }
                         else if quick.canStart { submitDraft() }
                     } label: { plate }
@@ -691,12 +753,12 @@ struct QuickGenerationView: View {
                 } else {
                     plate.opacity(WorkbenchDesign.Ink.disabled)
                         .contentShape(Rectangle())
-                        .onTapGesture { if quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true } }
-                        .accessibilityRepresentation { Button(name) {}.disabled(true) }
+                        .onTapGesture { if !quick.isRunning && quick.inputIssueCode == "workflow.input.promptRequired" { triedEmpty = true } }
+                        .accessibilityRepresentation { Button(actionName) {}.disabled(true) }
                 }
             }
-                .accessibilityLabel(name).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
-                .help(QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty)
+                .accessibilityLabel(actionName).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
+                .help(stopping ? actionName : QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty)
                       ? workflowText(language, "quick.start.first") : visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
         }.frame(height: WorkbenchDesign.Control.rowControl)
     }

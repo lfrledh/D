@@ -212,7 +212,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
     public private(set) var phase = ""
     public private(set) var progressPresentation: WorkflowProgressMessage?
-    public var executionPhase: String? { isRunning ? services?.activity.current?.phase : nil }
+    public var executionPhase: String? {
+        guard let current = executionActivity?.current, current.stepID == activeRunID else { return nil }
+        return current.phase
+    }
     public private(set) var streamingText = ""
     public private(set) var presentedLanguageResult: WorkflowLanguageContent?
     public private(set) var presentedLanguageRunID: UUID?
@@ -232,7 +235,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     }
 
     public private(set) var pendingSaveRunID: UUID?
-    @ObservationIgnored private var cancelRequested = false
+    public private(set) var isCancelling = false
+    @ObservationIgnored private var stopSignal: Task<Void, Never>?
+    @ObservationIgnored private var executingRunID: UUID?
     public private(set) var activeRunID: UUID?
     public let store: ProjectStore
     @ObservationIgnored private let ownsAdmittedBatch: @MainActor () -> Bool
@@ -252,6 +257,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     @ObservationIgnored private var writeTail: Task<Void, Error>?
     @ObservationIgnored private var diskRevision: UInt64 = 0
     @ObservationIgnored private var writeToken: QuickCreationWriteToken?
+    @ObservationIgnored private var checkDraftPublication = false
+    @ObservationIgnored private var archivePublication: Task<Void, Error>?
     @ObservationIgnored private var isLoading = false
 
     public init(store: ProjectStore, ownsAdmittedBatch: (@MainActor () -> Bool)? = nil, allowsSubmission: @escaping @MainActor () -> Bool = { true }, makeServices: @escaping @MainActor () throws -> WorkflowServices) {
@@ -357,10 +364,17 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             let loaded = try await store.loadQuickCreationStateForWriting()
             state = loaded.state; writeToken = loaded.token; diskRevision = state.revision
             let original = state
-            for index in state.runs.indices where [.running, .failed, .cancelled, .interrupted].contains(state.runs[index].status) {
-                let ids = [state.runs[index].id] + state.runs[index].candidates.map(\.attemptID)
+            let recovery = original.runs.indices.compactMap { index -> (index: Int, ids: [UUID])? in
+                let run = original.runs[index]
+                guard [.running, .failed, .cancelled, .interrupted].contains(run.status) else { return nil }
+                return (index, [run.id] + run.candidates.map(\.attemptID))
+            }
+            // Deduplicate the lookup only. Replay runs and attempts in their original order.
+            let stepIDs = Set(recovery.lazy.flatMap { $0.ids })
+            let assets = stepIDs.isEmpty ? [:] : (try await store.workflowAssets(forStepIDs: stepIDs))
+            for (index, ids) in recovery {
                 for stepID in ids {
-                    for ref in try await store.workflowAssets(forStepID: stepID) {
+                    for ref in assets[stepID] ?? [] {
                         state.runs[index].outputs["preserved-" + ref.assetID.uuidString] = .asset(ref)
                     }
                 }
@@ -837,7 +851,12 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 self.debounce = nil
                 try await self.flush()
             }
-            catch is CancellationError {} catch { self?.report(error) }
+            catch is CancellationError {}
+            catch {
+                // flush records write failures separately. A later successful
+                // autosave clears those without hiding any generation failure.
+                if self?.saveIssue == nil { self?.report(error) }
+            }
         }
     }
     public func flush() async throws {
@@ -846,18 +865,38 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         let preceding = writeTail
         let task = Task { @MainActor [self] in
             _ = try? await preceding?.value
+            if checkDraftPublication, let token = writeToken {
+                let confirmed = try await store.confirmDraftPublication(token)
+                writeToken = confirmed
+                diskRevision = confirmed.revision
+                state.revision = confirmed.revision
+                checkDraftPublication = false
+            }
             let generation = editGeneration
             var value = state
             guard diskRevision < UInt64.max else { throw WorkflowIssue("快速记录版本已达上限。", code: "quick.failure.recordRevisionLimit") }
             value.revision = diskRevision + 1
             guard let writeToken else { throw WorkflowIssue("快速记录没有有效的保存身份。", code: "quick.failure.recordSaveIdentityInvalid") }
-            let saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision, token: writeToken, skipUnchanged: true)
+            let saved: QuickCreationWriteToken
+            do {
+                saved = try await store.saveQuickCreationState(value, expectedRevision: diskRevision,
+                                                               token: writeToken, skipUnchanged: true)
+            } catch {
+                // Also cover an ordinary rename whose durability check failed
+                // before the next edit made the live ledger too large to write.
+                checkDraftPublication = true
+                reportSave(error)
+                throw error
+            }
             self.writeToken = saved
             persistedEditGeneration = generation
             diskRevision = saved.revision; state.revision = saved.revision; saveIssue = nil
         }
         writeTail = task
-        do { try await task.value } catch { reportSave(error); throw error }
+        do { try await task.value } catch {
+            if writeTail == task && saveIssue == nil { reportSave(error) }
+            throw error
+        }
     }
     public func start() {
         guard canStart, let source = draft, (1...8).contains(source.attempts) else { return }
@@ -970,6 +1009,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 saved = try await store.saveQuickCreationState(reduced, expectedRevision: token.revision,
                                                                 token: token, retiring: retirement)
             } catch let failure as ProjectStore.UnconfirmedRetirement {
+                checkDraftPublication = true
                 reportSave(failure.cause)
                 throw failure.cause
             }
@@ -989,6 +1029,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
         // A declined or failed retirement is not a failed input save. Later
         // launches must drain this write without inheriting its operation error.
+        archivePublication = publication
+        defer { archivePublication = nil }
         writeTail = Task { @MainActor in _ = await publication.result }
         try await withTaskCancellationHandler {
             try await publication.value
@@ -1002,16 +1044,34 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         var captured = previous.draft; captured.attempts = 1
         launch([captured], retryOf: id)
     }
+    private func prepareAttempt(_ id: UUID) {
+        activeRunID = id
+        executionActivity = nil
+        error = nil // The preceding attempt retains its own issue and published results.
+        progressPresentation = .init("quick.savingInputs")
+        phase = "正在保存输入…"
+    }
     private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil) {
         guard !attempts.isEmpty else { return }
         if let issue = attempts.compactMap({ Self.validationIssue($0) }).first { report(issue); return }
-        executionActivity = nil; isRunning = true; cancelRequested = false; error = nil; streamingText = ""; progressPresentation = .init("quick.savingInputs"); phase = "正在保存输入…"
-        let batch = UUID()
+        let batch = UUID(), firstID = UUID()
+        isRunning = true; streamingText = ""
+        prepareAttempt(firstID)
         runTask = Task { [self] in
-            defer { isRunning = false; activeRunID = nil; streamingText = ""; if pendingSaveRunID == nil { services = nil }; runTask = nil }
+            defer {
+                isRunning = false; activeRunID = nil; streamingText = ""
+                if progressPresentation?.code == "quick.cancelling" || progressPresentation?.code == "quick.savingInputs" {
+                    phase = ""; progressPresentation = nil
+                }
+                isCancelling = false; stopSignal = nil
+                if pendingSaveRunID == nil { services = nil }
+                runTask = nil
+            }
             for (offset, captured) in attempts.enumerated() {
                 // Preserve an explicit cancelled first attempt even if cancelled before admission.
-                if offset > 0 && cancelRequested { break }
+                if offset > 0 && isCancelling { break }
+                let id = offset == 0 ? firstID : UUID()
+                if offset > 0 { prepareAttempt(id) }
                 // Drain queued writes before computing the next revision (9 → 10).
                 // No suspension between this check and enqueuing the input save.
                 if let pending = writeTail {
@@ -1020,7 +1080,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 // Closing blocks new submissions, not an already accepted batch.
                 // Keep checking its original store until wait/cancel has drained.
                 guard ownsAdmittedBatch(), isLoaded, saveIssue == nil else { return }
-                let id = UUID()
+                if offset > 0 && isCancelling { break }
                 let next = QuickRunRecord(id: id, draft: captured, createdAt: Date(), batchID: batch,
                     attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil)
                 do {
@@ -1063,18 +1123,19 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     phase = ""; progressPresentation = nil
                     return
                 }
-                activeRunID = id; presentedLanguageResult = nil; presentedLanguageRunID = id
+                presentedLanguageResult = nil; presentedLanguageRunID = id
                 state.runs.append(next)
             do {
                 try await flush()
-                if cancelRequested { throw CancellationError() }
+                if isCancelling { throw CancellationError() }
                 let service = try makeServices(); services = service; executionActivity = service.activity
                 service.progress = { [weak self] text in
-                    guard let self, self.isRunning, self.activeRunID == id else { return }
+                    guard let self, self.executingRunID == id, !self.isCancelling else { return }
                     self.phase = text; self.progressPresentation = nil
                 }
                 service.progressEvent = { [weak self] message in
-                    guard let self, self.isRunning, self.activeRunID == id else { return }
+                    guard let self, self.executingRunID == id,
+                          !self.isCancelling || ["phase.releasing", "savingResult"].contains(message.code) else { return }
                     self.progressPresentation = message
                 }
                 service.languagePreviewChanged = { [weak self] stepID, text in
@@ -1093,14 +1154,18 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                     self.presentedLanguageRunID = id; self.presentedLanguageResult = content
                     self.state.runs[index].languageEnd = content.end
                 }
-                service.candidatesChanged = { [weak self, weak service] _, candidates in
-                    guard let self, let service, let index = self.state.runs.firstIndex(where: { $0.id == id }) else { return }
+                service.candidatesChanged = { [weak self, weak service] stepID, candidates in
+                    guard let self, let service, stepID == id,
+                          self.executingRunID == id || (self.isRunning && self.pendingSaveRunID == id && self.activeRunID == nil),
+                          let index = self.state.runs.firstIndex(where: { $0.id == id }) else { return }
                     self.state.runs[index].executionRecords = (self.state.runs[index].executionRecords ?? [])
                         .mergingExecutionRecords(service.executionRecords(for: id))
                     self.state.runs[index].candidates = candidates; try await self.flush()
                 }
                 try service.beginPlan()
+                executingRunID = id
                 let result = try await service.executeCall(.init(node: captured.node, stepID: id, inputs: captured.inputs))
+                executingRunID = nil
                 guard let index = state.runs.firstIndex(where: { $0.id == id }) else { throw WorkflowIssue("运行记录丢失。", code: "quick.failure.runRecordMissing") }
                 state.runs[index].executionRecords = service.executionRecords(for: id)
                 switch result {
@@ -1110,6 +1175,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 updateOutcome(at: index); phase = "运行已结束"; progressPresentation = .init("quick.ended")
                 do { try await flush() } catch { self.report(WorkflowIssue("结果已产生，记录待保存：" + error.localizedDescription, code: "quick.failure.resultSavePending", arguments: WorkflowIssue.causeArguments(for: error))) }
             } catch {
+                executingRunID = nil
                 if services?.hasPendingSaves == true { pendingSaveRunID = id }
                 if let index = state.runs.firstIndex(where: { $0.id == id }) {
                     state.runs[index].executionRecords = services?.executionRecords(for: id)
@@ -1152,13 +1218,30 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             }
         }
     }
+    @discardableResult public func requestStop(for requestID: UUID) -> Bool {
+        guard activeRunID == requestID, !isCancelling else { return false }
+        isCancelling = true
+        if !["quick.ended", "savingResult", "phase.releasing"].contains(progressPresentation?.code ?? ""),
+           executionPhase != "releasing" {
+            phase = "正在取消并释放资源…"; progressPresentation = .init("quick.cancelling")
+        }
+        if executingRunID == requestID, let services {
+            stopSignal = Task { [weak self] in
+                guard self?.executingRunID == requestID else { return }
+                await services.cancel()
+            }
+        }
+        return true
+    }
     public func cancel() async {
         cancelledInputActivities.formUnion(inputActivities)
-        cancelRequested = true
-        phase = "正在取消并释放资源…"; progressPresentation = .init("quick.cancelling")
-        await services?.cancel()
-        // No view owns this task; wait for the actual runtime outcome before declaring idle.
-        await waitForCompletion()
+        archivePublication?.cancel()
+        let task = runTask
+        if let id = activeRunID { requestStop(for: id) }
+        // Join the captured batch even if its last service finishes while cancel suspends.
+        await stopSignal?.value
+        await task?.value
+        if isImporting { await withCheckedContinuation { inputDrainWaiters.append($0) } }
     }
     private func updateOutcome(at index: Int) {
         let candidates = state.runs[index].outputs.values.flatMap(\.candidates)
@@ -1180,6 +1263,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             }
             try await flush(); error = nil
         } catch {
+            if pendingSaveRunID == nil, saveIssue != nil { return }
             if let id = pendingSaveRunID, let index = state.runs.firstIndex(where: { $0.id == id }), services?.hasPendingSaves == false {
                 for ref in (try? await store.workflowAssets(forStepID: id)) ?? [] { state.runs[index].outputs["preserved-" + ref.assetID.uuidString] = .asset(ref) }
                 if let failure = error as? WorkflowOutputValidationFailure { state.runs[index].languageEnd = failure.end }
@@ -1203,11 +1287,33 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
 }
 
 extension QuickGenerationController {
-    /// Save exactly the chosen editable draft. A backup is never permission to
-    /// remove it, and a failed removal never becomes a later autosave request.
+    /// A size failure also blocks normal draft selection. Allow only navigation
+    /// to an existing draft for correction, keeping the unsaved ledger intact.
+    public func editDraftAfterSizeFailure(_ chosen: QuickDraft) throws {
+        guard isLoaded, allowsSubmission(), !switchPausesAutosave, !isRunning, !isImporting,
+              pendingSaveRunID == nil, saveIssueCode == "project.failure.quickRecordSizeLimit",
+              let category = QuickCategory.category(for: chosen.node.operationID),
+              let live = state.drafts.first(where: { $0.id == chosen.id }),
+              try live.matchesArchiveSelection(chosen) else { throw ProjectStoreError.externalModification }
+        var navigation = state.navigation ?? navigationFromExistingDrafts()
+        navigation.selected = category
+        navigation.lastDrafts[category.rawValue] = chosen.id
+        var next = state
+        next.navigation = navigation
+        next.selectedDraftID = chosen.id
+        if category == .text { next.textPresentation = .single }
+        try next.validate()
+        state = next
+        scheduleSave()
+    }
+
+    /// Each additional file requires another explicit choice. Only the final,
+    /// size-checked proposal can be confirmed and published, in one write.
+    @discardableResult
     public func archiveDraft(_ chosen: QuickDraft, to destination: URL,
                              isCurrent: @escaping @MainActor () -> Bool = { true },
-                             confirmRemoval: @MainActor () async -> Bool) async throws {
+                             nextDraft: @MainActor ([QuickDraft]) async -> (QuickDraft, URL)? = { _ in nil },
+                             confirmRemoval: @MainActor () async -> Bool) async throws -> QuickDraftArchiveResult {
         guard !isRunning, !isImporting, pendingSaveRunID == nil else {
             throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
         }
@@ -1237,27 +1343,50 @@ extension QuickGenerationController {
         guard let token = writeToken, token.revision == captured.revision else {
             throw ProjectStoreError.externalModification
         }
-        let archive = try await store.draftArchive(chosen, from: captured, at: destination, token: token)
-        try check()
-        let receipt = try await ProjectBackup.create(archive.plan, at: destination)
-        let seal = try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive.plan)
-        try check()
-        guard await confirmRemoval() else { return }
-        try check()
-        guard try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive.plan) == seal else {
-            throw ProjectStoreError.externalModification
+        var remaining = captured
+        var selection = (chosen, destination)
+        var verified = [VerifiedQuickDraftArchive]()
+        while true {
+            let (draft, target) = selection
+            let archive = try await store.draftArchive(draft, from: remaining, at: target, token: token)
+            try check()
+            let receipt = try await ProjectBackup.create(archive.plan, at: target)
+            let seal = try await ProjectBackup.verifyRecovery(at: target, id: receipt.id, plan: archive.plan)
+            try check()
+            guard let removal = archive.removal else { return .filesOnly(target) }
+            verified.append(.init(destination: target, plan: archive.plan, pointer: removal.pointer,
+                                  id: receipt.id, seal: seal))
+            remaining = removal.remaining
+            if removal.fits { break }
+            guard !remaining.drafts.isEmpty, let next = await nextDraft(remaining.drafts) else {
+                return .needsMoreSpace
+            }
+            try check()
+            selection = next
         }
+        let archives = verified, reduced = remaining
+        guard await confirmRemoval() else { return .kept }
         try check()
+        for archive in archives {
+            guard try await ProjectBackup.verifyRecovery(at: archive.destination, id: archive.id,
+                                                         plan: archive.plan) == archive.seal else {
+                throw ProjectStoreError.externalModification
+            }
+            try check()
+        }
         let preceding = writeTail
         let publication = Task { @MainActor [self] in
             _ = await preceding?.result
             try check()
             let saved: QuickCreationWriteToken
             do {
-                saved = try await store.commitDraftRemoval(archive, token: token, seal: seal)
+                saved = try await store.commitDraftRemoval(reduced, token: token, archives: archives)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 // Retry Save must retry the retained live state, even if the
                 // store reported a durability failure after publishing.
+                checkDraftPublication = true
                 reportSave(error)
                 throw error
             }
@@ -1270,15 +1399,19 @@ extension QuickGenerationController {
                 scheduleSave()
                 throw ProjectStoreError.externalModification
             }
-            state = archive.reduced
-            editedDrafts[chosen.id] = nil
+            state = reduced
+            let retained = Set(reduced.drafts.map(\.id))
+            editedDrafts = editedDrafts.filter { retained.contains($0.key) }
             persistedEditGeneration = edit
             saveIssue = nil
             if errorCode == "project.failure.quickRecordSizeLimit" { error = nil }
         }
-        writeTail = publication
+        archivePublication = publication
+        defer { archivePublication = nil }
+        writeTail = Task { @MainActor in _ = await publication.result }
         try await withTaskCancellationHandler {
             try await publication.value
         } onCancel: { publication.cancel() }
+        return .removed
     }
 }

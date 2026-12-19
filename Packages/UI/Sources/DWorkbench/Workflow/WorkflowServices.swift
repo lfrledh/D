@@ -321,7 +321,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public func cancel() async {
         cancelled = true
         if let pressureRetryToken { session.lowMemoryDecisions?.cancelPressureRetry(entryToken: pressureRetryToken) }
-        activity.update(phase: "cancelling")
+        // A stop during lease teardown suppresses remaining attempts. The
+        // binding is already draining, so keep its actual stage visible.
+        if activity.current?.stage != "releasing" { activity.update(phase: "cancelling") }
         activeOperation?.cancel()
         if let textSession { await textSession.cancel() }
         if let activeRun { await activeRun.cancel(); _ = await activeRun.outcome() }

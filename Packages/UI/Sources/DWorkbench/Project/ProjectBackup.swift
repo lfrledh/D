@@ -168,6 +168,26 @@ public enum ProjectBackup {
     // The outer directory, manifest and completion stamp alone do not cover
     // an in-place edit to a nested input or to quick-creation.json.
     static func requireDraftArchive(_ plan: ProjectBackupPlan, at url: URL, seal: RecoverySeal) throws {
+        let identities = try digestDraft(plan, at: url, seal: seal)
+        try requireDraftIdentities(identities, plan: plan, at: url, seal: seal)
+    }
+
+    static func requireDraftArchives(_ archives: [VerifiedQuickDraftArchive],
+                                     afterDigest: ((Int) throws -> Void)? = nil) throws {
+        let identities = try archives.enumerated().map { index, archive in
+            try Task.checkCancellation()
+            let result = try digestDraft(archive.plan, at: archive.destination, seal: archive.seal)
+            try afterDigest?(index)
+            return result
+        }
+        // Do not put a potentially long digest pass between the last
+        // pathname check of one package and the next.
+        for (archive, expected) in zip(archives, identities) {
+            try requireDraftIdentities(expected, plan: archive.plan, at: archive.destination, seal: archive.seal)
+        }
+    }
+
+    private static func digestDraft(_ plan: ProjectBackupPlan, at url: URL, seal: RecoverySeal) throws -> [Identity] {
         let root = try directory(url)
         defer { Darwin.close(root) }
         guard try RecoverySeal(root) == seal else { throw ProjectStoreError.externalModification }
@@ -182,6 +202,11 @@ public enum ProjectBackup {
                   try identity(fd) == before else { throw ProjectStoreError.externalModification }
             identities.append(before)
         }
+        return identities
+    }
+
+    private static func requireDraftIdentities(_ identities: [Identity], plan: ProjectBackupPlan,
+                                               at url: URL, seal: RecoverySeal) throws {
         let now = try directory(url)
         defer { Darwin.close(now) }
         guard try RecoverySeal(now) == seal else { throw ProjectStoreError.externalModification }

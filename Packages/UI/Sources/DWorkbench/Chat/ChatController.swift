@@ -16,7 +16,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
     }
     public static func updated(by code: String, previous: Self, cancelling: Bool) -> Self {
-        if cancelling { return .stopping }
+        if cancelling && code != "savingResult" { return .stopping }
         switch code {
         case "savingResult": return .saving
         case "phase.cancelling": return .stopping
@@ -180,6 +180,7 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     @ObservationIgnored private var services: WorkflowServices?
     @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var stopSignal: Task<Void, Never>?
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private var writeTail: Task<Void, Error>?
     @ObservationIgnored private var diskRevision: UInt64 = 0
@@ -206,6 +207,8 @@ public enum ChatGenerationPhase: String, Sendable {
     }
     public var isBusy: Bool { preparingSendSessionID != nil || !externalActivities.isEmpty || !knowledgeCopies.isEmpty || !artifactSaves.isEmpty || isRerankingKnowledge || isAssisting || isRunning || isToolRunning || isMCPConnecting || isMCPStopping || isTranscribing || speechPlaybackState != .idle }
     public private(set) var isCancelling = false
+    /// Reserved before asynchronous input preparation and reused by the admitted attempt.
+    public private(set) var stopRequestID: UUID?
     /// Publication retries are busy but are not a cancellable model run.
     public var canStopGeneration: Bool { (isRunning && activeAttemptID != nil) || preparingSendSessionID != nil }
     @ObservationIgnored private var debounceGeneration: UInt64 = 0
@@ -1988,6 +1991,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         guard preparingSendSessionID == nil else { throw WorkflowIssue("正在准备本次请求。", code: "chat.phase.preparing") }
         preparingSendSessionID = sessionID
+        stopRequestID = UUID()
         preparingSendCancelled = false
         automaticSearchIncluded = false
         preparingFrozenComparison = frozenComparison
@@ -1997,7 +2001,7 @@ public enum ChatGenerationPhase: String, Sendable {
         preparingSendSessionID = nil
         automaticSearchIncluded = false
         preparingFrozenComparison = false
-        if !isRunning { isCancelling = false }
+        if !isRunning { isCancelling = false; stopRequestID = nil }
         let waiters = preparationWaiters
         preparationWaiters = []
         for waiter in waiters { waiter.resume() }
@@ -2059,9 +2063,13 @@ public enum ChatGenerationPhase: String, Sendable {
             node.parameters["seed"] = .text(String(seed))
         }
         let prior = try session.path(to: user.parentID)
+        try beginInputPreparation(sessionID, frozenComparison: true)
+        defer { finishInputPreparation() }
+        let selection = state.selectedSessionID
         let prepared = try await prepared(prior, session: session, prompt: user.text, attachments: user.attachments, node: node, excerpts: user.knowledgeExcerpts ?? [])
+        try validatePreparingSend(sessionID, selectedAtStart: selection)
         try await launch(sessionID: sessionID, user: user, prepared: prepared,
-                         systemPrompt: session.systemPrompt, outputFormat: session.outputFormat, expectedLeafID: session.selectedLeafID, clearDraft: false)
+                         systemPrompt: session.systemPrompt, outputFormat: session.outputFormat, expectedLeafID: session.selectedLeafID, clearDraft: false, preparedSend: true)
     }
 
     /// Fixed question/context/media with explicitly chosen model settings. The same
@@ -2200,7 +2208,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try Self.validatePreparedSummaries(prepared.4, session: state.sessions[i], parentID: user.parentID)
         let firstMessageTitle = clearDraft && state.sessions[i].contextChoices?.manuallyNamed != true && !state.sessions[i].messages.contains(where: { $0.role == .user })
             ? Self.derivedTitle(user.text, characterLimit: 80, fallback: creationText("quick.textWorkspace.newConversation", "New conversation")) : nil
-        let attemptID = UUID(), assistantID = UUID()
+        let attemptID = stopRequestID ?? UUID(), assistantID = UUID()
         let assistant = ChatMessage(id: assistantID, parentID: user.id, role: .assistant, text: "", attemptID: attemptID)
         var attempt = ChatAttempt(id: attemptID, sessionID: sessionID, userMessageID: user.id,
                                   assistantMessageID: assistantID, node: prepared.0, messagesJSON: prepared.1,
@@ -2224,10 +2232,12 @@ public enum ChatGenerationPhase: String, Sendable {
         try admit(candidate, startingRequest: true)
         state = candidate
         changed(); isCancelling = false; error = nil; executionActivity = nil; isRunning = true; activeSessionID = sessionID; activeAttemptID = attemptID; showingReasoning = false; phase = "正在保存冻结输入…"; executionPhase = .preparing
+        stopRequestID = attemptID
         pendingTerminalNotices.insert(attemptID)
         thoughtPreview = ChatThoughtPreview()
         runTask = Task { [self] in
             defer { thoughtPreview.text = ""; isRunning = false; isCancelling = false; activeSessionID = nil; activeAttemptID = nil; runTask = nil
+                    stopRequestID = nil; stopSignal = nil
                     if pendingSaveAttemptID == nil { services = nil }
                     if let finished = state.sessions.first(where: { $0.id == sessionID })?.attempts.first(where: { $0.id == attemptID }),
                        finished.status == .completed, pendingSaveAttemptID == nil { scheduleAssistance(sessionID: sessionID) } }
@@ -2236,11 +2246,12 @@ public enum ChatGenerationPhase: String, Sendable {
                 if isCancelling { throw CancellationError() }
                 let service = try makeServices(); services = service; executionActivity = service.activity
                 service.progress = { [weak self] value in
-                    guard let self, self.activeAttemptID == attemptID else { return }
+                    guard let self, self.stopRequestID == attemptID, !self.isCancelling else { return }
                     self.phase = value
                 }
                 service.progressEvent = { [weak self] message in
-                    guard let self, self.activeAttemptID == attemptID, !self.isCancelling else { return }
+                    guard let self, self.stopRequestID == attemptID,
+                          !self.isCancelling || message.code == "savingResult" else { return }
                     self.executionPhase = .updated(by: message.code, previous: self.executionPhase, cancelling: self.isCancelling)
                     if ["phase.running", "phase.generatingRaw"].contains(message.code) {
                         self.markSearchGenerationStarted(sessionID: sessionID, attemptID: attemptID)
@@ -2279,6 +2290,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 if isCancelling { throw CancellationError() }
                 try service.beginPlan()
                 let result = try await service.executeCall(.init(node: prepared.0, stepID: attemptID, inputs: prepared.2))
+                stopRequestID = nil
                 guard case .outputs(let values) = result, let raw = values["raw"]?.asset ?? values["output"]?.asset else { throw WorkflowIssue("文字输出缺少已发布原文。", code: "chat.error.missingPublishedText") }
                 executionPhase = .saving
                 try await finishAttempt(sessionID: sessionID, attemptID: attemptID, reference: raw)
@@ -2287,6 +2299,7 @@ public enum ChatGenerationPhase: String, Sendable {
                 executionPhase = .saving
                 try await flush()
             } catch {
+                stopRequestID = nil
                 if services?.hasPendingSaves == true { pendingSaveAttemptID = attemptID }
                 if let si = state.sessions.firstIndex(where: { $0.id == sessionID }),
                    let ai = state.sessions[si].attempts.firstIndex(where: { $0.id == attemptID }) {
@@ -2396,23 +2409,37 @@ public enum ChatGenerationPhase: String, Sendable {
         await rerankStop.value
     }
 
-    public func cancel() async {
+    /// Record the button's intent before yielding. Only the captured run may receive the signal.
+    @discardableResult public func requestStop(for requestID: UUID) -> Bool {
+        guard requestID == stopRequestID, !isCancelling else { return false }
+        isCancelling = true
         thoughtPreview.text = ""
         if preparingSendSessionID != nil, runTask == nil {
             preparingSendCancelled = true
-            isCancelling = true
-            if !preparingFrozenComparison { toolTask?.cancel() }
+            if activeToolIsAutomatic, activeToolSessionID == preparingSendSessionID { toolTask?.cancel() }
+            return true
+        }
+        if executionPhase != .saving {
+            phase = "正在取消并释放资源…"; executionPhase = .stopping
+        }
+        if let services {
+            stopSignal = Task { [weak self] in
+                guard self?.stopRequestID == requestID else { return }
+                await services.cancel()
+            }
+        }
+        return true
+    }
+    public func cancel() async {
+        if let id = stopRequestID { requestStop(for: id) }
+        if preparingSendSessionID != nil, runTask == nil {
             // Register before yielding. A later generation belongs to a new request.
             await withCheckedContinuation { preparationWaiters.append($0) }
             return
         }
         guard let task = runTask else { return }
-        if !isCancelling {
-            isCancelling = true
-            phase = "正在取消并释放资源…"; executionPhase = .stopping
-            await services?.cancel()
-        }
         // Every caller waits for the same run, even when the signal was already sent.
+        await stopSignal?.value
         await task.value
     }
     public func waitForCompletion() async { await runTask?.value }

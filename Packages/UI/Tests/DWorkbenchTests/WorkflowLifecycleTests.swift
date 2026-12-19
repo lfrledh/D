@@ -4027,6 +4027,80 @@ extension WorkflowLifecycleTests {
         try await f.source.close()
     }
 
+    @Test func quickImageBatchResetsEachInputSaveAndRejectsPreviousCallbacks() async throws {
+        let f = try await imageRepairFixture(count: 1)
+        try await f.controller.close()
+        let service = f.controller.services
+        weak var owner: QuickGenerationController?
+        var saving: [UUID] = []
+        let q = QuickGenerationController(store: f.destination, ownsAdmittedBatch: {
+            // Just before each input record is appended and flushed.
+            guard let owner, let id = owner.activeRunID else { return false }
+            saving.append(id)
+            #expect(owner.executionSnapshot == nil && owner.progressPresentation?.code == "quick.savingInputs")
+            #expect(owner.error == nil && owner.errorCode == nil)
+            return true
+        }) {
+            let current = try #require(owner)
+            let run = try #require(current.state.runs.last)
+            #expect(current.activeRunID == run.id)
+            if run.attemptIndex == 1 { throw WorkflowIssue("controlled first image failure") }
+            let first = try #require(current.state.runs.first)
+            #expect(first.status == .failed && first.issue != nil)
+            #expect(!current.requestStop(for: first.id))
+            if run.attemptIndex == 3 {
+                // Still wired to image two, before executeCall installs the new callbacks.
+                service.progressEvent(.init("phase.running"))
+            }
+            #expect(current.progressPresentation?.code == "quick.savingInputs" && current.error == nil)
+            return service
+        }
+        owner = q
+        await q.load()
+        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        let id = try #require(q.draft?.id)
+        q.setParameter("promptText", value: .text("batch"), draftID: id)
+        q.setAttempts(3, draftID: id)
+        q.start(); await q.waitForCompletion()
+        #expect(q.state.runs.map(\.id) == saving)
+        #expect(q.state.runs.map(\.status) == [.failed, .completed, .completed])
+        #expect(q.error == nil && q.state.runs.first?.issue != nil)
+        let last = try #require(q.state.runs.last)
+        try #require(last.candidates.first?.asset != nil)
+        try await service.candidatesChanged(last.id, [])
+        #expect(q.state.runs.last == last)
+        #expect(await f.engine.requests.count == 2)
+        #expect(f.probe.releases == 2)
+        try await f.destination.close(); try await f.source.close()
+    }
+
+    @Test func quickStopDuringReleaseKeepsThePublishedResultAndSkipsRemainingAttempts() async throws {
+        let release = WorkflowSubmitGate()
+        let (_, store, engine, controller) = try await fixture(release: { await release.wait() })
+        try await controller.close()
+        let q = QuickGenerationController(store: store) { controller.services }
+        await q.load()
+        q.select(operationID: "d.model.language", modelID: "text:fixture")
+        let draft = try #require(q.draft?.id)
+        q.setParameter("task", value: .text("release"), draftID: draft)
+        q.setAttempts(3, draftID: draft)
+        q.start()
+        try await waitForRepairGate(release)
+        let id = try #require(q.activeRunID)
+        #expect(q.executionSnapshot?.phase == "releasing")
+        #expect(q.requestStop(for: id))
+        #expect(!q.requestStop(for: id))
+        await Task.yield()
+        #expect(q.isRunning && q.isCancelling && !q.canStart)
+        #expect(q.executionSnapshot?.phase == "releasing" && q.executionSnapshot?.finished == false)
+        await release.open(); await q.waitForCompletion()
+        #expect(q.state.runs.map(\.id) == [id])
+        #expect(q.state.runs.first?.outputs.values.contains { $0.asset != nil } == true)
+        #expect(await engine.requests.count == 1)
+        #expect(!q.isRunning && !q.isCancelling)
+        try await store.close()
+    }
+
     @Test func quickPressureStopsFrozenImageBatch() async throws {
         let f = try await imageRepairFixture(count: 1)
         try await f.controller.close()

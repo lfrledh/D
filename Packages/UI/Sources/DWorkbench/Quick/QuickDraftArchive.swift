@@ -24,15 +24,24 @@ extension QuickDraft {
     }
 }
 
+public enum QuickDraftArchiveResult: Sendable, Equatable {
+    case kept
+    case removed
+    case needsMoreSpace
+    case filesOnly(URL)
+}
+
 extension QuickCreationState {
-    func removingDraft(_ chosen: QuickDraft) throws -> QuickCreationState {
-        guard revision < UInt64.max,
+    /// Intermediate splits are private proposals. All of them target the
+    /// same next disk revision, including when its decimal length grows.
+    func proposingRemoval(of chosen: QuickDraft, after base: UInt64) throws -> QuickCreationState {
+        guard base < UInt64.max, revision == base || revision == base + 1,
               let index = drafts.firstIndex(where: { $0.id == chosen.id }),
               try drafts[index].matchesArchiveSelection(chosen) else {
             throw ProjectStoreError.externalModification
         }
         var reduced = self
-        reduced.revision += 1
+        reduced.revision = base + 1
         reduced.drafts.remove(at: index)
         let family = QuickCategory.category(for: chosen.node.operationID)
         let replacement = reduced.drafts.last {
@@ -43,7 +52,15 @@ extension QuickCreationState {
         }
         if selectedDraftID == chosen.id { reduced.selectedDraftID = replacement }
         try reduced.validate()
-        _ = try reduced.checkedPublication()
         return reduced
+    }
+
+    func fitsDraftArchive() throws -> Bool {
+        do {
+            _ = try checkedPublication()
+            return true
+        } catch let issue as WorkflowIssue where issue.code == "project.failure.quickRecordSizeLimit" {
+            return false
+        }
     }
 }

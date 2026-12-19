@@ -1491,13 +1491,16 @@ struct ChatTests {
         let runtime = WorkbenchSession(engine: engine, backendID: "fixture", status: {
             .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
         }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
+        var firstService: WorkflowServices?
         let chat = ChatController(store: store) {
-            WorkflowServices(store: store, session: runtime) { _, identity in
+            let service = WorkflowServices(store: store, session: runtime) { _, identity in
                 .init(identity: identity, reference: .init(directory: root, revision: identity),
                       backendID: "fixture.text", operationID: WorkflowModelRoutes.qwen35,
                       textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
                                             profile: TextExecutionCapability.qwen35VLMProfile))
             }
+            if firstService == nil { firstService = service }
+            return service
         }
         await chat.load()
         let first = try chat.newSession(); try configure(chat, session: first)
@@ -1505,18 +1508,36 @@ struct ChatTests {
         try await chat.send(sessionID: first)
         await engine.gate.waitSubmitted()
         await #expect(throws: (any Error).self) { try await chat.prepareForBackup() }
+        let request = try #require(chat.stopRequestID)
+        #expect(request == chat.activeAttemptID)
+        #expect(chat.requestStop(for: request))
+        #expect(chat.isCancelling && chat.isRunning)
+        #expect(!chat.requestStop(for: request))
+        let stoppingPhase = chat.displayPhase
+        firstService?.progressEvent(.init("phase.running"))
+        #expect(chat.displayPhase == stoppingPhase)
         let cancellation = Task { await chat.cancel() }
-        await Task.yield()
+        for _ in 0..<200 {
+            if await engine.cancellations > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await engine.cancellations > 0)
         #expect(chat.isRunning)
         await engine.gate.release()
         await cancellation.value
-        #expect(!chat.isRunning)
+        #expect(!chat.isRunning && !chat.isCancelling && chat.stopRequestID == nil)
         let original = try #require(chat.selectedSession?.attempts.first)
         #expect(original.rawText.isEmpty && original.response == nil && original.status == .cancelled)
         #expect(await engine.cancellations > 0)
         try chat.updateDraft("next question", sessionID: first)
         let preview = try chat.contextPreview(sessionID: first)
-        try await chat.send(sessionID: first); await chat.waitForCompletion()
+        try await chat.send(sessionID: first)
+        #expect(chat.stopRequestID != nil && chat.stopRequestID != request)
+        #expect(!chat.requestStop(for: request))
+        let nextPhase = chat.displayPhase
+        firstService?.progressEvent(.init("phase.cancelling"))
+        #expect(!chat.isCancelling && chat.displayPhase == nextPhase)
+        await chat.waitForCompletion()
         #expect(await engine.requests.count == 2)
         #expect(chat.selectedSession?.attempts.last?.messagesJSON == preview.messagesJSON)
         #expect(chat.selectedSession?.attempts.first == original)

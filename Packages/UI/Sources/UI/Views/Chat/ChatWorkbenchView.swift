@@ -2777,20 +2777,23 @@ struct ChatWorkbenchView: View {
             ? "refinement.chat.returnHint" : "refinement.chat.commandHint")
     }
 
+    @State private var submittingFromComposer = false
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
         if chat.canStopGeneration {
+            let requestID = chat.stopRequestID
             Button {
-                Task { await chat.cancel() }
+                if let requestID { chat.requestStop(for: requestID) }
             } label: {
                 Image(systemName: "stop.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
             }
             .buttonStyle(ChatChromeIconStyle(diameter: WorkbenchDesign.Height.composerControl, fill: WorkbenchDesign.Ink.iconHover))
-            .disabled(chat.isCancelling)
+            .disabled(chat.isCancelling || requestID == nil)
+            .opacity(chat.isCancelling ? WorkbenchDesign.Ink.disabled : 1)
             .accessibilityLabel(chat.isCancelling
                 ? newLabel("stopping")
                 : label("stop", "停止当前生成"))
             .accessibilityIdentifier("chat-stop")
-            .help(newLabel("stopHelp"))
+            .help(newLabel(chat.isCancelling ? "stopping" : "stopHelp"))
             .chatMeasured("composer-stop", probe: layoutProbe)
             .transition(.identity)
         } else {
@@ -2801,7 +2804,7 @@ struct ChatWorkbenchView: View {
                 .accessibilityLabel(label("send", "发送"))
                 .help(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
                 .accessibilityHint(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
-                .disabled(!(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
+                .disabled(submittingFromComposer || !(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                     hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
                     invalidFields: chat.invalidParameterFields)))
                 .accessibilityIdentifier("chat-send")
@@ -2867,6 +2870,7 @@ struct ChatWorkbenchView: View {
 
     private var chatCommands: WorkbenchChatCommands {
         let controller = chat, id = chat.state.selectedSessionID
+        let requestID = controller.stopRequestID
         func command(_ title: String, enabled: Bool, _ perform: @escaping () -> Void) -> WorkbenchGenerationCommand {
             .init(title: title, isEnabled: workspaceVisible && enabled && !filePanelBusy) {
                 guard workspaceVisible, commandScope.permitsVisibleCommands, chat === controller, chat.state.selectedSessionID == id, !filePanelBusy else { return }
@@ -2876,17 +2880,27 @@ struct ChatWorkbenchView: View {
         return .init(importConversation: command(newLabel("importConversation"),
             enabled: chat.isLoaded && chat.saveIssue == nil && !chat.isDiscarding) {
                 Task { guard importOwnerIsCurrent(controller, sessionID: id) else { return }; await importConversation() }
-            }, run: command(label("send", "发送"), enabled: session.map { (chat.rejectedPrompts[$0.id] == nil && ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning, hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil, invalidFields: chat.invalidParameterFields)) } ?? false) { if let id { submitFromComposer(id) } },
-            stop: command(CommonText.stopGeneration.text(language), enabled: chat.canStopGeneration && !chat.isCancelling) { Task { await controller.cancel() } },
+            }, run: command(label("send", "发送"), enabled: !submittingFromComposer && !chat.canStopGeneration &&
+                (session.map { chat.rejectedPrompts[$0.id] == nil && ChatRunAdmission.allowsSend($0, isRunning: chat.isRunning,
+                    hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
+                    invalidFields: chat.invalidParameterFields) } ?? false)) { if let id { submitFromComposer(id) } },
+            stop: command(CommonText.stopGeneration.text(language), enabled: requestID != nil && !chat.isCancelling) {
+                if let requestID { controller.requestStop(for: requestID) }
+            },
             retrySave: chat.pendingSaveAttemptID != nil || chat.saveIssue != nil ? command(CommonText.retrySaving.text(language), enabled: !chat.isRunning) { Task { await controller.retrySave() } } : nil)
     }
 
     private func submitFromComposer(_ captured: UUID) {
-        guard let sessionID = try? composerOwner(captured, creating: false), let session = chat.state.sessions.first(where: { $0.id == sessionID }),
+        guard !submittingFromComposer, !chat.canStopGeneration,
+              let sessionID = try? composerOwner(captured, creating: false), let session = chat.state.sessions.first(where: { $0.id == sessionID }),
               (chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                 hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
                 invalidFields: chat.invalidParameterFields)) else { return }
-        Task { await run(sessionID: sessionID) { try await chat.send(sessionID: sessionID) } }
+        submittingFromComposer = true
+        Task {
+            defer { submittingFromComposer = false }
+            await run(sessionID: sessionID) { try await chat.send(sessionID: sessionID) }
+        }
     }
 
     private func attachmentIcon(_ item: ChatAttachment) -> String {

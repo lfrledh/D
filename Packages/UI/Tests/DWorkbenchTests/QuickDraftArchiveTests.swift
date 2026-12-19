@@ -23,6 +23,90 @@ struct QuickDraftArchiveTests {
         return (store, quick, root)
     }
 
+    @Test func r5AllDraftPathsRecheckedAfterLastDigest() async throws {
+        let (store, quick, root) = try await fixture()
+        let loaded = try await store.loadQuickCreationStateForWriting()
+        let chosen = try #require(quick.draft)
+        var archives = [VerifiedQuickDraftArchive]()
+        for name in ["first", "last"] {
+            let destination = root.appendingPathComponent(name + ".dbackup")
+            let draft = try await store.draftArchive(chosen, from: loaded.state, at: destination, token: loaded.token)
+            let receipt = try await ProjectBackup.create(draft.plan, at: destination)
+            let seal = try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: draft.plan)
+            let removal = try #require(draft.removal)
+            archives.append(.init(destination: destination, plan: draft.plan, pointer: removal.pointer, id: receipt.id, seal: seal))
+        }
+        try ProjectBackup.requireDraftArchives(archives)
+        var moved = false
+        #expect(throws: (any Error).self) {
+            try ProjectBackup.requireDraftArchives(archives) { index in
+                if index == 1 {
+                    try FileManager.default.moveItem(at: archives[0].destination, to: root.appendingPathComponent("moved.dbackup"))
+                    moved = true
+                }
+            }
+        }
+        #expect(moved)
+        #expect(try await store.quickCreationState() == loaded.state)
+        try await store.close()
+    }
+
+    @Test func r5AutosaveCorrectionClearsOnlyItsOwnSizeFailure() async throws {
+        let (store, quick, _) = try await fixture()
+        let selected = try #require(quick.draft?.id)
+        quick.setParameter("task", value: .text(String(repeating: "田", count: 5_600_000)), draftID: selected)
+        for _ in 0..<300 where quick.saveIssue == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try #require(quick.saveIssueCode == "project.failure.quickRecordSizeLimit")
+        quick.setParameter("task", value: .text("fits"), draftID: selected)
+        for _ in 0..<300 where quick.hasUnwrittenChanges { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(quick.saveIssue == nil && quick.errorCode == nil && quick.error == nil)
+        #expect(!quick.hasUnwrittenChanges)
+        #expect(try await store.quickCreationState() == quick.state)
+        try await store.close()
+    }
+
+    @Test func r5CancelledAtArchiveBoundaryKeepsExistingDraft() async throws {
+        let (store, quick, _) = try await fixture()
+        let read = try await store.loadQuickCreationStateForWriting()
+        let invocation = Task {
+            try await store.saveQuickCreationState(QuickCreationState(), expectedRevision: read.token.revision,
+                token: read.token, beforeRename: { withUnsafeCurrentTask { $0?.cancel() } })
+        }
+        await #expect(throws: CancellationError.self) { _ = try await invocation.value }
+        #expect(try await store.quickCreationState() == read.state && quick.state == read.state)
+        try await store.close()
+    }
+
+    @Test func r5SplitReceiptBelongsToOriginalOwner() async throws {
+        let (store, quick, root, _) = try await threeLargeDrafts()
+        let loaded = try await store.loadQuickCreationStateForWriting()
+        let live = quick.state
+        var reduced = live
+        reduced.drafts = [try #require(quick.draft)]
+        reduced.navigation = nil
+        let proposal = reduced
+        await #expect(throws: CancellationError.self) {
+            _ = try await store.saveQuickCreationState(proposal, expectedRevision: loaded.token.revision,
+                token: loaded.token, afterPublication: { throw CancellationError() })
+        }
+        let other = try await store.loadQuickCreationStateForWriting()
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.confirmDraftPublication(other.token)
+        }
+        let confirmed = try await store.confirmDraftPublication(loaded.token)
+        #expect(confirmed.revision == loaded.token.revision + 1)
+        #expect(try await store.quickCreationState() == other.state)
+        await #expect(throws: (any Error).self) {
+            _ = try await store.saveQuickCreationState(live, expectedRevision: confirmed.revision, token: confirmed)
+        }
+        var retry = live
+        retry.revision = confirmed.revision
+        let draft = try await store.draftArchive(retry.drafts[0], from: retry,
+            at: root.appendingPathComponent("retry.dbackup"), token: confirmed)
+        #expect(draft.removal != nil && quick.state == live)
+        try await store.close()
+    }
+
     @Test func r5TamperArchivedDraftAfterFinalVerification() async throws {
         let (store, quick, root) = try await fixture()
         let chosen = try #require(quick.draft)
@@ -35,8 +119,11 @@ struct QuickDraftArchiveTests {
         let fd = try FileHandle(forWritingTo: leaf)
         try fd.write(contentsOf: Data([0]))
         try fd.close()
+        let removal = try #require(draft.removal)
+        let archive = VerifiedQuickDraftArchive(destination: destination, plan: draft.plan,
+                                                pointer: removal.pointer, id: result.id, seal: seal)
         await #expect(throws: ProjectStoreError.externalModification) {
-            _ = try await store.commitDraftRemoval(draft, token: loaded.token, seal: seal)
+            _ = try await store.commitDraftRemoval(removal.remaining, token: loaded.token, archives: [archive])
         }
         #expect(try await store.quickCreationState() == loaded.state)
         try await store.close()
@@ -208,6 +295,137 @@ struct QuickDraftArchiveTests {
         #expect(quick.draft == draft)
         #expect(try await store.quickCreationState().drafts.first?.attempts == 3)
         try await store.close()
+    }
+
+    private func threeLargeDrafts() async throws -> (ProjectStore, QuickGenerationController, URL, QuickCreationState) {
+        let (store, quick, root) = try await fixture()
+        let first = try #require(quick.draft)
+        try quick.appendProjectDraft(first)
+        try quick.appendProjectDraft(first)
+        try await quick.flush()
+        let disk = quick.state
+        for (index, draft) in disk.drafts.enumerated() {
+            let text = String(repeating: ["甲", "乙", "丙"][index], count: 2_800_000)
+            quick.setParameter("task", value: .text(text), draftID: draft.id)
+        }
+        await #expect(throws: (any Error).self) { try await quick.flush() }
+        try #require(quick.saveIssueCode == "project.failure.quickRecordSizeLimit")
+        return (store, quick, root, disk)
+    }
+
+    @Test func r5ThreeLargeDraftsNeedTwoIndependentBackupsAndOneWrite() async throws {
+        let (store, quick, root, disk) = try await threeLargeDrafts()
+        let live = quick.state
+        let first = root.appendingPathComponent("first.dbackup")
+        let second = root.appendingPathComponent("second.dbackup")
+        var confirmations = 0
+        let result = try await quick.archiveDraft(live.drafts[2], to: first, nextDraft: { remaining in
+            #expect(remaining == Array(live.drafts.prefix(2)))
+            #expect(quick.state == live && quick.hasUnwrittenChanges)
+            #expect((try? await store.quickCreationState()) == disk)
+            #expect(FileManager.default.fileExists(atPath: first.path))
+            return (live.drafts[0], second)
+        }) {
+            confirmations += 1
+            #expect(quick.state == live)
+            #expect((try? await store.quickCreationState()) == disk)
+            #expect(FileManager.default.fileExists(atPath: second.path))
+            return true
+        }
+        #expect(result == .removed && confirmations == 1)
+        #expect(quick.state.revision == disk.revision + 1)
+        #expect(quick.draft == live.drafts[1] && quick.state.drafts.count == 1)
+        #expect(!quick.hasUnwrittenChanges && quick.saveIssue == nil)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await reopened.quickCreationState() == quick.state)
+        try await reopened.close()
+        for (backup, chosen) in [(first, live.drafts[2]), (second, live.drafts[0])] {
+            let target = root.appendingPathComponent(UUID().uuidString + ".dproject")
+            _ = try await ProjectStore.restoreBackup(at: backup, to: target)
+            let restored = try await ProjectStore.open(at: target)
+            let copy = controller(restored)
+            await copy.load()
+            #expect(copy.state.drafts == [chosen] && copy.draft == chosen)
+            try await restored.close()
+        }
+    }
+
+    @Test func r5PartialSplitAndTamperedFirstCopyNeverRemoveAnyDraft() async throws {
+        let (store, quick, root, disk) = try await threeLargeDrafts()
+        let live = quick.state
+        let result = try await quick.archiveDraft(live.drafts[0], to: root.appendingPathComponent("keep.dbackup")) {
+            Issue.record("The remainder does not fit")
+            return true
+        }
+        #expect(result == .needsMoreSpace && quick.state == live)
+        #expect(try await store.quickCreationState() == disk)
+        let first = root.appendingPathComponent("first.dbackup")
+        let second = root.appendingPathComponent("second.dbackup")
+        await #expect(throws: (any Error).self) {
+            try await quick.archiveDraft(live.drafts[0], to: first, nextDraft: { _ in
+                (live.drafts[1], second)
+            }) {
+                do { try Data("{}".utf8).write(to: first.appendingPathComponent("quick-creation.json")) }
+                catch { Issue.record("Could not modify fixture") }
+                return true
+            }
+        }
+        #expect(quick.state == live && quick.hasUnwrittenChanges && !quick.isImporting)
+        #expect(try await store.quickCreationState() == disk)
+        try await store.close()
+    }
+
+    @Test func r5SingleOversizedDraftRecoversExactFilesAndAttachmentThenAllowsEditing() async throws {
+        let (store, quick, root) = try await fixture()
+        let first = try #require(quick.draft)
+        try quick.appendProjectDraft(first)
+        try await quick.flush()
+        let disk = quick.state
+        let image = try PNGFixture.png()
+        let ref = try await store.importWorkflowPNG(image, name: "Attached").record.reference
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        quick.setInput(port.id, value: .data(.list(element: .asset(.image), items: [.init(value: .asset(ref))])),
+                       draftID: first.id)
+        let text = String(repeating: "原", count: 5_600_000) + "e\u{301}\r\n/"
+        quick.setParameter("task", value: .text(text), draftID: first.id)
+        quick.setFieldText("temperature", text: "0.", draftID: first.id)
+        quick.setInput("content", value: .data(.text("输入\n")), draftID: first.id)
+        await #expect(throws: (any Error).self) { try await quick.flush() }
+        let live = quick.state
+        let chosen = try #require(live.drafts.first)
+        let backup = root.appendingPathComponent("files.dbackup")
+        let result = try await quick.archiveDraft(chosen, to: backup) {
+            Issue.record("A files-only rescue cannot authorize removal")
+            return true
+        }
+        #expect(result == .filesOnly(backup))
+        #expect(quick.state == live && quick.hasUnwrittenChanges)
+        #expect(try await store.quickCreationState() == disk)
+        let target = root.appendingPathComponent("files.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: target)
+        let copy = try await ProjectStore.open(at: target)
+        #expect(try await copy.quickCreationState().drafts.isEmpty)
+        let raw = try Data(contentsOf: target.appendingPathComponent("Recovery/quick-draft.json"))
+        let recovered = try JSONDecoder().decode(QuickDraft.self, from: raw)
+        #expect(try recovered.matchesArchiveSelection(chosen))
+        #expect(try Data(contentsOf: target.appendingPathComponent("Recovery/task.txt")) == Data(text.utf8))
+        #expect(try Data(contentsOf: target.appendingPathComponent("Recovery/content.txt")) == Data("输入\n".utf8))
+        let asset = try #require(await copy.snapshot().assets.first { $0.id == ref.assetID })
+        let file = try await copy.assetURL(for: asset)
+        #expect(try Data(contentsOf: file) == image)
+        try await copy.close()
+
+        try quick.editDraftAfterSizeFailure(chosen)
+        #expect(quick.draft == chosen && quick.textPresentation == .single)
+        quick.setParameter("task", value: .text("修改重试"), draftID: chosen.id)
+        await quick.retrySave()
+        #expect(quick.saveIssue == nil && !quick.hasUnwrittenChanges)
+        #expect(quick.state.drafts.count == 2 && quick.draft?.inputs == chosen.inputs)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await reopened.quickCreationState() == quick.state)
+        try await reopened.close()
     }
 
     @Test func r5OversizeUnwrittenEditsCanBeSeparatedWithoutTruncation() async throws {
