@@ -407,6 +407,113 @@ private struct TimedRelease: InferenceExecutionPlanning {
 }
 
 extension MLXHardwareTests {
+    private func switchQuestion(_ q: URL, _ i: Int, _ budget: Int?, layered: Bool, fixed: Bool = false) -> InferenceRequest {
+        let prompts = ["What is two plus two? Answer with the number only.",
+                   "为冬日清晨的雪景写一句短诗。",
+                   "Rewrite as a single short sentence: A quiet studio filled with morning light.",
+                   "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
+        let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
+            execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
+            messages: [.init(role: .user, parts: [.text(prompts[i])])],
+            thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
+            seed: 42, loadingStrategy: layered ? .ssdLayered : .resident,
+            topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
+        return .init(model: .init(directory: q, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
+                     input: .text(input), loadingSelection: (fixed || layered) ? nil : .automatic)
+    }
+
+    /// T07. One dataset per process. Store times and the answer only, never the live reasoning text.
+    @Test(.timeLimit(.minutes(240)), .enabled(if: ProcessInfo.processInfo.environment["D_R4_TIMING_DIR"] != nil))
+    func compareAnswerLatency() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let folder = URL(fileURLWithPath: try #require(env["D_R4_TIMING_DIR"]))
+        let q = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
+        let i = try #require(Int(env["D_R4_TIMING_INDEX"] ?? ""))
+        try #require((0..<4).contains(i))
+        let trace = SwitchTiming()
+        let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: folder,
+            maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await trace.append($0) })
+        let runtime = try InferenceRuntime(backends: [TimedRelease(base: backend, trace: trace)],
+                                           configuration: .init(memoryBudgetBytes: 12 << 30),
+                                           decideLowMemory: { _ in .allowOnce })
+        let policies: [(String, Int?)] = [("off", nil), ("short", 64), ("auto", 0)]
+        let encoder = JSONEncoder()
+        for (key, budget) in policies {
+            for layered in [false, true] {
+                let route = layered ? "ssdLayered" : "resident"
+                let dir = folder.appendingPathComponent(key + "-" + route)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+                let request = switchQuestion(q, i, budget, layered: layered, fixed: true)
+                var elapsed: [String: Double] = [:], streamed = ""
+                let before = await trace.intervals.count
+                do {
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let run = try await runtime.submit(request, backendID: backend.descriptor.id)
+                    for try await event in run.events {
+                        let time = ProcessInfo.processInfo.systemUptime - start
+                        if case .textPartial(_, let reason, _) = event, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, elapsed["thought"] == nil {
+                            elapsed["thought"] = time
+                        }
+                        if let part = event.safeTextDelta, !part.isEmpty {
+                            if elapsed["answer"] == nil && !part.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                elapsed["answer"] = time
+                            }
+                            elapsed["lastBody"] = time
+                            streamed += part
+                        }
+                    }
+                    elapsed["consumerEnd"] = ProcessInfo.processInfo.systemUptime - start
+                    let result = await run.outcome()
+                    elapsed["outcome"] = ProcessInfo.processInfo.systemUptime - start
+                    let events = await trace.lifecycle.filter { $0.runID == request.id }
+                    guard case .completed(let value) = result else {
+                        if case .failed(let error) = result { throw error }
+                        Issue.record("Unexpected cancellation")
+                        continue
+                    }
+                    if let drain = events.last(where: { $0.phase == .drained }) {
+                        elapsed["drained"] = drain.uptimeSeconds - start
+                    }
+                    let intervals = await trace.intervals
+                    try #require(intervals.count == before + 1)
+                    let interval = try #require(intervals.last)
+                    let first = try #require(events.first)
+                    elapsed["start"] = first.uptimeSeconds - start
+                    elapsed["releaseStart"] = interval.start - start
+                    elapsed["releaseEnd"] = interval.end - start
+                    try encoder.encode(elapsed).write(to: dir.appendingPathComponent("times.json"), options: .withoutOverwriting)
+                    try encoder.encode(events).write(to: dir.appendingPathComponent("lifecycle.json"), options: .withoutOverwriting)
+                    let response = try #require(value.textResponse)
+                    #expect(value.metadata["loadingStrategy"] == route)
+                    #expect(response.finishReason == .stop)
+                    try encoder.encode(response.finishReason).write(to: dir.appendingPathComponent("finish.json"), options: .withoutOverwriting)
+                    let answer = response.finalText ?? ""
+                    #expect(!answer.isEmpty && answer == streamed)
+                    if budget == nil { #expect(elapsed["thought"] == nil) }
+                    try Data(answer.utf8).write(to: dir.appendingPathComponent("answer.txt"), options: .withoutOverwriting)
+                    let keys: Set<String> = ["loadingStrategy", "promptTokens", "generationTokens", "reasoningTokenCount",
+                        "bodyChannelTokenCount", "channelControlTokenCount", "terminationTokenKind", "terminationTokenID",
+                        "mlxPeakBytes", "effectiveThinkingBudgetTokens", "effectiveThinking",
+                        "modelLoadSeconds", "inputPreparationSeconds", "prefillAndFirstTokenSeconds",
+                        "backendToFirstTokenSeconds", "backendToFirstSafeBodyDeltaProducerSeconds",
+                        "decodeIntervals", "decodeIntervalSeconds", "decodeTokensPerSecond",
+                        "producerToConsumerCompletionSeconds"]
+                    try encoder.encode(value.metadata.filter { keys.contains($0.key) }).write(to: dir.appendingPathComponent("counts.json"), options: .withoutOverwriting)
+                } catch {
+                    try Data(String(describing: error).utf8).write(to: dir.appendingPathComponent("failure.txt"), options: .withoutOverwriting)
+                    Issue.record("Latency sample failed for \(key) \(route)")
+                }
+                let state = await runtime.snapshot()
+                if state.activeRunID != nil || state.reservedBytes != 0 {
+                    await runtime.shutdown()
+                    Issue.record("Runtime not idle")
+                    return
+                }
+            }
+        }
+        await runtime.shutdown()
+    }
+
     @Test(.timeLimit(.minutes(120)), .enabled(if: ProcessInfo.processInfo.environment["D_R4_QUEUE_OUTPUT"] != nil))
     func queuedReleaseAndThoughtTimings() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -424,19 +531,8 @@ extension MLXHardwareTests {
                                                       TimedRelease(base: image, trace: trace)],
                                            configuration: .init(memoryBudgetBytes: 12 << 30),
                                            decideLowMemory: { _ in .allowOnce })
-        let prompts = ["What is two plus two? Answer with the number only.",
-                       "为冬日清晨的雪景写一句短诗。",
-                       "Rewrite as a single short sentence: A quiet studio filled with morning light.",
-                       "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
         func question(_ i: Int, _ budget: Int?, layered: Bool = false) -> InferenceRequest {
-            let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
-                execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
-                messages: [.init(role: .user, parts: [.text(prompts[i])])],
-                thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
-                seed: 42, loadingStrategy: layered ? .ssdLayered : .resident,
-                topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
-            return .init(model: .init(directory: q, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
-                         input: .text(input), loadingSelection: layered ? nil : .automatic)
+            switchQuestion(q, i, budget, layered: layered)
         }
         let picture = InferenceRequest(model: .init(directory: k, revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7"),
             input: .image(.init(prompt: "雪地里的橘猫", width: 512, height: 512,
@@ -524,19 +620,8 @@ extension MLXHardwareTests {
                                                       TimedRelease(base: image, trace: trace)],
                                            configuration: .init(memoryBudgetBytes: 12 << 30),
                                            decideLowMemory: { _ in .allowOnce })
-        let prompts = ["What is two plus two? Answer with the number only.",
-                       "为冬日清晨的雪景写一句短诗。",
-                       "Rewrite as a single short sentence: A quiet studio filled with morning light.",
-                       "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
         func question(_ i: Int, _ budget: Int?, layered: Bool = false) -> InferenceRequest {
-            let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
-                execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
-                messages: [.init(role: .user, parts: [.text(prompts[i])])],
-                thinking: .init(enableThinking: budget == nil ? false : nil, thinkingBudgetTokens: budget),
-                seed: 42, loadingStrategy: layered ? .ssdLayered : .resident,
-                topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
-            return .init(model: .init(directory: q, revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"),
-                         input: .text(input), loadingSelection: layered ? nil : .automatic)
+            switchQuestion(q, i, budget, layered: layered)
         }
         let picture = InferenceRequest(model: .init(directory: k, revision: "ef52ee019fd1d0e75ae4deb40476ba65989716d7"),
             input: .image(.init(prompt: "雪地里的橘猫", width: 512, height: 512,

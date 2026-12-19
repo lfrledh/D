@@ -332,6 +332,76 @@ private struct ACEFileFixture: Sendable {
         try await library.shutdown()
     }
 
+    // The free-space override represents the instant of admission, not a dry run of a new conversion.
+    @Test(arguments: [false, true])
+    func midwayConversionCreditsOnlyTheBytesAlreadyWritten(cancel: Bool) async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let next = try LibraryFixture(payloadBytes: 1_048_576); defer { next.clean() }
+        let output = f.root.appendingPathComponent("conversion-fixture")
+        try f.prepare(f.source, output)
+        let layers = (0..<16).map { String(format: "layer-%03d.safetensors", $0) }
+        let written = try layers.reduce(UInt64(0)) { sum, file in
+            sum + UInt64(try Data(contentsOf: output.appendingPathComponent(file)).count)
+        }
+        let estimate = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let reserved = estimate + next.entry.totalBytes + 64 * 1024 * 1024
+        let available = reserved - written
+        let phase = Mutex(0)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, next.entry],
+            sourceBaseURL: URL(string: "http://127.0.0.1:1"), availableBytesOverride: available,
+            acePreparation: { _, target in
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+                phase.withLock { $0 = 1 }
+                while phase.withLock({ $0 }) == 1 { try await Task.sleep(for: .milliseconds(5)) }
+                for name in layers {
+                    try FileManager.default.moveItem(at: output.appendingPathComponent(name),
+                                                     to: target.appendingPathComponent(name))
+                }
+                phase.withLock { $0 = 3 }
+                while phase.withLock({ $0 }) == 3 { try await Task.sleep(for: .milliseconds(5)) }
+                for name in try FileManager.default.contentsOfDirectory(atPath: output.path) {
+                    try FileManager.default.moveItem(at: output.appendingPathComponent(name),
+                                                     to: target.appendingPathComponent(name))
+                }
+            })
+        try await library.configureRoot(at: f.destination)
+        let request = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        let task = Task { try await library.prepareModelFiles(request) }
+        defer { task.cancel() }
+        for _ in 0..<500 {
+            if phase.withLock({ $0 }) == 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(phase.withLock { $0 } == 1)
+        do {
+            _ = try await library.enqueueDownloads([next.entry.id], startIfIdle: false)
+            Issue.record("Full conversion and download should not both fit")
+        } catch ModelLibraryError.insufficientSpace(let required, let free) {
+            #expect(required == reserved && free == available)
+        }
+        phase.withLock { $0 = 2 }
+        for _ in 0..<500 {
+            if phase.withLock({ $0 }) == 3 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(phase.withLock { $0 } == 3)
+        let accepted = try await library.enqueueDownloads([next.entry.id], startIfIdle: false)
+        #expect(accepted.count == 1)
+        if cancel {
+            task.cancel()
+            await #expect(throws: CancellationError.self) { _ = try await task.value }
+        } else {
+            phase.withLock { $0 = 4 }
+            let lease = try await task.value
+            await library.release(lease)
+        }
+        let snapshot = await library.snapshot()
+        #expect(snapshot.downloads.map(\.id) == accepted.map(\.id))
+        #expect(snapshot.records.allSatisfy { $0.activeLeaseCount == 0 })
+        _ = try ModelDirectory(f.source).verifyRequired(f.entry.files)
+        try await library.shutdown()
+    }
+
     @Test func queuedDownloadWaitsForCompletePreparationTransaction() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let download = try LibraryFixture(); defer { download.clean() }
