@@ -76,6 +76,12 @@ public struct CompiledImageRegistration: Sendable {
     ]
 }
 
+public enum FluxDevRegistration {
+    public static let id = "flux2-dev-bf16"
+    public static let revision = "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"
+    public static let offered = true
+}
+
 public struct KleinRegistration: Sendable {
     public let id, repository, revision, title: String
     public let offered: Bool

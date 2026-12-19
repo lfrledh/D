@@ -124,15 +124,16 @@ def check_sources(node, repo, rev, files, frozen, folder):
         return len(value.split("/")) == 2 and all(
             p not in (".", "..") and re.fullmatch(r"[A-Za-z0-9._-]+", p) for p in value.split("/"))
     check(valid_repo(repo), f"{ident}: invalid repository")
-    check(isinstance(d.get("checkedAt"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d["checkedAt"]),
-          f"{ident}: invalid checkedAt")
+    valid_date(d.get("checkedAt"), f"{ident}: invalid checkedAt")
+    valid_date(node["scale"].get("checkedAt"), f"{ident}: invalid scale checkedAt")
     cited, ids, upstream, cards = {(repo, rev)}, set(), {}, []
-    def evidence(name, digest):
+    def evidence(name, source):
         path = folder / name
         check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 4 * 1024**2,
               f"{ident}: missing source evidence {name}")
         raw = path.read_bytes()
-        check(hashlib.sha256(raw).hexdigest() == digest, f"{ident}: sha256 for {name}")
+        check(hashlib.sha256(raw).hexdigest() == source["sha256"], f"{ident}: sha256 for {name}")
+        check_license_evidence(ident, raw, source, frozen)
         return raw
     for component in d["components"]:
         key = component["id"]
@@ -157,7 +158,7 @@ def check_sources(node, repo, rev, files, frozen, folder):
                     check(known[:2] == [f["size"], source["sha256"]], f"{ident}: publisher sha256 mismatch")
                     upstream.update(known[2])
                 else:
-                    raw = evidence(match[3], source["sha256"])
+                    raw = evidence(match[3], source)
                     digest = (source["sha256"] if f["algorithm"] == "sha256"
                               else hashlib.sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest())
                     check(len(raw) == f["size"] and f["checksum"] == digest, f"{ident}: publisher manifest mismatch")
@@ -172,10 +173,114 @@ def check_sources(node, repo, rev, files, frozen, folder):
                     origin = source["url"].split("/raw/")[0].removeprefix("https://huggingface.co/")
                     check(any(re.search(r"(?m)^base_model:\s*" + re.escape(origin) + r"\s*$", card)
                               for card in cards), f"{ident}: upstream not declared by publisher")
-                    evidence("upstream-" + source["sha256"], source["sha256"])
+                    evidence("upstream-" + source["sha256"], source)
     urls = set(node["scale"]["sources"])
     check(f"https://huggingface.co/{repo}/raw/{rev}/README.md" in urls and
           urls <= {f"https://huggingface.co/{r}/raw/{v}/README.md" for r, v in cited}, f"{ident}: scale source")
+
+
+def check_license_evidence(ident, raw, source, frozen):
+    if source["evidence"] == "fixedPublisherModelCard":
+        header = raw.decode("utf-8").split("---", 2)
+        check(len(header) == 3 and not header[0].strip() and
+              re.findall(r"(?mi)^license:[ \t]*(\S+)[ \t]*$", header[1]) == ["apache-2.0"],
+              f"{ident}: missing Apache license declaration in publisher card")
+    else:
+        # Only license texts already reviewed as Apache can support that claim.
+        licenses = {digest for _, _, upstream in frozen["publisherProofs"].values()
+                    for url, digest in upstream.items() if url.endswith("/LICENSE")}
+        check(source["sha256"] in licenses, f"{ident}: unreviewed license text")
+
+
+def check_weight_layouts(entries, rows, frozen):
+    """Use only recipes verified against 725fcff, never the mutable review log.
+
+    A new revision may have different parameter values. For a reused layout
+    the same indexed tensors, packing and header format must fit each shard.
+    """
+    def inventory(entry):
+        return {f["path"]: f for f in entry["files"]}
+
+    def sizes(files):
+        return {k: f["size"] for k, f in files.items() if k.endswith(".safetensors")}
+
+    index = "model.safetensors.index.json"
+    layouts = {}
+    for node, entry, *_ in rows:
+        if entry["id"] in frozen["identities"]:
+            files = inventory(entry)
+            layouts[files[index]["sha256"]] = (frozen["configurations"][files["config.json"]["sha256"]][:5],
+                                                sizes(files))
+    for node, entry, *_ in rows:
+        files = inventory(entry)
+        key = files[index]["sha256"]
+        if key in frozen["indices"]:
+            shape = [node[k] for k in ("factory", "operation", "bits", "sizeTag")] + [node["scale"]["billions"]]
+            check(layouts.get(key) == (shape, sizes(files)), f'{entry["id"]}: invalid weight layout for text index')
+
+    # BF16 has a text encoder shard map. Q8 has a quantization map instead.
+    # The VAE is shared, while the two encoder shards and transformer differ.
+    originals = {e["repository"]: inventory(e) for e in entries
+                 if e["id"] in frozen["identities"] and e.get("workflowProfileID") == "d.image.generate"}
+    for entry in entries:
+        if entry.get("workflowProfileID") != "d.image.generate" or entry["repository"] not in originals:
+            continue
+        files, reference = inventory(entry), originals[entry["repository"]]
+        for path, record in reference.items():
+            if path.endswith(("/config.json", ".safetensors.index.json", "quantization.json", "model_index.json")):
+                check(files.get(path) == record, f'{entry["id"]}: incompatible weight layout metadata {path}')
+        check(sizes(files) == sizes(reference), f'{entry["id"]}: invalid weight sizes for Klein layout')
+
+
+def check_tensor_index(node, files, index, config):
+    """Account for tensors per shard when a new weight_map is supplied."""
+    ident = node["id"]
+    table = index["weight_map"]
+    text = config if node["factory"] == "qwen2" else config["text_config"]
+    d, width = text["hidden_size"], text["intermediate_size"]
+    qwen2 = node["factory"] == "qwen2"
+    tensors = {}
+
+    def matrix(name, elements):
+        quant = config.get("quantization", {})
+        scheme = quant.get(name, quant)
+        if scheme:
+            tensors[name + ".weight"] = elements * scheme["bits"] // 8
+            for suffix in (".scales", ".biases"):
+                tensors[name + suffix] = elements // scheme["group_size"] * 2
+        else:
+            tensors[name + ".weight"] = elements * 2
+
+    prefix = "model." if qwen2 else "language_model.model."
+    matrix(prefix + "embed_tokens", d * text["vocab_size"])
+    tensors[prefix + "norm.weight"] = d * 2
+    if qwen2 and not config.get("tie_word_embeddings", False):
+        matrix("lm_head", d * text["vocab_size"])
+    for layer in range(text["num_hidden_layers"]):
+        base = f"{prefix}layers.{layer}."
+        for proj in ("gate", "up", "down"):
+            matrix(base + "mlp." + proj + "_proj", d * width)
+        if qwen2:
+            kv = d // text["num_attention_heads"] * text["num_key_value_heads"]
+            for proj, size in (("q", d), ("k", kv), ("v", kv), ("o", d)):
+                name = base + "self_attn." + proj + "_proj"
+                matrix(name, d * size)
+                if proj != "o":
+                    tensors[name + ".bias"] = size * 2
+            for norm in ("input_layernorm", "post_attention_layernorm"):
+                tensors[base + norm + ".weight"] = d * 2
+    check(tensors.keys() <= table.keys() and (not qwen2 or tensors.keys() == table.keys()),
+          f"{ident}: tensor layout disagrees with configuration")
+    payload = dict.fromkeys(table.values(), 0)
+    for name, shard in table.items():
+        # VLM vision and attention tensors are additional to the dense MLPs.
+        payload[shard] += tensors.get(name, 1)
+    for shard, required in payload.items():
+        check(files[shard]["size"] >= 8 + required, f"{ident}: invalid weight size for {shard}")
+    total = index.get("metadata", {}).get("total_size")
+    if total is not None:
+        check(type(total) is int and sum(payload.values()) <= total < sum(files[k]["size"] for k in payload)
+              and (not qwen2 or total == sum(payload.values())), f"{ident}: invalid tensor total_size")
 
 
 def check_config(node, folder, manifest, frozen):
@@ -189,11 +294,11 @@ def check_config(node, folder, manifest, frozen):
         expected = [f"{m[1]}-{i:05d}-of-{m[2]}.safetensors" for i in range(1, int(m[2]) + 1)]
         check(weights == expected, f"{ident}: missing, mixed or unordered shards {sorted(set(expected)^set(weights))[:3]}")
 
-    def proof(name, table):
+    def proof(name, table, *, need_value=False):
         f = files.get(name)
         check(f and f["size"] <= 4 * 1024 * 1024, f"{ident}: missing or oversized {name}")
         known = frozen[table].get(f["checksum"])
-        if known is not None:
+        if known is not None and not need_value:
             return known, None
         path = folder / name
         check(path.is_file() and not path.is_symlink() and path.stat().st_size == f["size"],
@@ -217,7 +322,7 @@ def check_config(node, folder, manifest, frozen):
                 "git-blob-sha1", "2ea84a437d448ff71b08df68fdd949d5cc4ebb64", 390):
             _, processor = proof("preprocessor_config.json", "processors")
             validate_processor(processor)
-    known, config = proof("config.json", "configurations")
+    known, config = proof("config.json", "configurations", need_value=index is not None)
     if known is not None:
         if node["factory"] == "qwen2":
             check(node["scale"]["scope"] == "total", "invalid Qwen2 scale scope")
@@ -228,6 +333,8 @@ def check_config(node, folder, manifest, frozen):
     validate_new_config(node, config, files)
     if node["factory"] == "qwen2":
         validate_qwen2_scale(node, config)
+    if index is not None:
+        check_tensor_index(node, files, index, config)
 
 
 def validate_new_config(node, config, files):
@@ -387,6 +494,7 @@ def definition(root, path, languages, frozen):
     if ident in frozen["identities"]:
         check(recipe_digest(entry) == frozen["identities"][ident], f"{ident}: frozen 725fcff identity changed")
     check_sources(node, repo, rev, {f["name"]: f for f in manifest["files"]}, frozen, path.parent)
+    check_text_materials(node, languages)
     check(not node["previouslyVerified"] or VERIFIED_RECIPES.get(ident) == recipe_digest(entry),
           f"{ident}: previouslyVerified requires matching reviewed evidence")
     profile_id = profile_identity(ident, repo, rev)
@@ -466,6 +574,152 @@ def valid_date(value, label):
         raise ValueError(label) from exc
 
 
+def check_terms(entry, commercial, fee, access):
+    d = entry["acquisitionDisclosure"]
+    check(type(d.get("version")) is int and d["version"] == 1 and
+          (d.get("commercialUse"), d.get("licenseFee"), d.get("access")) == (commercial, fee, access),
+          f'{entry["id"]}: inconsistent license or access')
+    valid_date(d.get("checkedAt"), f'{entry["id"]}: invalid checkedAt')
+
+
+def check_summary(entry, item, languages, key):
+    # Bind the semantic key AND its visible claims in each language. In
+    # particular a publisher declaration is not proof for a quantized copy.
+    claims = {
+        "quantizedUnknown": ("does not provide license terms", "未提供许可说明"),
+        "apache": ("publisher declares Apache-2.0 for these weights", "发布方声明权重采用 Apache-2.0"),
+        "quantizedApache": ("quantization publisher declares Apache-2.0", "量化发布方声明 Apache-2.0"),
+        "upstreamIdentityUnknown": ("not a verified conversion parent", "不是已证实的量化父提交"),
+        "baseNameDisagreement": ("base_model differs", "base_model 与正文所指模型不一致"),
+    }
+    label = "modelAcquisition.summary." + key
+    check(item["summaryKey"] == label, f'{entry["id"]}: license summary key mismatch')
+    for lang, claim in zip(languages, claims[key]):
+        text = lang[label]
+        check(claim in text and (key != "quantizedUnknown" or not re.search(r"apache|\bMIT\b|CC0", text, re.I))
+              and not commercial_claim(text), f'{entry["id"]}: misleading license summary {label}')
+
+
+def commercial_claim(text):
+    return re.search(r"(?:free|allowed|approved|licensed) for commercial use|commercial (?:use|rights?) "
+                     r"(?:(?:is|are) )?(?:permitted|allowed|verified|approved|granted|free)|"
+                     r"(?:允许|可以?|支持|免费|批准|准许|授权)(?:用于)?商(?:用|业使用)|商用(?:资格)?已(?:核实|验证|授权)",
+                     text, re.I)
+
+
+def check_unverified_summary(entry, languages, *, cards=False):
+    d = entry["acquisitionDisclosure"]
+    for lang, pattern in zip(languages, (r"commercial use.*(?:unverified|not verified|yet to be verified)",
+                                        r"商用.*(?:未核实|未验证|待核实)")):
+        text = lang[d["summaryKey"]]
+        check(re.search(pattern, text, re.I) and not commercial_claim(text) and
+              ("apache-2.0" in text.lower()) == cards, f'{entry["id"]}: unverified license summary mismatch')
+
+
+PRECISION_MARK = r"(?<![A-Za-z0-9.])(?:BF\d+|FP?\d+|Q\d+|\d+(?:[- ]?bits?|\s*位))(?![A-Za-z0-9])"
+
+
+def check_text_materials(node, languages):
+    precision = "BF16" if not node["bits"] else f'{node["bits"]}-bit'
+    expected = {precision}
+    if node["bits"]:
+        expected.update((f'Q{node["bits"]}', f'{node["bits"]}位'))
+    labels = [node["title"], node["modelSpec"], node["displayTitle"]]
+    key = f'modelManagement.catalog.{node["id"]}.spec'
+    for lang in languages:
+        if key in lang:
+            labels.append(lang[key])
+    for label in labels:
+        marks = re.findall(PRECISION_MARK, label, re.I)
+        check(all(mark.replace(" ", "") in expected for mark in marks), f'{node["id"]}: text precision mismatch')
+    d = node["acquisitionDisclosure"]
+    parts = {c["id"]: c for c in d["components"]}
+    for key, component in parts.items():
+        if key != "readme-disagreement":
+            check(component["license"] == "Apache-2.0", f'{node["id"]}: inconsistent license')
+        check_summary(node, component, languages, {
+            "weights": "apache", "declared-upstream": "upstreamIdentityUnknown",
+            "readme-disagreement": "baseNameDisagreement"}[key])
+    # A model card by itself cannot establish the license text.
+    authority = parts.get("declared-upstream", parts["weights"])
+    if any(s["evidence"] == "fixedLicenseText" for s in authority["sources"]):
+        check_terms(node, "permittedWithConditions", "royaltyFreeWithinTerms", "publicRepository")
+        check_summary(node, d, languages, "quantizedApache" if "declared-upstream" in parts else "apache")
+    else:
+        check_terms(node, "unverified", "notStated", "publicRepository")
+        check_unverified_summary(node, languages, cards=True)
+
+
+def check_klein_materials(entry, languages, q8):
+    if q8:
+        check_terms(entry, "unverified", "notStated", "publicRepository")
+    else:
+        check_terms(entry, "permittedWithConditions", "royaltyFreeWithinTerms", "publicRepository")
+    d = entry["acquisitionDisclosure"]
+    for item in (d, *d["components"]):
+        check_summary(entry, item, languages, "quantizedUnknown" if q8 else "apache")
+
+
+def check_training_sources(entry, component, languages, shared, files_digest):
+    """Local outputs are pinned independently of shared training inputs."""
+    ident = entry["id"]
+    files = entry["files"]
+    digest = files[0]["sha256"] if len(files) == 1 else files_digest
+    check(component.get("scopes") == [f["path"] for f in files] and
+          entry["revision"] == digest[:40], f"{ident}: local weight source mismatch")
+    urls = set()
+    for source in component["sources"]:
+        check(isinstance(source, dict), f"{ident}: invalid training source evidence")
+        url = source.get("url", "")
+        evidence = source.get("evidence", "")
+        check(isinstance(url, str) and isinstance(evidence, str), f"{ident}: invalid training source evidence")
+        match = re.fullmatch(r"([A-Za-z0-9_-]+) .*(?:MD5 [a-f0-9]{32}|SHA256 [a-f0-9]{64})", evidence)
+        check(set(source) == {"url", "evidence"} and match and url not in urls and
+              re.fullmatch(r"https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*", url)
+              and match[1].casefold() in url.casefold().split("/")[3:]
+              and all(match[1].casefold() in lang[component["summaryKey"]].casefold() for lang in languages),
+              f"{ident}: invalid training source evidence")
+        urls.add(url)
+        check(shared.setdefault(url, evidence) == evidence, f"{ident}: conflicting shared training source evidence")
+
+
+def check_module_materials(entry, module, languages, shared):
+    ident, repo, rev = entry["id"], entry["repository"], entry["revision"]
+    prefix = f"modelManagement.catalog.{ident}."
+    precision, device = module["precision"], module["device"]
+    labels = [entry["title"], entry.get("modelSpec"), *(lang[prefix + "spec"] for lang in languages)]
+    name = re.sub(PRECISION_MARK, "", entry["title"], flags=re.I).strip(" ·-")
+    for label in labels:
+        check(isinstance(label, str) and re.findall(PRECISION_MARK, label, re.I) == [precision],
+              f"{ident}: module precision mismatch")
+        check(name and name.casefold() in label.casefold(), f"{ident}: module title mismatch")
+    for text in [entry.get("memoryGuidance"), *(lang[prefix + "memory"] for lang in languages), *labels]:
+        check(isinstance(text, str) and all(mark == device for mark in
+              re.findall(r"(?<![A-Za-z])(?:CPU|GPU|NPU|ANE)(?![A-Za-z])", text, re.I)),
+              f"{ident}: module device mismatch")
+
+    local = repo.startswith("local-only/")
+    check_terms(entry, "unverified", "notStated", "unverified" if local else "publicRepository")
+    d = entry["acquisitionDisclosure"]
+    components = d["components"]
+    check(len(components) == 1 and components[0].get("id") == "weights" and
+          components[0].get("license") is None and isinstance(components[0].get("sources"), list)
+          and components[0]["sources"], f"{ident}: module source component")
+    component = components[0]
+    if local:
+        check_training_sources(entry, component, languages, shared, module["filesSHA256"])
+    else:
+        source = dict(url=f"https://huggingface.co/{repo}/tree/{rev}", revision=rev,
+                      sha256=None, evidence="unverified")
+        check(component.get("scopes") == ["weights"] and component["sources"] == [source],
+              f"{ident}: module source mismatch")
+    check_unverified_summary(entry, languages)
+    for lang in languages:
+        text = lang[component["summaryKey"]]
+        check(not commercial_claim(text) and not re.search(r"apache|MIT License|CC0", text, re.I),
+              f"{ident}: misleading component license summary")
+
+
 def check_klein(entry, languages, q8):
     ident, rev, repo = entry["id"], entry["revision"], entry["repository"]
     for label in [entry["title"], entry["modelSpec"],
@@ -491,6 +745,7 @@ def check_klein(entry, languages, q8):
 def image_modules(root, entries):
     """Data-only registration. Executable factories must separately be compiled into D."""
     seen = set()
+    engines = {}
     for path in sorted((root / "ModelNodes/Image").glob("*/module.json")):
         ident = path.parent.name
         check(ident not in {"sm-music", "sm-sfx", "medium"}, f"{ident}: reserved descriptor")
@@ -529,6 +784,10 @@ def image_modules(root, entries):
                   f"{ident}: invalid module file")
             paths.add(key)
         check((d["backendID"], d["filesSHA256"]) not in seen, f"{ident}: duplicate module files")
+        if d["offered"]:
+            version, first = engines.setdefault(d["backendID"], (d["version"], ident))
+            check(version == d["version"],
+                  f"{d['backendID']}: conflicting implementation versions for {first} ({version}) and {ident} ({d['version']})")
         seen.add((d["backendID"], d["filesSHA256"]))
         yield e, d
 
@@ -586,6 +845,10 @@ def generate(root, *, require_review=False):
     vlm = [f'        {quote(e["revision"])}: ({quote(n["scale"]["billions"] + "B")}, {n["bits"]})'
            for n, e, _, _ in rows if n["orderedMessages"]]
     images = check_image_contracts(root, document, languages)
+    dev = read(root / BACKEND.parent / "Resources/flux2-dev-model.json")
+    dev_entry = next(e for e in entries if e["revision"] == dev["revision"] and e["repository"] == dev["repository"])
+    dev_offer = str(dev.get("offered", True)).lower()
+    check_weight_layouts(entries, rows, frozen)
     modules = ",\n".join(
         "        .init(" + ", ".join(f"{name}: {quote(value)}" for name, value in [
             ("id", e["id"]), ("repository", e["repository"]), ("revision", e["revision"]), ("title", e["title"]),
@@ -607,6 +870,9 @@ def generate(root, *, require_review=False):
         + "\npublic struct CompiledImageRegistration: Sendable {\n"
         + "    public let id, repository, revision, title, backendID, version, recipe, operation, device, precision: String\n"
         + "    public let offered: Bool\n    public static let all: [Self] = [\n" + modules + "\n    ]\n}\n"
+        + "\npublic enum FluxDevRegistration {\n"
+        + f'    public static let id = {quote(dev_entry["id"])}\n    public static let revision = {quote(dev["revision"])}\n'
+        + f"    public static let offered = {dev_offer}\n}}\n"
         + "\npublic struct KleinRegistration: Sendable {\n"
         + "    public let id, repository, revision, title: String\n    public let offered: Bool\n    public let scaleCheckedAt: String\n    public let q8: Bool\n"
         + "    public static let all: [Self] = [\n" + descriptors + "\n    ]\n}\n",
@@ -614,6 +880,7 @@ def generate(root, *, require_review=False):
         + ",\n".join(r[3] for r in rows) + "\n    ]\n"
         + "    static let vlm: [String: (size: String, bits: Int)] = [\n"
         + (",\n".join(vlm) or "        :") + "\n    ]\n}\n"
+        + f"\nenum GeneratedDevAvailability {{\n    static let offered = {dev_offer}\n}}\n"
         + "\nextension LocalImageModelInventory {\n"
         + "    static let kleinBundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [\n"
         + bundles + "\n    ]\n}\n",
@@ -628,6 +895,7 @@ def check_image_contracts(root, catalog, languages=None):
         languages = [read(loc / name)["strings"] for name in ("en.json", "zh-Hans.json")]
     pending = {(e["repository"], e["revision"]): e for e in entries}
     check(entries and len(pending) == len(entries), "missing or ambiguous image identities")
+    shared = {}
     for entry, module in image_modules(root, entries):
         check(pending.pop((entry["repository"], entry["revision"]), None) == entry, "module collision")
         d = entry["acquisitionDisclosure"]
@@ -635,6 +903,7 @@ def check_image_contracts(root, catalog, languages=None):
                 d["summaryKey"]] + [c["summaryKey"] for c in d["components"]]:
             check(all(isinstance(lang.get(key), str) and lang[key].strip() for lang in languages),
                   f"image localization missing: {key}")
+        check_module_materials(entry, module, languages, shared)
     resources = root / BACKEND.parent / "Resources"
     algorithms = {"sha256": "sha256", "git-blob-sha1": "gitBlobSHA1"}
     rows = []
@@ -667,11 +936,16 @@ def check_image_contracts(root, catalog, languages=None):
             expected.append((f["path"], f["size"], algorithms[algorithm], f.get("digest", f.get("sha256"))))
         actual = [(f["path"], f["size"], f["digestAlgorithm"], f["sha256"]) for f in entry["files"]]
         check(expected and expected == actual, f"image file mismatch: {path}")
+        check(type(manifest.get("offered", True)) is bool and "offered" not in entry,
+              f"invalid image availability: {path}")
+        allowed = {"schemaVersion", "repository", "revision", "files", "offered"}
         if path.stem == "flux2-dev-model":
+            check(set(manifest) <= allowed | {"profile", "digestPolicy"}, f"unknown Dev fields: {path}")
             check(profile and manifest["revision"] == "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c"
                   and manifest["repository"] == "black-forest-labs/FLUX.2-dev", path)
             continue
         check(not profile, f"unexpected alternate image operation: {path}")
+        check(set(manifest) <= allowed | {"scaleCheckedAt"}, f"unknown Klein fields: {path}")
         if path.stem == "flux2-klein-model":
             check(manifest["revision"] == "ef52ee019fd1d0e75ae4deb40476ba65989716d7"
                   and manifest["repository"] == "mzbac/FLUX.2-klein-4B-q8", path)
@@ -712,6 +986,7 @@ def check_image_contracts(root, catalog, languages=None):
         if "scaleCheckedAt" in manifest:
             valid_date(manifest["scaleCheckedAt"], f"invalid Klein scale source date: {path}")
         check_klein(entry, languages, q8)
+        check_klein_materials(entry, languages, q8)
         rows.append((entry, path.stem, hashlib.sha256(path.read_bytes()).hexdigest(), offered, title, date))
     check(not pending, f"missing image adapter resources: {list(pending)}")
     check(rows and len({row[0]["revision"] for row in rows}) == len(rows), "duplicate Klein BF16 adapter")

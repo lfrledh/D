@@ -1,11 +1,15 @@
 """Negative and extension cases for the bundled text-node compiler. No model downloads."""
 import hashlib
 import json
+import os
 import runpy
 import shutil
 import tempfile
 import unittest
+from copy import deepcopy
+from itertools import count
 from pathlib import Path
+from unittest.mock import patch
 
 TOOLS = runpy.run_path(str(Path(__file__).resolve().parents[1] / "generate-text-nodes.py"))
 ROOT, RES, CATALOG = (TOOLS[k] for k in ("ROOT", "RESOURCES", "CATALOG"))
@@ -17,44 +21,186 @@ def write(file, value):
     file.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
 
 
+def read(file):
+    return json.loads(file.read_bytes())
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def revised(obj, old, new):
+    return json.loads(json.dumps(obj).replace(old, new))
+
+
+def entries(output):
+    return json.loads(output[CATALOG])["entries"]
+
+
 class TextNodes(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        temp = tempfile.TemporaryDirectory(dir=os.environ.get("D_TEST_TEMP_DIR") or None)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.nodes = self.root / "ModelNodes/Text"
-        shutil.copytree(ROOT / "ModelNodes/Text", self.nodes)
-        files = [RES / json.loads(p.read_bytes())["manifest"] for p in self.nodes.glob("*/node.json")]
-        files.extend(p.relative_to(ROOT) for p in (ROOT / TOOLS["BACKEND"].parent / "Resources").glob("flux2-*-model.json"))
-        for path in [CATALOG, LANG / "en.json", LANG / "zh-Hans.json", *files]:
+        # Include node-local evidence, implementation descriptors and review history.
+        shutil.copytree(ROOT / "ModelNodes", self.root / "ModelNodes")
+        files = {RES / read(p)["manifest"] for p in self.nodes.glob("*/node.json")}
+        for entry in read(ROOT / CATALOG)["entries"]:
+            if (entry.get("workflowIdentity") or "").startswith("image:"):
+                path = Path(entry["provenance"])
+                files.add(path)
+        files.update(p.relative_to(ROOT) for p in
+                     (ROOT / TOOLS["BACKEND"].parent / "Resources").glob("flux2-*-model.json"))
+        for path in [CATALOG, LANG / "en.json", LANG / "zh-Hans.json", *sorted(files)]:
+            self.assertFalse(path.is_absolute() or ".." in path.parts, path)
             (self.root / path.parent).mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / path, self.root / path)
         self.file = self.nodes / "qwen35-9b-q4/node.json"
         self.node = json.loads(self.file.read_bytes())
 
+    def fresh_id(self, stem):
+        used = {e["id"].casefold() for e in read(self.root / CATALOG)["entries"]}
+        used.update(read(p)["id"].casefold() for p in self.nodes.glob("*/node.json"))
+        for i in count():
+            name = stem if i == 0 else f"{stem}-{i}"
+            if name.casefold() not in used and not any(p.exists() for p in (
+                    self.nodes / name, self.root / "ModelNodes/Image" / name,
+                    self.root / RES / (name + ".json"),
+                    self.root / TOOLS["BACKEND"].parent / "Resources" / f"flux2-{name}-model.json")):
+                return name
+
+    def fresh_revision(self, name):
+        used = {e["revision"] for e in read(self.root / CATALOG)["entries"]}
+        used.update(read(self.root / RES / read(p)["manifest"])["revision"]
+                    for p in self.nodes.glob("*/node.json"))
+        for i in count():
+            revision = digest(f"{name}-{i}".encode())[:40]
+            if revision not in used:
+                return revision
+
+    def copy_labels(self, source, ident, *, fallback_spec=None):
+        for lang in ("en", "zh-Hans"):
+            path = self.root / LANG / (lang + ".json")
+            data = read(path)
+            for suffix in (".spec", ".memory"):
+                prefix = "modelManagement.catalog."
+                key = prefix + source + suffix
+                if suffix == ".spec" and key not in data["strings"] and fallback_spec:
+                    data["strings"][prefix + ident + suffix] = fallback_spec
+                else:
+                    data["strings"][prefix + ident + suffix] = data["strings"][key]
+            write(path, data)
+
+    def new_text(self, source_id, stem, *, repository=None):
+        ident = self.fresh_id(stem)
+        node = read(self.nodes / source_id / "node.json")
+        manifest = read(self.root / RES / node["manifest"])
+        revision = self.fresh_revision(ident)
+        repo = repository or manifest["repository"]
+        node, manifest = revised([node, manifest], manifest["repository"], repo)
+        node, manifest = revised([node, manifest], manifest["revision"], revision)
+        profiles = [read(p)["profileIndex"] for p in self.nodes.glob("*/node.json")]
+        node.update(id=ident, profileIndex=max(profiles) + 1, catalogIndex=len(entries(generate(self.root))),
+                    manifest=ident + ".json", previouslyVerified=False, offered=True)
+        manifest["directoryName"] = ident
+        (self.nodes / ident).mkdir()
+        self.copy_labels(source_id, ident, fallback_spec=node["title"])
+        return node, manifest
+
+    def save_text(self, node, manifest):
+        path = self.root / RES / node["manifest"]
+        write(path, manifest)
+        node["manifestSHA256"] = digest(path.read_bytes())
+        write(self.nodes / node["id"] / "node.json", node)
+
+    def assert_appended(self, before, output):
+        self.assertEqual(output, generate(self.root))
+        current, previous = entries(output), entries(before)
+        self.assertEqual(len(current), len(previous) + 1)
+        self.assertEqual(current[:-1], previous)
+
     def test_r3_observations_have_explicit_outcomes(self):
-        import subprocess
-        import sys
-        audit = ROOT / "docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py"
-        report = subprocess.run([sys.executable, "-B", str(audit)], cwd=ROOT,
-                                text=True, capture_output=True, check=True).stdout
-        lines = {line.split()[0]: line for line in report.splitlines() if line.strip()}
-        expected = {
-            "first": "ACCEPTED", "append": "ACCEPTED", "freeze": "ACCEPTED",
-            "duplicate": "duplicate manifest", "replace": "existing catalog identity changed",
-            "processor": "visual processor class", "context": "max_position_embeddings",
-            "scale": "parameter scale mismatch", "validation": "previouslyVerified",
-        }
-        for name, reason in expected.items():
-            with self.subTest(name=name):
-                self.assertIn(reason, lines[name])
-                if reason != "ACCEPTED":
-                    self.assertIn("REJECTED", lines[name])
-        # The audit clone still points at the original manifest and omits
-        # locale materials. The paired valid case below checks all projections.
-        self.assertIn("REJECTED", lines["image"])
-        self.assertIn("image provenance mismatch", lines["image"])
-        self.assertTrue(lines["freeze"].endswith(" 1"), lines["freeze"])
+        # R3 first, freeze and append. Persist the intermediate catalog and pin
+        # so the next generation actually checks the newly recorded identity.
+        before = generate(self.root)
+        node, manifest = self.new_text("qwen25-0.5b-q4", "audit-extension")
+        first = self.register_text_revision(before, node, manifest)
+        baseline = self.nodes / "compatibility-725fcff.json"
+        frozen = read(baseline)
+        frozen["identities"][node["id"]] = TOOLS["recipe_digest"](entries(first)[-1])
+        original = baseline.read_bytes()
+        write(baseline, frozen)
+        with patch.dict(generate.__globals__, FROZEN_DIGEST=digest(baseline.read_bytes())):
+            result = generate(self.root)
+            self.assertEqual(result[TOOLS["INDEX"]].count(f'profile: .init(id: "{manifest["repository"]}",'), 1)
+        baseline.write_bytes(original)
+        second, extra = self.new_text(node["id"], "audit-next")
+        self.register_text_revision(first, second, extra)
+
+    def register_text_revision(self, before, node, manifest):
+        weight = next(f for f in manifest["files"] if f["name"].endswith(".safetensors"))
+        weight["checksum"] = digest(manifest["revision"].encode())
+        self.save_text(node, manifest)
+        result = generate(self.root)
+        self.assert_appended(before, result)
+        self.assertIn(f'id: "{manifest["repository"]}@{manifest["revision"]}"', result[TOOLS["INDEX"]])
+        catalog = self.root / CATALOG
+        catalog.write_bytes(result[CATALOG].encode())
+        catalog.with_suffix(".sha256").write_text(digest(catalog.read_bytes()) + "\n")
+        return result
+
+    def test_r3_reject_rehashed_text_revisions(self):
+        for case, reason in (("duplicate", "duplicate manifest"), ("replace", "existing catalog identity changed"),
+                             ("processor", "visual processor class"), ("context", "max_position_embeddings"),
+                             ("scale", "parameter scale mismatch"), ("validation", "previouslyVerified")):
+            with self.subTest(case=case):
+                # Each mutation starts with an independent, valid catalog.
+                fixture = TextNodes()
+                try:
+                    fixture.setUp()
+                    fixture.mutate_r3_text(case)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        generate(fixture.root)
+                finally:
+                    fixture.doCleanups()
+
+    def mutate_r3_text(self, case):
+        before = generate(self.root)
+        if case == "validation":
+            path = self.nodes / "qwen25-1.5b-q4/node.json"
+            node = read(path)
+            self.assertIs(node["previouslyVerified"], False)
+            write(path, dict(node, previouslyVerified=True))
+            return
+        source = "qwen35-9b-q4" if case == "processor" else "qwen25-0.5b-q4"
+        node, manifest = self.new_text(source, "audit-extension")
+        weight = next(f for f in manifest["files"] if f["name"].endswith(".safetensors"))
+        prior = weight["checksum"]
+        self.register_text_revision(before, node, manifest)
+        if case == "duplicate":
+            weight["checksum"] = prior
+        elif case == "replace":
+            revision = self.fresh_revision("replacement")
+            node = revised(node, manifest["revision"], revision)
+            manifest = revised(manifest, manifest["revision"], revision)
+            next(f for f in manifest["files"] if f["name"].endswith(".safetensors"))["checksum"] = digest(revision.encode())
+        else:
+            if case == "processor":
+                name, data = "preprocessor_config.json", b"{}"
+            else:
+                config = dict(model_type="qwen2", hidden_size=896, num_hidden_layers=24, num_attention_heads=14,
+                              num_key_value_heads=2, vocab_size=151936, intermediate_size=4864,
+                              quantization=dict(bits=4, group_size=64),
+                              max_position_embeddings=1 if case == "context" else 32768)
+                if case == "scale":
+                    node.update(sizeTag="72B", title="Qwen 72B · 4-bit", displayTitle="Qwen 72B · 4-bit")
+                    node["scale"]["billions"] = "72"
+                name, data = "config.json", json.dumps(config).encode()
+            item = next(f for f in manifest["files"] if f["name"] == name)
+            item.update(algorithm="sha256", size=len(data), checksum=digest(data))
+            (self.nodes / node["id"] / name).write_bytes(data)
+        self.save_text(node, manifest)
 
     def test_r3_processor_and_scale_positive_controls(self):
         processor = dict(processor_class="Qwen3VLProcessor", patch_size=16,
@@ -147,119 +293,179 @@ class TextNodes(unittest.TestCase):
                 generate(self.root)
 
     def test_image_provenance_and_bilingual_materials(self):
-        import copy
-        catalog = json.loads((self.root / CATALOG).read_bytes())
+        before = generate(self.root)
+        catalog = json.loads(before[CATALOG])
+        TOOLS["check_image_contracts"](self.root, catalog)
         original = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-bf16")
-        entry = copy.deepcopy(original)
-        manifest = json.loads((self.root / entry["provenance"]).read_bytes())
-        manifest["revision"] = "a" * 40
-        entry.update(id="qa-bf16", revision=manifest["revision"], workflowIdentity="image:" + manifest["revision"])
-        path = Path(entry["provenance"]).with_name("flux2-qa-bf16-model.json")
+        ident = self.fresh_id("qa-bf16")
+        revision = self.fresh_revision(ident)
+        entry = revised(original, original["revision"], revision)
+        entry["id"] = ident
+        manifest = read(self.root / entry["provenance"])
+        manifest["revision"] = revision
+        # R3 image: change the weight in both inventories but leave the new
+        # entry pointing at the old manifest. No locale entries exist yet.
+        weight = next(f for f in manifest["files"] if f["path"].endswith(".safetensors"))
+        prior = weight.get("digest", weight.get("sha256"))
+        self.assertEqual(len(prior), 64)
+        self.assertIn(prior, json.dumps(entry))
+        checksum = digest(revision.encode())
+        manifest = revised(manifest, prior, checksum)
+        entry = revised(entry, prior, checksum)
+        path = Path(entry["provenance"]).with_name(f"flux2-{ident}-model.json")
         write(self.root / path, manifest)
         catalog["entries"].append(entry)
         write(self.root / CATALOG, catalog)
-        with self.assertRaisesRegex(ValueError, "image provenance"):
+        with self.assertRaisesRegex(ValueError, "image provenance mismatch"):
             generate(self.root)
         entry["provenance"] = str(path)
-        entry["acquisitionDisclosure"] = json.loads(json.dumps(entry["acquisitionDisclosure"]).replace(
-            original["revision"], manifest["revision"]))
         write(self.root / CATALOG, catalog)
         for locale in ("zh-Hans", "en"):
             with self.assertRaisesRegex(ValueError, "image localization"):
                 generate(self.root)
             file = self.root / LANG / (locale + ".json")
-            lang = json.loads(file.read_bytes())
+            lang = read(file)
             for key in ("memory", "spec"):
                 prefix = "modelManagement.catalog."
-                lang["strings"][prefix + entry["id"] + "." + key] = lang["strings"][prefix + original["id"] + "." + key]
+                lang["strings"][prefix + ident + "." + key] = lang["strings"][prefix + original["id"] + "." + key]
             write(file, lang)
         with self.assertRaisesRegex(ValueError, "scale source date"):
             generate(self.root)
         manifest["scaleCheckedAt"] = "2026-12-19"
         write(self.root / path, manifest)
         result = generate(self.root)
+        self.assert_appended(before, result)
+        TOOLS["check_image_contracts"](self.root, json.loads(result[CATALOG]))
+        def image_count(output):
+            return sum((e.get("workflowIdentity") or "").startswith("image:") for e in entries(output))
+        self.assertEqual(image_count(result), image_count(before) + 1)
         for projection in (TOOLS["INDEX"], TOOLS["BACKEND"], CATALOG):
             self.assertIn(manifest["revision"], result[projection])
-        self.assertEqual(result, generate(self.root))
         manifest["schemaVersion"] = True
         write(self.root / path, manifest)
         with self.assertRaisesRegex(ValueError, "image schema"):
             generate(self.root)
 
-    def add_klein(self, kind="bf16", ident="qa-image", revision="a" * 40):
-        catalog = json.loads((self.root / CATALOG).read_bytes())
+    def add_klein(self, kind="bf16", ident="qa-image", revision=None):
+        catalog = read(self.root / CATALOG)
         source = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-" + kind)
-        def changed(data):
-            return json.loads(json.dumps(data).replace(source["revision"], revision))
-        entry = changed(source)
-        manifest = changed(json.loads((self.root / source["provenance"]).read_bytes()))
+        ident = self.fresh_id(ident)
+        revision = revision or self.fresh_revision(ident)
+        entry = revised(source, source["revision"], revision)
+        manifest = revised(read(self.root / source["provenance"]), source["revision"], revision)
         entry["id"] = ident
         entry["provenance"] = str(Path(entry["provenance"]).with_name("flux2-" + ident + "-model.json"))
         manifest["scaleCheckedAt"] = "2024-02-29"
         catalog["entries"].append(entry)
         write(self.root / CATALOG, catalog)
         write(self.root / entry["provenance"], manifest)
-        for lang in ("en", "zh-Hans"):
-            path = self.root / LANG / (lang + ".json")
-            data = json.loads(path.read_bytes())
-            for suffix in (".spec", ".memory"):
-                prefix = "modelManagement.catalog."
-                data["strings"][prefix + ident + suffix] = data["strings"][prefix + source["id"] + suffix]
-            write(path, data)
+        self.copy_labels(source["id"], ident)
         return catalog, entry, manifest
 
     def test_r4_q8extension_and_invalid_precision(self):
         original = generate(self.root)
         catalog, entry, manifest = self.add_klein("q8")
         output = generate(self.root)
-        self.assertEqual(output, generate(self.root))
-        self.assertEqual(json.loads(output[CATALOG])["entries"][:-1], json.loads(original[CATALOG])["entries"])
+        self.assert_appended(original, output)
         self.assertTrue(all(entry["revision"] in text for text in output.values()))
-        self.assertIn("q8: true", next(line for line in output[TOOLS["INDEX"]].splitlines() if "qa-image" in line))
-        self.assertIn("true, true)", next(line for line in output[TOOLS["BACKEND"]].splitlines() if "qa-image" in line))
+        for target, flag in ((TOOLS["INDEX"], "q8: true"), (TOOLS["BACKEND"], "true, true)")):
+            line = next(line for line in output[target].splitlines() if entry["revision"] in line)
+            self.assertIn(entry["id"], line)
+            self.assertIn(flag, line)
         del entry["imageProfile"]
         write(self.root / CATALOG, catalog)
         with self.assertRaisesRegex(ValueError, "adapter contract"):
             generate(self.root)
 
-    def test_compiled_image_module_is_local_separate_and_pinned(self):
-        catalog = json.loads((self.root / CATALOG).read_bytes())
-        sample = next(e for e in catalog["entries"] if e["id"] == "flux2-klein-4b-q8")
-        folder = self.root / "ModelNodes/Image/local-study"
-        folder.mkdir(parents=True)
-        file = folder / "module.json"
-        contents = [{"path": "parameters.bin", "size": 32, "digestAlgorithm": "sha256", "sha256": "c"*64}]
-        entry = dict(sample, id="local-study", repository="Example/Study", revision="c"*40, files=contents,
-                     workflowIdentity="image:"+"c"*40, title="Study", provenance=str(file.relative_to(self.root)))
-        entry.pop("imageProfile")
+    def add_study(self):
+        # Synthetic, independently sourced CPU module. No inherited MLX profile,
+        # license, source, precision, or localization from a released model.
+        catalog = read(self.root / CATALOG)
+        ident = self.fresh_id("local-study")
+        revision = self.fresh_revision(ident)
+        repository = "Example/Study"
+        file = self.root / "ModelNodes/Image" / ident / "module.json"
+        file.parent.mkdir(parents=True)
+        payload = bytes(range(32))
+        contents = [dict(path="parameters.bin", size=len(payload), digestAlgorithm="sha256", sha256=digest(payload))]
+        summary = "modelAcquisition.summary." + ident
+        component = "modelAcquisition.component." + ident
+        source = dict(url=f"https://huggingface.co/{repository}/tree/{revision}", revision=revision,
+                      evidence="unverified", sha256=None)
+        disclosure = dict(version=1, checkedAt="2024-02-29", commercialUse="unverified",
+                          licenseFee="notStated", access="publicRepository", summaryKey=summary,
+                          components=[dict(id="weights", scopes=["weights"], license=None,
+                                           summaryKey=component, sources=[source])])
+        entry = dict(id=ident, repository=repository, revision=revision, files=contents,
+                     workflowIdentity="image:" + revision, workflowProfileID="d.image.generate",
+                     title="Study · F32", preparation="none", provenance=str(file.relative_to(self.root)),
+                     modelSpec="Study · F32 · CPU", memoryGuidance="Study · F32 · CPU，内存峰值未测。",
+                     acquisitionDisclosure=disclosure)
         catalog["entries"].append(entry)
         write(self.root / CATALOG, catalog)
-        for loc in ("en.json", "zh-Hans.json"):
-            path = self.root / LANG / loc
-            obj = json.loads(path.read_bytes())
-            for key in ("memory", "spec"):
-                obj["strings"][f"modelManagement.catalog.local-study.{key}"] = "Study"
+        for loc, memory, notice, weights in (
+                ("en", "Study · F32 · CPU, peak memory unmeasured.",
+                 "Study · F32 · License and commercial use unverified.",
+                 "Study · F32 · Weight license unverified."),
+                ("zh-Hans", entry["memoryGuidance"], "Study · F32 · 许可与商用资格未核实。",
+                 "Study · F32 · 权重许可未核实。")):
+            path = self.root / LANG / (loc + ".json")
+            obj = read(path)
+            obj["strings"].update({f"modelManagement.catalog.{ident}.memory": memory,
+                                   f"modelManagement.catalog.{ident}.spec": entry["modelSpec"],
+                                   summary: notice, component: weights})
             write(path, obj)
         spec = dict(backendID="org.study.cpu", version="1.0", recipe="linear-v1", device="CPU",
                     precision="F32", operationVersion=1, operation=entry["workflowProfileID"],
                     identity=entry["workflowIdentity"], offered=True,
-                    filesSHA256=hashlib.sha256(json.dumps(contents, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+                    filesSHA256=digest(json.dumps(contents, sort_keys=True, separators=(",", ":")).encode()))
         write(file, spec)
+        return catalog, entry, spec
+
+    def test_dev_supply_changes_both_routes_but_not_saved_identity(self):
+        original = generate(self.root)
+        path = self.root / TOOLS["BACKEND"].parent / "Resources/flux2-dev-model.json"
+        manifest = read(path)
+        for change in [dict(offered=None), dict(offered=1), dict(available=False)]:
+            write(path, dict(manifest, **change))
+            with self.assertRaisesRegex(ValueError, "invalid image availability|unknown Dev fields"):
+                generate(self.root)
+        write(path, dict(manifest, offered=False))
+        withdrawn = generate(self.root)
+        self.assertEqual(original[CATALOG], withdrawn[CATALOG])
+        for target, symbol in [("INDEX", "FluxDevRegistration"), ("BACKEND", "GeneratedDevAvailability")]:
+            key = TOOLS[target]
+            before = original[key].split("enum " + symbol + " {", 1)[1].split("}", 1)[0]
+            self.assertIn("let offered = true", before)
+            self.assertEqual(original[key].replace(before, before.replace("= true", "= false")), withdrawn[key])
+
+    def test_compiled_image_module_is_local_separate_and_pinned(self):
+        before = generate(self.root)
+        catalog, entry, spec = self.add_study()
+        file = self.root / entry["provenance"]
         index = generate(self.root)
+        self.assert_appended(before, index)
         self.assertIn("org.study.cpu", index[TOOLS["INDEX"]])
         self.assertNotIn(entry["revision"], index[TOOLS["BACKEND"]])
+        self.check_image_mutations(json.loads(index[CATALOG]), entry["id"])
+        repository = entry["repository"]
         for invalid in ["Example/..", "Example/测试", "./repo"]:
             entry["repository"] = invalid
             write(self.root / CATALOG, catalog)
             with self.assertRaisesRegex(ValueError, "module binding"):
                 generate(self.root)
-        entry["repository"] = "Example/Study"
+        entry["repository"] = repository
         write(self.root / CATALOG, catalog)
-        for change in [dict(operationVersion=2), dict(operation="d.model.language"), dict(filesSHA256="f"*64),
-                       dict(identity="image:"+"b"*40), dict(backendID="../load")]:
+        for change, reason in [(dict(operationVersion=2), "module contract"),
+                               (dict(operation="d.model.language"), "module contract"),
+                               (dict(filesSHA256="f"*64), "module digest"),
+                               (dict(identity="image:"+"b"*40), "module binding"),
+                               (dict(backendID="../load"), "invalid backendID")]:
             write(file, dict(spec, **change))
-            with self.assertRaisesRegex(ValueError, "local-study"):
-                generate(self.root)
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, reason) as error:
+                    generate(self.root)
+                self.assertIn(entry["id"], str(error.exception))
 
     def test_r4_q8offer_and_unavailable(self):
         baseline = generate(self.root)
@@ -278,9 +484,8 @@ class TextNodes(unittest.TestCase):
         before = generate(self.root)
         catalog, entry, manifest = self.add_klein()
         out = generate(self.root)
-        self.assertEqual(generate(self.root), out)
+        self.assert_appended(before, out)
         self.assertTrue(all(entry["revision"] in text for text in out.values()))
-        self.assertEqual(json.loads(out[CATALOG])["entries"][:-1], json.loads(before[CATALOG])["entries"])
         with self.assertRaisesRegex(ValueError, "unreviewed model registrations"):
             generate(self.root, require_review=True)
         history = self.nodes / "published-recipes.json"
@@ -289,8 +494,11 @@ class TextNodes(unittest.TestCase):
         write(history, frozen)
         self.assertEqual(generate(self.root, require_review=True), out)
         path = self.root / entry["provenance"]
-        for file in [path, self.root / CATALOG]:
-            file.write_text(file.read_text().replace(entry["revision"], "b" * 40))
+        replacement = self.fresh_revision("qa-next")
+        write(path, revised(manifest, entry["revision"], replacement))
+        replaced = deepcopy(catalog)
+        replaced["entries"][-1] = revised(entry, entry["revision"], replacement)
+        write(self.root / CATALOG, replaced)
         stamp = (self.root / CATALOG).with_suffix(".sha256")
         stamp.write_text(hashlib.sha256((self.root / CATALOG).read_bytes()).hexdigest())
         with self.assertRaisesRegex(ValueError, "published model recipe"):
@@ -298,12 +506,13 @@ class TextNodes(unittest.TestCase):
         write(self.root / CATALOG, catalog)
         write(path, manifest)
         stamp.unlink()
-        self.add_klein(ident="qa-next", revision="b" * 40)
+        self.add_klein(ident="qa-next", revision=replacement)
         both = generate(self.root)
-        self.assertEqual(len(json.loads(both[CATALOG])["entries"]), 22)
+        self.assert_appended(out, both)
+        self.assertEqual(len(entries(both)), len(entries(before)) + 2)
         for text in both.values():
-            self.assertIn("a" * 40, text)
-            self.assertIn("b" * 40, text)
+            self.assertIn(entry["revision"], text)
+            self.assertIn(replacement, text)
 
     def test_r4_label_and_localized_precision(self):
         catalog, entry, _ = self.add_klein()
@@ -318,7 +527,7 @@ class TextNodes(unittest.TestCase):
             path = self.root / LANG / (lang + ".json")
             saved = path.read_bytes()
             data = json.loads(saved)
-            data["strings"]["modelManagement.catalog.qa-image.spec"] = "Klein 4B Q2"
+            data["strings"][f'modelManagement.catalog.{entry["id"]}.spec'] = "Klein 4B Q2"
             write(path, data)
             with self.assertRaisesRegex(ValueError, "precision mismatch"):
                 generate(self.root)
@@ -351,66 +560,60 @@ class TextNodes(unittest.TestCase):
 
     def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
         catalog = json.loads(generate(self.root)[CATALOG])
-        check = TOOLS["check_image_contracts"]
-        check(ROOT, catalog)
+        TOOLS["check_image_contracts"](self.root, catalog)
         for entry in catalog["entries"]:
             if (entry.get("workflowIdentity") or "").startswith("image:"):
-                f = entry["files"][-1]
-                old = f["digestAlgorithm"]
-                f["digestAlgorithm"] = "gitBlobSHA1" if old == "sha256" else "sha256"
-                with self.subTest(entry=entry["id"]), self.assertRaisesRegex(ValueError, "image file mismatch"):
-                    check(ROOT, catalog)
-                f["digestAlgorithm"] = old
-                entry["files"].reverse()
-                with self.assertRaisesRegex(ValueError, "image file mismatch"):
-                    check(ROOT, catalog)
-                entry["files"].reverse()
-                original = entry["workflowProfileID"]
-                entry["workflowProfileID"] = ("d.image.generate" if original == "d.image.flux2-dev"
-                                              else "d.image.flux2-dev")
-                with self.assertRaisesRegex(ValueError, "image operation mismatch"):
-                    check(ROOT, catalog)
-                entry["workflowProfileID"] = original
+                self.check_image_mutations(catalog, entry["id"])
+
+    def check_image_mutations(self, catalog, ident):
+        index = next(i for i, e in enumerate(catalog["entries"]) if e["id"] == ident)
+        original = catalog["entries"][index]
+        module = original["provenance"].startswith("ModelNodes/Image/")
+        file_error = "module digest" if module else "image file mismatch"
+        operation_error = "module binding" if module else "image operation mismatch"
+
+        def reject(change, reason, **fields):
+            modified = list(catalog["entries"])
+            modified[index] = dict(original, **fields)
+            with self.subTest(entry=ident, change=change), self.assertRaisesRegex(ValueError, reason):
+                TOOLS["check_image_contracts"](self.root, dict(catalog, entries=modified))
+
+        files = original["files"]
+        self.assertTrue(files)
+        for i, item in enumerate(files):
+            checksum = item["sha256"]
+            other = "gitBlobSHA1" if item["digestAlgorithm"] == "sha256" else "sha256"
+            for key, value in (("digestAlgorithm", other), ("size", item["size"] + 1),
+                               ("sha256", ("0" if checksum[0] != "0" else "1") + checksum[1:])):
+                changed = list(files)
+                changed[i] = dict(item, **{key: value})
+                reject((item["path"], key), file_error, files=changed)
+        if len(files) > 1:
+            reject("order", file_error, files=files[::-1])
+        else:
+            reject("filename", file_error, files=[dict(files[0], path="changed-" + files[0]["path"])])
+        operation = "d.image.generate" if original["workflowProfileID"] == "d.image.flux2-dev" else "d.image.flux2-dev"
+        reject("operation", operation_error, workflowProfileID=operation)
 
     def test_same_contract_extension_and_withdrawal(self):
         baseline = generate(self.root)
         for target, expected in baseline.items():
             self.assertEqual((ROOT / target).read_bytes(), expected.encode())
-        source = json.loads((self.root / RES / self.node["manifest"]).read_bytes())
-        self.node = json.loads(json.dumps(self.node).replace(source["repository"], "example/extension")
-                               .replace(source["revision"], "b" * 40))
-        source.update(repository="example/extension", revision="b" * 40, directoryName="Extension")
-        source["source"] = "https://huggingface.co/example/extension/tree/" + source["revision"]
-        self.node.update(id="extension", manifest="extension.json", profileIndex=100,
-                         catalogIndex=len(json.loads(baseline[CATALOG])["entries"]), previouslyVerified=False)
-        new = self.nodes / "extension/node.json"
-        new.parent.mkdir()
-        path = self.root / RES / self.node["manifest"]
-        for lang in ("en.json", "zh-Hans.json"):
-            file = self.root / LANG / lang
-            data = json.loads(file.read_bytes())
-            for field in ("spec", "memory"):
-                data["strings"]["modelManagement.catalog.extension." + field] = "Extension"
-            write(file, data)
-        def save():
-            write(path, source)
-            self.node["manifestSHA256"] = hashlib.sha256(path.read_bytes()).hexdigest()
-            write(new, self.node)
-        save()
+        node, source = self.new_text(self.node["id"], "extension", repository="example/extension")
+        self.save_text(node, source)
         with self.assertRaisesRegex(ValueError, "duplicate manifest"):
             generate(self.root)
         weight = next(f for f in source["files"] if f["name"].endswith(".safetensors"))
-        weight["checksum"] = "4" * 64
-        save()
+        weight["checksum"] = digest(source["revision"].encode())
+        self.save_text(node, source)
         result = generate(self.root)
-        self.assertEqual(result, generate(self.root))
-        self.assertEqual(json.loads(result[CATALOG])["entries"][:-1], json.loads(baseline[CATALOG])["entries"])
-        self.node["offered"] = False
-        save()
+        self.assert_appended(baseline, result)
+        node["offered"] = False
+        self.save_text(node, source)
         inactive = generate(self.root)
         self.assertEqual(inactive[CATALOG], result[CATALOG])
         self.assertEqual(inactive[TOOLS["BACKEND"]], result[TOOLS["BACKEND"]])
-        self.assertIn('catalogID: "extension", offered: false', inactive[TOOLS["INDEX"]])
+        self.assertIn(f'catalogID: "{node["id"]}", offered: false', inactive[TOOLS["INDEX"]])
 
     def test_audited_invalid_definitions_reject_even_after_repin(self):
         path = self.root / RES / self.node["manifest"]
@@ -459,48 +662,38 @@ class TextNodes(unittest.TestCase):
             self.assertEqual(inactive[TOOLS["BACKEND"]], baseline[TOOLS["BACKEND"]])
             self.assertIn(f'catalogID: "qwen35-9b-{suffix}", offered: false', inactive[TOOLS["INDEX"]])
 
-        path = self.nodes / "qwen25-0.5b-q4/node.json"
-        node = json.loads(path.read_bytes())
-        source = json.loads((self.root / RES / node["manifest"]).read_bytes())
-        old, new = source["revision"], "c" * 40
+        source_id = "qwen25-0.5b-q4"
+        old = read(self.root / RES / read(self.nodes / source_id / "node.json")["manifest"])["revision"]
         for same in (False, True):
-            name = "sibling" if same else "stranger"
-            parent = self.nodes / name
-            parent.mkdir()
-            for lang in ("en.json", "zh-Hans.json"):
-                loc = self.root / LANG / lang
-                doc = json.loads(loc.read_bytes())
-                doc["strings"]["modelManagement.catalog." + name + ".memory"] = "QA"
-                write(loc, doc)
-            repo = source["repository"] if same else "example/stranger"
-            revision = new if same else "d" * 40
-            def replace(obj):
-                return json.loads(json.dumps(obj).replace(old, revision).replace(source["repository"], repo))
-            extra = replace(source)
-            extra["directoryName"] = name
-            next(f for f in extra["files"] if f["name"].endswith(".safetensors"))["checksum"] = revision[:1] * 64
-            proof = self.root / RES / (name + ".json")
-            write(proof, extra)
-            count = len(json.loads(generate(self.root)[CATALOG])["entries"])
-            write(parent / "node.json", dict(replace(node), id=name, manifest=proof.name,
-                  manifestSHA256=hashlib.sha256(proof.read_bytes()).hexdigest(),
-                  previouslyVerified=False, profileIndex=count, catalogIndex=count))
+            before = generate(self.root)
+            node, extra = self.new_text(source_id, "sibling" if same else "stranger",
+                                        repository=None if same else "example/stranger")
+            repo, revision = extra["repository"], extra["revision"]
+            weight = next(f for f in extra["files"] if f["name"].endswith(".safetensors"))
+            weight["checksum"] = digest(revision.encode())
+            self.save_text(node, extra)
             result = generate(self.root)
-            self.assertEqual(result, generate(self.root))
+            self.assert_appended(before, result)
             self.assertIn(f'id: "{repo}@{revision}"', result[TOOLS["INDEX"]])
-            self.assertIn(f'catalogID: "{name}", offered: true, factory: .qwen2', result[TOOLS["INDEX"]])
+            self.assertIn(f'catalogID: "{node["id"]}", offered: true, factory: .qwen2', result[TOOLS["INDEX"]])
             self.assertIn("text:" + old, result[CATALOG])
-            original = json.loads((parent / "node.json").read_bytes())
-            write(parent / "node.json", dict(original, previouslyVerified=True))
+            path = self.nodes / node["id"] / "node.json"
+            write(path, dict(node, previouslyVerified=True))
             with self.assertRaisesRegex(ValueError, "previouslyVerified"):
                 generate(self.root)
-            write(parent / "node.json", original)
+            write(path, node)
 
     def test_rejects_invalid_contract_and_missing_translation(self):
-        for change in (dict(title=None), dict(memoryGuidance=True), dict(factory="unknown"), dict(bits=0), dict(bits=8), dict(orderedMessages=False),
-                       dict(operation="d.model.qwen38-27b"), dict(manifestSHA256="a" * 64),
-                       dict(manifest="../foreign.json")):
-            with self.subTest(change=change), self.assertRaises(ValueError):
+        for change, reason in ((dict(title=None), "invalid title"),
+                               (dict(memoryGuidance=True), "invalid memoryGuidance"),
+                               (dict(factory="unknown"), "factory"),
+                               (dict(bits=0), "precision mismatch"),
+                               (dict(bits=8), "incompatible operation, precision or message capability"),
+                               (dict(orderedMessages=False), "incompatible operation, precision or message capability"),
+                               (dict(operation="d.model.qwen38-27b"), "size/operation mismatch"),
+                               (dict(manifestSHA256="a" * 64), "review the full manifest"),
+                               (dict(manifest="../foreign.json"), self.node["id"] + "$")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
                 write(self.file, {**self.node, **change})
                 generate(self.root)
         write(self.file, self.node)
@@ -510,6 +703,21 @@ class TextNodes(unittest.TestCase):
         write(path, doc)
         with self.assertRaisesRegex(ValueError, "translation"):
             generate(self.root)
+
+    def test_each_text_manifest_pin_is_checked(self):
+        baseline = generate(self.root, require_review=True)
+        self.assertEqual(baseline, generate(self.root))
+        for path in sorted(self.nodes.glob("*/node.json")):
+            node = read(path)
+            original = path.read_bytes()
+            pin = node["manifestSHA256"]
+            node["manifestSHA256"] = ("1" if pin[0] == "0" else "0") + pin[1:]
+            with self.subTest(entry=node["id"]):
+                write(path, node)
+                with self.assertRaisesRegex(ValueError, "review the full manifest") as error:
+                    generate(self.root)
+                self.assertIn(node["id"], str(error.exception))
+            path.write_bytes(original)
 
     def test_rejects_missing_processor_even_if_rehashed(self):
         path = self.root / RES / self.node["manifest"]

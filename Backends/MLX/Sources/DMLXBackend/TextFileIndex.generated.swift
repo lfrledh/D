@@ -18,6 +18,10 @@ extension LocalModelFileSet {
     ]
 }
 
+enum GeneratedDevAvailability {
+    static let offered = true
+}
+
 extension LocalImageModelInventory {
     static let kleinBundles: [String: (resource: String, sha256: String, q8: Bool, offered: Bool)] = [
         "e7b7dc27f91deacad38e78976d1f2b499d76a294": ("flux2-klein-bf16-model", "7656931115231d287df86f103300d13a3fd6a6bcae3deb96c0cc16cf68522dfd", false, true),
