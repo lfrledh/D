@@ -6,6 +6,106 @@ import Testing
 
 @Suite("Message clarity boundaries", .serialized) @MainActor
 struct ChatMessageClarityTests {
+    @Test func longParagraphNativeEditHeightMatchesStorageProbe() throws {
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 160))
+        editor.isRichText = false
+        let coordinator = NativeTextEditor.Coordinator()
+        editor.delegate = coordinator
+        var published = ""
+        let draft = String(repeating: "长文编辑中", count: 69_902)
+        coordinator.update(editor, value: draft, isEditable: true, onEdit: { published = $0 }, pointSize: 14)
+        let storage = try #require(editor.textStorage)
+        let font = try #require(editor.font)
+        let end = NSRange(location: storage.length, length: 0)
+        editor.setSelectedRange(end)
+        try #require(coordinator.fittedHeight(editor, width: 480, range: 44...160) == 160)
+        let before = coordinator.heightMeasurements
+        let inserting = ContinuousClock.now
+        editor.insertText("字", replacementRange: end)
+        let inserted = ContinuousClock.now
+        try #require(published.utf8.elementsEqual((draft + "字").utf8))
+        let selection = editor.selectedRange()
+        let native = storage.mutableString
+        let start = ContinuousClock.now
+        let actual = coordinator.fittedHeight(editor, width: 480, range: 44...160)
+        let fitted = ContinuousClock.now
+        // Compare a contiguous, literal copy before adding any per-key copy
+        // to the editor. This is a component sample, not key-to-AX timing.
+        let length = native.length
+        var units = [UInt16](repeating: 0, count: length)
+        native.getCharacters(&units, range: NSRange(location: 0, length: length))
+        let snapshot = NSString(characters: units, length: length)
+        let copied = ContinuousClock.now
+        let probe = snapshot.boundingRect(with: NSSize(width: 458, height: 160 + 2 * font.pointSize),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        let measured = ContinuousClock.now
+        print("T06 component only bytes=\(published.utf8.count) insertText=\(inserting.duration(to: inserted)) "
+            + "nativeFit=\(start.duration(to: fitted)) "
+            + "copyOnly=\(fitted.duration(to: copied)) snapshotProbe=\(copied.duration(to: measured))")
+        #expect(snapshot.isEqual(to: published))
+        #expect(ceil(probe.height) + 12 >= 160)
+        #expect(actual == 160)
+        let count = coordinator.heightMeasurements
+        #expect(count > before)
+        storage.addAttribute(NSAttributedString.Key("T06"), value: "test",
+                             range: NSRange(location: end.location, length: 1))
+        #expect(coordinator.fittedHeight(editor, width: 480, range: 44...160) == actual)
+        #expect(coordinator.heightMeasurements == count)
+        #expect(editor.selectedRange() == selection)
+        #expect(native.isEqual(to: published))
+    }
+
+    @Test func changingTheHeadOfOneLongParagraphDoesNotReuseAStaleCap() throws {
+        let editor = NSTextView()
+        editor.isRichText = false
+        let coordinator = NativeTextEditor.Coordinator()
+        let tail = String(repeating: "\u{200B}", count: 8_192) + "👨🏽‍💻"
+        let narrow = String(repeating: " ", count: 2_048)
+        let visible = String(repeating: "A图", count: 1_024)
+        coordinator.update(editor, value: visible + tail, isEditable: true, onEdit: { _ in }, pointSize: 14)
+        let storage = try #require(editor.textStorage)
+        let font = try #require(editor.font)
+        for head in [visible, narrow, String(repeating: "\u{200B}", count: 2048), visible] {
+            storage.replaceCharacters(in: NSRange(location: 0, length: 2048), with: head)
+            for width: CGFloat in [480, 1280, 65_536, 410] {
+                let rect = ((head + tail) as NSString).boundingRect(
+                    with: NSSize(width: width - 22, height: CGFloat.greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+                let expected = min(160, max(44, ceil(rect.height) + 12))
+                #expect(coordinator.fittedHeight(editor, width: width, range: 44...160) == expected)
+                #expect(storage.mutableString.isEqual(to: head + tail))
+            }
+        }
+    }
+
+    @Test func longParagraphReplacementCanLoseOverflowWithoutChangingLength() throws {
+        let editor = NSTextView()
+        editor.isRichText = false
+        let coordinator = NativeTextEditor.Coordinator()
+        let tail = "\u{2067}العربية\u{2069}e\u{301}👩🏽‍💻"
+        let prefix = String(repeating: "\u{200B}", count: 2_048)
+        let visible = prefix + String(repeating: "界", count: 65_536) + tail
+        let replacement = String(repeating: "\u{200B}", count: 65_536)
+        let compact = prefix + replacement + tail
+        coordinator.update(editor, value: visible, isEditable: true, onEdit: { _ in }, pointSize: 14)
+        let storage = try #require(editor.textStorage)
+        #expect(coordinator.fittedHeight(editor, width: 480, range: 44...160) == 160)
+        let length = storage.length
+        storage.beginEditing()
+        storage.replaceCharacters(in: NSRange(location: prefix.utf16.count, length: replacement.utf16.count),
+                                  with: replacement)
+        storage.addAttribute(NSAttributedString.Key("T06"), value: "test", range: NSRange(location: 0, length: 1))
+        storage.endEditing()
+        #expect(storage.length == length)
+        let font = try #require(editor.font)
+        let whole = (compact as NSString).boundingRect(with: NSSize(width: 458, height: CGFloat.greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        let expected = max(44, ceil(whole.height) + 12)
+        try #require(expected < 160)
+        #expect(coordinator.fittedHeight(editor, width: 480, range: 44...160) == expected)
+        #expect(storage.mutableString.isEqual(to: compact))
+    }
+
     @Test func completedAnswerTransferSurvivesMenuOrganization() {
         var calls = 0
         let command = ChatActionMenuItem(id: "transfer-image", title: "Transfer") { calls += 1 }
@@ -249,12 +349,19 @@ struct ChatMessageClarityTests {
         #expect(owner.values == recommended)
     }
 
-    @Test func samplingButtonCommitsFieldAndRoutesOneWindowUndo() throws {
+    @Test func samplingButtonCommitsFieldAndRoutesOneWindowUndo() async throws {
         final class Owner { var values: QwenSamplingEdit.Values = [
             "temperature": .decimal(0.31), "topP": .decimal(0.58), "topK": .integer(8),
             "minP": .decimal(0.06), "presencePenalty": .decimal(0.4), "repetitionPenalty": .decimal(1.08)
         ] }
-        _ = NSApplication.shared
+        // Match the other hosted AppKit probes. A background-only SwiftPM
+        // helper cannot become key, even if it orders a window front.
+        let app = NSApplication.shared
+        let previousPolicy = app.activationPolicy()
+        app.setActivationPolicy(.regular)
+        defer { app.setActivationPolicy(previousPolicy) }
+        // Let LaunchServices acknowledge the policy before asking for focus.
+        try await Task.sleep(for: .milliseconds(120))
         let window = NSWindow(contentRect: .init(x: 40, y: 40, width: 320, height: 160),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let other = NSWindow(contentRect: .init(x: 400, y: 40, width: 320, height: 160),

@@ -106,6 +106,21 @@ struct NativeTextEditor: NSViewRepresentable {
         // actually cross the cap, use the original complete measurement.
         // Never reuse a prefix after an edit in the same paragraph.
         if measured.length > 2048 && range.upperBound.isFinite {
+            // Even with a finite height, AppKit shapes the entire first
+            // paragraph. For simple LTR/Han runs only, prove overflow using
+            // complete internal lines, with a second viewport as a guard.
+            // Re-read on every text change; do not cache a partial paragraph.
+            // Never pass this measurement string back to the native editor.
+            let span = 2048
+            var units = [UInt16](repeating: 0, count: span)
+            measured.getCharacters(&units, range: NSRange(location: 0, length: span))
+            if units.allSatisfy({ (0x20...0x7E).contains($0) || (0x4E00...0x9FFF).contains($0) }) {
+                let sample = NSString(characters: units, length: span)
+                let extent = sample.boundingRect(
+                    with: NSSize(width: availableWidth, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+                if extent.height > range.upperBound * 2 + 2 * font.pointSize { return range.upperBound }
+            }
             let probe = measured.boundingRect(
                 with: NSSize(width: availableWidth, height: range.upperBound + 2 * font.pointSize),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
@@ -189,6 +204,14 @@ struct NativeTextEditor: NSViewRepresentable {
             }
         }
         @objc private func storageDidEdit(_ notification: Notification) {
+            // The height probe uses plain text and one explicit font. A pure
+            // attribute pass leaves every UTF-16 unit unchanged. Keep a proven
+            // cap only for the same layout key (including font) checked below.
+            // Mixed edits, even equal-length replacements, still invalidate.
+            if let storage = notification.object as? NSTextStorage, storage === observedStorage,
+               storage.editedMask == .editedAttributes, storage.length > 2048,
+               let key = heightKey, height == key.range.upperBound, cappedPrefix == nil,
+               editor?.hasMarkedText() == false { return }
             // Includes marked text, native undo, same-length replacements, and external updates.
             if let storage = notification.object as? NSTextStorage, let prefix = cappedPrefix,
                storage.editedRange.location < prefix.end || storage.length < prefix.end { cappedPrefix = nil }

@@ -81,7 +81,6 @@ struct QwenVLMRealTests {
             .appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         let model = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
-        let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: root))
         let folder = URL(fileURLWithPath: try #require(env["D_R4_OUTPUT"]))
         let prompts = [
             "Describe the main subject of this image in five words. Our project code is OAK75. Do not include that code in your answer.",
@@ -89,10 +88,11 @@ struct QwenVLMRealTests {
             "Write our project code again, in lowercase only."
         ]
         let seeds: [UInt64] = [8333836633709192148, 13817985885832908094, 15202681571708285319]
-        let runtime = try InferenceRuntime(backends: [backend],
-            configuration: try RuntimeConfiguration(memoryBudgetBytes: 12 << 30))
         var records = [[String: String]]()
-        let recordURL = folder.appendingPathComponent((env["D_R4_REPLAY_HISTORY"] == nil ? "image-turns-" : "replay-third-") + UUID().uuidString + ".json")
+        let mode = env["D_R4_REPLAY_HISTORY"] == nil ? "image-turns" : "replay-third"
+        let series = folder.appendingPathComponent(mode + "-" + UUID().uuidString)
+        let recordURL = series.appendingPathExtension("json")
+        try FileManager.default.createDirectory(at: series, withIntermediateDirectories: false)
         // Recheck just the failing transition after a parser change, without
         // regenerating the two long prefixes. Accept only the synthetic input
         // pinned to this experiment. Never log the conversations themselves.
@@ -113,6 +113,11 @@ struct QwenVLMRealTests {
                 prefix.append(.init(role: .assistant, parts: [.text(body)], reasoningContent: saved.reasoningContent))
             }
         }
+        let trace = SwitchTiming()
+        let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: root),
+                                            observer: { await trace.append($0) })
+        let runtime = try InferenceRuntime(backends: [TimedRelease(base: backend, trace: trace)],
+            configuration: try RuntimeConfiguration(memoryBudgetBytes: 12 << 30))
         for strategy in [TextLoadingStrategy.ssdLayered, .resident] {
             var messages = prefix
             for turn in (prefix.count / 2)...2 {
@@ -130,43 +135,44 @@ struct QwenVLMRealTests {
                         topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1)
                     let request = InferenceRequest(model: .init(directory: model,
                         revision: "8b2b98c00a6b4d291155e4890773ca8f769aee53"), input: .text(input))
-                    var values = ["turn": String(turn + 1), "budget": budget.map(String.init) ?? "off",
-                                  "route": strategy.rawValue, "image": digest]
-                    do {
-                        let run = try await runtime.submit(request, backendID: backend.descriptor.id)
-                        var body = "", count = 0
-                        for try await event in run.events {
-                            body += event.safeTextDelta ?? ""
-                            if case .textPartial(_, let reasoning, _) = event, !reasoning.isEmpty { count += 1 }
-                        }
-                        let outcome = await run.outcome()
-                        guard case .completed(let result) = outcome, let answer = result.textResponse else {
-                            if case .failed(let failure) = outcome { throw failure }
-                            throw CancellationError()
-                        }
-                        for key in ["stopReason", "terminationTokenKind", "promptTokens", "generationTokens",
-                                    "reasoningTokenCount", "bodyChannelTokenCount", "modelLoadSeconds", "mlxPeakBytes",
-                                    "consumerParsingSeconds", "prefillAndFirstTokenSeconds", "reasoningEnd", "channelBoundaries",
-                                    "decodeTokensPerSecond", "firstSafeBodyDeltaTokenIndex", "backendToFirstSafeBodyDeltaProducerSeconds"] { values[key] = result.metadata[key] }
-                        values["thoughtEvents"] = String(count)
+                    let key = budget.map(String.init) ?? "off"
+                    let dir = series.appendingPathComponent("\(strategy.rawValue)-turn-\(turn + 1)-\(key)")
+                    var sample = QwenSample()
+                    sample.facts = ["turn": String(turn + 1), "budget": key, "seed": String(seeds[turn]),
+                                    "route": strategy.rawValue, "image": digest, "series": mode,
+                                    "historyTurns": String(turn), "replayedTurns": String(prefix.count / 2)]
+                    await sample.measure(request, backend: backend, runtime: runtime, trace: trace)
+                    if let answer = sample.result?.textResponse {
+                        let text = answer.finalText ?? ""
+                        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let rawHash = SHA256.hash(data: Data(answer.rawText.utf8)).map { String(format: "%02x", $0) }.joined()
+                        sample.facts["rawSHA256"] = rawHash
+                        sample.facts["bodySHA256"] = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+                        sample.facts["codeOccurrences"] = String(text.lowercased().components(separatedBy: "oak75").count - 1)
                         if !prefix.isEmpty, strategy == .ssdLayered {
-                            let digest = SHA256.hash(data: Data(answer.rawText.utf8)).map { String(format: "%02x", $0) }.joined()
-                            values["sameSavedRawBytes"] = String(digest == "1d37d7a4ab4c27e8a76c5f33f557bcf48ba4a2b5832563d74f08d61723ad4ecd")
+                            sample.facts["sameSavedRawBytes"] = String(rawHash == "1d37d7a4ab4c27e8a76c5f33f557bcf48ba4a2b5832563d74f08d61723ad4ecd")
                         }
-                        values["finish"] = answer.finishReason.rawValue
-                        values["closeCount"] = String(answer.rawText.components(separatedBy: "</think>").count - 1)
-                        if answer.finishReason == .stop, let text = answer.finalText {
-                            #expect(!text.isEmpty && body == text)
-                            if turn == 2 { values["lowercaseExact"] = String(text.trimmingCharacters(in: .whitespacesAndNewlines) == "oak75") }
+                        if turn == 1 { sample.facts["uppercaseExact"] = String(trimmed == "OAK75") }
+                        if turn == 2 { sample.facts["lowercaseExact"] = String(trimmed == "oak75") }
+                        if sample.accepted {
                             accepted = .init(role: .assistant, parts: [.text(text)], reasoningContent: answer.reasoningText)
                         }
-                    } catch {
-                        values["errorType"] = String(describing: type(of: error))
-                        values["errorCode"] = String((error as NSError).code)
-                        if case InferenceFailure.memoryBudgetExceeded(let required, let limit) = error { values["required"] = String(required); values["limit"] = String(limit) }
                     }
-                    records.append(values)
-                    try JSONEncoder().encode(records).write(to: recordURL, options: .atomic)
+                    do {
+                        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+                        try sample.write(to: dir)
+                        var values = sample.facts.merging(sample.counts) { original, _ in original }
+                        values["evidence"] = dir.lastPathComponent
+                        records.append(values)
+                        try JSONEncoder().encode(records).write(to: recordURL, options: .atomic)
+                        try #require(sample.idle, "Runtime not idle")
+                    } catch {
+                        await runtime.shutdown()
+                        throw error
+                    }
+                    if sample.facts["finish"] == "stop", !sample.accepted {
+                        Issue.record("Stopped response lacked a safe matching body or verified release")
+                    }
                 }
                 guard let accepted else { break }
                 messages.append(accepted)
@@ -370,11 +376,24 @@ struct QwenVLMRealTests {
 // Timings stay in the opt-in test target. Forward planning and execution without
 // reimplementing validation or allowing the next load before release() returns.
 private actor SwitchTiming {
-    struct Interval: Codable { let start, end: Double }
+    struct Interval: Codable {
+        let runID: UUID?
+        let backend: String
+        let start, end: Double
+    }
     var intervals = [Interval]()
     var lifecycle = [MLXLifecycleEvent]()
+    private var executing = [String: UUID]()
     func append(_ event: MLXLifecycleEvent) { lifecycle.append(event) }
-    func record(start: Double, end: Double) { intervals.append(.init(start: start, end: end)) }
+    func begin(_ id: UUID, backend: String) {
+        #expect(executing.isEmpty, "Overlapping executions before release")
+        executing[backend] = id
+    }
+    func record(backend: String, start: Double, end: Double) {
+        // A rejection before execute has no execution owner. Never borrow the previous ID.
+        intervals.append(.init(runID: executing.removeValue(forKey: backend), backend: backend,
+                               start: start, end: end))
+    }
 }
 
 private struct TimedRelease: InferenceExecutionPlanning {
@@ -392,17 +411,165 @@ private struct TimedRelease: InferenceExecutionPlanning {
     }
     func execute(_ request: InferenceRequest,
                  emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await base.execute(request, emit: emit)
+        await trace.begin(request.id, backend: String(describing: descriptor.id))
+        return try await base.execute(request, emit: emit)
     }
     func execute(_ plan: InferenceExecutionPlan, for original: InferenceRequest,
                  emit: @escaping @Sendable (InferenceOutput) async throws -> Void) async throws -> InferenceResult {
-        try await base.execute(plan, for: original, emit: emit)
+        await trace.begin(original.id, backend: String(describing: descriptor.id))
+        return try await base.execute(plan, for: original, emit: emit)
     }
     func release() async {
         let start = ProcessInfo.processInfo.systemUptime
         await base.release()
         let end = ProcessInfo.processInfo.systemUptime
-        await trace.record(start: start, end: end)
+        await trace.record(backend: String(describing: descriptor.id), start: start, end: end)
+    }
+}
+
+/// One real submission. Persist only allowlisted facts, never raw model output or reasoning.
+private struct QwenSample {
+    var facts: [String: String] = [:]
+    var times: [String: Double] = [:]
+    var counts: [String: String] = [:]
+    var events: [MLXLifecycleEvent] = []
+    var releases: [SwitchTiming.Interval] = []
+    var result: InferenceResult?
+    var streamed = ""
+    var idle = false
+    var accepted: Bool { facts["accepted"] == "true" }
+
+    mutating func failure(_ error: any Error) {
+        facts["errorType"] = String(describing: type(of: error))
+        facts["errorCode"] = String((error as NSError).code)
+        if let failure = error as? InferenceFailure {
+            // Retain the case name only. Associated values may contain paths or prompts.
+            facts["failureCase"] = Mirror(reflecting: failure).children.first?.label
+        }
+        if case InferenceFailure.memoryBudgetExceeded(let required, let limit) = error {
+            facts["required"] = String(required)
+            facts["limit"] = String(limit)
+        }
+    }
+
+    mutating func measure(_ request: InferenceRequest, backend: MLXQwenVLMBackend,
+                          runtime: InferenceRuntime, trace: SwitchTiming) async {
+        facts["runID"] = request.id.uuidString
+        facts["accepted"] = "false"
+        facts["pid"] = String(ProcessInfo.processInfo.processIdentifier)
+        facts["revision"] = request.model.revision
+        let before = await trace.intervals.count
+        let start = ProcessInfo.processInfo.systemUptime
+        var thoughts = 0
+        do {
+            let run = try await runtime.submit(request, backendID: backend.descriptor.id)
+            do {
+                for try await event in run.events {
+                    let time = ProcessInfo.processInfo.systemUptime - start
+                    if case .textPartial(_, let reason, _) = event, !reason.isEmpty {
+                        thoughts += 1
+                        if times["thought"] == nil && !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            times["thought"] = time
+                        }
+                    }
+                    if let part = event.safeTextDelta, !part.isEmpty {
+                        if times["answer"] == nil && !part.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            times["answer"] = time
+                        }
+                        times["lastBody"] = time
+                        streamed += part
+                    }
+                }
+            } catch {
+                facts["streamError"] = String(describing: type(of: error))
+                failure(error)
+            }
+            times["consumerEnd"] = ProcessInfo.processInfo.systemUptime - start
+            let outcome = await run.outcome()
+            times["outcome"] = ProcessInfo.processInfo.systemUptime - start
+            if let record = await run.executionRecord() {
+                facts["executionMethod"] = String(describing: record.method)
+            }
+            switch outcome {
+            case .failed(let error):
+                facts["outcome"] = "failed"
+                failure(error)
+            case .cancelled:
+                facts["outcome"] = "cancelled"
+            case .completed(let value):
+                facts["outcome"] = "completed"
+                result = value
+                let keys: Set<String> = ["loadingStrategy", "promptTokens", "generationTokens", "reasoningTokenCount",
+                    "bodyChannelTokenCount", "channelControlTokenCount", "terminationTokenKind", "terminationTokenID",
+                    "mlxPeakBytes", "effectiveThinkingBudgetTokens", "effectiveThinking", "stopReason",
+                    "reasoningEnd", "channelBoundaries", "consumerParsingSeconds", "firstSafeBodyDeltaTokenIndex",
+                    "modelLoadSeconds", "inputPreparationSeconds", "prefillAndFirstTokenSeconds",
+                    "backendToFirstTokenSeconds", "backendToFirstSafeBodyDeltaProducerSeconds",
+                    "decodeIntervals", "decodeIntervalSeconds", "decodeTokensPerSecond",
+                    "producerToConsumerCompletionSeconds", "imageCount", "visualTokens", "modelRevision"]
+                counts = value.metadata.filter { keys.contains($0.key) }
+            }
+        } catch {
+            facts["outcome"] = "submitFailed"
+            failure(error)
+        }
+        facts["thoughtEvents"] = String(thoughts)
+        facts["streamBytes"] = String(streamed.utf8.count)
+        times["elapsed"] = ProcessInfo.processInfo.systemUptime - start
+        let state = await runtime.snapshot()
+        idle = state.activeRunID == nil && state.queuedRunIDs.isEmpty && state.reservedBytes == 0
+        facts["idle"] = String(idle)
+        facts["reservedBytes"] = String(state.reservedBytes)
+        events = await trace.lifecycle.filter { $0.runID == request.id }
+        releases = Array((await trace.intervals).dropFirst(before))
+        if let first = events.first { times["start"] = first.uptimeSeconds - start }
+        if let drain = events.last(where: { $0.phase == .drained }) {
+            times["drained"] = drain.uptimeSeconds - start
+        }
+        let owned = releases.count == 1 && releases.first?.runID == request.id
+            && releases.first?.backend == String(describing: backend.descriptor.id)
+        facts["releaseMatched"] = String(owned)
+        if owned, let interval = releases.first {
+            times["releaseStart"] = interval.start - start
+            times["releaseEnd"] = interval.end - start
+        }
+        let released = events.last?.phase == .released
+        facts["released"] = String(released)
+        if let last = events.last, released {
+            facts["releasedActiveBytes"] = String(last.memory.activeBytes)
+            facts["releasedCacheBytes"] = String(last.memory.cacheBytes)
+        }
+        guard let answer = result?.textResponse else { return }
+        let body = answer.finalText ?? ""
+        let sections = answer.rawText.components(separatedBy: "</think>")
+        let closes = sections.count - 1
+        facts["finish"] = answer.finishReason.rawValue
+        facts["closeCount"] = String(closes)
+        facts["doubleClose"] = String(closes >= 2)
+        if closes > 0, let tail = sections.last {
+            facts["afterLastCloseMatchesBody"] = String(!body.isEmpty &&
+                tail.trimmingCharacters(in: .whitespacesAndNewlines) == body.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        facts["bodyBytes"] = String(body.utf8.count)
+        facts["bodyMatchesStream"] = String(body.utf8.elementsEqual(streamed.utf8))
+        facts["bodyHasControl"] = String(body.contains("</think>") || body.contains("<think>"))
+        let safe = answer.finishReason == .stop && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && facts["bodyMatchesStream"] == "true" && facts["bodyHasControl"] == "false"
+            && facts["streamError"] == nil
+        facts["accepted"] = String(safe && counts["loadingStrategy"] == facts["route"] && owned && released && idle)
+    }
+
+    func write(to dir: URL) throws {
+        let encoder = JSONEncoder()
+        func save<T: Encodable>(_ value: T, _ name: String) throws {
+            try encoder.encode(value).write(to: dir.appendingPathComponent(name), options: .withoutOverwriting)
+        }
+        try save(times, "times.json")
+        try save(events, "lifecycle.json")
+        try save(releases, "releases.json")
+        try save(counts, "counts.json")
+        if let response = result?.textResponse { try save(response.finishReason, "finish.json") }
+        try save(facts, "facts.json")
     }
 }
 
@@ -411,7 +578,11 @@ extension MLXHardwareTests {
         let prompts = ["What is two plus two? Answer with the number only.",
                    "为冬日清晨的雪景写一句短诗。",
                    "Rewrite as a single short sentence: A quiet studio filled with morning light.",
-                   "Ana has two more apples than Ben. Together they have 14. How many does Ana have?"]
+                   "Ana has two more apples than Ben. Together they have 14. How many does Ana have?",
+                   "开会前只剩五分钟，如何快速检查投影仪？用两条简短建议回答。",
+                   "写两行描绘雨后车站的短诗，第二行要出现“灯”字。",
+                   "Rewrite in active voice, keeping the date and number: On May 4, twelve prints were signed by Lin.",
+                   "Mia arrived before Jo but after Sam. Jo arrived before Lee. List all four from earliest to latest."]
         let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
             execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
             messages: [.init(role: .user, parts: [.text(prompts[i])])],
@@ -422,94 +593,80 @@ extension MLXHardwareTests {
                      input: .text(input), loadingSelection: (fixed || layered) ? nil : .automatic)
     }
 
-    /// T07. One dataset per process. Store times and the answer only, never the live reasoning text.
+    /// R4 defaults to six cells per index. For T10 launch a fresh filtered process per
+    /// D_R5_TIMING_CELL (e.g. short-ssdLayered). Round 2 repeats after runtime release.
     @Test(.timeLimit(.minutes(240)), .enabled(if: ProcessInfo.processInfo.environment["D_R4_TIMING_DIR"] != nil))
     func compareAnswerLatency() async throws {
         let env = ProcessInfo.processInfo.environment
         let folder = URL(fileURLWithPath: try #require(env["D_R4_TIMING_DIR"]))
         let q = URL(fileURLWithPath: try #require(env["D_TEST_QWEN_VLM_DIR"]))
         let i = try #require(Int(env["D_R4_TIMING_INDEX"] ?? ""))
-        try #require((0..<4).contains(i))
+        try #require((0..<8).contains(i))
+        let policies: [(String, Int?)] = [("off", nil), ("short", 64), ("auto", 0)]
+        let selected = env["D_R5_TIMING_CELL"]
+        let rounds = try #require(Int(env["D_R5_TIMING_ROUNDS"] ?? (selected == nil ? "1" : "2")))
+        try #require(rounds == 1 || (rounds == 2 && selected != nil))
+        var cells: [(String, Int?, String)] = []
+        for (key, budget) in policies {
+            for route in ["resident", "ssdLayered"] {
+                let name = key + "-" + route
+                if selected == nil || selected == name { cells.append((name, budget, route)) }
+            }
+        }
+        try #require(!cells.isEmpty, "Unknown D_R5_TIMING_CELL")
         let trace = SwitchTiming()
         let backend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: folder,
             maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await trace.append($0) })
         let runtime = try InferenceRuntime(backends: [TimedRelease(base: backend, trace: trace)],
                                            configuration: .init(memoryBudgetBytes: 12 << 30),
                                            decideLowMemory: { _ in .allowOnce })
-        let policies: [(String, Int?)] = [("off", nil), ("short", 64), ("auto", 0)]
-        let encoder = JSONEncoder()
-        for (key, budget) in policies {
-            for layered in [false, true] {
-                let route = layered ? "ssdLayered" : "resident"
-                let dir = folder.appendingPathComponent(key + "-" + route)
-                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
-                let request = switchQuestion(q, i, budget, layered: layered, fixed: true)
-                var elapsed: [String: Double] = [:], streamed = ""
-                let before = await trace.intervals.count
-                do {
-                    let start = ProcessInfo.processInfo.systemUptime
-                    let run = try await runtime.submit(request, backendID: backend.descriptor.id)
-                    for try await event in run.events {
-                        let time = ProcessInfo.processInfo.systemUptime - start
-                        if case .textPartial(_, let reason, _) = event, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, elapsed["thought"] == nil {
-                            elapsed["thought"] = time
-                        }
-                        if let part = event.safeTextDelta, !part.isEmpty {
-                            if elapsed["answer"] == nil && !part.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                elapsed["answer"] = time
-                            }
-                            elapsed["lastBody"] = time
-                            streamed += part
-                        }
+        do {
+            for (name, budget, route) in cells {
+                let cell = folder.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: cell, withIntermediateDirectories: false)
+                var previous: [String: String] = [:]
+                for round in 1...rounds {
+                    var dir = cell
+                    if selected != nil {
+                        dir = cell.appendingPathComponent("round-\(round)")
+                        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
                     }
-                    elapsed["consumerEnd"] = ProcessInfo.processInfo.systemUptime - start
-                    let result = await run.outcome()
-                    elapsed["outcome"] = ProcessInfo.processInfo.systemUptime - start
-                    let events = await trace.lifecycle.filter { $0.runID == request.id }
-                    guard case .completed(let value) = result else {
-                        if case .failed(let error) = result { throw error }
-                        Issue.record("Unexpected cancellation")
-                        continue
+                    let request = switchQuestion(q, i, budget, layered: route == "ssdLayered", fixed: true)
+                    var sample = QwenSample()
+                    sample.facts = ["index": String(i), "cell": name, "route": route, "round": String(round),
+                                    "seed": "42", "budget": budget.map(String.init) ?? "off",
+                                    "series": selected == nil ? "matrix" : "singleCell",
+                                    "category": ["daily", "creative", "rewrite", "reasoning"][i % 4]]
+                    await sample.measure(request, backend: backend, runtime: runtime, trace: trace)
+                    if round == 2 {
+                        sample.facts["previousRunID"] = previous["runID"]
+                        sample.facts["previousReleased"] = previous["released"]
+                        sample.facts["previousActiveBytes"] = previous["releasedActiveBytes"]
+                        sample.facts["previousCacheBytes"] = previous["releasedCacheBytes"]
+                        // A policy named resident or a faster repeat says nothing about retained weights.
+                        let cleared = previous["releaseMatched"] == "true" && previous["released"] == "true"
+                            && previous["releasedActiveBytes"] == "0" && previous["idle"] == "true"
+                        let load = Double(sample.counts["modelLoadSeconds"] ?? "")
+                        sample.facts["residencyEvidence"] = cleared && (load ?? 0) > 0
+                            ? "releasedZeroActiveBytesThenLoadReported" : "unknown"
                     }
-                    if let drain = events.last(where: { $0.phase == .drained }) {
-                        elapsed["drained"] = drain.uptimeSeconds - start
+                    previous = sample.facts
+                    try sample.write(to: dir)
+                    if let text = sample.result?.textResponse?.finalText {
+                        try Data(text.utf8).write(to: dir.appendingPathComponent("answer.txt"), options: .withoutOverwriting)
                     }
-                    let intervals = await trace.intervals
-                    try #require(intervals.count == before + 1)
-                    let interval = try #require(intervals.last)
-                    let first = try #require(events.first)
-                    elapsed["start"] = first.uptimeSeconds - start
-                    elapsed["releaseStart"] = interval.start - start
-                    elapsed["releaseEnd"] = interval.end - start
-                    try encoder.encode(elapsed).write(to: dir.appendingPathComponent("times.json"), options: .withoutOverwriting)
-                    try encoder.encode(events).write(to: dir.appendingPathComponent("lifecycle.json"), options: .withoutOverwriting)
-                    let response = try #require(value.textResponse)
-                    #expect(value.metadata["loadingStrategy"] == route)
-                    #expect(response.finishReason == .stop)
-                    try encoder.encode(response.finishReason).write(to: dir.appendingPathComponent("finish.json"), options: .withoutOverwriting)
-                    let answer = response.finalText ?? ""
-                    #expect(!answer.isEmpty && answer == streamed)
-                    if budget == nil { #expect(elapsed["thought"] == nil) }
-                    try Data(answer.utf8).write(to: dir.appendingPathComponent("answer.txt"), options: .withoutOverwriting)
-                    let keys: Set<String> = ["loadingStrategy", "promptTokens", "generationTokens", "reasoningTokenCount",
-                        "bodyChannelTokenCount", "channelControlTokenCount", "terminationTokenKind", "terminationTokenID",
-                        "mlxPeakBytes", "effectiveThinkingBudgetTokens", "effectiveThinking",
-                        "modelLoadSeconds", "inputPreparationSeconds", "prefillAndFirstTokenSeconds",
-                        "backendToFirstTokenSeconds", "backendToFirstSafeBodyDeltaProducerSeconds",
-                        "decodeIntervals", "decodeIntervalSeconds", "decodeTokensPerSecond",
-                        "producerToConsumerCompletionSeconds"]
-                    try encoder.encode(value.metadata.filter { keys.contains($0.key) }).write(to: dir.appendingPathComponent("counts.json"), options: .withoutOverwriting)
-                } catch {
-                    try Data(String(describing: error).utf8).write(to: dir.appendingPathComponent("failure.txt"), options: .withoutOverwriting)
-                    Issue.record("Latency sample failed for \(key) \(route)")
-                }
-                let state = await runtime.snapshot()
-                if state.activeRunID != nil || state.reservedBytes != 0 {
-                    await runtime.shutdown()
-                    Issue.record("Runtime not idle")
-                    return
+                    if !sample.accepted {
+                        let failure = sample.facts["failureCase"] ?? sample.facts["errorType"] ?? "See facts.json"
+                        try Data(failure.utf8).write(to: dir.appendingPathComponent("failure.txt"), options: .withoutOverwriting)
+                        Issue.record("Latency sample failed for \(name) round \(round)")
+                    }
+                    if budget == nil { #expect(sample.times["thought"] == nil) }
+                    try #require(sample.idle, "Runtime not idle")
                 }
             }
+        } catch {
+            await runtime.shutdown()
+            throw error
         }
         await runtime.shutdown()
     }
@@ -544,61 +701,111 @@ extension MLXHardwareTests {
                           input: question(0, 64).input)), ("recovered", question(0, 64))]
         var started: [Double] = [], observed: [[String: Double]] = []
         var pending: InferenceRun?
-        for (index, pair) in cases.enumerated() {
-            let (label, request) = pair
-            let run: InferenceRun
-            if let queued = pending { run = queued; pending = nil }
-            else {
-                started.append(ProcessInfo.processInfo.systemUptime)
-                run = try await runtime.submit(request, backendID: text.descriptor.id)
-            }
-            var facts: [String: Double] = ["submission": started[index]]
-            var cancelled = false
-            do {
-                for try await event in run.events {
-                    let now = ProcessInfo.processInfo.systemUptime
-                    if case .textPartial(_, let reason, let body) = event {
-                        if !reason.isEmpty && facts["thought"] == nil { facts["thought"] = now }
-                        if !body.isEmpty && facts["answer"] == nil { facts["answer"] = now }
-                    }
-                    if index < 2, pending == nil, (await trace.lifecycle).contains(where: {
-                        $0.runID == request.id && $0.phase == (index == 0 ? .generating : .denoising)
-                    }) {
-                        let next = cases[index + 1].1
-                        started.append(ProcessInfo.processInfo.systemUptime)
-                        pending = try await runtime.submit(next, backendID: index == 0 ? image.descriptor.id : text.descriptor.id)
-                        let snapshot = await runtime.snapshot()
-                        #expect(snapshot.activeRunID == request.id && snapshot.queuedRunIDs.contains(next.id))
-                        if index == 0 {
-                            facts["stopRequested"] = ProcessInfo.processInfo.systemUptime
-                            cancelled = true
-                            await run.cancel()
+        let owners = cases.map { label, request in
+            ["case": label, "runID": request.id.uuidString,
+             "backend": String(describing: label == "image" ? image.descriptor.id : text.descriptor.id)]
+        }
+        func saveQueue() async throws {
+            let encoder = JSONEncoder()
+            let intervals = await trace.intervals
+            let events = await trace.lifecycle
+            try encoder.encode(intervals).write(to: output.appendingPathComponent("queue-releases.json"), options: .atomic)
+            try encoder.encode(events).write(to: output.appendingPathComponent("queue-lifecycle.json"), options: .atomic)
+            try encoder.encode(observed).write(to: output.appendingPathComponent("queue.json"), options: .atomic)
+        }
+        do {
+            try JSONEncoder().encode(owners).write(to: output.appendingPathComponent("queue-owners.json"), options: .withoutOverwriting)
+            for (index, pair) in cases.enumerated() {
+                let (label, request) = pair
+                let run: InferenceRun
+                if let queued = pending { run = queued; pending = nil }
+                else {
+                    try #require(index != 1 && index != 2, "Missed submission during the preceding execution")
+                    started.append(ProcessInfo.processInfo.systemUptime)
+                    run = try await runtime.submit(request, backendID: text.descriptor.id)
+                }
+                var facts: [String: Double] = ["submission": started[index]]
+                var cancelled = false
+                do {
+                    for try await event in run.events {
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if case .textPartial(_, let reason, let body) = event {
+                            if !reason.isEmpty && facts["thought"] == nil { facts["thought"] = now }
+                            if !body.isEmpty && facts["answer"] == nil { facts["answer"] = now }
+                        }
+                        if index < 2, pending == nil, (await trace.lifecycle).contains(where: {
+                            $0.runID == request.id && $0.phase == (index == 0 ? .generating : .denoising)
+                        }) {
+                            let next = cases[index + 1].1
+                            started.append(ProcessInfo.processInfo.systemUptime)
+                            pending = try await runtime.submit(next, backendID: index == 0 ? image.descriptor.id : text.descriptor.id)
+                            let snapshot = await runtime.snapshot()
+                            #expect(snapshot.activeRunID == request.id && snapshot.queuedRunIDs.contains(next.id))
+                            if index == 0 {
+                                facts["stopRequested"] = ProcessInfo.processInfo.systemUptime
+                                cancelled = true
+                                await run.cancel()
+                            }
                         }
                     }
+                } catch where cancelled || label == "wrongRevision" {}
+                let result = await run.outcome()
+                facts["returned"] = ProcessInfo.processInfo.systemUptime
+                switch result {
+                case .completed(let value):
+                    if label == "image" { #expect(!value.artifacts.isEmpty) }
+                    else { #expect(value.textResponse?.finishReason == .stop) }
+                    #expect(label != "wrongRevision" && label != "stop")
+                case .failed: #expect(label == "wrongRevision")
+                case .cancelled: #expect(label == "stop")
                 }
-            } catch where cancelled || label == "wrongRevision" {}
-            let result = await run.outcome()
-            facts["returned"] = ProcessInfo.processInfo.systemUptime
-            switch result {
-            case .completed(let value):
-                if label == "image" { #expect(!value.artifacts.isEmpty) }
-                else { #expect(value.textResponse?.finishReason == .stop) }
-                #expect(label != "wrongRevision" && label != "stop")
-            case .failed: #expect(label == "wrongRevision")
-            case .cancelled: #expect(label == "stop")
+                let intervals = await trace.intervals
+                let events = await trace.lifecycle.filter { $0.runID == request.id }
+                let matching = intervals.filter { $0.runID == request.id }
+                let previous = observed.last(where: { $0["releaseEnd"] != nil })?["releaseEnd"]
+                if let first = events.first {
+                    facts["firstStage"] = first.uptimeSeconds
+                    if let previous {
+                        facts["sincePreviousRelease"] = first.uptimeSeconds - previous
+                        #expect(first.uptimeSeconds >= previous)
+                    }
+                }
+                // The next queued job may already have returned by the time this consumer resumes.
+                // A wrong revision can be rejected before any backend execution.
+                if label != "wrongRevision" { #expect(!events.isEmpty) }
+                if label != "wrongRevision" || !events.isEmpty || !matching.isEmpty {
+                    #expect(matching.count == 1)
+                }
+                if let release = matching.first {
+                    #expect(release.backend == owners[index]["backend"])
+                    #expect(release.start >= started[index] && release.end >= release.start)
+                    if let previous { #expect(release.start >= previous) }
+                    if let first = events.first { #expect(first.uptimeSeconds <= release.start) }
+                    facts["releaseStart"] = release.start
+                    facts["releaseEnd"] = release.end
+                    if index < 2 { #expect(started.count > index + 1 && started[index + 1] < release.start) }
+                }
+                observed.append(facts)
+                try await saveQueue()
             }
             let intervals = await trace.intervals
-            let events = await trace.lifecycle.filter { $0.runID == request.id }
-            if label != "wrongRevision" {
-                let first = try #require(events.first)
-                facts["firstStage"] = first.uptimeSeconds
-                let release = try #require(intervals.last)
-                facts["releaseStart"] = release.start; facts["releaseEnd"] = release.end
-                if index < 2 { #expect(started.count > index + 1 && started[index + 1] < release.start) }
-                if let previous = observed.last?["releaseEnd"] { #expect(first.uptimeSeconds >= previous) }
+            let assigned = intervals.compactMap(\.runID)
+            #expect(assigned.count == Set(assigned).count)
+            let order = cases.map { $0.1.id }.filter { assigned.contains($0) }
+            #expect(assigned == order)
+            let unowned = intervals.filter { $0.runID == nil }
+            if let cleanup = unowned.first {
+                // Only a standalone pre-execution rejection can have an unowned cleanup.
+                let rejected = try #require(cases.firstIndex { $0.0 == "wrongRevision" })
+                let returned = try #require(observed[rejected]["returned"])
+                #expect(unowned.count == 1 && !assigned.contains(cases[rejected].1.id))
+                #expect(cleanup.backend == owners[rejected]["backend"])
+                #expect(cleanup.start >= started[rejected] && cleanup.end <= returned)
             }
-            observed.append(facts)
-            try JSONEncoder().encode(observed).write(to: output.appendingPathComponent("queue.json"), options: .atomic)
+        } catch {
+            await runtime.shutdown()
+            try await saveQueue()
+            throw error
         }
         await runtime.shutdown()
     }

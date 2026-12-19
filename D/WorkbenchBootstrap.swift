@@ -128,6 +128,15 @@ final class WorkbenchBootstrap {
     func start() async {
         guard model == nil, !loading, !copyingStartupProject, !isTerminating else { return }
         loading = true
+        // One monotonic origin across the parallel checks and the serial
+        // workspace activation. No project, library, path or content fields.
+        let boot = ContinuousClock.now
+        func checkpoint(_ stage: String) {
+            let elapsed = boot.duration(to: .now).components
+            let micros = elapsed.seconds * 1_000_000 + elapsed.attoseconds / 1_000_000_000_000
+            Self.lifecycleLog.info("Workspace \(stage, privacy: .public) us \(micros, privacy: .public)")
+        }
+        checkpoint("start")
         startupError = nil
         canCopyProjectAfterLibraryFailure = false
         startupCopyMessage = nil
@@ -247,10 +256,12 @@ final class WorkbenchBootstrap {
                     })
                 }
                 let value = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+                checkpoint("checked-" + String(describing: family))
                 try Task.checkCancellation()
                 guard !isTerminating else { throw CancellationError() }
                 return value
             }
+            checkpoint("checking")
             checkingEngines = true
             defer { checkingEngines = false }
             async let audio = scan(.stableAudio, accessRoot)
@@ -265,6 +276,7 @@ final class WorkbenchBootstrap {
             try Task.checkCancellation()
             guard !isTerminating else { throw CancellationError() }
             checkingEngines = false
+            checkpoint("engines")
             let engine = availability.engine
             let musicEngine = musicAvailability.engine
             let videoEngine = videoAvailability.engine
@@ -303,6 +315,7 @@ final class WorkbenchBootstrap {
             library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
             #endif
             openingLibrary = false
+            checkpoint("library")
             let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore
             do {
@@ -336,15 +349,18 @@ final class WorkbenchBootstrap {
                 recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "quick-unavailable")
                 return
             }
+            checkpoint("project")
             let shared = try await AppSessionFactory.makeSession(artifactDirectory: quickStore.artifactDirectory,
                 bundledAudioEngine: engine,
                 bundledMusicEngine: musicEngine, audioAccessRoot: accessRoot,
                 bundledVideoEngine: videoEngine, videoAccessRoot: videoAccessRoot,
                 bundledPitchEngine: pitchAvailability.engine, bundledExternalVideoEngine: externalVideoAvailability.engine, bundledACEEngine: aceAvailability.engine, modelLibrary: library, lowMemoryDecisions: lowMemoryDecisions)
+            checkpoint("services")
             let borrowed = shared.borrowed(artifactStore: quickStore)
             let quickModel = WorkbenchModel(sessionFactory: { _ in borrowed }, settings: settings,
                 modelLibrary: library, appearanceDirectory: libraryDirectory.deletingLastPathComponent().appendingPathComponent("Appearance", isDirectory: true), audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
             try await quickModel.projectSession.activateInternalWorkspace(quickStore)
+            checkpoint("activation")
             quickModel.projectSession.refreshWorkflowModels()
             let quick = QuickGenerationController(store: quickStore, ownsAdmittedBatch: { [weak quickModel] in
                 quickModel?.projectSession.currentStore === quickStore
@@ -358,6 +374,7 @@ final class WorkbenchBootstrap {
             }
             quick.creationText = { [weak quickModel] key, fallback in quickModel?.projectSession.creationText(key, fallback) ?? fallback }
             await quick.load()
+            checkpoint("history")
             let model = WorkbenchModel(sessionFactory: { _ in borrowed }, settings: settings,
                 modelLibrary: library, displaySettingsOwner: quickModel, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
             model.projectSession.personalChatOwner = { [weak quickModel] in quickModel?.projectSession.chat }
@@ -381,6 +398,7 @@ final class WorkbenchBootstrap {
             self.library = library
             self.model = model
             self.libraryModel = observer
+            checkpoint("ready")
             observer.start()
             await openPendingFinderProject()
             recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "ready")
