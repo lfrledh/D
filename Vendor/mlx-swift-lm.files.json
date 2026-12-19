@@ -1666,7 +1666,7 @@
   "patches": [
     {
       "path": "patches/mlx-lm-local-integration.patch",
-      "sha256": "a173cab127e08b23362b9d5b59070cd000a35c580410cac253deff9770963781",
+      "sha256": "c9939c11fe08ddc612321ef9937da8811c3d715d1770ae18c52426bab8d6dd79",
       "description": "Complete D delta from the fixed upstream snapshot; supersedes historical presampled-only patch."
     }
   ]

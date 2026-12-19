@@ -14,6 +14,7 @@ struct QwenResponseStream {
     private var repeatedCloseOffset: Int?
     private var sawClose = false
     private var sawOpen = false
+    private var lateThought = false
     private var thoughtTokens = [Int]()
     private var finalTokens = [Int]()
     private var decoder = IncrementalTextDecoder()
@@ -26,42 +27,46 @@ struct QwenResponseStream {
     private struct ThoughtFilter {
         private static let blocks = [("<tool_call", "</tool_call>"), ("<function=", "</function>"),
                                      ("<parameter=", "</parameter>"), ("<think>", "</think>"), ("<|", "|>")]
-        private static let stray = ["</tool_call", "</function", "</parameter", "</think>"]
-        var tail = ""
-        var closing: String?
-        var malformed = false
+        private var stack: [String] = []
+        private var tail = ""
+        private(set) var malformed = false
+        var closing: String? { stack.last }
+        var complete: Bool { !malformed && stack.isEmpty }
+
         mutating func take(_ delta: String, final: Bool = false) -> String {
             guard !malformed else { return "" }
             tail += delta
             var output = ""
             while !tail.isEmpty {
-                if let closing {
-                    if let end = tail.range(of: closing) {
-                        let inside = tail[..<end.lowerBound]
-                        guard !Self.blocks.contains(where: { $0.1 == closing && inside.contains($0.0) }) else {
-                            malformed = true; tail = ""; break
-                        }
-                        tail.removeSubrange(..<end.upperBound)
-                        self.closing = nil
-                        continue
-                    }
-                    // Keep just enough for a delimiter split between deltas.
-                    if Self.blocks.contains(where: { $0.1 == closing && tail.contains($0.0) }) { malformed = true }
-                    tail = String(tail.suffix(16))
+                // Match in stream order even inside a hidden payload. A close
+                // for an outer block cannot end an unfinished parameter.
+                guard let start = tail.firstIndex(where: { $0 == "<" || ($0 == "|" && closing == "|>") }) else {
+                    if stack.isEmpty { output += tail }
+                    tail = ""
                     break
                 }
-                guard let start = tail.firstIndex(of: "<") else { output += tail; tail = ""; break }
-                output += tail[..<start]
+                if stack.isEmpty { output += tail[..<start] }
                 tail.removeSubrange(..<start)
-                if let (opening, close) = Self.blocks.first(where: { tail.hasPrefix($0.0) }) {
-                    closing = close
+                if let end = closing, tail.hasPrefix(end) {
+                    stack.removeLast()
+                    tail.removeFirst(end.count)
+                } else if let (opening, end) = Self.blocks.first(where: { tail.hasPrefix($0.0) }) {
+                    guard !stack.contains(end) else { malformed = true; tail = ""; break }
+                    stack.append(end)
                     tail.removeFirst(opening.count)
-                } else if Self.stray.contains(where: { tail.hasPrefix($0) }) {
+                } else if Self.blocks.contains(where: { $0.1 != "|>" && tail.hasPrefix($0.1) }) {
                     malformed = true; tail = ""; break
-                } else if Self.blocks.contains(where: { $0.0.hasPrefix(tail) }) || Self.stray.contains(where: { $0.hasPrefix(tail) }) {
-                    if final && tail == "<" { output += tail; tail = "" }
+                } else if !final && Self.blocks.contains(where: { $0.0.hasPrefix(tail) || $0.1.hasPrefix(tail) }) {
                     break
-                } else { output.append(tail.removeFirst()) }
+                } else if ["<tool", "</tool", "<function", "</function", "<parameter", "</parameter"]
+                    .contains(where: { tail.hasPrefix($0) }) || QwenTextResponse.startsThoughtMarker(tail[...]) {
+                    // An ambiguous literal such as x<t is safe once complete.
+                    // A malformed reserved marker must never release its payload.
+                    malformed = true; tail = ""; break
+                } else {
+                    let next = tail.removeFirst()
+                    if stack.isEmpty { output.append(next) }
+                }
             }
             return output
         }
@@ -85,6 +90,12 @@ struct QwenResponseStream {
     mutating func accept(_ token: Int, decode: ([Int]) -> String) throws -> String? {
         if token == openID {
             if sawOpen || sawClose || !finalTokens.isEmpty || toolBlock != nil || blocked {
+                // A first, explicit thought after plain text is out of order.
+                // Keep that delimited thought for inspection, never for adoption.
+                // Never switch into a partial tool or an ambiguous second block.
+                lateThought = !sawOpen && !sawClose && !malformedChannel && !finalTokens.isEmpty &&
+                    toolBlock == nil && !blocked && pending.isEmpty && thoughtTokens.isEmpty
+                inReasoning = lateThought
                 malformedChannel = true
                 repeatedCloseOffset = nil
                 sawOpen = true
@@ -96,6 +107,13 @@ struct QwenResponseStream {
             return nil
         }
         if token == closeID {
+            if inReasoning {
+                // Recheck the whole channel before admitting the first body
+                // delta. The preview decoder may still hold an ambiguous tail.
+                var check = ThoughtFilter()
+                _ = check.take(decode(thoughtTokens), final: true)
+                if !check.complete { malformedChannel = true }
+            }
             if !inReasoning {
                 if !malformedChannel && budgetClosed && !sawOpen && !finalTokens.isEmpty {
                     repeatedCloseOffset = finalTokens.count
@@ -110,7 +128,7 @@ struct QwenResponseStream {
             return nil
         }
         if inReasoning {
-            guard !malformedChannel else { return nil }
+            guard !malformedChannel || lateThought else { return nil }
             thoughtTokens.append(token)
             return nil
         }
@@ -136,7 +154,9 @@ struct QwenResponseStream {
     mutating func partial(raw: String, text: String, final: Bool,
                           decode: ([Int]) -> String) throws -> InferenceOutput? {
         let rawDelta = try rawDecoder.consume(raw, final: final) ?? ""
-        let reasoning = thoughtFilter.take(try reasoningDecoder.consume(decode(thoughtTokens), final: final) ?? "", final: final)
+        let thoughtEnded = final || sawClose
+        let reasoning = thoughtFilter.take(try reasoningDecoder.consume(decode(thoughtTokens), final: thoughtEnded) ?? "",
+                                           final: thoughtEnded)
         guard !rawDelta.isEmpty || !reasoning.isEmpty || !text.isEmpty else { return nil }
         return .textPartial(raw: rawDelta, reasoning: reasoning, text: text)
     }

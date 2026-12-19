@@ -4,12 +4,24 @@ import Foundation
 /// Strictly consumes the Qwen3.5 XML function grammar after channel separation.
 /// This never calls the upstream XML parser, whose number conversion can trap.
 enum QwenTextResponse {
+    static func startsThoughtMarker(_ text: Substring) -> Bool {
+        for stem in ["<think", "</think"] where text.hasPrefix(stem) {
+            guard let next = text.dropFirst(stem.count).first else { return true }
+            return next.isWhitespace || next == ">" || next == "=" || next == "/"
+        }
+        return false
+    }
+
+    private static func containsThoughtMarker(_ text: String) -> Bool {
+        text.indices.contains { text[$0] == "<" && startsThoughtMarker(text[$0...]) }
+    }
+
     static func assemble(raw: String, reasoning: String?, final: String?, stopped: String,
                          tools: [TextToolDefinition]?, runID: UUID? = nil) -> TextResponse {
         guard let final, stopped == "length" || stopped == "stop" else {
             return TextResponse(rawText: raw, reasoningText: reasoning, finishReason: .incomplete)
         }
-        guard !final.contains("<think>"), !final.contains("</think>") else {
+        guard !containsThoughtMarker(final) else {
             return TextResponse(rawText: raw, reasoningText: reasoning, finishReason: .incomplete)
         }
         let parsed = parseFinal(final, tools: tools ?? [])

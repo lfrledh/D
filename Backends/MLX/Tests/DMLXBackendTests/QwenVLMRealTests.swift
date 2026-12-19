@@ -92,15 +92,35 @@ struct QwenVLMRealTests {
         let runtime = try InferenceRuntime(backends: [backend],
             configuration: try RuntimeConfiguration(memoryBudgetBytes: 12 << 30))
         var records = [[String: String]]()
-        let recordURL = folder.appendingPathComponent("image-turns-" + UUID().uuidString + ".json")
+        let recordURL = folder.appendingPathComponent((env["D_R4_REPLAY_HISTORY"] == nil ? "image-turns-" : "replay-third-") + UUID().uuidString + ".json")
+        // Recheck just the failing transition after a parser change, without
+        // regenerating the two long prefixes. Accept only the synthetic input
+        // pinned to this experiment. Never log the conversations themselves.
+        var prefix = [TextMessage]()
+        if let path = env["D_R4_REPLAY_HISTORY"] {
+            struct Part: Decodable { let text: String? }
+            struct Message: Decodable { let role: String; let parts: [Part]; let reasoningContent: String? }
+            let input = try Data(contentsOf: URL(fileURLWithPath: path))
+            let hash = SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
+            guard hash == "3ace43c44e64d95f7f83af6b045588f8e96b5dd271748009004ff16b2b5fd6f5",
+                  digest == "ca9e25339e022b5b9d7148a626ad9c5dafb9ee4aa3e1f678626f27651b37288c"
+            else { throw InferenceFailure.backendFailed("Wrong QA history or image") }
+            let history = try JSONDecoder().decode([Message].self, from: input)
+            for i in 0..<2 {
+                prefix.append(.init(role: .user, parts: i == 0 ? [.image(asset), .text(prompts[0])] : [.text(prompts[1])]))
+                let saved = history[i * 2 + 1]
+                let body = try #require(saved.parts.first?.text)
+                prefix.append(.init(role: .assistant, parts: [.text(body)], reasoningContent: saved.reasoningContent))
+            }
+        }
         for strategy in [TextLoadingStrategy.ssdLayered, .resident] {
-            var messages = [TextMessage]()
-            for turn in 0...2 {
+            var messages = prefix
+            for turn in (prefix.count / 2)...2 {
                 var parts: [TextMessagePart] = [.text(prompts[turn])]
                 if turn == 0 { parts.insert(.image(asset), at: 0) }
                 messages.append(.init(role: .user, parts: parts))
                 var accepted: TextMessage?
-                let budgets: [Int?] = turn == 2 ? [64, 0, nil] : [turn == 0 ? 0 : 64]
+                let budgets: [Int?] = !prefix.isEmpty ? [64] : turn == 2 ? [64, 0, nil] : [turn == 0 ? 0 : 64]
                 for budget in budgets {
                     let input = TextRequest(prompt: "", maxTokens: 4096, temperature: 1, topP: 0.95,
                         execution: .init(profile: TextExecutionCapability.qwen35VLMProfile, maximumPromptTokens: 8192),
@@ -129,6 +149,10 @@ struct QwenVLMRealTests {
                                     "consumerParsingSeconds", "prefillAndFirstTokenSeconds", "reasoningEnd", "channelBoundaries",
                                     "decodeTokensPerSecond", "firstSafeBodyDeltaTokenIndex", "backendToFirstSafeBodyDeltaProducerSeconds"] { values[key] = result.metadata[key] }
                         values["thoughtEvents"] = String(count)
+                        if !prefix.isEmpty, strategy == .ssdLayered {
+                            let digest = SHA256.hash(data: Data(answer.rawText.utf8)).map { String(format: "%02x", $0) }.joined()
+                            values["sameSavedRawBytes"] = String(digest == "1d37d7a4ab4c27e8a76c5f33f557bcf48ba4a2b5832563d74f08d61723ad4ecd")
+                        }
                         values["finish"] = answer.finishReason.rawValue
                         values["closeCount"] = String(answer.rawText.components(separatedBy: "</think>").count - 1)
                         if answer.finishReason == .stop, let text = answer.finalText {
@@ -149,7 +173,10 @@ struct QwenVLMRealTests {
             }
         }
         await runtime.shutdown()
-        #expect(records.contains { $0["turn"] == "3" && $0["route"] == "ssdLayered" })
+        let third = try #require(records.first {
+            $0["turn"] == "3" && $0["route"] == "ssdLayered" && $0["budget"] == "64"
+        })
+        #expect(third["finish"] == "stop" && third["lowercaseExact"] == "true")
     }
 
     /// A separate entry avoids regenerating the already-validated text, image and
@@ -439,7 +466,7 @@ extension MLXHardwareTests {
                         if !body.isEmpty && facts["answer"] == nil { facts["answer"] = now }
                     }
                     if index < 2, pending == nil, (await trace.lifecycle).contains(where: {
-                        $0.runID == request.id && $0.phase == .generating
+                        $0.runID == request.id && $0.phase == (index == 0 ? .generating : .denoising)
                     }) {
                         let next = cases[index + 1].1
                         started.append(ProcessInfo.processInfo.systemUptime)

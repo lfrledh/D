@@ -309,40 +309,80 @@ struct BundledAudioEngine: Sendable {
         guard value.st_mode & S_IFMT != S_IFLNK else { throw DeploymentError.invalid("symbolic link is not allowed: \(url.lastPathComponent)") }
         let kind = value.st_mode & S_IFMT
         guard kind == S_IFREG || kind == S_IFDIR else { throw DeploymentError.invalid("special file is not allowed: \(url.lastPathComponent)") }
-        return (Entry(device: Int64(value.st_dev), inode: UInt64(value.st_ino), size: Int64(value.st_size),
+        return (metadata(value), kind == S_IFDIR)
+    }
+
+    private static func metadata(_ value: stat) -> Entry {
+        Entry(device: Int64(value.st_dev), inode: UInt64(value.st_ino), size: Int64(value.st_size),
                       mode: UInt16(value.st_mode & 0o7777), modifiedSeconds: Int64(value.st_mtimespec.tv_sec),
                       modifiedNanoseconds: Int64(value.st_mtimespec.tv_nsec), changedSeconds: Int64(value.st_ctimespec.tv_sec),
-                      changedNanoseconds: Int64(value.st_ctimespec.tv_nsec)), kind == S_IFDIR)
+                      changedNanoseconds: Int64(value.st_ctimespec.tv_nsec))
     }
 
     private static func treeEntries(root: URL, maximumFiles: Int) throws -> [String: Entry] {
-        var enumerationError: Error?
-        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [], errorHandler: { _, error in
-            enumerationError = error
-            return false
-        }) else {
-            throw DeploymentError.invalid("cannot enumerate engine")
-        }
         var result: [String: Entry] = [:]
-        let prefix = root.path + "/"
-        let prefixLength = prefix.count
-        while true {
-            try Task.checkCancellation()
-            let more = try autoreleasepool {
-                guard let url = enumerator.nextObject() as? URL else { return false }
-                let path = url.path
-                guard path.hasPrefix(prefix) else { throw DeploymentError.invalid("engine enumeration escaped root") }
-                let relative = String(path.dropFirst(prefixLength))
-                let item = try entry(at: url)
-                if !item.isDirectory && relative != "engine.json" {
-                    guard result.count < maximumFiles else { throw DeploymentError.invalid("engine exceeds its family file count") }
-                    result[relative] = item.metadata
-                }
-                return true
+        // Enumerate relative to pinned directory handles. Never traverse links.
+        // As before, every regular file is checked against the manifest, opened
+        // separately for SHA-256, and all identities are checked again afterwards.
+        func visit(_ fd: Int32, prefix: String, expected: Entry, depth: Int) throws {
+            guard fd >= 0 else { throw DeploymentError.invalid("cannot open engine directory") }
+            guard let stream = fdopendir(fd) else {
+                Darwin.close(fd)
+                throw DeploymentError.invalid("cannot enumerate engine")
             }
-            if !more { break }
+            defer { closedir(stream) }
+            let directoryFD = dirfd(stream)
+            var directory = stat()
+            guard directoryFD >= 0, depth <= 128, fstat(directoryFD, &directory) == 0,
+                  metadata(directory) == expected else {
+                throw DeploymentError.invalid("engine directory depth or identity changed")
+            }
+            while true {
+                try Task.checkCancellation()
+                errno = 0
+                guard let entry = readdir(stream) else {
+                    guard errno == 0, fstat(directoryFD, &directory) == 0, metadata(directory) == expected else {
+                        throw DeploymentError.invalid("incomplete or changed engine directory")
+                    }
+                    return
+                }
+                let length = Int(entry.pointee.d_namlen)
+                guard length > 0, length < MemoryLayout.size(ofValue: entry.pointee.d_name),
+                      let name = withUnsafeBytes(of: &entry.pointee.d_name, { bytes in
+                          String(bytes: bytes.prefix(length), encoding: .utf8)
+                      }), !name.utf8.contains(0), !name.contains("/") else {
+                    throw DeploymentError.invalid("invalid engine entry")
+                }
+                if name == "." || name == ".." { continue }
+                let relative = prefix + name
+                var value = stat()
+                guard fstatat(directoryFD, name, &value, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    throw DeploymentError.invalid("cannot inspect engine entry")
+                }
+                switch value.st_mode & S_IFMT {
+                case S_IFDIR:
+                    guard relative.utf8.count < Int(PATH_MAX) else { throw DeploymentError.invalid("engine path too long") }
+                    let child = metadata(value)
+                    try visit(openat(directoryFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC),
+                              prefix: relative + "/", expected: child, depth: depth + 1)
+                    guard fstatat(directoryFD, name, &value, AT_SYMLINK_NOFOLLOW) == 0, metadata(value) == child else {
+                        throw DeploymentError.invalid("engine subdirectory was replaced")
+                    }
+                case S_IFREG:
+                    if relative == "engine.json" { continue }
+                    guard result.count < maximumFiles, result.updateValue(metadata(value), forKey: relative) == nil else {
+                        throw DeploymentError.invalid("duplicate engine file or excessive file count")
+                    }
+                default:
+                    throw DeploymentError.invalid("engine symlink or special file is not allowed")
+                }
+            }
         }
-        if enumerationError != nil { throw DeploymentError.invalid("cannot completely enumerate engine") }
+        let original = try entry(at: root)
+        guard original.isDirectory else { throw DeploymentError.invalid("invalid engine root") }
+        try visit(Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC),
+                  prefix: "", expected: original.metadata, depth: 0)
+        guard try entry(at: root).metadata == original.metadata else { throw DeploymentError.invalid("engine root was replaced") }
         return result
     }
 

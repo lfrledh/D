@@ -131,8 +131,42 @@ struct QwenResponseStreamTests {
             #expect(shown == "x < 4")
             #expect(response.reasoningText == shown)
             #expect(response.rawText.contains(block))
-            #expect(response.finalText == "ok")
+            if block.hasSuffix("</tool_call>") || block.hasSuffix("|>") {
+                #expect(response.finalText == "ok")
+            } else {
+                #expect(response.finishReason == .incomplete && response.finalText == nil && feed.output.isEmpty)
+            }
         }
+    }
+
+    @Test func crossedThoughtDelimitersCannotPublishPayloadAsText() throws {
+        for block in ["</parameter", "<parameter x>secret</parameter>",
+                      "<think x>secret</think x>", "<parameter=x>", "<tool_call><parameter=x></tool_call>hidden</parameter>"] {
+            var feed = Feed(thinking: true)
+            try feed.scalarTokens("safe" + block)
+            try feed.token(close)
+            try feed.text("payload")
+            let result = try feed.finish()
+            #expect(result.finishReason == .incomplete && result.finalText == nil)
+            #expect(result.rawText.hasSuffix("payload") && result.reasoningText == "safe" && feed.output.isEmpty)
+            let preview = feed.events.compactMap { item -> String? in
+                if case .textPartial(_, let thought, _) = item { return thought }
+                return nil
+            }.joined()
+            #expect(preview == "safe")
+        }
+        for malformed in ["<think x>secret</think x>", "</think", "<think/>"] {
+            var feed = Feed(thinking: false)
+            try feed.scalarTokens("ok" + malformed)
+            let result = try feed.finish()
+            #expect(feed.output == "ok" && result.finishReason == .incomplete && result.finalText == nil)
+        }
+        var normal = Feed(thinking: true)
+        try normal.scalarTokens("a<tool_call><parameter=x>hide</parameter></tool_call>x<t")
+        try normal.token(close)
+        try normal.text("ok")
+        let result = try normal.finish()
+        #expect(result.reasoningText == "ax<t" && result.finalText == "ok")
     }
 
     @Test func earlyDeltaAndThinkingModes() throws {
