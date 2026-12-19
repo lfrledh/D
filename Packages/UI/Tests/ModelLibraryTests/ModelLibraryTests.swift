@@ -52,6 +52,77 @@ struct ModelLibraryTests {
         try await library.shutdown()
     }
 
+    @Test(arguments: [false, true])
+    func r5ForeignInspectionReleasesReadLock(shutdown: Bool) async throws {
+        let f = try LibraryFixture(payloadBytes: 64 * 1024 * 1024); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        try await owner.shutdown()
+        let before = try ModelDirectory(f.destination).entries()
+        let reader = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("reader"), catalog: [f.entry])
+        let lock = try ModelDirectory(f.destination).openFile(".d-model-library/library.lock", writing: true)
+        defer { Darwin.close(lock) }
+        try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        try #require(flock(lock, LOCK_UN) == 0)
+
+        // Intervene only after observing contention on the real source lock.
+        // A probe can itself briefly exclude the reader, so retry that race.
+        for _ in 0..<3 {
+            let inspection = Task { try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil) }
+            var held = false
+            for _ in 0..<100 {
+                try await Task.sleep(for: .milliseconds(1))
+                if flock(lock, LOCK_EX | LOCK_NB) != 0 {
+                    held = errno == EWOULDBLOCK
+                    break
+                }
+                try #require(flock(lock, LOCK_UN) == 0)
+            }
+            guard held else {
+                inspection.cancel()
+                _ = await inspection.result
+                continue
+            }
+            if shutdown {
+                try await reader.shutdown()
+                // Check before joining the caller. Shutdown must do its own drain.
+                #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+                #expect(flock(lock, LOCK_UN) == 0)
+            } else {
+                inspection.cancel()
+            }
+            await #expect(throws: CancellationError.self) { _ = try await inspection.value }
+            #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+            #expect(flock(lock, LOCK_UN) == 0)
+            if !shutdown {
+                let choices = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+                #expect(choices.count == 1)
+                try await reader.shutdown()
+            }
+            #expect(try ModelDirectory(f.destination).entries() == before)
+            return
+        }
+        Issue.record("Did not observe a shared lock during foreign inspection")
+        try await reader.shutdown()
+    }
+
+    @Test func r5ClosedLibraryRejectsNewForeignInspection() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        try await owner.shutdown()
+        let reader = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("reader"), catalog: [f.entry])
+        try await reader.shutdown()
+        do {
+            _ = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+            Issue.record("Accepted inspection after shutdown")
+        } catch let error as ModelLibraryError {
+            #expect(error.presentation.code == "model.failure.libraryShuttingDown")
+        }
+    }
+
     // A second lock inode at the same path does not protect the inspected library.
     @Test(arguments: ["library.lock", "owner.json"])
     func r5ForeignCopyRequiresInspectedAuthority(file: String) async throws {
@@ -343,6 +414,114 @@ struct ModelLibraryTests {
         #expect(try ModelDirectory(f.destination).entries() == inventory)
     }
 
+    @Test func r5ForeignCopyOnlyFirstCannotHideExactInstallations() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        try await owner.shutdown()
+        let parent = f.destination.appendingPathComponent(".d-model-library/Installations")
+        let a = parent.appendingPathComponent("00000000-0000-4000-8000-000000000001")
+        let b = parent.appendingPathComponent("00000000-0000-4000-8000-000000000002")
+        let c = parent.appendingPathComponent("00000000-0000-4000-8000-000000000003")
+        try f.writeModel(at: a)
+        try Data([1]).write(to: a.appendingPathComponent("README"))
+        try f.writeModel(at: b)
+        let reader = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("reader"),
+                                            catalog: [f.entry], availableBytesOverride: 0)
+        let one = try await reader.inspectLocalCandidates(at: f.destination, catalogID: f.entry.id, validatePrepared: nil)
+        #expect(one.map { $0.directory.path } == [b.path])
+        #expect(one.first?.supportsOriginal == true)
+        try f.writeModel(at: c)
+        let before = try ModelDirectory(f.destination).entries()
+        let both = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        #expect(Set(both.map { $0.directory.path }) == Set([b.path, c.path]))
+        #expect(both.allSatisfy { $0.supportsOriginal })
+        #expect(await reader.snapshot().records.isEmpty)
+        let selected = try #require(both.first { $0.directory.path == c.path })
+        let id = try await reader.registerLocalFiles(selected, storage: .external, validatePrepared: nil)
+        #expect(try await reader.resolve(id).directory.path == c.path)
+        let other = try #require(both.first { $0.directory.path == b.path })
+        let otherID = try await reader.registerLocalFiles(other, storage: .external, validatePrepared: nil)
+        #expect(otherID != id)
+        #expect(try await reader.resolve(otherID).directory.path == b.path)
+        #expect(try await reader.resolve(id).directory.path == c.path)
+        #expect(await reader.snapshot().downloads.isEmpty)
+        #expect(try ModelDirectory(f.destination).entries() == before)
+        try await reader.shutdown()
+    }
+
+    @Test(arguments: ["expired", "remounted", "differentVolume"])
+    func r5ForeignReselectionUsesFreshGrantAndPinnedIdentity(scenario: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        try await owner.shutdown()
+        let before = try ModelDirectory(f.destination).entries()
+        let state = f.root.appendingPathComponent("reader")
+        let id: ModelID
+        do {
+            let reader = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+            let choices = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+            let selection = try #require(choices.first)
+            id = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+            try await reader.shutdown()
+        }
+        // Simulate loss of the old capability in the reader's index only.
+        // A device-number change must apply to every pinned node together.
+        let index = state.appendingPathComponent("index.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
+        var rows = try #require(json["records"] as? [[String: Any]])
+        var grant = try #require(rows[0]["foreignGrant"] as? [String: Any])
+        grant["bookmark"] = Data("expired".utf8).base64EncodedString()
+        if scenario == "expired" {
+            grant.removeValue(forKey: "volumeUUID") // pre-volume grant
+        } else {
+            _ = try #require(grant["volumeUUID"] as? String)
+            if scenario == "differentVolume" { grant["volumeUUID"] = UUID().uuidString }
+        }
+        rows[0]["foreignGrant"] = grant
+        func changedDevice(_ value: Any) -> Any {
+            guard var object = value as? [String: Any] else { return value }
+            if let device = object["device"] as? Int { object["device"] = device + 1 }
+            return object.mapValues(changedDevice)
+        }
+        if scenario != "expired" { rows[0] = rows[0].mapValues(changedDevice) }
+        json["records"] = rows
+        try JSONSerialization.data(withJSONObject: json).write(to: index, options: .atomic)
+        let selectedRoot = scenario == "remounted" ? f.root.appendingPathComponent("remounted") : f.destination
+        if scenario == "remounted" { try FileManager.default.moveItem(at: f.destination, to: selectedRoot) }
+        let refreshed: ModelID
+        do {
+            let reader = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+            #expect(await reader.snapshot().records.first?.availability == .unavailable)
+            let choices = try await reader.inspectLocalCandidates(at: selectedRoot, validatePrepared: nil)
+            let fresh = try #require(choices.first)
+            refreshed = try await reader.registerLocalFiles(fresh, storage: .external, validatePrepared: nil)
+            if scenario == "differentVolume" {
+                #expect(refreshed != id)
+                await #expect(throws: (any Error).self) { _ = try await reader.acquire(id) }
+            } else {
+                #expect(refreshed == id)
+            }
+            let lease = try await reader.acquire(refreshed)
+            await #expect(throws: ModelLibraryError.self) {
+                _ = try await reader.registerLocalFiles(fresh, storage: .external, validatePrepared: nil)
+            }
+            await reader.release(lease)
+            try await reader.shutdown()
+        }
+        let reopened = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+        let snapshot = await reopened.snapshot()
+        #expect(Set(snapshot.records.map(\.id)) == Set([id, refreshed]))
+        #expect(snapshot.downloads.isEmpty)
+        let lease = try await reopened.acquire(refreshed)
+        #expect(lease.reference.directory.path.hasPrefix(selectedRoot.path + "/.d-model-library/Installations/"))
+        await reopened.release(lease)
+        #expect(try ModelDirectory(selectedRoot).entries() == before)
+        try await reopened.shutdown()
+    }
+
     // Byte-identical replacements invalidate authority even when SHA still matches.
     @Test(arguments: ["library.lock", "owner.json", "weights/payload.bin"])
     func r5ForeignReferenceRejectsReplacementAfterRegistration(file: String) async throws {
@@ -368,7 +547,19 @@ struct ModelLibraryTests {
         try Data(contentsOf: target).write(to: target, options: .atomic)
         await #expect(throws: ModelLibraryError.self) { _ = try await reader.acquire(id) }
         await #expect(throws: ModelLibraryError.self) { _ = try await reader.resolve(id) }
-        #expect(await reader.snapshot().downloads.isEmpty)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        }
+        let refreshed = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let fresh = try #require(refreshed.first)
+        let replacement = try await reader.registerLocalFiles(fresh, storage: .external, validatePrepared: nil)
+        #expect(replacement != id)
+        #expect(try await reader.registerLocalFiles(fresh, storage: .external, validatePrepared: nil) == replacement)
+        #expect(try await reader.resolve(replacement).directory == selection.directory)
+        await #expect(throws: ModelLibraryError.self) { _ = try await reader.acquire(id) }
+        let snapshot = await reader.snapshot()
+        #expect(Set(snapshot.records.map(\.id)) == Set([id, replacement]))
+        #expect(snapshot.downloads.isEmpty)
         try await reader.shutdown()
     }
 
@@ -1320,6 +1511,9 @@ extension ModelLibraryTests {
         let library = try await fixture.library()
         let id = try await library.registerExisting(at: fixture.source, catalogID: fixture.entry.id)
         let before = await library.availabilityCheckCount
+        let empty = await library.checkAvailability(ids: [])
+        #expect(empty == (await library.snapshot()))
+        #expect(await library.availabilityCheckCount == before)
         async let first = library.checkAvailability(ids: [])
         async let second = library.checkAvailability(ids: [id])
         let (a,b) = await (first, second)

@@ -1143,6 +1143,8 @@ extension ModelLibraryPresentationTests {
 
 
 extension ModelLibraryPresentationTests {
+
+
     @Test func localFileSubmissionClearsOnlyCommittedDraft() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent("LocalDraft-" + UUID().uuidString)
@@ -1234,16 +1236,62 @@ extension ModelLibraryPresentationTests {
 
 private actor LocalInspectionGate {
     private var started = false
+    private(set) var sawCancellation = false
     private var ready: CheckedContinuation<Void, Never>?
     private var release: CheckedContinuation<Void, Never>?
     func wait() async {
         started = true; ready?.resume(); ready = nil
         await withCheckedContinuation { release = $0 }
+        sawCancellation = Task.isCancelled
     }
     func waitForStart() async { if !started { await withCheckedContinuation { ready = $0 } } }
     func open() { release?.resume(); release = nil }
 }
 extension ModelLibraryPresentationTests {
+    @Test func foreignInstallationsWithSameCatalogRequireExplicitChoice() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("Models")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = Data(repeating: 0x41, count: 4096)
+        let entry = ModelCatalogEntry(id: "local-draft", title: "Local draft fixture", repository: "fixture/ui",
+            revision: String(repeating: "a", count: 40), files: [.init(path: "payload.bin", size: UInt64(bytes.count),
+                sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let owner = try await ModelLibrary(stateDirectory: root.appendingPathComponent("owner"), catalog: [entry])
+        try await owner.configureRoot(at: directory)
+        try await owner.shutdown()
+        let parent = directory.appendingPathComponent(".d-model-library/Installations")
+        for _ in 0..<2 {
+            let leaf = parent.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: leaf, withIntermediateDirectories: false)
+            try bytes.write(to: leaf.appendingPathComponent("payload.bin"))
+        }
+        let reader = try await ModelLibrary(stateDirectory: root.appendingPathComponent("reader"), catalog: [entry])
+        let model = ModelLibraryModel(library: reader)
+        await model.refresh()
+        await model.chooseLocalFiles(at: directory, catalogID: entry.id)
+        let options = model.localCandidateOptions
+        try #require(options.count == 2)
+        #expect(Set(options.map(\.id)).count == 2)
+        #expect(options.allSatisfy { $0.title.contains($0.selection.directory.lastPathComponent) })
+        #expect(model.localFileSelection == nil)
+        model.selectLocalCandidate(entry.id)
+        #expect(model.captureLocalSubmission() == nil)
+        model.selectLocalCandidate(options[0].id)
+        let stale = try #require(model.captureLocalSubmission())
+        model.selectLocalCandidate(options[1].id)
+        #expect(model.selectedLocalCandidateID == options[1].id)
+        #expect(await model.submitLocalFiles(stale, storage: .external) == nil)
+        #expect(await reader.snapshot().records.isEmpty)
+        #expect(await model.submitLocalFiles(storage: .external))
+        let snapshot = await reader.snapshot()
+        #expect(snapshot.records.count == 1)
+        #expect(snapshot.records.first?.directory == options[1].selection.directory)
+        #expect(snapshot.downloads.isEmpty)
+        try await reader.shutdown()
+    }
+
     @Test func localInspectionClaimsDropBeforeLoadingAndRejectsClosedSurface() async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("DropIntent-" + UUID().uuidString)
@@ -1262,6 +1310,7 @@ extension ModelLibraryPresentationTests {
         // B has arrived, but its provider has not finished. A must no longer publish.
         let newer = try #require(model.beginLocalInspection())
         await firstGate.open(); await first.value
+        #expect(await firstGate.sawCancellation)
         #expect(model.isCurrentLocalInspection(newer) && model.errorMessage == nil && model.localFileSelection == nil)
         await model.chooseLocalFiles(at:b,inspectionID:newer)
         #expect(model.localFileSelection?.directory.standardizedFileURL == b.standardizedFileURL)
@@ -1271,6 +1320,32 @@ extension ModelLibraryPresentationTests {
         await closingGate.waitForStart(); visible = false
         await closingGate.open(); await closing.value
         #expect(model.errorMessage == nil && model.localFileSelection == nil)
+        // Clearing the old draft must cancel its work immediately. Its eventual
+        // completion must not clear the replacement's cancellation handle.
+        model.isPresented = true
+        let oldGate = LocalInspectionGate(), newGate = LocalInspectionGate()
+        model.preparedValidator = { _ in await oldGate.wait(); throw CocoaError(.fileReadCorruptFile) }
+        let old = Task { await model.chooseLocalFiles(at: a) }
+        await oldGate.waitForStart()
+        model.clearLocalDraft()
+        model.preparedValidator = { _ in await newGate.wait(); throw CocoaError(.fileReadCorruptFile) }
+        let replacement = Task { await model.chooseLocalFiles(at: a) }
+        await newGate.waitForStart()
+        await oldGate.open(); await old.value
+        #expect(await oldGate.sawCancellation)
+        model.isPresented = false
+        await newGate.open(); await replacement.value
+        #expect(await newGate.sawCancellation)
+        #expect(model.errorMessage == nil && model.localFileChoices.isEmpty && model.localFileSelection == nil)
+
+        let formGate = LocalInspectionGate()
+        model.preparedValidator = { _ in await formGate.wait(); throw CocoaError(.fileReadCorruptFile) }
+        let form = Task { await model.chooseLocalFiles(at: a) }
+        await formGate.waitForStart()
+        form.cancel()
+        await formGate.open(); await form.value
+        #expect(await formGate.sawCancellation)
+        #expect(model.errorMessage == nil && model.localFileChoices.isEmpty && model.localFileSelection == nil)
         #expect((await library.snapshot()).records.isEmpty)
         try await library.shutdown()
     }

@@ -17,7 +17,8 @@ struct ModelLocalFilesForm: View {
     @State private var appeared = false
     private var surfaceActive: Bool { isCurrentPresentation?() ?? appeared }
     @State private var initialInspectionID: UUID?
-    @State private var dropGeneration = UUID()
+    @State private var manualInspection: Task<Void, Never>?
+    @State private var dropGeneration: UUID?
     @State private var space: ModelFileSpace?
     @State private var spaceContext: CopySpaceContext?
     @State private var spaceIssue: ModelLibraryModel.Recovery?
@@ -62,16 +63,38 @@ struct ModelLocalFilesForm: View {
     }
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     private var entry: ModelCatalogEntry? { model.catalog.first { $0.id == model.localFileSelection?.catalogID } }
+    private func cancelManualInspection() {
+        manualInspection?.cancel()
+        manualInspection = nil
+        dropGeneration = nil
+    }
+    private func startManualInspection(drop: (url: URL, intent: UUID)? = nil) {
+        cancelManualInspection()
+        dropGeneration = drop?.intent
+        manualInspection = Task { @MainActor in
+            defer {
+                if !Task.isCancelled { manualInspection = nil; dropGeneration = nil }
+            }
+            guard !Task.isCancelled, surfaceActive else { return }
+            if let drop {
+                guard model.isCurrentLocalInspection(drop.intent) else { return }
+                await model.chooseLocalFiles(at: drop.url, inspectionID: drop.intent,
+                    acceptsResult: { surfaceActive && dropGeneration == drop.intent })
+            } else {
+                await model.chooseLocalFiles(acceptsResult: { surfaceActive })
+            }
+        }
+    }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 16) {
             if !reuseOnly && knownSource == nil && copyingModelID == nil {
-                Button(t("chooseFolder")) { Task { await model.chooseLocalFiles(acceptsResult: { surfaceActive }) } }
+                Button(t("chooseFolder")) { startManualInspection() }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }
             if model.localFileChoices.count > 1 {
-                WorkbenchPicker(t("local.chooseModel"), selection: Binding(get: { model.localFileSelection?.catalogID ?? "" }, set: model.selectLocalCandidate)) {
+                WorkbenchPicker(t("local.chooseModel"), selection: Binding(get: { model.selectedLocalCandidateID }, set: model.selectLocalCandidate)) {
                     WorkbenchChoice(t("local.chooseModel"), value: "")
-                    WorkbenchChoiceForEach(model.catalog.filter { entry in model.localFileChoices.contains { $0.catalogID == entry.id } }) { WorkbenchChoice($0.title, value: $0.id) }
+                    WorkbenchChoiceForEach(model.localCandidateOptions) { WorkbenchChoice($0.title, value: $0.id) }
                 }.disabled(model.globalOperation != nil)
             }
             if let selection = model.localFileSelection, let entry {
@@ -172,12 +195,7 @@ struct ModelLocalFilesForm: View {
             guard !reuseOnly, knownSource == nil, copyingModelID == nil, surfaceActive, urls.count == 1,
                   !model.isChoosingLocation, model.globalOperation == nil,
                   let intent = model.beginLocalInspection() else { return false }
-            let generation = UUID(); dropGeneration = generation
-            Task { @MainActor in
-                guard surfaceActive, dropGeneration == generation, model.isCurrentLocalInspection(intent) else { return }
-                await model.chooseLocalFiles(at: urls[0], inspectionID: intent,
-                    acceptsResult: { surfaceActive && dropGeneration == generation })
-            }
+            startManualInspection(drop: (urls[0], intent))
             return true
         })
         .task(id: initialInspectionContext) {
@@ -198,8 +216,11 @@ struct ModelLocalFilesForm: View {
             }
         }
         .onAppear { appeared = true }
-        .onChange(of: model.isChoosingLocation) { _, choosing in if choosing { dropGeneration = UUID() } }
-        .onDisappear { appeared = false; initialInspectionID = nil; dropGeneration = UUID() }
+        .onChange(of: model.isChoosingLocation) { _, choosing in
+            if choosing && dropGeneration != nil { cancelManualInspection() }
+        }
+        .onChange(of: surfaceActive) { _, active in if !active { cancelManualInspection() } }
+        .onDisappear { appeared = false; initialInspectionID = nil; cancelManualInspection() }
         .workbenchCloseProtection(isDirty: model.globalOperation == nil && (model.localFileSelection != nil || !model.localFileChoices.isEmpty))
     }
     static func droppedFileURL(_ bytes: Data) throws -> URL {

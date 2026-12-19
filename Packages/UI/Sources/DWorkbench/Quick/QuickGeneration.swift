@@ -890,19 +890,30 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     /// Explicitly rerun one failed attempt's frozen inputs, without replacing its prior evidence.
     public func archiveRun(_ id: UUID, to destination: URL,
                            confirmRemoval: @MainActor () async -> Bool) async throws {
+        guard !isRunning, !isImporting, pendingSaveRunID == nil else {
+            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+        }
         let activity = try beginInputActivity()
-        defer { endInputActivity(activity) }
+        isArchivingDraft = true
+        let edit = editGeneration, resumeSave = debounce != nil
+        debounce?.cancel()
+        debounce = nil
+        defer {
+            isArchivingDraft = false
+            endInputActivity(activity)
+            if resumeSave, editGeneration == edit, hasUnwrittenChanges { schedulePendingSave() }
+        }
         await waitForAdmittedWrites()
-        let captured = state, edit = editGeneration
+        let captured = state
         func check() throws {
-            try Task.checkCancellation()
             try checkInputActivity(activity)
-            guard isLoaded, !isRunning, pendingSaveRunID == nil, allowsSubmission(),
+            guard isLoaded, !switchPausesAutosave, !isRunning, pendingSaveRunID == nil, allowsSubmission(),
                   saveIssue == nil || saveIssueCode == "project.failure.quickRecordSizeLimit",
                   editGeneration == edit, state == captured else { throw ProjectStoreError.externalModification }
         }
         try check()
-        guard let run = captured.runs.first(where: { $0.id == id }), run.status != .running else {
+        guard let token = writeToken, token.revision == captured.revision,
+              let run = captured.runs.first(where: { $0.id == id }), run.status != .running else {
             throw ProjectStoreError.externalModification
         }
         let fits = (try? captured.checkedPublication()) != nil
@@ -923,8 +934,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             portable.drafts = [run.draft]
             portable.selectedDraftID = run.draft.id
             portable.navigation = nil
-            guard let writeToken else { throw ProjectStoreError.externalModification }
-            archive = try await store.quickRunBackupPlan(portable, token: writeToken)
+            archive = try await store.quickRunBackupPlan(portable, token: token)
         } else if let plan {
             try portable.validate()
             let data = try portable.checkedPublication()
@@ -937,18 +947,52 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         } else { throw ProjectStoreError.externalModification }
         try check()
         let receipt = try await ProjectBackup.create(archive, at: destination)
-        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)
+        let seal = try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)
         try check()
         guard !captured.runs.contains(where: { $0.retryOf == id }), await confirmRemoval() else { return }
-        try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive)
+        try check()
+        guard try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive) == seal else {
+            throw ProjectStoreError.externalModification
+        }
         try check()
         var reduced = captured
         reduced.runs.removeAll { $0.id == id }
         guard reduced.revision < UInt64.max else { throw ProjectStoreError.externalModification }
         reduced.revision += 1
         _ = try reduced.checkedPublication()
-        state.runs = reduced.runs
-        try await flush()
+        let retirement = ProjectStore.HistoryRetirement(plan: archive, destination: destination, seal: seal)
+        let preceding = writeTail
+        let publication = Task { @MainActor [self, reduced] in
+            _ = await preceding?.result
+            try check()
+            let saved: QuickCreationWriteToken
+            do {
+                saved = try await store.saveQuickCreationState(reduced, expectedRevision: token.revision,
+                                                                token: token, retiring: retirement)
+            } catch let failure as ProjectStore.UnconfirmedRetirement {
+                reportSave(failure.cause)
+                throw failure.cause
+            }
+            writeToken = saved
+            diskRevision = saved.revision
+            do { try check() }
+            catch {
+                // Serialize a late edit against our publication, retaining the run.
+                state.revision = saved.revision
+                scheduleSave()
+                throw error
+            }
+            state = reduced
+            persistedEditGeneration = edit
+            saveIssue = nil
+            if errorCode == "project.failure.quickRecordSizeLimit" { error = nil }
+        }
+        // A declined or failed retirement is not a failed input save. Later
+        // launches must drain this write without inheriting its operation error.
+        writeTail = Task { @MainActor in _ = await publication.result }
+        try await withTaskCancellationHandler {
+            try await publication.value
+        } onCancel: { publication.cancel() }
     }
 
     public func retryAttempt(_ id: UUID) {

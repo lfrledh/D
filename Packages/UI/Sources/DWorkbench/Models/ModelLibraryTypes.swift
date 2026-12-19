@@ -637,6 +637,8 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
         let installationName: String
         let marker: ModelFileIdentity
         let lock: ModelFileIdentity
+        // Keep volume evidence independent of a bookmark that may expire.
+        var volumeUUID: String?
     }
     public var isForeignInstallation: Bool { foreignSource != nil }
     public var requiresIndependentCopy: Bool { isForeignInstallation && !supportsOriginal }

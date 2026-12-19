@@ -582,18 +582,56 @@ public enum ChatGenerationPhase: String, Sendable {
             }
         }
         try check()
-        var next = state
+        let captured = state
+        var next = captured
         let i = try index(receipt.sessionID)
         next.sessions.remove(at: i)
         if next.selectedSessionID == receipt.sessionID { next.selectedSessionID = next.sessions.first?.id }
         try next.validate()
-        _ = try ProjectStore.chatWrite(next, after: diskRevision)
+        next.revision = try ProjectStore.chatWrite(next, after: diskRevision).revision
         _ = try await store.verifiedChatBaseline(revision: diskRevision)
-        try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
+        let seal = try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
         try check()
-        state = next
-        changed()
-        try await flush()
+        let retirement = ProjectStore.HistoryRetirement(plan: receipt.plan, destination: receipt.url, seal: seal)
+        let preceding = writeTail
+        let publication = Task { @MainActor [self, next] in
+            _ = await preceding?.result
+            try check()
+            let revision: UInt64
+            do {
+                writingRevision = next.revision
+                defer { writingRevision = nil }
+                revision = try await store.saveChatState(next, expectedRevision: receipt.revision,
+                                                         retiring: retirement, afterPublication: nil)
+            } catch let failure as ProjectStore.UnconfirmedRetirement {
+                // Retry Save must write the retained conversation, even if no
+                // editor mutation arrived while the directory was syncing.
+                mutation &+= 1
+                saveIssue = failure.cause.localizedDescription
+                saveIssueCode = ChatToolIssue.code(failure.cause)
+                saveIssueArguments = ChatToolIssue.arguments(failure.cause)
+                throw failure.cause
+            }
+            do {
+                try check()
+                guard state == captured else { throw ProjectStoreError.externalModification }
+            } catch {
+                // A late edit owns the live sessions. Only advance their disk
+                // baseline so the queued save can preserve the entire tree.
+                diskRevision = revision
+                state.revision = revision
+                changed()
+                throw error
+            }
+            diskRevision = revision
+            mutation &+= 1
+            savedMutation = mutation
+            state = next
+        }
+        writeTail = publication
+        try await withTaskCancellationHandler {
+            try await publication.value
+        } onCancel: { publication.cancel() }
     }
 
     /// Called only after a second, explicit user action. Other sessions and

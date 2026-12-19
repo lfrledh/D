@@ -5084,10 +5084,54 @@ extension ProjectStore {
         return (data, value.revision)
     }
 
+    struct HistoryRetirement: Sendable {
+        let plan: ProjectBackupPlan
+        let destination: URL
+        let seal: ProjectBackup.RecoverySeal
+    }
+
+    /// A failed directory sync or readback leaves the original writer responsible
+    /// for saving its retained state against exactly the bytes it published.
+    struct UnconfirmedRetirement: Error {
+        let cause: any Error
+    }
+
+    #if DEBUG
+    enum RetirementCheckpoint: Sendable { case beforeVerification, published }
+    static let retirementFault = TaskLocal<(@Sendable (RetirementCheckpoint) throws -> Void)?>(wrappedValue: nil)
+    #endif
+
+    private func requireRetirement(_ retirement: HistoryRetirement) throws {
+        try Task.checkCancellation()
+        #if DEBUG
+        try Self.retirementFault.get()?(.beforeVerification)
+        #endif
+        let directory = try ProjectFiles.openDirectory(retirement.destination)
+        defer { Darwin.close(directory) }
+        try Self.requireExternalParent(directory, outside: rootFD)
+        guard !isTemporaryChatStorage, retirement.plan.projectID == manifest.id,
+              retirement.plan.revision == manifest.revision, retirement.plan.detachedFrom == nil,
+              try workflowState().archive != nil else { throw ProjectStoreError.externalModification }
+        // This verifies every file in the sealed plan, including nested inputs.
+        try ProjectBackup.requireDraftArchive(retirement.plan, at: retirement.destination, seal: retirement.seal)
+    }
+
+    private func confirmRetirement(_ name: String, bytes: Data) throws {
+        #if DEBUG
+        try Self.retirementFault.get()?(.published)
+        #endif
+        try checkLocation()
+        try verifyUnchangedManifest()
+        guard try ProjectFiles.read(relative: name, in: rootFD, limit: bytes.count) == bytes else {
+            throw ProjectStoreError.externalModification
+        }
+    }
+
     @discardableResult public func saveChatState(_ state: ChatState, expectedRevision: UInt64) throws -> UInt64 {
         try saveChatState(state, expectedRevision: expectedRevision, afterPublication: nil)
     }
     func saveChatState(_ state: ChatState, expectedRevision: UInt64,
+                       retiring: HistoryRetirement? = nil,
                        afterPublication: (@Sendable () throws -> Void)?) throws -> UInt64 {
         try checkLocation(); try state.validate()
         try verifyUnchangedManifest()
@@ -5095,7 +5139,7 @@ extension ProjectStore {
         let read = try readChatState()
         let previous = read.state
         let ownPublishedFailure = chatPendingBaseRevision == expectedRevision && chatPendingBytes != nil && read.bytes == chatPendingBytes
-        guard chatPendingBytes == nil || ownPublishedFailure,
+        guard chatPendingBytes == nil || (retiring == nil && ownPublishedFailure),
               (chatWriteBaselineInitialized || read.bytes == nil || ownPublishedFailure) &&
               (read.bytes == expectedBytes || ownPublishedFailure) else {
             throw ProjectStoreError.externalModification
@@ -5120,16 +5164,22 @@ extension ProjectStore {
         do {
             try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists,
                                      beforeRename: {
+                if let retiring { try requireRetirement(retiring) }
                 try verifyUnchangedManifest()
                 guard try readChatState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
+                if retiring != nil { try Task.checkCancellation() }
             }, afterRename: { published = true }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: rootFD, bytes: data) }
             }
             try afterPublication?()
+            if retiring != nil { try confirmRetirement("quick-chat.json", bytes: data) }
         } catch {
             // A failure before rename leaves any preceding unacknowledged write intact.
-            if published { chatPendingBytes = data; chatPendingBaseRevision = expectedRevision }
+            if published {
+                chatPendingBytes = data; chatPendingBaseRevision = expectedRevision
+                if retiring != nil { throw UnconfirmedRetirement(cause: error) }
+            }
             throw error
         }
         chatValidatedBytes = data; chatWriteBaselineInitialized = true
@@ -5187,6 +5237,7 @@ extension ProjectStore {
     }
     func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64,
                                token: QuickCreationWriteToken, skipUnchanged: Bool = false,
+                               retiring: HistoryRetirement? = nil,
                                beforeWrite: (@Sendable () throws -> Void)? = nil,
                                beforeRename: (@Sendable () throws -> Void)? = nil,
                                afterPublication: (@Sendable () throws -> Void)? = nil) throws -> QuickCreationWriteToken {
@@ -5199,7 +5250,7 @@ extension ProjectStore {
             pending?.revision == previous.revision
         // A later reader may match the disk bytes but cannot acknowledge
         // or replace another writer's still-unconfirmed publication.
-        if pending != nil && !ownPublishedFailure {
+        if pending != nil && (retiring != nil || !ownPublishedFailure) {
             throw ProjectStoreError.externalModification
         }
         guard token.storeID == quickStoreID, token.revision == expectedRevision,
@@ -5215,7 +5266,7 @@ extension ProjectStore {
         // A controller flush is also a close-time ownership check. Only elide
         // the write after checking the original bytes and the owner's revision.
         // A pending publish still needs its durability/acknowledgment path.
-        if skipUnchanged, pending == nil, afterPublication == nil {
+        if skipUnchanged, retiring == nil, pending == nil, afterPublication == nil {
             value.revision = previous.revision
             // Swift equality folds canonically equivalent strings. Keep raw edits.
             if value == previous, try encoder.encode(value) == encoder.encode(previous) {
@@ -5241,17 +5292,21 @@ extension ProjectStore {
                 try ProjectFiles.publish(in: rootFD, name: "quick-creation.json", replacing: exists,
                                          beforeRename: {
                     try beforeRename?()
+                    if let retiring { try requireRetirement(retiring) }
                     try verifyUnchangedManifest()
                     guard try readQuickCreationState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
+                    if retiring != nil { try Task.checkCancellation() }
                 }, afterRename: { published = true }) { fd in
                     try beforeWrite?()
                     try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 }
                 try afterPublication?()
+                if retiring != nil { try confirmRetirement("quick-creation.json", bytes: data) }
             } catch {
                 // A failed temporary write must not replace a previous pending receipt.
                 if published {
                     quickPendingPublication = (token.ownerID, expectedRevision, token.bytes, data, value.revision)
+                    if retiring != nil { throw UnconfirmedRetirement(cause: error) }
                 }
                 throw error
             }

@@ -110,7 +110,12 @@ public final class ModelLibraryModel {
         acquisitionRequest = nil; workspace = "resources"; selectedResource = resource.id
     }
     public var isPresented = false {
-        didSet { if oldValue && !isPresented { selectionGeneration = UUID() } }
+        didSet {
+            if oldValue && !isPresented {
+                cancelLocalInspection()
+                selectionGeneration = UUID()
+            }
+        }
     }
     public var workspace = "resources"
     public var resourceSearch = ""
@@ -153,13 +158,38 @@ public final class ModelLibraryModel {
     public private(set) var localFileSelection: ModelLocalFileSelection?
     public private(set) var localFileChoices: [ModelLocalFileSelection] = []
     @ObservationIgnored private var localInspectionID = UUID()
+    @ObservationIgnored private var localInspection: Task<[ModelLocalFileSelection], any Error>?
     // The recovery sheet can inspect several folders during one presentation.
     @ObservationIgnored private var reuseOfferID = UUID()
-    public func selectLocalCandidate(_ catalogID: String) {
+    struct LocalCandidateOption: Identifiable {
+        let id: String
+        let title: String
+        let selection: ModelLocalFileSelection
+    }
+    var localCandidateOptions: [LocalCandidateOption] {
+        let grouped = Dictionary(grouping: localFileChoices, by: \.catalogID)
+        return localFileChoices.map { choice in
+            let title = catalog.first { $0.id == choice.catalogID }?.title ?? choice.catalogID
+            guard choice.isForeignInstallation, let matches = grouped[choice.catalogID], matches.count > 1 else {
+                return LocalCandidateOption(id: choice.catalogID, title: title, selection: choice)
+            }
+            let name = choice.directory.lastPathComponent
+            return LocalCandidateOption(id: localInspectionID.uuidString + "/" + choice.catalogID + "/" + name,
+                title: title + " · " + name, selection: choice)
+        }
+    }
+    var selectedLocalCandidateID: String {
+        guard let selected = localFileSelection else { return "" }
+        return localCandidateOptions.first {
+            $0.selection.catalogID == selected.catalogID && $0.selection.directory == selected.directory
+        }?.id ?? ""
+    }
+    public func selectLocalCandidate(_ id: String) {
         guard globalOperation == nil else { return }
-        localFileSelection = localFileChoices.first { $0.catalogID == catalogID }
+        localFileSelection = localCandidateOptions.first { $0.id == id }?.selection
     }
     public func clearLocalDraft() {
+        cancelLocalInspection()
         guard globalOperation == nil else { return }
         localInspectionID = UUID(); localFileChoices = []; localFileSelection = nil
     }
@@ -170,6 +200,31 @@ public final class ModelLibraryModel {
         return localInspectionID
     }
     func isCurrentLocalInspection(_ intent: UUID) -> Bool { localInspectionID == intent }
+
+    // Only the pending inspection belongs to the draft. Confirmed additions
+    // and installation leases have independent owners.
+    private func cancelLocalInspection() {
+        localInspection?.cancel()
+        localInspection = nil
+    }
+
+    private func inspectCandidates(at url: URL, catalogID: String?, revision: String?,
+        validatePrepared: (@Sendable (URL) async throws -> ModelReference)?) async throws -> [ModelLocalFileSelection] {
+        try Task.checkCancellation()
+        cancelLocalInspection()
+        let job = Task { [library] in
+            try await library.inspectLocalCandidates(at: url, catalogID: catalogID, revision: revision,
+                validatePrepared: validatePrepared)
+        }
+        localInspection = job
+        let result = await withTaskCancellationHandler { await job.result } onCancel: { job.cancel() }
+        // A replacement can start while the cancelled validator is draining.
+        guard localInspection == job else { throw CancellationError() }
+        localInspection = nil
+        try Task.checkCancellation()
+        return try result.get()
+    }
+
     public var errorMessage: String? {
         didSet {
             errorCode = nil; errorArguments = [:]; issueVersion = UUID()
@@ -419,7 +474,7 @@ public final class ModelLibraryModel {
             let route = target.flatMap { Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) }
             guard target == nil || route != nil else { throw ModelLibraryError.unsupportedLocalFiles }
             let requested = route?.id ?? (reuse.catalogIDs.count == 1 ? reuse.catalogIDs.first : nil)
-            let found = try await library.inspectLocalCandidates(at: originals ?? reuse.source,
+            let found = try await inspectCandidates(at: originals ?? reuse.source,
                 catalogID: requested, revision: route?.revision, validatePrepared: originals == nil ? nil : preparedValidator)
             guard current() else { return }
             let choices = found.filter {
@@ -740,6 +795,7 @@ public final class ModelLibraryModel {
     }
 
     public func stop() {
+        cancelLocalInspection()
         pendingReturns.removeAll()
         observationGeneration = UUID(); observation?.cancel(); observation = nil
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
@@ -886,7 +942,7 @@ public final class ModelLibraryModel {
     }
 
     public func chooseLocalFiles(catalogID: String? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {
-        guard !isChoosingLocation, acceptsResult(), let intent = beginLocalInspection() else { return }
+        guard !Task.isCancelled, !isChoosingLocation, acceptsResult(), let intent = beginLocalInspection() else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
         panel.identifier = NSUserInterfaceItemIdentifier("D.Models.Originals")
@@ -901,13 +957,13 @@ public final class ModelLibraryModel {
     }
     func chooseLocalFiles(at url: URL, catalogID: String? = nil, revision: String? = nil,
                           inspectionID: UUID? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {
-        guard globalOperation == nil, let intent = inspectionID ?? beginLocalInspection(),
+        guard !Task.isCancelled, globalOperation == nil, let intent = inspectionID ?? beginLocalInspection(),
               localInspectionID == intent else { return }
         do {
-            let choices = try await library.inspectLocalCandidates(at: url, catalogID: catalogID, revision: revision, validatePrepared: preparedValidator)
+            let choices = try await inspectCandidates(at: url, catalogID: catalogID, revision: revision, validatePrepared: preparedValidator)
             guard localInspectionID == intent, !Task.isCancelled, acceptsResult() else { return }
             localFileChoices = choices
-            if choices.count == 1 { localFileSelection = choices[0] }
+            localFileSelection = choices.count == 1 ? choices[0] : nil
         } catch { if localInspectionID == intent, !Task.isCancelled, acceptsResult() { report(error, context: managementText("importFailed")) } }
     }
     public func chooseLocalTextEncoder(acceptsResult: @MainActor () -> Bool = { true }) async {
@@ -1029,7 +1085,7 @@ public final class ModelLibraryModel {
     /// Inspect the exact existing source for the shared confirmation form. No copy,
     /// preparation, registration or model selection occurs until that form submits.
     func beginCopyExisting(_ id: ModelID, acceptsResult: @MainActor () -> Bool) async {
-        guard !isChoosingLocation, globalOperation == nil, !hasActiveWork, acceptsResult(),
+        guard !Task.isCancelled, !isChoosingLocation, globalOperation == nil, !hasActiveWork, acceptsResult(),
               let intent = beginLocalInspection() else { return }
         isChoosingLocation = true
         defer { isChoosingLocation = false }
@@ -1043,7 +1099,7 @@ public final class ModelLibraryModel {
                 throw WorkflowIssue("Model file record changed.", code: "modelManagement.recordChanged")
             }
             let record = resource.record
-            let choices = try await library.inspectLocalCandidates(at: directory, catalogID: record.catalogID,
+            let choices = try await inspectCandidates(at: directory, catalogID: record.catalogID,
                 revision: record.revision, validatePrepared: preparedValidator)
             let latest = await library.snapshot()
             guard localInspectionID == intent, !Task.isCancelled, acceptsResult() else { return }
