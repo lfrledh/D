@@ -8,6 +8,8 @@
 
 [批准计划](tasks/D-1.0-nonvisual-r4.zh-CN.md) · [逐项结果](tasks/D-1.0-nonvisual-r4-results.zh-CN.md) · [两种模型演练及复建](investigations/D-1.0-NONVISUAL-R4/README.md) · [七项接口及可转交文字](tasks/D-1.0-nonvisual-r4-claude.zh-CN.md)。真实首发目录仍 20 项，预览不含演练权重。默认思考策略不变。视觉和用户体验决策由产品方与 Claude 另行处理，暂不启动前端任务。
 
+**停在独立验收。** 1608 同包四条开发机替代路径已走通，干净 Mac 和原标识升级仍缺独立环境。两个新模型仅在隔离签名包中演练。回退保留定义，仅撤供，不能用旧程序直接开启新增安装索引。启动首键空库 P95 2.528 秒、五安装 10.595 秒，近 1 MiB 单键读回中位 218 毫秒。后两项未达目标。桌面和旧包未切换，本轮测试实例已关闭。
+
 ## 历史交付 · D-1.0-NONVISUAL-R3
 
 2026-12-19 · 开发线 `codex/ui-consolidated-20261020`，交接 a29c5994，产品 `e86016638dc989a00813129f1ca369f1dfdae1c5`，只推开发线。**试用版 2026.12.19-0313** 在外盘 `D-Development/AgentTrials/D-REL-01/run-20261218-nonvisual-r3/candidates/e86016638dc989a00813129f1ca369f1dfdae1c5/D.app`。单独打开该包，在应用内新建项目。独立 QA 容器，旧版关联不变，0207 回退保留。
