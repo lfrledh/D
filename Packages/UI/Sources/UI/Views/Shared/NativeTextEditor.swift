@@ -198,7 +198,7 @@ struct NativeTextEditor: NSViewRepresentable {
                     height = range.upperBound
                 } else {
                     cappedPrefix = nil
-                    let text = editor.string as NSString
+                    let text: NSString = editor.textStorage?.mutableString ?? (editor.string as NSString)
                     // Check a bounded prefix at a paragraph boundary before measuring the whole draft.
                     let search = NSRange(location: 0, length: min(text.length, 2048))
                     let newline = text.range(of: "\n", options: .backwards, range: search)

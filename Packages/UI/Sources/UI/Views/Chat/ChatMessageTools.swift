@@ -66,7 +66,7 @@ enum ChatMessageMenuOrganization {
             : [["sources", "details", "view-raw"],
                ["new-candidate", "reproduce", "adopt-partial", "adopt", "compare", "candidates", "versions"],
                ["favorite", "context"],
-               ["copy", "copy-raw", "quote"] + speech + ["fork", "save", "artifact", "fields", "workflow"]]
+               ["copy", "copy-raw", "quote"] + speech + ["fork", "save", "artifact", "fields", "workflow", "transfer-image"]]
         let visible = groups.flatMap { $0 }.compactMap { id in commands.first { $0.id == id } }
         return ChatActionMenuItem.grouped(visible, ids: groups)
     }

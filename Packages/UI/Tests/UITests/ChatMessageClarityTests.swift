@@ -6,6 +6,17 @@ import Testing
 
 @Suite("Message clarity boundaries", .serialized) @MainActor
 struct ChatMessageClarityTests {
+    @Test func completedAnswerTransferSurvivesMenuOrganization() {
+        var calls = 0
+        let command = ChatActionMenuItem(id: "transfer-image", title: "Transfer") { calls += 1 }
+        let entries = ChatMessageMenuOrganization.organize([command], user: false)
+        #expect(entries.map(\.id) == ["transfer-image"])
+        entries.first?.action?()
+        #expect(calls == 1)
+        #expect(ChatMessageMenuOrganization.organize([command], user: true).isEmpty)
+        #expect(ChatMessageMenuOrganization.organize([], user: false).isEmpty)
+    }
+
     @Test func fittingMessageToolsExposeOnlyCurrentVariant() async throws {
         let messageID = UUID()
         var shown = Set<String>()
