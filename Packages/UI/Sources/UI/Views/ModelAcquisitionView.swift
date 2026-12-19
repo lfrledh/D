@@ -40,8 +40,11 @@ struct ModelAcquisitionView: View {
     let request: ModelLibraryModel.AcquisitionRequest
     let returningToPicker: Bool
     let stayInManager: () -> Void
+    let didChooseTarget: () -> Void
     @State private var agreed = false
-    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false, stayInManager: @escaping () -> Void = {}) {
+    init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false, stayInManager: @escaping () -> Void = {},
+         didChooseTarget: @escaping () -> Void = {}) {
+        self.didChooseTarget = didChooseTarget
         self.stayInManager = stayInManager
         self.returningToPicker = returningToPicker
         self.model = model
@@ -297,8 +300,8 @@ struct ModelAcquisitionView: View {
                 guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id))) else { return }
             }
             guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false,
-                  model.snapshot?.connectedRootID != nil, model.rootURL?.standardizedFileURL == root.standardizedFileURL else { return }
-            await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly)
+                  model.isConnectedRoot(root) else { return }
+            await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly, didChooseTarget: didChooseTarget)
         }
     }
     private func viewResource(_ resource: ModelResource) {

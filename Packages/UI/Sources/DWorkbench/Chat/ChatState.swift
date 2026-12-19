@@ -95,6 +95,13 @@ public struct ChatAttempt: Codable, Sendable, Equatable, Identifiable {
         return copy
     }
 
+    /// Plain legacy transcripts have no structured response. Once a channel
+    /// boundary is known, absence of an answer never means "use the raw bytes".
+    public var answerBody: String {
+        guard let response else { return rawText }
+        return response.finalText ?? ""
+    }
+
     public var permitsAnswerUse: Bool {
         status != .running && status != .saving && languageEnd?.inspectionOnly != true &&
         languageEnd?.cause != .unknown && response?.toolCalls.isEmpty != false &&

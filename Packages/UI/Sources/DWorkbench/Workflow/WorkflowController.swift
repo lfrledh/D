@@ -446,13 +446,21 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             } catch is CancellationError where source !== target && !existed {
                 return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
             } catch where source !== target {
-                if assetLibraryOwner == owner { await refreshAssets() }
+                // A retained copy is discoverable, but an external metadata
+                // revision is not a valid new baseline for our local undo stack.
+                await refreshAvailableAssets(instanceID: owner.instanceID)
                 return .failed(request, WorkflowIssue.presentation(for: error) ?? stale, copyRetained: true)
             }
             await refreshAssets()
             return .saved(request, destination: copy, reused: source === target || existed)
         } catch is CancellationError { return .cancelled(request) }
-        catch { return .failed(request, WorkflowIssue.presentation(for: error) ?? stale) }
+        catch {
+            let cause = WorkflowIssue.presentation(for: error) ?? stale
+            let retained = source !== target && (cause.code == "workflow.issue.collectionCopyRetained" ||
+                cause.arguments?["copyRetained"] == "true")
+            if retained { await refreshAvailableAssets(instanceID: request.instanceID) }
+            return .failed(request, cause, copyRetained: retained)
+        }
     }
     private var copyingCollection = false
 
@@ -896,10 +904,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         if createdGraph { addBlankGraph() }
         var node = makeNewNode(op.definition)
         if WorkflowModelRoutes.isLanguage(operationID) { node.dataConfiguration = .init(schema: .text) }
-        if let modelID {
-            node.parameters["modelID"] = .text(modelID)
-            if !modelID.isEmpty { node.selectedFromDefault = true }
-        }
+        if let modelID { node.parameters["modelID"] = .text(modelID) }
         edit { graph in
             graph.nodes.append(node)
             graph.layout.append(.init(nodeID: node.id,
@@ -1273,11 +1278,15 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
               let previous = node.parameters["modelID"]?.string else { return nil }
         return .init(graphID: graph.id, nodeID: node.id, operationID: node.operationID, kind: kind,
                      previousIdentity: previous, scope: scope, editToken: graphEditToken,
-                     canFollowDefault: !previous.isEmpty && node.selectedFromDefault == true &&
-                        !(isRunning && editingOriginalID == scope.rootID))
+                     canFollowDefault: !previous.isEmpty && node.selectedFromDefault == true)
     }
     public func isCurrent(_ target: WorkflowModelSelectionTarget) -> Bool {
         modelSelectionTarget(nodeID: target.nodeID) == target
+    }
+    // Starting a run does not change the identity of the selected node.
+    // Do not permit a pending replacement to unlock its frozen selection.
+    public func allowsSelection(_ target: WorkflowModelSelectionTarget) -> Bool {
+        isCurrent(target) && !(target.canFollowDefault && isRunning && editingOriginalID == target.scope?.rootID)
     }
     /// The inspector action means the exact choice that was shown, even when a
     /// new installation or preference arrives without changing the graph.
@@ -1294,6 +1303,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
 
     public func bindModel(_ identity: String, to target: WorkflowModelSelectionTarget) {
         guard isCurrent(target) else { reportIssue(.init("目标节点已改变，模型未绑定到其他节点。", code: "workflow.controller.modelTargetChanged")); return }
+        guard allowsSelection(target) else {
+            reportIssue(.init("A fixed model node cannot change model identity.", code: "workflow.model.fixedIdentity"))
+            return
+        }
         do { try target.validateSelection(identity) }
         catch { reportIssue(error as? WorkflowIssue ?? .init(error.localizedDescription, code: "workflow.node.prepare.identityMismatch")); return }
         guard identity != target.previousIdentity else { return }
@@ -1316,7 +1329,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
     }
     public func followDefault(_ target: WorkflowModelSelectionTarget) {
-        guard isCurrent(target), target.canFollowDefault else { return }
+        guard allowsSelection(target), target.canFollowDefault else { return }
         edit { graph in
             guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
             graph.nodes[i].parameters["modelID"] = .text("")

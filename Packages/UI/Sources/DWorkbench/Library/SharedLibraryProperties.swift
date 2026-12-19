@@ -154,6 +154,9 @@ public struct SharedLibraryAssetFacts: Sendable, Equatable {
 
 /// Read-only registered facts; no pin, import, media decode, or graph mutation.
 public struct ProjectAssetMetadataSnapshot: Sendable, Equatable {
+    public var isLanguageOutput: Bool {
+        asset.mediaType == WorkflowTextResponseFile.mediaType || record?.metadata["textResponse.v1"] != nil
+    }
     public let projectID: UUID
     public let instanceID: UUID
     public let projectName: String

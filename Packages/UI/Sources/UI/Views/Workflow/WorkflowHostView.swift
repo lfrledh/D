@@ -344,7 +344,12 @@ struct WorkflowHostView: View {
             let response = await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow,
                                                               cancelResponse: .alertThirdButtonReturn)
             guard session.workflow === controller, version == controller.destinationVersion else { return }
-            if response == .alertSecondButtonReturn { await session.forgetWorkflowDestination(); return }
+            if response == .alertSecondButtonReturn {
+                if !(await session.forgetWorkflowDestination()), session.workflow === controller, let message = session.errorMessage {
+                    controller.reportIssue(.init(message, code: session.errorCode, arguments: session.errorArguments))
+                }
+                return
+            }
             guard response == .alertFirstButtonReturn else { return }
         }
         let remember = NSButton(checkboxWithTitle: workflowText(languageStore, "workflow.export.remember"), target: nil, action: nil)

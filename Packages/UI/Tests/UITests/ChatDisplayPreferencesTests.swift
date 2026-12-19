@@ -8,6 +8,18 @@ import Testing
 
 @Suite("Chat display preferences")
 @MainActor struct ChatDisplayPreferencesTests {
+    @Test func liveThoughtAppendResetAndResizeMatchFreshLayout() {
+        let joined = ChatSelectableText.GrowingLayout()
+        let sample = String(repeating: "abc 中文 e\u{301}\n", count: 600)
+        for (part, size, width) in [(sample, 14.0, 480.0), (sample + "🛠", 14, 480),
+                                    (sample + "🛠️ extended", 14, 322), ("e", 14, 220),
+                                    ("e\u{301}", 14, 220), ("é", 17, 220), ("other", 17, 220)] {
+            let result = joined.fit(part, pointSize: size, width: width)
+            let initial = ChatSelectableText.GrowingLayout()
+            #expect(result == initial.fit(part, pointSize: size, width: width))
+        }
+    }
+
     @Test func queuedWhitespaceFocusRespectsLatestDisabledState() async throws {
         let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 100),

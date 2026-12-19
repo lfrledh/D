@@ -150,11 +150,18 @@ public struct DualWorkbenchView: View {
     @State private var pendingPicture: PendingPicture?
     @State private var pictureConfirmation: PendingPicture?
 
-    private func showPicturePrompt(_ text: String) {
+    private func showPicturePrompt(_ text: String, messageID: UUID?) {
         guard entry == .quick, controlsEnabled, quick.category == .text, !quickOwnerIsChanging,
               !quick.isRunning, !quick.isImporting, quick.pendingSaveRunID == nil, quick.saveIssue == nil,
-              let chat, let session = chat.selectedSession, !text.isEmpty,
-              ChatImageSuggestion.prompt(session.draft) == text else { return }
+              let chat, let session = chat.selectedSession, !text.isEmpty else { return }
+        if let messageID {
+            guard let message = session.messages.first(where: { $0.id == messageID && $0.role == .assistant }),
+                  let attempt = chat.transcriptAttempt(message.attemptID, in: session), attempt.status == .completed,
+                  attempt.languageEnd?.interrupted != true, ChatContextCommands.canAdopt(attempt, in: chat),
+                  ChatMessageContent.answerText(message: message, attempt: attempt,
+                      selectedAnswer: session.selectedAnswer(messageID: messageID)).utf8.elementsEqual(text.utf8)
+            else { return }
+        } else if ChatImageSuggestion.prompt(session.draft) != text { return }
         pendingPicture = nil
         let request = PendingPicture(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
             session: session, temporary: chat.isTemporary, intent: navigationIntent,
@@ -1043,6 +1050,7 @@ public struct DualWorkbenchView: View {
         .workbenchSheet(isPresented: Binding(get: { library.isPresented }, set: { library.isPresented = $0 }), title: workflowText(language, library.workspace == "downloads" ? "modelManagement.downloadTitle" : "modelManagement.modelTitle"), size: .init(download: true), positionID: library.workspace == "downloads" ? "downloads" : "models", onDismiss: restoreLibraryIfNeeded) {
             ModelLibraryView(model: library)
                 .startModelPicker(returnAfterDownload: returnToLibrary && modelPickerCategory != nil,
+                                  didChooseTarget: { returnToLibrary = false },
                                   recommend: entry == .quick && library.selectionAction == nil ? {
                     openModelChoices(quick.category)
                     libraryVisible = false
@@ -1754,23 +1762,36 @@ public struct DualWorkbenchView: View {
             let configuration = chat?.selectedSession?.configuration, intent = navigationIntent, sourceEntry = entry
             let identity = quickModelIdentity, presentation = controller.textPresentation, category = controller.category
             let selectedOperation = category == .text && presentation == .chat ? configuration?.operationID ?? draft?.node.operationID : draft?.node.operationID
-            let matchesDraft = sourceEntry == .quick && !temporary && selectedOperation == id && identity == modelID
+            let conversation = category == .text && presentation == .chat
+            let matchesDraft = selectedOperation == id && identity == modelID
+            let canReturn = sourceEntry == .quick && !temporary && !controller.isRunning &&
+                owner.supportsQuick(operationID: id, identity: modelID, category: category, conversation: conversation)
+            let attachments = chat?.selectedSession?.attachments
+            let pendingSpeech = chat?.selectedSession?.pendingSpeechDraft
+            let title = workspaceDisplayName(selectionModel) + " · " +
+                (conversation ? chat?.selectedSession?.title ?? CommonText.chat.text(language)
+                              : workflowText(language, "quick.category.\(category.rawValue)"))
             let isCurrent: @MainActor () -> Bool = {
                 !quickOwnerIsChanging && !temporaryChatChanging && selectionModel.projectSession === owner && owner.currentStore === store && quick === controller
                     && temporary == usesTemporaryChat && controller.draft == draft && quickModelIdentity == identity
                     && chat?.selectedSession?.draft == currentMessage
+                    && chat?.selectedSession?.attachments == attachments && chat?.selectedSession?.pendingSpeechDraft == pendingSpeech
+                    && !controller.isRunning && (!conversation || chat?.isBusy != true)
                     && chat?.state.selectedSessionID == selectedChatID && chat?.selectedSession?.configuration == configuration
                     && navigationIntent == intent && entry == sourceEntry && controller.textPresentation == presentation && controller.category == category
             }
             presentLibraryDestination(.modelSelection {
-                if matchesDraft {
+                if canReturn {
                     Task {
-                        await library.requestNodeAcquisition(operationID: id, identity: modelID, title: value.item.title, isCurrent: isCurrent) { installation, authorized in
+                        await library.requestNodeAcquisition(operationID: id, identity: modelID, title: title, isCurrent: isCurrent) { installation, authorized in
                             guard authorized(), isCurrent() else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                             _ = try await owner.selectWorkflowInstallation(id: installation) { choice in
                                 guard authorized(), isCurrent(), choice.id == modelID, choice.kind == kind else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                             }
-                            // The draft already names this exact variant. Do not select a different draft or infer.
+                            // Explicit return is allowed to choose a new model, never to submit.
+                            // Reconnecting the same variant must preserve the current parameters.
+                            if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation) }
+                            returnToLibrary = false
                         }
                     }
                 } else { library.requestAcquisition(catalogIDs: [catalog.id]) }

@@ -703,8 +703,8 @@ public enum ChatGenerationPhase: String, Sendable {
                 return try .init(kind: .message, id: id, version: answer.assetID.uuidString, text: answer.text)
             }
             guard let attempt = session.attempts.first(where: { $0.id == message.attemptID }),
-                  attempt.permitsAnswerUse, !attempt.rawText.isEmpty else { throw WorkflowIssue("请等待回答结束或停止后再选择引用。", code: "chat.error.quoteBusy") }
-            return try .init(kind: .message, id: id, version: attempt.id.uuidString + ":partial", text: attempt.response?.finalText ?? attempt.rawText)
+                  attempt.permitsAnswerUse, !attempt.answerBody.isEmpty else { throw WorkflowIssue("请等待回答结束或停止后再选择引用。", code: "chat.error.quoteBusy") }
+            return try .init(kind: .message, id: id, version: attempt.id.uuidString + ":partial", text: attempt.answerBody)
         }
     }
     /// Explicitly publish a selection; source text and prior answer versions stay unchanged.
@@ -873,7 +873,8 @@ public enum ChatGenerationPhase: String, Sendable {
         let snapshot: String?
         var document: ChatDocumentSnapshot?
         if reference.kind == .text {
-            let bytes = try await store.workflowData(reference)
+            let content = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
+            let bytes = try content.ordinaryData(requireComplete: true)
             guard bytes.count <= 524_288, let text = String(data: bytes, encoding: .utf8) else { throw WorkflowIssue("TXT/MD 来源必须是不超过512KiB的 UTF-8。", code: "chat.error.textSourceLimit") }
             snapshot = text
         } else if reference.kind == .document {
@@ -906,6 +907,10 @@ public enum ChatGenerationPhase: String, Sendable {
 
     /// The caller resolves only an explicitly opened/authorized project instance.
     /// Copying keeps the original asset immutable and uses the existing Store provenance.
+    private func checkAttachmentTransfer(_ reference: WorkflowAssetReference, from source: ProjectStore) async throws {
+        if source !== store { try await source.validateChatTransfer(reference) }
+    }
+
     public func addSharedAttachment(_ reference: WorkflowAssetReference, from source: ProjectStore,
                                     name: String, sessionID: UUID) async throws -> UUID {
         try requireEditableAttachments(sessionID)
@@ -913,7 +918,9 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("This attachment needs an explicit conversion first.", code: "chat.error.attachmentNeedsConversion")
         }
         let activity = try beginExternalActivity(); defer { endExternalActivity(activity) }
-        let copied = source === store ? reference : try await store.copyWorkflowAsset(reference, from: source)
+        try await checkAttachmentTransfer(reference, from: source)
+        try requireEditableAttachments(sessionID)
+        let copied = source === store ? reference : try await store.copyWorkflowAsset(reference, from: source, forChat: true)
         try Task.checkCancellation()
         return try await addAttachment(copied, name: name, sessionID: sessionID)
     }
@@ -939,12 +946,13 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         let activity = try beginExternalActivity()
         defer { endExternalActivity(activity) }
+        for item in items { try await checkAttachmentTransfer(item.reference, from: item.source) }
         var captured: [ChatAttachment] = []
         for item in items {
             try checkDestination()
             let local: WorkflowAssetReference
             if item.source === store { local = item.reference }
-            else { local = try await store.copyWorkflowAsset(item.reference, from: item.source) }
+            else { local = try await store.copyWorkflowAsset(item.reference, from: item.source, forChat: true) }
             try checkDestination()
             captured.append(try await captureAttachment(local, name: item.name, ocr: false))
         }
@@ -1010,6 +1018,7 @@ public enum ChatGenerationPhase: String, Sendable {
         defer { source.knowledgeCopies.remove(operation); destination.knowledgeCopies.remove(operation) }
         try Task.checkCancellation()
         let sourceReference = document.material.reference
+        try await source.store.validateChatTransfer(sourceReference)
         let copied: WorkflowAssetReference
         let sourceArchive = try await source.store.workflowState().archive
         let destinationArchive = try await destination.store.workflowState().archive
@@ -1027,7 +1036,7 @@ public enum ChatGenerationPhase: String, Sendable {
             _ = try await destination.store.workflowData(original.reference)
             copied = original.reference
         } else {
-            copied = try await destination.store.copyWorkflowAsset(sourceReference, from: source.store)
+            copied = try await destination.store.copyWorkflowAsset(sourceReference, from: source.store, forChat: true)
         }
         try Task.checkCancellation()
         guard allowsSubmission(), destination.allowsSubmission(),
@@ -1355,7 +1364,7 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("运行中或待处理工具的回答不能作为人工正文采用。", code: "chat.error.cannotAdoptRunning")
         }
         var choices = session.contextChoices ?? .init()
-        let original = attempt.response?.finalText ?? attempt.rawText
+        let original = attempt.answerBody
         let verifiedOrigin: ChatTextRevision.Origin? = origin == .partialAccepted
             ? (text == original && attempt.status != .completed ? .partialAccepted : nil)
             : (text != original ? .edited : nil)
@@ -2686,7 +2695,7 @@ public enum ChatGenerationPhase: String, Sendable {
             let body: String
             if let answer = session.selectedAnswer(messageID: message.id) { body = answer.text
             } else if let id = message.attemptID, let attempt = session.attempts.first(where: { $0.id == id }) {
-                body = attempt.response?.finalText ?? attempt.rawText
+                body = attempt.answerBody
             } else { body = message.text }
             return markdown ? "## \(message.role == .user ? labels.user : labels.assistant)\n\n\(body)" : "\(message.role == .user ? labels.user : labels.assistant):\n\(body)"
         }.joined(separator: "\n\n")

@@ -27,7 +27,7 @@ import SwiftUI
         chat.isLoaded && !session.archived && session.contextChoices?.deletedAt == nil &&
         !chat.isRunning && chat.pendingSaveAttemptID == nil && chat.saveIssue == nil &&
         attempt.sessionID == session.id && attempt.status != .running && attempt.status != .saving &&
-        !(attempt.response?.finalText ?? attempt.rawText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !attempt.answerBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         session.messages.contains(where: { $0.id == attempt.assistantMessageID && $0.attemptID == attempt.id })
     }
 
@@ -414,7 +414,7 @@ struct ChatComparisonPanel: View {
                 }
             }
             ScrollView {
-                Text(attempt.response?.finalText ?? attempt.rawText).textSelection(.enabled)
+                Text(attempt.answerBody).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 120, maxHeight: 260)
             if let issue = attempt.issue {

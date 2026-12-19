@@ -232,7 +232,42 @@ struct ChatSelectableText: NSViewRepresentable {
     let text: String
     let pointSize: CGFloat
     let color: NSColor
+    var growing = false
+
+    /// One measurement tree for the transient disclosure, independent of the
+    /// live selection and of LazyVStack's actual width. TextKit can invalidate
+    /// the trailing paragraph without relaying out every completed paragraph.
+    @MainActor final class GrowingLayout {
+        private let storage = NSTextStorage()
+        private let manager = NSLayoutManager()
+        private let container = NSTextContainer(size: .zero)
+        private var pointSize: CGFloat?
+        init() {
+            container.lineFragmentPadding = 0
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+        }
+        func fit(_ text: String, pointSize: CGFloat, width: CGFloat) -> CGSize {
+            let value = text as NSString
+            let start = storage.length
+            let appending = self.pointSize == pointSize && value.length >= start &&
+                value.compare(storage.string, options: .literal, range: NSRange(location: 0, length: start)) == .orderedSame
+            if !appending || value.length != start {
+                let addition = NSAttributedString(string: appending ? value.substring(from: start) : text,
+                    attributes: [.font: NSFont.systemFont(ofSize: pointSize)])
+                if appending { storage.append(addition) } else { storage.setAttributedString(addition) }
+                self.pointSize = pointSize
+            }
+            if container.size.width != width {
+                container.size = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+            }
+            manager.ensureLayout(for: container)
+            let used = manager.usedRect(for: container)
+            return CGSize(width: ceil(used.width), height: ceil(used.height))
+        }
+    }
     final class NativeText: NSTextView {
+        var growingLayout: GrowingLayout?
         override var intrinsicContentSize: NSSize {
             NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
         }
@@ -259,7 +294,13 @@ struct ChatSelectableText: NSViewRepresentable {
         return view
     }
     func updateNSView(_ view: NativeText, context: Context) {
-        if view.string != text { view.string = text }
+        if growing, let storage = view.textStorage, storage.length > 0,
+           (text as NSString).length > storage.length,
+           (text as NSString).compare(storage.string, options: .literal,
+                                      range: NSRange(location: 0, length: storage.length)) == .orderedSame {
+            storage.append(NSAttributedString(string: (text as NSString).substring(from: storage.length),
+                                             attributes: [.font: NSFont.systemFont(ofSize: pointSize), .foregroundColor: color]))
+        } else if growing ? !view.string.utf8.elementsEqual(text.utf8) : view.string != text { view.string = text }
         let font = NSFont.systemFont(ofSize: pointSize)
         if view.font != font { view.font = font }
         if view.textColor != color { view.textColor = color }
@@ -267,6 +308,11 @@ struct ChatSelectableText: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NativeText, context: Context) -> CGSize? {
         let width = proposal.width ?? CGFloat.greatestFiniteMagnitude
         guard width > 0, width.isFinite else { return .zero }
+        if growing {
+            let layout = nsView.growingLayout ?? GrowingLayout()
+            nsView.growingLayout = layout
+            return layout.fit(text, pointSize: pointSize, width: width)
+        }
         let storage = NSTextStorage(attributedString: nsView.attributedString())
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude))
@@ -290,7 +336,7 @@ struct ChatSelectableText: NSViewRepresentable {
     var body: some View {
         if !preview.text.isEmpty {
             DisclosureGroup(title, isExpanded: $expanded) {
-                ChatSelectableText(text: preview.text, pointSize: pointSize, color: .labelColor)
+                ChatSelectableText(text: preview.text, pointSize: pointSize, color: .labelColor, growing: true)
             }
             .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             .accessibilityIdentifier("chat-live-reasoning")

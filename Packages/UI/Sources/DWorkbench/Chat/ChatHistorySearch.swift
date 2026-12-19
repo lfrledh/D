@@ -60,7 +60,7 @@ public enum ChatHistorySearch {
                 }
                 messageText(message.text, version: message.role == .assistant ? .original : nil)
                 if message.role == .assistant, let id = message.attemptID, let attempt = attempts[id] {
-                    let body = attempt.response?.finalText.flatMap { $0.isEmpty ? nil : $0 } ?? attempt.rawText
+                    let body = attempt.answerBody
                     messageText(body, version: .original)
                 }
                 for attachment in message.attachments {
@@ -86,6 +86,6 @@ public enum ChatHistorySearch {
         if hit.kind == .attachment { return message.attachments.contains { $0.name == hit.sourceText || $0.textSnapshot == hit.sourceText } }
         if message.text == hit.sourceText { return true }
         guard let attempt = session.attempts.first(where: { $0.id == hit.attemptID }) else { return false }
-        return (attempt.response?.finalText.flatMap { $0.isEmpty ? nil : $0 } ?? attempt.rawText) == hit.sourceText
+        return attempt.answerBody == hit.sourceText
     }
 }

@@ -201,7 +201,7 @@ public enum ChatInterchange {
                       attempt.assistantMessageID == message.id else {
                     throw ChatInterchangeError.invalid("Selected assistant message has no matching attempt.", code: "chat.interchange.reason.matchingAttemptMissing")
                 }
-                body = attempt.response?.finalText ?? attempt.rawText
+                body = attempt.answerBody
             } else {
                 body = message.text
             }

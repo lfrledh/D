@@ -98,7 +98,7 @@ enum WorkflowTemplate {
                 return (text, nil)
             }
             let reference = try WorkflowExecution.asset(input, kind: .text, port: port, node: context.node)
-            let text = try await services.readText(reference)
+            let text = try await services.readInputText(reference)
             try WorkflowExecution.ensureTextLimit(text, node: context.node, port: port)
             return (text, reference)
         }

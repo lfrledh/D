@@ -46,7 +46,8 @@ public final class ModelLibraryModel {
             identity: identity, isCurrent: isCurrent, bind: bind))
         workspace = "downloads"; isPresented = true
     }
-    func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool, queueOnly: Bool? = nil) async {
+    func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool, queueOnly: Bool? = nil,
+                            didChooseTarget: () -> Void = {}) async {
         let intent = queueOnly ?? snapshot?.holdsNewDownloads
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
@@ -66,7 +67,12 @@ public final class ModelLibraryModel {
             }
             accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, targetTitle: target.title, isCurrent: target.isCurrent, bind: target.bind)
         } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true, queueOnly: intent) }
-        if accepted, errorMessage == nil, acquisitionRequest?.id == requestID { acquisitionRequest = nil; workspace = "downloads" }
+        if accepted, errorMessage == nil, acquisitionRequest?.id == requestID {
+            // Reopening the picker would create a new navigation intent before
+            // the pending task can return to its original draft.
+            if useTarget { didChooseTarget() }
+            acquisitionRequest = nil; workspace = "downloads"
+        }
     }
     static func acquisitionResources(_ entry: ModelCatalogEntry, snapshot: ModelLibrarySnapshot?) -> [ModelResource] {
         (snapshot?.resources ?? []).filter {
@@ -860,7 +866,15 @@ public final class ModelLibraryModel {
         }
         clearError()
         await refresh()
-        return snapshot?.connectedRootID != nil && rootURL?.standardizedFileURL == url.standardizedFileURL
+        return isConnectedRoot(url)
+    }
+
+    /// A folder URL constructed before creation need not carry a trailing slash.
+    /// Compare directory URLs only after the library verified and leased the root.
+    func isConnectedRoot(_ url: URL) -> Bool {
+        guard snapshot?.connectedRootID != nil, let rootURL, url.isFileURL,
+              url.host == nil || url.host == "" || url.host == "localhost" else { return false }
+        return rootURL.standardizedFileURL == URL(fileURLWithPath: url.standardizedFileURL.path, isDirectory: true)
     }
 
     public func chooseLocalFiles(catalogID: String? = nil, acceptsResult: @MainActor () -> Bool = { true }) async {

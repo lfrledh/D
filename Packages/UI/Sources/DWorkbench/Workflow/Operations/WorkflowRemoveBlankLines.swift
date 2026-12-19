@@ -9,7 +9,7 @@ enum WorkflowRemoveBlankLines {
             guard let input = context.inputs["input"]?.asset, input.kind == .text else {
                 throw WorkflowIssue("需要文字输入。", nodeID: context.node.id, port: "input", code: "workflow.validation.textInputRequired")
             }
-            let text = try await services.readText(input)
+            let text = try await services.readInputText(input)
             let result = text.components(separatedBy: .newlines)
                 .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n")
             return .outputs(["output": .asset(try await services.publishText(result, parents: [input], context: context))])

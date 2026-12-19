@@ -169,7 +169,7 @@ enum WorkflowLanguageOperations {
     @MainActor static func text(_ value: WorkflowValue?, fallback: String = "", services: any WorkflowOperationServices) async throws -> String {
         guard let value else { return fallback }
         if let text = value.datum?.text { return text }
-        if let ref = value.asset, ref.kind == .text { return try await services.readText(ref) }
+        if let ref = value.asset, ref.kind == .text { return try await services.readInputText(ref) }
         throw WorkflowIssue("此输入需要文字或明确的文字资产。", code: "workflow.issue.textOrTextAssetRequired")
     }
 }

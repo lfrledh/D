@@ -81,7 +81,7 @@ enum WorkflowTextOperations {
             let text: String
             if let input = context.inputs["input"] {
                 let reference = try WorkflowExecution.asset(input, kind: .text, port: "input", node: context.node)
-                text = try await services.readText(reference)
+                text = try await services.readInputText(reference)
                 parents = [reference]
             } else {
                 text = try WorkflowScalarReader.text("fallbackText", in: context.node)

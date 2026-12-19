@@ -896,7 +896,8 @@ private struct CheckpointValidator {
                record.step.inputsBound == true, record.step.outputs.count == 1,
                let identity = runtimeNode.parameters["modelID"]?.string,
                identity.hasPrefix("text:"),
-               TextModelProfiles.byRevision[String(identity.dropFirst(5))]?.factory == .qwenVLM,
+               // Consult the frozen rewrite capability, including Qwen2.5.
+               // The raw diagnostic must never be exposed as a normal output.
                WorkflowModelRoutes.additionalOperations(identity: identity).contains(runtimeNode.operationID),
                let end = record.step.languageEnd, end.interrupted,
                record.step.status == (end.cause == .stopped ? .cancelled : .failed),

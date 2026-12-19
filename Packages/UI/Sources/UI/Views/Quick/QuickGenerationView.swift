@@ -74,7 +74,12 @@ struct QuickGenerationView: View {
     }
 
     @State private var triedEmpty = false
-    @State private var exportedFile: URL?
+    private struct ExportFeedback {
+        let reference: WorkflowAssetReference
+        let origin: ResultActionOrigin
+        let result: Result<URL, WorkflowIssue>
+    }
+    @State private var exportFeedback: ExportFeedback?
     @State private var exportTicket: UUID?
     @State private var runningSince = Date()
     @State private var samplingFocus = QwenSamplingFocus()
@@ -258,20 +263,20 @@ struct QuickGenerationView: View {
             }.padding(20).frame(minWidth: 560, minHeight: 360) }
         }
         .onChange(of: quick.isRunning) { _, running in
-            if running { runningSince = Date(); exportedFile = nil }
+            if running { runningSince = Date(); exportFeedback = nil }
         }
         .onChange(of: quick.inputIssueCode) { _, code in
             if code != "workflow.input.promptRequired" { triedEmpty = false }
         }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
             inputAction?.feedbackValid = false
-            exportedFile = nil; triedEmpty = false
+            exportFeedback = nil; triedEmpty = false
             collectionContext = UUID(); collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil; history = false
         }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in
             inputAction?.feedbackValid = false
-            exportedFile = nil; triedEmpty = false
+            exportFeedback = nil; triedEmpty = false
             collectionContext = UUID(); collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil
         }
@@ -283,7 +288,7 @@ struct QuickGenerationView: View {
             await audioPlayback.select(reference, store: quick.store)
         }
         .onChange(of: selectedMedia) { _, _ in
-            exportedFile = nil; exportTicket = nil
+            exportFeedback = nil; exportTicket = nil
             collectionContext = UUID(); collectionFeedback = nil
             if quick.category == .audio {
                 inputIssue = nil; inputNotice = nil
@@ -444,7 +449,7 @@ struct QuickGenerationView: View {
                        let index = mediaReferences.firstIndex(of: reference) {
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
                             isAudio: quick.category == .audio, menu: resultMenu(reference, run: run),
-                            step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference) } },
+                            step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference, from: .toolbar) } },
                             continueInWorkflow: { onResultToCanvas(reference) })
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
                     }
@@ -563,6 +568,10 @@ struct QuickGenerationView: View {
             Group {
                 if let result = inputImportResult, result.display(language) != nil {
                     Text(result.display(language) ?? "").foregroundStyle(.red).help(result.display(language) ?? "")
+                } else if let feedback = exportFeedback, feedback.origin == .toolbar,
+                          !quick.isRunning, quick.saveIssue == nil,
+                          isShowingResult(feedback.reference, from: .toolbar) {
+                    exportStatus(feedback)
                 } else if let issue = visibleIssue(suppressComplexAudio: true) {
                     HStack {
                         if quick.saveIssue == issue.reason, let failure = ModelLibraryModel.failure(issue, context: .save) {
@@ -583,10 +592,6 @@ struct QuickGenerationView: View {
                     WorkbenchElapsedLabel(start: runningSince) { runningStatus + " · " + $0 }
                         .foregroundStyle(.secondary)
                         .help(quick.executionPhase == "lowMemoryExecution" ? workflowText(language, "memory.runningHelp") : runningStatus)
-                } else if let url = exportedFile {
-                    Button(workflowText(language, "quick.export.success")) {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                    }.buttonStyle(.link).accessibilityIdentifier("quick-export-reveal")
                 } else {
                     Text(inputNotice ?? "").foregroundStyle(.secondary)
                 }
@@ -693,7 +698,7 @@ struct QuickGenerationView: View {
         WorkbenchMenuAction(CommonText.useResultInWorkflow.text(language), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
             .validation(current)
         WorkbenchMenuAction(CommonText.export.text(language), systemImage: "square.and.arrow.up") {
-            Task { guard current() else { return }; await export(reference, selectionIsCurrent: current) }
+            Task { guard current() else { return }; await export(reference, from: .toolbar, selectionIsCurrent: current) }
         }.validation(current)
     }
 
@@ -830,6 +835,9 @@ struct QuickGenerationView: View {
                 if let issue = status.issue, let failure = ModelLibraryModel.failure(issue, context: .collection) {
                     Text(verbatim: target.name)
                     ModelFailureText(failure: failure).foregroundStyle(.red)
+                    if case .failed(_, let cause, true) = receipt, cause.code != "workflow.issue.collectionCopyRetained" {
+                        Text(workflowText(language, "workflow.issue.collectionCopyRetained")).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text(status.message).foregroundStyle(.secondary)
                 }
@@ -990,7 +998,22 @@ struct QuickGenerationView: View {
         }
     }
 
+    @ViewBuilder private func exportStatus(_ feedback: ExportFeedback) -> some View {
+        switch feedback.result {
+        case .success(let url):
+            Button(workflowText(language, "quick.export.success")) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }.buttonStyle(.link).accessibilityIdentifier("quick-export-reveal")
+        case .failure(let issue):
+            WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
+                .foregroundStyle(.red).textSelection(.enabled)
+        }
+    }
+
     @ViewBuilder private func cardCollectionStatus(_ reference: WorkflowAssetReference, runID: QuickRunRecord.ID, detail: Bool) -> some View {
+        if let feedback = exportFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
+            exportStatus(feedback).font(.caption)
+        }
         if let feedback = collectionFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
             collectionStatus(feedback).font(.caption)
         }
@@ -1007,7 +1030,7 @@ struct QuickGenerationView: View {
         .disabled(savingResult)
         .accessibilityIdentifier("quick-save-result-" + reference.assetID.uuidString)
         resultButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { onResultToCanvas(reference) }
-        resultButton(CommonText.export.text(language), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference) } }
+        resultButton(CommonText.export.text(language), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference, from: origin) } }
     }
 
     private func resultBody(_ run: QuickRunRecord, single: Bool) -> some View {
@@ -1149,18 +1172,24 @@ struct QuickGenerationView: View {
         guard contentVisible, [.image, .video, .audio].contains(quick.category), let reference = selectedMedia else { return nil }
         return .init(title: systemMenuText(language, "export"), isEnabled: detailRun == nil && preview == nil) {
             guard commandScope.permitsVisibleCommands, contentVisible, selectedMedia == reference else { return }
-            Task { await export(reference, selectionIsCurrent: { selectedMedia == reference }) }
+            Task { await export(reference, from: .toolbar) }
         }
     }
-    private func export(_ reference: WorkflowAssetReference, selectionIsCurrent: @escaping () -> Bool = { true }) async {
+    private func export(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin,
+                        selectionIsCurrent: @escaping () -> Bool = { true }) async {
+        guard isShowingResult(reference, from: origin), selectionIsCurrent() else { return }
+        let ticket = UUID()
+        exportTicket = ticket
+        exportFeedback = nil
         let owner = quick, source = quick.store, category = quick.category, draftID = quick.draft?.id
         let command = WorkbenchAssetExportCommand(store: source, reference: reference,
             staleMessage: systemMenuText(language, "stale"), isCurrent: {
-                selectionIsCurrent() && contentVisible && quick === owner && quick.store === source && quick.category == category && quick.draft?.id == draftID
+                exportTicket == ticket && selectionIsCurrent() && isShowingResult(reference, from: origin) && quick === owner && quick.store === source && quick.category == category && quick.draft?.id == draftID
                     && quick.visibleRuns.contains { references($0).contains(reference) }
             })
         do {
-            let mime = try await source.assetMetadataSnapshot(id: reference.assetID, reference: reference).asset.mediaType
+            let metadata = try await source.assetMetadataSnapshot(id: reference.assetID, reference: reference)
+            let mime = metadata.isLanguageOutput ? "text/plain" : metadata.asset.mediaType
             let draft = run(containing: reference)?.draft
             let prompt = draft?.node.parameters["promptText"]?.string ?? draft?.node.parameters["task"]?.string ?? ""
             let name = workflowText(language, "quick.category." + category.rawValue)
@@ -1201,12 +1230,15 @@ struct QuickGenerationView: View {
                 }
             }
             if didExport, command.isCurrent(), let saved {
-                let ticket = UUID()
-                collectionFeedback = nil; exportTicket = ticket; exportedFile = saved; inputIssue = nil
+                exportFeedback = ExportFeedback(reference: reference, origin: origin, result: .success(saved))
                 try? await Task.sleep(for: .seconds(8))
-                if exportTicket == ticket { exportedFile = nil }
+                if exportTicket == ticket { exportFeedback = nil }
             }
-        } catch { inputIssue = error.localizedDescription; inputIssueCode = WorkflowIssue.presentation(for: error)?.code; inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:] }
+        } catch {
+            guard command.isCurrent() else { return }
+            let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            exportFeedback = ExportFeedback(reference: reference, origin: origin, result: .failure(issue))
+        }
     }
 
 }

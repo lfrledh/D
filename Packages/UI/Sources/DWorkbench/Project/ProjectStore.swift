@@ -4241,13 +4241,14 @@ extension ProjectStore {
     /// A regular independent file, atomically published without replacing another file.
     public func exportReadOnlyCopy(_ token: ProjectReadOnlyAsset, to destination: URL) throws {
         let content = try readOnlyAsset(token)
+        let bytes = try content.ordinaryData(requireComplete: false)
         guard destination.isFileURL, destination.path.hasPrefix("/"), !destination.lastPathComponent.isEmpty else {
             throw ProjectStoreError.unsafePath(destination.path)
         }
         let parent = try ProjectFiles.openDirectory(destination.deletingLastPathComponent())
         defer { Darwin.close(parent) }
         try ProjectFiles.publishExport(to: destination, parent: parent, checkpoint: nil) { fd in
-            try content.data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+            try bytes.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
         }
     }
 
@@ -4474,7 +4475,8 @@ extension ProjectStore {
                 "outputEncoding", "processor", "colorConversion", "encoding", "operation"]
             return .init(reference: ref, filename: filename, parents: record.parents, operationID: record.operationID,
                 stepID: record.stepID, modelRevision: record.request?.model.revision, input: input,
-                mediaType: asset.mediaType, metadata: asset.metadata, seedDecimal: seed,
+                mediaType: filename != nil && (asset.mediaType == WorkflowTextResponseFile.mediaType || record.metadata["textResponse.v1"] != nil)
+                    ? "text/plain" : asset.mediaType, metadata: asset.metadata, seedDecimal: seed,
                 processing: record.metadata.filter { permitted.contains($0.key) })
         }
         var files: [(String, Data)] = []; var recipeItems: [Recipe.Item] = []; var provenance: [Recipe.Item] = []
@@ -4490,6 +4492,15 @@ extension ProjectStore {
         for (i, ref) in refs.enumerated() {
             let data = try workflowData(ref)
             let record = try item(ref, filename: nil)
+            if ref.kind == .text, record.mediaType == WorkflowTextResponseFile.mediaType ||
+                archive.assets.first(where: { $0.reference == ref })?.metadata["textResponse.v1"] != nil {
+                let content = try readOnlyAsset(id: ref.assetID, reference: ref)
+                let file = "\(i + 1).txt"
+                files.append((file, try content.ordinaryData(requireComplete: true)))
+                recipeItems.append(try item(ref, filename: file))
+                try collect(ref, depth: 0)
+                continue
+            }
             guard let ext = WorkflowMediaFormat.descriptor(record.mediaType)?.suffix else { throw WorkflowIssue("导出资产类型无效。", code: "project.failure.exportAssetTypeInvalid") }
             let file = "\(i + 1).\(ext)"; files.append((file, data)); recipeItems.append(try item(ref, filename: file))
             try collect(ref, depth: 0)
@@ -4965,7 +4976,27 @@ extension ProjectStore {
 
     /// Explicit project-to-project publication. Source bytes stay immutable; source IDs are
     /// retained to preserve pitch's frozen audio identity. A collision is rejected, never replaced.
-    public func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore) async throws -> WorkflowAssetReference {
+    /// An implicit chat transfer must not import the private response behind a
+    /// plain derived asset. Check the entire bounded closure before any write.
+    func validateChatTransfer(_ reference: WorkflowAssetReference) throws {
+        try checkLocation()
+        try verifyUnchangedManifest()
+        let archive = try editableWorkflow()
+        var queue = [reference], seen = Set<WorkflowAssetReference>()
+        while let ref = queue.popLast() {
+            try Task.checkCancellation()
+            guard seen.insert(ref).inserted else { continue }
+            guard seen.count <= 128, let record = archive.assets.first(where: { $0.reference == ref }),
+                  let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
+                  asset.mediaType != WorkflowTextResponseFile.mediaType, record.metadata["textResponse.v1"] == nil else {
+                throw WorkflowIssue("Export the result separately before attaching it.", code: "chat.error.attachmentNeedsConversion")
+            }
+            queue.append(contentsOf: record.parents)
+        }
+    }
+
+    public func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
+                                  forChat: Bool = false) async throws -> WorkflowAssetReference {
         if source === self { _ = try workflowData(reference); return reference }
         var visited: [WorkflowAssetReference: WorkflowAssetReference] = [:]
         var active = Set<WorkflowAssetReference>()
@@ -4976,6 +5007,10 @@ extension ProjectStore {
             guard visited.count + active.count < 128, active.insert(ref).inserted else { throw WorkflowIssue("素材来源循环或超过一次复制的安全范围。", code: "project.failure.assetSourceCopyScopeExceeded") }
             defer { active.remove(ref) }
             let snapshot = try await source.workflowCopySnapshot(ref)
+            if forChat, snapshot.asset.mediaType == WorkflowTextResponseFile.mediaType ||
+                snapshot.record.metadata["textResponse.v1"] != nil {
+                throw WorkflowIssue("Private response parent.", code: "chat.error.attachmentNeedsConversion")
+            }
             if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 // An independent restore preserves exact historical versions. Resolve in this
                 // store, never by logical project ID alone, and verify its own bytes.
@@ -5030,6 +5065,13 @@ extension ProjectStore {
         do { return try await copy(reference) }
         catch is CancellationError where published {
             throw WorkflowIssue("Cancelled after publishing dependencies.", code: "workflow.issue.collectionCopyRetained")
+        } catch where published {
+            var cause = WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription,
+                code: "workflow.stepStatus.failed", arguments: WorkflowIssue.causeArguments(for: error))
+            var args = cause.arguments ?? [:]
+            args["copyRetained"] = "true"
+            cause.arguments = args
+            throw cause
         }
     }
     private func workflowCopySnapshot(_ ref: WorkflowAssetReference) throws -> (data: Data, asset: ProjectAsset, record: WorkflowAssetRecord) {

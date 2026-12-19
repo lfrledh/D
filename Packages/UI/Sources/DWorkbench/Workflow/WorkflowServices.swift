@@ -839,7 +839,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let prompt: String
         if let value = context.inputs["prompt"] {
             if let text = value.datum?.text { prompt = text }
-            else if let ref = value.datum?.assetReferences.first, ref.kind == .text { prompt = try await readText(ref) }
+            else if let ref = value.datum?.assetReferences.first, ref.kind == .text { prompt = try await readInputText(ref) }
             else { throw WorkflowIssue("视频提示输入需要文字。", code: "workflow.issue.videoPromptType") }
         } else { prompt = p["promptText"]?.string ?? "" }
         let input: VideoRequest
@@ -906,6 +906,14 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         return try await publish(context)
     }
 
+    public func readInputText(_ reference: WorkflowAssetReference) async throws -> String {
+        let content = try await store.readOnlyAsset(id: reference.assetID, reference: reference)
+        guard reference.kind == .text,
+              let body = String(data: try content.ordinaryData(requireComplete: true), encoding: .utf8) else {
+            throw WorkflowIssue("Expected UTF-8 text.", code: "project.failure.textUTF8Incomplete")
+        }
+        return body
+    }
     public func readText(_ reference: WorkflowAssetReference) async throws -> String {
         let content = try await store.workflowLanguageContent(reference)
         guard content.end?.inspectionOnly != true else { throw WorkflowIssue("已有内容仅供检查，不能用作运行输入。", code: "partial.inspectionOnly") }

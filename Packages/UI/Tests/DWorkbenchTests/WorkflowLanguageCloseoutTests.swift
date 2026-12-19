@@ -265,6 +265,15 @@ private actor CloseoutResponseEngine: InferenceEngine {
         #expect(await engine.calls == 1)
         #expect(try await service.readLanguageResponse(ref) == response)
         #expect(try await service.readText(ref) == response.rawText)
+        // Inspection keeps the raw record. A normal downstream input takes only the answer.
+        let input = WorkflowExecutionContext(node: node, stepID: UUID(), inputs: ["body": .asset(ref)])
+        do {
+            let forwarded = try await WorkflowTemplate.value(port: "body", fallback: "fallback",
+                                                              context: input, services: service)
+            #expect(forwarded.text.utf8.count == 2 && forwarded.text == "ok")
+        } catch {
+            Issue.record("Template input must not use the much larger raw response: \(error)")
+        }
         let bytes = try await store.workflowData(ref)
         #expect(bytes.count > 1_048_576)
         let snapshot = try #require(try await store.workflowState().archive)
@@ -291,6 +300,43 @@ private actor CloseoutResponseEngine: InferenceEngine {
         #expect(recipe.contains("ssdLayered"))
         #expect(!recipe.contains(root.path))
         try await destination.close(); try await reopened.close()
+    }
+    @Test func answerFilesAndAttachmentsDoNotPublishPrivateChannels() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("channel-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root.appendingPathComponent("QA.dproject"), name: "fixture")
+        let other = try await ProjectStore.create(at: root.appendingPathComponent("Other.dproject"), name: "second")
+        let chat = ChatController(store: store) { throw WorkflowIssue("No inference") }
+        await chat.load()
+        let session = try chat.newSession()
+        let value = TextResponse(rawText: "<think>private</think>final", reasoningText: "private", finalText: "final", finishReason: .stop)
+        let bytes = try WorkflowTextResponseFile.encode(value)
+        let ref = try await store.publishWorkflowAsset(data: bytes, mediaType: WorkflowTextResponseFile.mediaType, name: "result", operationID: "fixture").record.reference
+        let token = try await store.readOnlyAsset(id: ref.assetID, reference: ref).token
+        let target = root.appendingPathComponent("answer.txt")
+        try await store.exportReadOnlyCopy(token, to: target)
+        #expect(try Data(contentsOf: target) == Data("final".utf8))
+        _ = try await chat.addAttachment(ref, name: "result", sessionID: session)
+        #expect(chat.selectedSession?.attachments.last?.textSnapshot == "final")
+        let share = try await other.publishWorkflowAsset(data: bytes, mediaType: WorkflowTextResponseFile.mediaType, name: "result", operationID: "fixture").record.reference
+        await #expect(throws: WorkflowIssue.self) {
+            try await chat.addDroppedAttachments([(share, other, "shared")], sessionID: session, isCurrent: { true })
+        }
+        #expect(await store.snapshot().assets.count == 1)
+        let child = try await other.publishWorkflowAsset(data: Data("final".utf8), mediaType: "text/plain",
+            name: "plain derivative", parents: [share], operationID: "d.text.remove-blank-lines").record.reference
+        await #expect(throws: WorkflowIssue.self) {
+            try await chat.addSharedAttachment(child, from: other, name: "derived", sessionID: session)
+        }
+        #expect(await store.snapshot().assets.count == 1)
+        let id = UUID()
+        _ = try await store.exportWorkflowAssets([ref], name: "out", exportID: id, directory: root)
+        let folder = root.appendingPathComponent("out-" + id.uuidString + ".dexport")
+        #expect((try? Data(contentsOf: folder.appendingPathComponent("1.txt"))) == Data("final".utf8))
+        #expect(try await store.workflowData(ref) == bytes)
+        try await store.close(); try await other.close()
     }
     @Test func legacyMetadataResponseStillReadsAndDoesNotExecuteTools() async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))

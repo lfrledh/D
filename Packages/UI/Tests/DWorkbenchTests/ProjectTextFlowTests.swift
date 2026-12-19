@@ -23,7 +23,7 @@ private actor FlowEngine: InferenceEngine {
             c.yield(.textDelta("新句")); c.finish()
         }, cancel: { await self.cancelled() }, outcome: {
             if let gate { await gate.wait(); return .cancelled }
-            return failure ? .failed(.backendFailed("controlled CPU failure")) : .completed(.init())
+            return failure ? .failed(.backendFailed("controlled CPU failure")) : .completed(.init(metadata: ["stopReason": "stop"]))
         })
     }
     private func cancelled() { cancellations += 1 }

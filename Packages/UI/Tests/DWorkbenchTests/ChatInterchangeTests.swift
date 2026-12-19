@@ -10,6 +10,32 @@ struct ChatInterchangeTests {
                                                 "messages": messages], options: [.sortedKeys])
     }
 
+    @Test func noFinalAnswerDoesNotExportOrIndexReasoningAsAnAnswer() throws {
+        var session = ChatSession(title: "pure")
+        let user = ChatMessage(parentID: nil, role: .user, text: "prompt")
+        let id = UUID()
+        let assistant = ChatMessage(parentID: user.id, role: .assistant, text: "", attemptID: id)
+        var attempt = ChatAttempt(id: id, sessionID: session.id, userMessageID: user.id,
+                                  assistantMessageID: assistant.id,
+                                  node: .init(operationID: WorkflowModelRoutes.qwen35, title: "chat"),
+                                  messagesJSON: "[]", inputs: [:], systemPrompt: "", status: .partial)
+        let marker = "unpublished-test-marker"
+        attempt.rawText = marker
+        session.messages = [user, assistant]
+        for answer: String? in [nil, "", "body"] {
+            attempt.response = .init(rawText: marker, reasoningText: marker, finalText: answer, finishReason: .length)
+            session.attempts = [attempt]
+            let html = try ChatInterchange.exportHTML(session: session, leafID: assistant.id)
+            #expect(!html.contains(marker))
+            #expect(ChatHistorySearch.matches(in: [session], query: marker).isEmpty)
+            if answer == "body" { #expect(html.contains("body")) }
+            #expect(session.attempts.first?.response?.rawText == marker)
+        }
+        attempt.response = nil
+        session.attempts = [attempt]
+        #expect(try ChatInterchange.exportHTML(session: session, leafID: assistant.id).contains(marker))
+    }
+
     @Test func htmlEscapesEveryUntrustedFieldAndKeepsUnicodeText() throws {
         var session = ChatSession(title: "<Talk & \"friends\"> 👩🏽‍🎨")
         session.systemPrompt = "System 'rule' <img src=x>"

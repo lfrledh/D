@@ -7,9 +7,11 @@ public struct ModelLibraryView: View {
     @State private var inspectingDownload = false
     private var returnAfterDownload = false
     private var recommend: (() -> Void)?
-    func startModelPicker(returnAfterDownload: Bool, recommend: (() -> Void)?) -> Self {
+    private var didChooseTarget: () -> Void = {}
+    func startModelPicker(returnAfterDownload: Bool, didChooseTarget: @escaping () -> Void = {}, recommend: (() -> Void)?) -> Self {
         var result = self
         result.returnAfterDownload = returnAfterDownload
+        result.didChooseTarget = didChooseTarget
         result.recommend = recommend
         return result
     }
@@ -170,7 +172,10 @@ public struct ModelLibraryView: View {
             inspectingDownload = false
         }) { request in
             ModelAcquisitionView(model: model, request: request, returningToPicker: returnAfterDownload,
-                                 stayInManager: { inspectingDownload = true }).id(request.id)
+                                 stayInManager: { inspectingDownload = true }, didChooseTarget: {
+                                     inspectingDownload = true
+                                     didChooseTarget()
+                                 }).id(request.id)
         }
         .workbenchSheet(isPresented: $importVisible, title: text("import", "登记模型…"), size: .init(width: 680, height: 520)) {
             let presentation = importPresentationID
@@ -860,12 +865,8 @@ struct ModelStorageDownloadSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(text("storageTitle")).font(.headline)
             Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
-            if model.errorCode == "model.failure.otherLibraryLocation", let error = model.errorMessage {
-                WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange)
-            }
-            if model.errorCode == "model.failure.otherLibraryLocation", let recovery = model.recovery, recovery.action != nil {
-                Button(workflowText(language, "start.picker.another")) { Task { await model.recover(recovery) } }
-            } else {
+            ModelRecoveryPanel(model: model)
+            if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
                 Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
             }
             Text(text("rootHelp")).font(.caption).foregroundStyle(.secondary)
@@ -879,7 +880,7 @@ struct ModelStorageDownloadSettings: View {
             Button(text("credentialRemove")) { Task { await model.removeDownloadCredential() } }
                 .disabled(!model.canChangeDownloadCredential).accessibilityIdentifier("model-credential-remove")
             Text(text("credentialHelp")).font(.caption).foregroundStyle(.secondary)
-            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = model.errorMessage, model.recovery == nil { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.buttonStyle(WorkbenchGlassButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
     }
@@ -930,6 +931,8 @@ struct ModelRecoveryPanel: View {
                                     }
                                 }
                             }
+                            .fontWeight(option.recommended ? .semibold : .regular)
+                            .accessibilitySortPriority(option.recommended ? 1 : 0)
                             .accessibilityIdentifier("model-recovery-" + option.id.rawValue)
                         }
                     }

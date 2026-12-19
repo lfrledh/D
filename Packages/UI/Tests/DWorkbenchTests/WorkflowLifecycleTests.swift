@@ -663,6 +663,8 @@ extension WorkflowLifecycleTests {
 private actor WorkflowFixtureEngine: InferenceEngine {
     let directory: URL
     var requests: [InferenceRequest] = []
+    var textStop = "stop"
+    func truncateText() { textStop = "length" }
     var failSecondImage = false
     var recordsEnabled = false
     func enableExecutionRecords() { recordsEnabled = true }
@@ -686,7 +688,7 @@ private actor WorkflowFixtureEngine: InferenceEngine {
         let outputs: [InferenceOutput]
         switch request.input {
         case .text:
-            outputs = [.textDelta("清晨的花园 👩🏽‍🎨 e\u{301}")]; result = .init(metadata: ["fixture":"CPU"])
+            outputs = [.textDelta("清晨的花园 👩🏽‍🎨 e\u{301}")]; result = .init(metadata: ["fixture":"CPU", "stopReason":textStop])
         case .image(let input):
             let images = requests.filter { if case .image = $0.input { true } else { false } }
             if failSecondImage && images.count == 2 { throw WorkflowIssue("controlled candidate failure") }
@@ -923,7 +925,7 @@ struct WorkflowLifecycleTests {
         try await restored.prepareForTermination(); try await restoredCanvas.close(); try await reopened.close()
     }
 
-    private func fixture(release: @escaping @MainActor () async -> Void = {}, prepare: @escaping @MainActor () async -> Void = {}) async throws -> (URL, ProjectStore, WorkflowFixtureEngine, WorkflowController) {
+    private func fixture(textRevision: String = "fixture", release: @escaping @MainActor () async -> Void = {}, prepare: @escaping @MainActor () async -> Void = {}) async throws -> (URL, ProjectStore, WorkflowFixtureEngine, WorkflowController) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("M0-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -931,8 +933,8 @@ struct WorkflowLifecycleTests {
         let engine = WorkflowFixtureEngine(directory: store.artifactDirectory)
         let session = WorkbenchSession(engine: engine, backendID: "fixture.image", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
             shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text", imageCapability: .scalableKlein4B)
-        let services = WorkflowServices(store: store, session: session, defaultIdentity: { $0 == .text ? "text:fixture" : "image:fixture" },
-            resolveText: { await prepare(); return .init(identity: "text:fixture", reference: .init(directory: root, revision: "fixture"), backendID: "fixture.text", release: release) },
+        let services = WorkflowServices(store: store, session: session, defaultIdentity: { $0 == .text ? "text:" + textRevision : "image:fixture" },
+            resolveText: { await prepare(); return .init(identity: "text:" + textRevision, reference: .init(directory: root, revision: textRevision), backendID: "fixture.text", release: release) },
             resolveImage: { .init(identity: "image:fixture", reference: .init(directory: root, revision: "fixture"), backendID: "fixture.image") })
         let controller = WorkflowController(services: services); await controller.load()
         return (root, store, engine, controller)
@@ -1303,6 +1305,28 @@ struct WorkflowLifecycleTests {
         await c.resume(runID: try #require(c.runs.last?.id))
         #expect(c.errorMessage == nil); #expect(await engine.requests.count == 2)
         try await c.close(); try await store.close()
+    }
+
+    @Test func olderRewriteRetainsTruncatedBytesWithoutPublishingAReplacement() async throws {
+        let revision = try #require(try TextModelProfiles.registered().first).revision
+        let (_, store, engine, c) = try await fixture(textRevision: revision)
+        await engine.truncateText()
+        c.addExample("text")
+        let target = try #require(c.graph?.nodes.last?.id)
+        await c.run(target: target, only: false)
+        let step = try #require(c.runs.last?.steps.first { $0.node.operationID == "d.text.rewrite" })
+        #expect(step.status == .failed && step.languageEnd?.cause == .length)
+        #expect(step.outputs["output"] == nil && step.outputs["preview"] == nil)
+        let raw = try #require(step.outputs["raw"]?.asset)
+        #expect(await engine.requests.count == 1)
+        try await c.close()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let restored = try #require(try await reopened.workflowState().archive)
+        #expect(restored.runs.last?.steps.first { $0.node.id == step.node.id } == step)
+        let content = try await reopened.workflowLanguageContent(raw)
+        #expect(content.rawText == "清晨的花园 👩🏽‍🎨 e\u{301}" && content.end?.cause == .length)
+        try await reopened.close()
     }
 
     @Test func textWaitReopensIdempotentDecisionAndNoSilentRun() async throws {
@@ -3248,6 +3272,39 @@ extension WorkflowLifecycleTests {
     }
 
 
+    @Test
+    func lateRegistrationCannotRelocateAnExistingInstallation() async throws {
+        let (root, unused, engine, _) = try await fixture(); try await unused.close()
+        let suite = "D.R4.DirectoryLate." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite)); defer { settings.removePersistentDomain(forName: suite) }
+        let probe = A2DirectoryValidationProbe()
+        let pending = root.appendingPathComponent("pending-model")
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let owner = ProjectSession(sessionFactory: { _ in
+            WorkbenchSession(engine: engine, backendID: "fixture.image", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+                shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text",
+                validateTextModel: { url in await probe.validate(url, revision: "registered") })
+        }, settings: settings)
+        await owner.createProject(at: root.appendingPathComponent("late.dproject"))
+        await owner.registerTextModel(at: root); await owner.openWorkflow()
+        let c = try #require(owner.workflow); c.addExample("text"); c.selectedNodeID = c.graph?.nodes[1].id
+        let node = try #require(c.selectedNodeID)
+        let target = try #require(c.modelSelectionTarget())
+        let bookmarks = WorkflowModelBookmarks(settings: settings)
+        let original = try #require(try bookmarks.entries().first { $0.identity == "text:registered" })
+        await probe.block(pending)
+        let registration = Task { await owner.registerWorkflowModel(at: pending, target: target, controller: c) }
+        try await waitForRepairGate(probe.gate)
+        c.selectedNodeIDs = [node]
+        c.deleteSelected()
+        await probe.gate.open()
+        await registration.value
+        let kept = try #require(try bookmarks.entries().first { $0.identity == original.identity })
+        #expect(kept.bookmark == original.bookmark)
+        #expect(c.errorCode == "state.failure.nodeChangedModelNotRebound")
+        #expect(await owner.requestClose())
+    }
+
     @Test(arguments: [false, true])
     func directoryRegistrationAdmissionAndLateFeedbackKeepExplicitTarget(startRun: Bool) async throws {
         let (root, unused, engine, _) = try await fixture(); try await unused.close()
@@ -3278,6 +3335,7 @@ extension WorkflowLifecycleTests {
             execution = Task { await c.run(target: target.nodeID, only: false) }
             try await waitForRepairGate(executionGate)
             #expect(c.isCurrent(target))
+            #expect(!c.allowsSelection(target))
         } else {
             c.selectedNodeIDs = [target.nodeID]
             c.deleteSelected() // A real target invalidation, not a rejected cross-model edit.

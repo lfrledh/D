@@ -1453,6 +1453,7 @@ public final class ProjectSession {
         } catch {
             guard workflow === controller, token == destinationIntent else { return }
             report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed")
+            if let errorMessage { controller.reportIssue(.init(errorMessage, code: errorCode, arguments: errorArguments)) }
         }
     }
     @discardableResult public func forgetWorkflowDestination() async -> Bool {
@@ -1772,13 +1773,26 @@ public final class ProjectSession {
     }
     /// Registration has explicit identity and does not depend on a selected graph node.
     public func registerExplicitModel(at url: URL, kind: WorkflowModelKind, preserveExistingBinding: Bool = false) async throws -> WorkflowModelChoice {
+        try await registerExplicitModel(at: url, kind: kind, preserveExistingBinding: preserveExistingBinding, beforeReplacing: nil)
+    }
+
+    private func registerExplicitModel(at url: URL, kind: WorkflowModelKind, preserveExistingBinding: Bool,
+                                      beforeReplacing: ((String) throws -> Void)?) async throws -> WorkflowModelChoice {
         func checkBinding(_ identity: String) throws {
-            guard preserveExistingBinding else { return }
+            try Task.checkCancellation()
+            guard preserveExistingBinding || beforeReplacing != nil else { return }
             let bookmarks = WorkflowModelBookmarks(settings: settings)
             let installation = try bookmarks.installation(for: identity)
             let entries = try bookmarks.entries(), inventory = try modelInventoryConfigurations()
             guard installation == nil, !entries.contains(where: { $0.identity == identity }),
                   !inventory.contains(where: { $0.identity == identity }) else {
+                // A newly discovered, independent resource may still be registered
+                // after the picker loses its target. Never overwrite an existing
+                // bookmark in that case, even for the same model revision.
+                if !preserveExistingBinding, let beforeReplacing {
+                    try beforeReplacing(identity)
+                    return
+                }
                 throw WorkflowIssue("This exact configuration already has a binding. The existing selection is preserved. Use the fixed catalog to register another resource copy, then select it explicitly.", code: "state.failure.exactConfigurationAlreadyBound")
             }
         }
@@ -1885,7 +1899,7 @@ public final class ProjectSession {
         guard !isBusy else {
             throw WorkflowIssue("当前任务正在运行或保存，请结束后再登记模型目录；已登记模型仍可用于编辑副本。", code: "state.failure.finishTaskBeforeModelRegistration")
         }
-        guard controller.isCurrent(target) else {
+        guard controller.allowsSelection(target) else {
             throw WorkflowIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
         }
     }
@@ -1893,7 +1907,7 @@ public final class ProjectSession {
         guard workflow === controller, !isChangingProject, !closePending else {
             throw WorkflowIssue("项目已关闭或切换，模型未绑定到其他项目。", code: "state.failure.projectChangedModelNotRebound")
         }
-        guard controller.isCurrent(target) else {
+        guard controller.allowsSelection(target) else {
             throw WorkflowIssue("目标节点已改变，模型未绑定到其他节点。", code: "state.failure.nodeChangedModelNotRebound")
         }
     }
@@ -1901,7 +1915,10 @@ public final class ProjectSession {
         var registered = false
         do {
             try checkWorkflowModelRegistration(target: target, controller: controller)
-            let choice = try await registerExplicitModel(at: url, kind: target.kind)
+            let choice = try await registerExplicitModel(at: url, kind: target.kind, preserveExistingBinding: false) { identity in
+                try self.checkWorkflowModelRegistration(target: target, controller: controller)
+                try target.validateSelection(identity)
+            }
             registered = true
             try checkWorkflowModelRegistration(target: target, controller: controller)
             controller.bindModel(choice.id, to: target)

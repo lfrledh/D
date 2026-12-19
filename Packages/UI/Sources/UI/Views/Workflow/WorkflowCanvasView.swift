@@ -849,7 +849,8 @@ public struct WorkflowCanvasView: View {
               let definition = controller.registry.definition(for: node, tools: controller.tools),
               let kind = definition.modelKind,
               controller.modelSelection(for: node)?.blocker != nil,
-              controller.modelSelectionTarget(nodeID: id)?.canChangeModel == true else { return }
+              let target = controller.modelSelectionTarget(nodeID: id), target.canChangeModel,
+              controller.allowsSelection(target) else { return }
         inspectNode(id)
         onAdditionalModel(kind)
     }
@@ -2325,7 +2326,7 @@ private struct WorkflowNodeInspector: View {
                     }
                     .disabled(readOnly || !controller.canEditCanvas)
                     .accessibilityIdentifier("workflow-model-pin-automatic")
-                } else if let target, target.canFollowDefault {
+                } else if let target, target.canFollowDefault, controller.allowsSelection(target) {
                     Button(workflowText(languageStore, "workflow.model.followDefault")) {
                         guard !readOnly else { return }
                         controller.followDefault(target)
@@ -2643,9 +2644,9 @@ private struct WorkflowNodeInspector: View {
     }
 
     private func modelPicker(for target: WorkflowModelSelectionTarget) -> (() -> Void)? {
-        guard target.canChangeModel else { return nil }
+        guard target.canChangeModel, controller.allowsSelection(target) else { return nil }
         return {
-            guard !readOnly, controller.isCurrent(target) else { return }
+            guard !readOnly, controller.allowsSelection(target) else { return }
             switch target.kind {
             case .image: onImageModel()
             case .text: onTextModel()

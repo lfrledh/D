@@ -37,6 +37,7 @@ public struct WorkflowExecutionContext: Sendable {
     func analyzePitch(_ reference: WorkflowAssetReference, context: WorkflowExecutionContext) async throws -> WorkflowAssetReference
     func publishMedia(_ data: Data, mediaType: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference
     func readText(_ reference: WorkflowAssetReference) async throws -> String
+    func readInputText(_ reference: WorkflowAssetReference) async throws -> String
     func verifyAsset(_ reference: WorkflowAssetReference) async throws
     func resolveLibrarySources(_ sources: [WorkflowLibrarySource]) async throws -> [WorkflowValue]
     func publishText(_ text: String, parents: [WorkflowAssetReference], context: WorkflowExecutionContext) async throws -> WorkflowAssetReference
@@ -61,6 +62,22 @@ public struct WorkflowOperation: Sendable {
 
 /// Older test/host implementations remain explicit about unsupported new services.
 extension WorkflowOperationServices {
+    /// Raw inspection and archival must retain the original bytes. Model and
+    /// processing inputs may take only a completed, non-tool answer.
+    func readInputText(_ reference: WorkflowAssetReference) async throws -> String {
+        if let end = try await readLanguageEnd(reference), end.interrupted {
+            throw WorkflowIssue("Interrupted response", code: "partial.inspectionOnly")
+        }
+        guard let response = try await readLanguageResponse(reference) else {
+            return try await readText(reference)
+        }
+        guard response.finishReason == .stop, response.toolCalls.isEmpty, let answer = response.finalText,
+              !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WorkflowIssue("Response has no completed answer", code: "workflow.issue.responseNeedsInspection")
+        }
+        return answer
+    }
+
     public func resolveLibrarySources(_ sources: [WorkflowLibrarySource]) async throws -> [WorkflowValue] {
         throw WorkflowIssue("This host cannot resolve saved workflow values.", code: "workflow.validation.savedValueResolutionUnavailable")
     }

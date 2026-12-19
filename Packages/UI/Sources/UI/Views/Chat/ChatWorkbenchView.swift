@@ -184,7 +184,7 @@ enum ChatContextSessionList {
     static func canAdopt(_ attempt: ChatAttempt?, in chat: ChatController) -> Bool {
         guard let attempt, attempt.permitsAnswerUse,
               !chat.isRunning, chat.pendingSaveAttemptID == nil, chat.saveIssue == nil else { return false }
-        return !(attempt.response?.finalText ?? attempt.rawText).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !attempt.answerBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     @discardableResult static func selectVersion(_ revisionID: UUID?, messageID: UUID, sessionID: UUID,
@@ -528,7 +528,7 @@ struct ChatWorkbenchView: View {
     @Bindable var chat: ChatController
     let model: WorkbenchModel
     let onChooseModel: () -> Void
-    let onImagePrompt: ((String) -> Void)?
+    let onImagePrompt: ((String, UUID?) -> Void)?
     @State private var dismissedSuggestions: Set<UUID> = []
     @State private var suggestedSession: UUID?
     @State private var suggestedDraft = ""
@@ -621,7 +621,7 @@ struct ChatWorkbenchView: View {
 
     init(chat: ChatController, model: WorkbenchModel,
          onChooseModel: @escaping () -> Void,
-         onImagePrompt: ((String) -> Void)? = nil,
+         onImagePrompt: ((String, UUID?) -> Void)? = nil,
          onRecoverModel: (() -> Void)? = nil,
          onOpenLibrary: @escaping () -> Void = {},
          onImportAsset: @escaping () -> Void = {},
@@ -1778,7 +1778,7 @@ struct ChatWorkbenchView: View {
                 ForEach(session.attempts.filter { $0.output != nil }) { attempt in
                     if let output = attempt.output {
                         Button(label("preview", "预览") + " · " +
-                               String((attempt.response?.finalText ?? attempt.rawText).prefix(36))) {
+                               String(attempt.answerBody.prefix(36))) {
                             present(.preview(output))
                         }
                     }
@@ -2013,6 +2013,13 @@ struct ChatWorkbenchView: View {
             if message.parentID == nil {
                 result.append(.init(id: "new-candidate", title: CommonText.regenerate.text(language), enabled: false))
             }
+            if let onImagePrompt, canAdopt, attempt?.status == .completed,
+               attempt?.languageEnd?.interrupted != true, !answerText.isEmpty {
+                result.append(.init(id: "transfer-image", title: workflowText(language, "chat.transfer.imageTitle")) {
+                    guard stillCurrent(true), displayedText() == answerText else { return }
+                    onImagePrompt(answerText, message.id)
+                })
+            }
             result.append(.init(id: "sources", title: newLabel("viewSources")) {
                 openSources(messageID: message.id, sessionID: session.id, attemptID: message.attemptID)
             })
@@ -2026,7 +2033,7 @@ struct ChatWorkbenchView: View {
             ]
             if let attempt, attempt.status != .completed {
                 result.append(.init(id: "adopt-partial", title: newLabel("adoptPartial"), enabled: canAdopt, help: label("adoptPartialHelp", "")) {
-                    perform(sessionID: session.id) { try ChatContextCommands.adopt(attempt.response?.finalText ?? attempt.rawText, messageID: message.id, sessionID: session.id, in: chat, origin: .partialAccepted) }
+                    perform(sessionID: session.id) { try ChatContextCommands.adopt(attempt.answerBody, messageID: message.id, sessionID: session.id, in: chat, origin: .partialAccepted) }
                 })
             }
             if !revisions.isEmpty {
@@ -2512,7 +2519,7 @@ struct ChatWorkbenchView: View {
                 HStack {
                     Button {
                         guard composerIsCurrent(session.id), chat.selectedSession?.draft == suggestedDraft else { return }
-                        onImagePrompt(prompt)
+                        onImagePrompt(prompt, nil)
                     } label: { Text(workflowText(language, "chat.start.imageHint")) }.buttonStyle(.link)
                     Spacer()
                     Button { dismissedSuggestions.insert(session.id) } label: { Image(systemName: "xmark") }
