@@ -248,6 +248,13 @@ class TextNodes(unittest.TestCase):
         index = generate(self.root)
         self.assertIn("org.study.cpu", index[TOOLS["INDEX"]])
         self.assertNotIn(entry["revision"], index[TOOLS["BACKEND"]])
+        for invalid in ["Example/..", "Example/测试", "./repo"]:
+            entry["repository"] = invalid
+            write(self.root / CATALOG, catalog)
+            with self.assertRaisesRegex(ValueError, "module binding"):
+                generate(self.root)
+        entry["repository"] = "Example/Study"
+        write(self.root / CATALOG, catalog)
         for change in [dict(operationVersion=2), dict(operation="d.model.language"), dict(filesSHA256="f"*64),
                        dict(identity="image:"+"b"*40), dict(backendID="../load")]:
             write(file, dict(spec, **change))
@@ -333,12 +340,14 @@ class TextNodes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source mismatch"):
             generate(self.root)
         entry["acquisitionDisclosure"] = own
-        for obj in [manifest, entry]:
-            next(f for f in obj["files"] if f["path"].endswith(".safetensors"))["size"] = 1
-        write(path, manifest)
-        write(self.root / CATALOG, catalog)
-        with self.assertRaisesRegex(ValueError, "invalid weight"):
-            generate(self.root)
+        for length in [1, 9]:
+            for obj in [manifest, entry]:
+                next(f for f in obj["files"] if f["path"].endswith(".safetensors")).update(
+                    size=length, sha256="abc1"*16)
+            write(path, manifest)
+            write(self.root / CATALOG, catalog)
+            with self.assertRaisesRegex(ValueError, "invalid weight"):
+                generate(self.root)
 
     def test_image_projections_use_every_backend_file_and_its_digest_algorithm(self):
         catalog = json.loads(generate(self.root)[CATALOG])

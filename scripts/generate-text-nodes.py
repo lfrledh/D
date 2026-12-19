@@ -493,6 +493,7 @@ def image_modules(root, entries):
     seen = set()
     for path in sorted((root / "ModelNodes/Image").glob("*/module.json")):
         ident = path.parent.name
+        check(ident not in {"sm-music", "sm-sfx", "medium"}, f"{ident}: reserved descriptor")
         check(re.fullmatch("[a-z0-9][a-z0-9-]{0,79}", ident) and not path.is_symlink()
               and not path.parent.is_symlink(), f"unsafe module path: {path}")
         d = read(path)
@@ -509,13 +510,15 @@ def image_modules(root, entries):
               and e["workflowIdentity"] == d["identity"] == "image:" + e["revision"]
               and re.fullmatch("[0-9a-f]{40}", e["revision"]) and not e.get("imageProfile")
               and e.get("preparation", "none") == "none" and not e.get("localPreparedOnly", False)
-              and re.fullmatch(r"[\w-]+/[\w.-]+", e["repository"]) and e["title"].strip(),
+              and re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", e["repository"])
+              and all(segment not in (".", "..") for segment in e["repository"].split("/")) and e["title"].strip(),
               f"{ident}: module binding")
         files = e["files"]
         check(files and hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
               == d["filesSHA256"], f"{ident}: module digest")
         paths = set()
         for f in files:
+            check(set(f) == {"path", "size", "digestAlgorithm", "sha256"}, f"{ident}: invalid module fields")
             name = f["path"]
             parts = name.split("/")
             key = name.casefold()
@@ -685,9 +688,11 @@ def check_image_contracts(root, catalog, languages=None):
         check(all(set(f) == {"path", "size", "digestAlgorithm", "sha256"} for f in entry["files"]),
               f"unexpected image source redirect: {path}")
         for f in manifest["files"]:
+            # Header prefix, minimum tensor metadata and a nonempty payload.
+            # Only the fixed Klein weight shards use this structural floor.
             key = (f.get("algorithm", "sha256"), f["sha256"])
             check(type(f["size"]) is int and (not q8 or key[0] == "sha256") and
-                  (not f["path"].endswith(".safetensors") or (key[0] == "sha256" and f["size"] > 8))
+                  (not f["path"].endswith(".safetensors") or (key[0] == "sha256" and f["size"] >= 64))
                   and known_sizes.setdefault(key, f["size"]) == f["size"], f"invalid weight or conflicting size: {f['path']}")
         check(all("sha256" in f and "digest" not in f and "digestAlgorithm" not in f
                   for f in manifest["files"]), f"unsupported Klein manifest field: {path}")

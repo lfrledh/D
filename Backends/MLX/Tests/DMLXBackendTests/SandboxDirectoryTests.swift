@@ -28,7 +28,7 @@ struct SandboxDirectoryTests {
         defer { fixture.remove() }
         let template = try LocalImageModelInventory.Manifest.bundled()
         let files = try template.files.map { file in
-            let bytes = Data("Offline search-only ancestor fixture: \(file.path)\n".utf8)
+            let bytes = file.path == "quantization.json" ? kleinFixtureMetadata() : Data("Offline search-only ancestor fixture: \(file.path)\n".utf8)
             let target = fixture.model.appendingPathComponent(file.path)
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try bytes.write(to: target)

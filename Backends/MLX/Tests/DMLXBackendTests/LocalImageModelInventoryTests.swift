@@ -5,8 +5,20 @@ import DInference
 import Foundation
 import Testing
 
+func kleinFixtureMetadata(bits: Int = 8) -> Data {
+    Data(#"{"bits":\#(bits),"group_size":64,"mode":"affine","layers":[{"file":"transformer/diffusion_pytorch_model.safetensors","in_dim":7680,"out_dim":3072,"shape":[3072,7680],"name":"transformer.context_embedder"}]}"#.utf8)
+}
+
 @Suite("Pinned image model admission (offline, no MLX allocation)")
 struct LocalImageModelInventoryTests {
+    @Test func metadataMustAgreeWithReviewedQ8EvenWhenHashMatches() throws {
+        let wrong = try ImageInventoryFixture(bits: 4)
+        defer { wrong.remove() }
+        #expect(throws: InferenceFailure.self) {
+            try LocalImageModelInventory.inspect(wrong.request(), manifest: wrong.manifest)
+        }
+    }
+
     struct Dimensions: Sendable {
         let width: Int
         let height: Int
@@ -301,7 +313,7 @@ private struct ImageInventoryFixture {
     let manifest: LocalImageModelInventory.Manifest
     let contents: [String: Data]
 
-    init(template supplied: LocalImageModelInventory.Manifest? = nil) throws {
+    init(template supplied: LocalImageModelInventory.Manifest? = nil, bits: Int = 8) throws {
         // Follow the test harness's external-SSD root; a default /var temporary
         // location can regain the symlink spelling during Foundation normalization.
         let parent = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]
@@ -311,7 +323,7 @@ private struct ImageInventoryFixture {
         let directory = base.appendingPathComponent("model")
         let template = try supplied ?? LocalImageModelInventory.Manifest.bundled()
         let contents = Dictionary(uniqueKeysWithValues: template.files.map { file in
-            (file.path, Data("Small offline fixture for \(file.path)\n".utf8))
+            (file.path, file.path == "quantization.json" ? kleinFixtureMetadata(bits: bits) : Data("Small offline fixture for \(file.path)\n".utf8))
         })
         let files = template.files.map { file in
             let data = contents[file.path]!

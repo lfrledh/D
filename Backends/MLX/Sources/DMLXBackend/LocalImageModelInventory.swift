@@ -514,6 +514,11 @@ struct LocalImageModelInventory: Sendable {
         var gitDigest = Insecure.SHA1()
         gitDigest.update(data: Data("blob \(file.size)\0".utf8))
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
+        let isQuantization = file.path == "quantization.json"
+        guard !isQuantization || file.size <= 4 * 1_048_576 else {
+            throw InferenceFailure.invalidRequest("Klein quantization metadata is too large.")
+        }
+        var quantizationBytes = Data()
         var total: UInt64 = 0
         while total < file.size {
             try Task.checkCancellation()
@@ -529,6 +534,7 @@ struct LocalImageModelInventory: Sendable {
                 throw InferenceFailure.invalidRequest("Image model file was truncated during verification: \(file.path)")
             }
             let chunk = Data(buffer.prefix(count))
+            if isQuantization { quantizationBytes.append(chunk) }
             if file.algorithm == "git-blob-sha1" { gitDigest.update(data: chunk) } else { digest.update(data: chunk) }
             total += UInt64(count)
         }
@@ -547,6 +553,18 @@ struct LocalImageModelInventory: Sendable {
             : digest.finalize().map { String(format: "%02x", $0) }.joined()
         guard checksum == file.sha256 else {
             throw InferenceFailure.invalidRequest("Image model SHA-256 mismatch: \(file.path)")
+        }
+        // Only a Q8 recipe admits this file. Validate the same bytes read through
+        // the pinned descriptor, before choosing either resident or layered code.
+        if isQuantization {
+            guard let q = try? JSONDecoder().decode(Flux2QuantizationManifest.self, from: quantizationBytes),
+                  q.bits == 8, q.mode == "affine", q.groupSize == 64, !q.layers.isEmpty,
+                  Set(q.layers.map(\.name)).count == q.layers.count,
+                  q.layers.allSatisfy({ !$0.name.isEmpty && $0.inDim > 0 && $0.outDim > 0 &&
+                      $0.shape == [$0.outDim, $0.inDim] && $0.inDim.isMultiple(of: q.groupSize) &&
+                      $0.file.hasSuffix(".safetensors") && identities[$0.file] != nil }) else {
+                throw InferenceFailure.invalidRequest("Klein Q8 metadata disagrees with the signed affine 8-bit recipe.")
+            }
         }
     }
 
