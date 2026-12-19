@@ -1,0 +1,35 @@
+Configuration examples on frozen source
+normal-20 ACCEPTED
+flux2-klein-4b-q8-withdraw ACCEPTED changed outputs: ['TextNodeIndex.generated.swift', 'TextFileIndex.generated.swift']
+flux2-dev-bf16-withdraw ACCEPTED changed outputs: []
+q8-unverified-with-bf16-summary ACCEPTED changed outputs: ['release-model-catalog.json']
+normal-add ACCEPTED
+all-4x9-byte-shards REJECTED invalid weight or conflicting size: text_encoder/model-00001-of-00002.safetensors
+all-4x128-byte-shards ACCEPTED
+strict-before-simulated-review REJECTED unreviewed model registrations: ['qa-image']
+strict-after-simulated-review ACCEPTED
+normal-f32-module ACCEPTED
+f32-module-chinese-spec-is-klein-q8 ACCEPTED changed outputs: []
+f32-module-invalid-date ACCEPTED changed outputs: ['release-model-catalog.json']
+f32-module-source-is-klein-q8 ACCEPTED changed outputs: ['release-model-catalog.json']
+same-backend-mixed-versions-1-and-2 ACCEPTED changed outputs: ['release-model-catalog.json', 'TextNodeIndex.generated.swift']
+
+original 20 2c064e21445fae5433908211959f6dc5296fcda4240ba82f1036d8a7656e0c6c passed=19/19
+original 21 7a8e2ccfab5f54c2f7de47aa910e788339b8707a45e7754b417fa39bb33e7446 passed=17/19
+    test_r3_observations_have_explicit_outcomes
+    test_r4_normal_then_freeze_replace_and_coexist
+original 22 ce84bfd2c674885a5990408546f6a69f537aff16c178f1b481b0914e6fb7598d passed=9/19
+    test_compiled_image_module_is_local_separate_and_pinned
+    test_image_projections_use_every_backend_file_and_its_digest_algorithm
+    test_image_provenance_and_bilingual_materials
+    test_r3_observations_have_explicit_outcomes
+    test_r4_date_origin_and_small
+    test_r4_normal_then_freeze_replace_and_coexist
+    test_r4_q8extension_and_invalid_precision
+    test_r4_q8offer_and_unavailable
+    test_revision_coexistence_and_withdrawal
+    test_same_contract_extension_and_withdrawal
+control 20 2c064e21445fae5433908211959f6dc5296fcda4240ba82f1036d8a7656e0c6c passed=19/19
+control 21 7a8e2ccfab5f54c2f7de47aa910e788339b8707a45e7754b417fa39bb33e7446 passed=19/19
+control 22 ce84bfd2c674885a5990408546f6a69f537aff16c178f1b481b0914e6fb7598d passed=19/19
+Reproduced both test matrices. This comparison does not execute Swift or any model.

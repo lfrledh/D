@@ -1,0 +1,88 @@
+diff --git a/docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py b/docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py
+index ea5da2b..bc9d79f 100644
+--- a/docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py
++++ b/docs/investigations/D-1.0-NONVISUAL-R3/D-node-audit-6a3dc92.py
+@@ -43,6 +43,7 @@ def model_name(case):
+ def probe(fixture, case):
+     root = fixture.root
+     base = generate(root)
++    nbase = len(json.loads(base[catalog])["entries"])
+     if case == "image":
+         # 新增同类型的第四款图像条目，不在开发仓库落盘。
+         folder = tools["BACKEND"].parent / "Resources"
+@@ -113,7 +114,7 @@ def probe(fixture, case):
+     manifest = revised(manifest, src_revision, first_revision)
+     spec = fixture.nodes / ident / "node.json"
+     spec.parent.mkdir()
+-    node.update(id=ident, profileIndex=52, catalogIndex=20, manifest="audit.json", previouslyVerified=False)
++    node.update(id=ident, profileIndex=52, catalogIndex=nbase, manifest="audit.json", previouslyVerified=False)
+     manifest.update(directoryName="Audit")
+     old_weight = next(x["checksum"] for x in manifest["files"] if x["name"].endswith(".safetensors"))
+     replace_weight("6" * 64)
+@@ -126,7 +127,7 @@ def probe(fixture, case):
+     save()
+     first = generate(root)
+     entries = json.loads(first[catalog])["entries"]
+-    assert first == generate(root) and len(entries) == 21
++    assert first == generate(root) and len(entries) == nbase+1
+     assert entries[:-1] == json.loads(base[catalog])["entries"]
+     assert f'id: "{repo}@{first_revision}"' in first[index]
+     (root / catalog).write_bytes(first[catalog].encode())
+@@ -139,7 +140,7 @@ def probe(fixture, case):
+         node = revised(node, first_revision, "7" * 40)
+         manifest = revised(manifest, first_revision, "7" * 40)
+         manifest.update(directoryName="AuditNext")
+-        node.update(id="audit-next", profileIndex=53, catalogIndex=21, manifest="audit-next.json")
++        node.update(id="audit-next", profileIndex=53, catalogIndex=nbase+1, manifest="audit-next.json")
+         spec = fixture.nodes / node["id"] / "node.json"
+         spec.parent.mkdir()
+         replace_weight("7" * 64)
+diff --git a/scripts/tests/test_text_nodes.py b/scripts/tests/test_text_nodes.py
+index 2ab5e01..b72ea4c 100644
+--- a/scripts/tests/test_text_nodes.py
++++ b/scripts/tests/test_text_nodes.py
+@@ -24,6 +24,7 @@ class TextNodes(unittest.TestCase):
+         self.root = Path(temp.name)
+         self.nodes = self.root / "ModelNodes/Text"
+         shutil.copytree(ROOT / "ModelNodes/Text", self.nodes)
++        if (ROOT / "ModelNodes/Image").exists(): shutil.copytree(ROOT / "ModelNodes/Image", self.root / "ModelNodes/Image")
+         files = [RES / json.loads(p.read_bytes())["manifest"] for p in self.nodes.glob("*/node.json")]
+         files.extend(p.relative_to(ROOT) for p in (ROOT / TOOLS["BACKEND"].parent / "Resources").glob("flux2-*-model.json"))
+         for path in [CATALOG, LANG / "en.json", LANG / "zh-Hans.json", *files]:
+@@ -300,7 +301,7 @@ class TextNodes(unittest.TestCase):
+         stamp.unlink()
+         self.add_klein(ident="qa-next", revision="b" * 40)
+         both = generate(self.root)
+-        self.assertEqual(len(json.loads(both[CATALOG])["entries"]), 22)
++        self.assertEqual(len(json.loads(both[CATALOG])["entries"]), len(json.loads(before[CATALOG])["entries"])+2)
+         for text in both.values():
+             self.assertIn("a" * 40, text)
+             self.assertIn("b" * 40, text)
+@@ -355,19 +356,21 @@ class TextNodes(unittest.TestCase):
+         check(ROOT, catalog)
+         for entry in catalog["entries"]:
+             if (entry.get("workflowIdentity") or "").startswith("image:"):
++                module = entry["provenance"].startswith("ModelNodes/Image/")
+                 f = entry["files"][-1]
+                 old = f["digestAlgorithm"]
+                 f["digestAlgorithm"] = "gitBlobSHA1" if old == "sha256" else "sha256"
+-                with self.subTest(entry=entry["id"]), self.assertRaisesRegex(ValueError, "image file mismatch"):
++                with self.subTest(entry=entry["id"]), self.assertRaisesRegex(ValueError, "module digest" if module else "image file mismatch"):
+                     check(ROOT, catalog)
+                 f["digestAlgorithm"] = old
+-                entry["files"].reverse()
+-                with self.assertRaisesRegex(ValueError, "image file mismatch"):
+-                    check(ROOT, catalog)
+-                entry["files"].reverse()
++                if len(entry["files"]) > 1:
++                    entry["files"].reverse()
++                    with self.assertRaisesRegex(ValueError, "module digest" if module else "image file mismatch"):
++                        check(ROOT, catalog)
++                    entry["files"].reverse()
+                 original = entry["workflowProfileID"]
+                 entry["workflowProfileID"] = ("d.image.generate" if original == "d.image.flux2-dev"
+                                               else "d.image.flux2-dev")
+-                with self.assertRaisesRegex(ValueError, "image operation mismatch"):
++                with self.assertRaisesRegex(ValueError, "module binding" if module else "image operation mismatch"):
+                     check(ROOT, catalog)
+                 entry["workflowProfileID"] = original
