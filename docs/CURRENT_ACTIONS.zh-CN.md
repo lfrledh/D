@@ -2,11 +2,11 @@
 
 ## 当前任务 · D-1.0-NONVISUAL-R5
 
-2026-12-19 · **用户已批准 R5 五阶段后端连续开发。** 仅开发线 `codex/ui-consolidated-20261020`。承接 R4 `b7c7857b2ca293b632582ba3994bc3fe817eaf5c`，对照包 2026.12.19-1608 的产品源码和位置见下方历史交付。此次交接只更新任务与离线实验，R5 产品尚待开发。交接提交完整 SHA 见用户提供的提示词。
+2026-12-20 · **等待独立后端验收。** 仅开发线 `codex/ui-consolidated-20261020`，交接 `3d203ebcf3c18d4357604159af5b2c717bf5a63e`。按[五阶段计划](tasks/D-1.0-nonvisual-r5.zh-CN.md)实施。产品冻结后只补测试、复建工具与验收资料。保留 R4 的 1608、旧工作区和模型库，未清盘、未推 main、未发布。前端观察只记入[结果表 §7](tasks/D-1.0-nonvisual-r5-results.zh-CN.md)，不启动 Claude 试用。
 
-**一台 Mac 先做后端。** 读 [五阶段计划](tasks/D-1.0-nonvisual-r5.zh-CN.md) 和 [验收清单](tasks/D-1.0-nonvisual-r5-results.zh-CN.md)，核对本机改动、远端、外盘和旧候选后直接从作品保护开工。第二、三阶段另读 [模型接入任务](tasks/D-1.0-nonvisual-r5-models.zh-CN.md) 与 [修前复现实验](investigations/D-1.0-NONVISUAL-R5/README.md)。按批保存可续接的进度，单项受阻就继续无依赖工作。重构建、推理、桌面验证和性能取样串行。保护用户资料、模型、现有试用包和个人修改，不再清理硬盘。
+**普通包 F** 为 `2026.12.20-0353`，产品源码 `6f897ce9b1a39726eb12a83835cdf0c76b74e955`，标识 `first-test.D.preview.nonvisualr520261220`。从外盘 `D-Development/AgentTrials/D-REL-01/run-20261219-nonvisual-r5/candidates/6f897ce9b1a39726eb12a83835cdf0c76b74e955/D.app` 打开。相邻有 Archive。独立验收容器已做过测试。不要按时间选择同分钟的 F+B 演练包，也不要用旧版直接打开新安装索引。
 
-**第五阶段只验后端普通候选。** 旧前端交接事项暂存，用户已明确推迟 Claude 试用、打磨和合并。只做后端功能所需的最小接线与实机验证。交付并正常推送本开发分支后停在独立后端验收，待独立验收方明确建议、用户决定转交。不得自动启动前端、合入 main 或发布。
+**复核重点**　[结果表](tasks/D-1.0-nonvisual-r5-results.zh-CN.md) §1–3 记录发布冲突取回、草稿、临时内容、旧库和 20/21/22 项回归。[接入说明](BACKEND_EXTENSION_CONTRACT.zh-CN.md)与[演练增量](investigations/D-1.0-NONVISUAL-R5/README.md)可独立复建。§4–6 列出实机性能、七项接口、四条路线及原 36 项。五安装首字两组 P95 仍超过 3 秒，语言切换宿主正对照失败。隔离新容器和旧项目副本已跑，干净机器、真实断网及原标识升级条件仍缺。由独立验收方评估后端，用户决定何时交前端。
 
 ## 历史交付 · D-1.0-NONVISUAL-R4 v2
 
