@@ -138,6 +138,8 @@
 
 ## R5 编译式文字模块 v1
 
+应用目标与 SwiftPM 目标的默认隔离可能不同。在 D 目标声明 `InferenceBackend.execute` 及测试转发器时显式使用 `emit: @escaping @concurrent @Sendable (InferenceOutput) async throws -> Void`。应实编应用目标，避免只在 SwiftPM 替身宿主里验证遵循性。
+
 开发者负责新实现和证据。只有签名包内显式登记的实现可以执行。模型目录、项目和下载资料不得携带可执行扩展。产品目录与隔离演练目录分开。
 
 | 家族 | 谁解释输入和能力 | 接入边界 |
