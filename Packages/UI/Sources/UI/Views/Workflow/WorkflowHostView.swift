@@ -331,6 +331,13 @@ struct WorkflowHostView: View {
             if case .invalid = session.exportLocation { key = "workflow.export.invalid" }
             else { key = "workflow.export.remembered" }
             alert.messageText = workflowText(languageStore, key, arguments: ["name": saved])
+            if session.exportAccess.activeIsTemporary {
+                if let name = session.exportAccess.activeName {
+                    alert.informativeText = workflowText(languageStore, "workflow.export.once", arguments: ["name": name])
+                } else if session.exportAccess.activeInvalidReason != nil {
+                    alert.informativeText = workflowText(languageStore, "workflow.export.onceInvalid")
+                }
+            }
             alert.addButton(withTitle: workflowText(languageStore, "workflow.export.change"))
             alert.addButton(withTitle: workflowText(languageStore, "workflow.export.forget"))
             alert.addButton(withTitle: workflowText(languageStore, "common.action.cancelPanel"))

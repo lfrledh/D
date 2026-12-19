@@ -1071,6 +1071,15 @@ public struct DualWorkbenchView: View {
             WorkbenchCategoryUpdateProbe.phase("initial-library-ready")
             #endif
         }
+        .workbenchConfirmation(consistencyText(language, "error.incomplete"),
+            isPresented: Binding(get: { automaticQuickModel.temporaryCleanupPending },
+                set: { automaticQuickModel.temporaryCleanupPending = $0 })) {
+            Button(workflowText(language, "workbench.startup.retry")) {
+                automaticQuickModel.temporaryCleanupPending = false
+                Task { @MainActor in await automaticQuickModel.retryTemporaryCleanup() }
+            }
+            Button(baselineText(language, "label.ok")) { automaticQuickModel.temporaryCleanupPending = false }
+        } message: { Text(workflowText(language, "chat.temporary.cleanupPending")) }
         .workbenchConfirmation(workflowText(language, "chat.transfer.imageTitle"),
             isPresented: Binding(get: { pictureConfirmation != nil }, set: { if !$0 { pictureConfirmation = nil } })) {
             Button(workspaceText(language, "cancel"), role: .cancel) { pictureConfirmation = nil }

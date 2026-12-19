@@ -186,12 +186,13 @@ final class WorkbenchBootstrap {
                     libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
                 }
             }
+            var temporaryCleanupPending = false
             if case .ordinary = context {
-                await Self.finishCleanup(.temporaryChat) {
+                do {
                     let parent = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
                         appropriateFor: nil, create: false).appendingPathComponent("D/TemporaryChats", isDirectory: true)
-                    try await ChatTemporaryStorage.recoverAbandoned(in: parent)
-                }
+                    temporaryCleanupPending = !(try await ChatTemporaryStorage.recoverAbandoned(in: parent))
+                } catch { temporaryCleanupPending = true }
             }
             languageStore = UILanguageStore(settings: settings, directory: libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("LanguagePacks", isDirectory: true))
@@ -354,6 +355,7 @@ final class WorkbenchBootstrap {
                 modelLibrary: library, displaySettingsOwner: quickModel, audioEnabled: true, audioRecordingEnabled: true, language: languageStore)
             model.projectSession.personalChatOwner = { [weak quickModel] in quickModel?.projectSession.chat }
             self.sharedSession = shared
+            quickModel.temporaryCleanupPending = temporaryCleanupPending
             self.quickModel = quickModel
             self.quick = quick
             let observer = ModelLibraryModel(library: library, language: languageStore)

@@ -109,6 +109,67 @@ struct ProjectSessionTests {
         try await library.shutdown()
     }
 
+    @Test func offlineRememberedExportDoesNotDisplaceTemporaryChoice() async throws {
+        let root = try temporaryDirectory(), fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let p = try await savedWorkflowProject(in: root, name: "SeparateTargets")
+        let s = model(root: root, backend: WorkbenchTestBackend(root: root))
+        let a = root.appendingPathComponent("A/Output"), b = root.appendingPathComponent("B/Output")
+        for d in [a, b] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        await s.openProject(at: p.url); await s.openWorkflow()
+        await s.selectWorkflowDestination(at: a, remember: true)
+        await s.selectWorkflowDestination(at: b)
+        let bID = try WorkflowDirectoryIdentity.read(b)
+        try fm.removeItem(at: a)
+        await s.recheckWorkflowDestination()
+        #expect(s.exportAccess.saved == .invalid("Output"))
+        #expect(s.exportAccess.invalidReason != nil)
+        #expect(s.workflow?.services.destinationIdentity == bID)
+        #expect(s.exportAccess.activeName == "Output")
+        await s.forgetWorkflowDestination()
+        #expect(s.exportLocation == .unset)
+        #expect(s.workflow?.services.destinationIdentity == bID)
+        #expect(await s.requestClose())
+        await s.openProject(at: p.url); await s.openWorkflow()
+        #expect(s.exportLocation == .unset && s.workflow?.services.destination == nil)
+        #expect(await s.requestClose())
+    }
+
+    @Test(arguments: [false, true]) func forgetUsesOpenedDirectoryEvenIfMoved(replace: Bool) async throws {
+        let root = try temporaryDirectory(), fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let p = try await savedWorkflowProject(in: root, name: "MovedOwner")
+        let clone = root.appendingPathComponent("Copy.dproject"), moved = root.appendingPathComponent("Away.dproject")
+        let a = root.appendingPathComponent("A"), b = root.appendingPathComponent("B")
+        for d in [a,b] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        let s = model(root: root, backend: WorkbenchTestBackend(root: root))
+        if replace {
+            try fm.copyItem(at: p.url, to: clone)
+            await s.openProject(at: clone); await s.openWorkflow()
+            await s.selectWorkflowDestination(at: b, remember: true)
+            #expect(s.exportLocation == .remembered("B"))
+            #expect(await s.requestClose())
+        }
+        await s.openProject(at: p.url); await s.openWorkflow()
+        await s.selectWorkflowDestination(at: a, remember: true)
+        #expect(s.exportLocation == .remembered("A"))
+        try fm.moveItem(at: p.url, to: moved)
+        if replace { try fm.moveItem(at: clone, to: p.url) }
+        await s.forgetWorkflowDestination()
+        #expect(s.exportLocation == .unset)
+        if replace { try fm.moveItem(at: p.url, to: clone) }
+        try fm.moveItem(at: moved, to: p.url)
+        #expect(await s.requestClose())
+        await s.openProject(at: p.url); await s.openWorkflow()
+        #expect(s.exportLocation == .unset && s.workflow?.services.destination == nil)
+        #expect(await s.requestClose())
+        if replace {
+            await s.openProject(at: clone); await s.openWorkflow()
+            #expect(s.exportLocation == .remembered("B"))
+            #expect(await s.requestClose())
+        }
+    }
+
     @Test func rememberedExportIsLocalAndRevocableAcrossSameNamedFolders() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

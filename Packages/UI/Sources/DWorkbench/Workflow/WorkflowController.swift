@@ -328,6 +328,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         destinationDescription = url.lastPathComponent
         destinationVersion = UUID()
     }
+    func savedDestinationChanged() { destinationVersion = UUID() }
     func clearDestination() {
         services.destination = nil
         destinationDescription = ""

@@ -57,8 +57,23 @@ struct ChatTemporaryTests {
         #expect(try await longStore.chatState().sessions.isEmpty)
         try chat.updateDraft("temporary secret", sessionID: id); try await chat.flush()
         let root = chat.store.rootURL.deletingLastPathComponent()
-        try await owner.endTemporaryChat()
+        func verifyIsolation(_ name: String) async throws {
+            let backup = parent.deletingLastPathComponent().appendingPathComponent(name + ".dbackup")
+            let plan = try await longStore.backupPlan()
+            _ = try await ProjectBackup.create(plan, at: backup)
+            let receipt = try await ProjectBackup.verify(at: backup)
+            #expect(receipt.complete)
+            let files = try #require(FileManager.default.enumerator(at: backup, includingPropertiesForKeys: [.isRegularFileKey])?.allObjects as? [URL])
+            for file in files where try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                let privateTextFound = try Data(contentsOf: file).range(of: Data("temporary secret".utf8)) != nil
+                #expect(!privateTextFound)
+            }
+        }
+        try await verifyIsolation("during")
+        let result = try await owner.endTemporaryChat()
+        #expect(result == .cleared)
         #expect(!FileManager.default.fileExists(atPath: root.path))
+        try await verifyIsolation("after")
         #expect(try await longStore.workflowText(original) == "private original")
         #expect(settings.string(forKey: "D.Chat.NewSessionSystemPrompt.v1") == "long-term default")
         #expect(throws: (any Error).self) { try chat.updateDraft("late", sessionID: id) }
@@ -182,9 +197,31 @@ struct ChatTemporaryTests {
         let chat = try #require(child.chat)
         let file = chat.store.rootURL.appendingPathComponent("Audio/unknown")
         try Data("unrelated".utf8).write(to: file, options: .withoutOverwriting)
-        try await owner.endTemporaryChat()
+        let closed = try await owner.endTemporaryChat()
+        #expect(closed == .closedWithCache && owner.temporaryChatSession == nil)
         #expect(try Data(contentsOf: file) == Data("unrelated".utf8))
+        let retained = try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+        #expect(!retained)
+        try FileManager.default.removeItem(at: file)
+        let cleared = try await ChatTemporaryStorage.recoverAbandoned(in: parent)
+        #expect(cleared && !FileManager.default.fileExists(atPath: chat.store.rootURL.path))
         #expect(await owner.cancelAndCloseProject())
+    }
+
+    @Test func heldLeaseDoesNotConsumeCleanupRetry() async throws {
+        let (_, store, parent, _) = try await fixture()
+        let owned = try await ChatTemporaryStorage.create(in: parent)
+        try await owned.store.close()
+        let fd = open(owned.store.rootURL.appendingPathComponent(".project.lock").path, O_RDONLY | O_NOFOLLOW)
+        try #require(fd >= 0)
+        defer { Darwin.close(fd) }
+        try #require(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        try owned.discardClosedStore()
+        #expect(FileManager.default.fileExists(atPath: owned.root.path))
+        try #require(flock(fd, LOCK_UN) == 0)
+        try owned.discardClosedStore()
+        #expect(!FileManager.default.fileExists(atPath: owned.root.path))
+        try await store.close()
     }
 
     @Test func cleanupUnlinksOwnedLinkAndPreservesExternalTarget() async throws {

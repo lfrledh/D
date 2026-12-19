@@ -1013,17 +1013,20 @@ public final class ProjectSession {
         child.refreshWorkflowModels()
         return child
     }
-    public func endTemporaryChat() async throws {
+    public enum TemporaryChatCloseResult: Sendable, Equatable { case notOpen, cleared, closedWithCache }
+    @discardableResult public func endTemporaryChat() async throws -> TemporaryChatCloseResult {
         guard !changingTemporaryChat else { throw WorkflowIssue("临时会话正在切换。", code: "state.failure.temporarySessionSwitching") }
-        guard let child = temporaryChatSession else { return }
+        guard let child = temporaryChatSession else { return .notOpen }
         changingTemporaryChat = true; defer { changingTemporaryChat = false }
         child.closePending = true; child.isChangingProject = true
         defer { child.closePending = false; child.isChangingProject = false }
         guard await child.prepareOwnedAudioNavigation() else { throw WorkflowIssue("录音尚未结束；临时材料仍保留。", code: "state.failure.recordingNotFinished") }
         try await child.chat?.discardTemporary()
         guard await child.closeDrainedProject() else { throw WorkflowIssue(child.errorMessage ?? "临时工作区尚未关闭。", code: child.errorCode ?? "state.failure.workspaceNotClosed", arguments: child.errorArguments) }
-        try child.temporaryChatStorage?.discardClosedStore()
+        let cleared = (try? child.temporaryChatStorage?.discardClosedStore()) == true
+        child.temporaryChatStorage = nil
         temporaryChatSession = nil
+        return cleared ? .cleared : .closedWithCache
     }
 
     public var personalChatOwner: (@MainActor () -> ChatController?)?
@@ -1303,18 +1306,27 @@ public final class ProjectSession {
         public let saved: ExportLocation
         public let invalidReason: ExportInvalidReason?
         public let activeName: String?
+        public let activeIsTemporary: Bool
+        public let activeInvalidReason: ExportInvalidReason?
         public let version: UUID?
     }
     public var exportAccess: ExportAccess {
         let name = workflow?.services.destination?.lastPathComponent
         return .init(saved: exportLocation, invalidReason: invalidExportReason,
-                     activeName: name?.isEmpty == false ? name : nil, version: workflow?.destinationVersion)
+                     activeName: name?.isEmpty == false ? name : nil,
+                     activeIsTemporary: activeIsTemporary, activeInvalidReason: activeInvalidReason, version: workflow?.destinationVersion)
     }
     private var invalidExportReason: ExportInvalidReason?
     private var destinationIntent = UUID()
+    private var activeIsTemporary = false
+    private var activeInvalidReason: ExportInvalidReason?
+    private var openedExportKey: String? {
+        guard let id = manifest?.effectiveInstanceID, let entity = store?.openedDirectoryIdentity else { return nil }
+        return "D.LocalExport.v1." + id.uuidString + "." + entity
+    }
     private var exportKey: String? {
         guard let store, let instance = manifest?.effectiveInstanceID,
-              let entity = try? WorkflowDirectoryIdentity.read(store.rootURL) else { return nil }
+              let entity = try? WorkflowDirectoryIdentity.read(store.rootURL), entity == store.openedDirectoryIdentity else { return nil }
         return "D.LocalExport.v1." + instance.uuidString + "." + entity
     }
     private func restoreWorkflowDestination(_ controller: WorkflowController) async {
@@ -1345,32 +1357,61 @@ public final class ProjectSession {
             return
         }
         invalidExportReason = nil
+        activeInvalidReason = nil; activeIsTemporary = false
         workflowDestinationLease = lease
         controller.setDestination(lease.url)
         exportLocation = .remembered(lease.url.lastPathComponent)
     }
-    /// Check an existing lease at explicit entry points, never from a view body.
-    /// A once-only choice can differ from the saved folder even if names match.
+    private nonisolated static func checkExportURL(_ url: URL, expected: String?) -> ExportInvalidReason? {
+        guard let actual = try? WorkflowDirectoryIdentity.read(url) else { return .accessUnavailable }
+        guard actual == expected else { return .differentDirectory }
+        return FileManager.default.isWritableFile(atPath: url.path) ? nil : .notWritable
+    }
+
+    /// Probe persisted access without changing the destination of the active operation.
+    private func checkedSavedExport(_ data: Data?) async -> (ExportLocation, ExportInvalidReason?) {
+        guard let data else { return (.unset, nil) }
+        guard let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else {
+            return (.invalid(""), .unreadableGrant)
+        }
+        guard let probe = try? await access.restore(grant.bookmark, requireCurrent: true) else {
+            return (.invalid(grant.name), .accessUnavailable)
+        }
+        let failure = await Task.detached(priority: .userInitiated) {
+            Self.checkExportURL(probe.url, expected: grant.identity)
+        }.value
+        await access.release(probe)
+        if let failure { return (.invalid(grant.name), failure) }
+        return (.remembered(probe.url.lastPathComponent), nil)
+    }
+
     public func recheckWorkflowDestination() async {
         guard let controller = workflow, !controller.isRunning, !controller.isSaving,
-              !isChangingProject, !closePending, let url = controller.services.destination,
-              let lease = workflowDestinationLease, lease.url == url else { return }
-        let intent = destinationIntent, version = controller.destinationVersion
-        let expected = controller.services.destinationIdentity
-        let reason = await Task.detached(priority: .userInitiated) { () -> ExportInvalidReason? in
-            guard let actual = try? WorkflowDirectoryIdentity.read(url) else { return .accessUnavailable }
-            guard actual == expected else { return .differentDirectory }
-            return FileManager.default.isWritableFile(atPath: url.path) ? nil : .notWritable
-        }.value
-        guard let reason, !Task.isCancelled, workflow === controller, intent == destinationIntent,
-              version == controller.destinationVersion, !controller.isRunning, !controller.isSaving,
               !isChangingProject, !closePending else { return }
-        if let key = exportKey, let data = settings.data(forKey: key),
-           let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data),
-           grant.identity == expected {
-            exportLocation = .invalid(grant.name)
-            invalidExportReason = reason
+        let intent = destinationIntent, version = controller.destinationVersion, key = openedExportKey
+        let data = key.flatMap { settings.data(forKey: $0) }
+        let lease = workflowDestinationLease, expected = controller.services.destinationIdentity
+        let (saved, savedFailure) = await checkedSavedExport(data)
+        let currentFailure = await Task.detached(priority: .userInitiated) {
+            lease.flatMap { Self.checkExportURL($0.url, expected: expected) }
+        }.value
+        guard !Task.isCancelled, workflow === controller, intent == destinationIntent,
+              version == controller.destinationVersion, !controller.isRunning, !controller.isSaving,
+              !isChangingProject, !closePending, key == openedExportKey,
+              data == key.flatMap({ settings.data(forKey: $0) }) else { return }
+        exportLocation = saved; invalidExportReason = savedFailure
+        guard let lease, controller.services.destination == lease.url else { return }
+        var failure = currentFailure
+        if !activeIsTemporary {
+            if let currentFailure, let data, let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data),
+               grant.identity == expected {
+                exportLocation = .invalid(grant.name)
+                invalidExportReason = currentFailure
+            }
+            if failure == nil { failure = savedFailure ?? (data == nil ? .accessUnavailable : nil) }
         }
+        activeInvalidReason = failure
+        guard failure != nil else { return }
         workflowDestinationLease = nil
         controller.clearDestination()
         await access.release(lease)
@@ -1384,7 +1425,7 @@ public final class ProjectSession {
         do {
             let lease = try await access.acquire(selected: url)
             guard workflow === controller, token == destinationIntent, !isBusy, !isChangingProject,
-                  !closePending, exportKey == key else { await access.release(lease); return }
+                  !closePending, key != nil, exportKey == key else { await access.release(lease); return }
             do {
                 let identity = try WorkflowDirectoryIdentity.read(lease.url)
                 guard FileManager.default.isWritableFile(atPath: lease.url.path) else { throw LocationAccess.AccessError.unavailable }
@@ -1397,6 +1438,7 @@ public final class ProjectSession {
                     exportLocation = .remembered(grant.name)
                 }
                 let previous = workflowDestinationLease
+                activeIsTemporary = !remember; activeInvalidReason = nil
                 workflowDestinationLease = lease
                 controller.setDestination(lease.url)
                 await access.release(previous)
@@ -1406,16 +1448,32 @@ public final class ProjectSession {
             report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed")
         }
     }
-    public func forgetWorkflowDestination() async {
-        guard let key = exportKey, !isBusy, !isChangingProject, !closePending, let controller = workflow else { return }
+    @discardableResult public func forgetWorkflowDestination() async -> Bool {
+        func failed() -> Bool {
+            reportIssue(WorkflowIssue("Could not forget the saved export folder.", code: "state.failure.forgetExportFailed"))
+            return false
+        }
+        guard let key = openedExportKey, let controller = workflow, controller.services.store === store,
+              !isChangingProject, !closePending else { return failed() }
+        guard !isBusy else {
+            reportIssue(WorkflowIssue("Wait until the current operation is complete.", code: "workflow.issue.cancelOrRecoverSave"))
+            return false
+        }
         destinationIntent = UUID()
         settings.removeObject(forKey: key)
+        guard settings.object(forKey: key) == nil else { return failed() }
         invalidExportReason = nil
         exportLocation = .unset
-        let previous = workflowDestinationLease
-        workflowDestinationLease = nil
-        controller.clearDestination()
-        await access.release(previous)
+        if activeIsTemporary {
+            controller.savedDestinationChanged()
+        } else {
+            let previous = workflowDestinationLease
+            workflowDestinationLease = nil
+            activeInvalidReason = nil
+            controller.clearDestination()
+            await access.release(previous)
+        }
+        return true
     }
 
     private var workflowInstallations: [String: [ModelID]] = [:]
@@ -3550,6 +3608,7 @@ public final class ProjectSession {
             destinationIntent = UUID()
             invalidExportReason = nil
             exportLocation = .unset
+            activeIsTemporary = false; activeInvalidReason = nil
             await access.release(workflowDestinationLease)
             workflowDestinationLease = nil
             await access.release(projectLease)

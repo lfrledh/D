@@ -33,6 +33,8 @@ struct QuickCreationWriteToken: Sendable {
 /// The lock prevents two application sessions from silently replacing each other's manifest.
 public actor ProjectStore {
     public nonisolated let rootURL: URL
+    /// Retain the identity of the opened project even after its path is replaced.
+    nonisolated let openedDirectoryIdentity: String?
     public nonisolated var artifactDirectory: URL { rootURL.appendingPathComponent("Tasks", isDirectory: true) }
     private var isTemporaryChatStorage = false
     public func excludeFromBackupsForTemporaryChat() throws {
@@ -102,6 +104,7 @@ public actor ProjectStore {
 
     private init(rootURL: URL, rootFD: Int32, lockFD: Int32, manifest: ProjectManifest, invalidatedPitchRuns: Set<UUID> = [], creationNames: ProjectCreationNames = .init(), completionNames: [UUID: ProjectCreationNames] = [:]) {
         self.rootURL = rootURL
+        openedDirectoryIdentity = try? WorkflowDirectoryIdentity.read(rootURL, descriptor: rootFD)
         self.rootFD = rootFD
         self.lockFD = lockFD
         self.manifest = manifest

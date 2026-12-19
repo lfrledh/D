@@ -63,9 +63,14 @@ import Foundation
 
     /// Only this app's dedicated cache. No lookup of projects or stored user paths.
     /// Preserve legacy caches, attachments, unrelated files and partially published trees.
-    public nonisolated static func recoverAbandoned(in parent: URL) async throws {
-        if !FileManager.default.fileExists(atPath: parent.path) { return }
-        try await Task.detached(priority: .utility) {
+    @discardableResult public nonisolated static func recoverAbandoned(in parent: URL) async throws -> Bool {
+        var info = stat()
+        if lstat(parent.path, &info) != 0 {
+            if errno == ENOENT { return true }
+            throw ProjectFiles.error()
+        }
+        return try await Task.detached(priority: .utility) {
+            var cleared = true
             let root = try ProjectFiles.openDirectory(parent)
             defer { Darwin.close(root) }
             let listing = openat(root, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -74,9 +79,10 @@ import Foundation
             for name in try ProjectFiles.directoryNames(listing) where name.hasPrefix("TemporaryChat-") {
                 guard let id = UUID(uuidString: String(name.dropFirst("TemporaryChat-".count))),
                       name == "TemporaryChat-" + id.uuidString else { continue }
-                do { try recoverOne(name, root) }
-                catch { log.error("Temporary cache retained. Check interrupted cleanup. Code \((error as NSError).code)") }
+                do { if try !recoverOne(name, root) { cleared = false } }
+                catch { cleared = false }
             }
+            return cleared
         }.value
     }
 
@@ -170,14 +176,14 @@ import Foundation
         }
     }
 
-    nonisolated private static func recoverOne(_ name: String, _ parent: Int32, closingLease: Int32? = nil, afterRemoval: () throws -> Void = {}) throws {
+    nonisolated private static func recoverOne(_ name: String, _ parent: Int32, closingLease: Int32? = nil, afterRemoval: () throws -> Void = {}) throws -> Bool {
         let root = try ProjectFiles.openRelativeDirectory(name, in: parent)
         defer { Darwin.close(root) }
         if let closingLease {
             var held = stat(), current = stat()
             guard fstat(closingLease, &held) == 0, fstat(root, &current) == 0,
                   held.st_dev == current.st_dev, held.st_ino == current.st_ino else { throw ProjectStoreError.externalModification }
-        } else if flock(root, LOCK_EX | LOCK_NB) != 0 { return }
+        } else if flock(root, LOCK_EX | LOCK_NB) != 0 { return false }
         func stillHere(_ fd: Int32, in parent: Int32, _ item: String) -> Bool {
             var a = stat(), b = stat()
             return fstat(fd, &a) == 0 && fstatat(parent, item, &b, AT_SYMLINK_NOFOLLOW) == 0 &&
@@ -196,33 +202,33 @@ import Foundation
         let n = fgetxattr(root, key, nil, 0, 0, 0)
         var prior: [String]?
         if n >= 0 {
-            guard n > 0, n <= 1_048_576 else { return }
+            guard n > 0, n <= 1_048_576 else { return false }
             var bytes = Data(count: n)
             guard bytes.withUnsafeMutableBytes({
                 fgetxattr(root, key, $0.baseAddress, n, 0, 0)
-            }) == n else { return }
+            }) == n else { return false }
             prior = try JSONDecoder().decode([String].self, from: bytes)
-            guard prior?.first == base, (prior?.count ?? 0) >= 3 else { return }
+            guard prior?.first == base, (prior?.count ?? 0) >= 3 else { return false }
         } else if errno != ENOATTR { throw ProjectFiles.error() }
         let names = try ProjectFiles.directoryNames(root)
-        guard stillHere(root, in: parent, name) else { return }
+        guard stillHere(root, in: parent, name) else { return false }
         if names.isEmpty, prior != nil {
             guard unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
-            return
+            return true
         }
-        guard names == ["Session.dproject"] else { return }
+        guard names == ["Session.dproject"] else { return false }
         let project = try ProjectFiles.openRelativeDirectory("Session.dproject", in: root)
         defer { Darwin.close(project) }
         let projectID = try identity(project)
-        if let prior, prior[1] != projectID { return }
+        if let prior, prior[1] != projectID { return false }
         let lock = try? ProjectFiles.openRelativeFile(".project.lock", in: project)
         defer { if let lock { Darwin.close(lock) } }
         if let lock {
-            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return }
-        } else if prior == nil { return }
+            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return false }
+        } else if prior == nil { return false }
         guard let files = try checked(project, scope: "Session.dproject", resuming: prior != nil),
               stillHere(root, in: parent, name), stillHere(project, in: root, "Session.dproject"),
-              lock.map({ stillHere($0, in: project, ".project.lock") }) ?? files.isEmpty else { return }
+              lock.map({ stillHere($0, in: project, ".project.lock") }) ?? files.isEmpty else { return false }
         var order = [String]()
         func collect(_ entries: [CheckedEntry], _ prefix: String) {
             for e in entries {
@@ -234,7 +240,7 @@ import Foundation
         }
         collect(files, "")
         if let prior {
-            guard prior.count >= order.count + 2, prior.suffix(order.count).elementsEqual(order) else { return }
+            guard prior.count >= order.count + 2, prior.suffix(order.count).elementsEqual(order) else { return false }
         } else {
             let bytes = try JSONEncoder().encode([base, projectID] + order)
             guard bytes.count <= 1_048_576, bytes.withUnsafeBytes({
@@ -245,13 +251,14 @@ import Foundation
         guard stillHere(project, in: root, "Session.dproject"), unlinkat(root, "Session.dproject", AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
         try afterRemoval()
         guard stillHere(root, in: parent, name), unlinkat(parent, name, AT_REMOVEDIR) == 0 else { throw ProjectFiles.error() }
+        return true
     }
 
     #if DEBUG
     func interruptDiscard(after remaining: Int) throws {
         let parent = try ProjectFiles.openDirectory(owner); defer { Darwin.close(parent) }
         var count = remaining
-        try Self.recoverOne(root.lastPathComponent, parent, closingLease: lease.fileDescriptor) {
+        _ = try Self.recoverOne(root.lastPathComponent, parent, closingLease: lease.fileDescriptor) {
             count -= 1
             if count == 0 { throw CancellationError() }
         }
@@ -259,13 +266,13 @@ import Foundation
     #endif
 
     /// Caller must stop admissions and drain all activities before closing this Store.
-    public func discardClosedStore() throws {
-        guard !discarded else { return }
+    @discardableResult public func discardClosedStore() throws -> Bool {
+        guard !discarded else { return true }
         let parent = try ProjectFiles.openDirectory(owner); defer { Darwin.close(parent) }
         var info = stat()
         guard fstatat(parent, root.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
               info.st_dev == device, info.st_ino == inode, info.st_mode & S_IFMT == S_IFDIR else { throw ProjectStoreError.externalModification }
-        try Self.recoverOne(root.lastPathComponent, parent, closingLease: lease.fileDescriptor)
-        discarded = true
+        discarded = try Self.recoverOne(root.lastPathComponent, parent, closingLease: lease.fileDescriptor)
+        return discarded
     }
 }

@@ -205,8 +205,18 @@ public final class WorkbenchModel {
         temporaryChatModel = WorkbenchModel(projectSession: child, audioRecordingEnabled: audioRecordingEnabled, language: language)
         temporaryChatModel?.chatDisplaySettings = chatDisplaySettings
     }
+    public var temporaryCleanupPending = false
     public func endTemporaryChat() async throws {
-        try await projectSession.endTemporaryChat(); temporaryChatModel = nil
+        let outcome = try await projectSession.endTemporaryChat()
+        temporaryChatModel = nil
+        if outcome == .closedWithCache { temporaryCleanupPending = true }
+    }
+    func retryTemporaryCleanup() async {
+        do {
+            let parent = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: false).appendingPathComponent("D/TemporaryChats", isDirectory: true)
+            temporaryCleanupPending = !(try await ChatTemporaryStorage.recoverAbandoned(in: parent))
+        } catch { temporaryCleanupPending = true }
     }
 
     /// A headless service can outlive or be presented by a new facade without transferring tasks.
