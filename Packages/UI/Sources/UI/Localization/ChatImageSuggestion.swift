@@ -2,6 +2,14 @@ import Foundation
 
 /// Recognize user input in either language independently of the display locale.
 enum ChatImageSuggestion {
+    #if compiler(>=6.2)
+    @concurrent
+    #endif
+    static func proposal(for input: String) async -> String? {
+        guard !Task.isCancelled else { return nil }
+        return prompt(input)
+    }
+
     static func prompt(_ input: String) -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let folded = value.lowercased()

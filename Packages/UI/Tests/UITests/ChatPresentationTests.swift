@@ -134,6 +134,27 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         editor.string = ""; accurate()
     }
 
+    @Test func editorPublishesStableLongUTF8AndAcceptsByteExactReplacement() throws {
+        let text = String(repeating: "e\u{301}👩🏽‍💻", count: 12000)
+        let editor = NSTextView(), coordinator = NativeTextEditor.Coordinator()
+        var published: String?
+        coordinator.update(editor, value: "", isEditable: true, onEdit: { published = $0 })
+        let storage = try #require(editor.textStorage)
+        storage.replaceCharacters(in: NSRange(location: 0, length: 0), with: text)
+        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        let copy = try #require(published)
+        #expect(copy.isContiguousUTF8)
+        #expect(copy.utf8.elementsEqual(text.utf8))
+        editor.setSelectedRange(NSRange(location: 0, length: 2))
+        coordinator.update(editor, value: copy, isEditable: true, onEdit: { _ in })
+        #expect(editor.selectedRange() == NSRange(location: 0, length: 2))
+        let replacement = text.precomposedStringWithCanonicalMapping
+        #expect(replacement == text && !replacement.utf8.elementsEqual(text.utf8))
+        coordinator.update(editor, value: replacement, isEditable: true, onEdit: { _ in })
+        #expect(editor.string.utf8.elementsEqual(replacement.utf8))
+        #expect(copy.utf8.elementsEqual(text.utf8))
+    }
+
     @Test func longSingleParagraphHeightAndUTF16Selection() {
         let font = NSFont.systemFont(ofSize: 17)
         let editor = NSTextView()

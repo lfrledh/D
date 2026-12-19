@@ -530,8 +530,17 @@ struct ChatWorkbenchView: View {
     let onChooseModel: () -> Void
     let onImagePrompt: ((String, UUID?) -> Void)?
     @State private var dismissedSuggestions: Set<UUID> = []
-    @State private var suggestedSession: UUID?
-    @State private var suggestedDraft = ""
+    private struct SuggestionSource: Equatable {
+        let session: UUID
+        let draft: String
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.session == rhs.session && lhs.draft.utf8.elementsEqual(rhs.draft.utf8)
+        }
+    }
+    private var suggestionSource: SuggestionSource? {
+        chat.selectedSession.map { SuggestionSource(session: $0.id, draft: $0.draft) }
+    }
+    @State private var suggestion: (source: SuggestionSource, prompt: String)?
     let onRecoverModel: () -> Void
     let onOpenLibrary: () -> Void
     let onImportAsset: () -> Void
@@ -783,15 +792,16 @@ struct ChatWorkbenchView: View {
         .focusedSceneValue(\.workbenchChat, workspaceVisible ? chatCommands : nil)
         .coordinateSpace(name: ChatLayoutSpace.name)
         .environment(\.workbenchMenuContext, "chat:\(ObjectIdentifier(chat)):\(ObjectIdentifier(chat.store)):\(chat.state.selectedSessionID?.uuidString ?? "none")")
-        .task(id: chat.selectedSession?.draft) {
-            suggestedSession = nil
-            guard onImagePrompt != nil, let selected = chat.selectedSession, !selected.draft.isEmpty,
-                  !dismissedSuggestions.contains(selected.id) else { return }
+        .task(id: suggestionSource) { [source = suggestionSource] in
+            guard !Task.isCancelled, source == suggestionSource else { return }
+            suggestion = nil
+            guard onImagePrompt != nil, let source, !source.draft.isEmpty,
+                  !dismissedSuggestions.contains(source.session) else { return }
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            guard !Task.isCancelled, chat.selectedSession?.id == selected.id,
-                  chat.selectedSession?.draft == selected.draft, ChatImageSuggestion.prompt(selected.draft) != nil else { return }
-            suggestedDraft = selected.draft
-            suggestedSession = selected.id
+            guard !Task.isCancelled, let prompt = await ChatImageSuggestion.proposal(for: source.draft),
+                  !Task.isCancelled, suggestionSource == source,
+                  !dismissedSuggestions.contains(source.session) else { return }
+            suggestion = (source, prompt)
         }
         .task(id: openToolsRequest) {
             if let openToolsRequest {
@@ -2514,12 +2524,12 @@ struct ChatWorkbenchView: View {
         let extensionShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let palette = model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme)
         return VStack(alignment: .leading, spacing: 8) {
-            if let onImagePrompt, suggestedSession == session.id, suggestedDraft == session.draft,
-               !dismissedSuggestions.contains(session.id), let prompt = ChatImageSuggestion.prompt(suggestedDraft) {
+            if let onImagePrompt, let suggestion, suggestion.source.session == session.id,
+               suggestionSource == suggestion.source, !dismissedSuggestions.contains(session.id) {
                 HStack {
                     Button {
-                        guard composerIsCurrent(session.id), chat.selectedSession?.draft == suggestedDraft else { return }
-                        onImagePrompt(prompt, nil)
+                        guard composerIsCurrent(session.id), suggestionSource == suggestion.source else { return }
+                        onImagePrompt(suggestion.prompt, nil)
                     } label: { Text(workflowText(language, "chat.start.imageHint")) }.buttonStyle(.link)
                     Spacer()
                     Button { dismissedSuggestions.insert(session.id) } label: { Image(systemName: "xmark") }

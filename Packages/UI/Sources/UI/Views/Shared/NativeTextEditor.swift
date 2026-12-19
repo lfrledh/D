@@ -306,7 +306,12 @@ struct NativeTextEditor: NSViewRepresentable {
                 editor.font = .systemFont(ofSize: pointSize)
             }
             editor.isEditable = isEditable
-            guard !editor.string.utf8.elementsEqual(value.utf8) else { return }
+            // Compare the native UTF-16 contents literally. Swift == treats canonically
+            // equivalent replacements as equal, and bridging a long NSTextStorage on
+            // every view update can require a per-scalar walk of NSBigMutableString.
+            if let storage = editor.textStorage {
+                guard !storage.mutableString.isEqual(to: value) else { return }
+            } else if editor.string.utf8.elementsEqual(value.utf8) { return }
             let requested = min(editor.selectedRange().location, value.utf16.count)
             let bridged = value as NSString
             let cursor = requested == bridged.length ? requested :
@@ -325,7 +330,17 @@ struct NativeTextEditor: NSViewRepresentable {
             guard !replacing, let editor = notification.object as? NSTextView,
                   !editor.hasMarkedText() else { return }
             applyPendingPreferences(editor)
-            onEdit?(editor.string)
+            guard let onEdit else { return }
+            guard let storage = editor.textStorage, storage.length >= 4096 else {
+                onEdit(editor.string)
+                return
+            }
+            // A single contiguous value is shared by edit validation, autosave and
+            // SwiftUI comparisons. Read after composition, never edit native storage.
+            let count = storage.length
+            var units = [UInt16](repeating: 0, count: count)
+            storage.mutableString.getCharacters(&units, range: NSRange(location: 0, length: count))
+            onEdit(String(decoding: units, as: UTF16.self))
         }
     }
 
