@@ -67,3 +67,28 @@ R4 可采用比旧格式更明确的注册结构。若不再在旧清单写 `off
 - [生成器与历史身份](https://github.com/lfrledh/D/blob/59b6fbcc9edc4910483005f2680dd626030add92/scripts/generate-text-nodes.py#L420-L465) · [图像配置匹配](https://github.com/lfrledh/D/blob/59b6fbcc9edc4910483005f2680dd626030add92/scripts/generate-text-nodes.py#L507-L566) · [旧图像正反测试](https://github.com/lfrledh/D/blob/59b6fbcc9edc4910483005f2680dd626030add92/scripts/tests/test_text_nodes.py#L149-L188)
 - [上轮 18 项说明](../D-1.0-NONVISUAL-R3/README.md) · [上轮本机接入局限](https://github.com/lfrledh/D/blob/59b6fbcc9edc4910483005f2680dd626030add92/docs/tasks/D-1.0-nonvisual-r3-results.zh-CN.md#L181-L191) · [本轮接入验收](../../tasks/D-1.0-nonvisual-r4-models.zh-CN.md)
 - 完整脚本集在 Mac 上从仓库根运行 `python3 -B -m unittest discover -s scripts/tests -v`，先为 `D_MB_TEST_TMP_ROOT`、`D_TEST_TEMP_DIR`、`D_UI_RESULTS_TMP` 和 `TMPDIR` 指定满足仓库要求的独立测试位置。记录系统、工具链、实际发现数、执行数、跳过数和失败原因。Swift、Xcode、签名包、GPU、真实文件面板及模型获取验证分别记录。
+
+## R4 隔离复建与复核
+
+起点 A 为开发线 9ee73d98d198756ebcffc0c9db4f7c7d28ab1302。三个压缩包只含 Git 文本差分。上游来源文件中的空格也属于摘要输入。按顺序在专用独立 A 工作树上应用。演练提交只在本机隔离线上，复核以重建的 Git 树为准。
+
+| 顺序 | 本地提交 | 差异及应得树 |
+|---|---|---|
+| [文字](coder.patch.gz) | 7c659ec893d904d7992fda6060f331620f5f230d | 13 文件。coder 定义、上游证据、文件清单、目录和投影。无公共执行代码。04b2e55353abcf031fb8f9d4aeeb4fa9d6506bad |
+| [独立图像](ink.patch.gz) | bfabd1bd569323740f95cf73dca098167c5dcffc | 13 文件。ModelNodes/Image/mnist-ink-f32，D/MNISTInk 三个 Swift 文件，一个签名工厂登记行，双语资源、目录和投影。fe0810045f87ba4bcff7656d77fa02ebb53066b0 |
+| [复核修正](study-assembly.patch.gz) | eded8219a1a53360740972843a51bd289be9082c | 同步可选实现隔离和规格说明，专属实现检查实际输入并上报未确认清理。6cc0325786a5ebbb4fdb660d29b75ab5e708769e |
+
+在独立 A 树里，以本目录绝对路径作为 REVIEW。每批核对上表树号。临时索引逐批重建已得上述三个树，见 tests/reconstruct.log。
+
+```sh
+for name in coder ink study-assembly
+do
+  gzip -dc "$REVIEW/$name.patch.gz" | git apply --index --whitespace=nowarn - || exit 1
+  git write-tree
+  python3 scripts/generate-text-nodes.py || exit 1
+done
+```
+
+- 文字来自 mlx-community/Qwen2.5-Coder-0.5B-Instruct-4bit 固定 6b16732e5af5cd9bd600186ad59fa618867ef7a4，原 11 文件按清单校验，model.safetensors 为 278064920 B，SHA-256 162e6341bc937d1880cc7f76fbb80831f4fb30684345c59a7b055a5c716d25bd。
+- 图像演练用 train.py 固定的两份 MNIST IDX 训练归档，来源和摘要见注册声明。在工程外以 python3 train.py DATA_DIRECTORY WEIGHTS_DIRECTORY 拟合十类、每类 16 种笔形和四个变化方向。627200 个 F32 参数，文件 2508808 B，SHA-256 960c2dc40747dddbfdeb36c5b163578d0b0b5d6a15dde91019ebaa75e39a65ff。输入为单个数字，512 × 512、四步、引导 1，不接受参考图。不能从通用图像控件推断支持其他选项。
+- 两个演练模型均不进入正式清单，权重和训练数据不入库。每次比较已有条目逐对象相等。目录 SHA-256 由 21 项的 7a8e2ccfab5f54c2f7de47aa910e788339b8707a45e7754b417fa39bb33e7446 到 22 项的 ce84bfd2c674885a5990408546f6a69f537aff16c178f1b481b0914e6fb7598d。撤供仅改变模块声明及投影。声明重建与普通包运行分列。
