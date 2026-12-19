@@ -257,6 +257,32 @@ struct OptionalModelIsolationTests {
         }
     }
 
+    private enum SharedEngine: SignedImageModule {
+        static let backendID = "test.shared"
+        static let version = "1"
+        static func accepts(_ spec: CompiledImageRegistration) -> Bool { spec.precision == "F32" }
+        static func install(registrations: [CompiledImageRegistration], artifactDirectory: URL) throws -> ModuleInstallation {
+            #expect(registrations.map(\.id) == ["good"])
+            throw CancellationError() // Stop before allocating an engine.
+        }
+    }
+
+    @Test func oneMalformedSiblingDoesNotSuppressAnAcceptedModel() {
+        func row(_ id: String, _ precision: String) -> CompiledImageRegistration {
+            .init(id: id, repository: "test/local", revision: id, title: id, backendID: SharedEngine.backendID,
+                  version: "1", recipe: "recipe", operation: "d.image.generate", device: "CPU",
+                  precision: precision, offered: true)
+        }
+        var rejected = [String]()
+        #expect(throws: CancellationError.self) {
+            _ = try AppModelModules.available([row("bad", "Q8"), row("good", "F32")],
+                from: [SharedEngine.self], reserved: [], artifactDirectory: FileManager.default.temporaryDirectory) {
+                    key, _ in rejected.append(key)
+                }
+        }
+        #expect(rejected == [SharedEngine.backendID])
+    }
+
     @Test func missingAndIncompatibleFactoriesRejectOnlyTheirOwnRegistrations() throws {
         let invalid = CompiledImageRegistration(id: "wrong", repository: "test/local", revision: "a",
             title: "sample", backendID: Incompatible.backendID, version: "1", recipe: "recipe",

@@ -292,6 +292,14 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public var visibleRuns: [QuickRunRecord] {
         state.runs.filter { $0.draft.id == state.selectedDraftID }.reversed()
     }
+    /// History only. The frozen inputs are not editable drafts or current results.
+    public var removedDraftRuns: [QuickRunRecord] {
+        let live = Set(state.drafts.map(\.id))
+        let family = category
+        return state.runs.filter {
+            !live.contains($0.draft.id) && QuickCategory.category(for: $0.draft.node.operationID) == family
+        }.reversed()
+    }
     public var visibleStreamingText: String {
         guard let id = activeRunID, state.runs.first(where: { $0.id == id })?.draft.id == state.selectedDraftID else { return "" }
         return streamingText
@@ -372,12 +380,33 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         do { try acceptSelection(next); return true }
         catch { report(error); return false }
     }
-    private func acceptSelection(_ next: QuickCreationState) throws {
+    /// Run inside selectWorkflowInstallation's synchronous validateTarget, before
+    /// it remembers the installation. Commit exactly the state checked here.
+    public func prepareModelSelection(operationID: String, modelID: String) throws -> @MainActor () -> Bool {
+        guard acceptsSettings, WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
+              let next = selecting(operationID: operationID, modelID: modelID, preserveHistorical: false) else {
+            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+        }
+        try validateSelection(next)
+        try Task.checkCancellation()
+        let generation = editGeneration, revision = diskRevision
+        return { [weak self] in
+            guard let self, self.acceptsSettings, self.editGeneration == generation,
+                  self.diskRevision == revision else { return false }
+            self.state = next
+            self.scheduleSave()
+            return true
+        }
+    }
+    private func validateSelection(_ next: QuickCreationState) throws {
         guard diskRevision < UInt64.max else { throw WorkflowIssue("Revision limit.", code: "quick.failure.recordRevisionLimit") }
         var proposed = next
         proposed.revision = diskRevision + 1
         _ = try proposed.checkedPublication()
         try proposed.validate()
+    }
+    private func acceptSelection(_ next: QuickCreationState) throws {
+        try validateSelection(next)
         state = next
         scheduleSave()
     }
@@ -427,6 +456,20 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         !Task.isCancelled && isLoaded && allowsSubmission() && !switchPausesAutosave &&
             !isRunning && !isImporting && saveIssue == nil && pendingSaveRunID == nil
     }
+
+    private func modelDraftID(operationID: String, modelID: String) -> String {
+        let original = operationID + "|" + modelID
+        // Keep the replacement addressable even if the original run is later
+        // removed. Project copies use plain UUIDs and must never be selected here.
+        let prefix = "quick-model:"
+        if let replacement = state.drafts.first(where: {
+            $0.id.hasPrefix(prefix) && $0.node.operationID == operationID &&
+                $0.node.parameters["modelID"]?.string == modelID
+        }) { return replacement.id }
+        if state.drafts.contains(where: { $0.id == original }) ||
+            !state.runs.contains(where: { $0.draft.id == original }) { return original }
+        return prefix + UUID().uuidString
+    }
     private func selecting(operationID: String, modelID: String, preserveHistorical: Bool) -> QuickCreationState? {
         var state = self.state
         guard isLoaded, let operation = WorkflowRegistry.standard.operation(operationID),
@@ -439,7 +482,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             state.drafts[index].node.parameters["modelID"] = .text(modelID)
             return state
         }
-        let key = operationID + "|" + modelID
+        let key = modelDraftID(operationID: operationID, modelID: modelID)
         if !state.drafts.contains(where: { $0.id == key }) {
             guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return nil }
             state.drafts.append(blankDraft(operation.definition, modelID: modelID, id: key))

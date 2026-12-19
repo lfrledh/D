@@ -5,6 +5,104 @@ import Testing
 
 @Suite("Release model shared contracts")
 struct ReleaseModelContractTests {
+    // G03: regenerate with only Dev offered=false. Its pinned history must still
+    // decode, but a complete installation must no longer grant any new selection.
+    @Test func r5ImageSupplyAndHistoricalIdentity() throws {
+        let entries = try ModelCatalog.entries()
+        let dev = try #require(entries.first { $0.id == "flux2-dev-bf16" })
+        #expect(dev.id == FluxDevRegistration.id)
+        #expect(dev.revision == FluxDevRegistration.revision)
+        #expect(dev.workflowProfileID == WorkflowModelRoutes.fluxDev)
+        let registrations = [(dev.id, FluxDevRegistration.offered)]
+            + KleinRegistration.all.map { ($0.id, $0.offered) }
+            + CompiledImageRegistration.all.map { ($0.id, $0.offered) }
+        var offeredOperations = Set<String>()
+        for (id, offered) in registrations {
+            let entry = try #require(entries.first { $0.id == id })
+            let operation = try #require(entry.workflowProfileID)
+            if offered { offeredOperations.insert(operation) }
+            let identity = "image:" + entry.revision
+            var node = try #require(WorkflowRegistry.standard.operation(operation)).definition.makeNode()
+            node.parameters["modelID"] = .text(identity)
+            let loaded = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+            try WorkflowRegistry.standard.validate(loaded)
+            #expect(loaded == node)
+            let draft = try #require(WorkflowModelRoutes.draftChoice(operationID: loaded.operationID, modelID: identity))
+            #expect(WorkflowModelRoutes.operation(for: draft) == operation)
+            #expect(WorkbenchModelAvailability.offers(catalogID: id) == offered)
+            #expect(WorkbenchModelAvailability.offers(descriptorID: id) == offered)
+            #expect(WorkbenchModelAvailability.offers(configurationIdentity: identity) == offered)
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: identity) == offered)
+            let record = ModelRecord(id: ModelID(), catalogID: id, revision: entry.revision, storage: .managed,
+                state: .installed, availability: .available, downloadedBytes: entry.totalBytes,
+                totalBytes: entry.totalBytes, error: nil, directory: nil, activeLeaseCount: 0)
+            #expect(ModelLibrarySelection.canUse(record, entry: entry, hasPendingAction: false) == offered)
+            let snapshot = ModelLibrarySnapshot(revision: 1, rootURL: nil, catalog: [entry], records: [record],
+                downloadCredentialConnected: false, copyProgress: nil,
+                resources: [.init(record: record, control: .init(fileState: .verified, origin: .local))])
+            #expect(snapshot.uniqueRunnableResource(identity: identity)?.record.id == (offered ? record.id : nil))
+            #expect(snapshot.records == [record])
+            let downloadable = offered && !CompiledImageRegistration.all.contains { $0.id == id }
+            #expect(entry.acceptsDownload == downloadable)
+        }
+        for op in [WorkflowModelRoutes.fluxDev, "d.image.generate"] {
+            #expect(WorkflowModelRoutes.offersOperation(op) == offeredOperations.contains(op))
+        }
+    }
+
+    @Test func r5WithdrawnQuickPreferenceDoesNotPickAnotherInstallation() throws {
+        for entry in try ModelCatalog.entries() {
+            guard let identity = entry.workflowIdentity else { continue }
+            let offered = WorkbenchModelAvailability.offers(catalogID: entry.id)
+            if let text = TextModelProfiles.definitions.first(where: { $0.catalogID == entry.id }) {
+                #expect(offered == text.offered)
+                #expect(WorkbenchModelAvailability.offers(descriptorID: text.profile.id) == text.offered)
+                #expect(WorkflowModelRoutes.permitsSelection(operationID: text.profile.operationID, modelID: identity) == text.offered)
+                #expect(entry.acceptsDownload == text.offered)
+            }
+            let selected = ModelID(), alternate = ModelID()
+            let choice = WorkflowModelResolution.resolve(manual: nil, project: nil, quick: identity,
+                compatible: [identity, "alternate"], installations: [identity: [selected], "alternate": [alternate]],
+                selected: [identity: selected], unavailable: [])
+            #expect(choice.identity == identity && choice.installation == selected && choice.source == .quick)
+            #expect(choice.isAutomatic == offered)
+            #expect(choice.blockerCode == (offered ? nil : "model.availability.notInThisVersion"))
+            let automatic = WorkflowModelResolution.resolve(manual: nil, project: nil, quick: nil,
+                compatible: [identity], installations: [identity: [selected]], selected: [:], unavailable: [])
+            #expect(automatic.identity == (offered ? identity : nil))
+            #expect(automatic.isAutomatic == offered)
+        }
+    }
+
+    @Test func r5DevDownloadAdmission() async throws {
+        let fixture = try ReleaseLibraryFixture()
+        defer { fixture.clean() }
+        let dev = try #require(try ModelCatalog.entries().first { $0.id == "flux2-dev-bf16" })
+        let transport = ReleaseFixtureTransport(contents: [:])
+        let library = try await ModelLibrary(stateDirectory: fixture.state, catalog: [dev], transport: transport,
+            sourceBaseURL: URL(string: "http://127.0.0.1:54321"), availableBytesOverride: 1 << 40)
+        try await library.configureRoot(at: fixture.destination)
+        // The fixture origin disables network probes even before the supply fix.
+        do {
+            try await library.checkCatalogAccess(catalogID: dev.id)
+            Issue.record("Fixture origin unexpectedly accepted a probe")
+        } catch let failure as ModelLibraryError {
+            let code = FluxDevRegistration.offered ? "model.failure.configurationModelOriginMissing" : "model.availability.notInThisVersion"
+            #expect(failure.presentation.code == code)
+        }
+        do {
+            let tasks = try await library.enqueueDownloads([dev.id], startIfIdle: false)
+            #expect(FluxDevRegistration.offered && tasks.map(\.catalogID) == [dev.id])
+        } catch let failure as ModelLibraryError {
+            #expect(!FluxDevRegistration.offered)
+            #expect(failure.presentation.code == "model.availability.notInThisVersion")
+        }
+        let snapshot = await library.snapshot()
+        #expect(snapshot.records.count == (FluxDevRegistration.offered ? 1 : 0))
+        #expect(await transport.paths.isEmpty)
+        try await library.shutdown()
+    }
+
     @Test func historicalEffectPreservesFrozenBytes() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

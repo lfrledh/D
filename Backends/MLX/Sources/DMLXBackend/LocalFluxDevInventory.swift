@@ -111,9 +111,14 @@ struct LocalFluxDevInventory: Sendable {
         try inspect(request, manifest: Manifest.bundled(), profile: profile)
     }
 
-    static func inspect(_ request: InferenceRequest, manifest: Manifest,
+    static func inspect(_ request: InferenceRequest, manifest: @autoclosure () throws -> Manifest,
                         profile: ImageExecutionProfile = .flux2Dev) throws -> Self {
         try Task.checkCancellation()
+        guard GeneratedDevAvailability.offered else {
+            throw InferenceFailure.invalidRequest("Model unavailable in this version.",
+                presentationCode: "model.availability.notInThisVersion")
+        }
+        let manifest = try manifest()
         try request.validate()
         guard case .image(let image) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)

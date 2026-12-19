@@ -153,6 +153,7 @@ public enum ModelLibrarySelection {
 /// Workbench availability is independent of installed bytes and historical registration.
 public enum WorkbenchModelAvailability {
     public static func offers(catalogID: String) -> Bool {
+        (catalogID != FluxDevRegistration.id || FluxDevRegistration.offered) &&
         CompiledImageRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
         KleinRegistration.all.first(where: { $0.id == catalogID })?.offered != false &&
             catalogID != "stable-audio-small-music" &&
@@ -160,6 +161,7 @@ public enum WorkbenchModelAvailability {
     }
 
     public static func offers(descriptorID: String) -> Bool {
+        if descriptorID == FluxDevRegistration.id { return FluxDevRegistration.offered }
         if let image = CompiledImageRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let image = KleinRegistration.all.first(where: { $0.id == descriptorID }) { return image.offered }
         if let text = TextModelProfiles.definitions.first(where: { $0.profile.id == descriptorID }) { return text.offered }
@@ -172,6 +174,7 @@ public enum WorkbenchModelAvailability {
     // Old sound-editor references used the pinned SA3 revision across its three profiles.
     // Music (ACE/MRT2) is a separate namespace. Keep the underlying bookmarks intact.
     public static func offers(configurationIdentity: String) -> Bool {
+        if configurationIdentity == "image:" + FluxDevRegistration.revision { return FluxDevRegistration.offered }
         if let image = CompiledImageRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if let image = KleinRegistration.all.first(where: { "image:" + $0.revision == configurationIdentity }) { return image.offered }
         if configurationIdentity.hasPrefix("text:") {
@@ -185,7 +188,8 @@ extension ModelCatalogEntry {
     /// An independently compiled local implementation may use user-supplied
     /// files without claiming a public download endpoint for its repository.
     public var acceptsDownload: Bool {
-        !localPreparedOnly && !CompiledImageRegistration.all.contains { $0.id == id }
+        WorkbenchModelAvailability.offers(catalogID: id) &&
+            !localPreparedOnly && !CompiledImageRegistration.all.contains { $0.id == id }
     }
 }
 
@@ -229,7 +233,9 @@ public enum ModelInstallationState: String, Codable, Sendable {
 }
 public enum ModelAvailability: String, Codable, Sendable { case available, unavailable, needsAuthorization }
 public enum ModelLocationIssue: String, Codable, Sendable { case missingFiles, offlineDrive, fileAuthorization, recordChanged }
-public enum ModelStorageKind: String, Codable, Sendable { case managed, external }
+// ModelRecord requires this closed enum when decoding. Older clients reject
+// indexes containing foreignLibrary before they can rewrite away its grant.
+public enum ModelStorageKind: String, Codable, Sendable { case managed, external, foreignLibrary }
 
 /// Numeric context for the existing space failure; the original diagnostic stays intact.
 public struct ModelSpaceFailure: Codable, Sendable, Equatable {
@@ -438,7 +444,7 @@ public struct ModelResourceID: RawRepresentable, Codable, Hashable, Sendable, Cu
 }
 public enum ModelRegistrationState: String, Codable, Sendable { case unregistered, pending, registered }
 public enum ModelResourceFileState: String, Codable, Sendable { case partial, unchecked, verified, invalid, deleting, deleted }
-public enum ModelResourceOrigin: String, Codable, Sendable { case download, local, prepared, legacy }
+public enum ModelResourceOrigin: String, Codable, Sendable { case download, local, prepared, legacy, foreignLibrary }
 public enum ModelResourceRole: String, Codable, Sendable { case original, execution }
 public enum ModelDownloadQueueState: String, Codable, Sendable { case running, paused, waitingForResume }
 public enum ModelDownloadPostAction: String, Codable, Sendable { case filesOnly, register }
@@ -516,11 +522,12 @@ public struct ModelResource: Identifiable, Sendable, Equatable {
     }
     /// Provenance is independent of location and deletion authority.
     public var fileUse: ModelFileUse {
+        if record.storage == .foreignLibrary { return .foreignLibrary }
         if record.storage == .managed || control.origin == .prepared || control.origin == .download { return .copy }
         return control.origin == .local ? .original : .unrecorded
     }
 }
-public enum ModelFileUse: String, Sendable { case original, copy, unrecorded }
+public enum ModelFileUse: String, Sendable { case original, copy, unrecorded, foreignLibrary }
 public struct ModelDownloadTask: Identifiable, Codable, Sendable, Equatable {
     public let id: UUID
     public let resourceID: ModelResourceID
@@ -604,13 +611,26 @@ public struct ModelLocalFileSelection: Sendable, Equatable {
     public var textEncoderDirectory: URL? = nil
     var textEncoderRootIdentity: ModelFileIdentity? = nil
     // Captured by an explicit folder selection, never written to either library.
+    var originalTree: ModelRequiredTree?
     var foreignSource: ForeignSource?
     struct ForeignSource: Equatable, Sendable {
-        let bookmark: Data
-        let owner: UUID
+        let grant: ForeignGrant
         let tree: ModelRequiredTree
     }
-    public var requiresIndependentCopy: Bool { foreignSource != nil }
+    // Persisted only on explicit read-only registration. The bookmark is
+    // scoped to the chosen parent, never to an Installations child.
+    struct ForeignGrant: Codable, Equatable, Sendable {
+        let bookmark: Data
+        let selectedRoot: ModelFileIdentity
+        let owner: UUID
+        let root: ModelFileIdentity
+        let installations: ModelFileIdentity
+        let installationName: String
+        let marker: ModelFileIdentity
+        let lock: ModelFileIdentity
+    }
+    public var isForeignInstallation: Bool { foreignSource != nil }
+    public var requiresIndependentCopy: Bool { isForeignInstallation && !supportsOriginal }
     public var needsTextEncoder: Bool { splitVideoSource && textEncoderDirectory == nil }
 }
 
@@ -622,8 +642,10 @@ extension ModelLibrarySnapshot {
         return values.count == 1 ? values.first : nil
     }
     public func runnableResources(identity: String) -> [ModelResource] {
-        resources.filter { resource in
+        guard WorkbenchModelAvailability.offers(configurationIdentity: identity) else { return [] }
+        return resources.filter { resource in
             guard resource.record.registrationState == .registered, resource.record.state == .installed,
+                  WorkbenchModelAvailability.offers(catalogID: resource.record.catalogID),
                   resource.record.availability == .available, resource.control.fileState == .verified,
                   let entry = catalog.first(where: { $0.id == resource.record.catalogID && $0.revision == resource.record.revision }) else { return false }
             if resource.control.role == .execution {

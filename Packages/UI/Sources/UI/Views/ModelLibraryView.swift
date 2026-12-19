@@ -477,7 +477,8 @@ public struct ModelLibraryView: View {
             WorkbenchSheetRows {
                 field("local.usage", "", text("local.fileUse." + resource.fileUse.rawValue))
                 field("local.inUseLocation", "", resourceLocation(resource))
-                field("ownership", "文件控制", record.storage == .managed ? text("managed", "D 管理的确切副本") : text("external", "外部原件：不提供直接删除"))
+                field("ownership", "文件控制", record.storage == .foreignLibrary ? text("foreignOwnership") :
+                    (record.storage == .managed ? text("managed", "D 管理的确切副本") : text("external", "外部原件：不提供直接删除")))
                 field("origin", "取得方式", text("origin." + resource.control.origin.rawValue, resource.control.origin.rawValue))
                 field("repository", "内容来源", entry?.repository ?? text("unknown", "未知"))
             }
@@ -538,6 +539,10 @@ public struct ModelLibraryView: View {
                         Button(model.rootURL == nil ? text("chooseRootThenCopy", "选择模型库后复制…") : text("copy", "复制到 D 模型库…")) { presentLocalFiles(copying: record.id) }.disabled(!model.canChooseRoot)
                     }
                     Button(text("relink", "重新定位或授权…")) { Task { await model.relink(record.id) } }.disabled(!model.canChooseRoot)
+                } else if record.storage == .foreignLibrary {
+                    Text(text("local.foreignHelp")).font(.caption)
+                    Button(text("removeForeign")) { Task { await model.remove(record.id) } }
+                        .disabled(record.activeLeaseCount > 0 || model.hasActiveWork || model.globalOperation != nil)
                 } else if record.availability != .available, !recoveryPending {
                     Button(text("relink", "重新定位或授权…")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
                 }
@@ -807,7 +812,8 @@ public struct ModelLibraryView: View {
         return base + " · " + useName + " \(index + 1)"
     }
     private func shortLocation(_ resource: ModelResource) -> String {
-        resource.record.storage == .managed ? text("managedLocation", "D 模型库 · 受管理副本") : text("externalLocation")
+        if resource.record.storage == .foreignLibrary { return text("local.fileUse.foreignLibrary") }
+        return resource.record.storage == .managed ? text("managedLocation", "D 模型库 · 受管理副本") : text("externalLocation")
     }
     private func preparation(_ resource: ModelResource) -> String {
         if resource.control.role == .execution {
@@ -964,7 +970,7 @@ private struct ModelReuseForm: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            Text(workflowText(language, "modelRecovery.inspect"))
+            Text(workflowText(language, "modelRecovery.libraryOptions"))
             Text(workflowText(language, "modelRecovery.conversion")).font(.caption)
             if !model.ownsReuse(request) {
                 Text(workflowText(language, "modelManagement.targetChanged"))
@@ -976,8 +982,9 @@ private struct ModelReuseForm: View {
                 }
                 .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 .accessibilityIdentifier("model-reuse-choose-originals")
-                ModelLocalFilesForm(model: model, initialStorage: .managed, reuseOnly: true,
+                ModelLocalFilesForm(model: model, initialStorage: model.localFileSelection?.supportsOriginal == true ? .external : .managed, reuseOnly: true,
                                     isCurrentPresentation: { model.ownsReuse(request) }) { _ in close() }
+                    .id(model.localFileSelection?.directory)
             }
             Button(CommonText.cancelPanel.text(language)) {
                 model.cancelReuse(request)

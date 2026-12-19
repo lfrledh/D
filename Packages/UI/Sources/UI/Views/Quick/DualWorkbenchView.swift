@@ -510,18 +510,22 @@ public struct DualWorkbenchView: View {
                 guard current() else {
                     throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                 }
+                var commit: (@MainActor () -> Bool)?
                 let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
                     guard current(), expectedIdentity == nil || choice.id == expectedIdentity else {
                         throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                     }
                     guard let operation = route(choice),
                           !temporary || WorkflowModelRoutes.acceptsOrderedMessages(operation) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
+                    if !preservingConfiguration, !temporary {
+                        commit = try prepareQuickSelection(controller, operation: operation, identity: choice.id)
+                    }
                 }
                 guard current(), owner.workflowInstallationID(for: choice.id) == id else {
                     throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                 }
                 guard let operation = route(choice) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
-                if !preservingConfiguration { try selectModel(operation: operation, identity: choice.id); navigate(to: .quick) }
+                if !preservingConfiguration { try selectModel(operation: operation, identity: choice.id, prepared: commit); navigate(to: .quick) }
                 else if controller.category == .image, pendingPicture != nil { applyPicturePrompt() }
                 returnToLibrary = false; library.isPresented = false
                 await refreshLibrary(checkModels: false)
@@ -1528,8 +1532,17 @@ public struct DualWorkbenchView: View {
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
 
+    private func prepareQuickSelection(_ controller: QuickGenerationController, operation: String,
+                                       identity: String) throws -> @MainActor () -> Bool {
+        if let pendingPicture, !matchesSource(pendingPicture) || pendingPicture.originals != controller.state.drafts {
+            throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
+        }
+        return try controller.prepareModelSelection(operationID: operation, modelID: identity)
+    }
+
     /// Temporary selection never writes the ordinary Quick draft or its navigation.
-    private func selectModel(operation: String, identity: String, chatOnly: Bool = false, automatic: Bool = false) throws {
+    private func selectModel(operation: String, identity: String, chatOnly: Bool = false, automatic: Bool = false,
+                             prepared: (@MainActor () -> Bool)? = nil) throws {
         try Task.checkCancellation()
         if usesTemporaryChat || chatOnly, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
@@ -1547,7 +1560,7 @@ public struct DualWorkbenchView: View {
             self.pendingPicture = nil
             throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
-        guard quick.select(operationID: operation, modelID: identity) else {
+        guard prepared?() ?? quick.select(operationID: operation, modelID: identity) else {
             pendingPicture = nil
             throw WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
                                 arguments: quick.errorArguments)
@@ -1637,7 +1650,7 @@ public struct DualWorkbenchView: View {
             return
         }
         guard node.parameters["modelID"] == nil || node.parameters["modelID"] == .text(""),
-              let category = QuickCategory.category(for: node.operationID) else {
+              QuickCategory.category(for: node.operationID) != nil else {
             issueValue = WorkflowIssue("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")
             return
         }
@@ -1655,38 +1668,10 @@ public struct DualWorkbenchView: View {
                 !quickOwnerIsChanging && quick === target && quickModel.projectSession === owner &&
                 owner.currentStore === target.store && target.modelSelectionGeneration == generation && target.draft == draft
         }
-        func candidate(in snapshot: ModelLibrarySnapshot) -> String? {
-            var counts = [String: Int]()
-            for id in Set(snapshot.catalog.compactMap(\.workflowIdentity)) {
-                guard owner.supportsQuick(operationID: node.operationID, identity: id, category: category, conversation: false),
-                      WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) else { continue }
-                let files = snapshot.runnableResources(identity: id)
-                if files.count > 1 { return nil }
-                guard let file = files.first,
-                      owner.workflowSelection(operation: node.operationID, manual: id).blocker == nil,
-                      owner.workflowInstallationID(for: id).map({ $0 == file.record.id }) ?? true else { continue }
-                counts[id] = files.count
-            }
-            return FirstModelChoice.unique(counts)
-        }
         Task { @MainActor in
-            let snapshot = await library.library.snapshot()
-            guard current() else { return }
-            owner.observeModelAvailability(snapshot)
-            guard let id = candidate(in: snapshot),
-                  let file = snapshot.uniqueRunnableResource(identity: id)?.record.id else {
-                applyNodeSettings(node, verified: [:])
-                return
-            }
-            let selected = owner.workflowInstallationID(for: id)
-            let verified = await owner.verifyPictureTarget(id)
-            let latest = await library.library.snapshot()
-            guard current(), latest.connectedRootID == snapshot.connectedRootID,
-                  owner.workflowInstallationID(for: id) == selected,
-                  latest.uniqueRunnableResource(identity: id)?.record.id == file else { return }
-            owner.observeModelAvailability(latest)
-            let ready = verified && owner.explicitModelReadiness[id] == .available && candidate(in: latest) == id
-            applyNodeSettings(node, verified: ready ? [id: file] : [:])
+            guard let verified = await owner.verifiedQuickInstallations(for: node, isCurrent: current),
+                  current() else { return }
+            applyNodeSettings(node, verified: verified)
         }
     }
     private func applyNodeSettings(_ node: WorkflowNode, verified: [String: ModelID]) {
@@ -1883,15 +1868,19 @@ public struct DualWorkbenchView: View {
                         guard !Task.isCancelled, isCurrent() else { return }
                         await library.requestNodeAcquisition(operationID: id, identity: modelID, title: title, isCurrent: isCurrent) { installation, authorized in
                             guard authorized(), isCurrent() else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                            var commit: (@MainActor () -> Bool)?
                             _ = try await owner.selectWorkflowInstallation(id: installation) { choice in
                                 guard authorized(), isCurrent(), choice.id == modelID, choice.kind == kind else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
+                                if !matchesDraft, !conversation {
+                                    commit = try prepareQuickSelection(controller, operation: id, identity: modelID)
+                                }
                             }
                             guard !Task.isCancelled, authorized(), isCurrent(), owner.workflowInstallationID(for: modelID) == installation else {
                                 throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
                             }
                             // Explicit return is allowed to choose a new model, never to submit.
                             // Reconnecting the same variant must preserve the current parameters.
-                            if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation) }
+                            if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation, prepared: commit) }
                             else if category == .image, pendingPicture != nil { applyPicturePrompt() }
                             returnToLibrary = false
                         }

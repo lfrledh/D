@@ -6,6 +6,18 @@ import Testing
 import UniformTypeIdentifiers
 @testable import DWorkbench
 
+#if DEBUG
+// The tests-only pass on the old Store still compiles. Without the checkpoint
+// the cancellation and interrupted-copy cases will incorrectly report success.
+private protocol CollectionCheckpointFallback {}
+extension ProjectStore: CollectionCheckpointFallback {}
+private extension CollectionCheckpointFallback {
+    static var collectionFault: TaskLocal<(@Sendable (Bool, WorkflowStoreCheckpoint) throws -> Void)?> {
+        TaskLocal(wrappedValue: nil)
+    }
+}
+#endif
+
 private actor QuickFixtureEngine: InferenceEngine {
     private(set) var requests: [InferenceRequest] = []
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
@@ -977,7 +989,175 @@ struct QuickGenerationTests {
         let result = await canvas.collectResult(action, from: source, isCurrent: { true })
         guard case .failed(_, _, false) = result else { Issue.record("Partial publication"); return }
         #expect(await destination.snapshot() == target)
+        for asset in [first.asset, output.asset] {
+            #expect(!FileManager.default.fileExists(atPath: destination.rootURL.appendingPathComponent(asset.relativePath).path))
+        }
+        #expect(try Data(contentsOf: destination.rootURL.appendingPathComponent(second.asset.relativePath)) == Data("other".utf8))
         #expect(canvas.graphs.isEmpty && !canvas.canUndoCollection)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
+    #if DEBUG
+    // The old recursive copy leaves remapped JSON at the final path. A new
+    // parent UUID then makes the second attempt conflict with its own bytes.
+    @Test(arguments: [false, true])
+    func r5CollectionCancellationReclaimsOnlyOwnedMusicFiles(replaceChord: Bool) async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let raw = Data("already here".utf8)
+        let input = try await source.publishWorkflowAsset(data: raw, mediaType: "text/plain",
+            name: "Input", operationID: "d.asset.import")
+        let notes = WorkflowNoteSequence(clock: .seconds, notes: [], duration: 1, sources: [input.record.reference])
+        let first = try await source.publishWorkflowAsset(data: JSONEncoder().encode(notes.datum()),
+            mediaType: WorkflowMediaFormat.noteType, name: "Notes", parents: notes.sources, operationID: "d.asset.import")
+        let chords = WorkflowChordTrack(chords: [], duration: 1, sources: [first.record.reference])
+        let output = try await source.publishWorkflowAsset(data: JSONEncoder().encode(chords.datum()),
+            mediaType: WorkflowMediaFormat.chordType, name: "Chords", parents: chords.sources, operationID: "d.asset.import")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let existing = destination.rootURL.appendingPathComponent(input.asset.relativePath)
+        let noteFile = destination.rootURL.appendingPathComponent(first.asset.relativePath)
+        let chordFile = destination.rootURL.appendingPathComponent(output.asset.relativePath)
+        try FileManager.default.createDirectory(at: existing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try raw.write(to: existing)
+        let cancelled = await ProjectStore.collectionFault.withValue({ _, checkpoint in
+            guard case .beforeManifest = checkpoint else { return }
+            _ = try Data(contentsOf: noteFile)
+            let remapped = try Data(contentsOf: chordFile)
+            // Same bytes, new inode. Rollback must spare it, and a fresh
+            // attempt must reproduce the embedded parent version exactly.
+            if replaceChord { try remapped.write(to: chordFile, options: .atomic) }
+            throw CancellationError()
+        }) {
+            await canvas.collectResult(action, from: source, isCurrent: { true })
+        }
+        guard case .cancelled = cancelled else { Issue.record("Expected cancellation before manifest"); return }
+        #expect(await destination.snapshot() == target)
+        #expect(try Data(contentsOf: existing) == raw)
+        #expect(!FileManager.default.fileExists(atPath: noteFile.path))
+        #expect(FileManager.default.fileExists(atPath: chordFile.path) == replaceChord)
+        guard case .saved(_, let copied, _) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+            Issue.record("Remapped data blocked retry"); return
+        }
+        let chordData = try await destination.workflowData(copied)
+        let track = try WorkflowChordTrack(datum: JSONDecoder().decode(WorkflowDatum.self, from: chordData))
+        let noteRef = try #require(track.sources.first)
+        let noteData = try await destination.workflowData(noteRef)
+        let sequence = try WorkflowNoteSequence(datum: JSONDecoder().decode(WorkflowDatum.self, from: noteData))
+        let parent = try #require(sequence.sources.first)
+        #expect(try await destination.workflowData(parent) == raw)
+        #expect(await destination.snapshot().assets.count == 3)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
+    // A post-rename error must reconcile the precise pending manifest. Only
+    // the registration commit can advance Undo when the copy was initially hidden.
+    @Test(arguments: [false, true])
+    func r5CollectionInterruptedAfterRename(registering: Bool) async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let bytes = Data("answer".utf8)
+        let output = try await source.publishWorkflowAsset(data: bytes, mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let result = await confirmation("Interrupted after the selected rename") { injected in
+            await ProjectStore.collectionFault.withValue({ registration, checkpoint in
+                if registration == registering, case .manifestPublished = checkpoint {
+                    injected()
+                    throw CancellationError()
+                }
+            }) {
+                await canvas.collectResult(action, from: source, isCurrent: { true })
+            }
+        }
+        let published = await destination.snapshot()
+        #expect(published.assets.count == 1)
+        let before = try #require(try await destination.workflowState().archive)
+        let record = try #require(try StoredCollections(before).quickCollections?.first)
+        #expect(record.target.operationID == action.operationID && record.saved == registering)
+        #expect(try await destination.workflowData(record.destination) == bytes)
+        try await quick.flush(); try await source.close()
+        if registering {
+            guard case .saved(_, let copy, _) = result else { Issue.record("Lost saved receipt"); return }
+            #expect(copy == record.destination)
+        } else {
+            guard case .failed(_, _, true) = result else { Issue.record("Lost retained receipt"); return }
+            #expect(!canvas.canUndoCollection)
+            guard case .saved(_, let copy, true) = await result.retryCollection(in: canvas, from: source, isCurrent: { true }) else {
+                Issue.record("Retried copy from closed source"); return
+            }
+            #expect(copy == record.destination)
+        }
+        #expect(try await destination.workflowState().archive?.assets == before.assets)
+        #expect(canvas.isCollected(.asset(record.destination)) && canvas.canUndoCollection)
+        try await canvas.undoCollection()
+        #expect(!canvas.canUndoCollection && !canvas.isCollected(.asset(record.destination)))
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+    // Equivalent decoded JSON is insufficient evidence of our own rename.
+    @Test func r5CollectionDifferentManifestBytesAfterRenameStayUnconfirmed() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        try await targetQuick.flush()
+        let bytes = Data("answer".utf8)
+        let output = try await source.publishWorkflowAsset(data: bytes, mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let manifest = destination.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let result = await ProjectStore.collectionFault.withValue({ registering, checkpoint in
+            guard registering, case .manifestPublished = checkpoint else { return }
+            var changed = try Data(contentsOf: manifest)
+            changed.append(0x20)
+            try changed.write(to: manifest, options: .atomic)
+            throw CancellationError()
+        }) {
+            await canvas.collectResult(action, from: source, isCurrent: { true })
+        }
+        guard case .failed(_, _, false) = result else { Issue.record("Confirmed another writer's bytes"); return }
+        #expect(try Data(contentsOf: manifest).last == 0x20)
+        #expect(try Data(contentsOf: destination.rootURL.appendingPathComponent(output.asset.relativePath)) == bytes)
+        #expect(!canvas.canUndoCollection)
+        try await quick.flush(); try await source.close()
+        try await canvas.prepareForClose(discardEdits: true)
+        canvas.deactivateAfterClose()
+        try await destination.close(preserveExternalChanges: true)
+    }
+    #endif
+
+    // A second operation on an already visible copy is saved at the first
+    // commit. Losing the card immediately afterwards must not offer retry.
+    @Test func r5CollectionAlreadySavedWhenCardDisappears() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        func action() -> WorkflowController.CollectionTarget {
+            .init(instanceID: target.effectiveInstanceID, name: target.name,
+                  sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        }
+        guard case .saved(_, let copy, _) = await canvas.collectResult(action(), from: source, isCurrent: { true }) else {
+            Issue.record("Missing first collection"); return
+        }
+        var checks = 0
+        let second = action()
+        let result = await canvas.collectResult(second, from: source, isCurrent: { checks += 1; return checks < 3 })
+        guard case .saved(let request, let same, true) = result else { Issue.record("Saved reported as retained"); return }
+        #expect(request == second && same == copy)
+        #expect(await destination.snapshot().assets.count == 1)
+        try await canvas.undoCollection()
+        #expect(!canvas.canUndoCollection && !canvas.isCollected(.asset(copy)))
         try await quick.flush(); try await source.close()
         try await targetQuick.flush(); try await canvas.close(); try await destination.close()
     }
@@ -1486,6 +1666,48 @@ struct QuickGenerationTests {
         try await reopened.close()
     }
 
+    // A retained run owns the old operation|model ID even after its draft leaves.
+    @Test func r5ReselectAfterDraftArchiveKeepsResultsSeparate() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let old = try #require(quick.draft)
+        quick.start()
+        await quick.waitForCompletion()
+        let run = try #require(quick.visibleRuns.first)
+        try #require(run.status == .completed)
+        let root = store.rootURL.deletingLastPathComponent()
+        try await quick.archiveDraft(old, to: root.appendingPathComponent("original.dbackup")) { true }
+        try #require(quick.state.drafts.isEmpty)
+        try #require(quick.select(operationID: old.node.operationID, modelID: "text:A"))
+        let replacement = try #require(quick.draft)
+        #expect(replacement.id != old.id)
+        #expect(quick.visibleRuns.isEmpty)
+        #expect(quick.state.runs == [run])
+        quick.setParameter("task", value: .text("第二稿"), draftID: replacement.id)
+        try await quick.flush()
+        try await canvas.close()
+        try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let next = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        await next.load()
+        try #require(next.select(operationID: old.node.operationID, modelID: "text:A"))
+        #expect(next.draft?.id == replacement.id)
+        #expect(next.draft?.node.parameters["task"] == .text("第二稿"))
+        #expect(next.state.drafts.count == 1 && next.visibleRuns.isEmpty)
+        #expect(next.removedDraftRuns == [run])
+        #expect(next.state.runs == [run])
+        try await next.flush()
+        // Removing the last old run must not recreate the original model slot.
+        try await next.archiveRun(run.id, to: root.appendingPathComponent("history.dbackup")) { true }
+        try #require(next.state.runs.isEmpty)
+        #expect(next.removedDraftRuns.isEmpty)
+        try #require(next.select(operationID: old.node.operationID, modelID: "text:A"))
+        #expect(next.draft?.id == replacement.id && next.state.drafts.count == 1)
+        #expect(await engine.requests.count == 1)
+        try await next.flush()
+        try await reopened.close()
+    }
+
     // S05: attach a PNG, never generate, restore a one-draft backup. A plan
     // which only walks runs can verify successfully but omit the sole input.
     @Test func r5UnrunDraftBackupRestoresItsOwnAttachment() async throws {
@@ -1566,6 +1788,43 @@ struct QuickGenerationTests {
         #expect(await engine.requests.count == 1)
         try await recovered.close(); try await canvas.close(); try await store.close()
     }
+    // A project copy has a UUID, so the model picker cannot reach its history.
+    @Test func r5RemovedCopyHistorySurvivesReopenWithoutRefillingDrafts() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let original = try #require(quick.draft)
+        quick.start()
+        await quick.waitForCompletion()
+        let first = try #require(quick.visibleRuns.first)
+        let id = try quick.appendProjectDraft(original)
+        quick.setParameter("task", value: .text("副本"), draftID: id)
+        let copy = try #require(quick.draft)
+        quick.start()
+        await quick.waitForCompletion()
+        let second = try #require(quick.visibleRuns.first)
+        try #require(second.draft.id == id && second.status == .completed)
+        let root = store.rootURL.deletingLastPathComponent()
+        try await quick.archiveDraft(copy, to: root.appendingPathComponent("copy.dbackup")) { true }
+        #expect(quick.visibleRuns == [first])
+        #expect(quick.removedDraftRuns == [second])
+        try await quick.archiveDraft(original, to: root.appendingPathComponent("original.dbackup")) { true }
+        try await canvas.close()
+        try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let next = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        await next.load()
+        #expect(next.draft == nil && next.visibleRuns.isEmpty)
+        #expect(next.removedDraftRuns == [second, first])
+        next.selectCategory(.image)
+        #expect(next.removedDraftRuns.isEmpty)
+        next.selectCategory(.text)
+        #expect(next.removedDraftRuns == [second, first])
+        #expect(next.state.drafts.isEmpty && next.state.runs == [first, second])
+        #expect(await engine.requests.count == 2)
+        try await next.flush()
+        try await reopened.close()
+    }
+
     @Test func archiveHistoryChecksBackupBeforeSelectiveRemoval() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.start(); await quick.waitForCompletion()

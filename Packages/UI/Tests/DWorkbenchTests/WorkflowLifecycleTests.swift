@@ -20,6 +20,55 @@ private actor WorkflowSubmitGate {
 @MainActor private final class WorkflowSaveSwitch { var fails = true }
 
 extension WorkflowLifecycleTests {
+    @Test func r5DevPreflightBeforeInstallationLookup() async throws {
+        let (_, store, engine, controller) = try await fixture()
+        let session = WorkbenchSession(engine: engine, backendID: "image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in })
+        var resolutions = 0
+        let services = WorkflowServices(store: store, session: session) { _, _ in
+            resolutions += 1
+            throw WorkflowIssue("Offline fixture", code: "state.failure.installedModelRequiredForNode")
+        }
+        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.fluxDev)).definition.makeNode()
+        let id = "image:" + FluxDevRegistration.revision
+        node.parameters["modelID"] = .text(id)
+        node.parameters["promptText"] = .text("A red cup")
+        let revision = try #require(try await store.workflowState().archive?.revision)
+        _ = try await store.saveWorkflow(graphs: [WorkflowGraph(nodes: [node])], runs: [], expectedRevision: revision)
+        await controller.load()
+        #expect(controller.selectedNode == node)
+        var quick = QuickCreationState()
+        let draft = QuickDraft(id: node.operationID + "|" + id, node: node)
+        quick.drafts = [draft]
+        quick.selectedDraftID = draft.id
+        let loaded = try JSONDecoder().decode(QuickCreationState.self, from: quick.checkedPublication())
+        try loaded.validate()
+        #expect(loaded == quick)
+        let expected = FluxDevRegistration.offered ? "state.failure.installedModelRequiredForNode" : "model.availability.notInThisVersion"
+        #expect(QuickGenerationController.validationIssue(draft)?.code == (FluxDevRegistration.offered ? nil : expected))
+        let selection = try #require(controller.modelSelection(for: node))
+        #expect(selection.identity == id && selection.source == .manual)
+        #expect(selection.blockerCode == (FluxDevRegistration.offered ? nil : expected))
+        do {
+            try await services.checkPlannedModel(node, kind: .image, hasReference: false)
+            Issue.record("Missing installation accepted during preflight")
+        } catch let issue as WorkflowIssue { #expect(issue.code == expected) }
+        do {
+            _ = try await services.prepare(WorkflowGraph(nodes: [node]), nodes: [node.id])
+            Issue.record("Missing installation accepted during preparation")
+        } catch let issue as WorkflowIssue { #expect(issue.code == expected) }
+        #expect(resolutions == (FluxDevRegistration.offered ? 2 : 0))
+        #expect(await engine.requests.isEmpty)
+        controller.copySelected()
+        #expect(controller.graph?.nodes.count == (FluxDevRegistration.offered ? 2 : 1))
+        controller.addNode(operationID: node.operationID, modelID: id)
+        #expect(controller.graph?.nodes.count == (FluxDevRegistration.offered ? 3 : 1))
+        #expect(controller.graph?.nodes.first == node)
+        try await controller.close()
+        try await store.close()
+    }
+
     @Test(arguments: [false, true])
     func batchFourAttemptsContinueTwoByThreeWithoutReplayingPrefix(nested: Bool) async throws {
         let (_, store, engine, c) = try await fixture()

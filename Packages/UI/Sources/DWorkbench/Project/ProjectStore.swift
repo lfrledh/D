@@ -3612,6 +3612,40 @@ extension ProjectStore {
         return (archive.quickCollections ?? []).reversed().compactMap { $0.receipt(in: manifest, collection: collection) }
     }
 
+    func quickCollectionReceipt(_ target: WorkflowController.CollectionTarget) throws -> WorkflowController.CollectionReceipt? {
+        let archive = try editableWorkflow()
+        guard let collection = archive.assetCollection,
+              let record = archive.quickCollections?.first(where: { $0.target == target }) else { return nil }
+        return record.receipt(in: manifest, collection: collection)
+    }
+
+    #if DEBUG
+    static let collectionFault = TaskLocal<(@Sendable (Bool, WorkflowStoreCheckpoint) throws -> Void)?>(wrappedValue: nil)
+    #endif
+
+    private func commitCollection(_ archive: WorkflowArchive, assets: [ProjectAsset],
+                                  item: QuickCollectionRecord, registering: Bool) throws {
+        let checkpoint: @Sendable (WorkflowStoreCheckpoint) throws -> Void = { point in
+            #if DEBUG
+            try Self.collectionFault.get()?(registering, point)
+            #endif
+            if case .beforeManifest = point { try Task.checkCancellation() }
+        }
+        do {
+            try commitWorkflow(archive, assets: assets, checkpoint: checkpoint)
+        } catch {
+            // Reconcile only our renamed manifest. editableWorkflow verifies the
+            // exact pending bytes, retries directory sync and verifies the snapshot.
+            guard pendingManifest != nil else { throw error }
+            let actual = try editableWorkflow()
+            guard actual.revision == archive.revision, actual.quickCollections?.contains(item) == true,
+                  actual.assetCollection?.contains(.asset(item.destination)) == item.saved else { throw error }
+            // A saved registration must finish the controller's normal Undo path.
+            // A retained copy stops here, before any further metadata mutation.
+            if !item.saved { throw error }
+        }
+    }
+
     /// No access to the source project. Check the full local dependency closure,
     /// including each file digest, before finishing a retained operation.
     func retainedCollectionDestination(_ target: WorkflowController.CollectionTarget) throws -> WorkflowAssetReference {
@@ -3676,7 +3710,11 @@ extension ProjectStore {
         }
         try Task.checkCancellation()
         archive.assetCollection = next; archive.revision = UUID()
-        try commitWorkflow(archive, assets: manifest.assets)
+        if let target, let item = archive.quickCollections?.first(where: { $0.target == target }) {
+            try commitCollection(archive, assets: manifest.assets, item: item, registering: true)
+        } else {
+            try commitWorkflow(archive, assets: manifest.assets)
+        }
         return next
     }
     public func replaceAssetCollection(_ value: WorkflowAssetCollection, expected: WorkflowAssetCollection) throws {
@@ -4202,7 +4240,7 @@ extension ProjectStore {
                               verifiedVideo: VideoAssetMetadata? = nil, copiedAudioOrigin: AudioOrigin? = nil,
                               externalLocation: AssetFileLocation? = nil,
                               copiesPinnedImage: Bool = false,
-                              stagedCollection: [WorkflowPublishedAsset]? = nil) throws -> WorkflowPublishedAsset {
+                              stagedCollection: CollectionStaging? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
         var archive = try editableWorkflow()
@@ -4212,7 +4250,11 @@ extension ProjectStore {
                   try AssetLocationFiles.read(source, maximum: data.count).data == data else { throw ProjectStoreError.externalModification }
         }
         let validationName = WorkflowMediaFormat.descriptor(mediaType).map { "content." + $0.suffix }
-        let validationFolder: Int32? = externalLocation == nil ? nil : try? ProjectFiles.openRelativeDirectory("WorkflowAssets/\(assetID.uuidString)", in: rootFD)
+        // Only a newly imported external asset can have a transitory inspection
+        // file. Never unlink the primary bytes of a publication or retry.
+        let validationFolder: Int32? = externalLocation == nil || stagedCollection != nil ||
+            manifest.assets.contains(where: { $0.id == assetID })
+            ? nil : try? ProjectFiles.openRelativeDirectory("WorkflowAssets/\(assetID.uuidString)", in: rootFD)
         var validationIdentity: AssetFileFingerprint?
         if let folder = validationFolder, let name = validationName {
             var value = stat()
@@ -4271,7 +4313,8 @@ extension ProjectStore {
                   CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { throw WorkflowIssue("图片内容与声明不符或无法完整解码。", code: "project.failure.imageDeclarationOrDecodeMismatch") }
         }
         if format.kind == .audio {
-            let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes)
+            let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes,
+                                             collection: stagedCollection)
             let original = operationID == "d.asset.import"
             let isACE = request.map { if case .audio(let audio) = $0.input { return audio.ace != nil }; return false } ?? false
             let inspection = try AudioMediaInspector.inspect(at: url, policy: original ? .workflowOriginal : (isACE ? .aceGenerated : .generated))
@@ -4305,27 +4348,22 @@ extension ProjectStore {
                 try Self.validatePitchResult(result, request: pitch, runID: request.id)
                 guard let parent = parents.first(where: { $0.kind == .audio && $0.assetID == result.source.assetID && $0.sha256 == result.source.contentSHA256 }),
                       let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }) ??
-                        stagedCollection?.first(where: { $0.record.reference == parent })?.asset,
+                        stagedCollection?.assets.first(where: { $0.record.reference == parent })?.asset,
                       let audio = sourceAsset.metadata.audio,
                       audio.contentSHA256 == result.source.contentSHA256,
                       audio.format.sampleRate == result.source.sampleRate,
                       audio.format.frameCount == result.source.frameCount else { throw WorkflowIssue("音高来源不属于已发布的原声版本。", code: "project.failure.pitchSourceNotPublishedOriginal") }
-                // The parent loop below also verifies staged collection dependencies.
+                // Staged dependencies are verified together after the last suspension.
             }
             guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw WorkflowIssue("结构数据来源必须保留在资产来源关系中。", code: "project.failure.structuredDataSourceRelationshipRequired") }
             metadata = .init()
         }
-        for parent in parents {
-            if let staged = stagedCollection?.first(where: { $0.record.reference == parent }) {
-                guard let format = WorkflowMediaFormat.descriptor(staged.asset.mediaType) else {
-                    throw ProjectStoreError.missingAsset
-                }
-                let bytes = try readAssetData(staged.asset, limit: format.maximumBytes)
-                try verifyWorkflowDigest(bytes, reference: parent)
-            } else { _ = try workflowData(parent) }
+        for parent in parents where stagedCollection?.assets.contains(where: { $0.record.reference == parent }) != true {
+            _ = try workflowData(parent)
         }
         let suffix = format.suffix
-        let ref = WorkflowAssetReference(projectID: manifest.id, assetID: assetID,
+        let version = stagedCollection?.version(assetID: assetID, source: details["copiedFromVersion"], hash: hash) ?? UUID()
+        let ref = WorkflowAssetReference(projectID: manifest.id, assetID: assetID, version: version,
                                          kind: format.kind, sha256: hash)
         var media = metadata
         if mediaType == "image/png" { media.imageContentSHA256 = hash }
@@ -4335,7 +4373,9 @@ extension ProjectStore {
                                  fileLocations: externalLocation.map { .init(sha256: hash, byteCount: UInt64(data.count), preferredLocationID: $0.id, locations: [$0]) })
         let record = WorkflowAssetRecord(reference: ref, parents: parents, operationID: operationID,
                                           stepID: stepID, request: request, metadata: details)
-        if externalLocation == nil { _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes) }
+        if externalLocation == nil {
+            _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes, collection: stagedCollection)
+        }
         try checkpoint?(.assetDurable)
         if stagedCollection != nil { return .init(record: record, asset: asset) }
         archive.assets.append(record); archive.revision = UUID()
@@ -4343,9 +4383,10 @@ extension ProjectStore {
         return .init(record: record, asset: asset)
     }
 
-    /// Stage only a task-owned immutable asset. Failed validation leaves an unregistered file,
-    /// never a successful asset record; a retry must match the exact bytes.
-    private func stageWorkflowMedia(_ data: Data, assetID: UUID, suffix: String, limit: Int) throws -> URL {
+    /// An existing unregistered file must match exactly. A collection tracks
+    /// only files it creates exclusively, including audio and video inspection.
+    private func stageWorkflowMedia(_ data: Data, assetID: UUID, suffix: String, limit: Int,
+                                    collection: CollectionStaging? = nil) throws -> URL {
         try checkLocation()
         guard data.count <= limit else { throw WorkflowIssue("媒体超过此格式的读取预算。", code: "project.failure.mediaReadBudgetExceeded") }
         let folder = try ProjectFiles.openOrCreateDirectory("WorkflowAssets", in: rootFD)
@@ -4360,9 +4401,22 @@ extension ProjectStore {
             }
         } else {
             guard errno == ENOENT else { throw ProjectFiles.error() }
-            try ProjectFiles.publish(in: directory, name: filename, replacing: false) { fd in
+            var held: Int32 = -1
+            defer { if held >= 0 { Darwin.close(held) } }
+            try ProjectFiles.publish(in: directory, name: filename, replacing: false, afterRename: {
+                // RENAME_EXCL succeeded. Record ownership even if directory sync now fails.
+                guard let collection else { return }
+                var created = stat()
+                guard fstat(held, &created) == 0 else { throw ProjectFiles.error() }
+                collection.files.append((assetID, filename, held, AssetFileFingerprint(created), Self.workflowHash(data)))
+                held = -1
+            }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: directory, bytes: data) }
+                if collection != nil {
+                    held = fcntl(fd, F_DUPFD_CLOEXEC, 0)
+                    guard held >= 0 else { throw ProjectFiles.error() }
+                }
             }
         }
         return rootURL.appendingPathComponent("WorkflowAssets/\(assetID.uuidString)/" + filename)
@@ -5218,6 +5272,75 @@ extension ProjectStore {
         }
     }
 
+    /// Owned by one collection operation across actor suspensions. Pin each new
+    /// inode until publication or rollback so an inode number cannot be recycled.
+    final class CollectionStaging {
+        fileprivate let target: WorkflowController.CollectionTarget
+        fileprivate var assets: [WorkflowPublishedAsset] = []
+        fileprivate var files: [(id: UUID, name: String, fd: Int32, identity: AssetFileFingerprint, hash: String)] = []
+        fileprivate init(_ target: WorkflowController.CollectionTarget) { self.target = target }
+        deinit { for file in files { Darwin.close(file.fd) } }
+
+        // A surviving identical file must remain reusable after interruption.
+        // Notes and chords encode the destination versions of their parents.
+        fileprivate func version(assetID: UUID, source: String?, hash: String) -> UUID {
+            let key = "\(target.instanceID)/\(target.sourceInstanceID)/\(assetID)/\(source ?? "")/\(hash)"
+            var bytes = Array(SHA256.hash(data: Data(key.utf8)))
+            bytes[6] = (bytes[6] & 0x0f) | 0x80
+            bytes[8] = (bytes[8] & 0x3f) | 0x80
+            return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                               bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        }
+    }
+
+    private func discardUnpublishedCollection(_ staging: CollectionStaging) {
+        guard !staging.files.isEmpty, pendingManifest == nil,
+              (try? checkLocation()) != nil, (try? verifyUnchangedManifest()) != nil else { return }
+        for file in staging.files.reversed() {
+            let path = "WorkflowAssets/\(file.id.uuidString)"
+            guard !manifest.assets.contains(where: { $0.id == file.id ||
+                $0.relativePath.caseInsensitiveCompare(path + "/" + file.name) == .orderedSame }),
+                let folder = try? ProjectFiles.openRelativeDirectory(path, in: rootFD) else { continue }
+            defer { Darwin.close(folder) }
+            var held = stat(), named = stat()
+            guard fstat(file.fd, &held) == 0, held.st_nlink == 1, held.st_mode & S_IFMT == S_IFREG,
+                  AssetFileFingerprint(held) == file.identity, plainSnapshot(file.fd),
+                  let bytes = try? ProjectFiles.read(relative: file.name, in: folder, limit: Int(held.st_size)),
+                  Self.workflowHash(bytes) == file.hash,
+                  fstatat(folder, file.name, &named, AT_SYMLINK_NOFOLLOW) == 0, named.st_nlink == 1,
+                  named.st_mode & S_IFMT == S_IFREG, AssetFileFingerprint(named) == file.identity else { continue }
+            if unlinkat(folder, file.name, 0) == 0 { _ = fsync(folder) }
+        }
+    }
+
+    // Reject conflicting identities anywhere in the dependency closure before
+    // writing parent one. The copy pass still checks actual bytes and remapping.
+    private func preflightCollection(_ target: WorkflowController.CollectionTarget, origin: WorkflowArchive) throws {
+        let local = try editableWorkflow()
+        guard local.assetCollection != nil, target.instanceID == manifest.effectiveInstanceID,
+              target.name == manifest.name else {
+            throw WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+        }
+        var pending = [target.source], seen = Set<WorkflowAssetReference>()
+        while let ref = pending.popLast() {
+            try Task.checkCancellation()
+            guard seen.insert(ref).inserted else { continue }
+            guard seen.count <= 128, let original = origin.assets.first(where: { $0.reference == ref }) else {
+                throw WorkflowIssue("Invalid collection dependencies.", code: "project.failure.assetSourceCopyScopeExceeded")
+            }
+            pending.append(contentsOf: original.parents)
+            if manifest.assets.contains(where: { $0.id == ref.assetID }) {
+                guard let existing = local.assets.first(where: { $0.reference.assetID == ref.assetID }),
+                      existing == original || (existing.operationID == "d.asset.explicit-copy" &&
+                        existing.metadata["copiedFromProject"] == ref.projectID.uuidString &&
+                        existing.metadata["copiedFromVersion"] == ref.version.uuidString &&
+                        existing.metadata["copiedFromSHA256"] == ref.sha256) else {
+                    throw WorkflowIssue("Collection source conflict.", code: "project.failure.destinationAssetOriginConflict")
+                }
+            }
+        }
+    }
+
     public func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
                                   forChat: Bool = false) async throws -> WorkflowAssetReference {
         try await copyWorkflowAsset(reference, from: source, forChat: forChat, collecting: nil)
@@ -5235,11 +5358,13 @@ extension ProjectStore {
                 throw WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
             }
         }
-        var stagedAssets: [WorkflowPublishedAsset] = []
+        let staging = target.map(CollectionStaging.init)
+        var publishedCollection = false
+        defer { if let staging, !publishedCollection { discardUnpublishedCollection(staging) } }
         var visited: [WorkflowAssetReference: WorkflowAssetReference] = [:]
         var active = Set<WorkflowAssetReference>()
         var published = false
-        func copy(_ ref: WorkflowAssetReference) async throws -> WorkflowAssetReference {
+        func copy(_ ref: WorkflowAssetReference, into store: isolated ProjectStore, staging: CollectionStaging?) async throws -> WorkflowAssetReference {
             try Task.checkCancellation()
             if let existing = visited[ref] { return existing }
             guard visited.count + active.count < 128, active.insert(ref).inserted else { throw WorkflowIssue("素材来源循环或超过一次复制的安全范围。", code: "project.failure.assetSourceCopyScopeExceeded") }
@@ -5249,19 +5374,19 @@ extension ProjectStore {
                 snapshot.record.metadata["textResponse.v1"] != nil {
                 throw WorkflowIssue("Private response parent.", code: "chat.error.attachmentNeedsConversion")
             }
-            if target == nil, let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
+            if target == nil, let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 // An independent restore preserves exact historical versions. Resolve in this
                 // store, never by logical project ID alone, and verify its own bytes.
                 if existing.reference == ref {
-                    _ = try workflowData(ref); visited[ref] = ref; return ref
+                    _ = try store.workflowData(ref); visited[ref] = ref; return ref
                 }
                 guard existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
                       existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("目标已有不同来源的同身份素材；未覆盖。", code: "project.failure.destinationAssetOriginConflict") }
-                _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
+                _ = try store.workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             var parents: [WorkflowAssetReference] = []
-            for parent in snapshot.record.parents { parents.append(try await copy(parent)) }
+            for parent in snapshot.record.parents { parents.append(try await copy(parent, into: store, staging: staging)) }
             var data = snapshot.data
             let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
             if ref.kind == .notes {
@@ -5278,14 +5403,14 @@ extension ProjectStore {
             details["copiedFromVersion"] = ref.version.uuidString
             details["copiedFromSHA256"] = ref.sha256
             details["sourceOperation"] = snapshot.record.operationID
-            if target != nil, let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
+            if target != nil, let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 // Legacy origin strings alone cannot authorize reuse. Rebuild the expected
                 // local version (including remapped structured parents) from verified inputs.
                 let exact = existing == snapshot.record
                 let mapped = existing.operationID == "d.asset.explicit-copy" &&
                     existing.metadata == details && existing.parents == parents &&
                     existing.request == snapshot.record.request && existing.reference.kind == ref.kind
-                guard exact || mapped, try workflowData(existing.reference) == (exact ? snapshot.data : data) else {
+                guard exact || mapped, try store.workflowData(existing.reference) == (exact ? snapshot.data : data) else {
                     throw WorkflowIssue("Collection source conflict.", code: "project.failure.destinationAssetOriginConflict")
                 }
                 visited[ref] = existing.reference
@@ -5293,29 +5418,33 @@ extension ProjectStore {
             }
             var verifiedVideo: VideoAssetMetadata?
             if ref.kind == .video {
-                let staged = try stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024)
+                let staged = try store.stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024,
+                                                    collection: staging)
                 verifiedVideo = try await VideoMediaInspector.inspectImported(at: staged)
             }
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.
-            if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
+            if let existing = try store.editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 guard target == nil, existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
                       existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("复制期间目标身份已有不同来源，未替换。", code: "project.failure.copyDestinationIdentityOriginChanged") }
-                _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
+                _ = try store.workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
             }
             try Task.checkCancellation()
-            let result = try publishWorkflowAsset(data: data, mediaType: snapshot.asset.mediaType,
+            let result = try store.publishWorkflowAsset(data: data, mediaType: snapshot.asset.mediaType,
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
                 copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image,
-                stagedCollection: target == nil ? nil : stagedAssets)
-            if target != nil { stagedAssets.append(result) } else { published = true }
+                stagedCollection: staging)
+            if let staging { staging.assets.append(result) } else { published = true }
             visited[ref] = result.record.reference; return result.record.reference
         }
-        if let target {
-            let destination = try await copy(reference)
+        if let target, let staging {
+            let origin = try await source.editableWorkflow()
+            try preflightCollection(target, origin: origin)
+            let destination = try await copy(reference, into: self, staging: staging)
+            let stagedAssets = staging.assets
             var archive = try editableWorkflow()
             guard target.instanceID == manifest.effectiveInstanceID, target.name == manifest.name,
                   let collection = archive.assetCollection,
@@ -5332,16 +5461,24 @@ extension ProjectStore {
                 }
                 return destination
             }
-            // All recursive awaits are over. Only this one manifest replacement makes
-            // the dependency closure and the retryable receipt visible to readers.
+            // No more suspensions. Verify each staged file once, including
+            // upstream files another actor turn might have changed or removed.
+            for staged in stagedAssets {
+                guard let format = WorkflowMediaFormat.descriptor(staged.asset.mediaType) else {
+                    throw ProjectStoreError.missingAsset
+                }
+                let bytes = try readAssetData(staged.asset, limit: format.maximumBytes, cancellable: true)
+                try verifyWorkflowDigest(bytes, reference: staged.record.reference)
+            }
             try Task.checkCancellation()
             archive.assets.append(contentsOf: stagedAssets.map(\.record))
             archive.quickCollections = items.filter { $0.destination != destination } + [item]
             archive.revision = UUID()
-            try commitWorkflow(archive, assets: manifest.assets + stagedAssets.map(\.asset))
+            try commitCollection(archive, assets: manifest.assets + stagedAssets.map(\.asset), item: item, registering: false)
+            publishedCollection = true
             return destination
         }
-        do { return try await copy(reference) }
+        do { return try await copy(reference, into: self, staging: staging) }
         catch is CancellationError where published {
             throw WorkflowIssue("Cancelled after publishing dependencies.", code: "workflow.issue.collectionCopyRetained")
         } catch where published {

@@ -84,6 +84,29 @@ private struct ACEFileFixture: Sendable {
 }
 
 @Suite(.serialized) struct ModelACEPreparationTests {
+    // A queue held for later still reserves its writes when the user decides
+    // whether to prepare an original. The two confirmations must agree.
+    @Test func r5PreparationQuoteIncludesQueueBesideOriginalAndDerivedWrites() async throws {
+        let f = try ACEFileFixture(); defer { f.clean() }
+        let download = try LibraryFixture(); defer { download.clean() }
+        let derived = try ModelACEPreparation.estimatedDerivedBytes(in: ModelDirectory(f.source))
+        let available = f.entry.totalBytes + derived + 64 * 1024 * 1024
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry, download.entry],
+            availableBytesOverride: available, acePreparation: { source, target in try f.prepare(source, target) })
+        try await library.configureRoot(at: f.destination)
+        try await library.pauseQueue()
+        _ = try await library.enqueueDownloads([download.entry.id], startIfIdle: false)
+        let choice = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+        let copy = try #require(await library.localFileSpace(choice))
+        let preparation = try #require(await library.modelFilePreparation(for: f.request, entryToken: UUID()))
+        #expect(preparation.additionalBytes == f.entry.totalBytes + derived)
+        #expect(preparation.requiredFreeBytes == available + download.entry.totalBytes)
+        #expect(copy.requiredFreeBytes == preparation.requiredFreeBytes)
+        await #expect(throws: ModelLibraryError.self) { _ = try await library.prepareModelFiles(preparation) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: f.installations.path).isEmpty)
+        try await library.shutdown()
+    }
+
     @Test func originalReadAndProposalDoNotCreateWeights() async throws {
         let f = try ACEFileFixture(); defer { f.clean() }
         let library = try await f.library(); try await library.configureRoot(at: f.destination)

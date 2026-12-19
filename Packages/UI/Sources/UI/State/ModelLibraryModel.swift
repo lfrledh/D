@@ -153,6 +153,8 @@ public final class ModelLibraryModel {
     public private(set) var localFileSelection: ModelLocalFileSelection?
     public private(set) var localFileChoices: [ModelLocalFileSelection] = []
     @ObservationIgnored private var localInspectionID = UUID()
+    // The recovery sheet can inspect several folders during one presentation.
+    @ObservationIgnored private var reuseOfferID = UUID()
     public func selectLocalCandidate(_ catalogID: String) {
         guard globalOperation == nil else { return }
         localFileSelection = localFileChoices.first { $0.catalogID == catalogID }
@@ -386,26 +388,32 @@ public final class ModelLibraryModel {
         return nil
     }
 
-    // The foreign reader intentionally excludes recipes that need preparation.
-    // A user may choose a separate, supported source for the same recipe.
+    // Originals need their own user grant, independent of the foreign library.
     func choosePreparationSource(_ reuse: ReuseRequest) async {
         guard ownsReuse(reuse), !isChoosingLocation, globalOperation == nil, !Task.isCancelled else { return }
+        let root = snapshot?.connectedRootID
         isChoosingLocation = true
         defer { isChoosingLocation = false }
         let panel = NSOpenPanel()
         panel.title = managementText("local.title")
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-        guard await panel.begin() == .OK, let url = panel.url, ownsReuse(reuse), !Task.isCancelled else { return }
+        guard await panel.begin() == .OK, let url = panel.url, ownsReuse(reuse),
+              snapshot?.connectedRootID == root, !Task.isCancelled else { return }
         await inspectReuse(reuse, originals: url)
     }
 
     func inspectReuse(_ reuse: ReuseRequest, originals: URL? = nil) async {
-        let before = localFileChoices, selected = localFileSelection
+        let root = snapshot?.connectedRootID
+        guard !Task.isCancelled, ownsReuse(reuse), globalOperation == nil,
+              originals != nil || (root == reuse.root && localFileChoices.isEmpty) else { return }
+        let offer = UUID()
+        reuseOfferID = offer
+        localFileChoices = []; localFileSelection = nil
+        clearError()
         func current() -> Bool {
-            !Task.isCancelled && ownsReuse(reuse) && snapshot?.connectedRootID == reuse.root && globalOperation == nil &&
-                localFileChoices == before && localFileSelection == selected && (before.isEmpty || originals != nil)
+            !Task.isCancelled && ownsReuse(reuse) && snapshot?.connectedRootID == root &&
+                globalOperation == nil && reuseOfferID == offer
         }
-        guard current() else { return }
         do {
             let target = acquisitionRequest?.target
             let route = target.flatMap { Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) }
@@ -416,7 +424,7 @@ public final class ModelLibraryModel {
             guard current() else { return }
             let choices = found.filter {
                 (reuse.catalogIDs.isEmpty || reuse.catalogIDs.contains($0.catalogID)) &&
-                $0.requiresIndependentCopy == (originals == nil)
+                $0.isForeignInstallation == (originals == nil)
             }
             guard !choices.isEmpty else { throw ModelLibraryError.unsupportedLocalFiles }
             clearError()
@@ -921,6 +929,7 @@ public final class ModelLibraryModel {
     struct LocalSubmission {
         let selection: ModelLocalFileSelection
         let inspectionID: UUID
+        let offerID: UUID
         let connectedRootID: UUID?
     }
     func preparationBlock(for selection: ModelLocalFileSelection) -> ModelLibraryError? {
@@ -935,16 +944,19 @@ public final class ModelLibraryModel {
             guard source.directory?.standardizedFileURL == selection.directory.standardizedFileURL,
                   source.catalogID == selection.catalogID, source.revision == selection.revision else { return nil }
         }
-        return .init(selection: selection, inspectionID: localInspectionID, connectedRootID: snapshot?.connectedRootID)
+        return .init(selection: selection, inspectionID: localInspectionID, offerID: reuseOfferID,
+                     connectedRootID: snapshot?.connectedRootID)
     }
-    func isCurrentLocalSubmission(_ value: LocalSubmission) -> Bool { localInspectionID == value.inspectionID }
+    func isCurrentLocalSubmission(_ value: LocalSubmission) -> Bool {
+        localInspectionID == value.inspectionID && reuseOfferID == value.offerID
+    }
     @discardableResult
     public func submitLocalFiles(storage: ModelStorageKind) async -> Bool {
         guard let submission = captureLocalSubmission() else { return false }
         return await submitLocalFiles(submission, storage: storage) != nil
     }
     func submitLocalFiles(_ submission: LocalSubmission, storage: ModelStorageKind) async -> ModelResourceID? {
-        guard localInspectionID == submission.inspectionID, localFileSelection == submission.selection,
+        guard isCurrentLocalSubmission(submission), localFileSelection == submission.selection, !Task.isCancelled,
               globalOperation == nil, !isChoosingLocation else { return nil }
         if storage == .managed, submission.connectedRootID == nil || submission.connectedRootID != snapshot?.connectedRootID {
             report(ModelLibraryError.busy("Library location changed.", presentationCode: "model.failure.downloadSelectionChanged"), context: managementText("importFailed"))
@@ -963,7 +975,8 @@ public final class ModelLibraryModel {
                 let id = try await library.registerLocalFiles(selection, storage: storage, expectedRoot: submission.connectedRootID, validatePrepared: preparedValidator)
                 let resource = ModelResourceID(rawValue: id.rawValue)
                 selectedResource = resource
-                preparationNoticeKey = storage == .managed ? "modelManagement.local.copied" : "modelManagement.local.registered"
+                preparationNoticeKey = storage == .managed ? "modelManagement.local.copied" :
+                    (selection.isForeignInstallation ? "modelManagement.local.foreignRegistered" : "modelManagement.local.registered")
                 workspace = "resources"; localFileSelection = nil; localFileChoices = []; committed = resource
             } catch is CancellationError { preparationNoticeKey = "modelManagement.local.cancelled" }
             catch { report(error, context: managementText("importFailed")) }
@@ -1145,11 +1158,19 @@ public final class ModelLibraryModel {
               let record = records.first(where: { $0.id == id }), record.activeLeaseCount == 0 else { return }
         let managed = record.storage == .managed
         let alert = NSAlert()
-        alert.messageText = managed ? managementText("removeManagedTitle") : managementText("removeExternalTitle")
-        alert.informativeText = managed
-            ? managementText("removeManagedMessage")
-            : managementText("removeExternalMessage")
-        alert.addButton(withTitle: managed ? managementText("removeManaged") : managementText("removeExternal"))
+        if record.storage == .foreignLibrary {
+            alert.messageText = managementText("removeForeignTitle")
+            alert.informativeText = managementText("removeForeignMessage")
+            alert.addButton(withTitle: managementText("removeForeign"))
+        } else if managed {
+            alert.messageText = managementText("removeManagedTitle")
+            alert.informativeText = managementText("removeManagedMessage")
+            alert.addButton(withTitle: managementText("removeManaged"))
+        } else {
+            alert.messageText = managementText("removeExternalTitle")
+            alert.informativeText = managementText("removeExternalMessage")
+            alert.addButton(withTitle: managementText("removeExternal"))
+        }
         alert.addButton(withTitle: managementText("keep"))
         guard await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, destructiveIndices: [0]) == .alertFirstButtonReturn else { return }
         await perform(.removing, id: id) { try await self.library.remove(id) }

@@ -6,6 +6,28 @@ import Testing
 
 @Suite("Pinned FLUX.2 Dev BF16 inventory")
 struct FluxDevInventoryTests {
+    // G03: regenerate only the supply bit. The same complete offline tree must
+    // fail for withdrawal before any model file is opened, including direct admission.
+    @Test func r5DevSupplyAdmission() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let request = fixture.request()
+        if GeneratedDevAvailability.offered {
+            let inventory = try LocalFluxDevInventory.inspect(request, manifest: fixture.manifest)
+            try inventory.verifyContents()
+        } else {
+            for bundled in [true, false] {
+                do {
+                    if bundled { _ = try LocalFluxDevInventory.inspect(request) }
+                    else { _ = try LocalFluxDevInventory.inspect(request, manifest: fixture.manifest) }
+                    Issue.record("Withdrawn Dev passed inventory admission")
+                } catch InferenceFailure.invalidRequest(_, let code, _) {
+                    #expect(code == "model.availability.notInThisVersion")
+                }
+            }
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_TEST_DEV_DIRECTORY_ADMISSION"] != nil))
     func actualExternalDirectoryMetadataAdmission() throws {
         let path = try #require(ProcessInfo.processInfo.environment["D_TEST_DEV_DIRECTORY_ADMISSION"])

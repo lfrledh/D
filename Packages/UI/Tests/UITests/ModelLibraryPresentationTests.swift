@@ -1555,6 +1555,56 @@ extension ModelLibraryPresentationTests {
         try await library.shutdown()
     }
 
+    // Selecting another folder supersedes the first offer even when inspection
+    // fails. No previous confirmation may register files after that change.
+    @Test func r5ReuseOriginalSupersedesStaleOfferAndNeedsNoCopySpace() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("Reuse-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appendingPathComponent("old"), source = root.appendingPathComponent("source")
+        let empty = root.appendingPathComponent("empty")
+        for url in [old, source, empty] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let bytes = Data("shared source".utf8)
+        let file = source.appendingPathComponent("weights.bin")
+        try bytes.write(to: file)
+        let entry = ModelCatalogEntry(id: "reuse-ui", title: "Reuse", repository: "fixture/reuse",
+            revision: String(repeating: "a", count: 40), files: [.init(path: "weights.bin",
+                size: UInt64(bytes.count), sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let state = root.appendingPathComponent("owner")
+        let owner = try await ModelLibrary(stateDirectory: state, catalog: [entry])
+        try await owner.configureRoot(at: old)
+        _ = try await owner.registerExisting(at: source, catalogID: entry.id)
+        try await owner.shutdown()
+        let index = state.appendingPathComponent("index.json")
+        let before = try Data(contentsOf: index)
+        let guest = try await ModelLibrary(stateDirectory: root.appendingPathComponent("guest"),
+            catalog: [entry], availableBytesOverride: 1)
+        let model = ModelLibraryModel(library: guest)
+        await model.refresh()
+        model.requestAcquisition(catalogIDs: [entry.id])
+        #expect(await model.configureRoot(at: old) == false)
+        let issue = try #require(model.recovery)
+        let request = try #require(await model.recover(issue, action: .reuseLibrary))
+        await model.inspectReuse(request, originals: source)
+        let stale = try #require(model.captureLocalSubmission())
+        await model.inspectReuse(request, originals: empty)
+        #expect(model.localFileChoices.isEmpty && model.localFileSelection == nil)
+        await model.inspectReuse(request, originals: source)
+        #expect(await model.submitLocalFiles(stale, storage: .external) == nil)
+        #expect(model.records.isEmpty && model.localFileSelection?.supportsOriginal == true)
+        #expect(await model.submitLocalFiles(storage: .external))
+        let record = try #require(model.records.first)
+        #expect(record.storage == .external && model.rootURL == nil)
+        let canonical = try ModelDirectory.canonicalURL(source)
+        #expect(try await guest.resolve(record.id).directory.path == canonical.path)
+        #expect(model.snapshot?.downloads.isEmpty == true)
+        #expect(try Data(contentsOf: index) == before)
+        #expect(try Data(contentsOf: file) == bytes)
+        try await guest.shutdown()
+    }
+
     @Test(arguments: [false, true])
     func conflictOpensReadOnlyInspectionAndPricesIndependentCopy(lowSpace: Bool) async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
@@ -1626,7 +1676,7 @@ extension ModelLibraryPresentationTests {
         let inspection = try await begin()
         await model.inspectReuse(inspection)
         let selection = try #require(model.localFileSelection)
-        #expect(selection.requiresIndependentCopy && !selection.supportsOriginal)
+        #expect(!selection.requiresIndependentCopy && selection.supportsOriginal)
         #expect(model.records.isEmpty && model.snapshot?.downloads.isEmpty == true)
         let configured = await model.configureRoot(at: destination)
         #expect(model.snapshot?.connectedRootID != nil)
@@ -1640,6 +1690,10 @@ extension ModelLibraryPresentationTests {
         #expect(await model.submitLocalFiles(storage: .managed) == !lowSpace)
         if lowSpace {
             #expect(model.records.isEmpty && model.errorCode == "modelManagement.insufficientSpace")
+            #expect(await model.submitLocalFiles(storage: .external))
+            let reference = try #require(model.records.first)
+            #expect(reference.storage.rawValue == "foreignLibrary" && reference.directory == selection.directory)
+            #expect(reference.id != managed)
         } else {
             let copy = try #require(model.records.first)
             #expect(copy.id != managed && copy.storage == .managed)

@@ -20,7 +20,12 @@ public struct WorkflowModelResolution: Sendable, Equatable {
         case .ambiguous: "workflow.validation.nodeModelSelectionRequired"
         case .notInstalled: "state.failure.installedModelRequiredForNode"
         case .unavailable: "state.model.installationUnavailable"
-        case .unsupported: "workflow.validation.nodeModelUnavailable"
+        case .unsupported:
+            if let identity, !WorkbenchModelAvailability.offers(configurationIdentity: identity) {
+                "model.availability.notInThisVersion"
+            } else {
+                "workflow.validation.nodeModelUnavailable"
+            }
         case nil: nil
         }
     }
@@ -32,7 +37,7 @@ public struct WorkflowModelResolution: Sendable, Equatable {
             let files = installations[id] ?? []
             let exact = selected[id] ?? (files.count == 1 ? files.first : nil)
             let blocker: Blocker?
-            if !compatible.contains(id) { blocker = .unsupported }
+            if !compatible.contains(id) || !WorkbenchModelAvailability.offers(configurationIdentity: id) { blocker = .unsupported }
             else if let exact, !files.contains(exact) { blocker = .unavailable }
             else if files.count > 1 && exact == nil { blocker = .multipleInstallations }
             else if unavailable.contains(id) { blocker = .unavailable }
@@ -43,7 +48,10 @@ public struct WorkflowModelResolution: Sendable, Equatable {
         if let manual, !manual.isEmpty { return choice(manual, source: .manual) }
         if let project, !project.isEmpty { return choice(project, source: .project) }
         if let quick, !quick.isEmpty, compatible.contains(quick) { return choice(quick, source: .quick) }
-        let eligible = compatible.filter { (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0) }
+        let eligible = compatible.filter {
+            WorkbenchModelAvailability.offers(configurationIdentity: $0) &&
+                (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0)
+        }
         guard eligible.count == 1, let only = eligible.first else {
             return .init(identity: nil, installation: nil, source: .unresolved,
                          blocker: eligible.isEmpty ? .notInstalled : .ambiguous)

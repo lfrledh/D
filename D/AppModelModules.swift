@@ -32,7 +32,7 @@ struct AppModelModules: Sendable {
         let textBackend = try MLXTextBackend(configuration: .init(maximumPromptTokens: 32768, maximumOutputTokens: 8192), observer: { await stages.record($0) })
         let vlmBackend = try MLXQwenVLMBackend(configuration: .init(artifactDirectory: artifactDirectory,
             maximumPromptTokens: 262144, maximumOutputTokens: 262144), observer: { await stages.record($0) })
-        let devBackend = try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev))
+        let devBackend = FluxDevRegistration.offered ? try MLXFluxDevBackend(configuration: .init(artifactDirectory: artifactDirectory, profile: .flux2Dev)) : nil
         var modelAdapters: [WorkflowModelAdapter] = []
         for profile in try TextModelProfiles.registeredVLM()
             where WorkbenchModelAvailability.offers(descriptorID: profile.id) {
@@ -51,16 +51,18 @@ struct AppModelModules: Sendable {
                 imageRecipe: .klein(capability: backend.executionCapability),
                 validateModel: { try await backend.validateModel(at: $0, revision: registration.revision) }))
         }
-        modelAdapters.append(.init(kind: .image, modelRevision: MLXFluxDevBackend.revision,
-            operationID: WorkflowModelRoutes.fluxDev, title: "FLUX.2-dev · BF16", backendID: devBackend.descriptor.id,
-            imageRecipe: .fluxDev(capability: devBackend.executionCapability),
-            validateModel: { try await devBackend.validateModel(at: $0) }))
-
-        let primary: [any InferenceBackend] = [backend, textBackend, vlmBackend, devBackend]
+        var primary: [any InferenceBackend] = [backend, textBackend, vlmBackend]
+        if let devBackend {
+            primary.append(devBackend)
+            modelAdapters.append(.init(kind: .image, modelRevision: MLXFluxDevBackend.revision,
+                operationID: WorkflowModelRoutes.fluxDev, title: "FLUX.2-dev · BF16", backendID: devBackend.descriptor.id,
+                imageRecipe: .fluxDev(capability: devBackend.executionCapability),
+                validateModel: { try await devBackend.validateModel(at: $0) }))
+        }
         return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters, backends: primary) {
             var firstError: (any Error)?
             do { try await backend.cleanupUnpublishedArtifacts() } catch { firstError = error }
-            do { try await devBackend.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
+            do { try await devBackend?.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
             if let firstError { throw firstError }
         }
     }
@@ -75,8 +77,21 @@ struct AppModelModules: Sendable {
         for key in groups.keys.sorted() {
             try Task.checkCancellation()
             do {
-                valid += try install(groups[key] ?? [], from: factories.filter { $0.backendID == key },
-                                     reserved: reserved, artifactDirectory: artifactDirectory)
+                let providers = factories.filter { $0.backendID == key }
+                let invalid = InferenceFailure.invalidRequest("Inconsistent compiled model registration.")
+                guard providers.count == 1, let provider = providers.first, !reserved.contains(key),
+                      let specs = groups[key] else { throw invalid }
+                // Admission is per revision. Initialization and runtime ownership
+                // remain per backend, including shared dependency failures.
+                let revisions = Dictionary(grouping: specs, by: \.revision)
+                let ids = Dictionary(grouping: specs, by: \.id)
+                let accepted = specs.filter {
+                    revisions[$0.revision]?.count == 1 && ids[$0.id]?.count == 1 &&
+                        $0.version == provider.version && provider.accepts($0)
+                }
+                if accepted.count != specs.count { rejected(key, invalid) }
+                guard !accepted.isEmpty else { continue }
+                valid += try install(accepted, from: providers, reserved: reserved, artifactDirectory: artifactDirectory)
             } catch is CancellationError { throw CancellationError() }
             catch { rejected(key, error) }
         }
@@ -92,7 +107,8 @@ struct AppModelModules: Sendable {
               Set(groups.keys).isDisjoint(with: reserved) else { throw invalid }
         return try groups.keys.sorted().map { key in
             guard let factory = factories.first(where: { $0.backendID == key }),
-                  let specs = groups[key], specs.allSatisfy({ $0.version == factory.version && factory.accepts($0) }) else { throw invalid }
+                  let specs = groups[key], Set(specs.map(\.revision)).count == specs.count,
+                  Set(specs.map(\.id)).count == specs.count, specs.allSatisfy({ $0.version == factory.version && factory.accepts($0) }) else { throw invalid }
             let module = try factory.install(registrations: specs, artifactDirectory: artifactDirectory)
             let descriptor = module.backend.descriptor
             guard descriptor.id == key, descriptor.version == factory.version,

@@ -35,6 +35,138 @@ private actor ReadinessValidator {
 
 @Suite(.serialized) @MainActor
 struct WorkflowModelReadinessTests {
+    // Two installed Klein routes. A still appears in the inventory, but its
+    // file disappeared, its recipe rejects layered loading, or it only fits 512.
+    @Test(arguments: ["offline", "layered", "width", "both", "neither"])
+    func r5CanvasChecksCurrentFilesAndRecipeBeforeCounting(_ scenario: String) async throws {
+        let other = try #require(KleinRegistration.all.first { $0.offered && !$0.q8 })
+        try await withColdFixture(secondKlein: other) { fixture in
+            let directory = fixture.root.appendingPathComponent("other")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try fixture.bytes.write(to: directory.appendingPathComponent("weights.bin"))
+            let second = try await fixture.library.registerExisting(at: directory, catalogID: other.id)
+            let operation = "d.image.generate"
+            let recipe = WorkflowImageRecipe(preflight: { node, _ in
+                if node.parameters["loadingStrategy"] == .text("ssdLayered") {
+                    throw WorkflowIssue("Fixture rejects layered loading")
+                }
+            }, ordered: { _, _, _, _ in throw WorkflowIssue("Must not generate") })
+            let validator = ReadinessValidator()
+            let adapter = WorkflowModelAdapter(kind: .image, modelRevision: other.revision,
+                operationID: operation, title: other.title, backendID: "fixture.other",
+                imageRecipe: scenario == "layered" ? recipe : .klein(capability: .scalableKlein4B),
+                validateModel: { url in
+                    try await validator.validate()
+                    return ModelReference(directory: url, revision: other.revision)
+                })
+            let owner = await fixture.owner(at: "canvas-return", adapters: [adapter])
+            await owner.enableProjectQuick()
+            let quick = try #require(owner.projectQuick)
+            let first = try #require(owner.workflowInstallationID(for: fixture.identity))
+            let snapshot = await fixture.library.snapshot()
+            owner.observeModelAvailability(snapshot, demanded: [])
+            try #require(snapshot.uniqueRunnableResource(identity: fixture.identity)?.record.id == first)
+            try #require(snapshot.uniqueRunnableResource(identity: adapter.identity)?.record.id == second)
+            var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+            node.parameters["promptText"] = .text("B")
+            switch scenario {
+            case "offline":
+                try FileManager.default.moveItem(at: directory, to: fixture.root.appendingPathComponent("offline"))
+            case "layered": node.parameters["loadingStrategy"] = .text("ssdLayered")
+            case "width": node.parameters["width"] = .integer(768)
+            case "neither": node.parameters["steps"] = .integer(5)
+            default: break
+            }
+            let result = await owner.verifiedQuickInstallations(for: node, isCurrent: { true })
+            let verified = try #require(result)
+            let useFirst = scenario == "offline" || scenario == "layered"
+            let useSecond = scenario == "width"
+            let expected = useFirst ? fixture.identity : (useSecond ? adapter.identity : "")
+            let expectedFiles: [String: ModelID] = useFirst ? [fixture.identity: first] : (useSecond ? [adapter.identity: second] : [:])
+            #expect(verified == expectedFiles)
+            try #require(quick.useSettings(node, verifiedInstallations: verified))
+            #expect(quick.draft?.node.parameters["modelID"] == .text(expected))
+            #expect(quick.canStart == (useFirst || useSecond))
+            #expect(await fixture.validator.calls == (useFirst ? 1 : 0))
+            #expect(await validator.calls == (useSecond ? 1 : 0))
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await fixture.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await owner.requestClose())
+        }
+    }
+
+    @Test func r5PreparedBindingRejectsEditsAndCommitsOnlyOnce() async throws {
+        try await withColdFixture { fixture in
+            let owner = await fixture.owner(at: "prepared-binding")
+            await owner.enableProjectQuick()
+            let quick = try #require(owner.projectQuick)
+            let operation = "d.image.generate"
+            let node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+            try #require(quick.useSettings(node, verifiedInstallations: [:]))
+            let initial = try #require(quick.draft)
+            let stale = try quick.prepareModelSelection(operationID: operation, modelID: fixture.identity)
+            #expect(quick.draft == initial)
+            quick.setParameter("promptText", value: .text("Edited B"), draftID: initial.id)
+            let edited = try #require(quick.draft)
+            #expect(!stale())
+            #expect(quick.draft == edited)
+            let commit = try quick.prepareModelSelection(operationID: operation, modelID: fixture.identity)
+            #expect(quick.draft == edited)
+            #expect(commit())
+            let generation = quick.modelSelectionGeneration
+            #expect(!commit())
+            #expect(quick.modelSelectionGeneration == generation)
+            #expect(quick.draft?.node.parameters["modelID"] == .text(fixture.identity))
+            #expect(quick.draft?.node.parameters["promptText"] == .text("Edited B"))
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await owner.requestClose())
+        }
+    }
+
+    // B fits in a publication until modelID is filled. A rejected selection
+    // must leave both B and the formerly selected installation untouched.
+    @Test func r5OversizeBindingKeepsOriginalInstallation() async throws {
+        try await withColdFixture { fixture in
+            let directory = fixture.root.appendingPathComponent("second")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try fixture.bytes.write(to: directory.appendingPathComponent("weights.bin"))
+            let second = try await fixture.library.registerExisting(at: directory, catalogID: ModelCatalog.flux2ID)
+            let owner = await fixture.owner(at: "size-limit")
+            await owner.enableProjectQuick()
+            let quick = try #require(owner.projectQuick)
+            let first = try #require(owner.workflowInstallationID(for: fixture.identity))
+            let operation = "d.image.generate"
+            let node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+            try #require(quick.useSettings(node, verifiedInstallations: [:]))
+            let id = try #require(quick.draft?.id)
+            var proposed = quick.state
+            proposed.revision += 1
+            let remaining = 16 * 1024 * 1024 - (try proposed.checkedPublication().count)
+            quick.setParameter("promptText", value: .text(String(repeating: "B", count: remaining - 4)), draftID: id)
+            try await quick.flush()
+            let before = quick.state
+            let generation = quick.modelSelectionGeneration
+            var checked = false
+            do {
+                var commit: (@MainActor () -> Bool)?
+                _ = try await owner.selectWorkflowInstallation(id: second) { choice in
+                    checked = true
+                    commit = try quick.prepareModelSelection(operationID: operation, modelID: choice.id)
+                }
+                _ = commit?()
+                Issue.record("Oversize binding passed installation selection")
+            } catch let issue as WorkflowIssue {
+                #expect(issue.code == "project.failure.quickRecordSizeLimit")
+            }
+            #expect(checked)
+            #expect(owner.workflowInstallationID(for: fixture.identity) == first)
+            let unchanged = quick.state == before && quick.modelSelectionGeneration == generation
+            #expect(unchanged)
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await owner.requestClose())
+        }
+    }
+
     @Test func quitDrainsInvalidatedReadinessAndCanResumeAfterRefusal() async throws {
         defer { ProjectSession.resumeModelReadinessAfterTerminationCancelled() }
         let validator = ReadinessValidator()
@@ -470,11 +602,12 @@ struct WorkflowModelReadinessTests {
         let settings: UserDefaults
         let engine: ReadinessEngine
         let validator: ReadinessValidator
-        func owner(at name: String, reopen: Bool = false) async -> ProjectSession {
+        func owner(at name: String, reopen: Bool = false, adapters: [WorkflowModelAdapter] = []) async -> ProjectSession {
             let result = ProjectSession(sessionFactory: { _ in
                 WorkbenchSession(engine: engine, backendID: "fixture.image",
                     status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
-                    shutdown: {}, cleanup: {}, validateModel: { _ in try await validator.validate() })
+                    shutdown: {}, cleanup: {}, validateModel: { _ in try await validator.validate() },
+                    modelAdapters: adapters)
             }, settings: settings, modelLibrary: library)
             let url = root.appendingPathComponent(name + ".dproject")
             if reopen { await result.openProject(at: url) }
@@ -483,7 +616,8 @@ struct WorkflowModelReadinessTests {
         }
     }
 
-    private func withColdFixture(_ body: @MainActor (ColdFixture) async throws -> Void) async throws {
+    private func withColdFixture(secondKlein: KleinRegistration? = nil,
+                                 _ body: @MainActor (ColdFixture) async throws -> Void) async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("cold-readiness-" + UUID().uuidString)
         let model = root.appendingPathComponent("model")
@@ -495,8 +629,15 @@ struct WorkflowModelReadinessTests {
             revision: realEntry.revision,
             files: [.init(path: "weights.bin", size: UInt64(bytes.count),
                           sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())],
-            imageProfile: .flux2Klein, workflowProfileID: "d.image.generate")
-        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("library"), catalog: [entry])
+            imageProfile: .flux2Klein, workflowProfileID: "d.image.generate",
+            workflowIdentity: secondKlein == nil ? nil : realEntry.workflowIdentity)
+        var catalog = [entry]
+        if let other = secondKlein {
+            catalog.append(ModelCatalogEntry(id: other.id, title: other.title, repository: "fixture/other",
+                revision: other.revision, files: entry.files, imageProfile: .flux2Klein,
+                workflowProfileID: "d.image.generate", workflowIdentity: "image:" + other.revision))
+        }
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("library"), catalog: catalog)
         let id = try await library.registerExisting(at: model, catalogID: entry.id)
         let identity = "image:" + entry.revision
         let suite = "D.ColdReadiness." + UUID().uuidString

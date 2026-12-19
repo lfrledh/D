@@ -24,6 +24,9 @@ struct LocalImageModelInventory: Sendable {
     var admittedPaths: [String] { manifest.files.map(\.path) }
     private let manifest: Manifest
     private let identities: [String: FileIdentity]
+    // Layered estimates already parse the headers. For resident execution defer
+    // the same check to full verification, keeping plan/estimate calls cheap.
+    private let residentMetadata: [String: Data]?
 
     /// Internal injection permits small offline fixtures. Production uses only bundled().
     struct Manifest: Decodable, Sendable {
@@ -97,16 +100,11 @@ struct LocalImageModelInventory: Sendable {
         requiredPaths.subtracting(["quantization.json"]).union(["text_encoder/model.safetensors.index.json"])
     }
 
-    static func inspect(_ request: InferenceRequest,
-                        profile: ImageExecutionProfile = .verified512) throws -> Self {
-        try requireKleinProfile(profile)
-        return try inspect(request, manifest: Manifest.bundled(revision: request.model.revision), profile: profile)
-    }
-
-    static func inspect(_ request: InferenceRequest, manifest: Manifest,
+    static func inspect(_ request: InferenceRequest, manifest injected: Manifest? = nil,
                         profile: ImageExecutionProfile = .verified512) throws -> Self {
         try requireKleinProfile(profile)
         try Task.checkCancellation()
+        let manifest = try injected ?? Manifest.bundled(revision: request.model.revision)
         try request.validate()
         guard case .image(let image) = request.input else {
             throw InferenceFailure.unsupportedCapability(request.input.capability)
@@ -126,10 +124,11 @@ struct LocalImageModelInventory: Sendable {
         }
         try manifest.validate()
         let directory = request.model.directory.standardizedFileURL
+        var metadata: [String: Data] = [:]
         let identities = try withRoot(directory) { root in
             let initial = try snapshot(root: root, manifest: manifest)
             for file in manifest.files where !file.path.hasSuffix(".safetensors") {
-                try verify(file, root: root, identities: initial)
+                metadata[file.path] = try verify(file, root: root, identities: initial)
             }
             guard sameSnapshot(try snapshot(root: root, manifest: manifest), initial) else {
                 throw InferenceFailure.invalidRequest("Image model installation changed while inspecting metadata.")
@@ -151,7 +150,7 @@ struct LocalImageModelInventory: Sendable {
         let peak: UInt64
         if image.loadingStrategy == .ssdLayered {
             let stage = try layeredStageWeightBytes(directory: directory, manifest: manifest,
-                                                    identities: identities)
+                                                    identities: identities, metadata: metadata, pinned: injected == nil)
             peak = try layeredPeak(stageBytes: stage.bytes, transformerWidth: stage.transformerWidth,
                                    textWidth: stage.textWidth, image: image,
                                    textTokens: resolvedCapability.maximumTextTokens)
@@ -164,16 +163,20 @@ struct LocalImageModelInventory: Sendable {
         }
         return Self(directory: directory, estimatedPeakBytes: peak,
                     weightBytes: weightBytes, executionProfile: resolvedCapability.profile,
-                    manifest: manifest, identities: identities)
+                    manifest: manifest, identities: identities,
+                    residentMetadata: injected == nil && image.loadingStrategy != .ssdLayered ? metadata : nil)
     }
 
     /// Safetensors headers provide exact stored BF16/Q8 tensor bytes without loading arrays.
     /// A stage retains its shared weights and at most one decoder/transformer block.
     private static func layeredStageWeightBytes(directory: URL, manifest: Manifest,
-                                                identities: [String: FileIdentity]) throws ->
+                                                identities: [String: FileIdentity], metadata: [String: Data],
+                                                pinned: Bool) throws ->
         (bytes: UInt64, transformerWidth: UInt64, textWidth: UInt64) {
-        let quantization = try Flux2Quantizer.loadManifest(from: directory,
-            fileSet: Flux2FileSet(paths: Set(manifest.files.map(\.path))))
+        let quantization = try metadata["quantization.json"].map {
+            try JSONDecoder().decode(Flux2QuantizationManifest.self, from: $0)
+        }
+        var textShards: [String: String] = [:]
         var textBase: UInt64 = 0
         var transformerBase: UInt64 = 0
         var vae: UInt64 = 0
@@ -217,6 +220,10 @@ struct LocalImageModelInventory: Sendable {
                 }
                 let bytes = UInt64(tensor.byteCount)
                 if file.path.hasPrefix("text_encoder/") {
+                    guard textShards.updateValue(String(file.path.dropFirst("text_encoder/".count)),
+                                                 forKey: tensor.name) == nil else {
+                        throw InferenceFailure.invalidRequest("Repeated Klein text tensor: \(tensor.name)")
+                    }
                     if let index = blockIndex(tensor.name, prefix: "model.layers.") {
                         var current = textBlocks[index, default: 0]
                         try add(bytes, to: &current)
@@ -245,9 +252,29 @@ struct LocalImageModelInventory: Sendable {
             }
         }
         let textConfig = try JSONDecoder().decode(Flux2Qwen3Configuration.self,
-            from: Data(contentsOf: directory.appendingPathComponent("text_encoder/config.json")))
+            from: metadata["text_encoder/config.json"] ?? Data())
         let transformerConfig = try JSONDecoder().decode(Flux2TransformerConfiguration.self,
-            from: Data(contentsOf: directory.appendingPathComponent("transformer/config.json")))
+            from: metadata["transformer/config.json"] ?? Data())
+        if pinned {
+            let expected = Flux2Configs.klein4B
+            guard textConfig.hiddenSize == expected.textEncoder.hiddenSize,
+                  textConfig.hiddenLayers == expected.textEncoder.numLayers,
+                  transformerConfig.numAttentionHeads == expected.transformer.numHeads,
+                  transformerConfig.attentionHeadDim == expected.transformer.headDim,
+                  transformerConfig.numLayers == expected.transformer.numDoubleLayers,
+                  transformerConfig.numSingleLayers == expected.transformer.numSingleLayers,
+                  transformerConfig.jointAttentionDim == expected.transformer.textDim else {
+                throw InferenceFailure.invalidRequest("Klein configuration does not match the 4B architecture.")
+            }
+            if quantization == nil {
+                struct Index: Decodable { let weight_map: [String: String] }
+                guard let data = metadata["text_encoder/model.safetensors.index.json"],
+                      let index = try? JSONDecoder().decode(Index.self, from: data),
+                      index.weight_map == textShards else {
+                    throw InferenceFailure.invalidRequest("Klein text shard index differs from the tensor headers.")
+                }
+            }
+        }
         try withRoot(directory) { root in
             guard sameSnapshot(try snapshot(root: root, manifest: manifest), identities) else {
                 throw InferenceFailure.invalidRequest("Image model changed during layered config inspection.")
@@ -259,6 +286,8 @@ struct LocalImageModelInventory: Sendable {
               transformerConfig.numSingleLayers > 0,
               textConfig.hiddenSize > 0, transformerConfig.numAttentionHeads > 0,
               transformerConfig.attentionHeadDim > 0, !widthOverflow, transformerWidth > 0,
+              textBlocks.count == textConfig.hiddenLayers, doubleBlocks.count == transformerConfig.numLayers,
+              singleBlocks.count == transformerConfig.numSingleLayers,
               Set(textBlocks.keys) == Set(0..<textConfig.hiddenLayers),
               Set(doubleBlocks.keys) == Set(0..<transformerConfig.numLayers),
               Set(singleBlocks.keys) == Set(0..<transformerConfig.numSingleLayers),
@@ -359,6 +388,10 @@ struct LocalImageModelInventory: Sendable {
     /// and after each read plus a final tree check also detect changes during verification.
     func verifyContents() throws {
         try Task.checkCancellation()
+        if let residentMetadata {
+            _ = try Self.layeredStageWeightBytes(directory: directory, manifest: manifest,
+                identities: identities, metadata: residentMetadata, pinned: true)
+        }
         try Self.withRoot(directory) { root in
             guard Self.sameSnapshot(try Self.snapshot(root: root, manifest: manifest), identities) else {
                 throw InferenceFailure.invalidRequest("Image model installation changed after admission.")
@@ -485,7 +518,8 @@ struct LocalImageModelInventory: Sendable {
         }
     }
 
-    private static func verify(_ file: Manifest.File, root: Int32, identities: [String: FileIdentity]) throws {
+    @discardableResult
+    private static func verify(_ file: Manifest.File, root: Int32, identities: [String: FileIdentity]) throws -> Data? {
         try Task.checkCancellation()
         var parent = Darwin.dup(root)
         guard parent >= 0 else { throw fileError("Cannot duplicate image model descriptor") }
@@ -515,10 +549,12 @@ struct LocalImageModelInventory: Sendable {
         gitDigest.update(data: Data("blob \(file.size)\0".utf8))
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         let isQuantization = file.path == "quantization.json"
-        guard !isQuantization || file.size <= 4 * 1_048_576 else {
-            throw InferenceFailure.invalidRequest("Klein quantization metadata is too large.")
+        let capture = isQuantization || file.path == "text_encoder/config.json" ||
+            file.path == "transformer/config.json" || file.path == "text_encoder/model.safetensors.index.json"
+        guard !capture || file.size <= 4 * 1_048_576 else {
+            throw InferenceFailure.invalidRequest("Klein metadata is too large: \(file.path)")
         }
-        var quantizationBytes = Data()
+        var metadata = Data()
         var total: UInt64 = 0
         while total < file.size {
             try Task.checkCancellation()
@@ -534,7 +570,7 @@ struct LocalImageModelInventory: Sendable {
                 throw InferenceFailure.invalidRequest("Image model file was truncated during verification: \(file.path)")
             }
             let chunk = Data(buffer.prefix(count))
-            if isQuantization { quantizationBytes.append(chunk) }
+            if capture { metadata.append(chunk) }
             if file.algorithm == "git-blob-sha1" { gitDigest.update(data: chunk) } else { digest.update(data: chunk) }
             total += UInt64(count)
         }
@@ -557,7 +593,7 @@ struct LocalImageModelInventory: Sendable {
         // Only a Q8 recipe admits this file. Validate the same bytes read through
         // the pinned descriptor, before choosing either resident or layered code.
         if isQuantization {
-            guard let q = try? JSONDecoder().decode(Flux2QuantizationManifest.self, from: quantizationBytes),
+            guard let q = try? JSONDecoder().decode(Flux2QuantizationManifest.self, from: metadata),
                   q.bits == 8, q.mode == "affine", q.groupSize == 64, !q.layers.isEmpty,
                   Set(q.layers.map(\.name)).count == q.layers.count,
                   q.layers.allSatisfy({ !$0.name.isEmpty && $0.inDim > 0 && $0.outDim > 0 &&
@@ -566,6 +602,7 @@ struct LocalImageModelInventory: Sendable {
                 throw InferenceFailure.invalidRequest("Klein Q8 metadata disagrees with the signed affine 8-bit recipe.")
             }
         }
+        return capture ? metadata : nil
     }
 
     private static func fileError(_ description: String) -> InferenceFailure {

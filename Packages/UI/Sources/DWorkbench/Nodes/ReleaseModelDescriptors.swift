@@ -21,8 +21,8 @@ enum ReleaseModelDescriptors {
                 model: registration.repository, revision: registration.revision,
                 precision: registration.q8 ? "modelNode.owned.c038" : "consistency.model.precision.distilled4B", engine: "mlx.image.flux2-klein · Flux2", operation: "d.image.generate"))
         }
-        values.append(descriptor(id: "flux2-dev-bf16", mode: .image, title: "FLUX.2-dev · BF16",
-            model: "black-forest-labs/FLUX.2-dev", revision: "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c",
+        values.append(descriptor(id: FluxDevRegistration.id, mode: .image, title: "FLUX.2-dev · BF16",
+            model: "black-forest-labs/FLUX.2-dev", revision: FluxDevRegistration.revision,
             precision: "consistency.model.precision.originalBF16", engine: "mlx.image.flux2-dev · Flux2", operation: WorkflowModelRoutes.fluxDev))
         values.append(descriptor(id: "ace-step-1.5-xl-sft-f32-no-lm", mode: .audio,
             title: "ACE-Step 1.5 XL SFT · F32 / no-LM", model: "ACE-Step/acestep-v15-xl-sft",

@@ -1517,9 +1517,12 @@ public final class ProjectSession {
             return item.id
         })
         let all = Set(workflowInstallations.keys).union(verifiedLegacy).union([project, preferred, manual].compactMap { $0 })
+        // Keep an applicable withdrawn Quick preference visible to the resolver.
+        // Dropping it here would silently choose the only remaining installation.
         let compatible = all.filter {
             WorkflowModelRoutes.draftChoice(operationID: operation, modelID: $0) != nil &&
-            WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: $0)
+            (WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: $0) ||
+                ($0 == preferred && !WorkbenchModelAvailability.offers(configurationIdentity: $0)))
         }
         let unavailable = Set(explicitModelReadiness.compactMap { key, value in
             value == .available || value == .unknown ? nil : key
@@ -1780,6 +1783,9 @@ public final class ProjectSession {
                                       beforeReplacing: ((String) throws -> Void)?) async throws -> WorkflowModelChoice {
         func checkBinding(_ identity: String) throws {
             try Task.checkCancellation()
+            guard WorkbenchModelAvailability.offers(configurationIdentity: identity) else {
+                throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
+            }
             guard preserveExistingBinding || beforeReplacing != nil else { return }
             let bookmarks = WorkflowModelBookmarks(settings: settings)
             let installation = try bookmarks.installation(for: identity)
@@ -1797,7 +1803,9 @@ public final class ProjectSession {
             }
         }
         guard let session, let owner = store, !isChangingProject, !closePending else { throw WorkflowIssue("工作区未就绪。", code: "state.failure.workspaceNotReadyBrief") }
-        let candidates = session.modelAdapters.filter { $0.kind == kind }
+        let candidates = session.modelAdapters.filter {
+            $0.kind == kind && WorkbenchModelAvailability.offers(configurationIdentity: $0.identity)
+        }
         if !candidates.isEmpty {
             let lease = try await access.acquire(selected: url)
             do {
@@ -2027,6 +2035,10 @@ public final class ProjectSession {
     /// Installation state can revoke an earlier readiness observation. It cannot
     /// grant execution: only the real resolver above can validate an installation.
     public func observeModelAvailability(_ snapshot: ModelLibrarySnapshot, demanded: Set<String>? = nil) {
+        observeModelAvailability(snapshot, demanded: demanded, deferringChecks: [])
+    }
+    private func observeModelAvailability(_ snapshot: ModelLibrarySnapshot, demanded: Set<String>?,
+                                          deferringChecks: Set<String>) {
         guard snapshot.revision >= modelAvailabilityRevision else { return }
         modelAvailabilityRevision = snapshot.revision
         do {
@@ -2036,7 +2048,14 @@ public final class ProjectSession {
             let legacy = Set(try bookmarks.entries().map(\.identity))
             var choices = [String: [ModelID]](), selected = [String: ModelID]()
             for entry in snapshot.catalog {
-                guard let id = entry.workflowIdentity, !legacy.contains(id), let session,
+                guard let id = entry.workflowIdentity, !legacy.contains(id) else { continue }
+                if !WorkbenchModelAvailability.offers(catalogID: entry.id) {
+                    // A withdrawn adapter is absent from the session. Preserve the
+                    // exact historical installation without adding a runnable copy.
+                    selected[id] = try bookmarks.installation(for: id)
+                    continue
+                }
+                guard let session,
                       session.modelAdapters.contains(where: { $0.identity == id })
                       || session.videoAdapters.contains(where: { "video:" + $0.modelIdentity == id })
                       || WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: id)
@@ -2073,7 +2092,7 @@ public final class ProjectSession {
                 if explicitModelReadiness[identity] != state { explicitModelReadiness[identity] = state }
                 modelIssue(ready.count > 1 ? WorkflowIssue("Multiple file records exist for this model.", code: "state.model.multipleFiles") : nil, identity: identity)
                 modelReadinessRequests[identity] = nil
-                if supported, ready.count == 1, previous != nil || demands.contains(identity) {
+                if supported, ready.count == 1, !deferringChecks.contains(identity), previous != nil || demands.contains(identity) {
                     // One coordinated demand after a durable installation change,
                     // not a node/view task and never a progress/asset refresh timer.
                     Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) }
@@ -2106,7 +2125,7 @@ public final class ProjectSession {
                     modelIssue(WorkflowIssue(preparing ? "模型原始文件已校验，仍需准备执行引擎。" : "模型安装已不可用，请在模型库检查。",
                         code: preparing ? "state.model.preparationRequired" : "state.model.installationUnavailable"), identity: identity)
                 }
-                if installed { Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) } }
+                if installed, !deferringChecks.contains(identity) { Task { [weak self] in await self?.checkExplicitModelReadiness(for: [identity]) } }
             }
         } catch { workflow?.reportIssue(WorkflowIssue.presentation(for: error) ?? WorkflowIssue(error.localizedDescription, code: "workflow.stepStatus.failed")) }
     }
@@ -2123,6 +2142,131 @@ public final class ProjectSession {
     /// no-argument form is the deliberate full-library inspection.
     public func checkExplicitModelReadiness(for identities: Set<String>? = nil) async {
         await checkExplicitModelReadiness(for: identities, onVerified: { _ in })
+    }
+
+    /// Canvas transfers have no connected inputs. Check the injected recipe on
+    /// a bound copy before leasing or validating any model directory.
+    private func supportsQuickSettings(_ source: WorkflowNode, entry: ModelCatalogEntry,
+                                       kind: WorkflowModelKind, session: WorkbenchSession) -> Bool {
+        guard let id = entry.workflowIdentity else { return false }
+        var node = source
+        node.parameters["modelID"] = .text(id)
+        let adapter = session.modelAdapters.first { $0.identity == id && $0.kind == kind }
+        if let adapter, adapter.operationID != node.operationID,
+           !WorkflowModelRoutes.additionalOperations(identity: id).contains(node.operationID) { return false }
+        do {
+            try WorkflowRegistry.standard.validate(node)
+            switch kind {
+            case .image:
+                let recipe: WorkflowImageRecipe
+                if let adapter {
+                    guard adapter.operationID == entry.workflowProfileID, let image = adapter.imageRecipe else { return false }
+                    recipe = image
+                } else {
+                    guard WorkflowModelRoutes.usesPrimaryImageBackend(entry, identity: id) else { return false }
+                    recipe = .klein(capability: session.imageCapability)
+                }
+                if recipe.capability != nil {
+                    // The built-in value recipe also validates profile revision,
+                    // dimensions, steps and guidance. No backend is invoked.
+                    _ = try recipe.request(node: node, prompt: node.parameters["promptText"]?.string ?? "",
+                                           seed: 0, references: [])
+                } else {
+                    try recipe.preflight(node: node, hasReference: false)
+                }
+            case .text:
+                let capability = adapter == nil ? session.textCapability : adapter?.textCapability
+                if let spec = TextModelProfiles.byRevision[entry.revision], spec.factory == .qwenVLM {
+                    guard adapter?.operationID == spec.profile.operationID,
+                          capability?.supportsOrderedMessages == true else { return false }
+                } else if adapter == nil {
+                    guard session.validateTextModel != nil, session.textBackendID != nil,
+                          WorkflowModelRoutes.legacyTextOperations(identity: id).contains(node.operationID) else { return false }
+                }
+                if let capability {
+                    guard (node.parameters["maximumPromptTokens"]?.integer ?? 0) <= capability.maximumPromptTokens,
+                          (node.parameters["maximumOutputTokens"]?.integer ?? 0) <= capability.maximumOutputTokens else { return false }
+                }
+                if WorkflowModelRoutes.rejectsTextLoading(modelIdentity: id, strategy: node.parameters["loadingStrategy"]?.string ?? "automatic") { return false }
+            case .video:
+                if let video = session.videoAdapters.first(where: { "video:" + $0.modelIdentity == id }) {
+                    guard WorkflowVideoRecipe(profile: video.profile).operationID == node.operationID else { return false }
+                }
+            case .music, .pitch: break
+            }
+            return true
+        } catch { return false }
+    }
+
+    /// nil means the target changed. An empty result keeps the new draft
+    /// pending explicit choice. Only a single compatible copy gets a full check.
+    public func verifiedQuickInstallations(for node: WorkflowNode,
+        isCurrent: @MainActor () -> Bool) async -> [String: ModelID]? {
+        guard let session, let owner = store, isCurrent() else { return nil }
+        guard let library = modelLibrary, let category = QuickCategory.category(for: node.operationID),
+              let kind = WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind else { return [:] }
+        let generation = modelReadinessGeneration
+        func current() -> Bool {
+            !Task.isCancelled && isCurrent() && store === owner && !isChangingProject &&
+                !closePending && generation == modelReadinessGeneration
+        }
+        let initial = await library.snapshot()
+        guard current() else { return nil }
+        let entries = initial.catalog.filter { entry in
+            guard let id = entry.workflowIdentity else { return false }
+            return supportsQuick(operationID: node.operationID, identity: id, category: category, conversation: false)
+                && WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id)
+        }
+        let identities = Set(entries.compactMap(\.workflowIdentity))
+        let catalogIDs = Set(entries.map(\.id))
+        func relevant(_ snapshot: ModelLibrarySnapshot) -> Set<ModelID> {
+            Set(snapshot.resources.compactMap { resource in
+                let record = resource.record
+                guard catalogIDs.contains(record.catalogID), record.registrationState == .registered,
+                      record.state == .installed, resource.control.fileState == .verified else { return nil }
+                return record.id
+            })
+        }
+        let ids = relevant(initial)
+        guard !ids.isEmpty else { return [:] }
+        let preferences = identities.map { ($0, workflowInstallationID(for: $0)) }
+        func refresh(_ snapshot: ModelLibrarySnapshot) -> Bool {
+            guard current(), snapshot.revision >= modelAvailabilityRevision,
+                  snapshot.connectedRootID == initial.connectedRootID, relevant(snapshot) == ids,
+                  preferences.allSatisfy({ workflowInstallationID(for: $0.0) == $0.1 }) else { return false }
+            observeModelAvailability(snapshot, demanded: [], deferringChecks: identities)
+            return true
+        }
+        let checked = await library.checkAvailability(ids: ids)
+        guard refresh(checked) else { return nil }
+        // Include offline records here. If one reconnects during validation,
+        // the final count must see it and require a choice.
+        let compatible = Set(entries.compactMap { entry -> String? in
+            guard let id = entry.workflowIdentity, checked.records.contains(where: { $0.catalogID == entry.id && ids.contains($0.id) }),
+                  supportsQuickSettings(node, entry: entry, kind: kind, session: session) else { return nil }
+            return id
+        })
+        func unique(_ snapshot: ModelLibrarySnapshot) -> (String, ModelID)? {
+            var result: (String, ModelID)?
+            for id in compatible {
+                let files = snapshot.runnableResources(identity: id)
+                guard files.count <= 1 else { return nil }
+                guard let file = files.first?.record.id, ids.contains(file),
+                      workflowSelection(operation: node.operationID, manual: id).blocker == nil,
+                      workflowInstallationID(for: id).map({ $0 == file }) ?? true else { continue }
+                guard result == nil else { return nil }
+                result = (id, file)
+            }
+            return result
+        }
+        guard let (identity, file) = unique(checked) else { return [:] }
+        let verified = await verifyPictureTarget(identity)
+        guard current() else { return nil }
+        let latest = await library.checkAvailability(ids: ids)
+        guard refresh(latest), latest.uniqueRunnableResource(identity: identity)?.record.id == file else { return nil }
+        guard verified, explicitModelReadiness[identity] == .available,
+              let (confirmed, copy) = unique(latest), confirmed == identity, copy == file else { return [:] }
+        return [identity: file]
     }
 
     /// A previous .available observation is not a result of this check.
@@ -2145,6 +2289,11 @@ public final class ProjectSession {
         }
         for choice in choices {
             guard !Task.isCancelled, store === capturedStore, modelReadinessGeneration == generation else { return }
+            guard WorkbenchModelAvailability.offers(configurationIdentity: choice.id) else {
+                explicitModelReadiness[choice.id] = .unavailable
+                modelIssue(WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion"), identity: choice.id)
+                continue
+            }
             let request = UUID()
             modelReadinessRequests[choice.id] = request
             defer {

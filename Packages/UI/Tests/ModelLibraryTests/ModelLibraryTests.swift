@@ -6,6 +6,121 @@ import Testing
 
 @Suite(.serialized)
 struct ModelLibraryTests {
+    // Replacing a nested leaf with identical bytes changes neither the selected
+    // root nor the digest. Confirmation still belongs to the original node.
+    @Test func r5OriginalSelectionPinsNestedFilesUntilConfirmation() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let id: ModelID
+        do {
+            let library = try await f.library(availableBytes: 1)
+            let choices = try await library.inspectLocalCandidates(at: f.source, validatePrepared: nil)
+            let selected = try #require(choices.first)
+            let leaf = f.source.appendingPathComponent("weights/payload.bin")
+            try Data(contentsOf: leaf).write(to: leaf, options: .atomic)
+            #expect(try ModelDirectory(f.source).identity == selected.rootIdentity)
+            await #expect(throws: ModelLibraryError.self) {
+                _ = try await library.registerLocalFiles(selected, storage: .external, validatePrepared: nil)
+            }
+            #expect(await library.snapshot().records.isEmpty)
+            let fresh = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+            id = try await library.registerLocalFiles(fresh, storage: .external, validatePrepared: nil)
+            let lease = try await library.acquire(id)
+            #expect(lease.reference.directory.path == f.source.path)
+            await library.release(lease)
+            try await library.shutdown()
+        }
+        let reopened = try await f.library(availableBytes: 1)
+        #expect(try await reopened.resolve(id).directory.path == f.source.path)
+        #expect(await reopened.snapshot().downloads.isEmpty)
+        try await reopened.shutdown()
+    }
+
+    @Test func r5ReconnectCannotBindOriginalToManagedCopy() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library()
+        try await library.configureRoot(at: f.destination)
+        let original = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let copy = try await library.copyExistingToLibrary(original)
+        let managed = try await library.resolve(copy).directory
+        await #expect(throws: ModelLibraryError.self) { try await library.rebind(original, to: managed) }
+        #expect(try await library.resolve(original).directory.path == f.source.path)
+        let pin = try await library.acquire(copy)
+        await #expect(throws: ModelLibraryError.self) { try await library.configureRoot(at: f.destination) }
+        await library.release(pin)
+        try await library.configureRoot(at: f.destination)
+        #expect(try await library.resolve(copy).directory.path == managed.path)
+        try await library.shutdown()
+    }
+
+    // A second lock inode at the same path does not protect the inspected library.
+    @Test(arguments: ["library.lock", "owner.json"])
+    func r5ForeignCopyRequiresInspectedAuthority(file: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        try await owner.shutdown()
+        let index = f.state.appendingPathComponent("index.json")
+        let before = try Data(contentsOf: index)
+        let peer = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("peer"), catalog: [f.entry])
+        let destination = f.root.appendingPathComponent("new")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await peer.configureRoot(at: destination)
+        let choices = try await peer.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let selected = try #require(choices.first)
+        let authority = f.destination.appendingPathComponent(".d-model-library/" + file)
+        try Data(contentsOf: authority).write(to: authority, options: .atomic)
+        await #expect(throws: ModelLibraryError.self) { _ = try await peer.localFileSpace(selected) }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await peer.registerLocalFiles(selected, storage: .managed, validatePrepared: nil)
+        }
+        let snapshot = await peer.snapshot()
+        #expect(snapshot.records.isEmpty && snapshot.downloads.isEmpty)
+        #expect(try Data(contentsOf: index) == before)
+        try await peer.shutdown()
+    }
+
+    // Staging can look like a complete original before publication. Neither a
+    // persistent reference nor a nested new library may claim that directory.
+    @Test func r5ForeignStagingCannotBecomeAnOriginalOrLibraryRoot() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("owner"), catalog: [f.entry])
+        try await owner.configureRoot(at: f.destination)
+        let library = try await f.library()
+        let stage = f.destination.appendingPathComponent(".d-model-library/Staging/" + UUID().uuidString + "/Content")
+        try f.writeModel(at: stage)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.inspectLocalCandidates(at: stage, validatePrepared: nil)
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.registerExisting(at: stage, catalogID: f.entry.id)
+        }
+        await #expect(throws: ModelLibraryError.self) { try await library.configureRoot(at: stage) }
+        #expect(!FileManager.default.fileExists(atPath: stage.appendingPathComponent(".d-model-library").path))
+        #expect(await library.snapshot().records.isEmpty)
+        try await library.shutdown()
+        try await owner.shutdown()
+    }
+
+    // Free bytes cover one write, but the held queue already claims it.
+    @Test func r5CopyQuoteIncludesRemainingQueueWritesOnce() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let available = f.entry.totalBytes + 64 * 1024 * 1024
+        let library = try await f.library(availableBytes: available)
+        try await library.configureRoot(at: f.destination)
+        try await library.pauseQueue()
+        _ = try await library.enqueueDownloads([f.entry.id], startIfIdle: false)
+        let selected = try await library.inspectLocalFiles(at: f.source, catalogID: f.entry.id, validatePrepared: nil)
+        let quote = try #require(await library.localFileSpace(selected))
+        #expect(quote.additionalBytes == f.entry.totalBytes && quote.availableBytes == available)
+        #expect(quote.requiredFreeBytes == available + f.entry.totalBytes)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.registerLocalFiles(selected, storage: .managed, validatePrepared: nil)
+        }
+        #expect(await library.snapshot().downloads.count == 1)
+        try await library.shutdown()
+    }
+
     @Test(arguments: ["owner.json", "library.lock"])
     func detachedAuthorityCannotDeleteManagedContents(file: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
@@ -52,6 +167,144 @@ struct ModelLibraryTests {
         try await library.shutdown()
     }
 
+    // A root grant should survive a cold open even without a destination.
+    // Inference and backup must exclude writers until the last release.
+    @Test func r5ForeignRootReferenceReopensAndPinsEveryLease() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        let managed = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        let leaf = try await owner.resolve(managed).directory
+        try await owner.shutdown()
+        let index = f.state.appendingPathComponent("index.json")
+        let before = try Data(contentsOf: index)
+        let inventory = try ModelDirectory(f.destination).entries()
+        let state = f.root.appendingPathComponent("reader")
+        var reader: ModelLibrary? = try await ModelLibrary(stateDirectory: state, catalog: [f.entry], availableBytesOverride: 0)
+        let choices = try await reader!.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let selection = try #require(choices.first)
+        let id = try await reader!.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        #expect(id != managed)
+        #expect(try await reader!.registerLocalFiles(selection, storage: .external, validatePrepared: nil) == id)
+        try await reader!.shutdown(); reader = nil
+        // A v2 reader must fail before rewriting the index without the grant.
+        enum LegacyStorage: String, Decodable { case managed, external }
+        struct LegacyIndex: Decodable {
+            struct Row: Decodable {
+                struct Record: Decodable { let storage: LegacyStorage }
+                let record: Record
+            }
+            let records: [Row]
+        }
+        let bytes = try Data(contentsOf: state.appendingPathComponent("index.json"))
+        #expect(throws: DecodingError.self) { _ = try JSONDecoder().decode(LegacyIndex.self, from: bytes) }
+
+        let reopened = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+        let snapshot = await reopened.snapshot()
+        #expect(snapshot.records.map(\.id) == [id] && snapshot.downloads.isEmpty && snapshot.connectedRootID == nil)
+        #expect(snapshot.records.first?.storage.rawValue == "foreignLibrary")
+        #expect(snapshot.records.first?.availability == .available)
+        #expect(snapshot.resources.first?.fileUse.rawValue == "foreignLibrary")
+        let cold = try await reopened.acquire(id)
+        let reference = cold.reference
+        #expect(reference.directory.path == leaf.path)
+        await reopened.release(cold)
+        let resource = try #require(snapshot.resources.first)
+        let lock = try ModelDirectory(f.destination).openFile(".d-model-library/library.lock", writing: true)
+        defer { Darwin.close(lock) }
+        #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        await #expect(throws: ModelLibraryError.self) { _ = try await reopened.acquire(id) }
+        await #expect(throws: ModelLibraryError.self) { _ = try await reopened.acquireForBackup(id) }
+        await #expect(throws: ModelLibraryError.self) { _ = try await reopened.acquireKnownResource(reference) }
+        await #expect(throws: ModelLibraryError.self) { try await reopened.reverifyResource(resource.id) }
+        #expect(await reopened.checkAvailability().records.first?.availability == .unavailable)
+        #expect(flock(lock, LOCK_UN) == 0)
+        try await reopened.reverifyResource(resource.id)
+        let lease = try await reopened.acquire(id)
+        #expect(lease.reference.directory.path == leaf.path)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) != 0)
+        let backup = try await reopened.acquireForBackup(id)
+        await reopened.release(lease)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) != 0)
+        await #expect(throws: ModelLibraryError.self) { try await reopened.remove(id) }
+        await reopened.release(backup)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        #expect(flock(lock, LOCK_UN) == 0)
+        await #expect(throws: ModelLibraryError.self) { try await reopened.rebind(id, to: f.source) }
+        try await reopened.unregister(id)
+        await #expect(throws: ModelLibraryError.self) { _ = try await reopened.acquireKnownResource(reference) }
+        try await reopened.registerResource(resource.id)
+        let acquired = try await reopened.acquireKnownResource(reference)
+        let known = try #require(acquired)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) != 0)
+        await reopened.release(known)
+        try await reopened.remove(id)
+        #expect(await reopened.snapshot().records.isEmpty)
+        await #expect(throws: ModelLibraryError.self) { _ = try await reopened.acquireKnownResource(reference) }
+        try await reopened.shutdown()
+        #expect(try Data(contentsOf: index) == before)
+        #expect(try ModelDirectory(f.destination).entries() == inventory)
+    }
+
+    // Byte-identical replacements invalidate authority even when SHA still matches.
+    @Test(arguments: ["library.lock", "owner.json", "weights/payload.bin"])
+    func r5ForeignReferenceRejectsReplacementAfterRegistration(file: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        try await owner.shutdown()
+        let reader = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("reader"), catalog: [f.entry])
+        let choices = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let selection = try #require(choices.first)
+        let lock = try ModelDirectory(f.destination).openFile(".d-model-library/library.lock", writing: true)
+        defer { Darwin.close(lock) }
+        #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        }
+        #expect(await reader.snapshot().records.isEmpty)
+        #expect(flock(lock, LOCK_UN) == 0)
+        let id = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        let base = file.contains("/") ? selection.directory : f.destination.appendingPathComponent(".d-model-library")
+        let target = base.appendingPathComponent(file)
+        try Data(contentsOf: target).write(to: target, options: .atomic)
+        await #expect(throws: ModelLibraryError.self) { _ = try await reader.acquire(id) }
+        await #expect(throws: ModelLibraryError.self) { _ = try await reader.resolve(id) }
+        #expect(await reader.snapshot().downloads.isEmpty)
+        try await reader.shutdown()
+    }
+
+    // Copy projects only verified paths. An engine reading in place would
+    // also see an unverified sidecar, so that choice must remain disabled.
+    @Test func r5ForeignUnlistedFileAllowsOnlyIndependentCopy() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let owner = try await f.library()
+        try await owner.configureRoot(at: f.destination)
+        let managed = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
+        let leaf = try await owner.resolve(managed).directory
+        try await owner.shutdown()
+        try Data([1]).write(to: leaf.appendingPathComponent("unlisted"))
+        let before = try ModelDirectory(f.destination).entries()
+        let reader = try await ModelLibrary(stateDirectory: f.root.appendingPathComponent("reader"), catalog: [f.entry])
+        let destination = f.root.appendingPathComponent("new")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+        try await reader.configureRoot(at: destination)
+        let choices = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
+        let selection = try #require(choices.first)
+        #expect(selection.requiresIndependentCopy && !selection.supportsOriginal)
+        await #expect(throws: (any Error).self) {
+            _ = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+        }
+        #expect(await reader.snapshot().records.isEmpty)
+        let copy = try await reader.registerLocalFiles(selection, storage: .managed, validatePrepared: nil)
+        let result = try await reader.resolve(copy)
+        #expect(try ModelDirectory(result.directory).verify(f.entry.files).count == f.entry.files.count)
+        #expect(try ModelDirectory(f.destination).entries() == before)
+        #expect(await reader.snapshot().downloads.isEmpty)
+        try await reader.shutdown()
+    }
+
     @Test func foreignInstallationsRequireIdleOwnerAndExplicitIndependentCopy() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let original = try await f.library()
@@ -78,12 +331,15 @@ struct ModelLibraryTests {
         let choices = try await peer.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
         let selected = try #require(choices.first)
         #expect(choices.count == 1)
-        #expect(selected.requiresIndependentCopy && !selected.supportsOriginal)
+        #expect(!selected.requiresIndependentCopy && selected.supportsOriginal)
         #expect(selected.directory.path == directory.path)
         #expect(try ModelDirectory(directory).identity == selected.rootIdentity)
         #expect(try await peer.localFileSpace(selected)?.additionalBytes == f.entry.totalBytes)
+        var ungranted = selected
+        ungranted.foreignSource = nil
+        let leafOnly = ungranted
         await #expect(throws: (any Error).self) {
-            _ = try await peer.registerLocalFiles(selected, storage: .external, validatePrepared: nil)
+            _ = try await peer.registerLocalFiles(leafOnly, storage: .external, validatePrepared: nil)
         }
         #expect(await peer.snapshot().records.isEmpty)
         let copy = try await peer.registerLocalFiles(selected, storage: .managed, validatePrepared: nil)

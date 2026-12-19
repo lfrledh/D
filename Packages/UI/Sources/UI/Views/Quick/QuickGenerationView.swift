@@ -228,7 +228,7 @@ struct QuickGenerationView: View {
                                 if tab == .results { results }
                                 else {
                                     collectionHistory
-                                    ForEach(quick.visibleRuns) { run in historyRow(run) }
+                                    historyRows
                                 }
                             }
                         }
@@ -774,7 +774,7 @@ struct QuickGenerationView: View {
 
     private func retryMenuAction(_ run: QuickRunRecord) -> WorkbenchMenuRows {
         let command = WorkbenchMenuAction(CommonText.regenerateWithOriginalSettings.text(language), systemImage: "arrow.clockwise") {
-            guard let actual = quick.visibleRuns.first(where: { $0.id == run.id }), quick.canRetry(actual) else { return }
+            guard let actual = historyRun(run.id), quick.canRetry(actual) else { return }
             quick.retryAttempt(actual.id)
         }.disabled(!quick.canRetry(run))
         if quick.canRetry(run) { return command }
@@ -798,9 +798,22 @@ struct QuickGenerationView: View {
         }
     }
 
+    @ViewBuilder private var historyRows: some View {
+        ForEach(quick.visibleRuns) { run in historyRow(run) }
+        let removed = quick.removedDraftRuns
+        if !removed.isEmpty {
+            Text(workflowText(language, "quick.draftArchive.history"))
+            ForEach(removed) { run in historyRow(run) }
+        }
+    }
+
+    private func historyRun(_ id: QuickRunRecord.ID) -> QuickRunRecord? {
+        quick.visibleRuns.first { $0.id == id } ?? quick.removedDraftRuns.first { $0.id == id }
+    }
+
     private func historyRow(_ run: QuickRunRecord) -> some View {
         let owner = quick.store
-        let current = { contentVisible && quick.store === owner && quick.visibleRuns.contains { $0.id == run.id } }
+        let current = { contentVisible && quick.store === owner && historyRun(run.id) != nil }
         return Button { selectedHistoryRunID = run.id; detailRun = run } label: {
             HStack(spacing: WorkbenchDesign.Space.block) {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.segmentGap) {
@@ -935,6 +948,14 @@ struct QuickGenerationView: View {
         }
         guard !Task.isCancelled, key == collectionReadKey else { return }
         restoredCollections = receipts
+        // A retry or manual registration from the library may have superseded
+        // the failed card. Only reconcile this precise source and operation.
+        if let previous = collectionFeedback,
+           case .failed(let target, _, true) = previous.receipt,
+           let latest = receipts.first(where: { $0.target == target }),
+           case .saved = latest {
+            collectionFeedback = .init(receipt: latest, origin: previous.origin)
+        }
     }
 
     private func destinationOwner(_ target: WorkflowController.CollectionTarget) -> ProjectSession? {
@@ -1357,15 +1378,22 @@ struct QuickGenerationView: View {
         exportTicket = ticket
         exportFeedback = nil
         let owner = quick, source = quick.store, category = quick.category, draftID = quick.draft?.id
+        func sourceRun() -> QuickRunRecord? {
+            if case .card(let id, true) = origin {
+                guard let run = historyRun(id), references(run).contains(reference) else { return nil }
+                return run
+            }
+            return run(containing: reference)
+        }
         let command = WorkbenchAssetExportCommand(store: source, reference: reference,
             staleMessage: systemMenuText(language, "stale"), isCurrent: {
                 exportTicket == ticket && selectionIsCurrent() && isShowingResult(reference, from: origin) && quick === owner && quick.store === source && quick.category == category && quick.draft?.id == draftID
-                    && quick.visibleRuns.contains { references($0).contains(reference) }
+                    && sourceRun() != nil
             })
         do {
             let metadata = try await source.assetMetadataSnapshot(id: reference.assetID, reference: reference)
             let mime = metadata.isLanguageOutput ? "text/plain" : metadata.asset.mediaType
-            let draft = run(containing: reference)?.draft
+            let draft = sourceRun()?.draft
             let prompt = draft?.node.parameters["promptText"]?.string ?? draft?.node.parameters["task"]?.string ?? ""
             let name = workflowText(language, "quick.category." + category.rawValue)
             let formatter = DateFormatter()

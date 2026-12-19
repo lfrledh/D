@@ -84,11 +84,13 @@ struct ModelLocalFilesForm: View {
                         .disabled(model.isChoosingLocation || model.globalOperation != nil)
                 }
                 ModelFileUseChoices(storage: $storage, supportsOriginal: selection.supportsOriginal,
-                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignCopy" :
-                        (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"))
+                    reasonKey: selection.requiresIndependentCopy ? "modelManagement.local.foreignIncomplete" :
+                        (selection.supportsOriginal ? nil : "modelManagement.local.originalUnsupported"),
+                    foreignInstallation: selection.isForeignInstallation)
                     .disabled(model.globalOperation != nil)
-                if selection.requiresIndependentCopy {
-                    Text(workflowText(language, "modelRecovery.copy"))
+                if selection.isForeignInstallation {
+                    Text(workflowText(language, storage == .managed || selection.requiresIndependentCopy ?
+                        "modelRecovery.copy" : "modelManagement.local.foreignHelp"))
                 } else {
                     Text(t(storage == .external ? "local.originalHelp" : "local.copyHelp"))
                 }
@@ -213,6 +215,7 @@ struct ModelFileUseChoices: View {
     @Binding var storage: ModelStorageKind
     let supportsOriginal: Bool
     let reasonKey: String?
+    var foreignInstallation = false
     @Environment(\.dLanguageStore) private var language
     @Environment(\.isEnabled) private var isEnabled
     private var admittedStorage: Binding<ModelStorageKind> {
@@ -225,7 +228,7 @@ struct ModelFileUseChoices: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent(workflowText(language, "modelManagement.local.usage")) {
                 ModelFileUseRadioGroup(selection: admittedStorage, supportsOriginal: supportsOriginal,
-                    originalTitle: workflowText(language, "modelManagement.local.original"),
+                    originalTitle: workflowText(language, foreignInstallation ? "modelManagement.local.foreignReference" : "modelManagement.local.original"),
                     copyTitle: workflowText(language, "modelManagement.local.copy"),
                     groupTitle: workflowText(language, "modelManagement.local.usage"))
                     .fixedSize()

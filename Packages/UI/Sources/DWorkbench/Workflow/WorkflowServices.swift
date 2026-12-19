@@ -249,6 +249,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     /// Execution will resolve it again because files may change after confirmation.
     func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind, hasReference: Bool) async throws {
         let identity = node.parameters["modelID"]?.string ?? ""
+        try requireSupply(node, identity: identity)
         guard !identity.isEmpty else {
             throw WorkflowIssue("Model selection required", code: "state.failure.installedModelRequiredForNode")
         }
@@ -296,9 +297,11 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 guard let kind = definition.modelKind else { continue }
                 let required = node.parameters["modelID"]?.string ?? ""
                 let selected = required.isEmpty ? (WorkflowPlanBinding.identity(for: node.operationID, kind: kind, defaults: defaults) ?? "") : required
+                try requireSupply(node, identity: selected)
                 let binding = try await resolveModel(kind, selected)
                 // Retain immediately: validation/cancellation after await must release it too.
                 bindings[node.id] = binding
+                try requireSupply(node, identity: binding.identity)
                 guard !binding.identity.isEmpty, selected.isEmpty || selected == binding.identity else {
                     throw WorkflowIssue("节点模型缺失或身份不符，不会改用当前模型。", nodeID: node.id, code: "workflow.validation.nodeModelUnavailable")
                 }
@@ -430,6 +433,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if !WorkflowModelRoutes.isImage(context.node.operationID), pending[context.stepID] == nil, let kind = operation.definition.modelKind {
                 let identity = context.node.parameters["modelID"]?.string ?? ""
                 guard !identity.isEmpty else { throw WorkflowIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
+                try requireSupply(context.node, identity: identity)
                 let binding = try await planBinding(kind, identity)
                 bindings[context.node.id] = binding
                 guard binding.identity == identity else { throw WorkflowIssue("指定模型身份不一致；不会替换。", code: "workflow.issue.modelIdentityMismatch") }
@@ -482,10 +486,14 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         try validate(binding: binding, node: context.node)
         return binding
     }
-    private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
-        guard WorkbenchModelAvailability.offers(configurationIdentity: binding.identity) else {
+    private func requireSupply(_ node: WorkflowNode, identity: String) throws {
+        guard WorkflowModelRoutes.offersOperation(node.operationID),
+              WorkbenchModelAvailability.offers(configurationIdentity: identity) else {
             throw WorkflowIssue("This model is unavailable.", code: "model.availability.notInThisVersion")
         }
+    }
+    private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
+        try requireSupply(node, identity: binding.identity)
         if node.operationID == "d.text.rewrite" {
             let spec = binding.identity.hasPrefix("text:")
                 ? TextModelProfiles.byRevision[String(binding.identity.dropFirst(5))] : nil
@@ -802,6 +810,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         languageCallActive = true
         defer { languageCallActive = false }
+        try requireSupply(node, identity: identity)
         let binding = try await resolveModel(.text, identity)
         do {
             guard binding.identity == identity else { throw WorkflowIssue("模板模型身份不一致。", code: "workflow.issue.templateIdentityMismatch") }
@@ -1141,6 +1150,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 if bindings[context.node.id] == nil {
                     let identity = context.node.parameters["modelID"]?.string ?? ""
                     guard !identity.isEmpty else { throw WorkflowIssue("请为节点选择模型。", nodeID: context.node.id, code: "workflow.validation.nodeModelSelectionRequired") }
+                    try requireSupply(context.node, identity: identity)
                     let acquired = try await planBinding(.image, identity)
                     bindings[context.node.id] = acquired
                 }

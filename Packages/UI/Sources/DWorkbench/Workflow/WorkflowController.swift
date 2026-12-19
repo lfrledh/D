@@ -435,37 +435,37 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                   assetLibraryOwner == owner else { throw stale }
             guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
             let existed = manifest.assets.contains(where: { $0.id == request.source.assetID })
-            let copy = try await target.copyWorkflowAsset(request.source, from: source, collecting: request)
-            // Once a cross-project publication has committed, "cancelled"
-            // would hide the retained asset. A retry verifies and reuses it.
-            guard !Task.isCancelled, isCurrent() else {
-                if source !== target {
-                    return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
-                }
-                return .cancelled(request)
-            }
             do {
+                let copy: WorkflowAssetReference
+                if source !== target, let receipt = try await target.quickCollectionReceipt(request) {
+                    // A previous attempt may have lost the acknowledgement after rename.
+                    if case .saved = receipt { await refreshAvailableAssets(instanceID: request.instanceID); return receipt }
+                    copy = try await target.retainedCollectionDestination(request)
+                } else {
+                    copy = try await target.copyWorkflowAsset(request.source, from: source, collecting: request)
+                }
+                guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
                 try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent, collecting: request)
-            } catch is CancellationError where source !== target {
-                return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
-            } catch where source !== target {
-                // A retained copy is discoverable, but an external metadata
-                // revision is not a valid new baseline for our local undo stack.
-                await refreshAvailableAssets(instanceID: owner.instanceID)
-                return .failed(request, WorkflowIssue.presentation(for: error) ?? stale, copyRetained: true)
+                await refreshAssets()
+                return .saved(request, destination: copy, reused: source === target || existed)
+            } catch {
+                if let receipt = await collectionAfterInterruption(request, error: error) { return receipt }
+                throw error
             }
-            await refreshAssets()
-            return .saved(request, destination: copy, reused: source === target || existed)
         } catch is CancellationError { return .cancelled(request) }
-        catch {
-            let cause = WorkflowIssue.presentation(for: error) ?? stale
-            let retained = source !== target && (cause.code == "workflow.issue.collectionCopyRetained" ||
-                cause.arguments?["copyRetained"] == "true")
-            if retained { await refreshAvailableAssets(instanceID: request.instanceID) }
-            return .failed(request, cause, copyRetained: retained)
-        }
+        catch { return .failed(request, WorkflowIssue.presentation(for: error) ?? stale) }
     }
     private var copyingCollection = false
+
+    private func collectionAfterInterruption(_ request: CollectionTarget, error: any Error) async -> CollectionReceipt? {
+        guard let receipt = try? await services.store.quickCollectionReceipt(request) else { return nil }
+        // Don't rebase the Undo stack on another writer's library edit.
+        await refreshAvailableAssets(instanceID: request.instanceID)
+        if case .failed = receipt, !(error is CancellationError), let cause = WorkflowIssue.presentation(for: error) {
+            return .failed(request, cause, copyRetained: true)
+        }
+        return receipt
+    }
 
     /// A retained operation has exactly one destination and cannot fall back to
     /// a new source copy when the operation is missing, superseded or undone.
@@ -478,15 +478,16 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         copyingCollection = true; defer { copyingCollection = false }
         do {
             let copy = try await services.store.retainedCollectionDestination(request)
-            guard !Task.isCancelled, isCurrent(), assetLibraryOwner == owner else { return .cancelled(request) }
+            guard !Task.isCancelled, isCurrent(), assetLibraryOwner == owner else { throw CancellationError() }
             try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent, collecting: request)
             await refreshAssets()
             return .saved(request, destination: copy, reused: true)
-        } catch is CancellationError { return .cancelled(request) }
-        catch {
+        } catch {
+            if let receipt = await collectionAfterInterruption(request, error: error) { return receipt }
+            if error is CancellationError { return .cancelled(request) }
             let issue = WorkflowIssue.presentation(for: error) ?? stale
             if issue.code == "container.issue.targetChanged" { return .cancelled(request) }
-            return .failed(request, issue, copyRetained: true)
+            return .failed(request, issue)
         }
     }
 
@@ -918,8 +919,9 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func addNode(operationID: String, modelID: String? = nil, x: Double? = nil, y: Double? = nil) {
         guard canEditCanvas else { return }
         guard let op = registry.operation(operationID) else { reportIssue(.init("未知操作。", code: "workflow.validation.unknownOperation")); return }
-        guard WorkflowModelRoutes.offersOperation(operationID) else {
-            reportIssue(.init("此模型身份与操作不匹配，且不是受支持的目录草稿。", code: "workflow.node.prepare.identityMismatch")); return
+        guard WorkflowModelRoutes.offersOperation(operationID),
+              WorkbenchModelAvailability.offers(configurationIdentity: modelID ?? "") else {
+            reportIssue(.init("This model is unavailable.", code: "model.availability.notInThisVersion")); return
         }
         if let modelID {
             guard let kind = op.definition.modelKind,
@@ -1191,6 +1193,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     public func copySelected() {
         guard canEditCanvas, var node = selectedNode else { return }
+        guard WorkflowModelRoutes.offersOperation(node.operationID),
+              WorkbenchModelAvailability.offers(configurationIdentity: node.parameters["modelID"]?.string ?? "") else {
+            reportIssue(.init("This model is unavailable.", code: "model.availability.notInThisVersion")); return
+        }
         node.id = UUID()
         node.title = creationText("workflow.node.copyTitle", "{title} copy")
             .replacingOccurrences(of: "{title}", with: node.title)
