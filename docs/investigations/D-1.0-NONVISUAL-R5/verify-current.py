@@ -23,6 +23,27 @@ def run(*args, cwd=None, **kwargs):
     return subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, check=True, **kwargs).stdout
 
 
+def apply_ink_strings(root, patch):
+    # R5 appended recovery strings after R4's last key. Keep both sets,
+    # requiring the exact audited hunk and the original key/value in each locale.
+    assert hashlib.sha256(patch).hexdigest() == "31d69708b463f340261dbde29f879f6e5ad72dd5c7cb6beddf06e95f3534a67a"
+    for locale in ("en", "zh-Hans"):
+        path = Path("Packages/UI/Sources/UI/Resources/Localization") / (locale + ".json")
+        hunk, = [p for p in patch.split(b"diff --git ") if p.startswith(b"a/" + bytes(path) + b" ")]
+        additions = [line[1:] for line in hunk.splitlines() if line.startswith(b"+    ")]
+        data = (root / path).read_bytes()
+        assert len(additions) == 8 and data.count(additions[0]) == 1
+        tail = b"\n  }\n}\n"
+        assert data.endswith(tail)
+        extra = b"\n".join(additions[1:])
+        merged = data[:-len(tail)] + b",\n" + extra + tail
+        def unique(items):
+            assert len(dict(items)) == len(items)
+            return dict(items)
+        json.loads(merged, object_pairs_hook=unique)
+        (root / path).write_bytes(merged)
+
+
 def verify(root, count):
     def entries():
         rows = json.loads((root / CATALOG).read_bytes())["entries"]
@@ -42,8 +63,12 @@ def verify(root, count):
     run("git", "init", "-q", cwd=root)
     for patch in ("coder", "chain22")[:count - 20]:
         material = gzip.decompress((root / AUDIT / (patch + ".patch.gz")).read_bytes())
-        run("git", "apply", "--exclude=*generated.swift", "--exclude=D/AppModelModules.swift",
-            "--whitespace=nowarn", "-", input=material, cwd=root)
+        excludes = ["--exclude=*generated.swift", "--exclude=D/AppModelModules.swift"]
+        if patch == "chain22":
+            apply_ink_strings(root, material)
+            excludes.extend("--exclude=Packages/UI/Sources/UI/Resources/Localization/" + name
+                            for name in ("en.json", "zh-Hans.json"))
+        run("git", "apply", *excludes, "--whitespace=nowarn", "-", input=material, cwd=root)
     expected = entries()
     assert len(expected) == count and all(expected[k] == v for k, v in original.items())
     generator = "scripts/generate-text-nodes.py"
