@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import DWorkbench
+@testable import DWorkbench
 import DInference
 import DMLXBackend
 import Testing
@@ -244,4 +244,33 @@ private struct TinyBundledEngine {
         engine = try #require(resolved)
     }
     func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+struct OptionalModelIsolationTests {
+    private enum Incompatible: SignedImageModule {
+        static let backendID = "test.unavailable"
+        static let version = "1"
+        static func accepts(_ spec: CompiledImageRegistration) -> Bool { spec.precision == "F32" }
+        static func install(registrations: [CompiledImageRegistration], artifactDirectory: URL) throws -> ModuleInstallation {
+            Issue.record("Incompatible adapter was installed")
+            throw CancellationError()
+        }
+    }
+
+    @Test func missingAndIncompatibleFactoriesRejectOnlyTheirOwnRegistrations() throws {
+        let invalid = CompiledImageRegistration(id: "wrong", repository: "test/local", revision: "a",
+            title: "sample", backendID: Incompatible.backendID, version: "1", recipe: "recipe",
+            operation: "d.image.generate", device: "CPU", precision: "F16", offered: true)
+        let root = FileManager.default.temporaryDirectory
+        for factories: [any SignedImageModule.Type] in [[], [Incompatible.self], [Incompatible.self, Incompatible.self]] {
+            var rejected = [String]()
+            let available = try AppModelModules.available([invalid], from: factories, reserved: [], artifactDirectory: root) {
+                key, _ in rejected.append(key)
+            }
+            #expect(available.isEmpty && rejected == [invalid.backendID])
+            #expect(throws: InferenceFailure.self) {
+                _ = try AppModelModules.install([invalid], from: factories, reserved: [], artifactDirectory: root)
+            }
+        }
+    }
 }

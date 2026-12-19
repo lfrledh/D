@@ -186,9 +186,15 @@ public struct DualWorkbenchView: View {
     private func applyPicturePrompt() {
         guard let pendingPicture else { return }
         guard matchesSource(pendingPicture), quick.category == .image else { self.pendingPicture = nil; return }
-        guard let draft = quick.draft, let id = draft.node.parameters["modelID"]?.string, !id.isEmpty else { return }
+        guard let draft = quick.draft, let id = draft.node.parameters["modelID"]?.string, !id.isEmpty else {
+            if !libraryVisible && !library.isPresented { openModelChoices(.image) }
+            return
+        }
         self.pendingPicture = nil
-        if let original = pendingPicture.originals.first(where: { $0.id == draft.id }), original != draft { return }
+        if let original = pendingPicture.originals.first(where: { $0.id == draft.id }), original != draft {
+            issueValue = WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
+            return
+        }
         let owner = quickModel.projectSession
         let operation = draft.node.operationID
         let token = UUID()
@@ -1520,6 +1526,7 @@ public struct DualWorkbenchView: View {
         captureChatReading()
         if let pendingPicture, !matchesSource(pendingPicture) || pendingPicture.originals != quick.state.drafts {
             self.pendingPicture = nil
+            throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
         guard quick.select(operationID: operation, modelID: identity) else {
             pendingPicture = nil

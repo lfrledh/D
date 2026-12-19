@@ -1359,7 +1359,7 @@ public final class ProjectSession {
         invalidExportReason = nil
         activeInvalidReason = nil; activeIsTemporary = false
         workflowDestinationLease = lease
-        controller.setDestination(lease.url)
+        controller.setDestination(lease.url, verifiedIdentity: currentIdentity)
         exportLocation = .remembered(lease.url.lastPathComponent)
     }
     private nonisolated static func checkExportURL(_ url: URL, expected: String?) -> ExportInvalidReason? {
@@ -1447,7 +1447,7 @@ public final class ProjectSession {
                 let previous = workflowDestinationLease
                 activeIsTemporary = !remember; activeInvalidReason = nil
                 workflowDestinationLease = lease
-                controller.setDestination(lease.url)
+                controller.setDestination(lease.url, verifiedIdentity: identity)
                 await access.release(previous)
             } catch { await access.release(lease); throw error }
         } catch {
@@ -1666,6 +1666,10 @@ public final class ProjectSession {
                     }
                 }
                 reference = try await adapter.validateModel(lease.reference.directory)
+                guard reference.directory.isFileURL,
+                      reference.directory.standardizedFileURL.path == lease.reference.directory.standardizedFileURL.path else {
+                    throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch")
+                }
                 backendID = adapter.backendID; operationID = adapter.operationID
                 textCapability = adapter.textCapability; imageRecipe = adapter.imageRecipe
             } else if kind == .text, entry.workflowProfileID == "d.model.language",

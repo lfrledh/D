@@ -8,6 +8,7 @@ import Foundation
 protocol SignedImageModule: Sendable {
     static var backendID: String { get }
     static var version: String { get }
+    static func accepts(_ spec: CompiledImageRegistration) -> Bool
     static func install(registrations: [CompiledImageRegistration], artifactDirectory: URL) throws -> ModuleInstallation
 }
 
@@ -56,19 +57,30 @@ struct AppModelModules: Sendable {
             validateModel: { try await devBackend.validateModel(at: $0) }))
 
         let primary: [any InferenceBackend] = [backend, textBackend, vlmBackend, devBackend]
-        let extensions = try install(CompiledImageRegistration.all, from: factories,
-            reserved: Set(primary.map { $0.descriptor.id }), artifactDirectory: artifactDirectory)
-        modelAdapters += extensions.flatMap(\.adapters)
-        return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters,
-                    backends: primary + extensions.map(\.backend)) {
+        return Self(primaryImage: backend, primaryText: textBackend, adapters: modelAdapters, backends: primary) {
             var firstError: (any Error)?
             do { try await backend.cleanupUnpublishedArtifacts() } catch { firstError = error }
             do { try await devBackend.cleanupUnpublishedArtifacts() } catch { firstError = firstError ?? error }
-            for module in extensions {
-                do { try await module.cleanup() } catch { firstError = firstError ?? error }
-            }
             if let firstError { throw firstError }
         }
+    }
+
+    // Optional implementations fail closed per engine. Opening a project and
+    // exporting existing results must not depend on every engine being present.
+    static func available(_ registrations: [CompiledImageRegistration], from factories: [any SignedImageModule.Type],
+                          reserved: Set<String>, artifactDirectory: URL,
+                          rejected: (String, any Error) -> Void) throws -> [ModuleInstallation] {
+        let groups = Dictionary(grouping: registrations.filter(\.offered), by: \.backendID)
+        var valid: [ModuleInstallation] = []
+        for key in groups.keys.sorted() {
+            try Task.checkCancellation()
+            do {
+                valid += try install(groups[key] ?? [], from: factories.filter { $0.backendID == key },
+                                     reserved: reserved, artifactDirectory: artifactDirectory)
+            } catch is CancellationError { throw CancellationError() }
+            catch { rejected(key, error) }
+        }
+        return valid
     }
 
     static func install(_ registrations: [CompiledImageRegistration],
@@ -80,7 +92,7 @@ struct AppModelModules: Sendable {
               Set(groups.keys).isDisjoint(with: reserved) else { throw invalid }
         return try groups.keys.sorted().map { key in
             guard let factory = factories.first(where: { $0.backendID == key }),
-                  let specs = groups[key], specs.allSatisfy({ $0.version == factory.version }) else { throw invalid }
+                  let specs = groups[key], specs.allSatisfy({ $0.version == factory.version && factory.accepts($0) }) else { throw invalid }
             let module = try factory.install(registrations: specs, artifactDirectory: artifactDirectory)
             let descriptor = module.backend.descriptor
             guard descriptor.id == key, descriptor.version == factory.version,

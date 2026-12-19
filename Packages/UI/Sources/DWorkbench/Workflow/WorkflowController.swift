@@ -323,9 +323,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func deactivateAfterClose() { closed = true; closing = false }
     public func close() async throws { try await prepareForClose(); deactivateAfterClose() }
     public private(set) var destinationVersion = UUID()
-    public func setDestination(_ url: URL) {
+    public func setDestination(_ url: URL, verifiedIdentity: String? = nil) {
         guard !isRunning && !isSaving else { return }
-        services.destination = url
+        if let verifiedIdentity { services.bindDestination(url, identity: verifiedIdentity) }
+        else { services.destination = url }
         destinationDescription = url.lastPathComponent
         destinationVersion = UUID()
     }
@@ -412,7 +413,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public enum CollectionReceipt: Sendable {
         case saved(CollectionTarget, destination: WorkflowAssetReference, reused: Bool)
         case cancelled(CollectionTarget)
-        case failed(CollectionTarget, WorkflowIssue)
+        case failed(CollectionTarget, WorkflowIssue, copyRetained: Bool = false)
     }
     public func collectResult(_ request: CollectionTarget, from source: ProjectStore,
                               isCurrent: () -> Bool) async -> CollectionReceipt {
@@ -436,14 +437,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             // would hide the retained asset. A retry verifies and reuses it.
             guard !Task.isCancelled, isCurrent() else {
                 if source !== target && !existed {
-                    return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"))
+                    return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
                 }
                 return .cancelled(request)
             }
             do {
                 try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent)
             } catch is CancellationError where source !== target && !existed {
-                return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"))
+                return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
+            } catch where source !== target {
+                if assetLibraryOwner == owner { await refreshAssets() }
+                return .failed(request, WorkflowIssue.presentation(for: error) ?? stale, copyRetained: true)
             }
             await refreshAssets()
             return .saved(request, destination: copy, reused: source === target || existed)
@@ -892,7 +896,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         if createdGraph { addBlankGraph() }
         var node = makeNewNode(op.definition)
         if WorkflowModelRoutes.isLanguage(operationID) { node.dataConfiguration = .init(schema: .text) }
-        if let modelID { node.parameters["modelID"] = .text(modelID) }
+        if let modelID {
+            node.parameters["modelID"] = .text(modelID)
+            if !modelID.isEmpty { node.selectedFromDefault = true }
+        }
         edit { graph in
             graph.nodes.append(node)
             graph.layout.append(.init(nodeID: node.id,

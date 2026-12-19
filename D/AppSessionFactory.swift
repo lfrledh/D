@@ -105,6 +105,12 @@ enum AppSessionFactory {
         if let musicBackend { backends.append(musicBackend) }
         if let aceBackend { backends.append(aceBackend) }
         if let audioBackend { backends.append(audioBackend) }
+        let optionalModules = try AppModelModules.available(CompiledImageRegistration.all, from: AppModelModules.factories,
+            reserved: Set(backends.map { $0.descriptor.id }), artifactDirectory: artifactDirectory) { key, error in
+                NSLog("D image module %@ unavailable (code %d)", key, (error as NSError).code)
+            }
+        backends += optionalModules.map(\.backend)
+        modelAdapters += optionalModules.flatMap(\.adapters)
         let decideLowMemory: (@Sendable (LowMemoryProposal) async throws -> LowMemoryDecision)?
         if let owner = lowMemoryDecisions {
             decideLowMemory = { proposal in try await owner.decide(proposal) }
@@ -180,7 +186,12 @@ enum AppSessionFactory {
             },
             shutdown: { await runtime.shutdown() },
             cleanup: {
-                try await modules.cleanup()
+                var failure: (any Error)?
+                do { try await modules.cleanup() } catch { failure = error }
+                for module in optionalModules {
+                    do { try await module.cleanup() } catch { failure = failure ?? error }
+                }
+                if let failure { throw failure }
             },
             validateModel: { directory in
                 // Registration checks layout and configuration without loading weights.

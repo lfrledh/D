@@ -51,7 +51,7 @@ struct QuickCollectionStatus {
             action = .view
             cause = viewIssue
             key = viewIssue == nil ? "quick.collect.saved" : "quick.collect.viewFailed"
-        case .failed(_, let failure):
+        case .failed(_, let failure, _):
             action = .retry
             cause = failure
             key = "quick.collect.failed"
@@ -60,7 +60,10 @@ struct QuickCollectionStatus {
         var arguments = ["project": receipt.target.name]
         issue = cause
         if let cause { arguments["cause"] = workbenchIssueSummary(cause, language: language) }
-        message = workflowText(language, key, arguments: arguments)
+        let summary = workflowText(language, key, arguments: arguments)
+        if case .failed(_, let original, true) = receipt, original.code != "workflow.issue.collectionCopyRetained" {
+            message = summary + " " + workflowText(language, "workflow.issue.collectionCopyRetained")
+        } else { message = summary }
     }
 }
 
@@ -856,7 +859,7 @@ struct QuickGenerationView: View {
     private func saveResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin,
                             retry: WorkflowController.CollectionReceipt? = nil) async {
         if let retry {
-            guard case .failed(let pending, _)? = collectionFeedback?.receipt, pending == retry.target else { return }
+            guard case .failed(let pending, _, _)? = collectionFeedback?.receipt, pending == retry.target else { return }
         }
         let source = quick.store
         let owner = model.projectSession
@@ -934,8 +937,8 @@ struct QuickGenerationView: View {
         switch result {
         case .saved:
             onAssetsChanged()
-        case .failed(_, let issue):
-            if issue.code == "workflow.issue.collectionCopyRetained" { onAssetsChanged() }
+        case .failed(_, _, let retained):
+            if retained { onAssetsChanged() }
         case .cancelled:
             if !ready() { fail(changed) }
             return

@@ -350,6 +350,13 @@ struct WorkflowHostView: View {
         let remember = NSButton(checkboxWithTitle: workflowText(languageStore, "workflow.export.remember"), target: nil, action: nil)
         remember.sizeToFit()
         let panel = NSOpenPanel(); panel.title = (languageStore?.text("workflow.host.destination", fallback: "选择导出目录（新建包含媒体、配方和回执的导出包）") ?? "选择导出目录（新建包含媒体、配方和回执的导出包）")
+        if saved == nil, session.exportAccess.activeIsTemporary {
+            if let name = session.exportAccess.activeName {
+                panel.message = workflowText(languageStore, "workflow.export.once", arguments: ["name": name])
+            } else if session.exportAccess.activeInvalidReason != nil {
+                panel.message = workflowText(languageStore, "workflow.export.onceInvalid")
+            }
+        }
         panel.accessoryView = remember
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         guard await panel.begin() == .OK, let url = panel.url, model.projectSession.workflow === controller, controller.readOnlyReason == nil, !model.isBusy, !model.isChangingProject else { return }

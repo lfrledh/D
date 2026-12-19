@@ -968,13 +968,11 @@ private struct ModelReuseForm: View {
             } else if inspecting {
                 ProgressView()
             } else {
-                if model.localFileChoices.isEmpty {
-                    Button(workflowText(language, "modelRecovery.originals")) {
-                        Task { await model.choosePreparationSource(request) }
-                    }
-                    .disabled(model.isChoosingLocation || model.globalOperation != nil)
-                    .accessibilityIdentifier("model-reuse-choose-originals")
+                Button(workflowText(language, "modelRecovery.originals")) {
+                    Task { await model.choosePreparationSource(request) }
                 }
+                .disabled(model.isChoosingLocation || model.globalOperation != nil)
+                .accessibilityIdentifier("model-reuse-choose-originals")
                 ModelLocalFilesForm(model: model, initialStorage: .managed, reuseOnly: true,
                                     isCurrentPresentation: { model.ownsReuse(request) }) { _ in close() }
             }

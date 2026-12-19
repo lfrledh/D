@@ -337,6 +337,24 @@ struct DownloadManagementTests {
         #expect(await transport.requests == 4)
         try await library.shutdown()
     }
+    @Test func restartDuringThrottlePreservesDownloadedFileAndIntent() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let clock = FixtureClock(), deadline = clock.now.addingTimeInterval(7200)
+        let transport = FixtureTransfer(f.contents, transient: true, retryAfter: deadline)
+        await transport.allowFirstFile()
+        let library = try await self.library(f, transport: transport, catalog: [entry(f, id: "retry")], clock: clock)
+        try await library.configureRoot(at: f.destination)
+        let task = try await library.enqueueDownloads(["retry"])[0]
+        let failed = try await wait(library) { $0.downloads.first?.state == .failed }
+        let partial = try #require(failed.records.first?.downloadedBytes)
+        #expect(partial > 0)
+        await #expect(throws: ModelLibraryError.self) { try await library.restart(task.resourceID.modelID) }
+        let after = await library.snapshot()
+        #expect(after.records.first?.downloadedBytes == partial)
+        #expect(after.downloads.first == failed.downloads.first)
+        #expect(await transport.requests == 2)
+        try await library.shutdown()
+    }
     @Test func retryAfterRemainsInResourceAfterCancelAndClear() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let clock = FixtureClock(), deadline = clock.now.addingTimeInterval(7200)
@@ -596,6 +614,8 @@ private actor FixtureTransfer: ModelRangeTransport {
     let contents: [String: Data]
     var gated: Bool
     var transient: Bool
+    var successfulBeforeFailure = 0
+    func allowFirstFile() { successfulBeforeFailure = 1 }
     let retryAfter: Date?
     var requests = 0
     var requestedRepositories: [String] = []
@@ -610,7 +630,7 @@ private actor FixtureTransfer: ModelRangeTransport {
         requests += 1; active += 1; maximumActive = max(maximumActive, active)
         defer { active -= 1 }
         if gated { await withCheckedContinuation { waiters.append($0) } } // deliberately returns late after cancellation
-        if transient { throw ModelTransientDownloadError(status: 503, retryAfter: retryAfter) }
+        if transient && requests > successfulBeforeFailure { throw ModelTransientDownloadError(status: 503, retryAfter: retryAfter) }
         guard let value = contents.first(where: { range.url.path.hasSuffix($0.key) })?.value else { throw ModelLibraryError.download("Fixture file missing") }
         try ModelDirectory.write(value.subdata(in: Int(range.start)..<Int(range.end + 1)), to: descriptor)
         guard fsync(descriptor) == 0 else { throw ModelDirectory.failure("Fixture fsync") }

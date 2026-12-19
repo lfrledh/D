@@ -383,8 +383,7 @@ public final class ModelLibraryModel {
     // The foreign reader intentionally excludes recipes that need preparation.
     // A user may choose a separate, supported source for the same recipe.
     func choosePreparationSource(_ reuse: ReuseRequest) async {
-        guard ownsReuse(reuse), !isChoosingLocation, globalOperation == nil,
-              localFileChoices.isEmpty, !Task.isCancelled else { return }
+        guard ownsReuse(reuse), !isChoosingLocation, globalOperation == nil, !Task.isCancelled else { return }
         isChoosingLocation = true
         defer { isChoosingLocation = false }
         let panel = NSOpenPanel()
@@ -395,8 +394,10 @@ public final class ModelLibraryModel {
     }
 
     func inspectReuse(_ reuse: ReuseRequest, originals: URL? = nil) async {
+        let before = localFileChoices, selected = localFileSelection
         func current() -> Bool {
-            !Task.isCancelled && ownsReuse(reuse) && snapshot?.connectedRootID == reuse.root && globalOperation == nil && localFileChoices.isEmpty
+            !Task.isCancelled && ownsReuse(reuse) && snapshot?.connectedRootID == reuse.root && globalOperation == nil &&
+                localFileChoices == before && localFileSelection == selected && (before.isEmpty || originals != nil)
         }
         guard current() else { return }
         do {
@@ -414,7 +415,7 @@ public final class ModelLibraryModel {
             guard !choices.isEmpty else { throw ModelLibraryError.unsupportedLocalFiles }
             clearError()
             localFileChoices = choices
-            if choices.count == 1 { localFileSelection = choices[0] }
+            localFileSelection = choices.count == 1 ? choices[0] : nil
         } catch {
             if current() { report(error, context: managementText("importFailed")) }
         }
@@ -608,6 +609,9 @@ public final class ModelLibraryModel {
         guard WorkbenchModelAvailability.offers(catalogID: task.catalogID), [.paused, .cancelled, .failed].contains(task.state),
               let resource = currentDownloadResource(for: task) else { return false }
         if resource.needsCompletionReceipt(task) { return true }
+        let now = Date()
+        guard (task.earliestRetry ?? .distantPast) <= now,
+              (resource.control.retryNotBefore ?? .distantPast) <= now else { return false }
         return resource.record.storage == .managed &&
             [.partial, .invalid, .unchecked].contains(resource.control.fileState)
     }

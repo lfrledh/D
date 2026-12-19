@@ -678,12 +678,23 @@ public actor ModelLibrary {
     }
     public func retry(_ id: ModelID) throws { try resume(id) }
 
+    private func checkRestartDeadline(_ id: ModelID) throws {
+        let resourceDeadline = try stored(id).control?.retryNotBefore
+        let taskDeadline = downloadForResource(id)?.earliestRetry
+        if let deadline = [resourceDeadline, taskDeadline].compactMap({ $0 }).max(), deadline > now() {
+            throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。",
+                presentationCode: "model.failure.sourceRetryDeadline", arguments: ["date": deadline.formatted()])
+        }
+    }
+
     public func restart(_ id: ModelID, resumeQueue: Bool = true) async throws {
         try requireAdmission()
         try requireOffered(stored(id).record.catalogID)
         guard !cleanupReservations.contains(id), !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("该模型仍用于任务，不能重新安装。", presentationCode: "model.failure.modelReinstallBusy") }
+        try checkRestartDeadline(id)
         if workers[id] != nil { try await pause(id) }
         try requireIdleWorker()
+        try checkRestartDeadline(id)
         try requireACERecovery(for: id)
         let value = try stored(id)
         guard value.record.storage == .managed,

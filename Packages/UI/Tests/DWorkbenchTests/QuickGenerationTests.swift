@@ -751,9 +751,10 @@ struct QuickGenerationTests {
         let action = WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID, name: manifest.name,
             sourceInstanceID: origin.effectiveInstanceID, source: published.record.reference)
         let failure = await canvas.collectResult(action, from: source, isCurrent: { true })
-        guard case .failed(let target, let issue) = failure else {
+        guard case .failed(let target, let issue, let published) = failure else {
             Issue.record("Stale collection metadata was accepted"); return
         }
+        #expect(published)
         #expect(target == action && issue.code == "project.failure.assetLibraryChangedBeforeSave")
         let retained = await destination.snapshot()
         #expect(retained.assets.count == 2 && failure.viewDestination(in: retained) == nil)
@@ -761,7 +762,7 @@ struct QuickGenerationTests {
         #expect(failure.retryTarget(source: origin, reference: action.source, destination: retained) == action)
         let result = await failure.retryCollection(in: canvas, from: source, isCurrent: { true })
         if hasUndo {
-            guard case .failed(let original, let problem) = result else { Issue.record("Replaced undo state"); return }
+            guard case .failed(let original, let problem, true) = result else { Issue.record("Replaced undo state"); return }
             #expect(original == action && problem.code == "quick.collect.reopen")
             #expect(canvas.canUndoCollection && canvas.assetCollection == baseline)
             #expect(try await destination.workflowState().archive?.assetCollection == otherEdit)
@@ -796,7 +797,7 @@ struct QuickGenerationTests {
             probes += 1
             return probes < invalidAt
         })
-        guard case .failed(let target, let error) = result else {
+        guard case .failed(let target, let error, true) = result else {
             Issue.record("A published file was reported as a no-op cancellation"); return
         }
         #expect(error.code == "workflow.issue.collectionCopyRetained")
