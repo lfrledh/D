@@ -2209,6 +2209,22 @@ struct ChatTests {
         try chat.updateDraft("changed after verification", sessionID: last)
         try await chat.flush()
         await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(original) }
+        // A matching revision alone is insufficient if the archive changed after export.
+        let damaged = root.appendingPathComponent("damaged.dbackup")
+        let stale = try #require(try await chat.exportSessionPackage(sessionID: last, to: damaged))
+        let bytes = Data(try #require(attachment.textSnapshot).utf8)
+        let files = try FileManager.default.subpathsOfDirectory(atPath: damaged.path)
+        let copied = try #require(files.first { file in
+            let url = damaged.appendingPathComponent(file)
+            return (try? Data(contentsOf: url)) == bytes
+        })
+        var replacement = bytes
+        replacement[0] ^= 1
+        try replacement.write(to: damaged.appendingPathComponent(copied), options: .atomic)
+        await #expect(throws: (any Error).self) { try await chat.retireArchivedSession(stale) }
+        #expect(chat.state.sessions.count == 512 && chat.selectedSession?.id == last)
+        #expect(try await store.chatState().sessions == chat.state.sessions)
+        #expect(try await store.workflowText(attachment.reference) == attachment.textSnapshot)
         let ticket = try #require(try await chat.exportSessionPackage(sessionID: last, to: archive))
         #expect(try await store.chatState().sessions.count == 512)
         try await chat.retireArchivedSession(ticket)
@@ -2236,7 +2252,19 @@ struct ChatTests {
         #expect(branch.originSessionID == origin && branch.originLeafID == message.id)
         #expect(branch.messages == [message])
         #expect(try await reopened.workflowText(attachment.reference) == attachment.textSnapshot)
+        let reopenedChat = ChatController(store: reopened) { throw WorkflowIssue("Unexpected dispatch") }
+        await reopenedChat.load()
+        #expect(throws: WorkflowIssue.self) { try reopenedChat.setDeleted(false, sessionID: last) }
+        let softDeleted = state.sessions[0].id
+        try reopenedChat.setDeleted(false, sessionID: softDeleted)
+        try await reopenedChat.flush()
         try await reopened.close()
+        let again = try await ProjectStore.open(at: store.rootURL)
+        let recovered = try await again.chatState()
+        let back = try #require(recovered.sessions.first { $0.id == softDeleted })
+        #expect(back.contextChoices?.deletedAt == nil && recovered.sessions.count == 512)
+        #expect(!recovered.sessions.contains { $0.id == last })
+        try await again.close()
         let restored = root.appendingPathComponent("one.dproject")
         _ = try await ProjectStore.restoreBackup(at: archive, to: restored)
         let independent = try await ProjectStore.open(at: restored)
