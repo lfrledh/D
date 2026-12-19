@@ -172,6 +172,7 @@ public actor ProjectStore {
                 Darwin.close(descriptor)
             }
         }
+        try ChatTemporaryStorage.requireOrdinaryProject(in: descriptor)
         lock = try ProjectFiles.lock(in: descriptor)
         #if DEBUG
         FinderOpenTiming.record("target-lock-acquired")
@@ -5080,7 +5081,20 @@ extension ProjectStore {
             throw cause
         }
     }
+    func selectedTemporaryText(_ ref: WorkflowAssetReference) throws -> Data {
+        let asset = try workflowVersionAsset(ref)
+        guard isTemporaryChatStorage, ["text/plain", "text/markdown"].contains(asset.mediaType),
+              let record = try editableWorkflow().assets.first(where: { $0.reference == ref }),
+              record.metadata["textResponse.v1"] == nil else {
+            throw WorkflowIssue("Select the answer text.", code: "chat.error.attachmentNeedsConversion")
+        }
+        return try workflowData(ref)
+    }
+
     private func workflowCopySnapshot(_ ref: WorkflowAssetReference) throws -> (data: Data, asset: ProjectAsset, record: WorkflowAssetRecord) {
+        guard !isTemporaryChatStorage else {
+            throw WorkflowIssue("Temporary provenance.", code: "project.failure.temporarySessionBackupRequiresExplicitSave")
+        }
         let data = try workflowData(ref)
         guard let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
               let record = try editableWorkflow().assets.first(where: { $0.reference == ref }) else { throw ProjectStoreError.missingAsset }

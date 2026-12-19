@@ -123,7 +123,10 @@ public enum ChatGenerationPhase: String, Sendable {
             activity = admittedActivity
         } else { activity = try beginExternalActivity() }
         defer { if admittedActivity == nil { endExternalActivity(activity) } }
-        let data = try await store.workflowData(reference)
+        try Task.checkCancellation()
+        let data = try await store.selectedTemporaryText(reference)
+        try Task.checkCancellation()
+        guard externalActivities.contains(activity) else { throw WorkflowIssue("Save ended.", code: "chat.error.saveOperationEnded") }
         guard String(data: data, encoding: .utf8) != nil else { throw WorkflowIssue("成果不是UTF-8文字。", code: "chat.error.artifactNotUTF8") }
         return try await destination.publishWorkflowAsset(data: data, mediaType: "text/plain", name: creationText("chat.creation.retainedTemporaryResult", "Temporary chat · selected result"),
             operationID: "d.chat.retain-temporary-result", details: ["selectedContentSHA256": reference.sha256,

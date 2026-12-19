@@ -74,6 +74,24 @@ struct ChatTemporaryTests {
         #expect(result == .cleared)
         #expect(!FileManager.default.fileExists(atPath: root.path))
         try await verifyIsolation("after")
+        let directory = parent.deletingLastPathComponent()
+        var archive = directory.appendingPathComponent("during.dbackup")
+        for n in 1...2 {
+            let copy = directory.appendingPathComponent("copy-\(n).dproject")
+            _ = try await ProjectStore.restoreBackup(at: archive, to: copy)
+            let restored = try await ProjectStore.open(at: copy)
+            #expect(try await restored.chatState().sessions.isEmpty)
+            #expect(try await restored.workflowText(original) == "private original")
+            archive = directory.appendingPathComponent("copy-\(n).dbackup")
+            _ = try await restored.createBackup(at: archive)
+            try await restored.close()
+            for root in [copy, archive] {
+                let entries = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])?.allObjects as? [URL])
+                for file in entries where try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                    #expect(try !Data(contentsOf: file).contains(Data("temporary secret".utf8)))
+                }
+            }
+        }
         #expect(try await longStore.workflowText(original) == "private original")
         #expect(settings.string(forKey: "D.Chat.NewSessionSystemPrompt.v1") == "long-term default")
         #expect(throws: (any Error).self) { try chat.updateDraft("late", sessionID: id) }
@@ -102,6 +120,13 @@ struct ChatTemporaryTests {
         let child = try await owner.startTemporaryChat(in: parent), chat = try #require(child.chat)
         let prompt = try await chat.store.publishWorkflowAsset(data: Data("private prompt".utf8), mediaType: "text/plain", name: "private", operationID: "fixture").record.reference
         let output = try await chat.store.publishWorkflowAsset(data: Data("selected output 🐈".utf8), mediaType: "text/plain", name: "answer", parents: [prompt], operationID: "fixture").record.reference
+        let raw = TextResponse(rawText: "<think>private</think>final", reasoningText: "private",
+                               finalText: "final", finishReason: .stop)
+        let wire = try await chat.store.publishWorkflowAsset(data: WorkflowTextResponseFile.encode(raw),
+            mediaType: WorkflowTextResponseFile.mediaType, name: "raw", operationID: "fixture").record.reference
+        await #expect(throws: WorkflowIssue.self) { _ = try await chat.retainTemporaryText(wire, in: destination) }
+        await #expect(throws: WorkflowIssue.self) { _ = try await destination.copyWorkflowAsset(output, from: chat.store) }
+        #expect(try await destination.workflowState().archive?.assets.isEmpty == true)
         let retained = try await chat.retainTemporaryText(output, in: destination)
         let archive = try #require(try await destination.workflowState().archive)
         #expect(archive.assets.count == 1 && archive.assets[0].parents.isEmpty)
@@ -195,10 +220,22 @@ struct ChatTemporaryTests {
         let (owner, _, parent, _) = try await fixture()
         let child = try await owner.startTemporaryChat(in: parent)
         let chat = try #require(child.chat)
+        try chat.updateDraft(UUID().uuidString, sessionID: #require(chat.selectedSession?.id))
+        try await chat.flush()
         let file = chat.store.rootURL.appendingPathComponent("Audio/unknown")
         try Data("unrelated".utf8).write(to: file, options: .withoutOverwriting)
         let closed = try await owner.endTemporaryChat()
         #expect(closed == .closedWithCache && owner.temporaryChatSession == nil)
+        let privateRoot = chat.store.rootURL
+        await #expect(throws: WorkflowIssue.self) {
+            let leak = try await ProjectStore.open(at: privateRoot)
+            try await leak.close()
+        }
+        let copy = parent.appendingPathComponent("copy.dproject")
+        await #expect(throws: WorkflowIssue.self) {
+            try await ProjectBackup.copyReadOnlyProject(at: privateRoot, to: copy)
+        }
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
         #expect(try Data(contentsOf: file) == Data("unrelated".utf8))
         let retained = try await ChatTemporaryStorage.recoverAbandoned(in: parent)
         #expect(!retained)

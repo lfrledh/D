@@ -35,6 +35,11 @@ import Foundation
         try await store.excludeFromBackupsForTemporaryChat()
         let project = try ProjectFiles.openRelativeDirectory("Session.dproject", in: held)
         defer { Darwin.close(project) }
+        // A project-directory flag survives manifest replacement. It grants no
+        // cleanup authority. Refuse admission if privacy cannot be persisted.
+        var flag: UInt8 = 1
+        guard fsetxattr(project, receiptName, &flag, 1, 0, XATTR_CREATE) == 0,
+              fsync(project) == 0 else { throw ProjectFiles.error() }
         let manifest = try ProjectFiles.openRelativeFile("project.json", in: project)
         defer { Darwin.close(manifest) }
         let bytes = try ProjectFiles.read(relative: "project.json", in: project, limit: 1024 * 1024)
@@ -43,6 +48,23 @@ import Foundation
         return ChatTemporaryStorage(store: store, root: root, owner: parent, info: info, lease: lease)
     }
     nonisolated private static let receiptName = "com.d.temporary-chat.v1"
+    nonisolated static func requireOrdinaryProject(in root: Int32) throws {
+        func check(_ fd: Int32) throws {
+            if fgetxattr(fd, receiptName, nil, 0, 0, 0) >= 0 {
+                throw WorkflowIssue("Temporary chat cache.", code: "project.failure.temporarySessionExcludedFromBackup")
+            }
+            guard errno == ENOATTR || errno == ENOTSUP else { throw ProjectFiles.error() }
+        }
+        try check(root)
+        // Older caches marked payloads only. Never follow links to look for a tag.
+        for name in [ProjectStore.manifestFilename, "quick-chat.json"] {
+            let fd = openat(root, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            if fd < 0, errno == ENOENT { continue }
+            guard fd >= 0 else { throw ProjectStoreError.unsafePath(name) }
+            defer { Darwin.close(fd) }
+            try check(fd)
+        }
+    }
     nonisolated private static let log = Logger(subsystem: "D", category: "TemporaryChat")
     nonisolated private static func proof(_ file: Int32, _ root: Int32, _ count: Int64, _ digest: SHA256.Digest) -> Data? {
         var f = stat(), d = stat()

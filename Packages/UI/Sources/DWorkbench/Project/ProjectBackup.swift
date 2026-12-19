@@ -242,6 +242,7 @@ public enum ProjectBackup {
             }
             let root = try directory(source)
             defer { Darwin.close(root) }
+            try ChatTemporaryStorage.requireOrdinaryProject(in: root)
             let location = try directoryIdentity(root)
             let parent = try directory(target.deletingLastPathComponent())
             defer { Darwin.close(parent) }
