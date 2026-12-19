@@ -15,6 +15,26 @@ import DWorkbench
         }
     }
 
+    private static let firstGeneration: Set<String> = [
+        "ace-step-1.5-xl-sft-f32-no-lm",
+        "flux2-dev-bf16",
+        "flux2-klein-4b-bf16",
+        "flux2-klein-4b-q8",
+        "ltx-2.5-bf16",
+        "minimax-h3-fl2va-bf16",
+        "mrt2-small-export-v1",
+        "qwen25-0.5b-q4",
+        "qwen25-1.5b-q4",
+        "qwen25-32b-q4",
+        "qwen25-7b-q4",
+        "qwen35-9b-bf16",
+        "qwen35-9b-q4",
+        "qwen38-27b-bf16",
+        "qwen38-27b-q4",
+        "stable-audio-small-music",
+        "swift-f0-0.1.2-cpu-v1",
+        "wan21-t2v-1.3b-bf16",
+    ]
     @Test func allFrozenDisclosuresHaveSeparatedFactsAndLocalizedSources() throws {
         let entries = try ModelCatalog.entries()
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])
@@ -24,7 +44,15 @@ import DWorkbench
             #expect(en.text(memoryKey, fallback: "MISSING") != "MISSING")
             #expect(zh.text(memoryKey, fallback: "MISSING") != "MISSING")
             let disclosure = try #require(entry.acquisitionDisclosure)
-            #expect(disclosure.version == 1 && disclosure.checkedAt == "2026-10-26")
+            #expect(disclosure.version == 1)
+            let calendar = DateFormatter()
+            calendar.locale = Locale(identifier: "en_US_POSIX")
+            calendar.timeZone = TimeZone(secondsFromGMT: 0)
+            calendar.dateFormat = "yyyy-MM-dd"
+            calendar.isLenient = false
+            let date = try #require(calendar.date(from: disclosure.checkedAt))
+            #expect(calendar.string(from: date) == disclosure.checkedAt)
+            if Self.firstGeneration.contains(entry.id) { #expect(disclosure.checkedAt == "2026-10-26") }
             #expect(!disclosure.components.isEmpty)
             for key in [disclosure.summaryKey] + disclosure.components.map(\.summaryKey) {
                 #expect(zh.text(key, fallback: "MISSING") != "MISSING")

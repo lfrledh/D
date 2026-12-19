@@ -19,6 +19,12 @@ public extension ModelNodeDescriptor {
     var weightSummary: String? {
         if let value = ModelNodeCatalog.weightSummaries[modelIdentity + "@" + revision] { return value }
         guard ModelNodeCatalog.entries.contains(where: { $0.id == id && $0.modelIdentity == modelIdentity && $0.revision == revision }) else { return nil }
+        if let module = CompiledTextRegistration.identity("text:" + revision), module.id == id {
+            return module.precision
+        }
+        if let module = CompiledImageRegistration.all.first(where: { $0.id == id && $0.revision == revision }) {
+            return module.precision
+        }
         if let registration = KleinRegistration.all.first(where: { $0.id == id }) {
             return registration.q8 ? "model.spec.weight.q8Compute" : "BF16"
         }

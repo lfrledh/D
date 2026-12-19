@@ -2003,6 +2003,14 @@ public enum ChatGenerationPhase: String, Sendable {
         for waiter in waiters { waiter.resume() }
     }
 
+    private static func requireCurrentSupply(_ node: WorkflowNode) throws {
+        guard let model = node.parameters["modelID"]?.string, !model.isEmpty,
+              WorkflowModelRoutes.acceptsOrderedMessages(node.operationID),
+              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else {
+            throw WorkflowIssue("No longer supplied", code: "model.availability.notInThisVersion")
+        }
+    }
+
     public func send(sessionID: UUID) async throws {
         try requireLoaded()
         guard !hasInvalidParameterText(sessionID: sessionID) else {
@@ -2019,6 +2027,7 @@ public enum ChatGenerationPhase: String, Sendable {
         try beginInputPreparation(sessionID, frozenComparison: false)
         defer { finishInputPreparation() }
         let selectedAtStart = state.selectedSessionID
+        if let node = initial.configuration { try Self.requireCurrentSupply(node) }
         let search = try await prepareAutomaticWeb(sessionID: sessionID, selectedAtStart: selectedAtStart)
         try validatePreparingSend(sessionID, selectedAtStart: selectedAtStart)
         let i = try index(sessionID), session = state.sessions[i]
@@ -2042,11 +2051,13 @@ public enum ChatGenerationPhase: String, Sendable {
         let session = state.sessions[try index(sessionID)]
         guard !session.archived, session.contextChoices?.deletedAt == nil, var node = session.configuration,
               let user = session.messages.first(where: { $0.id == userMessageID && $0.role == .user }) else { throw WorkflowIssue("需要已有用户消息和模型。", code: "chat.error.needUserMessageModel") }
-        let previousSeeds = Set(session.attempts.filter { $0.userMessageID == userMessageID }
-            .compactMap { $0.node.parameters["seed"]?.string })
-        var seed = UInt64.random(in: .min ... .max)
-        while previousSeeds.contains(String(seed)) { seed = UInt64.random(in: .min ... .max) }
-        node.parameters["seed"] = .text(String(seed))
+        if CompiledTextRegistration.operation(node.operationID) == nil {
+            let previousSeeds = Set(session.attempts.filter { $0.userMessageID == userMessageID }
+                .compactMap { $0.node.parameters["seed"]?.string })
+            var seed = UInt64.random(in: .min ... .max)
+            while previousSeeds.contains(String(seed)) { seed = UInt64.random(in: .min ... .max) }
+            node.parameters["seed"] = .text(String(seed))
+        }
         let prior = try session.path(to: user.parentID)
         let prepared = try await prepared(prior, session: session, prompt: user.text, attachments: user.attachments, node: node, excerpts: user.knowledgeExcerpts ?? [])
         try await launch(sessionID: sessionID, user: user, prepared: prepared,
@@ -2173,6 +2184,7 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         try Task.checkCancellation()
         try requireLoaded()
+        try Self.requireCurrentSupply(prepared.0)
         // A replay uses the immutable attempt, never the currently edited fields.
         guard replayedAttemptID != nil || !hasInvalidParameterText(sessionID: sessionID) else {
             throw WorkflowIssue("回答参数仍有未完成或无效输入，请先修正。", code: "chat.error.invalidAnswerSettings")

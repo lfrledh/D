@@ -186,6 +186,17 @@ class RegisteredText(unittest.TestCase):
                 for row in (first, second):
                     self.assertIn(row["id"], str(error.exception))
 
+    def test_builtin_operations_remain_reserved_after_withdrawal(self):
+        entry, spec = self.add_text_module()
+        for operation in ("d.text.confirm", "d.text.input", "d.text.template", "d.text.remove-blank-lines"):
+            for offered in (False, True):
+                with self.subTest(operation=operation, offered=offered):
+                    entry["workflowProfileID"] = operation
+                    write(self.catalog, self.document)
+                    write(self.root / entry["provenance"], dict(spec, operation=operation, offered=offered))
+                    with self.assertRaisesRegex(ValueError, "reserved text operation"):
+                        generate(self.root)
+
     def test_typed_contract_and_no_implicit_features(self):
         entry, spec = self.add_text_module()
         path = self.root / entry["provenance"]

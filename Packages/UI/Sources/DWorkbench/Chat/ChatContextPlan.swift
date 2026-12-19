@@ -77,7 +77,11 @@ public struct ChatContextPlan: Sendable, Equatable {
                         throw WorkflowIssue("部分回答须显式采用后才能进入上下文。", code: "chat.error.adoptPartial")
                     }
                     selectedText = final
-                    reasoning = attempt.response?.reasoningText
+                    // A text-only module consumes the adopted answer, never a
+                    // previous provider’s private reasoning channel.
+                    if configuration.flatMap({ CompiledTextRegistration.operation($0.operationID) }) == nil {
+                        reasoning = attempt.response?.reasoningText
+                    }
                 }
                 parts.append(.init(type: "text", text: selectedText, index: nil))
             }

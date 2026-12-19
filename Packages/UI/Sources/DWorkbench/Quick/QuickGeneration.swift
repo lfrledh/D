@@ -436,7 +436,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     private func blankDraft(_ definition: WorkflowOperationDefinition, modelID: String, id: String) -> QuickDraft {
         var node = definition.makeNode { key, fallback in creationText(key, fallback) }
         node.title = creationText("workflow.operation." + definition.id + ".title", definition.title)
-        node.parameters["modelID"] = .text(modelID)
+        WorkflowRegistry.standard.setInitialModel(modelID, on: &node)
         if definition.quickAudio != nil { node.parameters["promptText"] = .text("") }
         // The text field remains editable; no output from a previous model is reused.
         if WorkflowModelRoutes.isLanguage(definition.id) { node.parameters["outputMode"] = .text("text") }

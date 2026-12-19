@@ -836,7 +836,8 @@ def check_text_contract(ident, d):
     check(isinstance(d["precision"], str) and re.fullmatch(PRECISION_MARK, d["precision"]),
           f"{ident}: invalid precision")
     check(re.fullmatch(r"d\.(?:model|text)\.[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*", d["operation"])
-          and d["operation"] != "d.text.rewrite"
+          and d["operation"] not in {"d.text.input", "d.text.template", "d.text.remove-blank-lines",
+                                     "d.text.confirm", "d.text.rewrite"}
           and all(d["operation"] not in ops for ops, _, _ in FACTORIES.values()),
           f"{ident}: invalid or reserved text operation")
 

@@ -32,7 +32,14 @@ public enum SharedLibraryConcept: Sendable, Hashable {
         default: return nil
         }
     }
-    public static let operationWireValues: [String: String] = [
+    public static let operationWireValues: [String: String] = {
+        var values = legacyOperationWires
+        for module in CompiledTextRegistration.all where values[module.operation] == nil {
+            values[module.operation] = "d.concept.operation." + module.operation
+        }
+        return values
+    }()
+    private static let legacyOperationWires: [String: String] = [
         // Added after the legacy wire set; never derive identity from a translated title.
         "d.asset.group": "d.concept.operation.d.asset.group",
         "d.asset.filter": "d.concept.operation.d.asset.filter",

@@ -351,6 +351,12 @@ struct WorkflowRegistryTests {
         let registry = try textRegistry([model])
         var draft = try node("d.text.rewrite", in: registry)
         draft.parameters["modelID"] = .text("text:" + model.revision)
+        var blank = try node("d.text.rewrite", in: registry)
+        registry.setInitialModel("text:" + model.revision, on: &blank)
+        #expect(blank.parameters["maximumPromptTokens"] == .integer(model.defaultInput))
+        #expect(blank.parameters["maximumOutputTokens"] == .integer(model.defaultOutput))
+        #expect(blank.parameters["modelID"] == .text("text:" + model.revision))
+        try registry.validate(blank)
         // Existing large budgets must be rejected, never clamped to the new defaults.
         #expect(throws: WorkflowIssue.self) { try registry.validate(draft) }
         let projected = try #require(registry.definition(for: draft))

@@ -176,3 +176,8 @@ WorkflowModelAdapter(kind: .text, modelRevision: spec.revision,
 
 4. 实现 [InferenceBackend](../Sources/DInference/InferenceBackend.swift)。`estimate` 不加载权重，依据修订、`spec.capability.validate`、上下文与真实工作区给出峰值。实际分词后再次验证长度，不截断。温度 0 时贪心，非零时实现真实采样与 topP，拒绝非法值。声明分层还须实现 InferenceExecutionPlanning 的同精度方案。不得在适配器里另起调度器或自行导出。按真实次序 await emit，保留已生成部分并准确区分结束、长度、取消和失败。错误经现有 InferenceFailure 报出。逐段检查取消，退出前等待实际计算停止，`release` 幂等释放，包括加载中断情形。运行服务按租约、工作流快照和项目目标统一保存。
 5. 正反两路测试包括真实分词、准确推理、上下界、错型号、坏文件、错误设备或能力、缺工厂、取消与重提、保存重开与导出。先做 Python 登记与 Swift 组件，再做普通签名隔离包。不得在 Quick、Chat、ProjectSession、工作流和 UI 追加按新型号分支。新操作超出现有 v1 能力时先改契约再独立接入。撤供保留旧定义和材料，仅设 `offered=false`、重新生成并复核。取出旧作在受保护副本上验证。
+
+#### 接入时核对工作流显示和兼容性
+
+- 模块操作与现有操作不得重名，包括非模型节点。新操作的标题、详情、8 个参数、2 个输入、2 个输出需在两份正式语言包补齐 `workflow.operation.<operation>.*`，沿用 WorkflowLocalizationTests 的动态清单。另核对资料声明的内存、取得说明等键，不改旧语种原值。
+- 新建改写节点首次指定模块时采用该模块的合法默认参数。已有草稿、导入和重放保留记录值，超界要拒绝。只支持单轮的模块不得进入多轮，支持有序文字消息的模块只传选定的回答。v1 不声明指定种子，重新生成不可注入未声明参数。

@@ -936,7 +936,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         if createdGraph { addBlankGraph() }
         var node = makeNewNode(op.definition)
         if WorkflowModelRoutes.isLanguage(operationID) { node.dataConfiguration = .init(schema: .text) }
-        if let modelID { node.parameters["modelID"] = .text(modelID) }
+        if let modelID { registry.setInitialModel(modelID, on: &node) }
         edit { graph in
             graph.nodes.append(node)
             graph.layout.append(.init(nodeID: node.id,

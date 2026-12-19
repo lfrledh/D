@@ -127,6 +127,17 @@ public struct WorkflowRegistry: Sendable {
         return result
     }
 
+    /// Only called on an unedited node. Never substitute defaults during
+    /// decoding, changing a model on an existing draft, or replaying a request.
+    func setInitialModel(_ modelID: String, on node: inout WorkflowNode) {
+        node.parameters["modelID"] = .text(modelID)
+        guard node.operationID == "d.text.rewrite", let spec = compiledText(node), spec.rewrite else { return }
+        for field in WorkflowLanguageOperations.compiledParameters(spec)
+        where node.parameters[field.id] != nil && field.id != "modelID" {
+            node.parameters[field.id] = field.defaultValue
+        }
+    }
+
     public func validate(_ node: WorkflowNode) throws {
         guard let operation = operationsByID[node.operationID] else {
             throw WorkflowIssue("未知操作：\(node.operationID)。", nodeID: node.id, code: "workflow.validation.namedUnknownOperation", arguments: ["operationID": String(describing: node.operationID)])

@@ -35,6 +35,12 @@ struct SharedLibraryConceptCompatibilityTests {
             expected["d.concept.operation." + id] = ["operation:" + id]
             #expect(SharedLibraryConcept(wireValue: "d.concept.operation." + id) == .operation(id))
         }
+        for module in CompiledTextRegistration.all {
+            let token = "d.concept.operation." + module.operation
+            #expect(SharedLibraryConcept(wireValue: token) == .operation(module.operation))
+            if module.offered { expected[token, default: []].append(module.id) }
+        }
+        for key in expected.keys { expected[key]?.sort() }
         // The group node is an internal container, not a library row.
         #expect(SharedLibraryConcept(wireValue: "d.concept.operation.d.asset.group") == .operation("d.asset.group"))
         #expect(sets == expected)
