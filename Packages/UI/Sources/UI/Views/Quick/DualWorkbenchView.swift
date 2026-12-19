@@ -1791,6 +1791,7 @@ public struct DualWorkbenchView: View {
                             // Explicit return is allowed to choose a new model, never to submit.
                             // Reconnecting the same variant must preserve the current parameters.
                             if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation) }
+                            else if category == .image, pendingPicture != nil { applyPicturePrompt() }
                             returnToLibrary = false
                         }
                     }
