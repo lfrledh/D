@@ -34,6 +34,35 @@ enum ModelAcquisitionPresentation {
     }
 }
 
+struct ModelAccessActions: View {
+    let recovery: ModelLibraryModel.DownloadRecovery
+    let token: String
+    let check: String
+    let request: String
+    let setToken: () -> Void
+    let recheck: () -> Void
+    var primary: Bool?
+
+    var body: some View {
+        ForEach(recovery.actions.indices, id: \.self) { index in
+            let action = recovery.actions[index]
+            let recommended = recovery.recommended == action
+            if primary == nil || primary == recommended {
+                Group {
+                    switch action {
+                    case .setToken: Button(token, action: setToken)
+                    case .checkAccess: Button(check, action: recheck)
+                    case .requestAccess(let url): Link(request, destination: url)
+                    default: EmptyView()
+                    }
+                }
+                .fontWeight(recommended ? .semibold : .regular)
+                .accessibilitySortPriority(recommended ? 1 : 0)
+            }
+        }
+    }
+}
+
 /// One bounded request, using the existing model-library owner and task ledger.
 struct ModelAcquisitionView: View {
     @Bindable var model: ModelLibraryModel
@@ -58,14 +87,16 @@ struct ModelAcquisitionView: View {
     @State private var confirming = false
     @State private var useTarget = false
     @State private var tokenVisible = false
-    @State private var checking: String?
-    @State private var accessible: Set<String> = []
-    @State private var accessErrors: [String: ModelLibraryModel.Recovery] = [:]
+    @State private var accessChecks = ModelLibraryModel.AccessChecks()
+    private var checking: Bool {
+        guard let scope = accessChecks.checking else { return false }
+        return scope.request == request.id && scope.credentialVersion == model.downloadCredentialVersion
+    }
     private func t(_ key: String, _ arguments: [String: String] = [:]) -> String {
         workflowText(language, "modelAcquisition." + key, arguments: arguments)
     }
     private var selected: [ModelCatalogEntry] { model.acquisitionCatalog.filter { $0.acceptsDownload && selection.contains($0.id) } }
-    private var pending: Bool { !model.pendingCatalogIDs.isEmpty || checking != nil || model.acquisitionSubmissionID != nil || model.globalOperation != nil }
+    private var pending: Bool { !model.pendingCatalogIDs.isEmpty || checking || model.acquisitionSubmissionID != nil || model.globalOperation != nil }
     private func matchingResources(_ entry: ModelCatalogEntry) -> [ModelResource] {
         ModelLibraryModel.acquisitionResources(entry, snapshot: model.snapshot)
     }
@@ -79,7 +110,7 @@ struct ModelAcquisitionView: View {
     }
     private func accessRequired(_ entry: ModelCatalogEntry) -> Bool {
         let access = entry.acquisitionDisclosure?.access ?? .unverified
-        return [.readToken, .sourceWebsiteApproval].contains(access) && !accessible.contains(entry.id)
+        return [.readToken, .sourceWebsiteApproval].contains(access) && accessChecks.result(for: model.accessScope(for: entry, requestID: request.id)) != .verified
     }
     private func downloadable(_ entry: ModelCatalogEntry) -> Bool {
         guard matchingResources(entry).count <= 1, resource(entry)?.control.fileState != .verified, task(entry) == nil, !accessRequired(entry) else { return false }
@@ -170,7 +201,6 @@ struct ModelAcquisitionView: View {
                 model.clearError()
             }
         }
-        .onChange(of: tokenVisible) { _, visible in if !visible { accessible = [] } }
     }
     private var storage: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -222,19 +252,14 @@ struct ModelAcquisitionView: View {
                 Button(workflowText(language, "modelManagement.local.add")) { Task { await model.confirmExistingRegistration(requestID: request.id, resource: current) } }.buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(pending)
             } else { Button(t("viewExisting")) { viewResource(current) }.buttonStyle(WorkbenchPrimaryButtonStyle()) }
         } else if selected.count == 1, let entry = selected.first, accessRequired(entry) {
-            if entry.acquisitionDisclosure?.access == .readToken, !model.downloadCredentialConnected {
-                Button(t("setToken")) { tokenVisible = true }.buttonStyle(WorkbenchPrimaryButtonStyle())
-            } else if entry.acquisitionDisclosure?.access == .sourceWebsiteApproval, !model.downloadCredentialConnected,
-                      let url = URL(string: "https://huggingface.co/" + entry.repository) {
-                Link(t("requestAccess"), destination: url).buttonStyle(WorkbenchPrimaryButtonStyle())
-            } else { Button(t("recheck")) { check(entry) }.buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(pending) }
+            accessButtons(entry, primary: true).buttonStyle(WorkbenchPrimaryButtonStyle())
         } else {
-            let held = self.held, available = self.available
+            let held = self.held, available = self.available, version = model.downloadCredentialVersion
             let partial = available.count != selected.count
             let title = t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])
             let size = available.first.map { ModelLibraryModel.formatBytes($0.totalBytes) } ?? ""
             Button(!held && !partial && available.count == 1 ? workflowText(language, "start.picker.download", arguments: ["size": size]) : title) {
-                submit(available, queueOnly: held)
+                submit(available, queueOnly: held, credentialVersion: version)
             }.disabled((needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
                 .keyboardShortcut(.defaultAction)
@@ -254,35 +279,57 @@ struct ModelAcquisitionView: View {
         }
     }
     @ViewBuilder private func accessActions(_ entry: ModelCatalogEntry) -> some View {
-        if [.readToken, .sourceWebsiteApproval].contains(entry.acquisitionDisclosure?.access ?? .unverified) {
-            if entry.acquisitionDisclosure?.access == .sourceWebsiteApproval, let url = URL(string: "https://huggingface.co/" + entry.repository) {
-                Link(t("requestAccess"), destination: url)
-            }
+        if [.readToken, .sourceWebsiteApproval].contains(entry.acquisitionDisclosure?.access ?? .unverified),
+           matchingResources(entry).count <= 1, task(entry) == nil, resource(entry)?.control.fileState != .verified,
+           let scope = model.accessScope(for: entry, requestID: request.id) {
             HStack {
-                Button(t("setToken")) { tokenVisible = true }
-                Button(t("recheck")) { check(entry) }.disabled(pending)
-                if checking == entry.id { ProgressView().controlSize(.small) }
+                if accessRequired(entry) { accessButtons(entry, primary: selected.count == 1 ? false : nil) }
+                if accessChecks.checking == scope { ProgressView().controlSize(.small) }
             }
-            if accessible.contains(entry.id) { Text(t("accessVerified")).font(.caption) }
-            if let error = accessErrors[entry.id] { ModelFailureText(failure: error).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+            if accessChecks.result(for: scope) == .verified { Text(t("accessVerified")).font(.caption) }
+            if case .failed(let error) = accessChecks.result(for: scope) {
+                ModelFailureText(failure: error).font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+            }
         }
     }
-    private func check(_ entry: ModelCatalogEntry) {
-        guard checking == nil else { return }; checking = entry.id
-        Task {
-            defer { checking = nil }
-            do { try await model.library.checkCatalogAccess(catalogID: entry.id); accessible.insert(entry.id); accessErrors[entry.id] = nil }
-            catch { accessible.remove(entry.id); accessErrors[entry.id] = ModelLibraryModel.failure(error) }
+    private func recovery(_ entry: ModelCatalogEntry, scope: ModelLibraryModel.AccessScope) -> ModelLibraryModel.DownloadRecovery {
+        guard model.accessScope(for: entry, requestID: request.id) == scope, !pending,
+              selection.contains(entry.id), accessRequired(entry) else { return .init() }
+        var code: String?
+        if case .failed(let failure) = accessChecks.result(for: scope) { code = failure.key }
+        return model.accessRecovery(entry: entry, code: code, checking: checking)
+    }
+    @ViewBuilder private func accessButtons(_ entry: ModelCatalogEntry, primary: Bool?) -> some View {
+        if let scope = model.accessScope(for: entry, requestID: request.id) {
+            ModelAccessActions(recovery: recovery(entry, scope: scope), token: t("setToken"),
+                               check: t("recheck"), request: t("requestAccess"), setToken: {
+                guard recovery(entry, scope: scope).actions.contains(.setToken) else { return }
+                tokenVisible = true
+            }, recheck: { check(entry, scope: scope) }, primary: primary)
         }
     }
-    private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool) {
+    private func check(_ entry: ModelCatalogEntry, scope: ModelLibraryModel.AccessScope) {
+        guard recovery(entry, scope: scope).actions.contains(.checkAccess) else { return }
+        accessChecks.begin(scope)
+        Task { @MainActor in
+            let outcome: ModelLibraryModel.AccessChecks.Outcome?
+            do {
+                try await model.library.checkCatalogAccess(catalogID: entry.id, credentialVersion: scope.credentialVersion)
+                outcome = .verified
+            } catch { outcome = ModelLibraryModel.failure(error).map { .failed($0) } }
+            let current = model.accessScope(for: entry, requestID: request.id)
+            accessChecks.finish(scope, current: current, outcome: outcome)
+        }
+    }
+    private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool, credentialVersion: UUID) {
         let use = useTarget
-        guard !needsAgreement || agreed else { return }
+        guard !needsAgreement || agreed, model.downloadCredentialVersion == credentialVersion,
+              entries == available else { return }
         let configuredRoot = model.rootURL
         let connected = model.snapshot?.connectedRootID
         let root = configuredRoot ?? defaultFolder
         Task {
-            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false, !pending, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
+            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false, !pending, model.downloadCredentialVersion == credentialVersion, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
             if connected == nil {
                 guard model.canChooseRoot, model.snapshot != nil else { return }
                 if configuredRoot != nil {
@@ -300,8 +347,9 @@ struct ModelAcquisitionView: View {
                 guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id))) else { return }
             }
             guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false,
-                  model.isConnectedRoot(root) else { return }
-            await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly, didChooseTarget: didChooseTarget)
+                  model.isConnectedRoot(root), model.downloadCredentialVersion == credentialVersion,
+                  entries == available else { return }
+            await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly, credentialVersion: credentialVersion, didChooseTarget: didChooseTarget)
         }
     }
     private func viewResource(_ resource: ModelResource) {

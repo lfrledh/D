@@ -605,20 +605,37 @@ public actor ModelLibrary {
                      aceFinalizationIssues: aceFinalizationIssues)
     }
 
-    public func checkDownloadAccess(taskID: UUID) async throws {
+    // Replacing one connected token with another must invalidate access checks.
+    public private(set) var downloadCredentialVersion = UUID()
+
+    private func checkCredentialVersion(_ expected: UUID?) throws {
+        if let expected, expected != downloadCredentialVersion {
+            throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadSelectionChanged")
+        }
+    }
+
+    public func checkDownloadAccess(taskID: UUID, expected: DownloadCommand? = nil, credentialVersion: UUID? = nil) async throws {
+        try validateDownloadCommand(taskID, expected)
         try requireAdmission()
         guard let task = disk.downloads?.first(where: { $0.id == taskID }),
               let entry = catalog.first(where: { $0.id == task.catalogID }), !entry.files.isEmpty, sourceBaseURL == nil else {
             throw ModelLibraryError.accessDenied("当前任务没有可核对的固定模型来源。", presentationCode: "model.failure.taskModelOriginMissing")
         }
-        try await checkCatalogAccess(catalogID: entry.id)
-        guard disk.downloads?.contains(where: { $0.id == task.id && $0.generation == task.generation && $0.attemptID == task.attemptID }) == true else {
-            throw ModelLibraryError.busy("下载任务已改变；请重新选择当前任务。", presentationCode: "model.failure.downloadSelectionChanged")
+        let command = DownloadCommand(task)
+        try validateDownloadCommand(taskID, command)
+        do {
+            try await checkCatalogAccess(catalogID: entry.id, credentialVersion: credentialVersion)
+        } catch {
+            guard (try? validateDownloadCommand(taskID, command)) != nil else { throw CancellationError() }
+            throw error
         }
+        try validateDownloadCommand(taskID, command)
     }
 
     /// Explicit access recheck before enqueue. Never called by rendering or progress projection.
-    public func checkCatalogAccess(catalogID: String) async throws {
+    public func checkCatalogAccess(catalogID: String, credentialVersion: UUID? = nil) async throws {
+        try checkCredentialVersion(credentialVersion)
+        let version = downloadCredentialVersion
         try requireAdmission()
         try requireOffered(catalogID)
         let entry = try catalogEntry(catalogID)
@@ -627,9 +644,15 @@ public actor ModelLibrary {
         let groups = Dictionary(grouping: entry.files) { ($0.source?.rawValue ?? "huggingFace") + ":" + ($0.sourceRepository ?? entry.repository) + "@" + ($0.sourceRevision ?? entry.revision) }
         for key in groups.keys.sorted() {
             guard let file = groups[key]?.max(by: { $0.size < $1.size }) else { continue }
-            try await ModelSourceAccessProbe.check(sourceURL(entry: entry, file: file, start: 0), credential: file.source == .githubRaw ? nil : credential)
+            do {
+                try await ModelSourceAccessProbe.check(sourceURL(entry: entry, file: file, start: 0), credential: file.source == .githubRaw ? nil : credential)
+            } catch {
+                guard intent == credentialIntent, version == downloadCredentialVersion else { throw CancellationError() }
+                throw error
+            }
             try Task.checkCancellation(); try requireAdmission()
-            guard intent == credentialIntent, try catalogEntry(catalogID) == entry else { throw CancellationError() }
+            guard intent == credentialIntent, version == downloadCredentialVersion,
+                  try catalogEntry(catalogID) == entry else { throw CancellationError() }
         }
     }
 
@@ -680,6 +703,7 @@ public actor ModelLibrary {
     }
     private func replaceDownloadCredential(bookmark: Data?, account: String?, inline: ModelDownloadCredential?) throws {
         let oldDisk = disk, oldAccount = disk.downloadCredentialAccount, oldInline = inlineDownloadCredential
+        downloadCredentialVersion = UUID()
         disk.downloadCredentialBookmark = bookmark; disk.downloadCredentialAccount = account; inlineDownloadCredential = inline
         disk.revision &+= 1
         do { try persist() }
@@ -2092,7 +2116,7 @@ public actor ModelLibrary {
         return try recipeIdentity(legacyACESourceEntry(entry)) == recorded
     }
 
-    private static func recipeIdentity(_ entry: ModelCatalogEntry) throws -> String {
+    static func recipeIdentity(_ entry: ModelCatalogEntry) throws -> String {
         struct Recipe: Encodable {
             let id: String
             let repository: String
@@ -2207,6 +2231,39 @@ extension ModelLibrary {
               value.recipeIdentity == task.recipeIdentity, let control = value.control else { return false }
         return ModelResource(record: value.record, control: control).ownsDownload(task)
     }
+    /// A menu can outlive both the transfer and the preparation that follows it.
+    public struct DownloadCommand: Sendable {
+        fileprivate let owner: ModelDownloadOwnership
+        fileprivate let attemptID: UUID
+        fileprivate let state: ModelDownloadState
+        fileprivate let preparing: Bool
+        fileprivate let postFailed: Bool
+
+        public init(_ task: ModelDownloadTask) {
+            owner = .init(task)
+            attemptID = task.attemptID
+            state = task.state
+            preparing = task.preparationRunning == true
+            postFailed = task.postActionError != nil
+        }
+    }
+
+    private func validateDownloadCommand(_ id: UUID, _ expected: DownloadCommand?, historyOnly: Bool = false) throws {
+        guard let expected else { return } // Legacy callers address the current row.
+        let task = disk.downloads![try taskIndex(id)]
+        guard expected.owner.matches(task), task.attemptID == expected.attemptID, task.state == expected.state,
+              expected.preparing == (task.preparationRunning == true),
+              expected.postFailed == (task.postActionError != nil) else {
+            throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
+        }
+        // A terminal row may outlive ownership of the files. Only its
+        // own exact history can be removed without current file ownership.
+        if historyOnly && task.state == .cancelled && !expected.preparing { return }
+        guard try stored(task.resourceID.modelID).control?.downloadOwner == expected.owner else {
+            throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
+        }
+    }
+
     private func taskIndex(_ id: UUID) throws -> Int {
         guard let index = disk.downloads?.firstIndex(where: { $0.id == id }) else {
             throw ModelLibraryError.unavailable("下载任务已不存在。", presentationCode: "model.failure.downloadTaskMissing")
@@ -2220,7 +2277,8 @@ extension ModelLibrary {
             if ($0.control?.events.count ?? 0) > 24 { $0.control?.events.removeFirst() }
         }
     }
-    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false, confirmedQueueOnly: Bool? = nil, expectedRoot: UUID? = nil) throws -> [ModelDownloadTask] {
+    public func enqueueDownloads(_ catalogIDs: [String], postAction: ModelDownloadPostAction = .filesOnly, startIfIdle: Bool = true, prepareAfterDownload: Bool = false, confirmedQueueOnly: Bool? = nil, expectedRoot: UUID? = nil, credentialVersion: UUID? = nil) throws -> [ModelDownloadTask] {
+        try checkCredentialVersion(credentialVersion)
         if let expectedRoot, connectionID != expectedRoot || libraryLock == nil {
             throw ModelLibraryError.busy("Library location changed.", presentationCode: "model.failure.downloadSelectionChanged")
         }
@@ -2324,8 +2382,31 @@ extension ModelLibrary {
             mutate(id) { $0 = previous }; disk.downloads = previousTasks; throw error
         }
     }
-    public func unregister(_ id: ModelID) throws {
+    /// Confirmation sheets hold a value snapshot. Validate its owner, file
+    /// state, verification, location and generation in the actor at mutation
+    /// time. An automatic retry can publish a new copy under the same ID.
+    private func requireReviewedResource(_ id: ModelResourceID, _ expected: ModelResource?) throws {
+        guard let expected else { return }
+        // Checking or registering an already registered copy can append a
+        // receipt without replacing its installation. Do not block a user's
+        // explicit revocation because that check just completed.
+        func identity(_ resource: ModelResource) -> ModelResourceControl {
+            var value = resource.control
+            value.lastAccessCheck = nil
+            value.lastVerified = nil
+            value.events = []
+            value.automaticRegistrationRevoked = value.automaticRegistrationRevoked == true
+            return value
+        }
+        guard expected.id == id, let current = snapshot().resources.first(where: { $0.id == id }),
+              current.record == expected.record, identity(current) == identity(expected) else {
+            throw ModelLibraryError.busy("Resource changed.", presentationCode: "model.failure.downloadResourceChanged")
+        }
+    }
+
+    public func unregister(_ id: ModelID, expected: ModelResource? = nil) throws {
         try requireAdmission(); try requireACERecovery(for: id); try settlePreparedPublication(for: id)
+        try requireReviewedResource(.init(rawValue: id.rawValue), expected)
         let value = try stored(id)
         guard !leases.values.contains(where: { $0.modelID == id }), workers[id] == nil,
               preparationJobs[id] == nil, currentCopy?.sourceID != id else {
@@ -2371,9 +2452,10 @@ extension ModelLibrary {
         }
         return try acquire(value.record.id)
     }
-    public func clearDownloadHistory(_ ids: Set<UUID>) throws {
+    public func clearDownloadHistory(_ ids: Set<UUID>, expected: DownloadCommand? = nil) throws {
         try requireAdmission()
         for id in ids {
+            try validateDownloadCommand(id, expected)
             guard (disk.downloads ?? []).first(where: { $0.id == id })?.state.isTerminal == true, activeDownload?.task != id,
                   downloadPreparationID != id,
                   !(disk.downloads ?? []).contains(where: { $0.id == id && cleanupReservations.contains($0.resourceID.modelID) }) else {
@@ -2387,8 +2469,14 @@ extension ModelLibrary {
             disk.downloads = previous; throw error
         }
     }
-    @discardableResult public func continueWanTokenizerUpgrade(_ resource: ModelResourceID) throws -> ModelDownloadTask {
+    @discardableResult public func continueWanTokenizerUpgrade(_ resource: ModelResourceID, expected: ModelResource? = nil) throws -> ModelDownloadTask {
         let value = try stored(resource.modelID)
+        if let expected {
+            guard expected.id == resource, expected.control.downloadOwner == value.control?.downloadOwner,
+                  expected.record.state == value.record.state else {
+                throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
+            }
+        }
         guard value.needsWanTokenizerUpgrade == true, value.control?.requiresTokenizerUpgrade == true,
               value.control?.role != .execution, let old = value.precedingRecipeIdentity,
               try Self.isWanTokenizerUpgrade(from: old, to: entry(for: resource.modelID)) else {
@@ -2408,6 +2496,10 @@ extension ModelLibrary {
             throw ModelLibraryError.busy("来源要求等待至 \(deadline.formatted()) 后再试。", presentationCode: "model.failure.sourceRetryDeadline", arguments: ["date": String(describing: deadline.formatted())])
         }
         if let current = downloadForResource(resource.modelID), current.state.isActive { return current }
+        // The cancelling worker still needs its original generation to drain.
+        guard activeDownload?.resource != resource.modelID else {
+            throw ModelLibraryError.busy("队列仍在暂停，请等待写入结束。", presentationCode: "model.failure.queuePauseInProgress")
+        }
         let previous = disk
         do {
         let index: Int
@@ -2416,6 +2508,9 @@ extension ModelLibrary {
             if let earliest = current.earliestRetry, earliest > now() {
                 throw ModelLibraryError.busy("来源要求等待至 \(earliest.formatted()) 后再试。", presentationCode: "model.failure.sourceResumeDeadline", arguments: ["date": String(describing: earliest.formatted())])
             }
+            // A held queue may not dispatch immediately. Invalidate commands
+            // from before resume even if the task returns to the same phase.
+            disk.downloads![index].generation = UUID()
             disk.downloads![index].state = .queued
             disk.downloads![index].automaticRetries = 0
             disk.downloads![index].earliestRetry = nil
@@ -2449,7 +2544,9 @@ extension ModelLibrary {
     }
     /// A row owns an exact attempt. It may enqueue only that request, never resume
     /// a globally paused queue or silently target a newer attempt on the same files.
-    @discardableResult public func continueDownload(_ id: UUID, expectedGeneration: UUID, queueOnly: Bool? = nil) throws -> ModelDownloadTask {
+    @discardableResult public func continueDownload(_ id: UUID, expectedGeneration: UUID, queueOnly: Bool? = nil, expected: DownloadCommand? = nil, credentialVersion: UUID? = nil) throws -> ModelDownloadTask {
+        try checkCredentialVersion(credentialVersion)
+        try validateDownloadCommand(id, expected)
         let task = disk.downloads![try taskIndex(id)]
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               [.paused, .failed, .cancelled].contains(task.state) else {
@@ -2489,7 +2586,10 @@ extension ModelLibrary {
         }
         return try continuePartial(task.resourceID, postAction: task.postAction, resumeQueue: false)
     }
-    public func restartDownload(_ id: UUID, expectedGeneration: UUID) async throws {
+    public func restartDownload(_ id: UUID, expectedGeneration: UUID, expected: DownloadCommand? = nil,
+                                credentialVersion: UUID? = nil) async throws {
+        try checkCredentialVersion(credentialVersion)
+        try validateDownloadCommand(id, expected)
         try requireAdmission()
         let task = disk.downloads![try taskIndex(id)]
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
@@ -2497,32 +2597,51 @@ extension ModelLibrary {
               !cleanupReservations.contains(task.resourceID.modelID) else {
             throw ModelLibraryError.busy("下载任务已改变；未停止或清理其他任务。", presentationCode: "model.failure.downloadCommandStale")
         }
+        if expected != nil { try requireIdleWorker() }
         try await restart(task.resourceID.modelID, resumeQueue: false)
     }
-    public func retryDownloadRegistration(_ id: UUID, expectedGeneration: UUID) throws {
+    public func retryDownloadRegistration(_ id: UUID, expectedGeneration: UUID, expected: DownloadCommand? = nil,
+                                          committed: (@Sendable (ModelDownloadTask) -> Void)? = nil) throws {
+        try validateDownloadCommand(id, expected)
         try requireAdmission()
         let index = try taskIndex(id), task = disk.downloads![index]
         try requireOffered(task.catalogID)
         guard task.generation == expectedGeneration, downloadForResource(task.resourceID.modelID)?.id == id,
               task.state == .completed, task.postAction == .register,
+              expected == nil || (task.postActionError != nil && task.preparationRunning != true),
               !cleanupReservations.contains(task.resourceID.modelID) else { throw ModelLibraryError.busy("下载记录已改变。", presentationCode: "model.failure.downloadRecordChanged") }
         if task.hasPreparationConsent {
             try requireIdleWorker()
             try requireACERecovery(for: task.resourceID.modelID)
-            // An explicit retry repairs preparation/registration/receipt only.
-            // It never changes the completed download or its original intent.
-            let previous = disk.downloads
+            // Retain the transfer attempt and the registration intent, but give
+            // the next preparation its own generation before accepting a stop.
+            guard downloadPreparedValidator != nil else {
+                throw ModelLibraryError.unavailable("Prepared model validation is unavailable.", presentationCode: "model.failure.preparedValidationUnavailable")
+            }
+            let previous = disk
+            disk.downloads![index].generation = UUID()
+            let owner = ModelDownloadOwnership(disk.downloads![index])
+            mutate(task.resourceID.modelID) { $0.control?.downloadOwner = owner }
             disk.downloads![index].postActionError = nil
             do {
                 if try preparedChild(of: stored(task.resourceID.modelID)) == nil { try requireQueueSpace() }
                 try persist(purpose: "retryPreparation")
             }
-            catch { disk.downloads = previous; throw error }
-            try startDownloadPreparation(disk.downloads![index])
+            catch {
+                if case ModelAtomicWriteError.publishedButUnsynced = error {
+                    committed?(disk.downloads![index])
+                    throw error
+                }
+                disk = previous; throw error
+            }
+            committed?(disk.downloads![index])
+            do { try startDownloadPreparation(disk.downloads![index]) }
+            catch { retainDownloadPreparationFailure(id, error: error); throw error }
         } else { try registerResource(task.resourceID, clearingTask: id) }
     }
 
-    public func deleteDownload(_ id: UUID, expectedGeneration: UUID, cleanupPartial: Bool = false) async throws {
+    public func deleteDownload(_ id: UUID, expectedGeneration: UUID, cleanupPartial: Bool = false, expected: DownloadCommand? = nil) async throws {
+        try validateDownloadCommand(id, expected, historyOnly: !cleanupPartial)
         try requireAdmission()
         let captured = disk.downloads![try taskIndex(id)]
         let resource = captured.resourceID
@@ -2563,7 +2682,8 @@ extension ModelLibrary {
             throw ModelLibraryError.storage("未完成文件已清理，下载记录尚未删除。请重试删除记录。\n" + error.localizedDescription, presentationCode: "model.failure.partialHistoryRemovalIncomplete")
         }
     }
-    public func moveWaitingDownload(_ id: UUID, before next: UUID?) throws {
+    public func moveWaitingDownload(_ id: UUID, before next: UUID?, expected: DownloadCommand? = nil) throws {
+        try validateDownloadCommand(id, expected)
         try requireAdmission()
         let index = try taskIndex(id), value = disk.downloads![index]
         guard value.state == .queued, value.attempts == 0 else { throw ModelLibraryError.busy("只有未开始的等待项可排序。", presentationCode: "model.failure.reorderWaitingOnly") }
@@ -2575,10 +2695,12 @@ extension ModelLibrary {
         let destination = next.flatMap { next in disk.downloads!.firstIndex { $0.id == next } } ?? disk.downloads!.endIndex
         disk.downloads!.insert(value, at: destination); try persist()
     }
-    public func pauseDownload(_ id: UUID) async throws {
+    public func pauseDownload(_ id: UUID, expected: DownloadCommand? = nil) async throws {
+        try validateDownloadCommand(id, expected)
         try await stopDownload(id, state: .paused)
     }
-    public func cancelDownload(_ id: UUID, keepPartial: Bool = true) async throws {
+    public func cancelDownload(_ id: UUID, keepPartial: Bool = true, expected: DownloadCommand? = nil) async throws {
+        try validateDownloadCommand(id, expected)
         if downloadPreparationID == id, let addition = localAddition {
             try requireAdmission()
             // The download is complete. Cancellation stops only preparation;
@@ -2588,12 +2710,31 @@ extension ModelLibrary {
             return
         }
         let resource = disk.downloads![try taskIndex(id)].resourceID
-        if !keepPartial { try requireACERecovery(for: resource.modelID) }
-        if !keepPartial { cleanupReservations.insert(resource.modelID) }
+        func requireDisposablePartial() throws {
+            let value = try stored(resource.modelID)
+            guard value.record.storage == .managed, value.deletion == nil,
+                  value.control?.fileState == .partial || value.control?.fileState == .invalid,
+                  let root = libraryRoot, downloadForResource(resource.modelID)?.id == id,
+                  !(try Self.exists("Installations/" + resource.modelID.description, in: root)) else {
+                throw ModelLibraryError.busy("Published or changed files cannot be discarded.",
+                                              presentationCode: "model.failure.downloadDeletionRejected")
+            }
+        }
+        if !keepPartial {
+            try requireACERecovery(for: resource.modelID)
+            try requireDisposablePartial()
+            guard cleanupReservations.insert(resource.modelID).inserted else {
+                throw ModelLibraryError.busy("Busy.", presentationCode: "model.failure.downloadFilesBusy")
+            }
+        }
         defer { if !keepPartial { cleanupReservations.remove(resource.modelID); scheduleDownloads() } }
         try await stopDownload(id, state: .cancelled)
         if !keepPartial {
             let task = disk.downloads![try taskIndex(id)]
+            guard task.state == .cancelled, downloadForResource(resource.modelID)?.id == id else {
+                throw ModelLibraryError.busy("下载任务已改变，请重新查看当前任务。", presentationCode: "model.failure.downloadTaskChanged")
+            }
+            try requireDisposablePartial()
             try await deleteOwnedCopy(task.resourceID)
         }
     }
@@ -2636,9 +2777,15 @@ extension ModelLibrary {
                 let before = try reservedDownloadBytes()
                 for index in (disk.downloads ?? []).indices where disk.downloads![index].state == .paused {
                     guard isCurrentDownload(disk.downloads![index]) else { continue }
+                    guard activeDownload?.task != disk.downloads![index].id else {
+                        throw ModelLibraryError.busy("队列仍在暂停，请等待写入结束。", presentationCode: "model.failure.queuePauseInProgress")
+                    }
                     let id = disk.downloads![index].resourceID.modelID
                     guard aceModelRecoveryIssue(id) == nil else { continue }
                     let deadline = max(disk.downloads![index].earliestRetry ?? .distantPast, try stored(id).control?.retryNotBefore ?? .distantPast)
+                    disk.downloads![index].generation = UUID()
+                    let owner = ModelDownloadOwnership(disk.downloads![index])
+                    mutate(id) { $0.control?.downloadOwner = owner }
                     disk.downloads![index].state = deadline > now() ? .waitingRetry : .queued
                     disk.downloads![index].earliestRetry = deadline > now() ? deadline : nil
                     setState(id, .queued)
@@ -2725,8 +2872,12 @@ extension ModelLibrary {
             } else {
                 let message = error.localizedDescription
                 disk.downloads![index].error = message
-                disk.downloads![index].errorCode = WorkflowIssue.presentation(for: error)?.code ?? "modelManagement.operationFailed"
-                disk.downloads![index].errorArguments = WorkflowIssue.presentation(for: error)?.arguments
+                let issue = WorkflowIssue.presentation(for: error)
+                let system = error as NSError
+                let outOfSpace = (system.domain == NSPOSIXErrorDomain && system.code == Int(ENOSPC)) ||
+                    (system.domain == NSCocoaErrorDomain && system.code == CocoaError.fileWriteOutOfSpace.rawValue)
+                disk.downloads![index].errorCode = outOfSpace ? "modelRecovery.space" : issue?.code ?? "modelManagement.operationFailed"
+                disk.downloads![index].errorArguments = outOfSpace ? ["systemCode": String(system.code)] : issue?.arguments
                 disk.downloads![index].spaceFailure = ModelSpaceFailure(error: error)
                 if disk.downloads![index].firstError == nil {
                     disk.downloads![index].firstError = message
@@ -2906,10 +3057,11 @@ extension ModelLibrary {
         finishLocalAddition(owner)
     }
 
-    public func deleteOwnedCopy(_ resource: ModelResourceID) async throws {
+    public func deleteOwnedCopy(_ resource: ModelResourceID, expected: ModelResource? = nil) async throws {
         try requireAdmission(); try requireIdleWorker(allowingCleanup: resource.modelID)
         let id = resource.modelID
         try requireACERecovery(for: id); try recoverLocalPublication()
+        try requireReviewedResource(resource, expected)
         let value = try stored(id)
         guard try acePreparationIntent(for: id) == nil else {
             throw ModelLibraryError.busy("Model preparation is awaiting recovery.", presentationCode: "model.failure.preparationRecoveryPending")
@@ -2922,17 +3074,42 @@ extension ModelLibrary {
         guard value.control?.fileState != .deleted else { return }
         guard let root = libraryRoot else { throw ModelLibraryError.unavailable("模型库磁盘不可用。", presentationCode: "model.failure.libraryDriveUnavailable") }
         try validateManagedRoot(root)
-        if value.deletion == nil {
-            let published = try Self.exists("Installations/" + id.description, in: root)
-            let directory = published ? try resolved(value) : try stagingContent(id, create: true)
-            let files = try directory.entries(expectedPaths: value.control?.role == .execution || value.control?.preparationRecipe == ModelACEPreparation.recipe ? Set(value.verifiedFiles.keys) : Set(try entry(for: id).files.map(\.path)))
-            if !published {
-                guard files.allSatisfy({ value.files[$0.key]?.identity.sameNode($0.value) == true }) else {
+        let installation = "Installations/" + id.description
+        let staging = "Staging/" + id.description + "/Content"
+        func validateDeletion(_ receipt: DeletionIntent) throws {
+            switch receipt.path {
+            case installation:
+                guard value.verifiedRoot?.sameNode(receipt.root) == true,
+                      receipt.files.allSatisfy({ value.verifiedFiles[$0.key] == $0.value }) else {
+                    throw ModelLibraryError.unsafePath("Installation changed.", presentationCode: "model.failure.deletionTargetChanged")
+                }
+            case staging:
+                let recipe = try entry(for: id)
+                let sizes = Dictionary(uniqueKeysWithValues: recipe.files.map { ($0.path, $0.size) })
+                // A stopped transfer can leave up to one unacknowledged
+                // range. A completed file must match the recorded version.
+                guard receipt.files.allSatisfy({ path, actual in
+                    guard let progress = value.files[path], let limit = sizes[path],
+                          progress.identity.sameNode(actual), actual.size >= 0 else { return false }
+                    if progress.completed == limit { return actual == progress.identity }
+                    let length = UInt64(actual.size)
+                    return length >= progress.completed && length <= limit &&
+                        length - progress.completed <= Self.chunkBytes
+                }) else {
                     throw ModelLibraryError.unsafePath("暂存中有未知文件；未删除。", presentationCode: "model.failure.unknownStagingNotDeleted")
                 }
+            default:
+                throw ModelLibraryError.unsafePath("Deletion owner changed.", presentationCode: "model.failure.deletionTargetChanged")
             }
+        }
+        if value.deletion == nil {
+            let published = try Self.exists(installation, in: root)
+            let directory = published ? try resolved(value) : try stagingContent(id, create: true)
+            let files = try directory.entries(expectedPaths: value.control?.role == .execution || value.control?.preparationRecipe == ModelACEPreparation.recipe ? Set(value.verifiedFiles.keys) : Set(try entry(for: id).files.map(\.path)))
+            let receipt = DeletionIntent(path: published ? installation : staging, root: directory.identity, files: files)
+            try validateDeletion(receipt)
             mutate(id) {
-                $0.deletion = .init(path: published ? "Installations/" + id.description : "Staging/" + id.description + "/Content", root: directory.identity, files: files)
+                $0.deletion = receipt
                 $0.control?.fileState = .deleting; $0.record.availability = .unavailable
             }
             do { try persist(purpose: "deleteIntent") }
@@ -2941,8 +3118,9 @@ extension ModelLibrary {
                 mutate(id) { $0 = value }; throw error
             } // no unlink is permitted until the intent is durable
         }
-        try persist(purpose: "deleteIntent") // retries must also confirm durability before unlink
         let intent = try stored(id).deletion!
+        try validateDeletion(intent)
+        try persist(purpose: "deleteIntent") // retries must also confirm durability before unlink
         // Actor does not yield through the destructive phase; no new lease/worker can enter.
         do {
             if try Self.exists(intent.path, in: root) {
@@ -3294,7 +3472,15 @@ extension ModelLibrary {
         var rejected: (any Error)?
         for name in names {
             try Task.checkCancellation()
-            let candidate = try other.installations.child(name)
+            let candidate: ModelDirectory
+            do { candidate = try other.installations.child(name) }
+            catch {
+                // Validate the parent lease before skipping an unusable sibling.
+                try Task.checkCancellation()
+                try other.validateAuthority()
+                rejected = error
+                continue
+            }
             for entry in eligible {
                 try Task.checkCancellation()
                 guard let tree = try? candidate.requiredTree(paths: Set(entry.files.map(\.path))),
@@ -6284,13 +6470,14 @@ public extension ModelLibrary {
 }
 
 public extension ModelLibrary {
-    func clearRebuildableModelFiles(_ resource: ModelResourceID) async throws {
+    func clearRebuildableModelFiles(_ resource: ModelResourceID, expected: ModelResource? = nil) async throws {
         try requireAdmission(); try requireIdleWorker()
         let id = resource.modelID
         let wasCleaning = aceRecoveryFailures.values.contains { $0.journal == .cleanup && $0.owner == id }
         try requireACERecovery(for: id); try requireACELibraryRecoveryCleared()
         let original = try stored(id), entry = try entry(for: id)
         if wasCleaning, original.control?.preparationRecipe == nil { return }
+        try requireReviewedResource(resource, expected)
         guard original.record.storage == .managed, original.control?.preparationRecipe == ModelACEPreparation.recipe,
               !leases.values.contains(where: { $0.modelID == id }) else { throw ModelLibraryError.busy("Model files are still in use or are not owned preparation files.", presentationCode: "model.failure.modelLeaseActive") }
         let directory = try resolved(original)

@@ -22,9 +22,7 @@ public struct ModelLibraryView: View {
     @Environment(\.dLanguageStore) private var language
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var tokenVisible = false
-    @State private var accessChecking: UUID?
-    @State private var accessFailures: [UUID: ModelLibraryModel.Recovery] = [:]
-    @State private var accessVerified: Set<UUID> = []
+    @State private var accessChecks = ModelLibraryModel.AccessChecks()
     @State private var importVisible = false
     @State private var importInitialStorage: ModelStorageKind = .external
     @State private var copyingModelID: ModelID?
@@ -296,7 +294,7 @@ public struct ModelLibraryView: View {
                                     }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                 }
                                 Text(taskStatus(task)).font(.caption).foregroundStyle(.secondary)
-                                if task.error != nil || task.postActionError != nil {
+                                if model.currentDownloadResource(for: task) != nil, task.error != nil || task.postActionError != nil {
                                     Button(text("resolve", "处理…")) { model.selectedTask = task.id; expandedTask = task.id }.font(.caption)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -623,33 +621,21 @@ public struct ModelLibraryView: View {
                 ModelLibraryFailureText(space: nil, code: task.postActionErrorCode, arguments: task.postActionErrorArguments ?? [:])
             }
             field("location", "来源与目标", taskLocation(task))
-            if task.state == .failed || task.state == .waitingRetry {
+            let recovery = model.downloadRecovery(for: task, checks: accessChecks)
+            if let scope = model.accessScope(for: task) {
                 HStack {
-                    Button(text("setAccessToken")) { tokenVisible = true }
-                    if let entry = model.catalog.first(where: { $0.id == task.catalogID }) {
-                        let repositories = Array(Set(entry.files.map { $0.sourceRepository ?? entry.repository })).sorted()
-                        ForEach(repositories, id: \.self) { repository in
-                            if let url = URL(string: "https://huggingface.co/" + repository) {
-                                Link(text("requestAccess") + (repositories.count > 1 ? " · " + repository : ""), destination: url)
-                            }
-                        }
-                    }
-                    Button(text("checkAccess")) {
-                        accessChecking = task.id
-                        Task { @MainActor in
-                            defer { accessChecking = nil }
-                            accessVerified.remove(task.id)
-                            accessFailures[task.id] = nil
-                            do {
-                                try await model.library.checkDownloadAccess(taskID: task.id)
-                                accessVerified.insert(task.id)
-                            } catch { accessFailures[task.id] = ModelLibraryModel.failure(error) }
-                        }
-                    }.disabled(accessChecking != nil)
+                    ModelAccessActions(recovery: recovery, token: text("setAccessToken"), check: text("checkAccess"),
+                                       request: text("requestAccess"), setToken: {
+                        guard model.accessScope(for: task) == scope,
+                              model.downloadRecovery(for: task, checks: accessChecks).actions.contains(.setToken) else { return }
+                        tokenVisible = true
+                    }, recheck: { checkAccess(task, scope: scope) })
                 }
-                if accessChecking == task.id { ProgressView().controlSize(.small) }
-                if accessVerified.contains(task.id) { Text(text("accessChecked")).font(.caption) }
-                if let failure = accessFailures[task.id] { ModelFailureText(failure: failure).font(.caption) }
+                if accessChecks.checking == scope { ProgressView().controlSize(.small) }
+                if accessChecks.result(for: scope) == .verified { Text(text("accessChecked")).font(.caption) }
+                if case .failed(let failure) = accessChecks.result(for: scope) {
+                    ModelFailureText(failure: failure).font(.caption)
+                }
             }
 
             HStack { taskPrimary(task); taskMenu(task) }
@@ -657,17 +643,32 @@ public struct ModelLibraryView: View {
                 Button(text("useTarget") + title) { Task { await model.confirmReturn(task) } }
                     .accessibilityIdentifier("model-return-" + task.id.uuidString)
             }
-            if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
+            if let resource = model.preparedDownloadResource(for: task) ?? model.currentDownloadResource(for: task) {
                 Button(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
-                if WorkbenchModelAvailability.offers(catalogID: task.catalogID), task.state == .completed, model.currentDownloadResource(for: task) != nil, task.postActionError != nil, (task.hasPreparationConsent || resource.record.registrationState != .registered) {
+                if recovery.recommended == .retryRegistration {
                     Button(text("retryRegistration", "重试登记")) { Task { await model.retryRegistration(task) } }
-                        .disabled((resource.record.state == .preparationRequired && !task.hasPreparationConsent) || task.preparationRunning == true || model.globalOperation != nil)
+                        .fontWeight(.semibold).accessibilitySortPriority(1)
                 }
             }
             WorkflowTechnicalDetails(value: ["Task: " + task.id.uuidString, "Resource: " + task.resourceID.description, "Attempt: " + task.attemptID.uuidString, "Attempts: " + String(task.attempts), "Generation: " + task.generation.uuidString].joined(separator: "\n"))
 
         }.buttonStyle(WorkbenchGlassButtonStyle())
     }
+    private func checkAccess(_ task: ModelDownloadTask, scope: ModelLibraryModel.AccessScope) {
+        guard model.accessScope(for: task) == scope,
+              model.downloadRecovery(for: task, checks: accessChecks).actions.contains(.checkAccess) else { return }
+        accessChecks.begin(scope)
+        Task { @MainActor in
+            let outcome: ModelLibraryModel.AccessChecks.Outcome?
+            do {
+                try await model.library.checkDownloadAccess(taskID: task.id, expected: .init(task),
+                                                             credentialVersion: scope.credentialVersion)
+                outcome = .verified
+            } catch { outcome = ModelLibraryModel.failure(error).map { .failed($0) } }
+            accessChecks.finish(scope, current: model.accessScope(for: task), outcome: outcome)
+        }
+    }
+
     private func field(_ key: String, _ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) { Text(text(key, title)).font(.caption).foregroundStyle(.secondary); Text(value).font(.callout).textSelection(.enabled) }
     }
@@ -687,7 +688,7 @@ public struct ModelLibraryView: View {
     }
     private func taskLocation(_ task: ModelDownloadTask) -> String {
         let source = model.catalog.first { $0.id == task.catalogID }?.repository ?? task.catalogID
-        let location = model.snapshot?.resources.first { $0.id == task.resourceID }.map(resourceLocation) ?? text("unknownLocation", "位置尚未确认")
+        let location = model.currentDownloadResource(for: task).map(resourceLocation) ?? text("unknownLocation", "位置尚未确认")
         return source + " · " + location
     }
     private func descriptor(_ entry: ModelCatalogEntry?) -> ModelNodeDescriptor? {
@@ -706,23 +707,33 @@ public struct ModelLibraryView: View {
     }
     @ViewBuilder private func taskPrimary(_ task: ModelDownloadTask) -> some View {
         if model.pendingDownloadAction(for: task) != nil { ProgressView().controlSize(.small) }
-        else if task.preparationRunning == true {
-            Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
-        } else if model.currentDownloadResource(for: task) == nil {
+        else if model.currentDownloadResource(for: task) == nil {
             Text(text("historicalDownload", "历史记录")).font(.caption).foregroundStyle(.secondary)
                 .help(text("historicalDownloadHelp", "此记录不代表当前下载；请在模型管理中查看当前文件。"))
+        } else if task.preparationRunning == true {
+            Button(text("cancel")) { Task { await model.cancelTask(task, keepPartial: true) } }
         } else {
             switch task.state {
             case .downloading, .verifying, .publishing:
-                Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task.id) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
-                Button(text("cancel")) { Task { await model.cancelTask(task.id, keepPartial: true) } }
+                Button(text("pauseTask", "暂停")) { Task { await model.pauseTask(task) } }.help(text("pauseHelp", "暂时暂停，可继续下载。"))
+                Button(text("cancel")) { Task { await model.cancelTask(task, keepPartial: true) } }
             case .paused, .cancelled, .failed:
                 let queueOnly = !model.queueIsRunning
                 let action = model.currentDownloadResource(for: task)?.needsCompletionReceipt(task) == true
                     ? text("confirmReceipt") : queueOnly ? text("queueOne")
                     : task.state == .paused ? text("continue") : task.state == .failed ? text("retry") : text("start")
-                Button(action) { Task { await model.continueTask(task, queueOnly: queueOnly) } }
-                    .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
+                let version = model.downloadCredentialVersion
+                if task.state == .failed {
+                    if model.downloadRecovery(for: task, checks: accessChecks).recommended == .retry {
+                        Button(action) {
+                            guard model.downloadRecovery(for: task, checks: accessChecks).recommended == .retry else { return }
+                            Task { await model.continueTask(task, queueOnly: queueOnly, credentialVersion: version) }
+                        }.fontWeight(.semibold).accessibilitySortPriority(1)
+                    }
+                } else {
+                    Button(action) { Task { await model.continueTask(task, queueOnly: queueOnly, credentialVersion: version) } }
+                        .disabled(!model.canContinueDownload(task) || (task.earliestRetry ?? .distantPast) > Date())
+                }
             case .completed:
                 let resource = model.currentDownloadResource(for: task)
                 Button(text("showFile", "查看文件")) { if let resource { model.reveal(resource) } }
@@ -731,30 +742,32 @@ public struct ModelLibraryView: View {
             }
         }
     }
-    private func taskMenu(_ task: ModelDownloadTask) -> some View {
+    @ViewBuilder private func taskMenu(_ task: ModelDownloadTask) -> some View {
+        if model.currentDownloadResource(for: task) != nil {
+            currentTaskMenu(task, credentialVersion: model.downloadCredentialVersion)
+        }
+    }
+    private func currentTaskMenu(_ task: ModelDownloadTask, credentialVersion: UUID) -> some View {
         WorkbenchMenu(consistencyText(language, "copy.more"), systemImage: "ellipsis") {
             if task.state == .failed {
                 WorkbenchMenuAction(text("viewError")) { model.selectedTask = task.id; expandedTask = task.id }
             }
-            if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
+            if let resource = model.preparedDownloadResource(for: task) ?? model.currentDownloadResource(for: task) {
                 WorkbenchMenuAction(text("viewResource")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
             }
             WorkbenchMenuDivider()
-            if (task.state == .failed || task.state == .cancelled), model.canContinueDownload(task) {
-                WorkbenchMenuAction(text("restart")) { Task { await model.restartTask(task) } }
-            }
-            if (task.state == .failed || task.state == .waitingRetry),
-               ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid"].contains(task.errorCode ?? "") {
-                WorkbenchMenuAction(text("setAccessToken")) { tokenVisible = true }
+            if (task.state == .cancelled && model.canContinueDownload(task)) ||
+                model.downloadRecovery(for: task, checks: accessChecks).actions.contains(.restart) {
+                WorkbenchMenuAction(text("restart")) { Task { await model.restartTask(task, credentialVersion: credentialVersion) } }
             }
             WorkbenchMenuDivider()
             if task.state == .queued && task.attempts == 0 {
-                WorkbenchMenuAction(text("up")) { Task { await model.move(task.id, by: -1) } }
-                WorkbenchMenuAction(text("down")) { Task { await model.move(task.id, by: 1) } }
+                WorkbenchMenuAction(text("up")) { Task { await model.move(task, by: -1) } }
+                WorkbenchMenuAction(text("down")) { Task { await model.move(task, by: 1) } }
                 WorkbenchMenuDivider()
             }
             if !task.state.isTerminal {
-                WorkbenchMenuAction(text("stop"), role: .destructive) { Task { await model.cancelTask(task.id, keepPartial: true) } }
+                WorkbenchMenuAction(text("stop"), role: .destructive) { Task { await model.cancelTask(task, keepPartial: true) } }
                     .help(text("stopHelp"))
             }
             WorkbenchMenuAction(text(task.state == .completed ? "deleteRecord" : "deleteTask"), role: .destructive) {
@@ -762,7 +775,7 @@ public struct ModelLibraryView: View {
             }
         }.disabled(model.pendingActions[task.resourceID.modelID] != nil || task.preparationRunning == true)
             .accessibilityIdentifier("model-manager-download-actions-" + task.state.rawValue + "-" + task.id.uuidString)
-            .environment(\.workbenchMenuContext, "download:\(task.id):\(task.generation):\(task.state)")
+            .environment(\.workbenchMenuContext, "download:\(task.id):\(task.attemptID):\(task.generation):\(task.state):\(credentialVersion)")
             .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
     }
     private func canCleanPartial(_ task: ModelDownloadTask) -> Bool {
@@ -783,7 +796,7 @@ public struct ModelLibraryView: View {
                 Button(text("deleteConfirm", "删除"), role: .destructive) {
                     let clean = cleanupPartial
                     Task { await model.deleteTask(task, cleanupPartial: clean); if model.errorMessage == nil { deletingTask = nil } }
-                }.disabled(model.pendingActions[task.resourceID.modelID] != nil)
+                }.disabled(model.pendingActions[task.resourceID.modelID] != nil || model.currentDownloadResource(for: task) == nil)
             }
         }.padding(24).frame(width: 520).buttonStyle(WorkbenchGlassButtonStyle())
     }
@@ -854,8 +867,8 @@ public struct ModelLibraryView: View {
         case .unregister(let resource): await model.unregisterResource(resource)
         case .delete(let resource): await model.deleteResource(resource)
         case .clearPrepared(let resource): await model.clearRebuildableModelFiles(resource)
-        case .clear(let task): await model.clearTask(task.id)
-        case .discard(let task): await model.cancelTask(task.id, keepPartial: false)
+        case .clear(let task): await model.clearTask(task)
+        case .discard(let task): await model.cancelTask(task, keepPartial: false)
         }
     }
 }

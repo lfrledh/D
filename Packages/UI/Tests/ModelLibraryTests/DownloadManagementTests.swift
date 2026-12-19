@@ -214,6 +214,39 @@ struct DownloadManagementTests {
         #expect(await transport.maximumActive <= 2)
         try await library.shutdown()
     }
+    @Test(arguments: [true, false])
+    func retiredDownloadOnUpgradeDoesNotBlockActiveQueue(paused: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transport = FixtureTransfer(f.contents)
+        let legacy = entry(f, id: "previously-offered")
+        let retired = entry(f, id: "stable-audio-small-music")
+        let live = entry(f, id: "available")
+        do {
+            let source = try await library(f, transport: transport, catalog: [legacy, live])
+            try await source.configureRoot(at: f.destination)
+            let tasks = try await source.enqueueDownloads([legacy.id, live.id], startIfIdle: false)
+            if paused { try await source.pauseDownload(tasks[0].id) }
+            try await source.shutdown()
+        }
+        // Emit a genuine old task for a now-withdrawn catalog ID without
+        // enabling its installation in the current build.
+        let index = f.state.appendingPathComponent("index.json")
+        let prior = try String(contentsOf: index, encoding: .utf8)
+        let fixture = try prior.replacingOccurrences(of: ModelLibrary.recipeIdentity(legacy),
+                                                     with: ModelLibrary.recipeIdentity(retired))
+                               .replacingOccurrences(of: legacy.id, with: retired.id)
+        try Data(fixture.utf8).write(to: index, options: .atomic)
+        let upgraded = try await library(f, transport: transport, catalog: [retired, live])
+        let frozen = try #require(await upgraded.snapshot().downloads.first)
+        #expect(frozen.catalogID == retired.id && frozen.attempts == 0)
+        try await upgraded.resumeQueue(includePaused: true)
+        let after = try await wait(upgraded) { $0.queueError != nil || $0.downloads[1].state == .completed }
+        #expect(after.downloads[0] == frozen)
+        #expect(after.queueError == nil && after.downloads[1].state == .completed)
+        #expect(Set(await transport.requestedRepositories) == ["/fixture/available"])
+        try await upgraded.shutdown()
+    }
+
     @Test func deletedPausedOwnerDoesNotBlockNextDownloadOnReopen() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let transport = FixtureTransfer(f.contents)
@@ -320,6 +353,80 @@ struct DownloadManagementTests {
         #expect(await library.snapshot().downloads[0].state == .paused)
         try await library.shutdown()
     }
+    @Test func r5OversizePartialCannotBeClaimedByDelete() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transport = FixtureTransfer(f.contents, transient: true)
+        let library = try await self.library(f, transport: transport, clock: FixtureClock())
+        try await library.configureRoot(at: f.destination)
+        let task = try await library.enqueueDownloads([f.entry.id], postAction: .register)[0]
+        _ = try await wait(library) { $0.downloads[0].state == .waitingRetry }
+        try await library.pauseDownload(task.id)
+        let file = f.entry.files[0]
+        let url = f.destination.appendingPathComponent(".d-model-library/Staging/" + task.resourceID.modelID.description + "/Content/" + file.path)
+        let handle = try FileHandle(forWritingTo: url)
+        let extra = Data(repeating: 0x36, count: Int(file.size + 1))
+        try handle.write(contentsOf: extra)
+        try handle.close()
+        await #expect(throws: ModelLibraryError.self) { try await library.deleteOwnedCopy(task.resourceID) }
+        #expect(try Data(contentsOf: url) == extra)
+        try await library.shutdown()
+    }
+
+    @Test func r5MixedDeletionReceiptsCannotCrossInstallations() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let fault = FixtureFault(), transport = FixtureTransfer(f.contents)
+        let catalog = [entry(f, id: "first"), entry(f, id: "second")]
+        let resources: [ModelResource]
+        do {
+            let library = try await self.library(f, transport: transport, catalog: catalog, fault: fault)
+            try await library.configureRoot(at: f.destination)
+            _ = try await library.enqueueDownloads(["first", "second"], postAction: .register)
+            resources = try await wait(library) { $0.downloads.count == 2 && $0.downloads.allSatisfy { $0.state == .completed } }.resources
+            try #require(resources.count == 2)
+            for item in resources {
+                fault.arm("deleteIntent.afterRename")
+                await #expect(throws: (any Error).self) { try await library.deleteOwnedCopy(item.id) }
+                fault.clear()
+            }
+            try await library.shutdown()
+        }
+        let url = f.state.appendingPathComponent("index.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var rows = try #require(json["records"] as? [[String: Any]])
+        rows[0]["deletion"] = try #require(rows[1]["deletion"])
+        json["records"] = rows
+        try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]).write(to: url, options: .atomic)
+        let reopened = try await self.library(f, transport: transport, catalog: catalog, fault: fault)
+        await #expect(throws: ModelLibraryError.self) { try await reopened.deleteOwnedCopy(resources[0].id) }
+        for resource in resources {
+            let directory = try ModelDirectory(try #require(resource.record.directory))
+            #expect(try directory.verify(f.entry.files).count == 2)
+        }
+        try await reopened.shutdown()
+    }
+
+    @Test func r5ReviewedPartialCannotDeleteCompletedRetry() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let clock = FixtureClock(), transport = FixtureTransfer(f.contents, transient: true)
+        let library = try await self.library(f, transport: transport, catalog: [entry(f, id: "retry", single: true)], clock: clock)
+        try await library.configureRoot(at: f.destination)
+        _ = try await library.enqueueDownloads(["retry"], postAction: .register)
+        let waiting = try await wait(library) { $0.downloads[0].state == .waitingRetry }
+        let stale = try #require(waiting.resources.first)
+        await transport.clearFailure()
+        clock.advance(to: try #require(waiting.downloads[0].earliestRetry))
+        let done = try await wait(library) { $0.downloads[0].state == .completed }
+        let fresh = try #require(done.resources.first)
+        try #require(stale.id == fresh.id && fresh.control.fileState == .verified)
+        try #require(stale.control.downloadOwner != fresh.control.downloadOwner)
+        await #expect(throws: ModelLibraryError.self) { try await library.deleteOwnedCopy(stale.id, expected: stale) }
+        await #expect(throws: ModelLibraryError.self) { try await library.unregister(stale.record.id, expected: stale) }
+        #expect(await library.snapshot() == done)
+        let lease = try await library.acquire(fresh.record.id)
+        await library.release(lease)
+        try await library.shutdown()
+    }
+
     @Test func retryDeadlinesAreBoundedAndSurviveHistoryRemoval() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let clock = FixtureClock(), transport = FixtureTransfer(f.contents, transient: true)
@@ -388,6 +495,11 @@ struct DownloadManagementTests {
                                               availableBytesOverride: 1)
         let prior = await reopened.snapshot()
         let first = prior.downloads[0]
+        try #require(prior.resources[0].needsCompletionReceipt(first))
+        await #expect(throws: ModelLibraryError.self) {
+            try await reopened.cancelDownload(first.id, keepPartial: false, expected: .init(first))
+        }
+        #expect(await reopened.snapshot() == prior)
         _ = try await reopened.continueDownload(first.id, expectedGeneration: first.generation)
         let after = await reopened.snapshot()
         #expect(after.downloads[1] == prior.downloads[1])
@@ -1208,6 +1320,73 @@ extension DownloadManagementTests {
 
 // Approved download-manager commands: exact attempt, queue scope, durable intent.
 extension DownloadManagementTests {
+    @Test(arguments: [false, true])
+    func lateStopFromEarlierAutomaticRetryCannotTouchSameRow(cancel: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let clock = FixtureClock(), transfer = FixtureTransfer(f.contents, transient: true)
+        let library = try await self.library(f, transport: transfer, catalog: [entry(f, id: "retry", single: true)], clock: clock)
+        try await library.configureRoot(at: f.destination)
+        _ = try await library.enqueueDownloads(["retry"])
+        let first = try await wait(library) { $0.downloads[0].state == .waitingRetry }.downloads[0]
+        clock.advance(to: try #require(first.earliestRetry))
+        let second = try await wait(library) { $0.downloads[0].state == .waitingRetry && $0.downloads[0].attempts == 2 }
+        let current = second.downloads[0]
+        #expect(first.id == current.id && first.attemptID != current.attemptID && first.generation != current.generation)
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.pauseDownload(first.id, expected: .init(first))
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.cancelDownload(first.id, keepPartial: false, expected: .init(first))
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.deleteDownload(first.id, expectedGeneration: current.generation, cleanupPartial: true, expected: .init(first))
+        }
+        #expect(await library.snapshot() == second)
+        if cancel { try await library.cancelDownload(current.id, expected: .init(current)) }
+        else { try await library.pauseDownload(current.id, expected: .init(current)) }
+        clock.advance(to: clock.now.addingTimeInterval(60))
+        #expect(await library.snapshot().downloads[0].state == (cancel ? .cancelled : .paused))
+        #expect(await transfer.requests == 2)
+        try await library.shutdown()
+    }
+
+    @Test func heldResumeRejectsOldMovePauseAndRetryEvenBeforeDispatch() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transfer = FixtureTransfer(f.contents)
+        let library = try await self.library(f, transport: transfer, catalog: [entry(f, id: "a"), entry(f, id: "b")])
+        try await library.configureRoot(at: f.destination)
+        try await library.pauseQueue()
+        let original = try await library.enqueueDownloads(["a", "b"])[0]
+        try await library.pauseDownload(original.id, expected: .init(original))
+        let paused = await library.snapshot().downloads[0]
+        let queued = try await library.continueDownload(paused.id, expectedGeneration: paused.generation,
+                                                        queueOnly: true, expected: .init(paused))
+        #expect(queued.id == original.id && queued.state == original.state && queued.generation != original.generation)
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.moveWaitingDownload(original.id, before: nil, expected: .init(original))
+        }
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.pauseDownload(original.id, expected: .init(original))
+        }
+        var wrongAttempt = queued
+        wrongAttempt.attemptID = UUID()
+        let stale = ModelLibrary.DownloadCommand(wrongAttempt)
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.cancelDownload(queued.id, expected: stale)
+        }
+        #expect(await library.snapshot().downloads.first == queued)
+        try await library.pauseDownload(queued.id, expected: .init(queued))
+        let before = await library.snapshot()
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.continueDownload(paused.id, expectedGeneration: queued.generation, expected: .init(paused))
+        }
+        #expect(await library.snapshot() == before)
+        try await library.cancelDownload(queued.id, expected: .init(before.downloads[0]))
+        #expect(await library.snapshot().downloads[0].state == .cancelled)
+        #expect(await transfer.requests == 0)
+        try await library.shutdown()
+    }
+
     @Test func staleQueueOnlyRowCannotStartTransferAfterResume() async throws {
         let f = try LibraryFixture(); defer { f.clean() }
         let transfer = FixtureTransfer(f.contents)
@@ -1325,7 +1504,12 @@ extension DownloadManagementTests {
         #expect(await library.snapshot().downloads[0].postActionError != nil)
         #expect(await library.snapshot().resources[0].record.registrationState != .registered)
         fault.clear()
-        try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
+        try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation, expected: .init(task))
+        let registered = await library.snapshot()
+        await #expect(throws: ModelLibraryError.self) {
+            try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation, expected: .init(task))
+        }
+        #expect(await library.snapshot() == registered)
         #expect(await library.snapshot().downloads[0].postActionError == nil)
         #expect(await library.snapshot().downloads[0].postActionErrorCode == nil)
         #expect(await library.snapshot().resources[0].record.registrationState == .registered)
@@ -1795,9 +1979,14 @@ extension DownloadManagementTests {
         let cold = try await ModelLibrary(stateDirectory: f.state, catalog: [raw], transport: transfer, availableBytesOverride: 0)
         await cold.configureDownloadPreparation { url in .init(directory: url, revision: revision) }
         #expect(await cold.snapshot().downloads[0].postActionError != nil)
-        try await cold.retryDownloadRegistration(task.id, expectedGeneration: task.generation)
+        try await cold.retryDownloadRegistration(task.id, expectedGeneration: task.generation, expected: .init(task))
         let recovered = try await wait(cold) { $0.downloads[0].preparedResourceID == child.id && $0.downloads[0].preparationRunning != true }
         #expect(recovered.downloads[0].postActionError == nil)
+        #expect(recovered.downloads[0].generation != task.generation)
+        await #expect(throws: ModelLibraryError.self) {
+            try await cold.retryDownloadRegistration(task.id, expectedGeneration: task.generation, expected: .init(task))
+        }
+        #expect(await cold.snapshot().downloads == recovered.downloads)
         #expect(recovered.resources.count == 2)
         let recoveredURL = try #require(recovered.records.first { $0.id == child.record.id }?.directory)
         #expect(try ModelDirectory(recoveredURL).identity.sameNode(identity))
@@ -1906,6 +2095,46 @@ extension DownloadManagementTests {
         #expect(await library.snapshot().downloads.isEmpty)
         #expect(await library.snapshot().resources.isEmpty)
         #expect(await transfer.requests == 0)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["retryPreparation.beforeWrite", "retryPreparation.afterRename", "prepareDownload.beforeWrite"])
+    func r5RetryOwnershipTracksDurableTransition(at point: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f), revision = try preparedRevision(raw)
+        let transfer = FixtureTransfer(f.contents), fault = FixtureFault(), calls = Mutex(0)
+        let library = try await self.library(f, transport: transfer, catalog: [raw], fault: fault)
+        try await library.configureRoot(at: f.destination)
+        await library.configureDownloadPreparation { url in calls.withLock { $0 += 1 }; return .init(directory: url, revision: revision) }
+        fault.arm("preparationReceipt.beforeWrite")
+        _ = try await library.enqueueDownloads([raw.id], postAction: .register, prepareAfterDownload: true)
+        let failed = try await wait(library) { $0.downloads[0].postActionError != nil && $0.downloads[0].preparedResourceID != nil }
+        let task = failed.downloads[0], count = await transfer.requests
+        let recorded = Mutex([UUID]())
+        fault.arm(point)
+        await #expect(throws: (any Error).self) {
+            try await library.retryDownloadRegistration(task.id, expectedGeneration: task.generation,
+                                                         expected: .init(task)) { next in
+                recorded.withLock { $0.append(next.generation) }
+            }
+        }
+        let current = await library.snapshot().downloads[0]
+        if point == "retryPreparation.beforeWrite" {
+            #expect(current.generation == task.generation && recorded.withLock { $0.isEmpty })
+        } else {
+            #expect(current.generation != task.generation)
+            #expect(recorded.withLock { $0 } == [current.generation])
+        }
+        fault.clear()
+        if current.postActionError != nil {
+            try await library.retryDownloadRegistration(current.id, expectedGeneration: current.generation, expected: .init(current))
+        } else {
+            try await library.resumeQueue()
+        }
+        let done = try await wait(library) { $0.downloads[0].postActionError == nil && $0.downloads[0].preparationRunning != true }
+        #expect(done.downloads[0].preparedResourceID == task.preparedResourceID)
+        #expect(await transfer.requests == count)
+        #expect(calls.withLock { $0 } == 1)
         try await library.shutdown()
     }
 

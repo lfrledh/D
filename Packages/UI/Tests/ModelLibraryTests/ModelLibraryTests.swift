@@ -346,6 +346,8 @@ struct ModelLibraryTests {
         try await owner.shutdown()
         let index = f.state.appendingPathComponent("index.json")
         let before = try Data(contentsOf: index)
+        let stray = leaf.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try Data("not an installation".utf8).write(to: stray, options: .withoutOverwriting)
         let inventory = try ModelDirectory(f.destination).entries()
         let state = f.root.appendingPathComponent("reader")
         var reader: ModelLibrary? = try await ModelLibrary(stateDirectory: state, catalog: [f.entry], availableBytesOverride: 0)

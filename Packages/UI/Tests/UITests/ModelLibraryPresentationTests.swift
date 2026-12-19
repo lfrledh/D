@@ -12,6 +12,20 @@ import Testing
 
 @Suite @MainActor
 struct ModelLibraryPresentationTests {
+    @Test func missingFileNamesAreRestrictedToVerifiedCatalogPairs() throws {
+        let entry = try #require(ModelCatalog.entries().first { $0.id == ModelCatalog.flux2ID })
+        let file = try #require(entry.files.first?.path)
+        let key = "modelManagement.local.missingComponent"
+        let detail = ModelLibraryModel.failure(code: key, arguments: ["model": entry.title, "file": file])
+        #expect(detail.summaryKey == key)
+        #expect(detail.arguments["file"] == file && detail.arguments["model"] == entry.title)
+        for pair in [(entry.title, "/private/credentials"), ("unknown", file)] {
+            let issue = ModelLibraryModel.failure(code: key, arguments: ["model": pair.0, "file": pair.1])
+            #expect(issue.summaryKey == "modelRecovery.missing")
+            #expect(issue.arguments.values.allSatisfy { $0 == "—" })
+        }
+    }
+
     @Test func lowMemoryConfirmationUsesExactPreparedModelIdentity() throws {
         for profile in ExternalVideoExecutionProfile.allCases {
             let descriptor = try #require(LowMemoryDecisionPanel.descriptor(
@@ -349,9 +363,10 @@ extension ModelLibraryPresentationTests {
         #expect(!model.canChooseRoot && !model.canChangeDownloadCredential)
         await #expect(throws: ModelLibraryError.self) { try await library.configureRoot(at: root) }
         await #expect(throws: ModelLibraryError.self) { try await library.disconnectDownloadCredential() }
+        let active = try #require(model.snapshot?.downloads.first)
         stopping = Task {
-            if cancel { try await library.cancelDownload(task.id) }
-            else { try await library.pauseDownload(task.id) }
+            if cancel { try await library.cancelDownload(task.id, expected: .init(active)) }
+            else { try await library.pauseDownload(task.id, expected: .init(active)) }
         }
         for _ in 0..<500 {
             await model.refresh()
@@ -366,6 +381,14 @@ extension ModelLibraryPresentationTests {
         await #expect(throws: ModelLibraryError.self) { try await library.disconnectDownloadCredential() }
         await #expect(throws: ModelLibraryError.self) { try await library.deleteOwnedCopy(task.resourceID) }
         await #expect(throws: ModelLibraryError.self) { try await library.unregister(task.resourceID.modelID) }
+        let draining = try #require(model.snapshot?.downloads.first)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.continueDownload(draining.id, expectedGeneration: draining.generation, expected: .init(draining))
+        }
+        if !cancel {
+            await #expect(throws: ModelLibraryError.self) { try await library.resumeQueue(includePaused: true) }
+        }
+        #expect(await library.snapshot().downloads == [draining])
         await transfer.open(); try await stopping?.value
         await model.refresh()
         #expect(!model.hasActiveWork && model.canChooseRoot && model.canChangeDownloadCredential)
@@ -705,6 +728,101 @@ extension ModelLibraryPresentationTests {
 }
 
 extension ModelLibraryPresentationTests {
+    private struct RecoveryTransfer: ModelRangeTransport {
+        let denied: Bool
+        func download(_ range: ModelByteRange, to descriptor: Int32) async throws {
+            if denied {
+                throw WorkflowIssue("Synthetic HTTP refusal", code: "model.failure.sourceAccessDenied",
+                                    arguments: ["status": "403"])
+            }
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func downloadRecoveryIsScopedToFailureOwnerAndCredential(denied: Bool) async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("DownloadRecovery-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entry = ModelCatalogEntry(id: "recovery", title: "Fixture", repository: "fixture/recovery",
+            revision: String(repeating: "a", count: 40),
+            files: [.init(path: "payload.bin", size: 4096, sha256: String(repeating: "b", count: 64))])
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"), catalog: [entry],
+            transport: RecoveryTransfer(denied: denied), credentialServices: .init(validate: { _ in },
+                insert: { _, _ in }, read: { _ in "hf_controlled" }, remove: { _ in }))
+        try await library.configureRoot(at: root)
+        let model = ModelLibraryModel(library: library)
+        await model.refresh()
+        _ = try await library.enqueueDownloads([entry.id])
+        for _ in 0..<500 {
+            await model.refresh()
+            if model.snapshot?.downloads.first?.state == .failed { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let task = try #require(model.snapshot?.downloads.first)
+        #expect(task.state == .failed)
+        var checks = ModelLibraryModel.AccessChecks()
+        let plan = model.downloadRecovery(for: task, checks: checks)
+        if denied {
+            #expect(task.errorCode == "model.failure.sourceAccessDenied")
+            #expect(plan.actions == [.setToken, .checkAccess] && plan.recommended == .setToken)
+            try await model.connectDownloadToken("hf_controlled_first", saveToKeychain: false)
+            let scope = try #require(model.accessScope(for: task))
+            model.requestAcquisition(catalogIDs: [entry.id])
+            let request = try #require(model.acquisitionRequest)
+            let catalogScope = try #require(model.accessScope(for: entry, requestID: request.id))
+            var catalogChecks = ModelLibraryModel.AccessChecks()
+            catalogChecks.begin(catalogScope)
+            catalogChecks.finish(catalogScope, current: catalogScope, outcome: .verified)
+            #expect(catalogChecks.result(for: catalogScope) == .verified)
+            checks.begin(scope)
+            #expect(model.downloadRecovery(for: task, checks: checks).actions.isEmpty)
+            checks.finish(scope, current: scope, outcome: .verified)
+            #expect(model.downloadRecovery(for: task, checks: checks).actions == [.retry])
+            try await model.connectDownloadToken("hf_controlled_second", saveToKeychain: false)
+            let replacement = try #require(model.accessScope(for: task))
+            #expect(model.downloadCredentialConnected && replacement != scope)
+            let fresh = try #require(model.accessScope(for: entry, requestID: request.id))
+            #expect(catalogChecks.result(for: fresh) == nil)
+            await model.confirmAcquisition(requestID: request.id, entries: [entry], register: true, useTarget: false,
+                                           credentialVersion: catalogScope.credentialVersion)
+            #expect(model.acquisitionRequest?.id == request.id)
+            await #expect(throws: ModelLibraryError.self) {
+                _ = try await library.enqueueDownloads([entry.id], startIfIdle: false, credentialVersion: catalogScope.credentialVersion)
+            }
+            model.acquisitionRequest = nil
+            #expect(model.accessScope(for: entry, requestID: request.id) == nil)
+            #expect(checks.result(for: replacement) == nil)
+            #expect(model.downloadRecovery(for: task, checks: checks).actions == [.setToken, .checkAccess])
+            await model.continueTask(task, credentialVersion: scope.credentialVersion)
+            #expect(model.snapshot?.downloads == [task])
+            let failure = ModelLibraryModel.failure(code: task.errorCode, arguments: task.errorArguments ?? [:])
+            checks.begin(replacement)
+            checks.finish(replacement, current: replacement, outcome: .failed(failure))
+            #expect(checks.result(for: replacement) == .failed(failure))
+            await model.removeDownloadCredential()
+            #expect(checks.result(for: model.accessScope(for: task)) == nil)
+        } else {
+            #expect(task.errorCode == "modelRecovery.space")
+            #expect(task.errorArguments?["systemCode"] == String(ENOSPC))
+            #expect(plan.actions == [.retry] && plan.recommended == .retry)
+        }
+        try await library.pauseQueue()
+        await model.refresh()
+        let oldScope = try #require(model.accessScope(for: task))
+        checks.begin(oldScope)
+        await model.continueTask(task, queueOnly: true)
+        let current = try #require(model.snapshot?.downloads.last)
+        #expect(current.id != task.id && current.state == .queued)
+        checks.finish(oldScope, current: model.accessScope(for: task), outcome: .verified)
+        #expect(checks.result(for: oldScope) == nil)
+        let history = model.downloadRecovery(for: task, checks: checks)
+        #expect(history.actions.isEmpty && history.recommended == nil && model.accessScope(for: task) == nil)
+        await model.deleteTask(task, cleanupPartial: false)
+        #expect(model.snapshot?.downloads == [task, current])
+        try await library.shutdown()
+    }
+
     @Test func downloadManagerButtonsPreserveQueueScopeAndDrainPresentation() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent("ManagerCommands-" + UUID().uuidString)
@@ -733,7 +851,7 @@ extension ModelLibraryPresentationTests {
         for _ in 0..<500 { if await transfer.started { break }; await Task.yield() }
         await model.refresh()
         let active = try #require(model.snapshot?.downloads.last)
-        let pause = Task { await model.pauseTask(active.id) }
+        let pause = Task { await model.pauseTask(active) }
         for _ in 0..<500 { if model.pendingActions[active.resourceID.modelID] != nil { break }; await Task.yield() }
         if case .pausing? = model.pendingActions[active.resourceID.modelID] { } else { Issue.record("Pause must remain pending until the transfer drains") }
         #expect(model.pendingDownloadAction(for: stopped) == nil)
@@ -826,7 +944,7 @@ extension ModelLibraryPresentationTests {
 }
 
 extension ModelLibraryPresentationTests {
-    @Test(arguments: ["forward", "reverse", "retry", "cancel"])
+    @Test(arguments: ["forward", "reverse", "retry", "cancel", "stale"])
     func lastCompletionAcrossTwoAcquisitionsIsDrainedWithoutPolling(order: String) async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("QualityBinding-" + UUID().uuidString)
@@ -857,9 +975,25 @@ extension ModelLibraryPresentationTests {
         }
         let first = try #require(model.snapshot?.downloads.first { $0.catalogID == entries[0].id })
         let second = try #require(model.snapshot?.downloads.first { $0.catalogID == entries[1].id })
+        if order == "stale" {
+            try await library.pauseDownload(first.id, expected: .init(first))
+            let paused = await library.snapshot().downloads[0]
+            let next = try await library.continueDownload(first.id, expectedGeneration: paused.generation,
+                                                          queueOnly: true, expected: .init(paused))
+            #expect(first.id == next.id && first.generation != next.generation)
+            await model.cancelTask(first, keepPartial: true)
+            #expect(model.errorCode == "model.failure.downloadTaskChanged")
+            await model.pauseTask(first)
+            #expect(model.errorCode == "model.failure.downloadTaskChanged")
+            await model.deleteTask(first, cleanupPartial: true)
+            #expect(model.errorCode == "model.failure.downloadTaskChanged")
+            #expect(await library.snapshot().downloads == [next, second])
+            #expect(await transfer.count == 0)
+            model.clearError()
+        }
         if order == "reverse" { try await library.moveWaitingDownload(second.id, before: first.id) }
         if order == "retry" { await transfer.failOnce() }
-        if order == "cancel" { await model.cancelTask(first.id, keepPartial: true) }
+        if order == "cancel" { await model.cancelTask(first, keepPartial: true) }
         model.isPresented = false; model.clearSelectionContext()
         try await library.resumeQueue()
         await gate.open()
@@ -899,15 +1033,20 @@ extension ModelLibraryPresentationTests {
         }
         model.isPresented = true
         firstCurrent = false
+        let identityA = try #require(entries[0].workflowIdentity)
+        #expect(!model.isAwaitingExplicitReturn(identityA))
         #expect(model.returnTarget(for: a) == nil)
         await model.confirmReturn(a)
         #expect(!entered && bound.isEmpty)
         #expect(model.returnTarget(for: b) == "B")
+        let identityB = try #require(entries[1].workflowIdentity)
+        #expect(model.isAwaitingExplicitReturn(identityB))
         firstCurrent = true
         #expect(model.returnTarget(for: a) == (order == "cancel" ? nil : "A"))
         await model.confirmReturn(b)
         #expect(bound == [second.resourceID.modelID])
         #expect(model.returnTarget(for: b) == nil)
+        #expect(!model.isAwaitingExplicitReturn(identityB))
         model.isPresented = true
         await model.confirmReturn(a)
         if order == "cancel" {
@@ -971,6 +1110,9 @@ extension ModelLibraryPresentationTests {
         let queued = try #require(model.snapshot?.downloads.last)
         #expect(queued.resourceID == task.resourceID && queued.state == .queued)
         #expect(queued.postAction == (clearHistory ? .filesOnly : .register))
+        await model.continueResource(resource)
+        #expect(model.errorCode == "model.failure.downloadTaskChanged")
+        #expect(model.snapshot?.downloads.last == queued)
         let requests = await transfer.count
         #expect(!model.queueIsRunning && requests == 0)
         try await library.shutdown()

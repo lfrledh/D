@@ -3,6 +3,7 @@ import DWorkbench
 import DInference
 import Foundation
 import Observation
+import Synchronization
 import SwiftUI
 
 /// Native presentation for the model library. The actor owns installation tasks and leases;
@@ -47,7 +48,8 @@ public final class ModelLibraryModel {
         workspace = "downloads"; isPresented = true
     }
     func confirmAcquisition(requestID: UUID, entries: [ModelCatalogEntry], register: Bool, useTarget: Bool, queueOnly: Bool? = nil,
-                            didChooseTarget: () -> Void = {}) async {
+                            credentialVersion: UUID? = nil, didChooseTarget: () -> Void = {}) async {
+        guard credentialVersion == nil || credentialVersion == downloadCredentialVersion else { return }
         let intent = queueOnly ?? snapshot?.holdsNewDownloads
         guard acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, globalOperation == nil, !isChoosingLocation else { return }
         guard let request = acquisitionRequest, request.id == requestID else { return }
@@ -65,8 +67,8 @@ public final class ModelLibraryModel {
                 errorMessage = managementText("targetChanged", "选用目标或配置已改变，资源保留。"); errorCode = "modelManagement.targetChanged"
                 return
             }
-            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, targetTitle: target.title, isCurrent: target.isCurrent, bind: target.bind)
-        } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true, queueOnly: intent) }
+            accepted = await prepareNode(operationID: target.operationID, identity: target.identity, prepareAfterDownload: true, queueOnly: intent, credentialVersion: credentialVersion, targetTitle: target.title, isCurrent: target.isCurrent, bind: target.bind)
+        } else { accepted = await enqueue(entries.map(\.id), register: register, prepareAfterDownload: true, queueOnly: intent, credentialVersion: credentialVersion) }
         if accepted, errorMessage == nil, acquisitionRequest?.id == requestID {
             // Reopening the picker would create a new navigation intent before
             // the pending task can return to its original draft.
@@ -267,7 +269,8 @@ public final class ModelLibraryModel {
             case "model.failure.otherLibraryLocation": "modelRecovery.foreign"
             case "modelManagement.insufficientSpace": "modelRecovery.spaceDetails"
             case "model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch": "modelRecovery.digest"
-            case "modelManagement.local.missingComponent": "modelRecovery.missing"
+            case "modelManagement.local.missingComponent":
+                arguments["file"] == nil || arguments["file"] == "—" ? "modelRecovery.missing" : key
             case "model.failure.queueStateSaveFailed": "modelRecovery.queue"
             case "project.failure.alreadyExists": "modelRecovery.exists"
             default: key
@@ -302,6 +305,15 @@ public final class ModelLibraryModel {
             } else {
                 safe[name] = "—"
             }
+        }
+        // Only repeat a pair that belongs to the same bundled catalog entry.
+        // Free-form filenames and values from external diagnostics stay private.
+        if key == "modelManagement.local.missingComponent",
+           let title = arguments["model"], let file = arguments["file"],
+           let entries = try? ModelCatalog.entries(),
+           entries.contains(where: { $0.title == title && $0.files.contains { $0.path == file } }) {
+            safe["model"] = title
+            safe["file"] = file
         }
         if let space {
             safe["required"] = formatBytes(space.required)
@@ -519,6 +531,10 @@ public final class ModelLibraryModel {
     }
     private var pendingReturns: [UUID: ReturnIntent] = [:]
 
+    func isAwaitingExplicitReturn(_ identity: String) -> Bool {
+        pendingReturns.values.contains { $0.target.identity == identity && $0.target.isCurrent() }
+    }
+
     // Queue dispatch changes generation and attempt. Capture the published owner
     // independently of node preparation, which may already have reported failure.
     private func reconcileReturns(_ current: ModelLibrarySnapshot) {
@@ -646,8 +662,7 @@ public final class ModelLibraryModel {
     /// Resource bytes are a live view of the current file, not a frozen history
     /// counter. Never project a later download onto an older task row.
     func currentDownloadResource(for task: ModelDownloadTask) -> ModelResource? {
-        guard let current = snapshot?.downloads.last(where: { $0.resourceID == task.resourceID }),
-              current.id == task.id, current.attemptID == task.attemptID, current.generation == task.generation,
+        guard snapshot?.downloads.last(where: { $0.resourceID == task.resourceID }) == task,
               let resource = snapshot?.resources.first(where: { $0.id == task.resourceID }),
               resource.control.downloadOwner?.matches(task) == true,
               resource.control.fileState != .deleted else { return nil }
@@ -683,6 +698,119 @@ public final class ModelLibraryModel {
               (resource.control.retryNotBefore ?? .distantPast) <= now else { return false }
         return resource.record.storage == .managed &&
             [.partial, .invalid, .unchecked].contains(resource.control.fileState)
+    }
+
+    struct AccessScope: Equatable {
+        let catalogID: String
+        let credentialVersion: UUID
+        let request: UUID?
+        let owner: ModelDownloadOwnership?
+    }
+
+    // The scope is captured when rendering the action. Both successful checks
+    // and failures must match it again on delivery and on every subsequent read.
+    struct AccessChecks {
+        enum Outcome: Equatable {
+            case verified
+            case failed(Recovery)
+        }
+        private var results: [String: (AccessScope, Outcome)] = [:]
+        private(set) var checking: AccessScope?
+
+        func result(for scope: AccessScope?) -> Outcome? {
+            guard let scope, let (captured, outcome) = results[scope.catalogID], captured == scope else { return nil }
+            return outcome
+        }
+        mutating func begin(_ scope: AccessScope) {
+            results[scope.catalogID] = nil
+            checking = scope
+        }
+        mutating func finish(_ scope: AccessScope, current: AccessScope?, outcome: Outcome?) {
+            guard checking == scope else { return }
+            checking = nil
+            guard current == scope, let outcome else { return }
+            results[scope.catalogID] = (scope, outcome)
+        }
+    }
+
+    func accessScope(for task: ModelDownloadTask) -> AccessScope? {
+        guard globalOperation != .choosingCredential, task.state == .failed || task.state == .waitingRetry,
+              currentDownloadResource(for: task) != nil else { return nil }
+        return .init(catalogID: task.catalogID, credentialVersion: downloadCredentialVersion,
+                     request: nil, owner: .init(task))
+    }
+
+    func accessScope(for entry: ModelCatalogEntry, requestID: UUID) -> AccessScope? {
+        guard globalOperation != .choosingCredential, acquisitionRequest?.id == requestID,
+              acquisitionRequest?.target?.isCurrent() != false, acquisitionCatalog.contains(entry) else { return nil }
+        return .init(catalogID: entry.id, credentialVersion: downloadCredentialVersion,
+                     request: requestID, owner: nil)
+    }
+
+    enum DownloadAction: Equatable {
+        case retry, restart, retryRegistration, setToken, checkAccess, requestAccess(URL)
+    }
+    struct DownloadRecovery {
+        let actions: [DownloadAction]
+        var recommended: DownloadAction? { actions.first }
+        init(_ choices: [DownloadAction] = []) { actions = Array(choices.prefix(2)) }
+    }
+
+    func accessRecovery(entry: ModelCatalogEntry, code: String?, checking: Bool) -> DownloadRecovery {
+        guard !checking, globalOperation == nil, !isChoosingLocation, !entry.files.isEmpty,
+              WorkbenchModelAvailability.offers(catalogID: entry.id) else { return .init() }
+        if code == "modelManagement.accessError.invalidSource" { return .init() }
+        if code == "modelManagement.accessError.sourceNetwork" || code == "modelManagement.accessError.tokenNetwork" {
+            return .init([.checkAccess])
+        }
+        var actions: [DownloadAction] = []
+        let approval = entry.acquisitionDisclosure?.access == .sourceWebsiteApproval
+        let token = entry.files.contains { $0.source != .githubRaw } && canChangeDownloadCredential
+        let rejected = ["model.failure.credentialFileInvalid", "modelManagement.accessError.tokenRejected",
+                        "modelManagement.accessError.keychainRead", "modelManagement.accessError.invalidFormat"].contains(code ?? "")
+        if approval, !rejected, !downloadCredentialConnected || code != nil,
+           let url = URL(string: "https://huggingface.co/" + entry.repository) {
+            actions.append(.requestAccess(url))
+        }
+        if token && (!downloadCredentialConnected || rejected || (!approval && code != nil)) { actions.append(.setToken) }
+        if downloadCredentialConnected || entry.acquisitionDisclosure?.access != .readToken { actions.append(.checkAccess) }
+        if token && !actions.contains(.setToken) { actions.append(.setToken) }
+        return .init(actions)
+    }
+
+    func downloadRecovery(for task: ModelDownloadTask, checks: AccessChecks) -> DownloadRecovery {
+        guard let resource = currentDownloadResource(for: task),
+              let entry = acquisitionCatalog.first(where: { $0.id == task.catalogID }),
+              !queueCommandPending, pendingDownloadAction(for: task) == nil,
+              !isChoosingLocation, globalOperation == nil, task.preparationRunning != true else { return .init() }
+        let connected = snapshot?.connectedRootID != nil
+        if task.state == .completed {
+            guard connected, task.postAction == .register, task.postActionError != nil,
+                  resource.control.automaticRegistrationRevoked != true, !hasActiveWork,
+                  task.hasPreparationConsent || (resource.record.registrationState != .registered &&
+                                                 resource.record.state != .preparationRequired) else { return .init() }
+            return .init([.retryRegistration])
+        }
+        guard let scope = accessScope(for: task) else { return .init() }
+        let result = checks.result(for: scope)
+        let code = task.errorCode ?? ""
+        let space = task.spaceFailure != nil || task.errorArguments?["systemCode"] == String(ENOSPC) ||
+            ["modelRecovery.space", "modelManagement.insufficientSpace", "model.failure.insufficientSpaceBytes"].contains(code)
+        if !space, result != .verified,
+           ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid",
+            "modelManagement.accessError.sourceRejected", "modelManagement.accessError.tokenRejected",
+            "modelManagement.accessError.keychainRead"].contains(code) {
+            var reason = code
+            if case .failed(let failure) = result { reason = failure.key }
+            return accessRecovery(entry: entry, code: reason, checking: checks.checking == scope)
+        }
+        guard connected, canContinueDownload(task) else { return .init() }
+        if !space, !hasActiveWork, resource.record.activeLeaseCount == 0,
+           ["model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch",
+            "model.failure.downloadFileChanged"].contains(code) {
+            return .init([.retry, .restart])
+        }
+        return .init([.retry])
     }
 
     public var queueIsRunning: Bool { snapshot?.queueState == .running && snapshot?.queueError == nil }
@@ -830,8 +958,12 @@ public final class ModelLibraryModel {
             await apply(updated)
         }
     }
+    private(set) var downloadCredentialVersion = UUID()
+
     private func apply(_ updated: ModelLibrarySnapshot) async {
+        let version = await library.downloadCredentialVersion
         guard updated.revision >= (snapshot?.revision ?? 0) else { return }
+        if downloadCredentialVersion != version { downloadCredentialVersion = version }
         if snapshot != updated { snapshot = updated }
         let states = updated.records.map { "\($0.id):\($0.state.rawValue):\($0.availability.rawValue):\($0.registrationState.rawValue)" }.sorted()
         if installationStates != states { installationStates = states }
@@ -1357,10 +1489,16 @@ extension ModelLibraryModel {
         loadInventory()
     }
     public func move(_ id: UUID, by offset: Int) async {
+        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
+        await move(task, by: offset)
+    }
+    func move(_ task: ModelDownloadTask, by offset: Int) async {
+        guard currentDownloadResource(for: task) != nil else { return }
+        let id = task.id
         let waiting = snapshot?.downloads.filter { $0.state == .queued && $0.attempts == 0 } ?? []
         guard let index = waiting.firstIndex(where: { $0.id == id }), waiting.indices.contains(index + offset) else { return }
         let before = offset < 0 ? waiting[index - 1].id : (index + 2 < waiting.count ? waiting[index + 2].id : nil)
-        await command { try await self.library.moveWaitingDownload(id, before: before) }
+        await command { try await self.library.moveWaitingDownload(id, before: before, expected: .init(task)) }
     }
     public func reverify(_ resource: ModelResource) async {
         await command { try await self.library.reverifyResource(resource.id, preparedValidator: self.preparedValidator) }
@@ -1386,12 +1524,12 @@ extension ModelLibraryModel {
     func setAsideACERecoveryRecord(_ confirmation: ModelACESetAsideConfirmation) async {
         await command { try await self.library.setAsideACERecoveryRecord(confirmation) }
     }
-    @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil) async -> Bool {
+    @discardableResult public func enqueue(_ entries: [String], register: Bool, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, credentialVersion: UUID? = nil) async -> Bool {
         guard pendingCatalogIDs.isEmpty, let root = snapshot?.connectedRootID else { return false }
         pendingCatalogIDs.formUnion(entries)
         defer { pendingCatalogIDs.subtract(entries) }
         await command {
-            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root)
+            let tasks = try await self.library.enqueueDownloads(entries, postAction: register ? .register : .filesOnly, startIfIdle: true, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root, credentialVersion: credentialVersion)
             self.selectedTask = tasks.first?.id
         }
         return errorMessage == nil
@@ -1405,7 +1543,7 @@ extension ModelLibraryModel {
         return matches.count == 1 ? matches.first : nil
     }
 
-    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, targetTitle: String? = nil,
+    @discardableResult func prepareNode(operationID: String, identity: String, prepareAfterDownload: Bool = false, queueOnly: Bool? = nil, credentialVersion: UUID? = nil, targetTitle: String? = nil,
                      isCurrent: @escaping @MainActor () -> Bool,
                      bind: @escaping @MainActor (ModelID, @escaping @MainActor () -> Bool) async throws -> Void) async -> Bool {
         guard isCurrent(), !preparingNodeIdentities.contains(identity) else { return false }
@@ -1431,7 +1569,7 @@ extension ModelLibraryModel {
                   intendedRoot == nil || root == intendedRoot else { return false }
             // The original queue/post-action remains authoritative. An existing
             // files-only task is not silently rewritten by enqueueDownloads.
-            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root)
+            let tasks = try await library.enqueueDownloads([entry.id], postAction: .register, prepareAfterDownload: prepareAfterDownload, confirmedQueueOnly: queueOnly, expectedRoot: root, credentialVersion: credentialVersion)
             let current = await library.snapshot()
             let candidates = current.resources.filter {
                 $0.record.catalogID == entry.id && $0.record.revision == entry.revision
@@ -1542,41 +1680,54 @@ extension ModelLibraryModel {
             self.preparationNoticeKey = nil
         }
     }
-    private func revokeNodePreparation(_ resource: ModelResourceID) {
-        for (id, intent) in pendingReturns where intent.resourceID == resource ||
-            snapshot?.downloads.first(where: { $0.id == id })?.preparedResourceID == resource {
-            pendingReturns[id] = nil
+    private func retiring(_ resource: ModelResource, operation: () async throws -> Void) async throws {
+        let requests = nodePreparations.filter { $0.value.resource == resource.id }
+        let returns = pendingReturns.filter { id, intent in
+            intent.resourceID == resource.id ||
+                snapshot?.downloads.first(where: { $0.id == id })?.preparedResourceID == resource.id
         }
-        nodePreparationRevocations[resource, default: 0] &+= 1
-        for (identity, request) in nodePreparations where request.resource == resource {
-            nodePreparations[identity] = nil; preparingNodeIdentities.remove(identity)
+        try await operation()
+        for (id, intent) in returns where pendingReturns[id]?.token == intent.token { pendingReturns[id] = nil }
+        nodePreparationRevocations[resource.id, default: 0] &+= 1
+        for (identity, request) in requests where nodePreparations[identity]?.token == request.token {
+            nodePreparations[identity] = nil
+            preparingNodeIdentities.remove(identity)
         }
         if let snapshot { updateNodePreparationPresentation(snapshot) }
     }
     public func unregisterResource(_ resource: ModelResource) async {
-        revokeNodePreparation(resource.id)
-        await command { try await self.library.unregister(resource.record.id); self.preparationNoticeKey = "modelManagement.unregisteredReceipt" }
+        await command {
+            try await self.retiring(resource) {
+                try await self.library.unregister(resource.record.id, expected: resource)
+            }
+            self.preparationNoticeKey = "modelManagement.unregisteredReceipt"
+        }
     }
     func localFileSpace(_ selection: ModelLocalFileSelection) async throws -> ModelFileSpace? { try await library.localFileSpace(selection) }
     public func clearRebuildableModelFiles(_ resource: ModelResource) async {
-        await command { try await self.library.clearRebuildableModelFiles(resource.id) }
+        await command { try await self.library.clearRebuildableModelFiles(resource.id, expected: resource) }
     }
     public func deleteResource(_ resource: ModelResource) async {
-        revokeNodePreparation(resource.id)
-        await command { try await self.library.deleteOwnedCopy(resource.id); self.preparationNoticeKey = "modelManagement.deletedReceipt" }
+        await command {
+            try await self.retiring(resource) {
+                try await self.library.deleteOwnedCopy(resource.id, expected: resource)
+            }
+            self.preparationNoticeKey = "modelManagement.deletedReceipt"
+        }
     }
     public func continueResource(_ resource: ModelResource) async {
         if resource.control.requiresTokenizerUpgrade == true, resource.control.role != .execution {
             await perform(.resuming, id: resource.record.id) {
-                self.selectedTask = try await self.library.continueWanTokenizerUpgrade(resource.id).id
+                self.selectedTask = try await self.library.continueWanTokenizerUpgrade(resource.id, expected: resource).id
             }
             return
         }
-        if let task = snapshot?.downloads.last(where: { $0.resourceID == resource.id }) { await continueTask(task) }
+        if let owner = resource.control.downloadOwner,
+           let task = snapshot?.downloads.last(where: { owner.matches($0) }) { await continueTask(task) }
     }
-    public func continueTask(_ task: ModelDownloadTask, queueOnly: Bool? = nil) async {
+    public func continueTask(_ task: ModelDownloadTask, queueOnly: Bool? = nil, credentialVersion: UUID? = nil) async {
         await perform(task.state == .failed ? .retrying : .resuming, id: task.resourceID.modelID) {
-            let next = try await self.library.continueDownload(task.id, expectedGeneration: task.generation, queueOnly: queueOnly)
+            let next = try await self.library.continueDownload(task.id, expectedGeneration: task.generation, queueOnly: queueOnly, expected: .init(task), credentialVersion: credentialVersion)
             if next.id != task.id {
                 let current = await self.library.snapshot()
                 self.transferReturn(from: task, to: next, in: current)
@@ -1585,9 +1736,27 @@ extension ModelLibraryModel {
         }
     }
     public func retryRegistration(_ task: ModelDownloadTask) async {
-        await perform(.retrying, id: task.resourceID.modelID) { try await self.library.retryDownloadRegistration(task.id, expectedGeneration: task.generation) }
+        await perform(.retrying, id: task.resourceID.modelID) {
+            let committed = Mutex<ModelDownloadOwnership?>(nil)
+            let token = self.pendingReturns[task.id]?.token
+            defer {
+                // The queue can publish the new owner and then fail to start
+                // preparation. Follow precisely our durable attempt in either case.
+                if let token, self.pendingReturns[task.id]?.token == token,
+                   self.pendingReturns[task.id]?.owner?.matches(task) == true,
+                   let owner = committed.withLock({ $0 }) {
+                    self.pendingReturns[task.id]?.owner = owner
+                }
+            }
+            try await self.library.retryDownloadRegistration(task.id, expectedGeneration: task.generation,
+                                                              expected: .init(task)) { next in
+                committed.withLock { $0 = ModelDownloadOwnership(next) }
+            }
+        }
     }
-    public func restartTask(_ task: ModelDownloadTask) async {
+    public func restartTask(_ task: ModelDownloadTask, credentialVersion: UUID? = nil) async {
+        let version = credentialVersion ?? downloadCredentialVersion
+        guard version == downloadCredentialVersion else { return }
         guard pendingActions[task.resourceID.modelID] == nil, canContinueDownload(task),
               let resource = currentDownloadResource(for: task) else { return }
         let alert = NSAlert()
@@ -1596,7 +1765,8 @@ extension ModelLibraryModel {
         alert.addButton(withTitle: managementText("restartButton")); alert.addButton(withTitle: managementText("keepProgress"))
         guard await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, destructiveIndices: [0]) == .alertFirstButtonReturn else { return }
         await perform(.restarting, id: task.resourceID.modelID) {
-            try await self.library.restartDownload(task.id, expectedGeneration: task.generation)
+            try await self.library.restartDownload(task.id, expectedGeneration: task.generation,
+                                                   expected: .init(task), credentialVersion: version)
             let current = await self.library.snapshot()
             let rows = current.downloads.filter { $0.resourceID == task.resourceID }
             guard rows.dropLast().last?.id == task.id, let next = rows.last else { return }
@@ -1606,22 +1776,59 @@ extension ModelLibraryModel {
     }
     public func pauseTask(_ id: UUID) async {
         guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
-        await perform(.pausing, id: task.resourceID.modelID) { try await self.library.pauseDownload(id) }
+        await pauseTask(task)
+    }
+    func pauseTask(_ task: ModelDownloadTask) async {
+        await perform(.pausing, id: task.resourceID.modelID) {
+            try await self.library.pauseDownload(task.id, expected: .init(task))
+        }
+    }
+
+    // A rejection must keep the target. A successful stop may have drained for
+    // some time, so remove only the requests captured before that suspension.
+    private func stoppingDownload(_ task: ModelDownloadTask, operation: () async throws -> Void) async throws {
+        let requests = nodePreparations.filter { $0.value.resource == task.resourceID }
+        let token = pendingReturns[task.id]?.token
+        try await operation()
+        if pendingReturns[task.id]?.token == token { pendingReturns[task.id] = nil }
+        nodePreparationRevocations[task.resourceID, default: 0] &+= 1
+        for (identity, request) in requests where nodePreparations[identity]?.token == request.token {
+            nodePreparations[identity] = nil
+            preparingNodeIdentities.remove(identity)
+        }
     }
     public func deleteTask(_ task: ModelDownloadTask, cleanupPartial: Bool) async {
-        if currentDownloadResource(for: task) != nil, !task.state.isTerminal || cleanupPartial {
-            revokeNodePreparation(task.resourceID)
+        await perform(.removing, id: task.resourceID.modelID) {
+            func remove() async throws {
+                try await self.library.deleteDownload(task.id, expectedGeneration: task.generation,
+                                                      cleanupPartial: cleanupPartial, expected: .init(task))
+            }
+            if !task.state.isTerminal || cleanupPartial { try await self.stoppingDownload(task, operation: remove) }
+            else { try await remove() }
         }
-        await perform(.removing, id: task.resourceID.modelID) { try await self.library.deleteDownload(task.id, expectedGeneration: task.generation, cleanupPartial: cleanupPartial) }
     }
     public func cancelTask(_ id: UUID, keepPartial: Bool) async {
-        guard let task = snapshot?.downloads.first(where: { $0.id == id }), (!task.state.isTerminal || task.preparationRunning == true),
-              currentDownloadResource(for: task) != nil else { return }
-        revokeNodePreparation(task.resourceID)
-        await perform(.stopping, id: task.resourceID.modelID) { try await self.library.cancelDownload(id, keepPartial: keepPartial) }
+        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
+        await cancelTask(task, keepPartial: keepPartial)
+    }
+    func cancelTask(_ task: ModelDownloadTask, keepPartial: Bool) async {
+        guard !task.state.isTerminal || task.preparationRunning == true else { return }
+        await perform(.stopping, id: task.resourceID.modelID) {
+            try await self.stoppingDownload(task) {
+                try await self.library.cancelDownload(task.id, keepPartial: keepPartial, expected: .init(task))
+            }
+        }
     }
     public func clearTask(_ id: UUID) async {
-        await command { try await self.library.clearDownloadHistory([id]); self.preparationNoticeKey = "modelManagement.clearedReceipt" } }
+        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
+        await clearTask(task)
+    }
+    func clearTask(_ task: ModelDownloadTask) async {
+        await command {
+            try await self.library.clearDownloadHistory([task.id], expected: .init(task))
+            self.preparationNoticeKey = "modelManagement.clearedReceipt"
+        }
+    }
     public func pauseQueue() async {
         guard !queueCommandPending else { return }; queueCommandPending = true
         defer { queueCommandPending = false }
@@ -1641,8 +1848,9 @@ extension ModelLibraryModel {
         return saved == 0 ? entry.totalBytes : nil
     }
     public func moveNext(_ id: UUID) async {
+        guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }
         let next = snapshot?.downloads.first { $0.id != id && $0.state == .queued && $0.attempts == 0 }?.id
-        await command { try await self.library.moveWaitingDownload(id, before: next) }
+        await command { try await self.library.moveWaitingDownload(id, before: next, expected: .init(task)) }
     }
     /// Returns true after a saved-child retry or a reported failure. A false
     /// result asks the caller to present the shared file-use confirmation form.
