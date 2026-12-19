@@ -177,6 +177,40 @@ import Testing
         #expect(model.currentSelectionTitle == "Project / Flow / Named node")
         isCurrent = false; #expect(model.currentSelectionTitle == nil && calls == 0)
         model.presentManagement(); #expect(model.selectionTitle == nil && model.selectionAction == nil)
+        // A queued action may run after dismissal and presentation of an
+        // identical target. Project / graph identity alone cannot detect this.
+        model.presentSelection { _ in calls += 1 }
+        let first = try #require(model.selectionAction)
+        model.isPresented = false
+        model.presentSelection { _ in calls += 10 }
+        let second = try #require(model.selectionAction)
+        await first(ModelID())
+        #expect(calls == 0)
+        await second(ModelID())
+        #expect(calls == 10)
+        model.presentManagement()
+        await second(ModelID())
+        #expect(calls == 10)
+
+        // Re-enter while the installation is being validated. Neither the
+        // preference commit nor dismissal belongs to the new presentation.
+        let generation = UUID()
+        model.presentSelection(generation: generation) { [weak model] _ in
+            guard let model else { return }
+            #expect(model.ownsSelection(generation))
+            model.isPresented = false
+            model.presentSelection { _ in calls += 100 }
+            await Task.yield()
+            guard model.ownsSelection(generation) else { return }
+            calls += 1
+            model.isPresented = false
+        }
+        let pending = try #require(model.selectionAction)
+        await pending(ModelID())
+        #expect(model.isPresented && calls == 10)
+        await model.selectionAction?(ModelID())
+        #expect(calls == 110)
+        model.presentManagement()
         try await library.shutdown()
     }
 

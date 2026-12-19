@@ -498,14 +498,14 @@ public struct DualWorkbenchView: View {
         let token = UUID()
         quickSelectionToken = token
         func current() -> Bool {
-            !Task.isCancelled && quickSelectionToken == token && library.isPresented &&
+            quickSelectionToken == token && library.ownsSelection(token) &&
                 !quickOwnerIsChanging && selectionModel.projectSession === owner && owner.currentStore === store &&
                 temporary == usesTemporaryChat && quick === controller &&
                 controller.modelSelectionGeneration == generation && controller.draft == selectedDraft &&
                 chat?.state.selectedSessionID == selectedChatID && quickModelIdentity == selectedIdentity &&
                 chat?.selectedSession?.configuration == selectedConfiguration && navigationIntent == intent && entry == sourceEntry
         }
-        library.presentSelection(selected: owner.workflowInstallationID(for: quickModelIdentity), identity: expectedIdentity, allowsReselectingCurrent: preservingConfiguration) { id in
+        library.presentSelection(generation: token, selected: owner.workflowInstallationID(for: quickModelIdentity), identity: expectedIdentity, allowsReselectingCurrent: preservingConfiguration) { id in
             do {
                 guard current() else {
                     throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged")
@@ -529,7 +529,9 @@ public struct DualWorkbenchView: View {
                 else if controller.category == .image, pendingPicture != nil { applyPicturePrompt() }
                 returnToLibrary = false; library.isPresented = false
                 await refreshLibrary(checkModels: false)
-            } catch is CancellationError { } catch { library.report(error, context: library.managementText("operationFailed")) }
+            } catch is CancellationError { } catch {
+                if library.ownsSelection(token) { library.report(error, context: library.managementText("operationFailed")) }
+            }
         }
         let targetName = controller.category == .text && controller.textPresentation == .chat
             ? (chat?.selectedSession.map { $0.title.isEmpty ? workflowText(language, "quick.textWorkspace.newConversation") : $0.title } ?? CommonText.chat.text(language))
@@ -537,6 +539,7 @@ public struct DualWorkbenchView: View {
         let targetTitle = workspaceDisplayName(selectionModel) + " · " + CommonText.quickGeneration.text(language) + " · " + targetName
         library.captureSelectionPresentation(targetTitle, isCurrent: current)
         library.configurationSelectionAction = { item in
+            guard library.ownsSelection(token) else { return }
             do {
                 guard current(), expectedIdentity == nil || item.identity == expectedIdentity,
                       item.selectable, try owner.modelInventoryConfigurations().contains(item),

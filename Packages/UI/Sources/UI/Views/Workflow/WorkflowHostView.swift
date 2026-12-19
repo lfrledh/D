@@ -240,21 +240,26 @@ struct WorkflowHostView: View {
         guard let target = controller.modelSelectionTarget(), target.kind == kind else { return }
         if let library {
             let owner = model.projectSession
-            library.presentSelection { id in
+            let token = UUID()
+            library.presentSelection(generation: token) { id in
                 do {
                     guard model.projectSession === owner else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     let choice = try await owner.selectWorkflowInstallation(id: id) { choice in
+                        guard library.ownsSelection(token) else { throw CancellationError() }
                         guard model.projectSession === owner else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
                         try owner.checkWorkflowModelSelection(target: target, controller: controller)
                         try target.validateSelection(choice.id)
                         guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     }
+                    guard library.ownsSelection(token), model.projectSession === owner else { return }
                     try owner.checkWorkflowModelSelection(target: target, controller: controller)
                     guard choice.kind == kind else { throw WorkflowIssue(library.managementText("wrongKind", "此模型与目标节点类型不符。"), code: "modelManagement.wrongKind") }
                     controller.bindModel(choice.id, to: target)
                     library.isPresented = false
-                } catch { library.report(error, context: "Model selection") }
+                } catch is CancellationError { } catch {
+                    if library.ownsSelection(token) { library.report(error, context: "Model selection") }
+                }
             }
             let targetName = controller.graph?.nodes.first { $0.id == target.nodeID }.map { WorkflowHumanPresentation.name($0, in: controller.graph?.nodes ?? []) } ?? library.managementText("unknown", "未知")
             let targetTitle = (model.manifest?.name ?? "D") + " · " + ([controller.rootGraph?.name, controller.bodyPath.isEmpty ? nil : controller.graph?.name].compactMap { $0 }.joined(separator: " / ")) + " · " + targetName
@@ -263,6 +268,7 @@ struct WorkflowHostView: View {
                 do { try owner.checkWorkflowModelSelection(target: target, controller: controller); return true } catch { return false }
             }
             library.configurationSelectionAction = { item in
+                guard library.ownsSelection(token) else { return }
                 do {
                     guard model.projectSession === owner,
                           item.selectable, try owner.modelInventoryConfigurations().contains(item),

@@ -134,6 +134,9 @@ public final class ModelLibraryModel {
     @ObservationIgnored private var selectionGeneration = UUID()
     @ObservationIgnored private var selectionIsCurrent: (() -> Bool)?
     var currentSelectionTitle: String? { selectionIsCurrent?() == true ? selectionTitle : nil }
+    func ownsSelection(_ generation: UUID) -> Bool {
+        !Task.isCancelled && isPresented && selectionGeneration == generation
+    }
     func captureSelectionPresentation(_ title: String, isCurrent: @escaping () -> Bool) {
         selectionTitle = title; selectionIsCurrent = isCurrent
     }
@@ -1433,7 +1436,7 @@ extension ModelLibraryModel {
             let current: @MainActor () -> Bool = { [weak self] in
                 self?.isPresented == true && self?.selectionGeneration == generation && target.isCurrent()
             }
-            presentSelection(identity: target.identity) { [weak self] id in
+            presentSelection(generation: generation, identity: target.identity) { [weak self] id in
                 guard let self else { return }
                 guard self.selectionGeneration == generation, self.isPresented else { return }
                 guard current(), self.snapshot?.runnableResources(identity: target.identity).contains(where: { $0.record.id == id }) == true else {
@@ -1447,7 +1450,6 @@ extension ModelLibraryModel {
                     if self.selectionGeneration == generation, self.isPresented { self.report(error, context: self.managementText("operationFailed")) }
                 }
             }
-            selectionGeneration = generation
             captureSelectionPresentation(target.title, isCurrent: current)
         } else { presentManagement() }
         resourceSearch = entry.title; resourceFilter = "all"; selectedResource = resource?.id
@@ -1466,8 +1468,21 @@ extension ModelLibraryModel {
         do { readOnlyConfigurations = try inventoryProvider?() ?? [] } catch { report(error, context: managementText("operationFailed")) }
     }
     public func presentSelection(selected: ModelID? = nil, identity: String? = nil, allowsReselectingCurrent: Bool = false, action: @escaping @MainActor (ModelID) async -> Void) {
+        presentSelection(generation: UUID(), selected: selected, identity: identity,
+                         allowsReselectingCurrent: allowsReselectingCurrent, action: action)
+    }
+    // The action can be queued before dismissal, then start after another
+    // selection opened for the same node. Own the presentation as well as the node.
+    func presentSelection(generation: UUID, selected: ModelID? = nil, identity: String? = nil,
+                          allowsReselectingCurrent: Bool = false,
+                          action: @escaping @MainActor (ModelID) async -> Void) {
         clearSelectionContext(); workspace = "resources"; loadInventory()
-        selectionAction = action; selectionID = selected; selectionIdentity = identity
+        selectionGeneration = generation
+        selectionAction = { [weak self] id in
+            guard self?.ownsSelection(generation) == true else { return }
+            await action(id)
+        }
+        selectionID = selected; selectionIdentity = identity
         self.allowsReselectingCurrent = allowsReselectingCurrent; isPresented = true
     }
     public func importConfiguration(kind: WorkflowModelKind) async {
