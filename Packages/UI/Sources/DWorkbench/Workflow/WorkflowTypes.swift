@@ -199,6 +199,7 @@ public struct WorkflowArchive: Codable, Sendable, Equatable {
     static let supportedVersions = 1...4
     public var containerSubmissions: [WorkflowContainerSubmission]?
     public var assetCollection: WorkflowAssetCollection?
+    var quickCollections: [QuickCollectionRecord]?
     public var collectionRequests: [WorkflowAssetCollectionRequest]?
     public var batchStages: [WorkflowBatchStage]?
     public var tools: [WorkflowToolDefinition]?

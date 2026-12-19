@@ -164,6 +164,34 @@ public enum ProjectBackup {
         }
     }
 
+    // Validate all dependencies of a draft at the last publication boundary.
+    // The outer directory, manifest and completion stamp alone do not cover
+    // an in-place edit to a nested input or to quick-creation.json.
+    static func requireDraftArchive(_ plan: ProjectBackupPlan, at url: URL, seal: RecoverySeal) throws {
+        let root = try directory(url)
+        defer { Darwin.close(root) }
+        guard try RecoverySeal(root) == seal else { throw ProjectStoreError.externalModification }
+        var identities = [Identity]()
+        for input in plan.files {
+            try Task.checkCancellation()
+            let fd = try relativeFile(input.relativePath, in: root)
+            defer { Darwin.close(fd) }
+            let before = try identity(fd)
+            guard before.size == input.byteCount,
+                  try digestFile(fd, expectedSize: input.byteCount) == input.sha256,
+                  try identity(fd) == before else { throw ProjectStoreError.externalModification }
+            identities.append(before)
+        }
+        let now = try directory(url)
+        defer { Darwin.close(now) }
+        guard try RecoverySeal(now) == seal else { throw ProjectStoreError.externalModification }
+        for (input, expected) in zip(plan.files, identities) {
+            let fd = try relativeFile(input.relativePath, in: now)
+            defer { Darwin.close(fd) }
+            guard try identity(fd) == expected else { throw ProjectStoreError.externalModification }
+        }
+    }
+
     /// Match the particular backup just checked, including the selected file,
     /// after moving the old generation aside and before unlinking that file.
     static func requireArchived(_ pointer: WorkflowSnapshotPointer, at url: URL, seal: RecoverySeal) throws {

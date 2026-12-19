@@ -1351,7 +1351,7 @@ public final class ProjectSession {
             await access.release(lease)
             return
         }
-        guard FileManager.default.isWritableFile(atPath: lease.url.path) else {
+        guard WorkflowServices.canPublishExport(to: lease.url) else {
             invalidExportReason = .notWritable
             await access.release(lease)
             return
@@ -1365,7 +1365,7 @@ public final class ProjectSession {
     private nonisolated static func checkExportURL(_ url: URL, expected: String?) -> ExportInvalidReason? {
         guard let actual = try? WorkflowDirectoryIdentity.read(url) else { return .accessUnavailable }
         guard actual == expected else { return .differentDirectory }
-        return FileManager.default.isWritableFile(atPath: url.path) ? nil : .notWritable
+        return WorkflowServices.canPublishExport(to: url) ? nil : .notWritable
     }
 
     /// Probe persisted access without changing the destination of the active operation.
@@ -1424,18 +1424,18 @@ public final class ProjectSession {
     }
 
     public func selectWorkflowDestination(at url: URL, remember: Bool = false) async {
-        guard !isBusy, !isChangingProject, !closePending, let controller = workflow,
+        guard !Task.isCancelled, !isBusy, !isChangingProject, !closePending, let controller = workflow,
               controller.readOnlyReason == nil else { return }
         let token = UUID(), key = exportKey
         destinationIntent = token
         do {
             let lease = try await access.acquire(selected: url)
-            guard workflow === controller, token == destinationIntent, !isBusy, !isChangingProject,
+            guard !Task.isCancelled, workflow === controller, token == destinationIntent, !isBusy, !isChangingProject,
                   !closePending else { await access.release(lease); return }
             do {
                 guard key != nil, exportKey == key else { throw LocationAccess.AccessError.unavailable }
                 let identity = try WorkflowDirectoryIdentity.read(lease.url)
-                guard FileManager.default.isWritableFile(atPath: lease.url.path) else { throw LocationAccess.AccessError.unavailable }
+                guard WorkflowServices.canPublishExport(to: lease.url) else { throw LocationAccess.AccessError.unavailable }
                 if remember {
                     guard let key else { throw LocationAccess.AccessError.unavailable }
                     let grant = LocalExportGrant(name: lease.url.lastPathComponent, identity: identity, bookmark: lease.bookmark)
@@ -1451,7 +1451,7 @@ public final class ProjectSession {
                 await access.release(previous)
             } catch { await access.release(lease); throw error }
         } catch {
-            guard workflow === controller, token == destinationIntent else { return }
+            guard !Task.isCancelled, workflow === controller, token == destinationIntent else { return }
             report(error, context: "导出目录未能授权", contextCode: "state.context.exportFolderAccessFailed")
             if let errorMessage { controller.reportIssue(.init(errorMessage, code: errorCode, arguments: errorArguments)) }
         }

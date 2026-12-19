@@ -3280,7 +3280,7 @@ struct ChatWorkbenchView: View {
                owner === chat {
                 let alert = NSAlert()
                 alert.messageText = workflowText(language, "chat.recovery.verified")
-                if !receipt.needsReload && !receipt.independentFiles {
+                if !receipt.isDetached && !receipt.needsReload && !receipt.independentFiles {
                     alert.informativeText = workflowText(language, "chat.recovery.retireAtCapacity")
                     alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
                     alert.addButton(withTitle: workflowText(language, "quick.archive.remove"))
@@ -3296,8 +3296,15 @@ struct ChatWorkbenchView: View {
                     report(nil, for: sessionID)
                     return
                 }
-                alert.informativeText = workflowText(language, receipt.independentFiles
-                    ? "chat.recovery.separate" : "chat.recovery.reloadExplanation")
+                if receipt.isDetached {
+                    alert.informativeText = workflowText(language, "chat.recovery.detached")
+                    if receipt.independentFiles {
+                        alert.informativeText += "\n" + workflowText(language, "chat.recovery.filesOnly")
+                    }
+                } else {
+                    alert.informativeText = workflowText(language, receipt.independentFiles
+                        ? "chat.recovery.separate" : "chat.recovery.reloadExplanation")
+                }
                 alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
                 alert.addButton(withTitle: workflowText(language, "chat.recovery.reload"))
                 if alert.runModal() == .alertSecondButtonReturn, owner === chat {

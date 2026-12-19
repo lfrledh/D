@@ -868,7 +868,9 @@ struct ChatTests {
         try await chat.prepareForBackup(); try await sourceChat.prepareForBackup()
         try await store.close(); try await source.close()
     }
-    private func fixture(ownsPersonalMemory: Bool = false, personalMemoryProvider: @escaping @MainActor () -> ChatController? = { nil }, memoryCount: Int = 0, freeBytes: Int? = nil, preview: (@Sendable (ModelReference, TextRequest) async throws -> TextTemplatePreview)? = nil) async throws -> (ProjectStore, ChatFixtureEngine, ChatController) {
+    private func fixture(ownsPersonalMemory: Bool = false, personalMemoryProvider: @escaping @MainActor () -> ChatController? = { nil }, memoryCount: Int = 0, freeBytes: Int? = nil,
+                         publicationCheckpoint: (@Sendable (URL, WorkflowStoreCheckpoint) throws -> Void)? = nil,
+                         preview: (@Sendable (ModelReference, TextRequest) async throws -> TextTemplatePreview)? = nil) async throws -> (ProjectStore, ChatFixtureEngine, ChatController) {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("Chat-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -894,12 +896,17 @@ struct ChatTests {
             .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
         }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text", previewTextTemplate: preview)
         let controller = ChatController(store: store, ownsPersonalMemory: ownsPersonalMemory, personalMemoryProvider: personalMemoryProvider) {
-            WorkflowServices(store: store, session: runtime) { _, identity in
+            let service = WorkflowServices(store: store, session: runtime) { _, identity in
                 .init(identity: identity, reference: .init(directory: root, revision: identity),
                       backendID: "fixture.text", operationID: WorkflowModelRoutes.qwen35,
                       textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
                                             profile: TextExecutionCapability.qwen35VLMProfile))
             }
+            if let publicationCheckpoint {
+                let url = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+                service.publicationCheckpoint = { try publicationCheckpoint(url, $0) }
+            }
+            return service
         }
         await controller.load()
         return (store, engine, controller)
@@ -2036,6 +2043,139 @@ struct ChatTests {
         try await store.close(preserveExternalChanges: true)
     }
 
+    // An exported copy alone must not unblock close. Confirmation must let the
+    // ordinary ProjectSession path drain without writing either source file.
+    @Test func r5ConfirmedChatRescueAllowsProjectClose() async throws {
+        let suite = "D.Rescue." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let owner = ProjectSession(sessionFactory: { _ in
+            WorkbenchSession(engine: ChatFixtureEngine(), backendID: "fixture", status: {
+                .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
+            }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        }, settings: settings)
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        await owner.createProject(at: root.appendingPathComponent("Original.dproject"))
+        await owner.enableProjectQuick()
+        let chat = try #require(owner.chat)
+        let id = try chat.newSession(initialDraft: "saved")
+        try await chat.flush()
+        let url = chat.store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let sidecar = chat.store.rootURL.appendingPathComponent("quick-chat.json")
+        let original = try Data(contentsOf: sidecar)
+        var manifest = await chat.store.snapshot()
+        manifest.name = "Other writer"
+        let external = try ProjectFiles.manifestData(manifest)
+        try external.write(to: url, options: .atomic)
+        try chat.updateDraft("rescue this draft", sessionID: id)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.flush() }
+        let backup = root.appendingPathComponent("draft.dbackup")
+        let ticket = try await chat.exportSessionPackage(sessionID: id, to: backup)
+        let receipt = try #require(ticket)
+        #expect(receipt.needsReload && !receipt.independentFiles)
+        #expect(await owner.requestClose() == false)
+        #expect(chat.hasUnwrittenChanges && chat.saveIssue != nil)
+        var edited = try JSONDecoder().decode(ChatState.self, from: original)
+        edited.sessions[0].draft = "other writer, same revision"
+        let changed = try JSONEncoder().encode(edited)
+        try changed.write(to: sidecar, options: .atomic)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.reloadExportedSession(receipt) }
+        #expect(try Data(contentsOf: sidecar) == changed)
+        try original.write(to: sidecar, options: .atomic)
+        let moved = root.appendingPathComponent("moved.dbackup")
+        try FileManager.default.moveItem(at: backup, to: moved)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        #expect(chat.selectedSession?.draft == "rescue this draft" && chat.hasUnwrittenChanges)
+        try FileManager.default.moveItem(at: moved, to: backup)
+        try await chat.reloadExportedSession(receipt)
+        #expect(chat.selectedSession?.draft == "saved" && !chat.hasUnwrittenChanges && chat.saveIssue == nil)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        #expect(await owner.requestClose())
+        #expect(owner.currentStore == nil)
+        #expect(try Data(contentsOf: url) == external)
+        #expect(try Data(contentsOf: sidecar) == original)
+    }
+
+    // S01/S03: replace the just-renamed manifest before the answer publisher returns.
+    // Only the post-rename failure has a frozen, published asset to rescue.
+    @Test(arguments: [false, true])
+    func r5PendingAnswerRequiresPublishedManifest(_ published: Bool) async throws {
+        let (store, engine, chat) = try await fixture(publicationCheckpoint: { url, checkpoint in
+            switch (published, checkpoint) {
+            case (true, .manifestPublished), (false, .beforeManifest): break
+            default: return
+            }
+            var external = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
+            external.name = "Concurrent editor"
+            try ProjectFiles.manifestData(external).write(to: url, options: .atomic)
+            throw WorkflowIssue("Injected publication failure")
+        })
+        let other = try chat.newSession(title: "Unrelated")
+        let id = try chat.newSession()
+        try configure(chat, session: id)
+        let text = "published answer e\u{301}"
+        await engine.setReply(text)
+        try await chat.sendAfterDraft("question", sessionID: id)
+        let attempt = try #require(chat.pendingSaveAttemptID)
+        #expect(chat.selectedSession?.attempts.first?.id == attempt)
+        #expect(chat.saveIssueCode == "files.error.projectChanged")
+        let url = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let external = try Data(contentsOf: url)
+        let manifest = try JSONDecoder().decode(ProjectManifest.self, from: external)
+        #expect(manifest.name == "Concurrent editor")
+        let folder = url.deletingLastPathComponent().deletingLastPathComponent()
+        let backup = folder.appendingPathComponent("answer.dbackup")
+        await #expect(throws: (any Error).self) { _ = try await chat.exportSessionPackage(sessionID: other, to: backup) }
+        if !published {
+            await #expect(throws: (any Error).self) { _ = try await chat.exportSessionPackage(sessionID: id, to: backup) }
+            #expect(!FileManager.default.fileExists(atPath: backup.path))
+            #expect(chat.pendingSaveAttemptID == attempt && chat.hasUnwrittenChanges)
+        } else {
+            let original = try await store.chatState()
+            let answer = try #require(manifest.assets.last)
+            let file = store.rootURL.appendingPathComponent(answer.relativePath)
+            let bytes = try Data(contentsOf: file)
+            try Data("wrong answer".utf8).write(to: file, options: .atomic)
+            await #expect(throws: (any Error).self) { _ = try await chat.exportSessionPackage(sessionID: id, to: backup) }
+            #expect(chat.pendingSaveAttemptID == attempt && !FileManager.default.fileExists(atPath: backup.path))
+            try bytes.write(to: file, options: .atomic)
+            let ticket = try await chat.exportSessionPackage(sessionID: id, to: backup)
+            let receipt = try #require(ticket)
+            #expect(receipt.needsReload && !receipt.independentFiles)
+            #expect(chat.pendingSaveAttemptID == attempt && chat.hasUnwrittenChanges)
+            await #expect(throws: (any Error).self) { try await chat.prepareForTermination() }
+            await #expect(throws: (any Error).self) { try await chat.retireArchivedSession(receipt) }
+            let restoredURL = folder.appendingPathComponent("independent.dproject")
+            _ = try await ProjectStore.restoreBackup(at: backup, to: restoredURL)
+            let restored = try await ProjectStore.open(at: restoredURL)
+            var state = try await restored.chatState()
+            #expect(state.sessions.map(\.id) == [id])
+            let saved = try #require(state.sessions.first?.attempts.first)
+            let output = try #require(saved.output)
+            #expect(saved.id == attempt && saved.status == .completed)
+            #expect(output.assetID == answer.id && output.sha256 == AssetLocationFiles.hash(bytes))
+            #expect(try await restored.workflowAssets(forStepID: attempt) == [output])
+            let recovered = try await restored.workflowText(output)
+            #expect(recovered.utf8.elementsEqual(text.utf8))
+            state.sessions[0].draft = "continue"
+            try await restored.saveChatState(state, expectedRevision: state.revision)
+            try await restored.close()
+            let reopened = try await ProjectStore.open(at: restoredURL)
+            #expect(try await reopened.chatState().sessions.first?.draft == "continue")
+            try await reopened.close()
+            try await chat.reloadExportedSession(receipt)
+            #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil && !chat.hasUnwrittenChanges)
+            #expect(chat.selectedSession?.attempts.first?.status == .interrupted)
+            #expect(try await store.chatState() == original)
+            try await chat.prepareForTermination()
+        }
+        #expect(await engine.requests.count == 1)
+        try await store.close(preserveExternalChanges: true)
+        #expect(try Data(contentsOf: url) == external)
+    }
+
     enum ManifestScenario: CaseIterable, Sendable { case normal, interrupted, externallyEdited }
 
     @Test(arguments: ManifestScenario.allCases)
@@ -2073,8 +2213,10 @@ struct ChatTests {
                 changed.name = "External edit"
                 let external = try ProjectFiles.manifestData(changed)
                 try external.write(to: url, options: .atomic)
-                let receipt = try await live.exportSessionPackage(sessionID: id, to: backup)
-                #expect(receipt == nil) // An independent rescue cannot authorize in-place retirement.
+                let ticket = try await live.exportSessionPackage(sessionID: id, to: backup)
+                let receipt = try #require(ticket)
+                #expect(receipt.needsReload && !receipt.independentFiles)
+                await #expect(throws: (any Error).self) { try await live.retireArchivedSession(receipt) }
                 #expect(try Data(contentsOf: url) == external)
                 _ = try await ProjectBackup.verify(at: backup)
                 let independent = folder.appendingPathComponent("local.dproject")
@@ -2108,6 +2250,10 @@ struct ChatTests {
                 let html = folder.appendingPathComponent("answer-\(exportID.uuidString).dexport/conversation.html")
                 #expect(try String(contentsOf: html, encoding: .utf8).contains(text))
                 #expect(await runtime.requests.count == 1)
+                try await live.reloadExportedSession(receipt)
+                #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
+                try await live.prepareForTermination()
+                #expect(try await owner.chatState() == original)
                 try await owner.close(preserveExternalChanges: true)
                 #expect(try Data(contentsOf: url) == external)
                 let other = try await ProjectStore.open(at: owner.rootURL)

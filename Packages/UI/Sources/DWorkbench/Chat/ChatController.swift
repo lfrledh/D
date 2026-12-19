@@ -452,14 +452,32 @@ public enum ChatGenerationPhase: String, Sendable {
         fileprivate let archiveID: UUID
         fileprivate let plan: ProjectBackupPlan
         public let needsReload: Bool
+        fileprivate let detachedSnapshot: ChatSession?
+        fileprivate let pendingAnswer: WorkflowServices.PendingChatPublication?
+        public var isDetached: Bool { plan.detachedFrom != nil }
         public var independentFiles: Bool { plan.files.contains { $0.relativePath == "Recovery/conversation.json" } }
     }
     private let recoveryOwner = UUID()
 
+    private func recoveryPublication(sessionID: UUID) throws -> WorkflowServices.PendingChatPublication? {
+        guard let id = pendingSaveAttemptID else {
+            try requirePublishedChatResults()
+            return nil
+        }
+        guard pendingAssistanceSaveID == nil, pendingKnowledgeRerankSaveID == nil,
+              let services, services.store === store,
+              let session = state.sessions.first(where: { $0.id == sessionID }),
+              let attempt = session.attempts.first(where: { $0.id == id && $0.sessionID == sessionID }),
+              let publication = services.pendingChatPublication(for: attempt) else {
+            throw WorkflowIssue("Unverified chat result.", code: "chat.error.backupPendingSave")
+        }
+        return publication
+    }
+
     @discardableResult
     public func exportSessionPackage(sessionID: UUID, to destination: URL) async throws -> RecoveryReceipt? {
         let recoverable = ["project.failure.chatRecordSizeLimit", "files.error.projectChanged"]
-        if !recoverable.contains(saveIssueCode ?? "") {
+        if pendingSaveAttemptID == nil && !recoverable.contains(saveIssueCode ?? "") {
             let captured = mutation
             let plan: ProjectBackupPlan?
             do { plan = try await sessionBackupPlan(sessionID: sessionID) }
@@ -484,17 +502,18 @@ public enum ChatGenerationPhase: String, Sendable {
                     throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
                 }
                 return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
-                    revision: revision, url: destination, archiveID: result.id, plan: plan, needsReload: false)
+                    revision: revision, url: destination, archiveID: result.id, plan: plan, needsReload: false,
+                    detachedSnapshot: nil, pendingAnswer: nil)
             }
         }
         try requireReadable()
         guard !isTemporary, !isBusy, !switchPausesAutosave, allowsSubmission() else {
             throw WorkflowIssue("Chat unavailable.", code: "chat.error.backupBusy")
         }
-        try requirePublishedChatResults()
+        let pending = try recoveryPublication(sessionID: sessionID)
         let activity = UUID()
         externalActivities.insert(activity)
-        let captured = mutation, wasScheduled = debounce != nil
+        let captured = mutation, revision = diskRevision, snapshot = state, wasScheduled = debounce != nil
         exportingRecovery = true
         defer {
             endExternalActivity(activity)
@@ -507,15 +526,16 @@ public enum ChatGenerationPhase: String, Sendable {
         func checkSnapshot() throws {
             try Task.checkCancellation()
             try requireReadable()
-            try requirePublishedChatResults()
-            guard mutation == captured, !switchPausesAutosave, allowsSubmission(),
-                  recoverable.contains(saveIssueCode ?? ""), writingRevision == nil else {
+            guard try recoveryPublication(sessionID: sessionID) == pending,
+                  mutation == captured, diskRevision == revision, externalActivities == [activity],
+                  !switchPausesAutosave, allowsSubmission(), writingRevision == nil,
+                  pending != nil || recoverable.contains(saveIssueCode ?? "") else {
                 throw WorkflowIssue("聊天已改变，请重新导出会话包。", code: "chat.error.exportChanged")
             }
         }
         try checkSnapshot()
-        let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: diskRevision,
-                                                         recovery: state, allowDetached: true)
+        let plan = try await store.chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: revision,
+                                                         recovery: snapshot, allowDetached: true, pendingAnswer: pending)
         guard saveIssueCode == "project.failure.chatRecordSizeLimit" || plan.detachedFrom != nil else {
             throw ProjectStoreError.externalModification
         }
@@ -523,15 +543,16 @@ public enum ChatGenerationPhase: String, Sendable {
         let receipt = try await ProjectBackup.create(plan, at: destination)
         try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: plan)
         try checkSnapshot()
-        guard plan.detachedFrom == nil else { return nil }
         return RecoveryReceipt(sessionID: sessionID, owner: recoveryOwner, generation: captured,
-            revision: diskRevision, url: destination, archiveID: receipt.id, plan: plan, needsReload: true)
+            revision: revision, url: destination, archiveID: receipt.id, plan: plan, needsReload: true,
+            detachedSnapshot: plan.detachedFrom == nil ? nil : snapshot.sessions.first(where: { $0.id == sessionID }),
+            pendingAnswer: pending)
     }
 
     /// A normal portable archive can release one slot only after a second action.
     /// Recovery-only packages and sessions with pending work are never removed here.
     public func retireArchivedSession(_ receipt: RecoveryReceipt) async throws {
-        guard !isTemporary, !isBusy, !isDiscarding, !receipt.needsReload, !receipt.independentFiles,
+        guard !isTemporary, !isBusy, !isDiscarding, !receipt.isDetached, !receipt.needsReload, !receipt.independentFiles,
               receipt.owner == recoveryOwner, state.sessions.count == 512 else {
             throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
         }
@@ -565,19 +586,19 @@ public enum ChatGenerationPhase: String, Sendable {
     /// Called only after a second, explicit user action. Other sessions and
     /// project-wide edits stay in memory and must still pass the usual save gate.
     public func reloadExportedSession(_ receipt: RecoveryReceipt) async throws {
+        let activity = UUID()
         func check() throws {
             try Task.checkCancellation()
             try requireReadable()
-            try requirePublishedChatResults()
             guard receipt.needsReload, receipt.owner == recoveryOwner, receipt.generation == mutation, receipt.revision == diskRevision,
-                  !switchPausesAutosave, allowsSubmission(), writingRevision == nil,
-                  saveIssueCode == "project.failure.chatRecordSizeLimit" else {
+                  !switchPausesAutosave, allowsSubmission(), writingRevision == nil, externalActivities.isSubset(of: [activity]),
+                  try recoveryPublication(sessionID: receipt.sessionID) == receipt.pendingAnswer,
+                  receipt.isDetached || saveIssueCode == "project.failure.chatRecordSizeLimit" else {
                 throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
             }
         }
         guard !isBusy, !isTemporary else { throw WorkflowIssue("Busy", code: "chat.error.backupBusy") }
         try check()
-        let activity = UUID()
         externalActivities.insert(activity)
         exportingRecovery = true
         defer { endExternalActivity(activity); exportingRecovery = false }
@@ -585,7 +606,8 @@ public enum ChatGenerationPhase: String, Sendable {
         debounce?.cancel(); debounce = nil
         await waitForAdmittedWrites()
         try check()
-        var baseline = try await store.verifiedChatBaseline(revision: receipt.revision)
+        var baseline = try await store.verifiedChatBaseline(revision: receipt.revision,
+            detachedPlan: receipt.isDetached ? receipt.plan : nil)
         let interrupted = try Self.recoverInterruptedWork(&baseline, at: recoveryTime)
         try check()
         var next = state
@@ -594,7 +616,9 @@ public enum ChatGenerationPhase: String, Sendable {
             next.sessions[i] = prior
         } else {
             next.sessions.remove(at: i)
-            if next.selectedSessionID == receipt.sessionID { next.selectedSessionID = next.sessions.first?.id }
+            if next.selectedSessionID == receipt.sessionID {
+                next.selectedSessionID = receipt.isDetached ? baseline.selectedSessionID : next.sessions.first?.id
+            }
         }
         try next.validate()
         let encoder = JSONEncoder()
@@ -602,7 +626,14 @@ public enum ChatGenerationPhase: String, Sendable {
         // A full v9 project cannot absorb even the extra digit of v10.
         // The whole in-memory tree must match, including all other drafts.
         var matchesBaseline = try encoder.encode(next) == encoder.encode(baseline)
-        if interrupted && matchesBaseline {
+        if receipt.isDetached {
+            // A conflict cannot be resolved by flushing the remaining edits.
+            // Only the exported conversation may differ from the local baseline.
+            guard matchesBaseline, let snapshot = receipt.detachedSnapshot,
+                  try encoder.encode(snapshot) == encoder.encode(state.sessions[i]) else {
+                throw WorkflowIssue("Unconfirmed chat edits.", code: "chat.recovery.unconfirmedEdits")
+            }
+        } else if interrupted && matchesBaseline {
             // Persist interrupted markers whenever a new revision still fits.
             // At the byte ceiling the same projection is recoverable on every
             // load. Only that exact match may leave the source bytes untouched.
@@ -618,6 +649,14 @@ public enum ChatGenerationPhase: String, Sendable {
         try await ProjectBackup.verifyRecovery(at: receipt.url, id: receipt.archiveID, plan: receipt.plan)
         try check()
         if matchesBaseline {
+            if receipt.isDetached {
+                pendingTerminalNotices.subtract(state.sessions[i].attempts.map(\.id))
+                if receipt.pendingAnswer != nil {
+                    pendingSaveAttemptID = nil
+                    services = nil
+                    error = nil
+                }
+            }
             state = next
             mutation &+= 1
             savedMutation = mutation

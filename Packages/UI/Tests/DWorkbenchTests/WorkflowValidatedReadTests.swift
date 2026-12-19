@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -15,6 +16,202 @@ struct WorkflowValidatedReadTests {
         #expect(try await store.workflowState().archive == archive)
         #expect(try await store.workflowState().archive == archive)
         return (store, archive)
+    }
+
+    // Substitute a same-length payload after the durable write. The old manifest
+    // must still open, and a retry must not claim the unreferenced foreign leaf.
+    @Test func r5ReplacedAssetCannotPublish() async throws {
+        let (store, prior) = try await fixture()
+        let id = UUID()
+        let file = store.rootURL.appendingPathComponent("WorkflowAssets/\(id.uuidString)/content.txt")
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.publishWorkflowAsset(data: Data("original".utf8), mediaType: "text/plain",
+                metadata: .init(), name: "QA", parents: [], operationID: "d.text.input", stepID: nil,
+                request: nil, details: [:], assetID: id, checkpoint: { checkpoint in
+                    if case .assetDurable = checkpoint {
+                        try Data("replaced".utf8).write(to: file, options: .atomic)
+                    }
+                })
+        }
+        #expect(try Data(contentsOf: file) == Data("replaced".utf8))
+        #expect(try await store.workflowState().archive == prior)
+        try await store.close()
+    }
+
+    @Test func r5SnapshotDurableChangedBytesCannotPublishPointer() async throws {
+        let (store, saved) = try await fixture()
+        let root = store.rootURL
+        let directory = root.appendingPathComponent("Workflows")
+        let file = root.appendingPathComponent(ProjectStore.manifestFilename)
+        let manifest = try Data(contentsOf: file)
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        let id = UUID(), data = Data("retry".utf8)
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", metadata: .init(),
+                name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: id,
+                checkpoint: { point in
+                    guard case .snapshotDurable = point else { return }
+                    let added = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+                    try #require(added.count == 1)
+                    let path = directory.appendingPathComponent(try #require(added.first))
+                    var bytes = try Data(contentsOf: path)
+                    bytes[0] ^= 1
+                    try bytes.write(to: path)
+                })
+        }
+        #expect(try Data(contentsOf: file) == manifest)
+        let added = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+        let foreign = directory.appendingPathComponent(try #require(added.first))
+        let changed = try Data(contentsOf: foreign)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: root)
+        #expect(try await reopened.workflowState().archive == saved)
+        let asset = try await reopened.publishWorkflowAsset(data: data, mediaType: "text/plain",
+            name: "Source", operationID: "d.text.input", assetID: id)
+        #expect(try await reopened.workflowData(asset.record.reference) == data)
+        #expect(try Data(contentsOf: foreign) == changed)
+        try await reopened.close()
+    }
+
+    @Test func r5SameBytesReplacementSurvivesRealRetirement() async throws {
+        let (store, _) = try await fixture()
+        let root = store.rootURL
+        let directory = root.appendingPathComponent("Workflows")
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        _ = try await store.publishWorkflowAsset(data: Data("sample".utf8), mediaType: "text/plain", metadata: .init(),
+            name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: UUID(),
+            checkpoint: { point in
+                guard case .snapshotDurable = point else { return }
+                let added = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+                try #require(added.count == 1)
+                let path = directory.appendingPathComponent(try #require(added.first))
+                try Data(contentsOf: path).write(to: path, options: .atomic)
+            })
+        let pointer = try #require(await store.snapshot().workflowSnapshot)
+        let replaced = root.appendingPathComponent(pointer.relativePath)
+        let bytes = try Data(contentsOf: replaced)
+        var current = try #require(try await store.workflowState().archive)
+        for name in ["seed", "eligible", "previous", "current"] {
+            current.graphs[0].name = name
+            current = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+        }
+        let target = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: target))
+        #expect(ticket.count == 1)
+        #expect(try await store.retireArchivedSnapshots(ticket) == 1)
+        #expect(try Data(contentsOf: replaced) == bytes)
+        #expect(try await store.workflowState().archive == current)
+        try await store.close()
+    }
+
+    @Test func r5NewGenerationWriteAndHistoryStagingPermissionInterruptions() async throws {
+        let (store, saved) = try await fixture()
+        let root = store.rootURL
+        let folder = root.appendingPathComponent("Workflows")
+        let manifest = root.appendingPathComponent(ProjectStore.manifestFilename)
+        let original = try Data(contentsOf: manifest)
+        let id = UUID(), data = Data("retry".utf8)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        await #expect(throws: ProjectStoreError.self) {
+            _ = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", metadata: .init(),
+                name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: id,
+                checkpoint: { point in
+                    guard case .assetDurable = point else { return }
+                    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+                })
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(try Data(contentsOf: manifest) == original)
+        #expect(try await store.workflowState().archive == saved)
+        let asset = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain",
+            name: "Source", operationID: "d.text.input", assetID: id)
+        let first = try #require(await store.snapshot().workflowSnapshot)
+        let path = root.appendingPathComponent(first.relativePath)
+        let bytes = try Data(contentsOf: path)
+        var current = try #require(try await store.workflowState().archive)
+        for name in ["previous", "current"] {
+            current.graphs[0].name = name
+            current = try await store.saveWorkflow(graphs: current.graphs, runs: [], expectedRevision: current.revision)
+        }
+        let target = root.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".dbackup")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: target))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        await #expect(throws: ProjectStoreError.self) { _ = try await store.retireArchivedSnapshots(ticket) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(try Data(contentsOf: path) == bytes)
+        #expect(try await store.retireArchivedSnapshots(ticket) == 1)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: root)
+        #expect(try await reopened.workflowState().archive == current)
+        #expect(try await reopened.workflowData(asset.record.reference) == data)
+        try await reopened.close()
+    }
+
+    @Test func r5DirectorySyncInterruptionKeepsPublishedGeneration() async throws {
+        let (store, _) = try await fixture()
+        let file = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let old = try Data(contentsOf: file)
+        let id = UUID(), data = Data("published".utf8)
+        await #expect(throws: POSIXError.self) {
+            _ = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain", metadata: .init(),
+                name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: id,
+                checkpoint: { if case .manifestPublished = $0 { throw POSIXError(.EIO) } })
+        }
+        let published = try Data(contentsOf: file)
+        #expect(published != old)
+        try await store.flush()
+        let asset = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain",
+            name: "Source", operationID: "d.text.input", assetID: id)
+        #expect(try Data(contentsOf: file) == published)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        #expect(try await reopened.workflowData(asset.record.reference) == data)
+        #expect(await reopened.snapshot().assets.count == 1)
+        try await reopened.close()
+    }
+
+    @Test func r5ReadOnlyV19UnknownOperationPreservesGraphAndExportsWork() async throws {
+        let (store, _) = try await fixture()
+        let root = store.rootURL, parent = root.deletingLastPathComponent()
+        let data = Data("recoverable work".utf8)
+        let asset = try await store.publishWorkflowAsset(data: data, mediaType: "text/plain",
+            name: "Source", operationID: "d.text.input")
+        var archive = try #require(try await store.workflowState().archive)
+        var manifest = await store.snapshot()
+        try await store.close()
+        archive.graphs[0].nodes[0].operationID = "future.unknown"
+        let bytes = try ProjectStore.workflowBytes(archive)
+        let pointer = try #require(manifest.workflowSnapshot)
+        let path = root.appendingPathComponent(pointer.relativePath)
+        try bytes.write(to: path)
+        manifest.schemaVersion = 19
+        manifest.workflowSnapshot = .init(generation: pointer.generation, byteCount: bytes.count,
+            sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        let legacy = try JSONEncoder().encode(manifest)
+        let file = root.appendingPathComponent(ProjectStore.manifestFilename)
+        try legacy.write(to: file)
+        let lock = root.appendingPathComponent(".project.lock")
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: lock.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: lock.path) }
+        await #expect(throws: ProjectStoreError.self) { _ = try await ProjectStore.open(at: root) }
+        let copy = parent.appendingPathComponent(UUID().uuidString + ".dproject")
+        try await ProjectBackup.copyReadOnlyProject(at: root, to: copy)
+        let opened = try await ProjectStore.open(at: copy)
+        let state = try await opened.workflowState()
+        #expect(state.archive == nil && state.readOnlyCode == "workflow.readOnly.operation")
+        #expect(state.originalBytes == bytes)
+        let revision = archive.revision
+        await #expect(throws: WorkflowIssue.self) {
+            _ = try await opened.saveWorkflow(graphs: [], runs: [], expectedRevision: revision)
+        }
+        let content = try await opened.readOnlyAsset(id: asset.asset.id)
+        let exported = parent.appendingPathComponent(UUID().uuidString + ".txt")
+        try await opened.exportReadOnlyCopy(content.token, to: exported)
+        #expect(try Data(contentsOf: exported) == data)
+        try await opened.close()
+        #expect(try Data(contentsOf: file) == legacy)
+        #expect(try Data(contentsOf: path) == bytes)
+        #expect(try Data(contentsOf: copy.appendingPathComponent(pointer.relativePath)) == bytes)
     }
 
     @Test func exactWorkflowBytesAndCapacityRecovery() async throws {

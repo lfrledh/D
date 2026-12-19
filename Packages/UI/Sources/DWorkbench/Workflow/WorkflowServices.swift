@@ -1,4 +1,5 @@
 import DInference
+import Darwin
 import Foundation
 import ImageIO
 
@@ -142,6 +143,27 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         var languageContent: WorkflowLanguageContent? = nil
     }
     private var pending: [UUID: Publication] = [:]
+    struct PendingChatPublication: Sendable, Equatable {
+        let stepID: UUID
+        let requestID: UUID
+        let assetID: UUID
+        let sha256: String
+    }
+
+    /// Read only the original encoded publication. Re-encoding a response can
+    /// change its digest. A staged file alone is not proof of publication.
+    func pendingChatPublication(for attempt: ChatAttempt) -> PendingChatPublication? {
+        guard pending.count == 1, let item = pending[attempt.id],
+              let context = publicationContexts[attempt.id], context.stepID == attempt.id,
+              context.address == nil, context.graphID == nil,
+              context.node == attempt.node, context.inputs == attempt.inputs,
+              item.mediaType == WorkflowTextResponseFile.mediaType, !item.data.isEmpty,
+              let request = item.request, let content = item.languageContent,
+              content.rawText.utf8.elementsEqual(attempt.rawText.utf8),
+              content.response == attempt.response, content.end == attempt.languageEnd else { return nil }
+        return .init(stepID: attempt.id, requestID: request.id, assetID: item.id,
+                     sha256: AssetLocationFiles.hash(item.data))
+    }
     // Bounded transaction fault injection for tests; ordinary callers leave it nil.
     var publicationCheckpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)?
     private var publicationContexts: [UUID: WorkflowExecutionContext] = [:]
@@ -1273,17 +1295,24 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         return try await publish(context)
     }
+    // Creating a child needs both write and search permission on the directory.
+    // This is a preflight only. The store still checks the opened directory identity.
+    nonisolated static func canPublishExport(to directory: URL) -> Bool {
+        FileManager.default.isWritableFile(atPath: directory.path) && Darwin.access(directory.path, X_OK) == 0
+    }
+
     public func export(_ value: WorkflowValue, context: WorkflowExecutionContext) async throws -> WorkflowExportReceipt {
+        try checkCancellation()
         guard let destination else { throw WorkflowIssue("请先选择导出文件夹。", code: "workflow.issue.exportGrantRequired") }
         // Without a historical destination an old bound call may only reconcile
         // an existing matching receipt. It cannot publish into a newly chosen folder.
-        let legacy = requiresCapturedDestination && capturedDestination == nil
+        let verifyOnly = context.recoveringBoundStep && (capturedDestination == nil || confirmedExportStep != context.stepID)
         guard let grant = destinationIdentity, capturedDestination == nil || capturedDestination == grant,
-              !legacy || context.recoveringBoundStep,
-              grant == (try? WorkflowDirectoryIdentity.read(destination)) else {
+              !requiresCapturedDestination || capturedDestination != nil || context.recoveringBoundStep,
+              grant == (try? WorkflowDirectoryIdentity.read(destination)),
+              verifyOnly || Self.canPublishExport(to: destination) else {
             throw WorkflowIssue("Choose the original destination.", code: "workflow.issue.verifyExportDestination")
         }
-        let verifyOnly = context.recoveringBoundStep && (legacy || confirmedExportStep != context.stepID)
         let format = context.node.parameters["format"]?.string ?? "auto"
         guard ["auto", "json", "midi"].contains(format) else { throw WorkflowIssue("导出格式不支持。", code: "workflow.issue.exportFormatUnsupported") }
         if format != "auto" {

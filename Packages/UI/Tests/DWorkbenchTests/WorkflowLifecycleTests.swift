@@ -1100,6 +1100,107 @@ struct WorkflowLifecycleTests {
         try await recovered.close(); try await reopened.close()
     }
 
+    @Test func r5CancelledExportCannotEnterPublication() async throws {
+        let (root, store, engine, controller) = try await fixture()
+        let directory = root.appendingPathComponent("Output")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        controller.setDestination(directory)
+        let node = try #require(controller.registry.operation("d.value.export")).definition.makeNode()
+        let service = controller.services
+        try service.beginPlan()
+        // Cancellation can arrive between admission and the export operation's child task.
+        await service.cancel()
+        await #expect(throws: CancellationError.self) {
+            _ = try await service.export(.data(.text("cancelled")),
+                context: .init(node: node, stepID: UUID(), inputs: [:]))
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        #expect(await engine.requests.isEmpty)
+        service.clearPlanBindings()
+        try await controller.close(); try await store.close()
+    }
+
+    @Test func r5ConfirmationWithoutCapturedDirectoryOnlyReconcilesExistingReceipt() async throws {
+        let (root, store, engine, controller) = try await fixture()
+        let directory = root.appendingPathComponent("Output")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let node = try #require(controller.registry.operation("d.value.export")).definition.makeNode()
+        let name = try #require(node.parameters["fileName"]?.string)
+        let service = controller.services, step = UUID()
+        controller.setDestination(directory)
+        // A step ID alone cannot establish where the interrupted call was authorized.
+        try service.beginPlan(confirmedExportStep: step)
+        let context = WorkflowExecutionContext(node: node, stepID: step, inputs: [:], recoveringBoundStep: true)
+        do {
+            _ = try await service.export(.data(.text("saved")), context: context)
+            Issue.record("Missing checkpoint authorized a new export")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        let receipt = try await store.exportWorkflowDatum(.text("saved"), format: "auto",
+            name: name, exportID: step, directory: directory)
+        let package = name + "-" + step.uuidString + ".dexport"
+        let receiptURL = directory.appendingPathComponent(package).appendingPathComponent("receipt.json")
+        let bytes = try Data(contentsOf: receiptURL)
+        #expect(try await service.export(.data(.text("saved")), context: context) == receipt)
+        await #expect(throws: ProjectStoreError.alreadyExists(package)) {
+            _ = try await service.export(.data(.text("other")), context: context)
+        }
+        #expect(try Data(contentsOf: receiptURL) == bytes)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == [package])
+        #expect(await engine.requests.isEmpty)
+        service.clearPlanBindings()
+        try await controller.close(); try await store.close()
+    }
+
+    @Test func r5ReopenAndExportApprovedTextToAnotherFolderWithoutInference() async throws {
+        let (root, store, engine, c) = try await fixture()
+        let a = root.appendingPathComponent("A/Output"), b = root.appendingPathComponent("B/Output")
+        for url in [a, b] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        c.setDestination(a)
+        c.addExample("text")
+        let review = try #require(c.graph?.nodes.last?.id)
+        c.addNode(operationID: "d.asset.export")
+        let target = try #require(c.selectedNodeID)
+        c.connect(source: review, sourcePort: "output", target: target, targetPort: "input")
+        await c.run(target: target, only: false)
+        let waiting = try #require(c.runs.last)
+        let step = try #require(waiting.steps.last)
+        try #require(step.node.id == review && step.status == .waiting)
+        let approved = "Approved S10"
+        await c.decide(stepID: step.id, accept: true, text: approved, candidateID: nil, acceptPartial: false)
+        await c.resume(runID: waiting.id)
+        let first = try #require(c.runs.last?.steps.last)
+        try #require(c.runs.last?.status == .completed && first.node.id == target)
+        try #require(await engine.requests.count == 1)
+        try await c.close(); try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
+        let other = WorkflowController(services: WorkflowServices(store: reopened, session: session,
+            defaultIdentity: { $0 == .text ? "text:fixture" : "image:fixture" }) { _, _ in
+                throw WorkflowIssue("Export-only run must not acquire a model")
+            })
+        await other.load(); other.setDestination(b)
+        await other.run(target: target, only: true)
+        let second = try #require(other.runs.last?.steps.last)
+        try #require(other.runs.last?.status == .completed && second.id != first.id)
+        #expect(second.inputs == first.inputs)
+        for (directory, call) in [(a, first), (b, second)] {
+            let entries = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            try #require(entries.count == 1)
+            let receipt = try JSONDecoder().decode(WorkflowExportReceipt.self,
+                from: Data(contentsOf: entries[0].appendingPathComponent("receipt.json")))
+            #expect(receipt.id == call.id && call.outputs["output"] == .receipt(receipt))
+            #expect(try Data(contentsOf: entries[0].appendingPathComponent("1.txt")) == Data(approved.utf8))
+        }
+        #expect(await engine.requests.count == 1)
+        try await other.close(); try await reopened.close()
+    }
+
     @Test func interruptedExportNeedsOriginalDirectoryAndSpecificRetry() async throws {
         let (root, store, engine, controller) = try await fixture()
         let a = root.appendingPathComponent("before"), b = root.appendingPathComponent("other")

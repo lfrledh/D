@@ -234,7 +234,159 @@ struct QuickGenerationTests {
         try await store.close()
     }
 
-    private func fixture() async throws -> (ProjectStore, QuickFixtureEngine, QuickGenerationController, WorkflowController) {
+    @Test func r5QuickCompetingWriteAfterPreflight() async throws {
+        let (store, _, _, _) = try await fixture()
+        let first = try await store.loadQuickCreationStateForWriting()
+        _ = try await store.saveQuickCreationState(first.state, expectedRevision: first.state.revision, token: first.token)
+        let loaded = try await store.loadQuickCreationStateForWriting()
+        let file = store.rootURL.appendingPathComponent("quick-creation.json")
+        let other = try Data(contentsOf: file) + Data([32])
+        await #expect(throws: ProjectStoreError.externalModification) {
+            _ = try await store.saveQuickCreationState(loaded.state, expectedRevision: loaded.state.revision,
+                token: loaded.token, beforeWrite: { try other.write(to: file, options: .atomic) })
+        }
+        #expect(try Data(contentsOf: file) == other)
+        try await store.close(preserveExternalChanges: true)
+    }
+
+    // A is already the canonical draft for this model. Returning automatic B used
+    // to reject a missing key or switch back to A when the picker supplied its ID.
+    @Test func r5AutomaticCanvasDraftBindsInPlaceAfterReopen() async throws {
+        let identity = "image:" + (try ModelCatalog.flux2()).revision
+        let operation = "d.image.generate"
+        let (store, engine, quick, canvas) = try await fixture()
+        try #require(quick.select(operationID: operation, modelID: identity))
+        let id = try #require(quick.draft?.id)
+        let png = try PNGFixture.png()
+        let asset = try await store.importWorkflowPNG(png, name: "A").record.reference
+        quick.setParameter("promptText", value: .text("A"), draftID: id)
+        quick.setInput("ref", value: .asset(asset), draftID: id)
+        let a = try #require(quick.draft)
+        canvas.addNode(operationID: operation)
+        let initial = try #require(canvas.modelSelectionTarget())
+        canvas.bindModel(identity, to: initial)
+        let fixed = try #require(canvas.modelSelectionTarget())
+        try #require(fixed.canFollowDefault)
+        canvas.followDefault(fixed)
+        canvas.setParameter(nodeID: fixed.nodeID, key: "promptText", value: .text("B"))
+        canvas.setParameter(nodeID: fixed.nodeID, key: "referenceAutoFit", value: .flag(true))
+        canvas.setParameter(nodeID: fixed.nodeID, key: "count", value: .integer(3))
+        let node = try #require(canvas.selectedNode)
+        try #require(node.parameters["modelID"] == .text(""))
+        try #require(quick.useSettings(node))
+        #expect(canvas.selectedNode == node)
+        let pendingID = try #require(quick.draft?.id)
+        #expect(!quick.canStart && pendingID != a.id)
+        quick.setFieldText("width", text: "0768", draftID: pendingID)
+        let pending = try #require(quick.draft)
+        #expect(pending.attempts == 3 && pending.inputs.isEmpty)
+        #expect(pending.node.parameters["promptText"] == .text("B"))
+        #expect(pending.node.parameters["referenceAutoFit"] == .flag(true))
+        #expect(pending.node.parameters["count"] == .integer(1))
+        #expect(pending.fieldText["width"] == "0768")
+        try await quick.flush(); try await canvas.close(); try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let restored = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        await restored.load()
+        #expect(restored.draft == pending)
+        let before = restored.state
+        #expect(!restored.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev"))
+        #expect(restored.state == before)
+        try #require(restored.select(operationID: operation, modelID: identity))
+        var expected = pending
+        expected.node.parameters["modelID"] = .text(identity)
+        #expect(restored.draft == expected)
+        #expect(restored.state.drafts.count == before.drafts.count)
+        #expect(restored.state.drafts.contains(a) && restored.state.runs.isEmpty)
+        try restored.resumeMediaDraft(a)
+        #expect(restored.draft == a)
+        #expect(await engine.requests.isEmpty)
+        try await restored.flush(); try await reopened.close()
+    }
+
+    @Test func r5MissingModelUsesOnlyUniqueDestinationInstallation() async throws {
+        let identity = "image:" + (try ModelCatalog.flux2()).revision
+        let operation = "d.image.generate"
+        let file = ModelID()
+        let (store, engine, quick, canvas) = try await fixture(quickSelection: { route, manual in
+            #expect(route == operation)
+            return .resolve(manual: manual, project: nil, quick: nil, compatible: [identity],
+                            installations: [identity: [file]], selected: [:], unavailable: [])
+        })
+        let a = try #require(quick.draft)
+        var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+        node.parameters["modelID"] = nil
+        node.parameters["promptText"] = .text("B")
+        #expect(quick.useSettings(node))
+        #expect(node.parameters["modelID"] == nil)
+        #expect(quick.draft?.node.parameters["modelID"] == .text(identity))
+        #expect(quick.draft?.node.id != node.id && quick.canStart)
+        #expect(quick.state.drafts.contains(a) && quick.state.runs.isEmpty)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    @Test func r5AmbiguousCanvasChoiceRejectsCancelledBinding() async throws {
+        let identity = "image:" + (try ModelCatalog.flux2()).revision
+        let files = [ModelID(), ModelID()]
+        let (store, engine, quick, canvas) = try await fixture(quickSelection: { _, manual in
+            .resolve(manual: manual, project: nil, quick: nil, compatible: [identity],
+                     installations: [identity: files], selected: [:], unavailable: [])
+        })
+        var node = try #require(WorkflowRegistry.standard.operation("d.image.generate")?.definition.makeNode())
+        node.parameters["modelID"] = nil
+        node.parameters["promptText"] = .text("B")
+        try #require(quick.useSettings(node))
+        let pending = quick.state
+        #expect(!quick.canStart)
+        let cancelled = Task { @MainActor in
+            quick.select(operationID: node.operationID, modelID: identity)
+        }
+        cancelled.cancel()
+        #expect(await cancelled.value == false)
+        #expect(quick.state == pending)
+        #expect(quick.select(operationID: node.operationID, modelID: identity))
+        #expect(quick.draft?.id == pending.selectedDraftID && quick.canStart)
+        #expect(quick.state.runs.isEmpty)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    @Test func r5MultipleTextModelsKeepSingleDraftAndInputsUntilChoice() async throws {
+        let operation = WorkflowModelRoutes.qwen35
+        let identities = try TextModelProfiles.registeredVLM().filter { $0.operationID == operation }
+            .map { "text:" + $0.revision }
+        let files = Dictionary(uniqueKeysWithValues: identities.map { ($0, [ModelID()]) })
+        try #require(files.count > 1)
+        let chosen = try #require(identities.first { WorkflowModelRoutes.permitsSelection(operationID: operation, modelID: $0) })
+        let (store, engine, quick, canvas) = try await fixture(quickSelection: { _, manual in
+            .resolve(manual: manual, project: nil, quick: nil, compatible: Set(identities),
+                     installations: files, selected: [:], unavailable: [])
+        })
+        let a = try #require(quick.draft)
+        let chat = try await store.chatState()
+        var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+        node.parameters["modelID"] = .text("")
+        node.parameters["task"] = .text("B")
+        let inputs: [String: WorkflowValue] = ["content": .data(.text("keep"))]
+        try #require(quick.useSettings(node, inputs: inputs))
+        let pending = try #require(quick.draft)
+        #expect(!quick.canStart && quick.textPresentation == .single)
+        quick.setFieldText("maximumOutputTokens", text: "1-", draftID: pending.id)
+        var expected = try #require(quick.draft)
+        expected.node.parameters["modelID"] = .text(chosen)
+        #expect(quick.select(operationID: operation, modelID: chosen))
+        #expect(quick.draft == expected && quick.draft?.inputs == inputs)
+        #expect(!quick.canStart && quick.state.drafts.contains(a))
+        #expect(quick.state.runs.isEmpty)
+        #expect(try await store.chatState() == chat)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    private func fixture(quickSelection: (@MainActor (String, String?) -> WorkflowModelResolution)? = nil)
+        async throws -> (ProjectStore, QuickFixtureEngine, QuickGenerationController, WorkflowController) {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("Quick-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -244,7 +396,12 @@ struct QuickGenerationTests {
         func services() -> WorkflowServices { WorkflowServices(store: store, session: session) { _, identity in
             .init(identity: identity, reference: .init(directory: folder, revision: identity), backendID: "fixture.text")
         } }
-        let quick = QuickGenerationController(store: store, makeServices: services)
+        let quick = QuickGenerationController(store: store) {
+            guard let quickSelection else { return services() }
+            return WorkflowServices(store: store, session: session, operationSelection: quickSelection) { _, _ in
+                throw WorkflowIssue("No inference")
+            }
+        }
         let canvas = WorkflowController(services: services()); await canvas.load()
         await quick.load(); quick.select(operationID: "d.model.language", modelID: "text:A")
         let id = try #require(quick.draft?.id)
@@ -700,6 +857,174 @@ struct QuickGenerationTests {
         #expect(canvas.graphs.isEmpty)
         #expect(await engine.requests.isEmpty)
         try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    // Decode independently of any new Store API so this fixture also builds on R4.
+    private struct StoredCollections: Decodable {
+        struct Entry: Decodable {
+            struct Target: Decodable {
+                let operationID: UUID
+                let instanceID: UUID
+                let sourceInstanceID: UUID
+                let source: WorkflowAssetReference
+            }
+            let target: Target
+            let destination: WorkflowAssetReference
+            let saved: Bool
+        }
+        let quickCollections: [Entry]?
+        init(_ archive: WorkflowArchive) throws {
+            self = try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(archive))
+        }
+    }
+
+    // S08: the card disappears after publication. A view-only receipt loses the operation
+    // on cold open, and replaying the source copy fails when the source is closed.
+    @Test func r5RetainedCollectionSurvivesColdOpenWithoutSource() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, engine, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let parent = try await source.publishWorkflowAsset(data: Data("input".utf8), mediaType: "text/plain",
+            name: "Input", operationID: "d.asset.import")
+        let generation = InferenceRequest(model: .init(directory: source.rootURL), input: .text(.init(prompt: "request")))
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", parents: [parent.record.reference], operationID: "d.model.language", request: generation)
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        var checks = 0
+        let lost = await canvas.collectResult(action, from: source, isCurrent: { checks += 1; return checks < 3 })
+        guard case .failed(_, _, true) = lost else { Issue.record("Expected a retained copy"); return }
+        let assets = await destination.snapshot().assets
+        #expect(assets.count == 2)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+        let store = try await ProjectStore.open(at: destination.rootURL)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
+            validateModel: { _ in }, textBackendID: "fixture.text")
+        let reopened = WorkflowController(services: WorkflowServices(store: store, session: session) { _, _ in
+            throw WorkflowIssue("Unexpected inference")
+        })
+        await reopened.load()
+        let before = try #require(try await store.workflowState().archive)
+        let pending = try StoredCollections(before).quickCollections?.first
+        #expect(pending?.target.operationID == action.operationID && pending?.saved == false)
+        #expect(pending?.target.instanceID == target.effectiveInstanceID)
+        #expect(pending?.target.sourceInstanceID == origin.effectiveInstanceID)
+        #expect(pending?.target.source == action.source)
+        let retained = try #require(before.assets.first { $0.reference.assetID == output.asset.id })
+        #expect(retained.request == generation && retained.parents.count == 1)
+        let upstream = try #require(retained.parents.first)
+        #expect(try await store.workflowData(upstream) == Data("input".utf8))
+        guard case .saved(let request, let copy, true) = await lost.retryCollection(in: reopened, from: source, isCurrent: { true }) else {
+            Issue.record("Retry depended on closed source"); return
+        }
+        #expect(request == action && reopened.isCollected(.asset(copy)))
+        #expect(copy == retained.reference && pending?.destination == copy)
+        let after = try #require(try await store.workflowState().archive)
+        #expect(after.assets == before.assets)
+        let saved = try StoredCollections(after).quickCollections
+        #expect(saved?.count == 1 && saved?.first?.saved == true)
+        #expect(saved?.first?.target.operationID == action.operationID && saved?.first?.destination == copy)
+        #expect(try await store.workflowData(copy) == Data("answer".utf8))
+        try await reopened.undoCollection()
+        #expect(!reopened.isCollected(.asset(copy)))
+        if case .saved = await lost.retryCollection(in: reopened, from: source, isCurrent: { true }) {
+            Issue.record("Stale retry reversed undo")
+        }
+        #expect(await store.snapshot().assets == assets)
+        #expect(reopened.graphs.isEmpty && !reopened.canUndoCollection)
+        try await reopened.close(); try await store.close()
+    }
+
+    // S07: an unknown retained operation used to initiate a fresh copy from a live source.
+    @Test func r5UnknownRetainedOperationCannotPublish() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let forged = WorkflowController.CollectionReceipt.failed(action, WorkflowIssue("Unknown"), copyRetained: true)
+        if case .saved = await forged.retryCollection(in: canvas, from: source, isCurrent: { true }) {
+            Issue.record("Unregistered operation created a new copy")
+        }
+        #expect(await destination.snapshot() == target)
+        #expect(canvas.graphs.isEmpty && !canvas.canUndoCollection)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
+    // S07: a collision on parent two used to register parent one without the result.
+    @Test func r5CollectionParentConflictCannotPartiallyPublish() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let first = try await source.publishWorkflowAsset(data: Data("one".utf8), mediaType: "text/plain",
+            name: "Input", operationID: "d.asset.import")
+        let second = try await source.publishWorkflowAsset(data: Data("two".utf8), mediaType: "text/plain",
+            name: "Input", operationID: "d.asset.import")
+        _ = try await destination.publishWorkflowAsset(data: Data("other".utf8), mediaType: "text/plain",
+            name: "Input", operationID: "d.asset.import", assetID: second.asset.id)
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", parents: [first.record.reference, second.record.reference], operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let result = await canvas.collectResult(action, from: source, isCurrent: { true })
+        guard case .failed(_, _, false) = result else { Issue.record("Partial publication"); return }
+        #expect(await destination.snapshot() == target)
+        #expect(canvas.graphs.isEmpty && !canvas.canUndoCollection)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
+    // Legacy origin labels alone cannot vouch for the destination's bytes or request.
+    @Test func r5LegacyCopyMarkersCannotAuthorizeDifferentContent() async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let reference = output.record.reference
+        _ = try await destination.publishWorkflowAsset(data: Data("different".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.asset.explicit-copy", details: [
+                "copiedFromProject": reference.projectID.uuidString, "copiedFromVersion": reference.version.uuidString,
+                "copiedFromSHA256": reference.sha256, "sourceOperation": output.record.operationID
+            ], assetID: reference.assetID)
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: reference)
+        let result = await canvas.collectResult(action, from: source, isCurrent: { true })
+        guard case .failed(_, _, false) = result else { Issue.record("Unverified historical copy admitted"); return }
+        #expect(await destination.snapshot() == target)
+        #expect(!canvas.canUndoCollection && canvas.graphs.isEmpty)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
+    @Test func r5LocalCollectionPersistsOperationWithoutDuplicatingAsset() async throws {
+        let (store, _, quick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let output = try await store.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let target = await store.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: target.effectiveInstanceID, source: output.record.reference)
+        guard case .saved = await canvas.collectResult(action, from: store, isCurrent: { true }) else {
+            Issue.record("Local collection failed"); return
+        }
+        try await quick.flush(); try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let archive = try #require(try await reopened.workflowState().archive)
+        let entry = try StoredCollections(archive).quickCollections?.first
+        #expect(entry?.target.operationID == action.operationID && entry?.saved == true)
+        #expect(entry?.target.source == output.record.reference && entry?.destination == output.record.reference)
+        #expect(archive.assets == [output.record] && archive.graphs.isEmpty)
+        try await reopened.close()
     }
 
     @Test func quickCollectionSameInstanceReusesVersionAndUndoesOnce() async throws {
@@ -1159,6 +1484,61 @@ struct QuickGenerationTests {
         let read = try await reopened.quickCreationState()
         #expect(try await reopened.saveQuickCreationState(read, expectedRevision: read.revision) == read.revision + 1)
         try await reopened.close()
+    }
+
+    // S05: attach a PNG, never generate, restore a one-draft backup. A plan
+    // which only walks runs can verify successfully but omit the sole input.
+    @Test func r5UnrunDraftBackupRestoresItsOwnAttachment() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        try #require(quick.select(operationID: WorkflowModelRoutes.qwen35, modelID: "fixture"))
+        try await quick.flush()
+        let original = try #require(quick.draft)
+        let port = try #require(quick.definition?.inputs.first { $0.assetListKind == .image })
+        let bytes = try imageData()
+        let parent = try await store.publishWorkflowAsset(data: bytes, mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "source", operationID: "d.asset.import").record.reference
+        let ref = try await store.publishWorkflowAsset(data: bytes, mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "draft", parents: [parent], operationID: "d.asset.import").record.reference
+        _ = try await store.publishWorkflowAsset(data: bytes, mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "unrelated", operationID: "d.asset.import")
+        let loaded = try await store.loadQuickCreationStateForWriting()
+        var draft = original
+        draft.inputs[port.id] = .data(.list(element: .asset(.image), items: [.init(value: .asset(ref))]))
+        draft.inputs["content"] = .data(.text("未生成 e\u{301}"))
+        draft.fieldText["temperature"] = "0."
+        var isolated = QuickCreationState()
+        isolated.drafts = [draft]
+        isolated.selectedDraftID = draft.id
+        let plan = try await store.quickRunBackupPlan(isolated, token: loaded.token)
+        let root = store.rootURL.deletingLastPathComponent()
+        let backup = root.appendingPathComponent("draft.dbackup")
+        let receipt = try await ProjectBackup.create(plan, at: backup)
+        try await ProjectBackup.verifyRecovery(at: backup, id: receipt.id, plan: plan)
+        let target = root.appendingPathComponent("draft.dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: target)
+        let copy = try await ProjectStore.open(at: target)
+        #expect(try await copy.quickCreationState().drafts == [draft])
+        let assets = await copy.snapshot().assets
+        #expect(Set(assets.map(\.id)) == [ref.assetID, parent.assetID])
+        #expect(try await copy.workflowData(parent) == bytes)
+        #expect(try await copy.workflowData(ref) == bytes)
+        #expect(await engine.requests.isEmpty)
+        try await copy.close(); try await canvas.close(); try await store.close()
+    }
+
+    @Test func r5UnrunDraftMissingReferenceCannotAuthorizeRemoval() async throws {
+        let (store, _, quick, canvas) = try await fixture()
+        try await quick.flush()
+        let loaded = try await store.loadQuickCreationStateForWriting()
+        var isolated = loaded.state
+        let missing = WorkflowAssetReference(projectID: await store.snapshot().id, assetID: UUID(),
+            kind: .image, sha256: String(repeating: "a", count: 64))
+        isolated.drafts[0].inputs["ref"] = .asset(missing)
+        await #expect(throws: (any Error).self) {
+            _ = try await store.quickRunBackupPlan(isolated, token: loaded.token)
+        }
+        #expect(try await store.quickCreationState() == loaded.state)
+        try await canvas.close(); try await store.close()
     }
 
     @Test func takeoutIgnoresUnrelatedUnavailableAssetAndKeepsSelectedResult() async throws {

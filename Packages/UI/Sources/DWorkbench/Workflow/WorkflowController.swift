@@ -398,14 +398,17 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         return assetCollection.contains(source)
     }
-    public struct CollectionTarget: Equatable, Sendable {
+    public struct CollectionTarget: Equatable, Sendable, Codable {
         public let operationID: UUID
         public let instanceID: UUID
         public let name: String
         public let sourceInstanceID: UUID
         public let source: WorkflowAssetReference
-        public init(instanceID: UUID, name: String, sourceInstanceID: UUID, source: WorkflowAssetReference) {
+        public let sourceRunID: UUID?
+        public init(instanceID: UUID, name: String, sourceInstanceID: UUID, source: WorkflowAssetReference,
+                    sourceRunID: UUID? = nil) {
             operationID = UUID()
+            self.sourceRunID = sourceRunID
             self.instanceID = instanceID; self.name = name
             self.sourceInstanceID = sourceInstanceID; self.source = source
         }
@@ -432,18 +435,18 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
                   assetLibraryOwner == owner else { throw stale }
             guard !Task.isCancelled, isCurrent() else { return .cancelled(request) }
             let existed = manifest.assets.contains(where: { $0.id == request.source.assetID })
-            let copy = try await target.copyWorkflowAsset(request.source, from: source)
+            let copy = try await target.copyWorkflowAsset(request.source, from: source, collecting: request)
             // Once a cross-project publication has committed, "cancelled"
             // would hide the retained asset. A retry verifies and reuses it.
             guard !Task.isCancelled, isCurrent() else {
-                if source !== target && !existed {
+                if source !== target {
                     return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
                 }
                 return .cancelled(request)
             }
             do {
-                try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent)
-            } catch is CancellationError where source !== target && !existed {
+                try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent, collecting: request)
+            } catch is CancellationError where source !== target {
                 return .failed(request, .init("Published before collection stopped.", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
             } catch where source !== target {
                 // A retained copy is discoverable, but an external metadata
@@ -464,8 +467,35 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
     private var copyingCollection = false
 
+    /// A retained operation has exactly one destination and cannot fall back to
+    /// a new source copy when the operation is missing, superseded or undone.
+    public func retryRetainedCollection(_ request: CollectionTarget,
+                                        isCurrent: () -> Bool) async -> CollectionReceipt {
+        let stale = WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+        guard !Task.isCancelled, isCurrent(), let owner = assetLibraryOwner,
+              owner.instanceID == request.instanceID, canEditLibraryMetadata, readOnlyReason == nil,
+              !collectionWriting, !copyingCollection else { return .cancelled(request) }
+        copyingCollection = true; defer { copyingCollection = false }
+        do {
+            let copy = try await services.store.retainedCollectionDestination(request)
+            guard !Task.isCancelled, isCurrent(), assetLibraryOwner == owner else { return .cancelled(request) }
+            try await setCollected([.asset(copy)], collected: true, owner: owner, isCurrent: isCurrent, collecting: request)
+            await refreshAssets()
+            return .saved(request, destination: copy, reused: true)
+        } catch is CancellationError { return .cancelled(request) }
+        catch {
+            let issue = WorkflowIssue.presentation(for: error) ?? stale
+            if issue.code == "container.issue.targetChanged" { return .cancelled(request) }
+            return .failed(request, issue, copyRetained: true)
+        }
+    }
+
     public func setCollected(_ sources: [WorkflowLibrarySource], collected: Bool, owner: WorkflowAssetLibraryOwner,
                              isCurrent: () -> Bool = { true }) async throws {
+        try await setCollected(sources, collected: collected, owner: owner, isCurrent: isCurrent, collecting: nil)
+    }
+    private func setCollected(_ sources: [WorkflowLibrarySource], collected: Bool, owner: WorkflowAssetLibraryOwner,
+                              isCurrent: () -> Bool, collecting target: CollectionTarget?) async throws {
         guard assetLibraryOwner == owner, canEditLibraryMetadata, !collectionWriting, readOnlyReason == nil, let baseline = assetCollection else {
             throw WorkflowIssue("Project asset library is not ready.", code: "container.issue.targetChanged")
         }
@@ -478,7 +508,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             throw WorkflowIssue("Asset collection target changed.", code: "container.issue.targetChanged")
         }
         guard !Task.isCancelled, isCurrent() else { throw CancellationError() }
-        let next = try await services.store.setAssetCollection(sources, collected: collected, expected: baseline)
+        let next = try await services.store.setAssetCollection(sources, collected: collected, expected: baseline, collecting: target)
         if next != baseline {
             collectionUndo.append(baseline); if collectionUndo.count > 50 { collectionUndo.removeFirst() }
             collectionRedo.removeAll(); assetCollection = next

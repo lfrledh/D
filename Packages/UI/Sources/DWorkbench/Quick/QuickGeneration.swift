@@ -2,6 +2,38 @@ import Foundation
 import DInference
 import Observation
 
+/// Only explicit full-result operations create a record. A historical copy marker,
+/// library membership or a body-only transfer is never evidence of an operation.
+struct QuickCollectionRecord: Codable, Equatable, Sendable {
+    let target: WorkflowController.CollectionTarget
+    let destination: WorkflowAssetReference
+    var saved: Bool
+
+    func matches(_ record: WorkflowAssetRecord) -> Bool {
+        let source = target.source
+        guard record.reference == destination, source.assetID == destination.assetID,
+              source.kind == destination.kind, PitchSourceIdentity.isDigest(source.sha256) else { return false }
+        if target.sourceInstanceID == target.instanceID { return source == destination }
+        if source == destination { return true } // independently restored exact version
+        return record.operationID == "d.asset.explicit-copy" &&
+            record.metadata["copiedFromProject"] == source.projectID.uuidString &&
+            record.metadata["copiedFromVersion"] == source.version.uuidString &&
+            record.metadata["copiedFromSHA256"] == source.sha256 &&
+            (source.kind == .notes || source.kind == .chords || source.sha256 == destination.sha256)
+    }
+
+    func receipt(in manifest: ProjectManifest, collection: WorkflowAssetCollection) -> WorkflowController.CollectionReceipt? {
+        guard target.instanceID == manifest.effectiveInstanceID, destination.projectID == manifest.id,
+              target.name == manifest.name else { return nil }
+        if collection.contains(.asset(destination)) {
+            return .saved(target, destination: destination, reused: true)
+        }
+        // A removed or undone saved item must never reappear as a retry.
+        guard !saved else { return nil }
+        return .failed(target, .init("Retained copy", code: "workflow.issue.collectionCopyRetained"), copyRetained: true)
+    }
+}
+
 public extension WorkflowController.CollectionReceipt {
     var target: WorkflowController.CollectionTarget {
         switch self {
@@ -30,6 +62,9 @@ public extension WorkflowController.CollectionReceipt {
             }
             await controller.initializeAssetCollection()
         }
+        if retained {
+            return await controller.retryRetainedCollection(request, isCurrent: isCurrent)
+        }
         return await controller.collectResult(request, from: source, isCurrent: isCurrent)
     }
 
@@ -38,6 +73,8 @@ public extension WorkflowController.CollectionReceipt {
     func viewDestination(in manifest: ProjectManifest) -> WorkflowAssetReference? {
         guard case .saved(let target, let destination, _) = self,
               manifest.effectiveInstanceID == target.instanceID, manifest.id == destination.projectID,
+              target.name == manifest.name, target.source.assetID == destination.assetID,
+              target.source.kind == destination.kind,
               manifest.assets.contains(where: { $0.id == destination.assetID }) else { return nil }
         return destination
     }
@@ -147,12 +184,16 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     public private(set) var isLoaded = false
     public private(set) var isRunning = false
     public var isImporting: Bool { !inputActivities.isEmpty }
+    private var isArchivingDraft = false
     private var inputActivities = Set<UUID>()
     @ObservationIgnored private var cancelledInputActivities = Set<UUID>()
     @ObservationIgnored private var inputDrainWaiters: [CheckedContinuation<Void, Never>] = []
     /// File preparation joins the same owner/close boundary as generation.
     public func beginInputActivity() throws -> UUID {
         try Task.checkCancellation()
+        guard !isArchivingDraft else {
+            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+        }
         guard isLoaded, allowsSubmission() else { throw WorkflowIssue("快速工作区已关闭或正在切换。", code: "quick.failure.workspaceClosedOrSwitching") }
         let id = UUID(); inputActivities.insert(id); return id
     }
@@ -286,7 +327,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         return nil
     }
     public var canStart: Bool {
-        allowsSubmission() && isLoaded && !isRunning && pendingSaveRunID == nil && saveIssue == nil && inputIssue == nil &&
+        allowsSubmission() && isLoaded && !isRunning && !isArchivingDraft && pendingSaveRunID == nil && saveIssue == nil && inputIssue == nil &&
         draft?.node.parameters["modelID"]?.string?.isEmpty == false
     }
     public func setFieldText(_ key: String, text: String, draftID: String) {
@@ -374,10 +415,30 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         draft == blank && (editedDrafts[draft.id] ?? 0) <= persistedEditGeneration &&
             !state.runs.contains { $0.draft.id == draft.id }
     }
+    // A transferred draft has an independent ID, unlike the initial empty
+    // operation| placeholder. This distinction survives a save and reopen.
+    public var pendingSettingsOperation: String? {
+        guard let draft, draft.node.parameters["modelID"] == .text(""),
+              draft.id != draft.node.operationID + "|" else { return nil }
+        return draft.node.operationID
+    }
+    public var modelSelectionGeneration: UInt64 { editGeneration }
+    private var acceptsSettings: Bool {
+        !Task.isCancelled && isLoaded && allowsSubmission() && !switchPausesAutosave &&
+            !isRunning && !isImporting && saveIssue == nil && pendingSaveRunID == nil
+    }
     private func selecting(operationID: String, modelID: String, preserveHistorical: Bool) -> QuickCreationState? {
         var state = self.state
         guard isLoaded, let operation = WorkflowRegistry.standard.operation(operationID),
               operation.definition.modelKind != nil else { return nil }
+        if !preserveHistorical, let pending = pendingSettingsOperation,
+           category != .text || textPresentation == .single {
+            guard acceptsSettings, operationID == pending,
+                  WorkflowModelRoutes.draftChoice(operationID: pending, modelID: modelID) != nil,
+                  let index = state.drafts.firstIndex(where: { $0.id == state.selectedDraftID }) else { return nil }
+            state.drafts[index].node.parameters["modelID"] = .text(modelID)
+            return state
+        }
         let key = operationID + "|" + modelID
         if !state.drafts.contains(where: { $0.id == key }) {
             guard preserveHistorical || operation.definition.quickCategory != .audio || operation.definition.quickAudio != nil else { return nil }
@@ -421,7 +482,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         scheduleSave(edited: draftID)
     }
     public func canRetry(_ run: QuickRunRecord) -> Bool {
-        allowsSubmission() && isLoaded && !isRunning && saveIssue == nil && pendingSaveRunID == nil &&
+        allowsSubmission() && isLoaded && !isRunning && !isArchivingDraft && saveIssue == nil && pendingSaveRunID == nil &&
             [.failed, .cancelled, .interrupted, .partial].contains(run.status) && Self.validationIssue(run.draft) == nil
     }
     public func setAttempts(_ count: Int, draftID: String) {
@@ -541,27 +602,54 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard let asset = value.asset else { throw WorkflowIssue("输入不是资产列表。", port: port.id, code: "quick.failure.inputNotAssetList") }
         return [WorkflowDataItem(id: asset.version.uuidString, value: .asset(asset))]
     }
-    @discardableResult public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:]) -> Bool {
-        guard isLoaded, WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind != nil,
-              let model = node.parameters["modelID"]?.string,
-              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model) else { return false }
+    // Resolve through this controller's store. A picker preference must not
+    // break a tie between two installations on the canvas-to-Quick path.
+    private func settingsModel(_ node: WorkflowNode, verifiedInstallations: [String: ModelID]?) throws -> String? {
+        if let verifiedInstallations, verifiedInstallations.count != 1 { return nil }
+        let destination = try makeServices()
+        guard destination.store === store else {
+            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+        }
+        var query = node
+        if let candidate = verifiedInstallations?.first {
+            query.parameters["modelID"] = .text(candidate.key)
+        }
+        guard let choice = destination.selection(for: query), choice.blocker == nil,
+              let id = choice.identity, let installation = choice.installation,
+              WorkflowModelRoutes.draftChoice(operationID: node.operationID, modelID: id) != nil,
+              WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) else { return nil }
+        if let verifiedInstallations { return verifiedInstallations[id] == installation ? id : nil }
+        return choice.source == .unique ? id : nil
+    }
+
+    @discardableResult public func useSettings(_ node: WorkflowNode, inputs: [String: WorkflowValue] = [:],
+                                               verifiedInstallations: [String: ModelID]? = nil) -> Bool {
+        guard acceptsSettings, let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition,
+              definition.modelKind != nil, WorkflowModelRoutes.offersOperation(node.operationID),
+              node.parameters["modelID"] == nil || node.parameters["modelID"]?.string != nil else { return false }
         if WorkflowModelRoutes.isImage(node.operationID), !(1...8).contains(node.parameters["count"]?.integer ?? 1) {
             error = "此图像节点的候选次数不在 1–8 范围，原快速草稿未改变。"; return false
         }
         do {
-            guard allowsSubmission(), !switchPausesAutosave, !isRunning, !isImporting,
-                  saveIssue == nil, pendingSaveRunID == nil,
-                  let definition = WorkflowRegistry.standard.operation(node.operationID)?.definition,
-                  var next = selecting(operationID: node.operationID, modelID: model, preserveHistorical: true),
-                  let index = next.drafts.firstIndex(where: { $0.id == next.selectedDraftID }) else {
-                throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
-            }
-            let target = next.drafts[index]
-            var incoming = QuickDraft(id: target.id, node: node, inputs: inputs)
+            var incoming = QuickDraft(id: "", node: node, inputs: inputs)
             if WorkflowModelRoutes.isImage(node.operationID) {
                 incoming.attempts = node.parameters["count"]?.integer ?? 1
                 incoming.node.parameters["count"] = .integer(1)
             }
+            var model = node.parameters["modelID"]?.string ?? ""
+            if model.isEmpty {
+                model = try settingsModel(node, verifiedInstallations: verifiedInstallations) ?? ""
+                incoming.node.parameters["modelID"] = .text(model)
+                if model.isEmpty {
+                    try appendProjectDraft(incoming, showSingleText: true)
+                    return true
+                }
+            }
+            guard WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: model),
+                  var next = selecting(operationID: node.operationID, modelID: model, preserveHistorical: true),
+                  let index = next.drafts.firstIndex(where: { $0.id == next.selectedDraftID }) else { return false }
+            let target = next.drafts[index]
+            incoming.id = target.id
             var blank = blankDraft(definition, modelID: model, id: target.id)
             blank.node.id = target.node.id
             if !canFill(target, blank: blank) {
@@ -983,5 +1071,86 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         guard isLoaded else { return }
         guard !isRunning, !isImporting, pendingSaveRunID == nil else { throw WorkflowIssue("快速生成仍有导入、运行或待保存结果。", code: "quick.failure.importRunOrSavePending") }
         if !discardEdits { try await flush() }
+    }
+}
+
+extension QuickGenerationController {
+    /// Save exactly the chosen editable draft. A backup is never permission to
+    /// remove it, and a failed removal never becomes a later autosave request.
+    public func archiveDraft(_ chosen: QuickDraft, to destination: URL,
+                             isCurrent: @escaping @MainActor () -> Bool = { true },
+                             confirmRemoval: @MainActor () async -> Bool) async throws {
+        guard !isRunning, !isImporting, pendingSaveRunID == nil else {
+            throw WorkflowIssue("Quick Generation is busy.", code: "quick.failure.importRunOrSavePending")
+        }
+        let activity = try beginInputActivity()
+        isArchivingDraft = true
+        let edit = editGeneration
+        let resumeSave = debounce != nil
+        debounce?.cancel()
+        debounce = nil
+        defer {
+            isArchivingDraft = false
+            endInputActivity(activity)
+            if resumeSave, editGeneration == edit, hasUnwrittenChanges { schedulePendingSave() }
+        }
+        await waitForAdmittedWrites()
+        let captured = state
+        func check() throws {
+            try checkInputActivity(activity)
+            if let saveIssue, saveIssueCode != "project.failure.quickRecordSizeLimit" {
+                throw WorkflowIssue(saveIssue, code: saveIssueCode, arguments: saveIssueArguments)
+            }
+            guard isCurrent(), allowsSubmission(), !switchPausesAutosave, !isRunning,
+                  inputActivities.count == 1, pendingSaveRunID == nil,
+                  editGeneration == edit, state == captured else { throw ProjectStoreError.externalModification }
+        }
+        try check()
+        guard let token = writeToken, token.revision == captured.revision else {
+            throw ProjectStoreError.externalModification
+        }
+        let archive = try await store.draftArchive(chosen, from: captured, at: destination, token: token)
+        try check()
+        let receipt = try await ProjectBackup.create(archive.plan, at: destination)
+        let seal = try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive.plan)
+        try check()
+        guard await confirmRemoval() else { return }
+        try check()
+        guard try await ProjectBackup.verifyRecovery(at: destination, id: receipt.id, plan: archive.plan) == seal else {
+            throw ProjectStoreError.externalModification
+        }
+        try check()
+        let preceding = writeTail
+        let publication = Task { @MainActor [self] in
+            _ = await preceding?.result
+            try check()
+            let saved: QuickCreationWriteToken
+            do {
+                saved = try await store.commitDraftRemoval(archive, token: token, seal: seal)
+            } catch {
+                // Retry Save must retry the retained live state, even if the
+                // store reported a durability failure after publishing.
+                reportSave(error)
+                throw error
+            }
+            writeToken = saved
+            diskRevision = saved.revision
+            // An edit admitted during disk I/O owns the live state. Preserve
+            // it, including the draft, and save against the new disk token.
+            guard editGeneration == edit, state == captured else {
+                state.revision = saved.revision
+                scheduleSave()
+                throw ProjectStoreError.externalModification
+            }
+            state = archive.reduced
+            editedDrafts[chosen.id] = nil
+            persistedEditGeneration = edit
+            saveIssue = nil
+            if errorCode == "project.failure.quickRecordSizeLimit" { error = nil }
+        }
+        writeTail = publication
+        try await withTaskCancellationHandler {
+            try await publication.value
+        } onCancel: { publication.cancel() }
     }
 }

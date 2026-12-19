@@ -2122,7 +2122,8 @@ public actor ProjectStore {
         guard fsync(rootFD) == 0 else { throw ProjectFiles.error() }
     }
 
-    private func verifyUnchangedManifest() throws {
+    @discardableResult
+    private func verifyUnchangedManifest() throws -> Data {
         let data = try ProjectFiles.read(relative: Self.manifestFilename, in: rootFD, limit: 32 * 1_024 * 1_024)
         // A rename can succeed before directory sync reports failure. Only our
         // exact attempted bytes may be reconciled; another writer remains an error.
@@ -2222,6 +2223,7 @@ public actor ProjectStore {
                 throw ProjectStoreError.externalModification
             }
         }
+        return data
     }
 
     /// The host calls this only after all jobs have drained and terminal records are saved.
@@ -2419,11 +2421,13 @@ public actor ProjectStore {
         try withoutActuallyEscaping(beforeWrite) { try commit(value, beforeWrite: $0) }
     }
     #endif
-    private func commit(_ value: ProjectManifest, beforeWrite: (() throws -> Void)? = nil, afterRename: (() throws -> Void)? = nil) throws {
+    private func commit(_ value: ProjectManifest, beforeWrite: (() throws -> Void)? = nil,
+                        beforeRename: () throws -> Void = {}, afterRename: (() throws -> Void)? = nil) throws {
         try checkLocation()
         // flock protects cooperating sessions; also detect an editor that ignores the lock.
         // This is an optimistic check, not a promise of exclusion against hostile concurrent writes.
-        try verifyUnchangedManifest()
+        let baseIdentity = try ProjectFiles.regularFingerprint(Self.manifestFilename, in: rootFD)
+        let base = try verifyUnchangedManifest()
         guard value.revision == manifest.revision else {
             throw ProjectStoreError.io("上次保存已恢复，当前修改基于旧版本；请重试此操作。", presentationCode: "project.failure.saveRecoveredRetryOperation")
         }
@@ -2437,7 +2441,12 @@ public actor ProjectStore {
         let bytes = try ProjectFiles.manifestData(candidate)
         var published = false
         do {
-            try ProjectFiles.publish(in: rootFD, name: Self.manifestFilename, replacing: true, afterRename: {
+            try ProjectFiles.publish(in: rootFD, name: Self.manifestFilename, replacing: true, beforeRename: {
+                try ProjectFiles.requireManifestBase(base, identity: baseIdentity, in: rootFD) {
+                    try beforeRename()
+                    try checkLocation()
+                }
+            }, afterRename: {
                 published = true
                 try afterRename?()
             }) { descriptor in
@@ -2579,8 +2588,15 @@ enum ProjectFiles {
     static func manifestData(_ manifest: ProjectManifest) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let limit = 32 * 1_024 * 1_024
+        // A valid compact legacy manifest may have no room for indentation.
+        do {
+            let pretty = try encoder.encode(manifest)
+            if pretty.count <= limit { return pretty }
+        }
+        encoder.outputFormatting.remove(.prettyPrinted)
         let data = try encoder.encode(manifest)
-        guard data.count <= 32 * 1_024 * 1_024 else {
+        guard data.count <= limit else {
             throw ProjectStoreError.invalidProject("项目清单超过当前工作台的 32 MiB 上限，请新建项目；本次更改尚未写入。", presentationCode: "project.failure.projectManifestExceedsSizeLimit")
         }
         return data
@@ -2706,6 +2722,7 @@ enum ProjectFiles {
         migrated.revision += 1
         migrated.updatedAt = Date()
         try validate(migrated)
+        let baseIdentity = try regularFingerprint(ProjectStore.manifestFilename, in: root)
         var info = stat()
         if fstatat(root, backup, &info, AT_SYMLINK_NOFOLLOW) == 0 {
             guard try read(relative: backup, in: root, limit: 32 * 1_024 * 1_024) == original else {
@@ -2722,7 +2739,15 @@ enum ProjectFiles {
             throw ProjectStoreError.externalModification
         }
         try checkpoint?(.beforePublication)
-        try writeManifest(migrated, in: root, replacing: true)
+        let data = try manifestData(migrated)
+        try publish(in: root, name: ProjectStore.manifestFilename, replacing: true, beforeRename: {
+            guard try read(relative: backup, in: root, limit: 32 * 1_024 * 1_024) == original else {
+                throw ProjectStoreError.externalModification
+            }
+            try requireManifestBase(original, identity: baseIdentity, in: root)
+        }) { descriptor in
+            try data.withUnsafeBytes { try writeAll($0, to: descriptor) }
+        }
         try checkpoint?(.publicationDurable)
         return migrated
     }
@@ -2737,14 +2762,50 @@ enum ProjectFiles {
         }
     }
 
+    fileprivate static func regularFingerprint(_ name: String, in parent: Int32) throws -> AssetFileFingerprint {
+        var info = stat()
+        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw error() }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { throw ProjectStoreError.unsafePath(name) }
+        return AssetFileFingerprint(info)
+    }
+
+    fileprivate static func requireManifestBase(_ bytes: Data, identity: AssetFileFingerprint, in root: Int32,
+                                                verifyDependencies: () throws -> Void = {}) throws {
+        let name = ProjectStore.manifestFilename
+        guard try read(relative: name, in: root, limit: 32 * 1_024 * 1_024) == bytes else {
+            throw ProjectStoreError.externalModification
+        }
+        try verifyDependencies()
+        guard try regularFingerprint(name, in: root) == identity else { throw ProjectStoreError.externalModification }
+    }
+
+    fileprivate static func matchesDirectory(_ descriptor: Int32, named name: String, in parent: Int32) -> Bool {
+        var held = stat(), named = stat()
+        return fstat(descriptor, &held) == 0 && fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+            named.st_mode & S_IFMT == S_IFDIR && held.st_dev == named.st_dev && held.st_ino == named.st_ino
+    }
+
     static func publish(in parent: Int32, name: String, replacing: Bool,
+                        beforeRename: () throws -> Void = {},
                         afterRename: (() throws -> Void)? = nil, write: (Int32) throws -> Void) throws {
         let temporary = ".d-\(UUID().uuidString).partial"
         let descriptor = openat(parent, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw error() }
-        defer { Darwin.close(descriptor); unlinkat(parent, temporary, 0) }
+        func ownsTemporary() -> Bool {
+            var held = stat(), named = stat()
+            return fstat(descriptor, &held) == 0 && held.st_nlink == 1 &&
+                fstatat(parent, temporary, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+                named.st_dev == held.st_dev && named.st_ino == held.st_ino && named.st_nlink == 1
+        }
+        var renamed = false
+        defer {
+            if !renamed && ownsTemporary() { _ = unlinkat(parent, temporary, 0) }
+            Darwin.close(descriptor)
+        }
         try write(descriptor)
         guard fsync(descriptor) == 0 else { throw error() }
+        try beforeRename()
+        guard ownsTemporary() else { throw ProjectStoreError.externalModification }
         if replacing {
             var info = stat()
             guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
@@ -2756,6 +2817,7 @@ enum ProjectFiles {
                 throw error()
             }
         }
+        renamed = true
         try afterRename?()
         guard fsync(parent) == 0 else { throw error() }
     }
@@ -3544,8 +3606,41 @@ extension ProjectStore {
         try commitWorkflow(archive, assets: manifest.assets)
         return value
     }
+    public func quickCollectionReceipts() throws -> [WorkflowController.CollectionReceipt] {
+        let archive = try editableWorkflow()
+        guard let collection = archive.assetCollection else { return [] }
+        return (archive.quickCollections ?? []).reversed().compactMap { $0.receipt(in: manifest, collection: collection) }
+    }
+
+    /// No access to the source project. Check the full local dependency closure,
+    /// including each file digest, before finishing a retained operation.
+    func retainedCollectionDestination(_ target: WorkflowController.CollectionTarget) throws -> WorkflowAssetReference {
+        let archive = try editableWorkflow()
+        guard target.instanceID == manifest.effectiveInstanceID, target.name == manifest.name,
+              let item = archive.quickCollections?.first(where: { $0.target == target }), !item.saved,
+              archive.assetCollection?.contains(.asset(item.destination)) == false else {
+            throw WorkflowIssue("Unknown collection operation.", code: "container.issue.targetChanged")
+        }
+        var pending = [item.destination], checked = Set<WorkflowAssetReference>()
+        while let ref = pending.popLast() {
+            try Task.checkCancellation()
+            guard checked.insert(ref).inserted else { continue }
+            guard checked.count <= 128, let record = archive.assets.first(where: { $0.reference == ref }) else {
+                throw WorkflowIssue("Invalid collection dependencies.", code: "project.failure.assetSourceCopyScopeExceeded")
+            }
+            _ = try workflowData(ref)
+            pending.append(contentsOf: record.parents)
+        }
+        return item.destination
+    }
+
     public func setAssetCollection(_ sources: [WorkflowLibrarySource], collected: Bool,
                                    expected: WorkflowAssetCollection) throws -> WorkflowAssetCollection {
+        try setAssetCollection(sources, collected: collected, expected: expected, collecting: nil)
+    }
+
+    func setAssetCollection(_ sources: [WorkflowLibrarySource], collected: Bool,
+                            expected: WorkflowAssetCollection, collecting target: WorkflowController.CollectionTarget?) throws -> WorkflowAssetCollection {
         var archive = try editableWorkflow()
         guard archive.assetCollection == expected else { throw WorkflowIssue("Asset library changed before saving.", code: "project.failure.assetLibraryChangedBeforeSave") }
         for source in sources {
@@ -3553,7 +3648,32 @@ extension ProjectStore {
             if case .runtime(let runtime) = source { try runtime.validateForCollection(in: archive.runs) }
         }
         var next = expected; try next.set(sources, collected: collected)
-        if next == expected { return next }
+        if let target {
+            guard collected, sources.count == 1, case .asset(let ref) = sources[0],
+                  target.instanceID == manifest.effectiveInstanceID, target.name == manifest.name,
+                  let asset = archive.assets.first(where: { $0.reference == ref }) else {
+                throw WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+            }
+            let item = QuickCollectionRecord(target: target, destination: ref, saved: true)
+            let previous = archive.quickCollections?.first { $0.destination == ref }
+            guard item.matches(asset),
+                  target.sourceInstanceID == target.instanceID || previous?.target == target,
+                  previous?.target != target || previous?.saved != true || expected.contains(.asset(ref)) else {
+                throw WorkflowIssue("Stale collection operation.", code: "container.issue.targetChanged")
+            }
+            if previous != item {
+                archive.quickCollections = (archive.quickCollections ?? []).filter { $0.destination != ref } + [item]
+            } else if next == expected { return next }
+        } else if next == expected { return next }
+        // Other library actions can also complete registration. Undo then hides
+        // the saved receipt instead of resurrecting an obsolete pending action.
+        if let items = archive.quickCollections {
+            archive.quickCollections = items.map { item in
+                var updated = item
+                if next.contains(.asset(item.destination)) { updated.saved = true }
+                return updated
+            }
+        }
         try Task.checkCancellation()
         archive.assetCollection = next; archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets)
@@ -3668,6 +3788,18 @@ extension ProjectStore {
             }
         }
 
+        if let items = archive.quickCollections {
+            let records = Dictionary(archive.assets.map { ($0.reference, $0) }, uniquingKeysWith: { first, _ in first })
+            guard archive.version >= 4, archive.assetCollection != nil, items.count <= 32768,
+                  Set(items.map { $0.target.operationID }).count == items.count,
+                  Set(items.map(\.destination)).count == items.count,
+                  items.allSatisfy({ item in
+                      guard let record = records[item.destination] else { return false }
+                      return item.matches(record) && (item.saved || item.target.sourceInstanceID != item.target.instanceID)
+                  }) else {
+                throw WorkflowIssue("Invalid collection receipt.", code: "project.failure.assetCollectionMetadataInvalid")
+            }
+        }
         let known = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
         for record in archive.assets {
             let ref = record.reference
@@ -3929,6 +4061,8 @@ extension ProjectStore {
     public func retireArchivedSnapshots(_ ticket: HistoryArchive) async throws -> Int {
         guard ticket.owner == archiveOwner else { throw ProjectStoreError.externalModification }
         let seal = try await ProjectBackup.verifyRecovery(at: ticket.backup.directory, id: ticket.backup.id, plan: ticket.plan)
+        try checkLocation()
+        let base = try ProjectFiles.regularFingerprint(Self.manifestFilename, in: rootFD)
         let dir = try ProjectFiles.openRelativeDirectory("Workflows", in: rootFD)
         defer { Darwin.close(dir) }
         let (ledger, all, selected) = try historySelection(dir)
@@ -3940,10 +4074,30 @@ extension ProjectStore {
         let container = ".retire-" + UUID().uuidString
         guard mkdirat(dir, container, 0o700) == 0 else { throw ProjectFiles.error() }
         let stage = try ProjectFiles.openRelativeDirectory(container, in: dir)
-        defer { Darwin.close(stage); _ = unlinkat(dir, container, AT_REMOVEDIR) }
+        defer {
+            if ProjectFiles.matchesDirectory(stage, named: container, in: dir) {
+                _ = unlinkat(dir, container, AT_REMOVEDIR)
+            }
+            Darwin.close(stage)
+        }
+        // Recovery verification and per-file hashing may be slow. Recheck the
+        // authority to retire before each move and again before the unlink.
+        func requireRetirementAuthority() throws {
+            try checkLocation()
+            var held = stat(), named = stat()
+            guard try ProjectFiles.regularFingerprint(Self.manifestFilename, in: rootFD) == base,
+                  fstat(lockFD, &held) == 0, held.st_nlink == 1,
+                  fstatat(rootFD, ".project.lock", &named, AT_SYMLINK_NOFOLLOW) == 0,
+                  held.st_dev == named.st_dev, held.st_ino == named.st_ino,
+                  ProjectFiles.matchesDirectory(dir, named: "Workflows", in: rootFD),
+                  ProjectFiles.matchesDirectory(stage, named: container, in: dir) else {
+                throw ProjectStoreError.externalModification
+            }
+        }
         var count = 0
         for item in selected {
             try Task.checkCancellation()
+            try requireRetirementAuthority()
             let file = item.pointer.generation.uuidString + ".json"
             var info = stat()
             guard fstatat(dir, file, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_nlink == 1,
@@ -3960,10 +4114,17 @@ extension ProjectStore {
                 let captured = AssetFileFingerprint(info)
                 try ProjectBackup.requireArchived(item.pointer, at: ticket.backup.directory, seal: seal)
                 try Task.checkCancellation()
-                guard fstatat(stage, file, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                try requireRetirementAuthority()
+                guard fstatat(stage, file, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_nlink == 1,
                       captured == AssetFileFingerprint(info), unlinkat(stage, file, 0) == 0 else { throw ProjectStoreError.externalModification }
             } catch {
-                guard renameatx_np(stage, file, dir, file, UInt32(RENAME_EXCL)) == 0 else { throw ProjectFiles.error() }
+                // Do not move a foreign replacement back under the tracked name.
+                guard fstatat(stage, file, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                      info.st_dev == item.identity.device, info.st_ino == item.identity.inode else {
+                    throw ProjectStoreError.externalModification
+                }
+                guard renameatx_np(stage, file, dir, file, UInt32(RENAME_EXCL)) == 0,
+                      fsync(stage) == 0, fsync(dir) == 0 else { throw ProjectFiles.error() }
                 return count
             }
             guard fsync(stage) == 0, fsync(dir) == 0 else { throw ProjectFiles.error() }
@@ -3996,7 +4157,29 @@ extension ProjectStore {
         let previous = manifest.workflowSnapshot
         var candidate = manifest; candidate.workflowSnapshot = pointer; candidate.assets = assets
         try checkpoint?(.beforeManifest)
-        try commit(candidate, afterRename: { try checkpoint?(.manifestPublished) })
+        let newAssets: [ProjectAsset]
+        if assets.count > manifest.assets.count {
+            let known = Set(manifest.assets.map(\.id))
+            newAssets = assets.filter { !known.contains($0.id) }
+        } else { newAssets = [] }
+        try commit(candidate, beforeRename: {
+            for asset in newAssets {
+                guard let reference = archive.assets.first(where: { $0.reference.assetID == asset.id })?.reference,
+                      let format = WorkflowMediaFormat.descriptor(asset.mediaType),
+                      Self.workflowHash(try readAssetData(asset, limit: format.maximumBytes)) == reference.sha256 else {
+                    throw ProjectStoreError.externalModification
+                }
+            }
+            // Equal content can satisfy the pointer even across a replacement.
+            // Only the original writer identity below can authorize retirement.
+            let name = pointer.generation.uuidString + ".json"
+            let observed = try ProjectFiles.regularFingerprint(name, in: directory)
+            guard try ProjectFiles.read(relative: name, in: directory, limit: 32 * 1_024 * 1_024) == data,
+                  try ProjectFiles.regularFingerprint(name, in: directory) == observed,
+                  ProjectFiles.matchesDirectory(directory, named: "Workflows", in: rootFD) else {
+                throw ProjectStoreError.externalModification
+            }
+        }, afterRename: { try checkpoint?(.manifestPublished) })
         // The committed pointer still has to pass every filesystem and digest check in
         // workflowState(). Cache only the pure archive validation that just succeeded,
         // and only after the manifest has durably published this exact encoding.
@@ -4018,7 +4201,8 @@ extension ProjectStore {
                               checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)?,
                               verifiedVideo: VideoAssetMetadata? = nil, copiedAudioOrigin: AudioOrigin? = nil,
                               externalLocation: AssetFileLocation? = nil,
-                              copiesPinnedImage: Bool = false) throws -> WorkflowPublishedAsset {
+                              copiesPinnedImage: Bool = false,
+                              stagedCollection: [WorkflowPublishedAsset]? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
         var archive = try editableWorkflow()
@@ -4120,17 +4304,26 @@ extension ProjectStore {
                 guard let request, case .pitch(let pitch) = request.input else { throw WorkflowIssue("音高产物缺少冻结的识别请求。", code: "project.failure.pitchRecognitionRequestMissing") }
                 try Self.validatePitchResult(result, request: pitch, runID: request.id)
                 guard let parent = parents.first(where: { $0.kind == .audio && $0.assetID == result.source.assetID && $0.sha256 == result.source.contentSHA256 }),
-                      let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }),
+                      let sourceAsset = manifest.assets.first(where: { $0.id == parent.assetID }) ??
+                        stagedCollection?.first(where: { $0.record.reference == parent })?.asset,
                       let audio = sourceAsset.metadata.audio,
                       audio.contentSHA256 == result.source.contentSHA256,
                       audio.format.sampleRate == result.source.sampleRate,
                       audio.format.frameCount == result.source.frameCount else { throw WorkflowIssue("音高来源不属于已发布的原声版本。", code: "project.failure.pitchSourceNotPublishedOriginal") }
-                _ = try workflowData(parent)
+                // The parent loop below also verifies staged collection dependencies.
             }
             guard Set(embeddedParents).isSubset(of: Set(parents)) else { throw WorkflowIssue("结构数据来源必须保留在资产来源关系中。", code: "project.failure.structuredDataSourceRelationshipRequired") }
             metadata = .init()
         }
-        for parent in parents { _ = try workflowData(parent) }
+        for parent in parents {
+            if let staged = stagedCollection?.first(where: { $0.record.reference == parent }) {
+                guard let format = WorkflowMediaFormat.descriptor(staged.asset.mediaType) else {
+                    throw ProjectStoreError.missingAsset
+                }
+                let bytes = try readAssetData(staged.asset, limit: format.maximumBytes)
+                try verifyWorkflowDigest(bytes, reference: parent)
+            } else { _ = try workflowData(parent) }
+        }
         let suffix = format.suffix
         let ref = WorkflowAssetReference(projectID: manifest.id, assetID: assetID,
                                          kind: format.kind, sha256: hash)
@@ -4144,6 +4337,7 @@ extension ProjectStore {
                                           stepID: stepID, request: request, metadata: details)
         if externalLocation == nil { _ = try stageWorkflowMedia(data, assetID: assetID, suffix: suffix, limit: format.maximumBytes) }
         try checkpoint?(.assetDurable)
+        if stagedCollection != nil { return .init(record: record, asset: asset) }
         archive.assets.append(record); archive.revision = UUID()
         try commitWorkflow(archive, assets: manifest.assets + [asset], checkpoint: checkpoint)
         return .init(record: record, asset: asset)
@@ -4568,7 +4762,13 @@ extension ProjectStore {
         let receiptData = try encoder.encode(receipt)
         var info = stat()
         if fstatat(parent, packageName, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw ProjectStoreError.alreadyExists(packageName) }
             let existing = try ProjectFiles.openRelativeDirectory(packageName, in: parent); defer { Darwin.close(existing) }
+            var marker = stat()
+            if fstatat(existing, "receipt.json", &marker, AT_SYMLINK_NOFOLLOW) != 0 {
+                guard errno == ENOENT else { throw ProjectFiles.error() }
+                throw ProjectStoreError.alreadyExists(packageName)
+            }
             let saved = try JSONDecoder().decode(WorkflowExportReceipt.self,
                 from: ProjectFiles.read(relative: "receipt.json", in: existing, limit: 1_048_576))
             guard saved.id == receipt.id, saved.names == receipt.names, saved.hashes == receipt.hashes else {
@@ -4611,6 +4811,14 @@ extension ProjectStore {
             guard try ProjectFiles.read(relative: filename, in: content, limit: data.count) == data else { throw WorkflowIssue("导出回读不一致，未发布。", code: "project.failure.exportReadbackMismatch") }
         }
         guard fsync(content) == 0 else { throw ProjectFiles.error() }
+        try Task.checkCancellation()
+        let current = try ProjectFiles.openDirectory(directory)
+        defer { Darwin.close(current) }
+        var before = stat(), now = stat()
+        guard fstat(parent, &before) == 0, fstat(current, &now) == 0,
+              before.st_dev == now.st_dev, before.st_ino == now.st_ino else {
+            throw ProjectStoreError.externalModification
+        }
         guard renameatx_np(staging, "content", parent, packageName, UInt32(RENAME_EXCL)) == 0 else {
             if errno == EEXIST { throw ProjectStoreError.alreadyExists(packageName) }
             throw ProjectFiles.error()
@@ -4836,7 +5044,10 @@ extension ProjectStore {
         var published = false
         do {
             try ProjectFiles.publish(in: rootFD, name: "quick-chat.json", replacing: exists,
-                                     afterRename: { published = true }) { fd in
+                                     beforeRename: {
+                try verifyUnchangedManifest()
+                guard try readChatState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
+            }, afterRename: { published = true }) { fd in
                 try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 if isTemporaryChatStorage { ChatTemporaryStorage.markTemporaryFile(fd, in: rootFD, bytes: data) }
             }
@@ -4902,6 +5113,7 @@ extension ProjectStore {
     func saveQuickCreationState(_ state: QuickCreationState, expectedRevision: UInt64,
                                token: QuickCreationWriteToken, skipUnchanged: Bool = false,
                                beforeWrite: (@Sendable () throws -> Void)? = nil,
+                               beforeRename: (@Sendable () throws -> Void)? = nil,
                                afterPublication: (@Sendable () throws -> Void)? = nil) throws -> QuickCreationWriteToken {
         try checkLocation(); try state.validate()
         let read = try readQuickCreationState()
@@ -4952,7 +5164,11 @@ extension ProjectStore {
             var published = false
             do {
                 try ProjectFiles.publish(in: rootFD, name: "quick-creation.json", replacing: exists,
-                                         afterRename: { published = true }) { fd in
+                                         beforeRename: {
+                    try beforeRename?()
+                    try verifyUnchangedManifest()
+                    guard try readQuickCreationState().bytes == read.bytes else { throw ProjectStoreError.externalModification }
+                }, afterRename: { published = true }) { fd in
                     try beforeWrite?()
                     try data.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
                 }
@@ -5004,7 +5220,22 @@ extension ProjectStore {
 
     public func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
                                   forChat: Bool = false) async throws -> WorkflowAssetReference {
+        try await copyWorkflowAsset(reference, from: source, forChat: forChat, collecting: nil)
+    }
+
+    func copyWorkflowAsset(_ reference: WorkflowAssetReference, from source: ProjectStore,
+                           forChat: Bool = false, collecting target: WorkflowController.CollectionTarget?) async throws -> WorkflowAssetReference {
         if source === self { _ = try workflowData(reference); return reference }
+        if let target {
+            let origin = await source.snapshot()
+            guard !forChat, target.source == reference, reference.projectID == origin.id,
+                  target.sourceInstanceID == origin.effectiveInstanceID,
+                  target.sourceInstanceID != target.instanceID, target.instanceID == manifest.effectiveInstanceID,
+                  target.name == manifest.name else {
+                throw WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+            }
+        }
+        var stagedAssets: [WorkflowPublishedAsset] = []
         var visited: [WorkflowAssetReference: WorkflowAssetReference] = [:]
         var active = Set<WorkflowAssetReference>()
         var published = false
@@ -5018,7 +5249,7 @@ extension ProjectStore {
                 snapshot.record.metadata["textResponse.v1"] != nil {
                 throw WorkflowIssue("Private response parent.", code: "chat.error.attachmentNeedsConversion")
             }
-            if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
+            if target == nil, let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
                 // An independent restore preserves exact historical versions. Resolve in this
                 // store, never by logical project ID alone, and verify its own bytes.
                 if existing.reference == ref {
@@ -5047,6 +5278,19 @@ extension ProjectStore {
             details["copiedFromVersion"] = ref.version.uuidString
             details["copiedFromSHA256"] = ref.sha256
             details["sourceOperation"] = snapshot.record.operationID
+            if target != nil, let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
+                // Legacy origin strings alone cannot authorize reuse. Rebuild the expected
+                // local version (including remapped structured parents) from verified inputs.
+                let exact = existing == snapshot.record
+                let mapped = existing.operationID == "d.asset.explicit-copy" &&
+                    existing.metadata == details && existing.parents == parents &&
+                    existing.request == snapshot.record.request && existing.reference.kind == ref.kind
+                guard exact || mapped, try workflowData(existing.reference) == (exact ? snapshot.data : data) else {
+                    throw WorkflowIssue("Collection source conflict.", code: "project.failure.destinationAssetOriginConflict")
+                }
+                visited[ref] = existing.reference
+                return existing.reference
+            }
             var verifiedVideo: VideoAssetMetadata?
             if ref.kind == .video {
                 let staged = try stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024)
@@ -5055,7 +5299,7 @@ extension ProjectStore {
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.
             if let existing = try editableWorkflow().assets.first(where: { $0.reference.assetID == ref.assetID }) {
-                guard existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
+                guard target == nil, existing.metadata["copiedFromProject"] == ref.projectID.uuidString,
                       existing.metadata["copiedFromVersion"] == ref.version.uuidString,
                       existing.metadata["copiedFromSHA256"] == ref.sha256 else { throw WorkflowIssue("复制期间目标身份已有不同来源，未替换。", code: "project.failure.copyDestinationIdentityOriginChanged") }
                 _ = try workflowData(existing.reference); visited[ref] = existing.reference; return existing.reference
@@ -5065,9 +5309,37 @@ extension ProjectStore {
                 metadata: snapshot.asset.metadata, name: snapshot.asset.name, parents: parents,
                 operationID: "d.asset.explicit-copy", stepID: nil, request: snapshot.record.request,
                 details: details, assetID: ref.assetID, checkpoint: nil, verifiedVideo: verifiedVideo,
-                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image)
-            published = true
+                copiedAudioOrigin: snapshot.asset.metadata.audio?.origin, copiesPinnedImage: ref.kind == .image,
+                stagedCollection: target == nil ? nil : stagedAssets)
+            if target != nil { stagedAssets.append(result) } else { published = true }
             visited[ref] = result.record.reference; return result.record.reference
+        }
+        if let target {
+            let destination = try await copy(reference)
+            var archive = try editableWorkflow()
+            guard target.instanceID == manifest.effectiveInstanceID, target.name == manifest.name,
+                  let collection = archive.assetCollection,
+                  Set(manifest.assets.map(\.id)).isDisjoint(with: stagedAssets.map { $0.asset.id }),
+                  Set(stagedAssets.map { $0.asset.id }).count == stagedAssets.count else {
+                throw WorkflowIssue("Collection target changed.", code: "container.issue.targetChanged")
+            }
+            let items = archive.quickCollections ?? []
+            let item = QuickCollectionRecord(target: target, destination: destination,
+                                             saved: collection.contains(.asset(destination)))
+            if let existing = items.first(where: { $0.target.operationID == target.operationID }) {
+                guard existing == item else {
+                    throw WorkflowIssue("Stale collection operation.", code: "container.issue.targetChanged")
+                }
+                return destination
+            }
+            // All recursive awaits are over. Only this one manifest replacement makes
+            // the dependency closure and the retryable receipt visible to readers.
+            try Task.checkCancellation()
+            archive.assets.append(contentsOf: stagedAssets.map(\.record))
+            archive.quickCollections = items.filter { $0.destination != destination } + [item]
+            archive.revision = UUID()
+            try commitWorkflow(archive, assets: manifest.assets + stagedAssets.map(\.asset))
+            return destination
         }
         do { return try await copy(reference) }
         catch is CancellationError where published {
@@ -5082,13 +5354,17 @@ extension ProjectStore {
         }
     }
     func selectedTemporaryText(_ ref: WorkflowAssetReference) throws -> Data {
-        let asset = try workflowVersionAsset(ref)
-        guard isTemporaryChatStorage, ["text/plain", "text/markdown"].contains(asset.mediaType),
+        guard isTemporaryChatStorage, ref.kind == .text, ref.projectID == manifest.id,
+              let asset = manifest.assets.first(where: { $0.id == ref.assetID }),
+              ["text/plain", "text/markdown"].contains(asset.mediaType),
+              let format = WorkflowMediaFormat.descriptor(asset.mediaType),
               let record = try editableWorkflow().assets.first(where: { $0.reference == ref }),
               record.metadata["textResponse.v1"] == nil else {
             throw WorkflowIssue("Select the answer text.", code: "chat.error.attachmentNeedsConversion")
         }
-        return try workflowData(ref)
+        let data = try readAssetData(asset, limit: format.maximumBytes, cancellable: true)
+        try verifyWorkflowDigest(data, reference: ref)
+        return data
     }
 
     private func workflowCopySnapshot(_ ref: WorkflowAssetReference) throws -> (data: Data, asset: ProjectAsset, record: WorkflowAssetRecord) {
@@ -5276,9 +5552,19 @@ extension ProjectStore {
         try chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: expectedChatRevision, recovery: nil)
     }
 
-    func verifiedChatBaseline(revision: UInt64) throws -> ChatState {
+    func verifiedChatBaseline(revision: UInt64, detachedPlan: ProjectBackupPlan? = nil) throws -> ChatState {
         try checkLocation()
-        try verifyUnchangedManifest()
+        if let detachedPlan {
+            // A detached confirmation only resets the local projection. Do not
+            // reconcile pendingManifest or adopt the external writer's baseline.
+            let frozen = pendingManifest?.value ?? manifest
+            guard !isTemporaryChatStorage, detachedPlan.detachedFrom == rootURL,
+                  detachedPlan.projectID == frozen.id, detachedPlan.revision == frozen.revision else {
+                throw ProjectStoreError.externalModification
+            }
+        } else {
+            try verifyUnchangedManifest()
+        }
         let disk = try readChatState()
         guard chatWriteBaselineInitialized, chatPendingBytes == nil,
               disk.bytes == chatValidatedBytes, disk.state.revision == revision else {
@@ -5351,6 +5637,11 @@ extension ProjectStore {
         try ledger.validate()
         let bytes = try ledger.checkedPublication()
         var references = [WorkflowAssetReference]()
+        // An editable draft can have newer attachments than any frozen run,
+        // including nested data values, or have no run at all.
+        for draft in ledger.drafts {
+            references.append(contentsOf: try draft.archiveReferences())
+        }
         for run in ledger.runs {
             for value in Array(run.draft.inputs.values) + Array(run.outputs.values) {
                 references.append(contentsOf: WorkflowAssetContainer.references(in: value))
@@ -5380,6 +5671,7 @@ extension ProjectStore {
                                sha256: AssetLocationFiles.hash(content), byteCount: UInt64(content.count)))
         }
         let models = Set(ledger.runs.compactMap { $0.draft.node.parameters["modelID"]?.string })
+            .union(ledger.drafts.compactMap { $0.node.parameters["modelID"]?.string })
         let revisions = Set(subset.assets.compactMap { $0.request?.model.revision })
         let dependencies = try ModelCatalog.entries().filter {
             revisions.contains($0.revision) || $0.workflowIdentity.map(models.contains) == true
@@ -5388,7 +5680,9 @@ extension ProjectStore {
         return .init(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
     }
 
-    func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?, allowDetached: Bool = false) throws -> ProjectBackupPlan {
+    func chatSessionBackupPlan(sessionID: UUID, expectedChatRevision: UInt64, recovery: ChatState?,
+                               allowDetached: Bool = false,
+                               pendingAnswer: WorkflowServices.PendingChatPublication? = nil) throws -> ProjectBackupPlan {
         guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try Task.checkCancellation()
         let detached: ProjectManifest?
@@ -5410,11 +5704,32 @@ extension ProjectStore {
         let captured = try readChatState()
         guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
               captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
-        let chat = recovery ?? recoveringForkEvidence(captured.state)
+        var chat = recovery ?? recoveringForkEvidence(captured.state)
         let stored = try readWorkflowState(for: manifest)
         guard let archive = stored.archive else {
             throw WorkflowIssue(stored.readOnlyReason ?? "The source workflow archive could not be interpreted.",
                                 code: "chat.issue.backupWorkflowUnavailable")
+        }
+        if let pendingAnswer {
+            // The failed publisher never returned a reference. Only the frozen
+            // manifest can prove that these exact bytes made it past rename.
+            guard detached != nil, pendingManifest != nil,
+                  let i = chat.sessions.firstIndex(where: { $0.id == sessionID }),
+                  let j = chat.sessions[i].attempts.firstIndex(where: { $0.id == pendingAnswer.stepID }),
+                  let record = archive.assets.first(where: { $0.reference.assetID == pendingAnswer.assetID }),
+                  record.stepID == pendingAnswer.stepID, record.request?.id == pendingAnswer.requestID,
+                  record.operationID == chat.sessions[i].attempts[j].node.operationID,
+                  record.reference.projectID == manifest.id, record.reference.kind == .text,
+                  record.reference.sha256 == pendingAnswer.sha256,
+                  manifest.assets.contains(where: { $0.id == pendingAnswer.assetID && $0.mediaType == WorkflowTextResponseFile.mediaType }) else {
+                throw ProjectStoreError.externalModification
+            }
+            var attempt = chat.sessions[i].attempts[j]
+            guard attempt.output == nil || attempt.output == record.reference else { throw ProjectStoreError.externalModification }
+            attempt.output = record.reference
+            attempt.status = attempt.settledContentStatus
+            attempt.issue = nil
+            chat.sessions[i].attempts[j] = attempt
         }
         let selection = try ChatSessionArchiveSelection.make(state: chat, archive: archive, sessionID: sessionID)
         let (assets, packaged, archiveData) = try portableArchive(selection.archive, detached: detached)

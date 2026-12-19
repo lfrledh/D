@@ -1,6 +1,7 @@
 import DInference
 import DRuntime
 import CryptoKit
+import Darwin
 import Foundation
 import ImageIO
 import Testing
@@ -107,6 +108,81 @@ struct ProjectSessionTests {
             && $0.resolution.blocker != nil && !$0.resolution.isAutomatic })
         #expect(await subject.requestClose())
         try await library.shutdown()
+    }
+
+    // W_OK alone survives chmod 0600. Without directory search permission a child
+    // cannot be published, even when the directory identity still matches.
+    @Test(arguments: [false, true])
+    func r5ExportLosesSearchPermission(temporary: Bool) async throws {
+        let root = try temporaryDirectory(), fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let p = try await savedWorkflowProject(in: root, name: "Search")
+        let backend = WorkbenchTestBackend(root: root)
+        let s = model(root: root, backend: backend)
+        let a = root.appendingPathComponent("A/Output"), b = root.appendingPathComponent("B/Output")
+        for url in [a, b] { try fm.createDirectory(at: url, withIntermediateDirectories: true) }
+        await s.openProject(at: p.url); await s.openWorkflow()
+        let controller = try #require(s.workflow)
+        await s.selectWorkflowDestination(at: a, remember: true)
+        if temporary { await s.selectWorkflowDestination(at: b) }
+        let target = temporary ? b : a
+        let identity = try WorkflowDirectoryIdentity.read(target)
+        try #require(controller.services.destinationIdentity == identity)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path) }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+        try #require(Darwin.access(target.path, W_OK) == 0 && Darwin.access(target.path, X_OK) != 0)
+        let node = try #require(controller.registry.operation("d.value.export")).definition.makeNode()
+        do {
+            _ = try await controller.services.export(.data(.text("blocked")),
+                context: .init(node: node, stepID: UUID(), inputs: [:]))
+            Issue.record("Published without directory search permission")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
+        }
+        await s.recheckWorkflowDestination()
+        #expect(s.exportAccess.activeInvalidReason == .notWritable)
+        #expect(controller.services.destination == nil)
+        #expect(s.exportAccess.saved == (temporary ? .remembered("Output") : .invalid("Output")))
+        await s.selectWorkflowDestination(at: target)
+        #expect(controller.services.destination == nil)
+        #expect(await s.requestClose())
+        await s.openProject(at: p.url); await s.openWorkflow()
+        if temporary {
+            let savedID = try WorkflowDirectoryIdentity.read(a)
+            #expect(s.workflow?.services.destinationIdentity == savedID)
+        } else {
+            #expect(s.exportAccess.saved == .invalid("Output"))
+            #expect(s.workflow?.services.destination == nil)
+        }
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
+        for url in [a, b] { #expect(try fm.contentsOfDirectory(atPath: url.path).isEmpty) }
+        #expect(await backend.requests.isEmpty)
+        #expect(await s.requestClose())
+    }
+
+    @Test func r5CancelledSelectionCannotReplaceSavedOrTemporaryDestination() async throws {
+        let root = try temporaryDirectory(), fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let p = try await savedWorkflowProject(in: root, name: "CancelledSelection")
+        let s = model(root: root, backend: WorkbenchTestBackend(root: root))
+        let a = root.appendingPathComponent("A/Output"), b = root.appendingPathComponent("B/Output")
+        for url in [a, b] { try fm.createDirectory(at: url, withIntermediateDirectories: true) }
+        let aID = try WorkflowDirectoryIdentity.read(a), bID = try WorkflowDirectoryIdentity.read(b)
+        await s.openProject(at: p.url); await s.openWorkflow()
+        await s.selectWorkflowDestination(at: a, remember: true)
+        await s.selectWorkflowDestination(at: b)
+        let before = s.exportAccess
+        // A cancelled picker completion must not persist B or turn it into a permanent choice.
+        await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await s.selectWorkflowDestination(at: b, remember: true)
+        }.value
+        #expect(s.exportAccess == before)
+        #expect(s.workflow?.services.destinationIdentity == bID)
+        #expect(await s.requestClose())
+        await s.openProject(at: p.url); await s.openWorkflow()
+        #expect(s.workflow?.services.destinationIdentity == aID)
+        #expect(await s.requestClose())
     }
 
     @Test func offlineRememberedExportDoesNotDisplaceTemporaryChoice() async throws {

@@ -1,4 +1,5 @@
 import DInference
+import Darwin
 import Foundation
 import Synchronization
 import Testing
@@ -6,7 +7,65 @@ import Testing
 
 @Suite("Atomic export with a single-file destination grant")
 struct ProjectExportTests {
+    @Test(arguments: [false, true]) func r5ExportNameCollision(directory: Bool) async throws {
+        try await withExport { fixture, store, _, _ in
+            let id = UUID(), name = "target-\(id.uuidString).dexport"
+            let existing = fixture.directory.appendingPathComponent(name)
+            if directory {
+                try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: false)
+            } else { try Data([7]).write(to: existing) }
+            await #expect(throws: ProjectStoreError.alreadyExists(name)) {
+                _ = try await store.exportWorkflowDatum(.text("work"), format: "auto", name: "target",
+                                                         exportID: id, directory: fixture.directory)
+            }
+            if directory { #expect(try FileManager.default.contentsOfDirectory(atPath: existing.path).isEmpty) }
+            else { #expect(try Data(contentsOf: existing) == Data([7])) }
+        }
+    }
+
     private enum Interrupted: Error { case atCheckpoint }
+
+    @Test func r5PublishedDirectorySyncFailureRetainsFileAndBlocksOverwrite() async throws {
+        try await withExport { fixture, store, asset, original in
+            let destination = fixture.directory.appendingPathComponent("sync.png")
+            let parent = try ProjectFiles.openDirectory(fixture.directory)
+            defer { Darwin.close(parent) }
+            // Only after the real rename, replace this test's own descriptor with a
+            // pipe. fsync must fail without a close/reuse race or a disconnected disk.
+            var ends = [Int32](repeating: -1, count: 2)
+            let pipeStatus = Darwin.pipe(&ends)
+            try #require(pipeStatus == 0)
+            defer { Darwin.close(ends[0]); Darwin.close(ends[1]) }
+            let reader = ends[0]
+            let winner = Data("published before sync failure".utf8)
+            // Interleave two real exclusive publishers. The winner reports uncertain
+            // durability. The already-staged loser must still see an exact conflict.
+            await #expect(throws: ProjectStoreError.alreadyExists(destination.path)) {
+                try await store.export(assetID: asset.id, to: destination, checkpoint: { point in
+                    guard case .contentDurable = point else { return }
+                    do {
+                        try ProjectFiles.publishExport(to: destination, parent: parent, checkpoint: { inner in
+                            if case .published(let url) = inner {
+                                try #require(try Data(contentsOf: url) == winner)
+                                try #require(Darwin.dup2(reader, parent) == parent)
+                            }
+                        }) { fd in
+                            try winner.withUnsafeBytes { try ProjectFiles.writeAll($0, to: fd) }
+                        }
+                        Issue.record("A pipe cannot confirm directory durability")
+                    } catch let error as ProjectStoreError {
+                        #expect(error.presentation.code == "project.failure.exportPublishedDirectorySyncUnconfirmed")
+                    }
+                })
+            }
+            #expect(try Data(contentsOf: destination) == winner)
+            await #expect(throws: ProjectStoreError.alreadyExists(destination.path)) {
+                try await store.export(assetID: asset.id, to: destination)
+            }
+            #expect(try Data(contentsOf: destination) == winner)
+            #expect(try Data(contentsOf: await store.assetURL(for: asset)) == original)
+        }
+    }
 
     @Test func racingDestinationIsPreservedAndSystemStagingIsCleaned() async throws {
         try await withExport { fixture, store, asset, original in

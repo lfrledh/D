@@ -83,6 +83,7 @@ struct QuickGenerationView: View {
     @State private var exportTicket: UUID?
     @State private var runningSince = Date()
     @State private var samplingFocus = QwenSamplingFocus()
+    @State private var draftArchiveTicket: UUID?
     @Bindable var quick: QuickGenerationController
     let model: WorkbenchModel
     @Binding var selectedResults: [QuickCategory: WorkflowAssetReference]
@@ -118,6 +119,7 @@ struct QuickGenerationView: View {
     @State private var savingResult = false
     @State private var collectionContext = UUID()
     @State private var collectionFeedback: CollectionFeedback?
+    @State private var restoredCollections: [WorkflowController.CollectionReceipt] = []
     @State private var history = false
     @State private var commandScope = WorkbenchCommandScope()
     @Environment(\.workbenchContentVisible) private var contentVisible
@@ -224,7 +226,10 @@ struct QuickGenerationView: View {
                         WorkbenchScrollView {
                             VStack(alignment: .leading, spacing: WorkbenchDesign.Space.block) {
                                 if tab == .results { results }
-                                else { ForEach(quick.visibleRuns) { run in historyRow(run) } }
+                                else {
+                                    collectionHistory
+                                    ForEach(quick.visibleRuns) { run in historyRow(run) }
+                                }
                             }
                         }
                     }
@@ -269,17 +274,20 @@ struct QuickGenerationView: View {
             if code != "workflow.input.promptRequired" { triedEmpty = false }
         }
         .onChange(of: quick.state.selectedDraftID) { _, _ in
+            draftArchiveTicket = nil
             inputAction?.feedbackValid = false
             exportFeedback = nil; triedEmpty = false
             collectionContext = UUID(); collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil; history = false
         }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in
+            draftArchiveTicket = nil
             inputAction?.feedbackValid = false
             exportFeedback = nil; triedEmpty = false
             collectionContext = UUID(); collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil
         }
+        .task(id: collectionReadKey) { await restoreCollections() }
         .task(id: audioIdentity) {
             audioPlayback.stop()
             guard contentVisible, quick.category == .audio, detailRun == nil, preview == nil, let reference = selectedMedia else { return }
@@ -295,8 +303,8 @@ struct QuickGenerationView: View {
             }
         }
         .onChange(of: detailRun?.id) { _, _ in collectionContext = UUID(); collectionFeedback = nil }
-        .onChange(of: contentVisible) { _, visible in if !visible { collectionContext = UUID(); audioPlayback.stop() } }
-        .onDisappear { collectionContext = UUID(); inputAction?.feedbackValid = false; audioPlayback.stop() }
+        .onChange(of: contentVisible) { _, visible in if !visible { draftArchiveTicket = nil; collectionContext = UUID(); audioPlayback.stop() } }
+        .onDisappear { draftArchiveTicket = nil; collectionContext = UUID(); inputAction?.feedbackValid = false; audioPlayback.stop() }
     }
     private var modelHeader: some View {
             VStack(alignment: .leading, spacing: 10) {
@@ -312,6 +320,7 @@ struct QuickGenerationView: View {
                             Text(workflowText(language, "quick.action.chooseModel"))
                         }
                     }.buttonStyle(WorkbenchChromeButtonStyle(shape: .block, hoverOpacity: WorkbenchDesign.Ink.hover)).accessibilityIdentifier("quick-model-block")
+                        .workbenchContextMenu(shape: .block) { draftArchiveMenu }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -321,6 +330,7 @@ struct QuickGenerationView: View {
     @WorkbenchMenuBuilder private var modelActions: WorkbenchMenuRows {
         if let draft = quick.draft {
             WorkbenchMenuAction(CommonText.useSettingsInWorkflow.text(language)) { onSettingsToCanvas(draft) }
+            draftArchiveMenu
             let previous = quick.state.drafts.filter { $0.id != draft.id && QuickCategory.category(for: $0.node.operationID) == quick.category }
             if !previous.isEmpty {
                 WorkbenchMenuDivider()
@@ -333,6 +343,66 @@ struct QuickGenerationView: View {
                     }
                 }
             }
+        }
+    }
+    @WorkbenchMenuBuilder private var draftArchiveMenu: WorkbenchMenuRows {
+        let drafts = quick.state.drafts
+        if !drafts.isEmpty {
+            WorkbenchSubmenu(workflowText(language, "quick.draftArchive.choose")) {
+                WorkbenchMenuForEach(drafts.indices, id: \.self) { index in
+                    let draft = drafts[index]
+                    let label = draftArchiveLabel(draft, number: index + 1)
+                    WorkbenchMenuAction(label, checked: draft.id == quick.state.selectedDraftID, id: draft.id) {
+                        Task { await archiveDraft(draft, label: label) }
+                    }
+                }
+            }.disabled(quick.isRunning || quick.isImporting || quick.pendingSaveRunID != nil || draftArchiveTicket != nil)
+        }
+    }
+
+    private func draftArchiveLabel(_ draft: QuickDraft, number: Int) -> String {
+        let prompt = draft.node.parameters["promptText"]?.string ?? draft.node.parameters["task"]?.string ?? ""
+        let summary = prompt.isEmpty ? draft.inputs["content"]?.datum?.text ?? "" : prompt
+        let preview = String(summary.prefix(48)).replacingOccurrences(of: "\n", with: " ")
+        return "\(number) · \(draft.node.title)" + (preview.isEmpty ? "" : " · " + preview)
+    }
+
+    private func archiveDraft(_ draft: QuickDraft, label: String) async {
+        guard draftArchiveTicket == nil, contentVisible else { return }
+        let controller = quick, ticket = UUID()
+        let owner = model.projectSession
+        draftArchiveTicket = ticket
+        defer { if draftArchiveTicket == ticket { draftArchiveTicket = nil } }
+        let current: @MainActor () -> Bool = {
+            draftArchiveTicket == ticket && controller === quick && contentVisible && owner.currentStore === controller.store
+        }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "D-\(UUID().uuidString).dbackup"
+        panel.message = label + "\n" + workflowText(language, "quick.draftArchive.scope")
+        guard await panel.begin() == .OK, let target = panel.url, current() else { return }
+        let access = target.startAccessingSecurityScopedResource()
+        defer { if access { target.stopAccessingSecurityScopedResource() } }
+        do {
+            try await controller.archiveDraft(draft, to: target, isCurrent: current) {
+                guard current() else { return false }
+                let alert = NSAlert()
+                alert.messageText = workflowText(language, "quick.draftArchive.confirm")
+                alert.informativeText = label + "\n" + target.lastPathComponent + "\n" +
+                    workflowText(language, "quick.draftArchive.effect")
+                alert.addButton(withTitle: workflowText(language, "quick.draftArchive.keep"))
+                alert.addButton(withTitle: workflowText(language, "quick.draftArchive.remove")).hasDestructiveAction = true
+                return alert.runModal() == .alertSecondButtonReturn && current()
+            }
+            if current() { inputIssue = nil }
+        } catch {
+            guard current() else { return }
+            if controller.saveIssue == error.localizedDescription {
+                inputIssue = nil
+                return
+            }
+            inputIssue = error.localizedDescription
+            inputIssueCode = WorkflowIssue.presentation(for: error)?.code
+            inputIssueArguments = WorkflowIssue.presentation(for: error)?.arguments ?? [:]
         }
     }
     private var modelBlockSymbol: String {
@@ -580,12 +650,12 @@ struct QuickGenerationView: View {
                             WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                                 .foregroundStyle(.red).help(workbenchIssueSummary(issue, language: language))
                         }
-                        if !quick.isRunning, let feedback = collectionFeedback, feedback.origin == .toolbar,
+                        if !quick.isRunning, let feedback = toolbarCollection,
                            isShowingResult(feedback.reference, from: .toolbar) {
                             collectionStatus(feedback)
                         }
                     }
-                } else if !quick.isRunning, let feedback = collectionFeedback, feedback.origin == .toolbar,
+                } else if !quick.isRunning, let feedback = toolbarCollection,
                           isShowingResult(feedback.reference, from: .toolbar) {
                     collectionStatus(feedback)
                 } else if quick.isRunning {
@@ -692,7 +762,7 @@ struct QuickGenerationView: View {
         WorkbenchMenuDivider()
         retryMenuAction(run).validation(current)
         WorkbenchMenuDivider()
-        WorkbenchMenuAction(CommonText.saveToProjectAssetLibrary.text(language), systemImage: "square.and.arrow.down") {
+        WorkbenchMenuAction(workflowText(language, "quick.collect.full"), systemImage: "square.and.arrow.down") {
             Task { guard current() else { return }; await saveResult(reference, from: .toolbar) }
         }.disabled(savingResult).validation(current)
         WorkbenchMenuAction(CommonText.useResultInWorkflow.text(language), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
@@ -807,6 +877,7 @@ struct QuickGenerationView: View {
     private enum ResultActionOrigin: Equatable {
         case toolbar
         case card(QuickRunRecord.ID, detail: Bool)
+        case collectionHistory(UUID)
     }
 
     private struct CollectionFeedback {
@@ -819,11 +890,98 @@ struct QuickGenerationView: View {
     private func isShowingResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) -> Bool {
         guard contentVisible, preview == nil else { return false }
         switch origin {
+        case .collectionHistory(let id):
+            return detailRun == nil && rightTab == .history &&
+                restoredCollections.contains { $0.target.operationID == id && $0.target.source == reference }
         case .toolbar: return detailRun == nil && selectedMedia == reference
         case .card(let id, let detail):
             if detail { return detailRun?.id == id && detailRun.map { references($0).contains(reference) } == true }
             return detailRun == nil && (currentRuns.contains { $0.id == id && references($0).contains(reference) } ||
                 (history && pastRuns.contains { $0.id == id && references($0).contains(reference) }))
+        }
+    }
+
+    private struct CollectionReadKey: Equatable {
+        let store: ObjectIdentifier
+        let instance: UUID
+        let name: String
+        let collection: WorkflowAssetCollection?
+        let context: UUID
+    }
+
+    private var collectionOwners: [ProjectSession] {
+        let owner = model.projectSession
+        if let other = collectionProject, other !== owner,
+           other.manifest?.effectiveInstanceID != owner.manifest?.effectiveInstanceID { return [other, owner] }
+        return [owner]
+    }
+
+    private var collectionReadKey: [CollectionReadKey] {
+        guard contentVisible, !savingResult else { return [] }
+        return collectionOwners.compactMap { owner in
+            guard let store = owner.currentStore, let manifest = owner.manifest else { return nil }
+            return CollectionReadKey(store: ObjectIdentifier(store), instance: manifest.effectiveInstanceID,
+                                     name: manifest.name, collection: owner.workflow?.assetCollection, context: collectionContext)
+        }
+    }
+
+    private func restoreCollections() async {
+        let key = collectionReadKey
+        guard !key.isEmpty else { return }
+        var receipts: [WorkflowController.CollectionReceipt] = []
+        for owner in collectionOwners {
+            guard let store = owner.currentStore else { continue }
+            if let items = try? await store.quickCollectionReceipts() { receipts += items }
+        }
+        guard !Task.isCancelled, key == collectionReadKey else { return }
+        restoredCollections = receipts
+    }
+
+    private func destinationOwner(_ target: WorkflowController.CollectionTarget) -> ProjectSession? {
+        collectionOwners.first { $0.currentStore != nil && $0.manifest?.effectiveInstanceID == target.instanceID &&
+            $0.manifest?.name == target.name }
+    }
+
+    private func feedbackFor(_ reference: WorkflowAssetReference, _ origin: ResultActionOrigin) -> CollectionFeedback? {
+        let runID: UUID?
+        switch origin {
+        case .card(let id, _): runID = id
+        case .toolbar: runID = run(containing: reference)?.id
+        case .collectionHistory: return nil
+        }
+        guard let instance = model.projectSession.manifest?.effectiveInstanceID else { return nil }
+        func matches(_ receipt: WorkflowController.CollectionReceipt) -> Bool {
+            let target = receipt.target
+            guard target.source == reference, target.sourceInstanceID == instance, target.sourceRunID == runID,
+                  let owner = destinationOwner(target) else { return false }
+            if case .saved(_, let copy, _) = receipt, let controller = owner.workflow, controller.assetCollection != nil {
+                return controller.isCollected(.asset(copy))
+            }
+            return true
+        }
+        if let feedback = collectionFeedback, feedback.origin == origin, matches(feedback.receipt) { return feedback }
+        guard let receipt = restoredCollections.first(where: matches) else { return nil }
+        return .init(receipt: receipt, origin: origin)
+    }
+
+    private var toolbarCollection: CollectionFeedback? {
+        selectedMedia.flatMap { feedbackFor($0, .toolbar) }
+    }
+
+    // A destination may have no Quick runs of its own. Keep its receipts separate
+    // from result cards so an offline source is never needed to view or retry.
+    @ViewBuilder private var collectionHistory: some View {
+        ForEach(restoredCollections, id: \.target.operationID) { receipt in
+            let target = receipt.target
+            if let owner = destinationOwner(target) {
+                let asset = owner.manifest?.assets.first(where: { $0.id == target.source.assetID })
+                let origin = ResultActionOrigin.collectionHistory(target.operationID)
+                let feedback = collectionFeedback?.origin == origin ? collectionFeedback : nil
+                Text(workflowText(language, "quick.collect.history", arguments: [
+                    "name": asset?.name ?? target.name, "id": String(target.operationID.uuidString.prefix(8))
+                ])).font(.caption)
+                collectionStatus(feedback ?? .init(receipt: receipt, origin: origin)).font(.caption)
+            }
         }
     }
 
@@ -845,8 +1003,11 @@ struct QuickGenerationView: View {
                 case .view:
                     if let onViewCollected {
                         Button(workflowText(language, "canvas.assets.preview")) {
-                            guard collectionFeedback?.receipt.target.operationID == target.operationID,
-                                  isShowingResult(target.source, from: feedback.origin) else { return }
+                            guard let owner = destinationOwner(target),
+                                  isShowingResult(target.source, from: feedback.origin),
+                                  case .saved(_, let copy, _) = receipt,
+                                  owner.workflow?.assetCollection == nil || owner.workflow?.isCollected(.asset(copy)) == true else { return }
+                            collectionFeedback = feedback
                             do {
                                 try onViewCollected(receipt)
                                 collectionFeedback?.viewIssue = nil
@@ -866,11 +1027,21 @@ struct QuickGenerationView: View {
 
     private func saveResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin,
                             retry: WorkflowController.CollectionReceipt? = nil) async {
+        let retained: Bool
         if let retry {
-            guard case .failed(let pending, _, _)? = collectionFeedback?.receipt, pending == retry.target else { return }
-        }
+            guard case .failed(let pending, _, let kept) = retry, pending.source == reference,
+                  destinationOwner(pending) != nil else { return }
+            if case .collectionHistory(let id) = origin {
+                guard kept, pending.operationID == id else { return }
+            } else {
+                guard feedbackFor(reference, origin)?.receipt.target == pending else { return }
+            }
+            retained = kept
+        } else { retained = false }
         let source = quick.store
         let owner = model.projectSession
+        let runID: UUID?
+        if case .card(let id, _) = origin { runID = id } else { runID = run(containing: reference)?.id }
         let category = quick.category
         let draftID = quick.draft?.id
         let context = collectionContext
@@ -894,8 +1065,9 @@ struct QuickGenerationView: View {
         } else if independentQuick {
             guard let window = commandScope.window else { return }
             let panel = NSAlert()
-            panel.messageText = CommonText.saveToProjectAssetLibrary.text(language)
-            panel.informativeText = workflowText(language, "quick.collect.choose")
+            panel.messageText = workflowText(language, "quick.collect.full")
+            panel.informativeText = workflowText(language, "quick.collect.choose") +
+                (hasOther ? "\n\n" + workflowText(language, "quick.collect.scope") : "")
             if hasOther, let otherManifest {
                 panel.addButton(withTitle: workflowText(language, "quick.collect.project", arguments: ["project": otherManifest.name]))
             }
@@ -909,25 +1081,25 @@ struct QuickGenerationView: View {
         guard let destination = chosen === owner ? source : otherStore,
               let manifest = chosen === owner ? original : otherManifest else { return }
         let target = retry?.target ?? WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID,
-            name: manifest.name, sourceInstanceID: original.effectiveInstanceID, source: reference)
+            name: manifest.name, sourceInstanceID: original.effectiveInstanceID, source: reference, sourceRunID: runID)
         let changed = WorkflowIssue(workflowText(language, "quick.collect.reopen"), code: "quick.collect.reopen")
         func fail(_ issue: WorkflowIssue) {
             guard stillVisible() else { return }
-            collectionFeedback = .init(receipt: .failed(target, issue), origin: origin)
+            collectionFeedback = .init(receipt: .failed(target, issue, copyRetained: retained), origin: origin)
         }
-        if let retry, retry.retryTarget(source: original, reference: reference, destination: manifest) == nil {
+        if let retry, !retained, retry.retryTarget(source: original, reference: reference, destination: manifest) == nil {
             fail(changed); return
         }
         func current() -> Bool {
-            stillVisible() && owner.canEditLibraryMetadata && owner.workflowOpeningID == sourceOpening &&
-                owner.manifest?.effectiveInstanceID == target.sourceInstanceID && original.id == reference.projectID &&
+            stillVisible() && (retained || (owner.canEditLibraryMetadata && owner.workflowOpeningID == sourceOpening &&
+                owner.manifest?.effectiveInstanceID == target.sourceInstanceID && original.id == reference.projectID)) &&
                 chosen.canEditLibraryMetadata && chosen.currentStore === destination &&
                 chosen.workflowOpeningID == (chosen === owner ? sourceOpening : otherOpening) &&
                 chosen.manifest?.effectiveInstanceID == target.instanceID && chosen.manifest?.name == target.name
         }
         guard current() else { fail(changed); return }
         if chosen.workflow == nil {
-            if retry != nil { await chosen.retryWorkflowOpen(for: chosen.workflowOpeningID) }
+            if retry != nil, chosen.workflowOpenIssue != nil { await chosen.retryWorkflowOpen(for: chosen.workflowOpeningID) }
             else { await chosen.openWorkflow() }
         }
         guard current() else { fail(changed); return }
@@ -935,13 +1107,15 @@ struct QuickGenerationView: View {
             fail(chosen.workflowOpenIssue ?? changed); return
         }
         func ready() -> Bool { current() && chosen.workflow === controller }
+        if controller.assetCollection == nil, !retained, ready() { await controller.initializeAssetCollection() }
         let result: WorkflowController.CollectionReceipt
         if let retry {
             result = await retry.retryCollection(in: controller, from: source, isCurrent: ready)
         } else {
             result = await controller.collectResult(target, from: source, isCurrent: ready)
         }
-        guard stillVisible(), result.target == target else { return }
+        guard result.target == target, chosen.currentStore === destination,
+              chosen.manifest?.effectiveInstanceID == target.instanceID else { return }
         switch result {
         case .saved:
             onAssetsChanged()
@@ -951,6 +1125,7 @@ struct QuickGenerationView: View {
             if !ready() { fail(changed) }
             return
         }
+        guard stillVisible() else { return }
         collectionFeedback = .init(receipt: result, origin: origin)
     }
     private var currentRuns: [QuickRunRecord] {
@@ -1014,7 +1189,7 @@ struct QuickGenerationView: View {
         if let feedback = exportFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
             exportStatus(feedback).font(.caption)
         }
-        if let feedback = collectionFeedback, feedback.reference == reference, feedback.origin == .card(runID, detail: detail) {
+        if let feedback = feedbackFor(reference, .card(runID, detail: detail)) {
             collectionStatus(feedback).font(.caption)
         }
     }
@@ -1024,7 +1199,7 @@ struct QuickGenerationView: View {
             if detailRun != nil { pendingPreview = reference; detailRun = nil }
             else { preview = reference }
         }
-        resultButton(CommonText.saveToProjectAssetLibrary.text(language), symbol: "square.and.arrow.down", iconsOnly: iconsOnly) {
+        resultButton(workflowText(language, "quick.collect.full"), symbol: "square.and.arrow.down", iconsOnly: iconsOnly) {
             Task { await saveResult(reference, from: origin) }
         }
         .disabled(savingResult)

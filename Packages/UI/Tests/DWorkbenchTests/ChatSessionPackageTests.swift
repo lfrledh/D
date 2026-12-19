@@ -97,6 +97,27 @@ struct ChatSessionPackageTests {
         #expect(try Data(contentsOf: url) == bytes)
         try await store.close()
     }
+    @Test func r5DetachedReceiptCannotReleaseOtherEdits() async throws {
+        let (root, store, chat) = try await fixture()
+        let other = try chat.newSession()
+        let id = try chat.newSession()
+        try await chat.flush()
+        var manifest = await store.snapshot()
+        manifest.name = "Changed"
+        let path = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let changed = try ProjectFiles.manifestData(manifest)
+        try changed.write(to: path, options: .atomic)
+        try chat.updateDraft("not in this backup", sessionID: other)
+        try chat.updateDraft("in this backup", sessionID: id)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.flush() }
+        let snapshot = chat.state
+        let ticket = try await chat.exportSessionPackage(sessionID: id, to: root.appendingPathComponent("one.dbackup"))
+        let receipt = try #require(ticket)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(receipt) }
+        #expect(chat.state == snapshot && chat.hasUnwrittenChanges && chat.saveIssue != nil)
+        #expect(try Data(contentsOf: path) == changed)
+        try await store.close(preserveExternalChanges: true)
+    }
     @Test func r5ConflictRescuesOnlyRequiredAttachments() async throws {
         let (root, store, chat) = try await fixture()
         let id = try chat.newSession()
@@ -130,8 +151,13 @@ struct ChatSessionPackageTests {
         let inside = store.rootURL.appendingPathComponent("invalid.dbackup")
         await #expect(throws: ProjectStoreError.self) { _ = try await chat.exportSessionPackage(sessionID: id, to: inside) }
         #expect(!FileManager.default.fileExists(atPath: inside.path))
-        let receipt = try await chat.exportSessionPackage(sessionID: id, to: backup)
-        #expect(receipt == nil && chat.hasUnwrittenChanges)
+        let ticket = try await chat.exportSessionPackage(sessionID: id, to: backup)
+        let receipt = try #require(ticket)
+        #expect(receipt.needsReload && chat.hasUnwrittenChanges)
+        await #expect(throws: (any Error).self) { try await chat.retireArchivedSession(receipt) }
+        try await chat.reloadExportedSession(receipt)
+        #expect(chat.selectedSession?.draft == "" && !chat.hasUnwrittenChanges && chat.saveIssue == nil)
+        try await chat.prepareForTermination()
         #expect(try Data(contentsOf: path) == changed)
         try await store.close(preserveExternalChanges: true)
         let url = root.appendingPathComponent("recover.dproject")
