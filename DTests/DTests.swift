@@ -117,6 +117,28 @@ struct AudioDeploymentIsolationTests {
         #expect(throws: (any Error).self) { try BundledAudioEngine.resolve(resourceDirectory: resources) }
     }
 
+    @Test func largeEngineStartupReadsEveryFileBeforeAccepting() async throws {
+        let fixture = try TinyBundledEngine(family: .aceMusic, additionalFiles: 1024)
+        defer { fixture.remove() }
+        let resources = fixture.root.appendingPathComponent("Resources")
+        let engine = try await BundledAudioEngine.resolveForStartup(resourceDirectory: resources, family: .aceMusic)
+        #expect(engine?.providerScript == fixture.engine.providerScript)
+        let path = resources.appendingPathComponent(BundledAudioEngine.Family.aceMusic.directory)
+        for relative in ["vendor/r5-0", "vendor/r5-1023"] {
+            let url = path.appendingPathComponent(relative)
+            try Data("damaged".utf8).write(to: url)
+            await #expect(throws: (any Error).self) {
+                try await BundledAudioEngine.resolveForStartup(resourceDirectory: resources, family: .aceMusic)
+            }
+            try Data("fixture".utf8).write(to: url)
+        }
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await BundledAudioEngine.resolveForStartup(resourceDirectory: resources, family: .aceMusic)
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
     @Test func groupedEngineRootCannotBeASymlink() throws {
         let fixture = try TinyBundledEngine()
         defer { fixture.remove() }
@@ -204,7 +226,7 @@ struct AudioDeploymentIsolationTests {
 private struct TinyBundledEngine {
     let root: URL
     let engine: BundledAudioEngine
-    init(family: BundledAudioEngine.Family = .stableAudio) throws {
+    init(family: BundledAudioEngine.Family = .stableAudio, additionalFiles: Int = 0) throws {
         let base = ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.temporaryDirectory
         root = base.appendingPathComponent("D-audio-deployment-" + UUID().uuidString)
@@ -227,7 +249,7 @@ private struct TinyBundledEngine {
                "provider/d_audio_access.py", "model-manifests/sm-music.json", "vendor/example"]
         let bytes = Data("fixture".utf8)
         var records: [[String: Any]] = []
-        for path in files {
+        for path in files + (0..<additionalFiles).map({ "vendor/r5-\($0)" }) {
             let url = bundle.appendingPathComponent(path)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try bytes.write(to: url)

@@ -854,9 +854,13 @@ public final class ProjectSession {
     private func activate(_ candidate: ProjectStore, lease: LocationAccess.Lease) async throws {
         // The automatic workspace captures legacy membership before Quick can
         // publish. A named project initializes its collection on workflow demand.
-        if isInternalWorkspace, !isTemporaryChatWorkspace,
-           try await candidate.workflowState().readOnlyReason == nil {
-            _ = try await candidate.initializeAssetCollection()
+        if isInternalWorkspace, !isTemporaryChatWorkspace {
+            let state = try await candidate.workflowState()
+            // Opening an existing collection already verified its snapshot. Only
+            // initialization needs a second, write-time check inside the store.
+            if state.readOnlyReason == nil, state.archive?.assetCollection == nil {
+                _ = try await candidate.initializeAssetCollection()
+            }
         }
         let createdSession = try await factory(candidate.artifactDirectory)
         textContextID = UUID()

@@ -244,10 +244,18 @@ final class WorkbenchBootstrap {
                 -> (engine: BundledAudioEngine?, issue: WorkflowIssue?) {
                 try Task.checkCancellation()
                 let job = Task.detached(priority: .userInitiated) {
-                    Self.prepareAudioEngine(failureCode: code, resolve: {
-                        guard let resources else { return nil }
-                        return try BundledAudioEngine.resolve(resourceDirectory: resources, family: family)
-                    }, prepareAccess: {
+                    let resolution: Result<BundledAudioEngine?, Error>
+                    do {
+                        if let resources {
+                            resolution = .success(try await BundledAudioEngine.resolveForStartup(
+                                resourceDirectory: resources, family: family))
+                        } else {
+                            resolution = .success(nil)
+                        }
+                    } catch {
+                        resolution = .failure(error)
+                    }
+                    return Self.prepareAudioEngine(failureCode: code, resolve: { try resolution.get() }, prepareAccess: {
                         try accessSetup.withLock {
                             try Task.checkCancellation()
                             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,

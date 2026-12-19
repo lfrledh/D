@@ -6,13 +6,14 @@ import Testing
 
 @Suite("Message clarity boundaries", .serialized) @MainActor
 struct ChatMessageClarityTests {
-    @Test func longParagraphNativeEditHeightMatchesStorageProbe() throws {
+    @Test(arguments: ["长文编辑中", "“长”，文"])
+    func longParagraphNativeEditHeightMatchesStorageProbe(unit: String) throws {
         let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 160))
         editor.isRichText = false
         let coordinator = NativeTextEditor.Coordinator()
         editor.delegate = coordinator
         var published = ""
-        let draft = String(repeating: "长文编辑中", count: 69_902)
+        let draft = String(repeating: unit, count: 69_902)
         coordinator.update(editor, value: draft, isEditable: true, onEdit: { published = $0 }, pointSize: 14)
         let storage = try #require(editor.textStorage)
         let font = try #require(editor.font)

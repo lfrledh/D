@@ -114,7 +114,15 @@ struct NativeTextEditor: NSViewRepresentable {
             let span = 2048
             var units = [UInt16](repeating: 0, count: span)
             measured.getCharacters(&units, range: NSRange(location: 0, length: span))
-            if units.allSatisfy({ (0x20...0x7E).contains($0) || (0x4E00...0x9FFF).contains($0) }) {
+            if units.allSatisfy({ unit in
+                switch unit {
+                case 0x20...0x7E, 0x4E00...0x9FFF, 0xFF01...0xFF5E,
+                     0x2014, 0x2018...0x2019, 0x201C...0x201D, 0x2026,
+                     0x3001...0x3002, 0x3008...0x3011:
+                    return true
+                default: return false
+                }
+            }) {
                 let sample = NSString(characters: units, length: span)
                 let extent = sample.boundingRect(
                     with: NSSize(width: availableWidth, height: .greatestFiniteMagnitude),

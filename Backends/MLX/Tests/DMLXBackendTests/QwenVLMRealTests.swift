@@ -179,6 +179,20 @@ struct QwenVLMRealTests {
             }
         }
         await runtime.shutdown()
+        for route in ["ssdLayered", "resident"] {
+            let runs = records.filter { $0["route"] == route }
+            if let refusal = runs.first(where: { $0["failureCase"] == "memoryBudgetExceeded" }) {
+                #expect(route == "resident" && refusal["required"] != nil && refusal["limit"] != nil)
+                continue  // This route has no three-turn acceptance result.
+            }
+            #expect(runs.count == (prefix.isEmpty ? 5 : 1))
+            for run in runs {
+                #expect(run["accepted"] == "true")
+                if run["turn"] == "1" { #expect(run["codeOccurrences"] == "0") }
+                if run["turn"] == "2" { #expect(run["uppercaseExact"] == "true") }
+                if run["turn"] == "3" { #expect(run["lowercaseExact"] == "true") }
+            }
+        }
         let third = try #require(records.first {
             $0["turn"] == "3" && $0["route"] == "ssdLayered" && $0["budget"] == "64"
         })
@@ -556,7 +570,18 @@ private struct QwenSample {
         let safe = answer.finishReason == .stop && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && facts["bodyMatchesStream"] == "true" && facts["bodyHasControl"] == "false"
             && facts["streamError"] == nil
-        facts["accepted"] = String(safe && counts["loadingStrategy"] == facts["route"] && owned && released && idle)
+        let ordered = if let drain = events.last(where: { $0.phase == .drained }),
+                         let last = events.last, let interval = releases.first {
+            drain.uptimeSeconds <= interval.start && interval.start <= last.uptimeSeconds
+                && last.uptimeSeconds <= interval.end
+        } else { false }
+        let expectedBudget = facts["budget"] == "off" ? nil : (facts["budget"] == "0" ? "3072" : facts["budget"])
+        let matches = counts["effectiveThinking"] == (expectedBudget == nil ? "false" : "true")
+            && counts["effectiveThinkingBudgetTokens"] == expectedBudget
+        facts["verifiedTiming"] = String(ordered)
+        facts["verifiedPolicy"] = String(matches)
+        facts["accepted"] = String(safe && counts["loadingStrategy"] == facts["route"]
+            && owned && released && idle && ordered && matches)
     }
 
     func write(to dir: URL) throws {
@@ -756,7 +781,16 @@ extension MLXHardwareTests {
                     if label == "image" { #expect(!value.artifacts.isEmpty) }
                     else { #expect(value.textResponse?.finishReason == .stop) }
                     #expect(label != "wrongRevision" && label != "stop")
-                case .failed: #expect(label == "wrongRevision")
+                case .failed(let reason):
+                    #expect(label == "wrongRevision")
+                    // An unknown revision does not qualify for calibrated resident loading.
+                    guard case .memoryBudgetExceeded(let required, let limit) = reason else {
+                        Issue.record("Uncalibrated revision failed for an unexpected reason")
+                        break
+                    }
+                    facts["required"] = Double(required)
+                    facts["limit"] = Double(limit)
+                    #expect(required > limit && limit == 12 << 30)
                 case .cancelled: #expect(label == "stop")
                 }
                 let intervals = await trace.intervals
@@ -780,7 +814,14 @@ extension MLXHardwareTests {
                     #expect(release.backend == owners[index]["backend"])
                     #expect(release.start >= started[index] && release.end >= release.start)
                     if let previous { #expect(release.start >= previous) }
-                    if let first = events.first { #expect(first.uptimeSeconds <= release.start) }
+                    if let first = events.first {
+                        #expect(first.uptimeSeconds <= release.start)
+                        let drain = try #require(events.last(where: { $0.phase == .drained }))
+                        let end = try #require(events.last)
+                        #expect(end.phase == .released)
+                        #expect(drain.uptimeSeconds <= release.start)
+                        #expect(release.start <= end.uptimeSeconds && end.uptimeSeconds <= release.end)
+                    }
                     facts["releaseStart"] = release.start
                     facts["releaseEnd"] = release.end
                     if index < 2 { #expect(started.count > index + 1 && started[index + 1] < release.start) }

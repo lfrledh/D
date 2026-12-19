@@ -128,7 +128,7 @@ struct BundledAudioEngine: Sendable {
         let changedNanoseconds: Int64
     }
 
-    private struct DeclaredFile {
+    private struct DeclaredFile: Sendable {
         let path: String
         let size: Int64
         let digest: String
@@ -146,6 +146,35 @@ struct BundledAudioEngine: Sendable {
     }
 
     static func resolve(resourceDirectory: URL, family: Family = .stableAudio) throws -> BundledAudioEngine? {
+        guard let plan = try inspect(resourceDirectory: resourceDirectory, family: family) else { return nil }
+        try plan.check(plan.files[...])
+        return try plan.finish()
+    }
+
+    /// Run the same checks for all six packaged families. Only the two
+    /// largest trees use a second reader. Cancellation waits for both, and
+    /// we still check the complete directory snapshot after the last read.
+    static func resolveForStartup(resourceDirectory: URL, family: Family) async throws -> BundledAudioEngine? {
+        guard let plan = try inspect(resourceDirectory: resourceDirectory, family: family) else { return nil }
+        if (family == .aceMusic || family == .video) && plan.files.count >= 1024 {
+            let middle = plan.files.count / 2
+            async let first: Void = plan.check(plan.files[..<middle])
+            try plan.check(plan.files[middle...])
+            try await first
+        } else {
+            try plan.check(plan.files[...])
+        }
+        try Task.checkCancellation()
+        return try plan.finish()
+    }
+
+    private struct Inspection: Sendable {
+        let files: [DeclaredFile]
+        let check: @Sendable (ArraySlice<DeclaredFile>) throws -> Void
+        let finish: @Sendable () throws -> BundledAudioEngine
+    }
+
+    private static func inspect(resourceDirectory: URL, family: Family) throws -> Inspection? {
         let legacy = resourceDirectory.appendingPathComponent(family.directory, isDirectory: true)
         let grouped = resourceDirectory.appendingPathComponent("Engines", isDirectory: true)
         var groupedStatus = stat()
@@ -231,35 +260,40 @@ struct BundledAudioEngine: Sendable {
         guard Set(actual.keys) == Set(declared.keys) else {
             throw DeploymentError.invalid("engine contains missing or undeclared regular files")
         }
-        for (path, declaration) in declared {
+        return Inspection(files: Array(declared.values), check: { files in
+            for declaration in files {
+                let path = declaration.path
+                try Task.checkCancellation()
+                guard let metadata = actual[path], metadata.size == declaration.size else {
+                    throw DeploymentError.invalid("size differs for \(path)")
+                }
+                guard executable(metadata.mode) == declaration.executable else {
+                    throw DeploymentError.invalid("executable mode differs for \(path)")
+                }
+                let hash = try autoreleasepool {
+                    try sha256(root.appendingPathComponent(path, isDirectory: false), expected: metadata)
+                }
+                guard hash == declaration.digest else {
+                    throw DeploymentError.invalid("SHA-256 differs for \(path)")
+                }
+            }
+        }, finish: {
             try Task.checkCancellation()
-            guard let metadata = actual[path], metadata.size == declaration.size else {
-                throw DeploymentError.invalid("size differs for \(path)")
+            let finalEntries = try treeEntries(root: root, maximumFiles: family.maximumFiles)
+            guard finalEntries == actual else { throw DeploymentError.invalid("engine changed while being resolved") }
+            let finalRoot = try entry(at: root)
+            let finalManifest = try entry(at: manifest)
+            guard finalRoot == initialRoot, finalManifest == initialManifestEntry else {
+                throw DeploymentError.invalid("engine changed while being resolved")
             }
-            guard executable(metadata.mode) == declaration.executable else {
-                throw DeploymentError.invalid("executable mode differs for \(path)")
-            }
-            let hash = try autoreleasepool {
-                try sha256(root.appendingPathComponent(path, isDirectory: false), expected: metadata)
-            }
-            guard hash == declaration.digest else {
-                throw DeploymentError.invalid("SHA-256 differs for \(path)")
-            }
-        }
-        let finalEntries = try treeEntries(root: root, maximumFiles: family.maximumFiles)
-        guard finalEntries == actual else { throw DeploymentError.invalid("engine changed while being resolved") }
-        let finalRoot = try entry(at: root)
-        let finalManifest = try entry(at: manifest)
-        guard finalRoot == initialRoot, finalManifest == initialManifestEntry else {
-            throw DeploymentError.invalid("engine changed while being resolved")
-        }
-        return BundledAudioEngine(family: family, pythonExecutable: root.appendingPathComponent("python/bin/python3"),
-                                  providerScript: root.appendingPathComponent(family.script),
-                                  vendorDirectory: vendor,
-                                  modelManifest: root.appendingPathComponent(family.model),
-                                  root: root, manifest: manifest, rootEntry: finalRoot.metadata, manifestEntry: finalManifest.metadata,
-                                  manifestDigest: try sha256(manifest, expected: finalManifest.metadata),
-                                  entries: finalEntries)
+            return BundledAudioEngine(family: family, pythonExecutable: root.appendingPathComponent("python/bin/python3"),
+                                      providerScript: root.appendingPathComponent(family.script),
+                                      vendorDirectory: vendor,
+                                      modelManifest: root.appendingPathComponent(family.model),
+                                      root: root, manifest: manifest, rootEntry: finalRoot.metadata, manifestEntry: finalManifest.metadata,
+                                      manifestDigest: try sha256(manifest, expected: finalManifest.metadata),
+                                      entries: finalEntries)
+        })
     }
 
     func confirmUnchanged() throws {
