@@ -205,6 +205,11 @@ struct WorkflowStableNamedRows: Equatable {
 }
 
 enum WorkflowFormSupport {
+    static func editsStructuredData(_ operationID: String) -> Bool {
+        WorkflowModelRoutes.isLanguage(operationID) || operationID.hasPrefix("d.value.") ||
+            ["d.control.human", "d.music.chords"].contains(operationID)
+    }
+
     /// Suggestions from the connected, declared data only. This does not execute
     /// upstream nodes or turn labels/history into a validation schema.
     static func connectedRecordFields(nodeID: UUID, graph: WorkflowGraph?, tools: [WorkflowToolDefinition]) -> [WorkflowRecordField] {
@@ -231,7 +236,7 @@ enum WorkflowFormSupport {
             case "d.value.record": return .record(source.dataConfiguration?.fields ?? [])
             case "d.value.validate": return source.dataConfiguration?.schema.map { WorkflowDataConfiguration.validationReportSchema(for: $0) }
             case "d.value.field", "d.control.human": return source.dataConfiguration?.schema
-            case "d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38: return source.parameters["outputMode"]?.string == "json" ? source.dataConfiguration?.schema : .text
+            case let id where WorkflowModelRoutes.isLanguage(id): return source.parameters["outputMode"]?.string == "json" ? source.dataConfiguration?.schema : .text
             case "d.value.return", "d.value.filter": return inputSchema(id, visited: next)
             default: return nil
             }
@@ -1275,7 +1280,7 @@ struct WorkflowNodeDataEditor: View {
                     WorkbenchChoice(workflowFormText(languageStore, "workflow.language.form.validationJSON", fallback: "Parse complete JSON text"), value:WorkflowValidationInputFormat.jsonText)
                 }
                 WorkflowSchemaEditor(schema: configurationSchema, depth: 0)
-            case "d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38, "d.control.human":
+            case let id where id == "d.control.human" || WorkflowModelRoutes.isLanguage(id):
                 WorkflowSchemaEditor(schema: configurationSchema, depth: 0)
             default:
                 Text(workflowFormText(

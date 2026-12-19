@@ -131,14 +131,35 @@ struct ReleaseModelContractTests {
         }
         for entry in try ModelCatalog.entries() where entry.workflowIdentity?.hasPrefix("text:") == true {
             let relative = try #require(entry.provenance)
-            let manifest = try JSONDecoder().decode(TextModelManifest.self,
-                from: Data(contentsOf: root.appendingPathComponent(relative)))
-            #expect(manifest.repository == entry.repository && manifest.revision == entry.revision)
-            #expect(!entry.files.isEmpty && entry.preparation == .none)
-            let files = try manifest.files.map { file -> ModelFile in
-                let algorithms: [String: ModelDigestAlgorithm] = ["sha256": .sha256, "git-blob-sha1": .gitBlobSHA1]
-                let algorithm = try #require(algorithms[file.algorithm])
-                return ModelFile(path: file.name, size: file.size, sha256: file.checksum, digestAlgorithm: algorithm)
+            let files: [ModelFile]
+            if let registration = CompiledTextRegistration.identity("text:" + entry.revision) {
+                struct ModuleProof: Decodable {
+                    let contractVersion: Int
+                    let identity, operation, backendID, filesSHA256: String
+                    let offered: Bool
+                }
+                let proof = try JSONDecoder().decode(ModuleProof.self, from: Data(contentsOf: root.appendingPathComponent(relative)))
+                #expect(proof.contractVersion == 1 && registration.matches(entry))
+                #expect(proof.identity == entry.workflowIdentity && proof.operation == registration.operation)
+                #expect(proof.offered == registration.offered && proof.backendID == registration.backendID)
+                let url = root.appendingPathComponent("Packages/UI/Sources/DWorkbench/Models/Resources/release-model-catalog.json")
+                let raw = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+                let entries = try #require(raw?["entries"] as? [[String: Any]])
+                let source = try #require(entries.first { $0["id"] as? String == entry.id })
+                let manifestFiles = try #require(source["files"] as? [[String: Any]])
+                let canonical = try JSONSerialization.data(withJSONObject: manifestFiles, options: [.sortedKeys, .withoutEscapingSlashes])
+                #expect(AssetLocationFiles.hash(canonical) == proof.filesSHA256)
+                files = try JSONDecoder().decode([ModelFile].self, from: canonical)
+            } else {
+                let manifest = try JSONDecoder().decode(TextModelManifest.self,
+                    from: Data(contentsOf: root.appendingPathComponent(relative)))
+                #expect(manifest.repository == entry.repository && manifest.revision == entry.revision)
+                #expect(!entry.files.isEmpty && entry.preparation == .none)
+                files = try manifest.files.map { file -> ModelFile in
+                    let algorithms: [String: ModelDigestAlgorithm] = ["sha256": .sha256, "git-blob-sha1": .gitBlobSHA1]
+                    let algorithm = try #require(algorithms[file.algorithm])
+                    return ModelFile(path: file.name, size: file.size, sha256: file.checksum, digestAlgorithm: algorithm)
+                }
             }
             #expect(Set(files.map(\.path)).count == files.count)
             #expect(entry.files == files)

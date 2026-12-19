@@ -179,5 +179,6 @@ WorkflowModelAdapter(kind: .text, modelRevision: spec.revision,
 
 #### 接入时核对工作流显示和兼容性
 
-- 模块操作与现有操作不得重名，包括非模型节点。新操作的标题、详情、8 个参数、2 个输入、2 个输出需在两份正式语言包补齐 `workflow.operation.<operation>.*`，沿用 WorkflowLocalizationTests 的动态清单。另核对资料声明的内存、取得说明等键，不改旧语种原值。
+- 模块操作与现有操作不得重名，包括非模型节点。新操作的标题、详情、8 个参数、2 个输入、2 个输出需在两份正式语言包补齐 `workflow.operation.<operation>.*`，沿用 WorkflowLocalizationTests 的动态清单。如须提供适合该模型的任务示例，为创建时本地化的字段提供 `workflow.operation.<operation>.default.task`。另核对资料声明的内存、取得说明等键，不改旧语种原值。
+- 结构化输出沿用 `WorkflowModelRoutes.isLanguage`。用 `WorkflowDataFormsTests` 检查已连接字段，`ReleaseModelContractTests` 按真实声明格式核对获取文件与目录。新模块提供真实的停止、释放、后继执行对照，另测撤供后跳过工厂和保留历史。
 - 新建改写节点首次指定模块时采用该模块的合法默认参数。已有草稿、导入和重放保留记录值，超界要拒绝。只支持单轮的模块不得进入多轮，支持有序文字消息的模块只传选定的回答。v1 不声明指定种子，重新生成不可注入未声明参数。

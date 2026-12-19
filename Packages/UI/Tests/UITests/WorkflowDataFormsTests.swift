@@ -21,17 +21,22 @@ struct WorkflowDataFormsTests {
 
     @Test func connectedFieldsUseDeclaredModelSchemaWithoutRunningOrParsingLabels() throws {
         let registry = WorkflowRegistry.standard
-        var language = try #require(registry.operation("d.model.language")).definition.makeNode()
-        language.parameters["outputMode"] = .text("json")
-        let fields = [WorkflowRecordField("title", .text)]
-        language.dataConfiguration = .init(schema: .record(fields))
-        let field = try #require(registry.operation("d.value.field")).definition.makeNode()
-        var graph = WorkflowGraph(name: "not installed", nodes: [language, field], connections: [.init(sourceNode: language.id, targetNode: field.id)])
-        #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []) == fields)
-        graph.nodes[0].parameters["outputMode"] = .text("text")
-        #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []).isEmpty)
-        graph.connections[0].sourcePort = "raw"
-        #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []).isEmpty)
+        let operations = ["d.model.language", WorkflowModelRoutes.qwen35, WorkflowModelRoutes.qwen38]
+            + CompiledTextRegistration.all.map(\.operation)
+        for operation in operations {
+            #expect(WorkflowFormSupport.editsStructuredData(operation))
+            var language = try #require(registry.operation(operation)).definition.makeNode()
+            language.parameters["outputMode"] = .text("json")
+            let fields = [WorkflowRecordField("title", .text)]
+            language.dataConfiguration = .init(schema: .record(fields))
+            let field = try #require(registry.operation("d.value.field")).definition.makeNode()
+            var graph = WorkflowGraph(name: "not installed", nodes: [language, field], connections: [.init(sourceNode: language.id, targetNode: field.id)])
+            #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []) == fields)
+            graph.nodes[0].parameters["outputMode"] = .text("text")
+            #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []).isEmpty)
+            graph.connections[0].sourcePort = "raw"
+            #expect(WorkflowFormSupport.connectedRecordFields(nodeID: field.id, graph: graph, tools: []).isEmpty)
+        }
     }
 
     @Test
