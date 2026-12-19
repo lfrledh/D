@@ -55,3 +55,28 @@
 - `replay.py` 与原审计包逐字节一致。SHA-256 为 `b4257686de0f71afeaf6b9342bb7ae366ff8bc79733d24ee65697a279fbd177f`。
 - [test-control.diff](test-control.diff) 保留全部实验改动，只去掉补丁末尾一行空白上下文并更新行数。只能在临时副本使用，禁止对产品树直接应用。`baseline.expected` 由去敏结果去掉行尾空白得到。增加了一层核对程序以识别数量相同、实际原因不同的情况。
 - 修后实现应放在当前正式测试中。旧实验与对照、R4 的 [九项历史实验](../D-1.0-NONVISUAL-R4/D-R3-image-check-59b6fbc.py)、此前 18 项正反例及已发布登记历史分别保留。
+
+## 新文字实现的独立复建
+
+产品目录继续保留 20 项。下列步骤只在开发分支可达的 A3 的**独立工作树**执行，不改变产品安装或首发名单。补丁取自包含本记录的交付提交。A2（c45b76ce）到 B2 的专属增量和 A3 到 B3 的增量逐字节一致，内附的接入者记录保留初始 A2。A3 在框架侧修正独立语言声明、结构化输出表单。B3 不再改这些文件。
+
+```sh
+# 从含本文件的开发线执行，使用不存在的 WORK 临时目录
+A=6a94adb75948f3790df9ec55b11df24c70af270f
+inc="$PWD/docs/investigations/D-1.0-NONVISUAL-R5/stories260K.patch.gz"
+gzip -dc "$inc" | shasum -a 256
+git worktree add --detach "${WORK:?}" "$A"
+cd "$WORK" || exit 1
+gzip -dc "$inc" | git apply --check --index -
+gzip -dc "$inc" | git apply --index -
+git diff --cached --check
+git write-tree
+python3.12 -B scripts/generate-text-nodes.py --review
+git diff --exit-code
+```
+
+增量原文 SHA-256 为 `87ac0ea1dfba0b2d83e9a0a5603a6f0709013fa41b92c8d62bafe71d564f4628`。本机 B3 提交 `a8945861fa63c8813377c5247ce365b26b5b5a1d`，以树 `f7dfd9e335a498737e90ac40b385274ae2138a10` 为复建对照，目录摘要 `d11a4d54d575a03cd8a66892992004fadd157c437eae042e5da4f355808a59b5`。不需推送演练分支。复建后打开 `ModelNodes/TextModules/tinystory-260k-f32/README.zh-CN.md`，按固定来源与哈希取得两个外置文件。授权其共同目录的上层，保留 stories260K 子目录。按原应用工程编译和运行 DTests/TinyStoryTests.swift。专用实现仅生成英文单轮续写，无对话上下文、思考或看图承诺。
+
+14 文件包括工厂表中显式加入一个实现，三份适配源码、一份专属测试，三份独立模块资料，登记清单、三份生成结果、两语言正式资源。项目存储、调度、业务路由和通用视图无型号特判。新增技术仍需编写真实执行实现并在编译期装配。超出已定义类型的输入、结果、设备调度或安全能力需先扩展公共契约。
+
+以固定 run.c 做独立对照。输入 `Once upon a time` 及其追加两个换行、`Content:`、一个换行、`A red ball` 的版本，贪心输出分别 759 和 636 字节。E/study/one.out、two.out 的 SHA-256 分别为 `5a6831eb4c3ea83999f097ad041bd164fe95d47160eca38e4674df17e343b60c` 和 `23a3eafdd2099c1bd274477faf01fd322432152b48a9415bf830bc35f4005450`。受控编译测试复用三份实现和测试体，剥去宿主 import，在 SwiftPM 目标执行。增量不带权重、容器或用户记录。
