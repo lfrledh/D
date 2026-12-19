@@ -2411,6 +2411,65 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func r5SimultaneousSessionAndByteLimitsKeepRecoverableDraft() async throws {
+        let (store, _, seed) = try await fixture()
+        let id = try seed.newSession(initialDraft: "记")
+        try configure(seed, session: id)
+        try await seed.flush()
+        var filled = seed.state
+        filled.sessions += (1..<512).map { _ in ChatSession(title: "History") }
+        var deleted = ChatContextChoices()
+        deleted.deletedAt = Date()
+        filled.sessions[511].contextChoices = deleted
+        let block = String(repeating: "x", count: 1_048_576)
+        for index in 1...15 { filled.sessions[index].draft = block }
+        let revision = seed.state.revision
+        let used = try ProjectStore.chatWrite(filled, after: revision).bytes.count
+        let room = ProjectStore.maximumChatStateBytes - used
+        try #require(room > 0 && room <= block.utf8.count)
+        filled.sessions[16].draft = String(block.prefix(room))
+        #expect(try ProjectStore.chatWrite(filled, after: revision).bytes.count == ProjectStore.maximumChatStateBytes)
+        let saved = try await store.saveChatState(filled, expectedRevision: revision)
+        let chat = ChatController(store: store) {
+            Issue.record("Dispatched despite full chat state")
+            throw WorkflowIssue("Unexpected dispatch")
+        }
+        await chat.load()
+        do {
+            try chat.newSession()
+            Issue.record("Exceeded the session limit")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "chat.error.invalidTitleOrLimit")
+        }
+        do {
+            try chat.forkSession(id)
+            Issue.record("Forked despite the session limit")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "chat.error.conversationLimit")
+        }
+        do {
+            try await chat.send(sessionID: id)
+            Issue.record("Admitted an unsavable request")
+        } catch let issue as WorkflowIssue {
+            #expect(issue.code == "project.failure.chatRecordSizeLimit")
+        }
+        #expect(chat.selectedSession?.draft == "记" && chat.selectedSession?.attempts.isEmpty == true)
+        try chat.updateDraft("记x", sessionID: id)
+        await #expect(throws: WorkflowIssue.self) { try await chat.flush() }
+        #expect(chat.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        #expect(chat.selectedSession?.draft == "记x" && chat.hasUnwrittenChanges)
+        let disk = try await store.chatState()
+        #expect(disk.revision == saved && disk.sessions.first?.draft == "记")
+        try chat.updateDraft("r", sessionID: id)
+        try await chat.prepareForTermination()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let recovered = try await reopened.chatState()
+        #expect(recovered.selectedSessionID == id && recovered.sessions.count == 512)
+        #expect(recovered.sessions.first?.draft == "r" && recovered.sessions.last?.contextChoices?.deletedAt != nil)
+        try await reopened.close()
+    }
+
     @Test func deletedSessionsStillCountTowardLimit() async throws {
         let (store, _, _) = try await fixture()
         let attachment = try await historyAttachment(in: store)
