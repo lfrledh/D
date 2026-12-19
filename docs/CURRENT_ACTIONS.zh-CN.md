@@ -1,6 +1,14 @@
 # 当前行动与接手点
 
-## 当前任务 · D-1.0-NONVISUAL-R3
+## 当前任务 · D-1.0-NONVISUAL-R4 v2
+
+2026-12-19 · 开发线 `codex/ui-consolidated-20261020`，从 R3 交付 `59b6fbcc` 快进至交接 `3d643cbf`，转图菜单修正后产品源码 `8647622ac201fccdcb460e547d9217df3b03edeb`。仅开发线交付。保护 0313、0207、Claude 试用资料和既有项目。清理沿用原任务 200.955 GB 收尾读数，本轮未重新清理。
+
+**普通开发候选 2026.12.19-1608**　外盘 `D-Development/AgentTrials/D-REL-01/run-20261219-nonvisual-r4/candidates/8647622ac201fccdcb460e547d9217df3b03edeb/D.app`。同目录 D.xcarchive，开发签名，独立容器。先打开指定包，再从应用内新建自己的项目。1534 发现菜单过滤转图，已由本版替代。0313 和 0207 仍独立保留。
+
+[批准计划](tasks/D-1.0-nonvisual-r4.zh-CN.md) · [逐项结果](tasks/D-1.0-nonvisual-r4-results.zh-CN.md) · [两种模型演练及复建](investigations/D-1.0-NONVISUAL-R4/README.md) · [七项接口及可转交文字](tasks/D-1.0-nonvisual-r4-claude.zh-CN.md)。真实首发目录仍 20 项，预览不含演练权重。默认思考策略不变。视觉和用户体验决策由产品方与 Claude 另行处理，暂不启动前端任务。
+
+## 历史交付 · D-1.0-NONVISUAL-R3
 
 2026-12-19 · 开发线 `codex/ui-consolidated-20261020`，交接 a29c5994，产品 `e86016638dc989a00813129f1ca369f1dfdae1c5`，只推开发线。**试用版 2026.12.19-0313** 在外盘 `D-Development/AgentTrials/D-REL-01/run-20261218-nonvisual-r3/candidates/e86016638dc989a00813129f1ca369f1dfdae1c5/D.app`。单独打开该包，在应用内新建项目。独立 QA 容器，旧版关联不变，0207 回退保留。
 

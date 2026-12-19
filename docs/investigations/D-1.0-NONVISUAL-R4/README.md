@@ -76,9 +76,9 @@ R4 可采用比旧格式更明确的注册结构。若不再在旧清单写 `off
 |---|---|---|
 | [文字](coder.patch.gz) | 7c659ec893d904d7992fda6060f331620f5f230d | 13 文件。coder 定义、上游证据、文件清单、目录和投影。无公共执行代码。04b2e55353abcf031fb8f9d4aeeb4fa9d6506bad |
 | [独立图像](ink.patch.gz) | bfabd1bd569323740f95cf73dca098167c5dcffc | 13 文件。ModelNodes/Image/mnist-ink-f32，D/MNISTInk 三个 Swift 文件，一个签名工厂登记行，双语资源、目录和投影。fe0810045f87ba4bcff7656d77fa02ebb53066b0 |
-| [复核修正](study-assembly.patch.gz) | eded8219a1a53360740972843a51bd289be9082c | 同步可选实现隔离和规格说明，专属实现检查实际输入并上报未确认清理。6cc0325786a5ebbb4fdb660d29b75ab5e708769e |
+| [复核修正](study-assembly.patch.gz) | 3d2d179cb911f605c6f7a2e731dacf8b56c9c2e4 | 同步可选实现隔离和规格说明，专属实现检查实际输入并上报未确认清理。185d3b47efa29622a68ef8ff5fd21bd24699e77a |
 
-在独立 A 树里，以本目录绝对路径作为 REVIEW。每批核对上表树号。临时索引逐批重建已得上述三个树，见 tests/reconstruct.log。
+在独立 A 树里，以本目录绝对路径作为 REVIEW。每批核对上表树号。临时索引逐批重建已得上述三个树，见 tests/rebuild-3d2d179c.log。早期 reconstruct.log 对应先前装配版，末树不可混用。
 
 ```sh
 for name in coder ink study-assembly
@@ -92,3 +92,28 @@ done
 - 文字来自 mlx-community/Qwen2.5-Coder-0.5B-Instruct-4bit 固定 6b16732e5af5cd9bd600186ad59fa618867ef7a4，原 11 文件按清单校验，model.safetensors 为 278064920 B，SHA-256 162e6341bc937d1880cc7f76fbb80831f4fb30684345c59a7b055a5c716d25bd。
 - 图像演练用 train.py 固定的两份 MNIST IDX 训练归档，来源和摘要见注册声明。在工程外以 python3 train.py DATA_DIRECTORY WEIGHTS_DIRECTORY 拟合十类、每类 16 种笔形和四个变化方向。627200 个 F32 参数，文件 2508808 B，SHA-256 960c2dc40747dddbfdeb36c5b163578d0b0b5d6a15dde91019ebaa75e39a65ff。输入为单个数字，512 × 512、四步、引导 1，不接受参考图。不能从通用图像控件推断支持其他选项。
 - 两个演练模型均不进入正式清单，权重和训练数据不入库。每次比较已有条目逐对象相等。目录 SHA-256 由 21 项的 7a8e2ccfab5f54c2f7de47aa910e788339b8707a45e7754b417fa39bb33e7446 到 22 项的 ce84bfd2c674885a5990408546f6a69f537aff16c178f1b481b0914e6fb7598d。撤供仅改变模块声明及投影。声明重建与普通包运行分列。
+
+### 在最终产品源码上重建升级演练
+
+以下变体只做本地隔离演练。A 之后的公共装配修补已进入开发线，因此第二步的差分只含模块专属文件、生成物与一行工厂登记。每次均重新核对目录生成器，旧的 20 项不作身份替换。原始演练与本次演练的标识分开。
+
+| 顺序 | 复建增量 | Git 树 |
+|---|---|---|
+| 20 项 | 从 7e900384f754b8d9ef1d62e664e883cb1af796bd 开始 | 907b7b439c44363b3b7e8016ab9ee3ef5d5d74c7 |
+| 21 项 | 应用上表 coder.patch.gz | d87db997b84ffa6d23ec28de7cbe97d3554b3979 |
+| 22 项 | 应用 [chain22.patch.gz](chain22.patch.gz) | 3c9b72f0a774404d8167c1f1563fdfdce4f68a50 |
+| 22 项保留定义，9 种文字和 1 种独立图像全部撤供 | 应用 [study-withdraw.patch.gz](study-withdraw.patch.gz) | 98e2c09ec1a0625ad59ca93a642f0f088cfeabac |
+| 额外撤供两种 Klein，不改精度与权重 | 在上行之后应用 [klein-withdraw.patch.gz](klein-withdraw.patch.gz) | 808f1b5eb4fb53f243c6c1e1ac9d30f3b08d10bd |
+
+上述后三版 release-model-catalog.json 摘要相同，供应状态只改声明和生成的可用性。E/tests/study-withdraw-verify.log 单独检验 Coder、再撤图像实现、再撤余下文字的每次生成。最后一种属于整个文字类末项撤供，图像只到独立 CPU 执行器末项。
+
+### 实际调用证据 · 2026-12-19
+
+隔离普通签名应用 2026.12.19-1423，生产提交 3d2d179c，精确树见上表。D-REL-01/run-20261219-nonvisual-r4 下 tests/events-study.jsonl、review/study-* 和 QA/ink-out/7.png。正常界面原位添加两套独立文件。Coder 声明 orderedMessages 为 false，在单次生成里选用，不冒充多轮聊天。
+
+| 模块 | 快速生成 | 从模型卡带到工作流 | 关闭重开 |
+|---|---|---|---|
+| Coder | 首次主动停止，改题后完成。mlx.text 输入 41、输出 11 token，返回代码计算 7 + 5 | 设为终点，计划确认后执行记录为 mlx.text | FB283C 开头的运行和执行器均保留。该演练版单次导出为 82 B 内部容器，触发正式产品通道修补 |
+| MNIST Ink | 输入 7，记录为 d.study.mnist-ink.cpu，导出可解码的 512×512 PNG | 计划确认后由独立 CPU 实现执行 | DB9FB5 开头的运行和执行器均保留，Quick 冷开仍能选用和导出 |
+
+该包来自框架提交与上列增量，不含后续正式线的聊天和文件修补。没有把上述操作等同于 20→21→22 连续升级或撤供验收。使用新算法但输入输出契约相同的图像接入已实证；独立图像操作 ID、额外端口、其他模态及混合资源调度仍须单独扩展契约。该实现的参考图和分层选项尚有展示范围过宽的问题，运行时由模型实现拒绝。
