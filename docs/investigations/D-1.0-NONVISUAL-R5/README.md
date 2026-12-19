@@ -80,3 +80,47 @@ git diff --exit-code
 14 文件包括工厂表中显式加入一个实现，三份适配源码、一份专属测试，三份独立模块资料，登记清单、三份生成结果、两语言正式资源。项目存储、调度、业务路由和通用视图无型号特判。新增技术仍需编写真实执行实现并在编译期装配。超出已定义类型的输入、结果、设备调度或安全能力需先扩展公共契约。
 
 以固定 run.c 做独立对照。输入 `Once upon a time` 及其追加两个换行、`Content:`、一个换行、`A red ball` 的版本，贪心输出分别 759 和 636 字节。E/study/one.out、two.out 的 SHA-256 分别为 `5a6831eb4c3ea83999f097ad041bd164fe95d47160eca38e4674df17e343b60c` 和 `23a3eafdd2099c1bd274477faf01fd322432152b48a9415bf830bc35f4005450`。受控编译测试复用三份实现和测试体，剥去宿主 import，在 SwiftPM 目标执行。增量不带权重、容器或用户记录。
+
+### 最终产品源码上的同一增量
+
+F 为 `a26d8aa2f706397f9a7fb183962e5addc5128993`。本机隔离提交 `abe6fb225c5ebe48d62f2884f7f1c35ac6672c61`，应得树 `e645d46b8ed4e42311b6797abd44370539fba4fc`。F 新增草稿恢复等文字使 B4 原补丁的两个末尾上下文不匹配。按原增量各加 19 项，无其他重写。仓库根目录执行以下子 Shell，先指定 REPLAY 为外盘证据目录下全新空目录。只用独立索引，未接管产品文件。可将所得树导入另一隔离源码副本，核对生成器并运行演练。请勿把演练索引用于产品提交。
+
+```sh
+(
+set -e
+export GIT_INDEX_FILE="${REPLAY:?}/index"
+test ! -e "$GIT_INDEX_FILE"
+A=6a94adb75948f3790df9ec55b11df24c70af270f
+F=a26d8aa2f706397f9a7fb183962e5addc5128993
+inc=docs/investigations/D-1.0-NONVISUAL-R5/stories260K.patch.gz
+git read-tree "$A"
+gzip -dc "$inc" | git apply --cached -
+test "$(git write-tree)" = 6a82c0679a5c764ee196d9e095d1b766b4fe9a1f
+git read-tree "$F"
+gzip -dc "$inc" | git apply --cached --exclude='*/Localization/*.json' -
+python3.12 -B - <<'PY'
+import json, subprocess
+def git(*args, data=None):
+    return subprocess.check_output(['git', *args], input=data)
+for lang in ('en', 'zh-Hans'):
+    p = 'Packages/UI/Sources/UI/Resources/Localization/' + lang + '.json'
+    a = git('show', '6a94adb75948f3790df9ec55b11df24c70af270f:' + p)
+    b = git('show', '6a82c0679a5c764ee196d9e095d1b766b4fe9a1f:' + p)
+    f = git('show', ':' + p)
+    tail = b'\n  }\n}\n'
+    assert all(v.endswith(tail) for v in (a,b,f))
+    assert b.startswith(a[:-len(tail)] + b',')
+    extra = b[len(a)-len(tail):-len(tail)]
+    assert extra.count(b'\n') == 19
+    out = f[:-len(tail)] + extra + tail
+    def unique(items):
+        assert len(dict(items)) == len(items)
+        return dict(items)
+    json.loads(out, object_pairs_hook=unique)
+    oid = git('hash-object', '-w', '--stdin', data=out).decode().strip()
+    git('update-index', '--cacheinfo', '100644,' + oid + ',' + p)
+PY
+git diff --cached --check "$F"
+git write-tree
+)
+```
