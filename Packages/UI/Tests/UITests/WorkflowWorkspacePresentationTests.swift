@@ -1434,6 +1434,37 @@ extension WorkflowWorkspacePresentationTests {
         #expect(reopened.errorMessage != nil || reopened.runs.contains { $0.status == .failed })
         try await f.close()
     }
+    @Test func inspectorHeadingCardAndFieldShareSelectionWithoutEditingTheNode() throws {
+        let definition = try #require(WorkflowRegistry.standard.operation("d.image.generate")?.definition)
+        let node = definition.makeNode()
+        let choice = WorkflowModelChoice(id: "image:fixture", kind: .image, displayName: "Fixture")
+        let file = ModelID()
+        let selected = WorkflowModelResolution.resolve(manual: "", project: nil, quick: choice.id,
+            compatible: [choice.id], installations: [choice.id: [file]], selected: [:], unavailable: [])
+        let model = WorkflowInspectorModel(node: node, selection: selected)
+        let card = try #require(WorkbenchModelCard.selectedName(definition: definition, modelID: model.identity,
+                                                               choices: [choice], language: nil))
+        #expect(model.automatic && model.headingNode.parameters["modelID"] == .text(choice.id))
+        let field = model.fieldName(definition: definition, choices: [choice], language: nil)
+        #expect(field.contains(card) && field.contains(workflowText(nil, "memory.automatic")))
+        #expect(node.parameters["modelID"] == .text("") && node.selectedFromDefault == nil)
+
+        let duplicate = WorkflowModelResolution.resolve(manual: "", project: nil, quick: nil,
+            compatible: [choice.id], installations: [choice.id: [file, ModelID()]], selected: [:], unavailable: [])
+        let blocked = WorkflowInspectorModel(node: node, selection: duplicate)
+        #expect(!blocked.automatic && blocked.identity == nil && blocked.headingNode == node)
+        #expect(blocked.selection?.blockerCode == "modelManagement.multipleFiles")
+        var fixed = node
+        fixed.parameters["modelID"] = .text(choice.id)
+        let retired = WorkflowModelResolution.resolve(manual: choice.id, project: "image:other", quick: nil,
+            compatible: ["image:other"], installations: ["image:other": [file]], selected: [:], unavailable: [])
+        let manual = WorkflowInspectorModel(node: fixed, selection: retired)
+        #expect(!manual.automatic && manual.identity == choice.id && manual.headingNode == fixed)
+        #expect(manual.fieldName(definition: definition, choices: [choice], language: nil) == card)
+        #expect(manual.fieldName(definition: definition, choices: [], language: nil)
+            == consistencyText(nil, "copy.boundModelUnavailable"))
+    }
+
     @Test func defaultModelPresentationUsesCurrentDefaultWithoutWritingIt() throws {
         let definition = try #require(WorkflowRegistry.standard.operation("d.image.generate")?.definition)
         let node = definition.makeNode()

@@ -8,6 +8,28 @@ import Testing
 /// evidence, separate from physical Pinyin/Japanese acceptance in the App.
 @Suite(.serialized) @MainActor
 struct QuickCompositionTests {
+    @Test(arguments: ["en", "zh-Hans"])
+    func collectionStatusKeepsSelectedProjectAndSeparatesViewFromRetry(_ locale: String) throws {
+        let language = UILanguageStore(preferredLanguages: [locale])
+        let source = WorkflowAssetReference(projectID: UUID(), assetID: UUID(), kind: .image, sha256: "source")
+        let destination = WorkflowAssetReference(projectID: UUID(), assetID: source.assetID, kind: .image, sha256: source.sha256)
+        let target = WorkflowController.CollectionTarget(instanceID: UUID(), name: "Destination 123",
+            sourceInstanceID: UUID(), source: source)
+        let saved = WorkflowController.CollectionReceipt.saved(target, destination: destination, reused: false)
+        let success = try #require(QuickCollectionStatus(saved, language: language))
+        #expect(success.action == .view && success.message.contains(target.name))
+        let issue = WorkflowIssue("private diagnostic", code: "workflow.issue.collectionCopyRetained")
+        let failed = try #require(QuickCollectionStatus(.failed(target, issue), language: language))
+        #expect(failed.action == .retry && failed.issue == issue)
+        #expect(failed.message.contains(target.name) && failed.message.contains(workbenchIssueSummary(issue, language: language)))
+        #expect(!failed.message.contains(issue.reason))
+        let missing = WorkflowIssue("closed", code: "quick.collect.reopen")
+        let viewFailure = try #require(QuickCollectionStatus(saved, viewIssue: missing, language: language))
+        #expect(viewFailure.action == .view && viewFailure.message.contains(target.name))
+        #expect(viewFailure.message.contains(workbenchIssueSummary(missing, language: language)))
+        #expect(QuickCollectionStatus(.cancelled(target), language: language) == nil)
+    }
+
     @Test func savedRevisionAndLayoutDoNotDiscardUnconfirmedInput() async throws {
         let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("quick-composition-" + UUID().uuidString)

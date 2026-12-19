@@ -408,6 +408,21 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test func canvasLanguageSettingsOpenSingleDraftWithoutOverwritingChat() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.select(operationID: "d.model.language", modelID: "text:fixture")
+        quick.selectTextPresentation(.chat)
+        var node = try #require(quick.draft?.node)
+        node.parameters["task"] = .text("from canvas")
+        let chatBefore = try await store.chatState()
+        #expect(quick.useSettings(node))
+        #expect(quick.textPresentation == .single)
+        try await quick.flush()
+        #expect(try await store.chatState() == chatBefore)
+        #expect(await engine.requests.isEmpty)
+        try await canvas.close(); try await store.close()
+    }
+
     @Test func canvasSettingsPreserveUnsavedImageDraftAfterReopen() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         quick.select(operationID: WorkflowModelRoutes.fluxDev, modelID: "image:dev")
@@ -687,6 +702,80 @@ struct QuickGenerationTests {
         try await quick.flush(); try await canvas.close(); try await store.close()
     }
 
+    @Test func quickCollectionSameInstanceReusesVersionAndUndoesOnce() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let published = try await store.publishWorkflowAsset(data: Data("result".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let reference = published.record.reference
+        let manifest = await store.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID, name: manifest.name,
+            sourceInstanceID: manifest.effectiveInstanceID, source: reference)
+        let cancelled = await canvas.collectResult(action, from: store, isCurrent: { false })
+        #expect(cancelled.target == action)
+        #expect(cancelled.viewDestination(in: manifest) == nil)
+        #expect(cancelled.retryTarget(source: manifest, reference: reference, destination: manifest) == nil)
+        #expect(await store.snapshot() == manifest)
+        for _ in 0..<2 {
+            let result = await canvas.collectResult(action, from: store, isCurrent: { true })
+            guard case .saved(_, _, true) = result else { Issue.record("Expected same-store reuse"); return }
+            #expect(result.viewDestination(in: manifest) == reference)
+            #expect(result.retryTarget(source: manifest, reference: reference, destination: manifest) == nil)
+            #expect(canvas.isCollected(.asset(reference)))
+        }
+        try await canvas.undoCollection()
+        #expect(!canvas.isCollected(.asset(reference)))
+        #expect(!canvas.canUndoCollection && canvas.graphs.isEmpty)
+        #expect(await store.snapshot().assets == manifest.assets)
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush(); try await canvas.close(); try await store.close()
+    }
+
+    @Test(arguments: [false, true])
+    func quickCollectionSaveConflictProtectsUndoAndReusesCopyWhenSafe(hasUndo: Bool) async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let existing = try await destination.publishWorkflowAsset(data: Data("other".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        if hasUndo {
+            try await canvas.setCollected([.asset(existing.record.reference)], collected: true,
+                                          owner: try #require(canvas.assetLibraryOwner))
+        }
+        let baseline = try #require(canvas.assetCollection)
+        let otherEdit = try await destination.setAssetCollection([.asset(existing.record.reference)],
+            collected: !hasUndo, expected: baseline)
+        let published = try await source.publishWorkflowAsset(data: Data("new".utf8), mediaType: "text/plain",
+            name: "Result", operationID: "d.model.language")
+        let origin = await source.snapshot(), manifest = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: manifest.effectiveInstanceID, name: manifest.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: published.record.reference)
+        let failure = await canvas.collectResult(action, from: source, isCurrent: { true })
+        guard case .failed(let target, let issue) = failure else {
+            Issue.record("Stale collection metadata was accepted"); return
+        }
+        #expect(target == action && issue.code == "project.failure.assetLibraryChangedBeforeSave")
+        let retained = await destination.snapshot()
+        #expect(retained.assets.count == 2 && failure.viewDestination(in: retained) == nil)
+        #expect(try await destination.workflowState().archive?.assetCollection == otherEdit)
+        #expect(failure.retryTarget(source: origin, reference: action.source, destination: retained) == action)
+        let result = await failure.retryCollection(in: canvas, from: source, isCurrent: { true })
+        if hasUndo {
+            guard case .failed(let original, let problem) = result else { Issue.record("Replaced undo state"); return }
+            #expect(original == action && problem.code == "quick.collect.reopen")
+            #expect(canvas.canUndoCollection && canvas.assetCollection == baseline)
+            #expect(try await destination.workflowState().archive?.assetCollection == otherEdit)
+        } else {
+            guard case .saved(_, let copy, true) = result else { Issue.record("Expected retained copy"); return }
+            #expect(result.viewDestination(in: retained) == copy && copy.assetID == action.source.assetID)
+            #expect(canvas.isCollected(.asset(copy)) && canvas.isCollected(.asset(existing.record.reference)))
+        }
+        #expect(await destination.snapshot().assets == retained.assets)
+        #expect(canvas.graphs.isEmpty)
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
     @Test(arguments: [3, 4]) func collectionTargetLostAfterPublicationIsRecoverable(_ invalidAt: Int) async throws {
         let (source, _, quick, _) = try await fixture()
         let (destination, _, targetQuick, canvas) = try await fixture()
@@ -712,12 +801,29 @@ struct QuickGenerationTests {
         }
         #expect(error.code == "workflow.issue.collectionCopyRetained")
         #expect(target.operationID == action.operationID)
-        #expect(await destination.snapshot().assets.count == 1)
-        guard case .saved(_, let copy, true) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+        let retained = await destination.snapshot()
+        #expect(retained.assets.count == 1)
+        #expect(result.viewDestination(in: retained) == nil)
+        var replacement = retained
+        replacement.instanceID = UUID()
+        #expect(result.retryTarget(source: origin, reference: action.source, destination: replacement) == nil)
+        replacement = retained
+        replacement.name += " renamed"
+        #expect(result.retryTarget(source: origin, reference: action.source, destination: replacement) == nil)
+        var otherSource = origin
+        otherSource.instanceID = UUID()
+        #expect(result.retryTarget(source: otherSource, reference: action.source, destination: retained) == nil)
+        let changedVersion = WorkflowAssetReference(projectID: origin.id, assetID: action.source.assetID,
+            kind: action.source.kind, sha256: action.source.sha256)
+        #expect(result.retryTarget(source: origin, reference: changedVersion, destination: retained) == nil)
+        let retry = try #require(result.retryTarget(source: origin, reference: action.source, destination: retained))
+        #expect(retry == action)
+        guard case .saved(_, let copy, true) = await result.retryCollection(in: canvas, from: source, isCurrent: { true }) else {
             Issue.record("Retry did not reuse the committed copy"); return
         }
         #expect(canvas.isCollected(.asset(copy)))
         #expect(await destination.snapshot().assets.count == 1)
+        #expect(canvas.graphs.isEmpty)
         try await quick.flush(); try await source.close()
         try await targetQuick.flush(); try await canvas.close(); try await destination.close()
     }
@@ -737,7 +843,8 @@ struct QuickGenerationTests {
             Issue.record("Stale request advanced"); return
         }
         #expect(await destination.snapshot() == metadata)
-        guard case .saved(let receipt, let copy, false) = await canvas.collectResult(action, from: source, isCurrent: { true }) else {
+        let result = await canvas.collectResult(action, from: source, isCurrent: { true })
+        guard case .saved(let receipt, let copy, false) = result else {
             Issue.record("Explicit cross-project collection failed"); return
         }
         #expect(receipt.operationID == action.operationID && copy.projectID == metadata.id)
@@ -749,6 +856,21 @@ struct QuickGenerationTests {
         try await quick.flush(); try await source.close()
         #expect(try await destination.workflowData(copy) == Data("same name".utf8))
         try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+        let reopened = try await ProjectStore.open(at: destination.rootURL)
+        let restored = await reopened.snapshot()
+        var sameNameClone = restored
+        sameNameClone.instanceID = UUID()
+        #expect(result.viewDestination(in: sameNameClone) == nil)
+        #expect(result.viewDestination(in: origin) == nil)
+        let route = try #require(result.viewDestination(in: restored))
+        #expect(route == copy && route.version != action.source.version)
+        let content = try await reopened.readOnlyAsset(id: route.assetID, reference: route)
+        #expect(content.token.instanceID == receipt.instanceID && content.token.registeredReference == copy)
+        #expect(content.data == Data("same name".utf8))
+        let archive = try #require(try await reopened.workflowState().archive)
+        #expect(archive.assetCollection?.contains(.asset(route)) == true)
+        #expect(archive.graphs.isEmpty && restored.assets.count == 1)
+        try await reopened.close()
     }
 
     @Test func copiedSettingsAndResultDoNotRunAndStaleTargetRejected() async throws {
@@ -1127,6 +1249,17 @@ struct QuickGenerationTests {
         try await quick.flush()
         let before = quick.state
         try #require(before.drafts.count == 512)
+        var over = before
+        var extra = template
+        extra.id = UUID().uuidString
+        extra.node.id = UUID()
+        over.drafts.append(extra)
+        do {
+            try await store.saveQuickCreationState(over, expectedRevision: before.revision)
+            Issue.record("A 513th draft replaced a valid on-disk ledger")
+        } catch {
+            #expect(try await store.quickCreationState() == before)
+        }
         quick.select(operationID: "d.model.language", modelID: "text:C")
         #expect(quick.state == before)
         var fromCanvas = template.node

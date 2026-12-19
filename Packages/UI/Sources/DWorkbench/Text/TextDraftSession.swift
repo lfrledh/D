@@ -183,7 +183,7 @@ public final class TextDraftSession {
                     $0.finishReason == .stop && $0.toolCalls.isEmpty && $0.finalText == replacement
                 } ?? true
                 guard !replacement.isEmpty || response != nil else { throw TextDraftError.emptyReplacement }
-                guard validResponse, stop == nil || stop == "stop",
+                guard validResponse, stop == "stop" || (stop == nil && response != nil),
                       !replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     rejectedRewrite = (request, result)
                     throw TextDraftError.noAcceptableCandidate

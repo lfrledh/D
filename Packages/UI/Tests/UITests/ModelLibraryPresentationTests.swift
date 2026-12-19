@@ -59,13 +59,17 @@ struct ModelLibraryPresentationTests {
         let failure = try #require(model.recovery)
         #expect(failure.key == "model.failure.otherLibraryLocation")
         #expect(failure.recommended && failure.action == .chooseRoot)
+        #expect(failure.actions.map(\.id) == [.chooseRoot, .reuseLibrary])
+        #expect(failure.actions.filter(\.recommended).count == 1)
         for code in ["zh-Hans", "en"] {
             let language = UILanguageStore(preferredLanguages: [code])
             #expect(!language.text(failure.key, fallback: "").isEmpty)
-            #expect(!language.text(failure.actionTitleKey ?? "", fallback: "").isEmpty)
+            #expect(!language.text(failure.summaryKey, fallback: "").isEmpty)
+            for action in failure.actions { #expect(!language.text(action.titleKey, fallback: "").isEmpty) }
         }
         model.clearError()
         await model.recover(failure)
+        #expect(await model.recover(failure, action: .reuseLibrary) == nil)
         #expect(model.snapshot?.connectedRootID == nil)
         #expect(await guest.snapshot().downloads.isEmpty)
         #expect(try Data(contentsOf: marker) == before)
@@ -86,13 +90,13 @@ struct ModelLibraryPresentationTests {
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])
         #expect(zh.text(key, fallback: "") == "复制前请先选择模型库位置。")
         #expect(en.text(key, fallback: "") == "Choose a model library location before copying.")
-        #expect(model.errorMessage == failure.localizedDescription)
+        #expect(model.errorMessage == workflowText(nil, key, arguments: model.errorArguments))
         #expect(await library.snapshot().records.isEmpty)
         model.clearError()
         #expect(model.errorCode == nil && model.errorMessage == nil)
         try await library.shutdown()
     }
-    @Test func insufficientSpaceReportsTotalRequirementAndPreservesRawDiagnostic() async throws {
+    @Test func insufficientSpaceReportsTotalRequirementAndSafeDiagnostic() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent("SpacePresentation-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -100,8 +104,10 @@ struct ModelLibraryPresentationTests {
         let model = ModelLibraryModel(library: library)
         let failure = ModelLibraryError.insufficientSpace(required: 4096, available: 1024)
         model.report(failure, context: "context must not be used as identity")
-        #expect(model.errorMessage == failure.localizedDescription)
+        #expect(model.errorMessage == workflowText(nil, "modelRecovery.spaceDetails", arguments: model.errorArguments))
         #expect(model.errorCode == "modelManagement.insufficientSpace")
+        #expect(model.recovery?.action == .chooseRoot)
+        #expect(model.recovery?.diagnostic.contains("ModelLibraryError") == true)
         #expect(model.errorArguments == ["required": ModelLibraryModel.formatBytes(4096), "available": ModelLibraryModel.formatBytes(1024)])
         let zh = UILanguageStore(preferredLanguages: ["zh-Hans"]), en = UILanguageStore(preferredLanguages: ["en"])
         let key = try #require(model.errorCode)
@@ -209,9 +215,12 @@ extension ModelLibraryPresentationTests {
 private actor PresentationTransfer: ModelRangeTransport {
     var started = false, count = 0
     private var released = false
+    private var failNext = false
+    func failOnce() { failNext = true }
     var continuation: CheckedContinuation<Void, Never>?
     func download(_ range: ModelByteRange, to descriptor: Int32) async throws {
         count += 1; started = true
+        if failNext { failNext = false; throw ModelLibraryError.download("isolated transfer failure") }
         if !released { await withCheckedContinuation { continuation = $0 } }
         let data = Data(repeating: 0x41, count: Int(range.end - range.start + 1))
         try ModelDirectory.write(data, to: descriptor)
@@ -510,7 +519,8 @@ extension ModelLibraryPresentationTests {
                     #expect(faults.withLock { $0.count } == 1, "Refresh must not retry failed registration")
                     #expect(resource.record.registrationState == .pending) // Existing register intent is pending after its write fails.
                     #expect(!resource.control.events.contains { $0.action == "registered" })
-                    #expect(model.errorMessage?.contains("isolated registration") == true)
+                    #expect(model.errorMessage == workflowText(nil, "model.failure.storage"))
+                    #expect(model.recovery?.diagnostic.contains("isolated registration") == false)
                     #expect(model.errorCode == "model.failure.storage")
                     faults.withLock { $0.armed = false }
                     try await library.pauseQueue() // Unrelated save cannot resurrect success.
@@ -816,7 +826,8 @@ extension ModelLibraryPresentationTests {
 }
 
 extension ModelLibraryPresentationTests {
-    @Test func lastCompletionAcrossTwoAcquisitionsIsDrainedWithoutPolling() async throws {
+    @Test(arguments: ["forward", "reverse", "retry", "cancel"])
+    func lastCompletionAcrossTwoAcquisitionsIsDrainedWithoutPolling(order: String) async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("QualityBinding-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -836,25 +847,75 @@ extension ModelLibraryPresentationTests {
         let model = ModelLibraryModel(library: library)
         model.start(); defer { model.stop() }
         var entered = false, bound: [ModelID] = []
-        await model.prepareNode(operationID: try #require(entries[0].workflowProfileID), identity: try #require(entries[0].workflowIdentity), isCurrent: { true }) { id, authorized in
+        var firstCurrent = true
+        await model.prepareNode(operationID: try #require(entries[0].workflowProfileID), identity: try #require(entries[0].workflowIdentity), targetTitle: "A", isCurrent: { firstCurrent }) { id, authorized in
             entered = true; await gate.wait()
             guard authorized() else { return }; bound.append(id)
         }
-        await model.prepareNode(operationID: try #require(entries[1].workflowProfileID), identity: try #require(entries[1].workflowIdentity), isCurrent: { true }) { id, authorized in
+        await model.prepareNode(operationID: try #require(entries[1].workflowProfileID), identity: try #require(entries[1].workflowIdentity), targetTitle: "B", isCurrent: { true }) { id, authorized in
             guard authorized() else { return }; bound.append(id)
         }
+        let first = try #require(model.snapshot?.downloads.first { $0.catalogID == entries[0].id })
+        let second = try #require(model.snapshot?.downloads.first { $0.catalogID == entries[1].id })
+        if order == "reverse" { try await library.moveWaitingDownload(second.id, before: first.id) }
+        if order == "retry" { await transfer.failOnce() }
+        if order == "cancel" { await model.cancelTask(first.id, keepPartial: true) }
         model.isPresented = false; model.clearSelectionContext()
         try await library.resumeQueue()
         await gate.open()
+        if order == "retry" {
+            for _ in 0..<500 {
+                if model.snapshot?.downloads.first(where: { $0.id == first.id })?.state == .failed,
+                   model.preparingNodeIdentities.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let failed = try #require(model.snapshot?.downloads.first { $0.id == first.id && $0.state == .failed })
+            model.isPresented = true
+            let problem = try #require(model.recovery)
+            #expect(problem.action == .viewDownload && problem.recommended)
+            await model.recover(problem, action: .viewDownload)
+            #expect(model.selectedTask == failed.id)
+            await model.continueTask(failed)
+            let retried = try #require(model.selectedTask)
+            await model.recover(problem, action: .viewDownload)
+            #expect(model.selectedTask == retried && retried != first.id)
+            #expect(model.returnTarget(for: failed) == nil)
+        }
+        let expected = order == "cancel" ? 1 : 2
         for _ in 0..<500 {
-            if model.preparingNodeIdentities.isEmpty && model.snapshot?.resources.filter({ $0.record.registrationState == .registered }).count == 2 { break }
+            if model.preparingNodeIdentities.isEmpty && model.snapshot?.resources.filter({ $0.record.registrationState == .registered }).count == expected { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(bound.isEmpty)
-        #expect(model.snapshot?.resources.filter { $0.record.registrationState == .registered }.count == 2)
+        #expect(!entered && bound.isEmpty)
+        #expect(model.snapshot?.resources.filter { $0.record.registrationState == .registered }.count == expected)
         #expect(model.preparingNodeIdentities.isEmpty)
         #expect(await library.availabilityCheckCount == 1, "Configure root only; byte events cannot scan files")
-        #expect(await transfer.count == 2)
+        #expect(await transfer.count == expected + (order == "retry" ? 1 : 0))
+        let a = try #require(model.snapshot?.downloads.last { $0.catalogID == entries[0].id })
+        let b = try #require(model.snapshot?.downloads.first { $0.id == second.id })
+        if order == "reverse" {
+            let earlier = try #require(b.completedAt), later = try #require(a.completedAt)
+            #expect(earlier <= later)
+        }
+        model.isPresented = true
+        firstCurrent = false
+        #expect(model.returnTarget(for: a) == nil)
+        await model.confirmReturn(a)
+        #expect(!entered && bound.isEmpty)
+        #expect(model.returnTarget(for: b) == "B")
+        firstCurrent = true
+        #expect(model.returnTarget(for: a) == (order == "cancel" ? nil : "A"))
+        await model.confirmReturn(b)
+        #expect(bound == [second.resourceID.modelID])
+        #expect(model.returnTarget(for: b) == nil)
+        model.isPresented = true
+        await model.confirmReturn(a)
+        if order == "cancel" {
+            #expect(!entered && bound.count == 1)
+        } else {
+            #expect(entered && bound == [second.resourceID.modelID, first.resourceID.modelID])
+        }
+        #expect(model.returnTarget(for: a) == nil)
         await model.volumeChanged(URL(fileURLWithPath: "/Volumes/Unrelated-Quality-Fixture"))
         #expect(await library.availabilityCheckCount == 1, "Unrelated volume notification must not scan this library")
         try await library.shutdown()
@@ -1439,5 +1500,155 @@ extension ModelLibraryPresentationTests {
         #expect(model.preparationNotice == nil)
         try bytes.write(to: file)
         try await library.shutdown()
+    }
+}
+
+extension ModelLibraryPresentationTests {
+    @Test func recoveryDropsFreeTextAndScopesActionsToTheirOriginalRequest() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("RecoveryCodes-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = try await ModelLibrary(stateDirectory: root)
+        let language = UILanguageStore(preferredLanguages: ["en"])
+        let model = ModelLibraryModel(library: library, language: language)
+        await model.refresh()
+        let secret = "/Users/private/project?token=hf_test_secret"
+        let arguments = ["originalDiagnostic": secret, "path": secret, "cause": secret,
+                         "cause.originalDiagnostic": secret, "causeCode": secret, "status": "403"]
+        model.requestAcquisition()
+        model.report(WorkflowIssue(secret, code: "model.failure.sourceAccessDenied", arguments: arguments), context: secret)
+        let auth = try #require(model.recovery)
+        #expect(auth.actions.map(\.id) == [.chooseCredential] && auth.recommended)
+        #expect(auth.arguments == ["status": "403"])
+        #expect(model.errorMessage?.contains(secret) == false)
+        let en = workflowText(language, auth.summaryKey, arguments: auth.arguments)
+        try language.select("zh-Hans")
+        #expect(en != workflowText(language, auth.summaryKey, arguments: auth.arguments))
+        #expect(model.recovery == auth)
+        model.acquisitionRequest = nil
+        try #require(model.recovery?.actions.isEmpty == true)
+        await model.recover(auth)
+        #expect(!model.isChoosingLocation && !model.downloadCredentialConnected)
+        let cases: [(String, ModelLibraryModel.FailureContext)] = [
+            ("project.failure.collectionRequestIdentityMismatch", .collection),
+            ("project.failure.alreadyExists", .save),
+            ("model.failure.modelDigestMismatch", .model),
+            ("model.failure.queueStateSaveFailed", .model),
+            ("model.failure.libraryUsedByAnotherApp", .model)
+        ]
+        for (key, context) in cases {
+            let failure = try #require(ModelLibraryModel.failure(WorkflowIssue(secret, code: key, arguments: arguments), context: context))
+            #expect(failure.key == key && failure.actions.isEmpty)
+            #expect(!failure.diagnostic.contains(secret) && !failure.arguments.values.contains(secret))
+            for locale in ["en", "zh-Hans"] {
+                try language.select(locale)
+                let text = language.text(failure.summaryKey, fallback: "", arguments: failure.arguments)
+                #expect(!text.isEmpty && !text.contains(secret) && !text.contains("{"))
+            }
+        }
+        let unknown = ModelLibraryModel.failure(code: secret, arguments: arguments, context: .collection)
+        #expect(unknown.key == "modelRecovery.collect" && !unknown.diagnostic.contains(secret))
+        #expect(ModelLibraryModel.failure(CancellationError()) == nil)
+        #expect(ModelLibraryModel.failure(CocoaError(.userCancelled)) == nil)
+        #expect(ModelLibraryModel.failure(CocoaError(.fileWriteOutOfSpace), context: .save)?.key == "modelRecovery.space")
+        #expect(await library.snapshot().downloads.isEmpty)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func conflictOpensReadOnlyInspectionAndPricesIndependentCopy(lowSpace: Bool) async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("Reuse-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source"), old = root.appendingPathComponent("old")
+        let destination = root.appendingPathComponent("destination"), ownerState = root.appendingPathComponent("owner")
+        for url in [source, old, destination] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let bytes = Data("independent library bytes".utf8)
+        let file = "weights.bin"
+        try bytes.write(to: source.appendingPathComponent(file))
+        let entry = ModelCatalogEntry(id: "reuse-ui", title: "Reuse", repository: "fixture/reuse",
+            revision: String(repeating: "a", count: 40),
+            files: [.init(path: file, size: UInt64(bytes.count), sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())])
+        let owner = try await ModelLibrary(stateDirectory: ownerState, catalog: [entry])
+        try await owner.configureRoot(at: old)
+        let original = try await owner.registerExisting(at: source, catalogID: entry.id)
+        let managed = try await owner.copyExistingToLibrary(original)
+        let mismatch = ModelCatalogEntry(id: "mismatch", title: "Mismatch", repository: entry.repository,
+            revision: entry.revision, files: [.init(path: file, size: UInt64(bytes.count), sha256: String(repeating: "0", count: 64))])
+        let conversion = ModelCatalogEntry(id: "convert", title: "Conversion", repository: entry.repository,
+            revision: entry.revision, files: entry.files, preparation: .required)
+        let guest = try await ModelLibrary(stateDirectory: root.appendingPathComponent("guest"),
+                                           catalog: [entry, mismatch, conversion], availableBytesOverride: lowSpace ? 1 : nil)
+        let model = ModelLibraryModel(library: guest)
+        await model.refresh()
+        model.requestAcquisition(catalogIDs: [entry.id])
+        func begin() async throws -> ModelLibraryModel.ReuseRequest {
+            let configured = await model.configureRoot(at: old)
+            #expect(!configured)
+            let issue = try #require(model.recovery)
+            #expect(issue.key == "model.failure.otherLibraryLocation")
+            return try #require(await model.recover(issue, action: .reuseLibrary))
+        }
+        let busy = try await begin()
+        await model.inspectReuse(busy)
+        #expect(model.errorCode == "model.failure.libraryUsedByAnotherApp" && model.localFileChoices.isEmpty)
+        model.cancelReuse(busy)
+        try await owner.shutdown()
+        let index = ownerState.appendingPathComponent("index.json")
+        let ownerIndex = try Data(contentsOf: index)
+        let before = try ModelDirectory(old).entries()
+        model.acquisitionRequest = nil
+        model.requestAcquisition(catalogIDs: [mismatch.id])
+        let corrupt = try await begin()
+        await model.inspectReuse(corrupt)
+        #expect(model.errorCode == "model.failure.modelDigestMismatch" && model.localFileChoices.isEmpty)
+        #expect(model.errorMessage?.contains(file) == false)
+        model.cancelReuse(corrupt)
+        model.acquisitionRequest = nil
+        model.requestAcquisition(catalogIDs: [conversion.id])
+        let prepare = try await begin()
+        await model.inspectReuse(prepare)
+        #expect(model.errorCode == "modelManagement.local.noSupportedModel" && model.localFileChoices.isEmpty)
+        await model.inspectReuse(prepare, originals: source)
+        let raw = try #require(model.localFileSelection)
+        #expect(raw.catalogID == conversion.id && !raw.supportsOriginal && !raw.requiresIndependentCopy)
+        #expect(model.preparationBlock(for: raw) != nil)
+        #expect(model.records.isEmpty && model.snapshot?.downloads.isEmpty == true)
+        model.cancelReuse(prepare)
+        model.acquisitionRequest = nil
+        model.requestAcquisition(catalogIDs: [entry.id])
+        let stale = try await begin()
+        model.cancelReuse(stale)
+        await model.inspectReuse(stale)
+        #expect(model.localFileChoices.isEmpty)
+        let inspection = try await begin()
+        await model.inspectReuse(inspection)
+        let selection = try #require(model.localFileSelection)
+        #expect(selection.requiresIndependentCopy && !selection.supportsOriginal)
+        #expect(model.records.isEmpty && model.snapshot?.downloads.isEmpty == true)
+        #expect(await model.configureRoot(at: destination))
+        let space = try #require(await model.localFileSpace(selection))
+        #expect(space.retainedBytes == entry.totalBytes && space.additionalBytes == entry.totalBytes)
+        #expect(space.requiredFreeBytes == entry.totalBytes + 64 * 1024 * 1024)
+        #expect(await model.submitLocalFiles(storage: .managed) == !lowSpace)
+        if lowSpace {
+            #expect(model.records.isEmpty && model.errorCode == "modelManagement.insufficientSpace")
+        } else {
+            let copy = try #require(model.records.first)
+            #expect(copy.id != managed && copy.storage == .managed)
+            let repeatCost = try #require(await model.localFileSpace(selection))
+            #expect(repeatCost.additionalBytes == 0 && repeatCost.requiredFreeBytes == 0)
+            let repeated = try await begin()
+            await model.inspectReuse(repeated)
+            #expect(await model.submitLocalFiles(storage: .managed))
+            #expect(model.records.map(\.id) == [copy.id])
+        }
+        #expect(model.snapshot?.downloads.isEmpty == true)
+        #expect(try Data(contentsOf: index) == ownerIndex)
+        #expect(try ModelDirectory(old).entries() == before)
+        #expect(try Data(contentsOf: selection.directory.appendingPathComponent(file)) == bytes)
+        try await guest.shutdown()
     }
 }

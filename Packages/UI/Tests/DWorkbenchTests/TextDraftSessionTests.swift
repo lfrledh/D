@@ -31,7 +31,7 @@ private actor ImmediateTextDraftEngine: InferenceEngine {
     private(set) var requests: [InferenceRequest] = []
     private(set) var cancellationCount = 0
 
-    init(outputs: [InferenceOutput], outcome: RunOutcome = .completed(.init(metadata: ["fixture": "yes"])), recordGate: TextDraftGate? = nil, streamFailure: InferenceFailure? = nil) {
+    init(outputs: [InferenceOutput], outcome: RunOutcome = .completed(.init(metadata: ["fixture": "yes", "stopReason": "stop"])), recordGate: TextDraftGate? = nil, streamFailure: InferenceFailure? = nil) {
         self.outputs = outputs
         self.outcome = outcome
         self.recordGate = recordGate
@@ -100,7 +100,7 @@ private actor MidstreamTextDraftEngine: InferenceEngine {
         self.continuation = continuation
         submitted = true
         continuation.yield(.textDelta("replacement"))
-        return InferenceRun(id: request.id, events: stream, cancel: { }, outcome: { .completed(.init()) })
+        return InferenceRun(id: request.id, events: stream, cancel: { }, outcome: { .completed(.init(metadata: ["stopReason": "stop"])) })
     }
 
     func hasSubmitted() -> Bool { submitted }
@@ -201,9 +201,9 @@ struct TextDraftSessionTests {
     }
 
     @Test func incompleteRewritesRemainReadableButCannotBeAccepted() async throws {
-        for (body, reason) in [("partial", "length"), ("  ", "stop"), ("uncertain", "unknown")] {
+        for (body, reason) in [("partial", "length"), ("  ", "stop"), ("uncertain", "unknown"), ("unconfirmed", "")] {
             let engine = ImmediateTextDraftEngine(outputs: [.textDelta(body)],
-                outcome: .completed(.init(metadata: ["stopReason": reason])))
+                outcome: .completed(.init(metadata: reason.isEmpty ? [:] : ["stopReason": reason])))
             let subject = TextDraftSession(document: try TextDraftDocument(text: "original"), engine: engine, backendID: "fixture")
             let selection = try subject.selection(inUTF16: NSRange(location: 0, length: 8))
             do {

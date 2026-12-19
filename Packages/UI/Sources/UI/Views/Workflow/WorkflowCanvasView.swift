@@ -848,8 +848,8 @@ public struct WorkflowCanvasView: View {
               let node = controller.graph?.nodes.first(where: { $0.id == id }),
               let definition = controller.registry.definition(for: node, tools: controller.tools),
               let kind = definition.modelKind,
-              WorkflowNodeIdentity.modelIdentity(node: node, definition: definition,
-                defaults: controller.services.capturedModelDefaults())?.isEmpty != false else { return }
+              controller.modelSelection(for: node)?.blocker != nil,
+              controller.modelSelectionTarget(nodeID: id)?.canChangeModel == true else { return }
         inspectNode(id)
         onAdditionalModel(kind)
     }
@@ -1950,6 +1950,30 @@ private struct WorkflowFixedToolPresentation: Identifiable {
     var id: String { reference.id.uuidString + ":\(reference.version):" + reference.digest }
 }
 
+/// Only the heading receives a projected copy. Edits and technical details keep
+/// the saved field (including the empty string that follows the default).
+struct WorkflowInspectorModel {
+    let headingNode: WorkflowNode
+    let selection: WorkflowModelResolution?
+    var identity: String? { selection?.identity }
+    var automatic: Bool { selection?.isAutomatic == true }
+
+    init(node: WorkflowNode, selection: WorkflowModelResolution?) {
+        self.selection = selection
+        var copy = node
+        if let id = selection?.identity { copy.parameters["modelID"] = .text(id) }
+        headingNode = copy
+    }
+
+    @MainActor func fieldName(definition: WorkflowOperationDefinition, choices: [WorkflowModelChoice],
+                              language: UILanguageStore?) -> String {
+        let name = WorkbenchModelCard.selectedName(definition: definition, modelID: identity,
+            choices: choices, language: language)
+            ?? consistencyText(language, identity == nil ? "copy.noModel" : "copy.boundModelUnavailable")
+        return automatic ? name + " · " + workflowText(language, "memory.automatic") : name
+    }
+}
+
 private struct WorkflowNodeInspector: View {
     @State private var samplingFocus = QwenSamplingFocus()
     let controller: WorkflowController
@@ -1975,6 +1999,7 @@ private struct WorkflowNodeInspector: View {
     var resultRunID: UUID? = nil
     var exactResult = false
     var resultRecord: WorkflowPlanCallRecord? = nil
+    @Environment(\.workflowViewerModel) private var viewerModel
     @Environment(\.dLanguageStore) private var languageStore
     @Environment(\.workbenchModelReadiness) private var modelReadiness
     @State private var scopePresentation: WorkflowScopePresentation?
@@ -1988,11 +2013,12 @@ private struct WorkflowNodeInspector: View {
             if let node {
                 VStack(alignment: .leading, spacing: WorkbenchDesign.Space.iconLabelGap) {
                     if !resultsOnly {
-                    nodeHeading(node)
+                    let model = WorkflowInspectorModel(node: node, selection: controller.modelSelection(for: node))
+                    nodeHeading(model.headingNode)
                     if node.operationID == WorkflowAssetContainer.filterID {
-                        filterProperties(node)
+                        filterProperties(node, model: model)
                     } else {
-                    identity(node)
+                    identity(node, model: model)
                     WorkflowRegistrationView(node: node, controller: controller)
                     if node.operationID == "d.video.generate", let graph = controller.graph,
                        let target = WorkflowVideoPresetAction(node: node, graph: graph) {
@@ -2001,7 +2027,7 @@ private struct WorkflowNodeInspector: View {
                     if node.operationID == "d.music.generate" {
                         musicCapabilities
                     }
-                    parameters(node)
+                    parameters(node, model: model)
                     if node.operationID.hasPrefix("d.value.") || ["d.model.language", "d.control.human", "d.music.chords"].contains(node.operationID) {
                         WorkflowNodeDataEditor(node: Binding(get: { controller.graph?.nodes.first(where: { $0.id == node.id }) ?? node }, set: { edited in
                             controller.setDataConfiguration(nodeID: node.id, value: edited.dataConfiguration)
@@ -2170,9 +2196,6 @@ private struct WorkflowNodeInspector: View {
         controller.updateNode(replacement, in: target.graphID)
     }
 
-    private func resolvedModelID(_ node: WorkflowNode, definition: WorkflowOperationDefinition) -> String? {
-        WorkflowNodeIdentity.modelIdentity(node: node, definition: definition, defaults: controller.services.capturedModelDefaults())
-    }
     private func nodeHeading(_ node: WorkflowNode) -> some View {
         let resolved = WorkflowNodeIdentity.resolve(node: node,
             definition: controller.registry.definition(for: node, tools: controller.tools),
@@ -2208,7 +2231,7 @@ private struct WorkflowNodeInspector: View {
             .accessibilityIdentifier("workflow-inspector-node-menu")
     }
 
-    @ViewBuilder private func filterProperties(_ node: WorkflowNode) -> some View {
+    @ViewBuilder private func filterProperties(_ node: WorkflowNode, model: WorkflowInspectorModel) -> some View {
         if let projection = filterInspector, projection.nodeID == node.id,
            projection.graphID == controller.graph?.id, projection.projectID == controller.projectID,
            projection.instanceID == controller.projectInstanceID {
@@ -2218,7 +2241,7 @@ private struct WorkflowNodeInspector: View {
             }
         }
         if controller.registry.definition(for: node, tools: controller.tools)?.fields.isEmpty == false {
-            parameters(node)
+            parameters(node, model: model)
         }
         if let definition = controller.registry.definition(for: node, tools: controller.tools) {
             WorkflowInspectorSection(workflowText(languageStore, "workflow.section.ports")) {
@@ -2232,7 +2255,7 @@ private struct WorkflowNodeInspector: View {
                 history(node)
             }
             DisclosureGroup(workflowText(languageStore, "childPanel.name.metadata")) {
-                identity(node)
+                identity(node, model: model)
                 WorkflowRegistrationView(node: node, controller: controller)
             }
         }.padding(.horizontal, WorkbenchDesign.Space.labelInset)
@@ -2279,20 +2302,37 @@ private struct WorkflowNodeInspector: View {
         }
     }
 
-    private func identity(_ node: WorkflowNode) -> some View {
+    private func identity(_ node: WorkflowNode, model: WorkflowInspectorModel) -> some View {
         WorkflowInspectorSection(workflowText(languageStore, "workflow.section.node")) {
-            let resolved = WorkflowNodeIdentity.resolve(node: node,
+            let resolved = WorkflowNodeIdentity.resolve(node: model.headingNode,
                 definition: controller.registry.definition(for: node, tools: controller.tools),
                 modelChoices: controller.modelChoices, assets: controller.availableAssets,
                 tools: controller.tools, language: languageStore)
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
-                WorkbenchModelCard(definition: definition, modelID: resolvedModelID(node, definition: definition),
-                    choices: controller.modelChoices, status: workbenchModelReadinessText(modelReadiness[resolvedModelID(node, definition: definition) ?? ""] ?? .unknown, language: languageStore),
-                    change: definition.modelKind != nil && resolvedModelID(node, definition: definition)?.isEmpty != false
-                        ? modelPicker(for: definition.modelKind) : nil,
+                let target = definition.modelKind == nil ? nil : controller.modelSelectionTarget(nodeID: node.id)
+                let status = model.selection?.blockerCode.map { workflowText(languageStore, $0) }
+                    ?? workbenchModelReadinessText(modelReadiness[model.identity ?? ""] ?? .unknown, language: languageStore)
+                WorkbenchModelCard(definition: definition, modelID: model.identity,
+                    choices: controller.modelChoices, status: status,
+                    change: target.flatMap { modelPicker(for: $0) },
                     canChange: !readOnly && controller.canEditCanvas,
                     changeUnavailableReason: canvasHelpReason(controller, readOnly: readOnly, language: languageStore),
-                    usingDefault: node.parameters["modelID"]?.string?.isEmpty != false)
+                    usingDefault: model.automatic)
+                if let target, let selection = model.selection, selection.isAutomatic {
+                    Button(workflowText(languageStore, "modelManagement.selectResource")) {
+                        guard !readOnly else { return }
+                        pinAutomaticModel(selection, to: target)
+                    }
+                    .disabled(readOnly || !controller.canEditCanvas)
+                    .accessibilityIdentifier("workflow-model-pin-automatic")
+                } else if let target, target.canFollowDefault {
+                    Button(workflowText(languageStore, "workflow.model.followDefault")) {
+                        guard !readOnly else { return }
+                        controller.followDefault(target)
+                    }
+                    .disabled(readOnly || !controller.canEditCanvas)
+                    .accessibilityIdentifier("workflow-model-follow-default")
+                }
             }
             if let annotation = resolved.annotation, annotation != resolved.title {
                 Text(annotation).font(.callout).foregroundStyle(.secondary)
@@ -2336,7 +2376,7 @@ private struct WorkflowNodeInspector: View {
     }
 
     @ViewBuilder
-    private func parameters(_ node: WorkflowNode) -> some View {
+    private func parameters(_ node: WorkflowNode, model: WorkflowInspectorModel) -> some View {
         WorkflowInspectorSection(workflowText(languageStore, "workspace.commonSettings")) {
             if let definition = controller.registry.definition(for: node, tools: controller.tools) {
                 if definition.fields.isEmpty {
@@ -2350,12 +2390,12 @@ private struct WorkflowNodeInspector: View {
                     WorkflowParameterPresentation.isVisible($0, node: node, hasReferenceImages: hasReferences)
                 }
                 ForEach(visible.filter { !WorkflowParameterPresentation.advanced.contains($0.id) }) { field in
-                    fieldEditor(field, node: node, definition: definition)
+                    fieldEditor(field, node: node, definition: definition, model: model)
                 }
                 let advanced = visible.filter { WorkflowParameterPresentation.advanced.contains($0.id) }
                 if !advanced.isEmpty {
                     DisclosureGroup(workflowText(languageStore, "workspace.advanced")) {
-                        ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition) }
+                        ForEach(advanced) { field in fieldEditor(field, node: node, definition: definition, model: model) }
                         if let graphID = controller.graph?.id {
                             QwenSamplingControls(node: node, owner: node.id.uuidString, focus: samplingFocus) { row, _ in
                                 guard !readOnly, controller.canEditCanvas, controller.graph?.id == graphID,
@@ -2381,13 +2421,14 @@ private struct WorkflowNodeInspector: View {
         }
     }
 
-    @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode, definition: WorkflowOperationDefinition) -> some View {
+    @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode,
+                                          definition: WorkflowOperationDefinition, model: WorkflowInspectorModel) -> some View {
         WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
-            modelIdentity: node.parameters["modelID"]?.string,
+            modelIdentity: model.identity,
             value: WorkflowParameterPresentation.value(field, node: node),
             readOnly: readOnly || !controller.canEditCanvas,
-            modelChoices: controller.modelChoices.filter { $0.kind == definition.modelKind },
-            modelPicker: modelPicker(for: definition.modelKind),
+            modelName: field.id == "modelID" ? model.fieldName(definition: definition,
+                choices: controller.modelChoices, language: languageStore) : nil,
             onChange: samplingFocus.guardingNumericEdit(field.id) {
                 controller.setParameter(nodeID: node.id, key: field.id, value: $0)
             })
@@ -2572,14 +2613,44 @@ private struct WorkflowNodeInspector: View {
         }
     }
 
-    private func modelPicker(for kind: WorkflowModelKind?) -> () -> Void {
-        switch kind {
-        case .image: onImageModel
-        case .music: { onAdditionalModel(.music) }
-        case .video: { onAdditionalModel(.video) }
-        case .pitch: { onAdditionalModel(.pitch) }
-        case .text: onTextModel
-        case nil: {}
+    private func pinAutomaticModel(_ selection: WorkflowModelResolution, to target: WorkflowModelSelectionTarget) {
+        let owner = viewerModel?.projectSession
+        Task { @MainActor in
+            do {
+                try owner?.checkWorkflowModelSelection(target: target, controller: controller)
+                let identity = try controller.validateAutomaticModel(selection, for: target)
+                if let installation = selection.installation {
+                    // Use the same exact-copy validation and bookmark as the library chooser.
+                    guard let owner else {
+                        throw WorkflowIssue(workflowText(languageStore, "state.failure.modelLibraryUnavailable"),
+                                            code: "state.failure.modelLibraryUnavailable")
+                    }
+                    _ = try await owner.selectWorkflowInstallation(id: installation) { choice in
+                        try owner.checkWorkflowModelSelection(target: target, controller: controller)
+                        let current = try controller.validateAutomaticModel(selection, for: target)
+                        guard choice.id == current, choice.kind == target.kind else {
+                            throw WorkflowIssue(workflowText(languageStore, "workflow.issue.modelIdentityMismatch"),
+                                                code: "workflow.issue.modelIdentityMismatch")
+                        }
+                    }
+                    try owner.checkWorkflowModelSelection(target: target, controller: controller)
+                }
+                controller.bindModel(identity, to: target)
+            } catch {
+                controller.reportIssue(.init(presenting: error, fallbackCode: "workflow.stepStatus.failed"))
+            }
+        }
+    }
+
+    private func modelPicker(for target: WorkflowModelSelectionTarget) -> (() -> Void)? {
+        guard target.canChangeModel else { return nil }
+        return {
+            guard !readOnly, controller.isCurrent(target) else { return }
+            switch target.kind {
+            case .image: onImageModel()
+            case .text: onTextModel()
+            case .music, .video, .pitch: onAdditionalModel(target.kind)
+            }
         }
     }
 }
@@ -2707,8 +2778,7 @@ private struct WorkflowFieldEditor: View {
     let modelIdentity: String?
     let value: WorkflowScalar
     let readOnly: Bool
-    let modelChoices: [WorkflowModelChoice]
-    let modelPicker: () -> Void
+    let modelName: String?
     let onChange: (WorkflowScalar) -> Void
     @Environment(\.dLanguageStore) private var languageStore
 
@@ -2719,10 +2789,9 @@ private struct WorkflowFieldEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.callout.weight(.medium))
-            if field.id == "modelID" {
+            if let modelName {
                 HStack {
-                    Text(modelChoices.first(where: { $0.id == value.string }).map { ModelNodeUILocalization.choiceName($0, language: languageStore) }
-                         ?? consistencyText(languageStore, "copy.noModel"))
+                    Text(modelName)
                         .font(.system(size: 13, weight: .medium))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -3863,6 +3932,28 @@ enum WorkflowCanvasPresentation {
         case .cancelling, .cancelled, .interrupted: .secondary
         case .queued: .gray
         }
+    }
+}
+
+/// Runtime events are scoped by the owning controller. Do not promote
+/// progress text from another job or infer a phase from elapsed time.
+@MainActor func executionStageText(_ value: WorkflowCallActivity?, language: UILanguageStore?) -> String? {
+    guard let value, !value.finished else { return nil }
+    switch value.stage {
+    case "waitingForRelease", "queued", "cancelling", "releasing", "verifyingModel",
+         "loadingModel", "loadingTextEncoder", "tokenizing", "preparingContext",
+         "loadingTransformer", "loadingVAE", "decoding", "publishing", "awaitingLowMemoryDecision":
+        return workspaceText(language, "phase." + value.stage)
+    case "reasoning": return workflowText(language, "chat.phase.reasoning")
+    case "generatingRaw", "generating": return workflowText(language, "chat.phase.generating")
+    case "denoising":
+        guard let index = value.candidateIndex, let count = value.candidateCount else {
+            return workspaceText(language, "phase.denoising")
+        }
+        return workflowProgressText(.init("generatingCandidate", [
+            "index": String(index), "count": String(count)
+        ]), language: language)
+    default: return nil
     }
 }
 

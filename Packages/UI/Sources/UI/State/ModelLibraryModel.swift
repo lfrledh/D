@@ -162,38 +162,262 @@ public final class ModelLibraryModel {
         return localInspectionID
     }
     func isCurrentLocalInspection(_ intent: UUID) -> Bool { localInspectionID == intent }
-    public var errorMessage: String? { didSet { errorCode = nil; errorArguments = [:]; issueVersion = UUID()
-        issueRequest = acquisitionRequest?.id; issueRoot = snapshot?.connectedRootID; diagnostic = "" } }
+    public var errorMessage: String? {
+        didSet {
+            errorCode = nil; errorArguments = [:]; issueVersion = UUID()
+            issueRequest = acquisitionRequest?.id; issueRoot = snapshot?.connectedRootID
+            issueSelection = selectionGeneration; issueInspection = localInspectionID
+            conflictSource = nil; conflictCatalogIDs = []; issueDownload = nil; diagnostic = ""
+        }
+    }
     private var issueVersion = UUID()
     private var issueRequest: UUID?
     private var issueRoot: UUID?
+    private var issueSelection = UUID()
+    private var issueInspection = UUID()
+    private var issueDownload: ModelDownloadOwnership?
+    private var conflictSource: URL?
+    private var conflictCatalogIDs: Set<String> = []
     private var diagnostic = ""
+
     public struct Recovery: Equatable, Sendable {
-        public enum Action: String, Sendable { case chooseRoot }
+        public enum Action: String, Sendable {
+            case chooseRoot, reuseLibrary, chooseCredential, viewDownload
+            public var titleKey: String {
+                switch self {
+                case .chooseRoot: "start.picker.another"
+                case .reuseLibrary: "modelRecovery.reuse"
+                case .chooseCredential: "modelManagement.credentialChoose"
+                case .viewDownload: "modelManagement.viewDownload"
+                }
+            }
+        }
+        public struct Option: Identifiable, Equatable, Sendable {
+            public let id: Action
+            public var titleKey: String { id.titleKey }
+            public let recommended: Bool
+        }
         public let id: UUID
         public let key: String
+        public var summaryKey: String {
+            switch key {
+            case "model.failure.otherLibraryLocation": "modelRecovery.foreign"
+            case "modelManagement.insufficientSpace": "modelRecovery.spaceDetails"
+            case "model.failure.modelDigestMismatch", "model.failure.modelFileIdentityMismatch": "modelRecovery.digest"
+            case "modelManagement.local.missingComponent": "modelRecovery.missing"
+            case "model.failure.queueStateSaveFailed": "modelRecovery.queue"
+            case "project.failure.alreadyExists": "modelRecovery.exists"
+            default: key
+            }
+        }
         public let arguments: [String: String]
-        public let action: Action?
-        public var actionTitleKey: String? { action == nil ? nil : "start.picker.another" }
-        public var recommended: Bool { action != nil }
         public let diagnostic: String
-        fileprivate let request: UUID?
-        fileprivate let root: UUID?
+        public fileprivate(set) var actions: [Option] = []
+        public var action: Action? { actions.first?.id }
+        public var actionTitleKey: String? { action?.titleKey }
+        public var recommended: Bool { actions.first?.recommended == true }
     }
+
+    // Persisted errors and nested causes may contain arbitrary paths, URLs,
+    // tokens and server responses. Export only known keys and typed scalars.
+    public enum FailureContext: String, Sendable {
+        case model = "modelManagement.operationFailed"
+        case collection = "modelRecovery.collect"
+        case save = "modelRecovery.save"
+        case other = "modelRecovery.unknown"
+    }
+    static func failure(code: String?, arguments: [String: String] = [:], space: ModelSpaceFailure? = nil,
+                        context: FailureContext = .model) -> Recovery {
+        let candidate = space != nil ? "modelManagement.insufficientSpace" : code ?? context.rawValue
+        let template = workflowText(nil, candidate, fallback: "—")
+        let key = template == "—" ? context.rawValue : candidate
+        var safe: [String: String] = [:]
+        for name in (try? LanguagePackCodec.placeholderNames(in: template, key: key)) ?? [] {
+            if ["code", "systemCode", "status", "required", "available", "count"].contains(name),
+               let raw = arguments[name], let number = Int64(raw) {
+                safe[name] = String(number)
+            } else {
+                safe[name] = "—"
+            }
+        }
+        if let space {
+            safe["required"] = formatBytes(space.required)
+            safe["available"] = formatBytes(space.available)
+        }
+        var details = [key]
+        for name in ["causeCode", "additionalCauseCode"] {
+            guard let cause = arguments[name], workflowText(nil, cause, fallback: "—") != "—" else { continue }
+            details.append(cause)
+        }
+        if let raw = arguments["systemCode"], let number = Int32(raw) { details.append(String(number)) }
+        return Recovery(id: UUID(), key: key, arguments: safe, diagnostic: details.joined(separator: " · "))
+    }
+
+    public static func failure(_ error: any Error, context: FailureContext = .model) -> Recovery? {
+        guard !(error is CancellationError) else { return nil }
+        let system = error as NSError
+        if system.domain == NSCocoaErrorDomain && system.code == CocoaError.userCancelled.rawValue ||
+            system.domain == NSURLErrorDomain && system.code == NSURLErrorCancelled { return nil }
+        let issue = WorkflowIssue.presentation(for: error)
+        let value: Recovery
+        if let credential = error as? ModelCredentialIssue {
+            let key: String = switch credential {
+            case .invalidFormat: "modelManagement.accessError.invalidFormat"
+            case .keychainWrite: "modelManagement.accessError.keychainWrite"
+            case .keychainRead: "modelManagement.accessError.keychainRead"
+            case .keychainCleanup: "modelManagement.accessError.keychainCleanup"
+            case .tokenRejected: "modelManagement.accessError.tokenRejected"
+            case .tokenNetwork: "modelManagement.accessError.tokenNetwork"
+            case .invalidSource: "modelManagement.accessError.invalidSource"
+            case .sourceRejected: "modelManagement.accessError.sourceRejected"
+            case .sourceNetwork: "modelManagement.accessError.sourceNetwork"
+            }
+            value = failure(code: key, arguments: credential.statusCode.map { ["code": String($0)] } ?? [:],
+                            context: context)
+        } else if let space = ModelSpaceFailure(error: error) {
+            value = failure(code: nil, space: space)
+        } else if system.domain == NSCocoaErrorDomain && system.code == CocoaError.fileWriteOutOfSpace.rawValue ||
+                    system.domain == NSPOSIXErrorDomain && system.code == Int(ENOSPC) {
+            value = failure(code: "modelRecovery.space")
+        } else {
+            value = failure(code: issue?.code, arguments: issue?.arguments ?? [:], context: context)
+        }
+        return Recovery(id: value.id, key: value.key, arguments: value.arguments,
+                        diagnostic: value.diagnostic + " · " + String(describing: type(of: error)) + " (" + String(system.code) + ")")
+    }
+
+    private func failedDownload(in state: ModelLibrarySnapshot?) -> ModelDownloadTask? {
+        guard let issueDownload, let state,
+              let task = state.downloads.first(where: { issueDownload.matches($0) }),
+              task.state == .failed || task.postActionError != nil,
+              state.resources.first(where: { $0.id == task.resourceID })?.control.downloadOwner == issueDownload,
+              pendingActions[task.resourceID.modelID] == nil else { return nil }
+        return task
+    }
+
     public var recovery: Recovery? {
-        guard let key = errorCode, errorMessage != nil else { return nil }
-        let folder = ["model.failure.otherLibraryLocation", "model.failure.libraryDriveUnavailable",
-                      "model.failure.librarySelectionRequired", "model.failure.unknownLibraryContent",
-                      "model.failure.managedLibraryMoveOnly"].contains(key)
-        let valid = issueRequest == acquisitionRequest?.id && issueRoot == snapshot?.connectedRootID
-            && acquisitionRequest?.target?.isCurrent() != false
-        return Recovery(id: issueVersion, key: key, arguments: errorArguments,
-                        action: valid && folder && canChooseRoot ? .chooseRoot : nil, diagnostic: diagnostic.isEmpty ? key : diagnostic,
-                        request: issueRequest, root: issueRoot)
+        guard errorMessage != nil else { return nil }
+        let key = errorCode ?? FailureContext.model.rawValue
+        var result = Recovery(id: issueVersion, key: key, arguments: errorArguments,
+                              diagnostic: diagnostic.isEmpty ? key : diagnostic)
+        guard issueRequest == acquisitionRequest?.id, issueRoot == snapshot?.connectedRootID,
+              issueSelection == selectionGeneration, issueInspection == localInspectionID,
+              acquisitionRequest?.target?.isCurrent() != false,
+              acquisitionSubmissionID == nil, pendingCatalogIDs.isEmpty, !queueCommandPending else { return result }
+        if issueDownload != nil {
+            if isPresented, acquisitionRequest == nil, failedDownload(in: snapshot) != nil {
+                result.actions.append(.init(id: .viewDownload, recommended: true))
+            }
+            return result
+        }
+        if canChooseRoot, ["model.failure.otherLibraryLocation", "model.failure.libraryDriveUnavailable",
+                           "model.failure.librarySelectionRequired", "model.failure.unknownLibraryContent",
+                           "model.failure.managedLibraryMoveOnly", "model.failure.libraryDriveRelocationRequired",
+                           "model.failure.libraryVolumeUnavailable", "model.failure.libraryNotConfigured",
+                           "modelManagement.local.libraryLocationRequired", "modelManagement.insufficientSpace",
+                           "model.failure.insufficientSpaceBytes", "modelRecovery.space"].contains(key) {
+            result.actions.append(.init(id: .chooseRoot, recommended: true))
+            if conflictSource != nil, localFileChoices.isEmpty, localFileSelection == nil {
+                result.actions.append(.init(id: .reuseLibrary, recommended: false))
+            }
+        } else if canChangeDownloadCredential, ["model.failure.sourceAccessDenied", "model.failure.credentialFileInvalid",
+                                               "modelManagement.accessError.tokenRejected", "modelManagement.accessError.keychainRead",
+                                               "modelManagement.accessError.sourceRejected"].contains(key) {
+            result.actions.append(.init(id: .chooseCredential, recommended: true))
+        }
+        return result
     }
     public func recover(_ value: Recovery) async {
-        guard value == recovery, value.action == .chooseRoot else { return }
-        await chooseRoot { [weak self] in self?.recovery == value }
+        guard let action = value.action else { return }
+        await recover(value, action: action)
+    }
+
+    struct ReuseRequest: Identifiable {
+        let id: UUID
+        fileprivate let source: URL
+        fileprivate let catalogIDs: Set<String>
+        fileprivate let request: UUID?
+        fileprivate let selection: UUID
+        fileprivate let root: UUID?
+    }
+    func ownsReuse(_ reuse: ReuseRequest) -> Bool {
+        reuse.id == localInspectionID && reuse.selection == selectionGeneration &&
+            reuse.request == acquisitionRequest?.id && acquisitionRequest?.target?.isCurrent() != false
+    }
+    func cancelReuse(_ reuse: ReuseRequest) {
+        guard localInspectionID == reuse.id else { return }
+        clearLocalDraft()
+    }
+
+    @discardableResult
+    func recover(_ value: Recovery, action: Recovery.Action) async -> ReuseRequest? {
+        guard value == recovery, value.actions.contains(where: { $0.id == action }), !Task.isCancelled else { return nil }
+        let live = await library.snapshot()
+        guard value == recovery, live.connectedRootID == issueRoot, !Task.isCancelled else { return nil }
+        if action != .viewDownload {
+            guard Self.activityCount(in: live) == 0,
+                  action == .chooseCredential || !live.records.contains(where: { $0.activeLeaseCount > 0 }) else { return nil }
+        }
+        switch action {
+        case .viewDownload:
+            guard let task = failedDownload(in: live) else { return nil }
+            workspace = "downloads"; selectedTask = task.id
+            if !ModelDownloadListFilter.includes(task, filter: taskFilter) { taskFilter = "all" }
+            let title = catalog.first { $0.id == task.catalogID }?.title ?? task.catalogID
+            if !taskSearch.isEmpty && !title.localizedStandardContains(taskSearch) { taskSearch = "" }
+            taskListScroll.scrollTo(id: task.id)
+            clearError()
+        case .chooseRoot:
+            await chooseRoot { [weak self] in self?.recovery == value }
+        case .chooseCredential:
+            await chooseDownloadCredential { [weak self] in self?.recovery == value }
+        case .reuseLibrary:
+            let ids = conflictCatalogIDs
+            guard let source = conflictSource, let id = beginLocalInspection() else { return nil }
+            return ReuseRequest(id: id, source: source, catalogIDs: ids, request: acquisitionRequest?.id,
+                                selection: selectionGeneration, root: snapshot?.connectedRootID)
+        }
+        return nil
+    }
+
+    // The foreign reader intentionally excludes recipes that need preparation.
+    // A user may choose a separate, supported source for the same recipe.
+    func choosePreparationSource(_ reuse: ReuseRequest) async {
+        guard ownsReuse(reuse), !isChoosingLocation, globalOperation == nil,
+              localFileChoices.isEmpty, !Task.isCancelled else { return }
+        isChoosingLocation = true
+        defer { isChoosingLocation = false }
+        let panel = NSOpenPanel()
+        panel.title = managementText("local.title")
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        guard await panel.begin() == .OK, let url = panel.url, ownsReuse(reuse), !Task.isCancelled else { return }
+        await inspectReuse(reuse, originals: url)
+    }
+
+    func inspectReuse(_ reuse: ReuseRequest, originals: URL? = nil) async {
+        func current() -> Bool {
+            !Task.isCancelled && ownsReuse(reuse) && snapshot?.connectedRootID == reuse.root && globalOperation == nil && localFileChoices.isEmpty
+        }
+        guard current() else { return }
+        do {
+            let target = acquisitionRequest?.target
+            let route = target.flatMap { Self.nodeDownloadEntry(operationID: $0.operationID, identity: $0.identity, catalog: catalog) }
+            guard target == nil || route != nil else { throw ModelLibraryError.unsupportedLocalFiles }
+            let requested = route?.id ?? (reuse.catalogIDs.count == 1 ? reuse.catalogIDs.first : nil)
+            let found = try await library.inspectLocalCandidates(at: originals ?? reuse.source,
+                catalogID: requested, revision: route?.revision, validatePrepared: originals == nil ? nil : preparedValidator)
+            guard current() else { return }
+            let choices = found.filter {
+                (reuse.catalogIDs.isEmpty || reuse.catalogIDs.contains($0.catalogID)) &&
+                $0.requiresIndependentCopy == (originals == nil)
+            }
+            guard !choices.isEmpty else { throw ModelLibraryError.unsupportedLocalFiles }
+            clearError()
+            localFileChoices = choices
+            if choices.count == 1 { localFileSelection = choices[0] }
+        } catch {
+            if current() { report(error, context: managementText("importFailed")) }
+        }
     }
     public private(set) var errorCode: String?
     public private(set) var errorArguments: [String: String] = [:]
@@ -216,15 +440,62 @@ public final class ModelLibraryModel {
     /// or restored across launch; the existing queue remains the work owner.
     private struct ReturnIntent {
         let token = UUID()
-        let taskID, root: UUID
+        let root: UUID
+        let recipe: String
+        var minimumRevision: UInt64
         var owner: ModelDownloadOwnership?
         let resourceID: ModelResourceID
         let target: AcquisitionRequest.Target
     }
-    private var pendingReturn: ReturnIntent?
+    private var pendingReturns: [UUID: ReturnIntent] = [:]
+
+    // Queue dispatch changes generation and attempt. Capture the published owner
+    // independently of node preparation, which may already have reported failure.
+    private func reconcileReturns(_ current: ModelLibrarySnapshot) {
+        for (id, intent) in pendingReturns {
+            guard current.revision >= intent.minimumRevision else { continue }
+            guard current.connectedRootID == intent.root,
+                  let task = current.downloads.first(where: { $0.id == id }),
+                  task.resourceID == intent.resourceID, task.recipeIdentity == intent.recipe,
+                  task.state != .cancelled,
+                  let parent = current.resources.first(where: { $0.id == intent.resourceID }),
+                  parent.control.automaticRegistrationRevoked != true,
+                  ![.deleted, .deleting].contains(parent.control.fileState) else {
+                pendingReturns[id] = nil
+                continue
+            }
+            if intent.owner == nil, task.state == .completed,
+               parent.control.downloadOwner?.matches(task) == true {
+                pendingReturns[id]?.owner = ModelDownloadOwnership(task)
+            }
+        }
+    }
+
+    // A failed row is terminal. Only the explicit retry receipt may carry its
+    // target to a new row. Never infer a target from a matching catalog ID.
+    private func transferReturn(from previous: ModelDownloadTask, to next: ModelDownloadTask, in current: ModelLibrarySnapshot) {
+        guard previous.id != next.id, previous.state == .failed,
+              var intent = pendingReturns[previous.id], pendingReturns[next.id] == nil,
+              current.connectedRootID == intent.root,
+              current.downloads.last(where: { $0.resourceID == next.resourceID })?.id == next.id,
+              intent.root == snapshot?.connectedRootID, intent.resourceID == next.resourceID,
+              intent.recipe == next.recipeIdentity, previous.catalogID == next.catalogID,
+              previous.postAction == next.postAction else { return }
+        pendingReturns[previous.id] = nil
+        intent.minimumRevision = current.revision
+        pendingReturns[next.id] = intent
+        if next.postAction == .filesOnly, nodePreparations[intent.target.identity] == nil,
+           let entry = Self.nodeDownloadEntry(operationID: intent.target.operationID, identity: intent.target.identity, catalog: catalog),
+           entry.id == next.catalogID {
+            preparingNodeIdentities.insert(intent.target.identity)
+            nodePreparations[intent.target.identity] = .init(entry: entry, resource: next.resourceID)
+        }
+    }
+
     private var selectingReturn: UUID?
     private func resolveReturn(_ task: ModelDownloadTask) -> (ReturnIntent, ModelID)? {
-        guard let value = pendingReturn, value.taskID == task.id, value.owner?.matches(task) == true,
+        guard let value = pendingReturns[task.id], value.recipe == task.recipeIdentity, value.owner?.matches(task) == true,
+              pendingActions[task.resourceID.modelID] == nil, task.postActionError == nil, task.preparationRunning != true,
               snapshot?.connectedRootID == value.root, task.state == .completed,
               snapshot?.downloads.first(where: { $0.id == task.id }) == task,
               task.resourceID == value.resourceID, value.target.isCurrent(),
@@ -234,7 +505,7 @@ public final class ModelLibraryModel {
         let candidate = entry.preparation == .none ? parent : preparedDownloadResource(for: task)
         guard let candidate, candidate.record.revision == entry.revision, candidate.record.catalogID == entry.id,
               candidate.record.registrationState == .registered, candidate.record.state == .installed,
-              candidate.control.fileState == .verified else { return nil }
+              candidate.control.fileState == .verified, candidate.record.availability == .available else { return nil }
         return (value, candidate.record.id)
     }
     func returnTarget(for task: ModelDownloadTask) -> String? {
@@ -242,21 +513,21 @@ public final class ModelLibraryModel {
         return resolveReturn(task)?.0.target.title
     }
     func confirmReturn(_ task: ModelDownloadTask) async {
-        guard isPresented, selectingReturn == nil, let (intent, model) = resolveReturn(task) else { return }
+        guard !Task.isCancelled, isPresented, selectingReturn == nil, let (intent, model) = resolveReturn(task) else { return }
         let generation = selectionGeneration
         selectingReturn = intent.token
         defer { selectingReturn = nil }
         await refresh()
         let current: @MainActor () -> Bool = { [weak self] in
-            guard let self, self.isPresented, self.selectionGeneration == generation, self.selectingReturn == intent.token,
+            guard !Task.isCancelled, let self, self.isPresented, self.selectionGeneration == generation, self.selectingReturn == intent.token,
                   let (live, exact) = self.resolveReturn(task) else { return false }
             return live.token == intent.token && exact == model
         }
         guard current() else { return }
         do {
             try await intent.target.bind(model, current)
-            guard isPresented, selectionGeneration == generation, pendingReturn?.token == intent.token else { return }
-            pendingReturn = nil; isPresented = false
+            guard isPresented, selectionGeneration == generation, pendingReturns[task.id]?.token == intent.token else { return }
+            pendingReturns[task.id] = nil; isPresented = false
         } catch {
             if current() { report(error, context: managementText("operationFailed")) }
         }
@@ -383,7 +654,7 @@ public final class ModelLibraryModel {
         await refresh()
     }
 
-    public func chooseDownloadCredential() async {
+    public func chooseDownloadCredential(whileCurrent isCurrent: @MainActor () -> Bool = { true }) async {
         guard canChangeDownloadCredential else { return }
         isChoosingLocation = true
         let panel = NSOpenPanel()
@@ -395,10 +666,14 @@ public final class ModelLibraryModel {
         let response = await panel.begin()
         isChoosingLocation = false
         guard !Task.isCancelled else { return }
-        guard response == .OK, let url = panel.url else { return }
+        guard response == .OK, isCurrent(), canChangeDownloadCredential, let url = panel.url else { return }
         globalOperation = .choosingCredential
         defer { globalOperation = nil }
-        do { try await library.connectDownloadCredential(at: url) }
+        let issue = issueVersion
+        do {
+            try await library.connectDownloadCredential(at: url)
+            if issueVersion == issue { clearError() }
+        }
         catch is CancellationError { return }
         catch {
             guard !Task.isCancelled else { return }
@@ -447,7 +722,7 @@ public final class ModelLibraryModel {
     }
 
     public func stop() {
-        pendingReturn = nil
+        pendingReturns.removeAll()
         observationGeneration = UUID(); observation?.cancel(); observation = nil
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         volumeObservers.removeAll()
@@ -486,6 +761,7 @@ public final class ModelLibraryModel {
         if snapshot != updated { snapshot = updated }
         let states = updated.records.map { "\($0.id):\($0.state.rawValue):\($0.availability.rawValue):\($0.registrationState.rawValue)" }.sorted()
         if installationStates != states { installationStates = states }
+        reconcileReturns(updated)
         updateNodePreparationPresentation(updated)
         await reconcileNodePreparations(updated)
     }
@@ -556,17 +832,25 @@ public final class ModelLibraryModel {
         panel.directoryURL = rootURL
         let response = await panel.begin()
         isChoosingLocation = false
-        guard response == .OK, isCurrent(), let url = panel.url else { return }
+        guard response == .OK, !Task.isCancelled, isCurrent(), let url = panel.url else { return }
         await configureRoot(at: url)
     }
 
-    @discardableResult public func configureRoot(at url: URL) async -> Bool {
+    @discardableResult public func configureRoot(at url: URL, requestedCatalogIDs: Set<String>? = nil) async -> Bool {
         guard canChooseRoot else { return false }
+        let request = acquisitionRequest?.id
+        let selection = selectionGeneration
         globalOperation = .choosingRoot
         defer { globalOperation = nil }
         do { try await library.configureRoot(at: url) }
         catch {
             report(error, context: managementText("rootFailed", "无法连接这个模型库位置"))
+            if errorCode == "model.failure.otherLibraryLocation" {
+                conflictSource = url
+                conflictCatalogIDs = requestedCatalogIDs ?? Set(acquisitionRequest?.catalogIDs ?? [])
+            }
+            issueRequest = request
+            issueSelection = selection
             await refresh()
             return false
         }
@@ -621,6 +905,12 @@ public final class ModelLibraryModel {
         let inspectionID: UUID
         let connectedRootID: UUID?
     }
+    func preparationBlock(for selection: ModelLocalFileSelection) -> ModelLibraryError? {
+        guard preparedValidator == nil,
+              let entry = catalog.first(where: { $0.id == selection.catalogID && $0.revision == selection.revision }),
+              selection.prepared || entry.preparation == .required || entry.localPreparedOnly else { return nil }
+        return .unavailable("Preparation validator unavailable.", presentationCode: "model.failure.preparedValidationUnavailable")
+    }
     func captureLocalSubmission(matching source: ProjectRestoredModel? = nil) -> LocalSubmission? {
         guard let selection = localFileSelection, !selection.needsTextEncoder else { return nil }
         if let source {
@@ -643,6 +933,10 @@ public final class ModelLibraryModel {
             return nil
         }
         let selection = submission.selection
+        if let problem = preparationBlock(for: selection) {
+            report(problem, context: managementText("prepareFailed"))
+            return nil
+        }
         var committed: ModelResourceID?
         globalOperation = storage == .managed ? .copying : .registering; errorMessage = nil; preparationNoticeKey = nil
         // Retained by the application model, not a sheet task or selected node.
@@ -745,7 +1039,7 @@ public final class ModelLibraryModel {
         isChoosingLocation = true
         do {
             guard try await library.canPrepareVideo(id) else {
-                throw ModelLibraryError.unavailable(managementText("prepareEngineUnavailable", "当前应用没有该模型的完整准备引擎，或原始文件尚未校验；请使用本阶段的完整开发资源重新构建。原文件未修改。"))
+                throw ModelLibraryError.unavailable(managementText("prepareEngineUnavailable", "当前应用没有该模型的完整准备引擎，或原始文件尚未校验；请使用本阶段的完整开发资源重新构建。原文件未修改。"), presentationCode: "modelManagement.prepareEngineUnavailable")
             }
         } catch {
             isChoosingLocation = false
@@ -886,32 +1180,12 @@ public final class ModelLibraryModel {
         await refresh()
     }
 
-    func credentialMessage(_ error: Error) -> String {
-        if let issue = error as? ModelCredentialIssue {
-            let message = managementText("accessError." + issue.localizationKey)
-            return issue.statusCode.map { message.replacingOccurrences(of: "{code}", with: String($0)) } ?? message
-        }
-        if let issue = WorkflowIssue.presentation(for: error), let code = issue.code {
-            return workflowText(language, code, arguments: issue.arguments ?? [:])
-        }
-        return managementText("operationFailed")
-    }
-    func report(_ error: Error, context: String) {
-        // Keep the original diagnostic for error ownership; UI resolves only code + arguments.
-        errorMessage = WorkflowIssue.presentation(for: error) == nil ? "\(context)。\n\(error.localizedDescription)" : error.localizedDescription
-        let original = error as NSError
-        diagnostic = String(reflecting: type(of: error)) + " (" + String(original.code) + ")"
-        if case ModelLibraryError.insufficientSpace(let required, let available) = error {
-            errorCode = "modelManagement.insufficientSpace"
-            errorArguments = ["required": Self.formatBytes(required), "available": Self.formatBytes(available)]
-        } else if let issue = error as? ModelCredentialIssue {
-            errorCode = "modelManagement.accessError." + issue.localizationKey
-            errorArguments = issue.statusCode.map { ["code": String($0)] } ?? [:]
-        } else {
-            let issue = WorkflowIssue.presentation(for: error)
-            errorCode = issue?.code ?? "modelManagement.operationFailed"
-            errorArguments = issue?.arguments ?? [:]
-        }
+    func report(_ error: Error, context _: String) {
+        guard let failure = Self.failure(error) else { return }
+        errorMessage = workflowText(language, failure.summaryKey, arguments: failure.arguments)
+        errorCode = failure.key
+        errorArguments = failure.arguments
+        diagnostic = failure.diagnostic
     }
 
 }
@@ -1042,6 +1316,7 @@ extension ModelLibraryModel {
         guard isCurrent(), !preparingNodeIdentities.contains(identity) else { return false }
         preparingNodeIdentities.insert(identity)
         let revocations = nodePreparationRevocations
+        let lifetime = observationGeneration
         let intendedRoot = snapshot?.connectedRootID
         defer { if nodePreparations[identity] == nil { preparingNodeIdentities.remove(identity) } }
         do {
@@ -1057,7 +1332,7 @@ extension ModelLibraryModel {
             // Initialization can suspend in refresh or directory authorization.
             // Until the exact copy is known, any explicit revocation invalidates
             // this pending request before enqueue can register an existing copy.
-            guard nodePreparationRevocations == revocations, let root = snapshot?.connectedRootID,
+            guard lifetime == observationGeneration, nodePreparationRevocations == revocations, let root = snapshot?.connectedRootID,
                   intendedRoot == nil || root == intendedRoot else { return false }
             // The original queue/post-action remains authoritative. An existing
             // files-only task is not silently rewritten by enqueueDownloads.
@@ -1072,9 +1347,9 @@ extension ModelLibraryModel {
             guard let resource, candidates.contains(where: { $0.id == resource }) else {
                 throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
             }
-            guard nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
-            if let task = tasks.first, isCurrent(), current.connectedRootID == root {
-                pendingReturn = ReturnIntent(taskID: task.id, root: root,
+            guard lifetime == observationGeneration, nodePreparationRevocations[resource, default: 0] == revocations[resource, default: 0] else { return false }
+            if let task = tasks.first, current.connectedRootID == root, pendingReturns[task.id] == nil {
+                pendingReturns[task.id] = ReturnIntent(root: root, recipe: task.recipeIdentity, minimumRevision: current.revision,
                     resourceID: resource, target: .init(title: targetTitle ?? entry.title, operationID: operationID,
                                                       identity: identity, isCurrent: isCurrent, bind: bind))
             }
@@ -1117,17 +1392,12 @@ extension ModelLibraryModel {
                     throw WorkflowIssue(nodeText("copyChanged", "模型副本无法唯一确认；资源保留，请在模型与下载中检查。"), code: "workflow.node.prepare.copyChanged")
                 }
                 let download = current.downloads.last { $0.resourceID == request.resource }
-                if let download, download.state == .failed || download.state == .cancelled {
+                if download?.state == .cancelled { finished = true; continue }
+                if let download, download.state == .failed {
                     throw WorkflowIssue(download.error ?? nodeText("stopped", "下载已停止；节点与已下载文件保留。请明确重试。"), code: download.errorCode ?? "workflow.node.prepare.stopped", arguments: download.errorArguments ?? [:])
                 }
                 guard resource.control.automaticRegistrationRevoked != true else { finished = true; continue }
                 guard resource.control.fileState == .verified else { continue }
-                // Dispatch rotates generation/attempt. Bind the completed file owner once,
-                // never the pre-dispatch queue generation or another row for this resource.
-                if let download, download.id == pendingReturn?.taskID, pendingReturn?.owner == nil,
-                   download.state == .completed, resource.control.downloadOwner?.matches(download) == true {
-                    pendingReturn?.owner = ModelDownloadOwnership(download)
-                }
                 if request.entry.preparation != .none {
                     if let download, download.hasPreparationConsent,
                        resource.control.downloadOwner?.matches(download) == true {
@@ -1155,7 +1425,13 @@ extension ModelLibraryModel {
                 preparationNoticeKey = "modelManagement.local.registeredPendingAdmission"
                 finished = true
             } catch {
-                report(error, context: managementText("operationFailed")); finished = true
+                guard nodePreparations[identity]?.token == request.token else { continue }
+                report(error, context: managementText("operationFailed"))
+                if let task = current.downloads.last(where: { $0.resourceID == request.resource }),
+                   task.state == .failed || task.postActionError != nil {
+                    issueDownload = ModelDownloadOwnership(task)
+                }
+                finished = true
             }
         }
     }
@@ -1172,7 +1448,10 @@ extension ModelLibraryModel {
         }
     }
     private func revokeNodePreparation(_ resource: ModelResourceID) {
-        if pendingReturn?.resourceID == resource { pendingReturn = nil }
+        for (id, intent) in pendingReturns where intent.resourceID == resource ||
+            snapshot?.downloads.first(where: { $0.id == id })?.preparedResourceID == resource {
+            pendingReturns[id] = nil
+        }
         nodePreparationRevocations[resource, default: 0] &+= 1
         for (identity, request) in nodePreparations where request.resource == resource {
             nodePreparations[identity] = nil; preparingNodeIdentities.remove(identity)
@@ -1203,6 +1482,10 @@ extension ModelLibraryModel {
     public func continueTask(_ task: ModelDownloadTask, queueOnly: Bool? = nil) async {
         await perform(task.state == .failed ? .retrying : .resuming, id: task.resourceID.modelID) {
             let next = try await self.library.continueDownload(task.id, expectedGeneration: task.generation, queueOnly: queueOnly)
+            if next.id != task.id {
+                let current = await self.library.snapshot()
+                self.transferReturn(from: task, to: next, in: current)
+            }
             self.selectedTask = next.id
         }
     }
@@ -1217,7 +1500,14 @@ extension ModelLibraryModel {
         alert.informativeText = managementText("restartMessage") + Self.formatBytes(resource.record.downloadedBytes)
         alert.addButton(withTitle: managementText("restartButton")); alert.addButton(withTitle: managementText("keepProgress"))
         guard await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, destructiveIndices: [0]) == .alertFirstButtonReturn else { return }
-        await perform(.restarting, id: task.resourceID.modelID) { try await self.library.restartDownload(task.id, expectedGeneration: task.generation) }
+        await perform(.restarting, id: task.resourceID.modelID) {
+            try await self.library.restartDownload(task.id, expectedGeneration: task.generation)
+            let current = await self.library.snapshot()
+            let rows = current.downloads.filter { $0.resourceID == task.resourceID }
+            guard rows.dropLast().last?.id == task.id, let next = rows.last else { return }
+            self.transferReturn(from: task, to: next, in: current)
+            self.selectedTask = next.id
+        }
     }
     public func pauseTask(_ id: UUID) async {
         guard let task = snapshot?.downloads.first(where: { $0.id == id }) else { return }

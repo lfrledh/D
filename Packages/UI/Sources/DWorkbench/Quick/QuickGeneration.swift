@@ -2,6 +2,47 @@ import Foundation
 import DInference
 import Observation
 
+public extension WorkflowController.CollectionReceipt {
+    var target: WorkflowController.CollectionTarget {
+        switch self {
+        case .saved(let target, _, _), .failed(let target, _), .cancelled(let target): return target
+        }
+    }
+
+    /// A retry continues the selected operation. Choosing another project is a new action.
+    func retryTarget(source: ProjectManifest, reference: WorkflowAssetReference,
+                     destination: ProjectManifest) -> WorkflowController.CollectionTarget? {
+        guard case .failed(let target, _) = self,
+              target.source == reference, source.id == reference.projectID,
+              source.effectiveInstanceID == target.sourceInstanceID,
+              destination.effectiveInstanceID == target.instanceID, destination.name == target.name else { return nil }
+        return target
+    }
+
+    @MainActor func retryCollection(in controller: WorkflowController, from source: ProjectStore,
+                                    isCurrent: () -> Bool) async -> Self {
+        guard case .failed(let request, let issue) = self, !Task.isCancelled, isCurrent(),
+              controller.assetLibraryOwner?.instanceID == request.instanceID else { return .cancelled(target) }
+        if issue.code == "project.failure.assetLibraryChangedBeforeSave" {
+            // Refresh a stale baseline only when Undo/Redo cannot replay older library state.
+            guard controller.canEditLibraryMetadata, !controller.canUndoCollection, !controller.canRedoCollection else {
+                return .failed(request, WorkflowIssue(issue.reason, code: "quick.collect.reopen"))
+            }
+            await controller.initializeAssetCollection()
+        }
+        return await controller.collectResult(request, from: source, isCurrent: isCurrent)
+    }
+
+    /// The viewer reads and verifies this exact version from the destination store.
+    /// Neither the source project nor the current library filter participates in lookup.
+    func viewDestination(in manifest: ProjectManifest) -> WorkflowAssetReference? {
+        guard case .saved(let target, let destination, _) = self,
+              manifest.effectiveInstanceID == target.instanceID, manifest.id == destination.projectID,
+              manifest.assets.contains(where: { $0.id == destination.assetID }) else { return nil }
+        return destination
+    }
+}
+
 /// Quick creation is a single existing operation, not a hidden workflow graph.
 public struct QuickDraft: Codable, Sendable, Equatable, Identifiable {
     public var id: String
@@ -524,10 +565,11 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             var blank = blankDraft(definition, modelID: model, id: target.id)
             blank.node.id = target.node.id
             if !canFill(target, blank: blank) {
-                try appendProjectDraft(incoming)
+                try appendProjectDraft(incoming, showSingleText: true)
             } else {
                 incoming.node.id = UUID()
                 next.drafts[index] = incoming
+                if QuickCategory.category(for: node.operationID) == .text { next.textPresentation = .single }
                 try acceptSelection(next)
             }
             return true
@@ -573,6 +615,9 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     /// draft. The caller still owns source validation; this owner controls writes.
     /// A failed flush retains this one draft and uses the ordinary save retry.
     @discardableResult public func appendProjectDraft(_ source: QuickDraft) throws -> String {
+        try appendProjectDraft(source, showSingleText: false)
+    }
+    @discardableResult private func appendProjectDraft(_ source: QuickDraft, showSingleText: Bool) throws -> String {
         guard allowsSubmission(), isLoaded, !isRunning, !isImporting, !switchPausesAutosave,
               pendingSaveRunID == nil, saveIssue == nil,
               let category = QuickCategory.category(for: source.node.operationID) else {
@@ -582,6 +627,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         copy.id = UUID().uuidString; copy.node.id = UUID()
         var next = state
         next.drafts.append(copy); next.selectedDraftID = copy.id
+        if showSingleText && category == .text { next.textPresentation = .single }
         var navigation = next.navigation ?? navigationFromExistingDrafts()
         navigation.selected = category; navigation.lastDrafts[category.rawValue] = copy.id
         next.navigation = navigation

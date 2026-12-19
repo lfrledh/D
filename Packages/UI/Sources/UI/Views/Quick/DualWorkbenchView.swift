@@ -159,8 +159,7 @@ public struct DualWorkbenchView: View {
         let request = PendingPicture(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
             session: session, temporary: chat.isTemporary, intent: navigationIntent,
             originals: quick.state.drafts, navigation: quick.state.navigation, text: text)
-        if chat.isTemporary { pictureConfirmation = request }
-        else { beginPictureTransfer(request) }
+        pictureConfirmation = request
     }
 
     private func matchesSource(_ pending: PendingPicture) -> Bool {
@@ -1088,7 +1087,10 @@ public struct DualWorkbenchView: View {
                 pictureConfirmation = nil
                 beginPictureTransfer(request)
             }
-        } message: { Text(workflowText(language, "chat.transfer.persist")) }
+        } message: {
+            Text(workflowText(language, pictureConfirmation?.temporary == true
+                ? "chat.transfer.persist" : "chat.transfer.draft"))
+        }
         .onChange(of: navigationIntent) { _, current in
             if pendingPicture?.intent != current { pendingPicture = nil }
             pictureConfirmation = nil
@@ -1429,6 +1431,22 @@ public struct DualWorkbenchView: View {
         cachedProjects = snapshots; libraryMetadata = projected
 
     }
+    private func viewCollectedResult(_ receipt: WorkflowController.CollectionReceipt) throws {
+        let owners = projectOwners.filter { $0.manifest?.effectiveInstanceID == receipt.target.instanceID }
+        guard owners.count == 1, let owner = owners.first, owner.canEditLibraryMetadata,
+              let manifest = owner.manifest, let destination = receipt.viewDestination(in: manifest),
+              let asset = manifest.assets.first(where: { $0.id == destination.assetID }),
+              let destinationModel = [model, automaticQuickModel].first(where: { $0.projectSession === owner }) else {
+            throw WorkflowIssue(workflowText(language, "quick.collect.reopen"), code: "quick.collect.reopen")
+        }
+        guard entry == .quick, let window = commandScope.window, window.isVisible else {
+            throw WorkflowIssue(workflowText(language, "workflow.viewer.ownerUnavailable"), code: "workflow.viewer.ownerUnavailable")
+        }
+        destinationModel.viewers.library = metadata
+        try destinationModel.viewers.open(.init(title: asset.name, subtitle: receipt.target.name, value: .asset(destination)),
+            model: destinationModel, language: language, ownerWindow: window)
+    }
+
     private var quickSurface: some View {
         let owner = quick.store.rootURL.standardizedFileURL.path
         let installations: [String: ModelID] = quickModelIdentity.flatMap { identity in
@@ -1446,6 +1464,7 @@ public struct DualWorkbenchView: View {
                     importTargetTitle: quickImportTitle,
             onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
                     collectionProject: model.projectSession, independentQuick: quickModel === automaticQuickModel,
+                    onViewCollected: viewCollectedResult,
                     onResolveSharedAsset: { projectID, instanceID in
                         try await store(for: projectID, instanceID: instanceID)
                     }, textWorkspaceActions: AnyView(singleTextActions))
@@ -1567,7 +1586,7 @@ public struct DualWorkbenchView: View {
                                        arguments: quick.errorArguments)
             return
         }
-        applySelectedModelToChat(); navigate(to: .quick)
+        navigate(to: .quick)
     }
     private func store(for projectID: UUID, instanceID: UUID? = nil) async throws -> ProjectStore {
         var candidates: [(ProjectStore, ProjectManifest)] = [(automaticQuick.store, await automaticQuick.store.snapshot())]

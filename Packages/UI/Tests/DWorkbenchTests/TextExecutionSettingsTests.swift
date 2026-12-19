@@ -15,7 +15,7 @@ private actor SettingsCaptureEngine: InferenceEngine {
                 continuation.finish()
             },
             cancel: {},
-            outcome: { .completed(.init(metadata: ["fixture": "settings"])) })
+            outcome: { .completed(.init(metadata: ["fixture": "settings", "stopReason": "stop"])) })
     }
 }
 
@@ -28,7 +28,7 @@ private actor SettingsGatedEngine: InferenceEngine {
         let (stream, continuation) = AsyncThrowingStream<InferenceOutput, Error>.makeStream()
         self.continuation = continuation
         continuation.yield(.textDelta("late replacement"))
-        return InferenceRun(id: request.id, events: stream, cancel: {}, outcome: { .completed(.init()) })
+        return InferenceRun(id: request.id, events: stream, cancel: {}, outcome: { .completed(.init(metadata: ["stopReason": "stop"])) })
     }
 
     func finish() { continuation?.finish() }

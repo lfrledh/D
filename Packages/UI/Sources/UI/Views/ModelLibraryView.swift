@@ -21,7 +21,8 @@ public struct ModelLibraryView: View {
     @State private var featureHelp = WorkbenchHelpStore()
     @State private var tokenVisible = false
     @State private var accessChecking: UUID?
-    @State private var accessMessage: [UUID: String] = [:]
+    @State private var accessFailures: [UUID: ModelLibraryModel.Recovery] = [:]
+    @State private var accessVerified: Set<UUID> = []
     @State private var importVisible = false
     @State private var importInitialStorage: ModelStorageKind = .external
     @State private var copyingModelID: ModelID?
@@ -118,40 +119,11 @@ public struct ModelLibraryView: View {
                         .accessibilityIdentifier("model-manager-ace-recovery-set-aside")
                     }
                 }.font(.callout).padding(12).background(.orange.opacity(0.1))
-                    .help(workflowText(language, issue.code ?? "modelManagement.operationFailed", arguments: issue.arguments ?? [:]))
                     .accessibilityIdentifier("model-manager-ace-recovery")
-                if let diagnostic = issue.arguments?["originalDiagnostic"] {
-                    DisclosureGroup(workflowText(language, "consistency.error.original")) {
-                        Text(verbatim: diagnostic).font(.caption).textSelection(.enabled)
-                    }.padding(.horizontal, 12)
-                }
+                ModelFailureText(failure: ModelLibraryModel.failure(code: issue.code, arguments: issue.arguments ?? [:]))
+                    .padding(.horizontal, 12)
             }
-            if let error = model.errorMessage ?? model.snapshot?.queueError, model.errorCode != "model.failure.otherLibraryLocation" {
-                let code = model.errorMessage != nil ? model.errorCode : model.snapshot?.queueErrorCode
-                let arguments = model.errorMessage != nil ? model.errorArguments : model.snapshot?.queueErrorArguments ?? [:]
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "exclamationmark.triangle")
-                    VStack(alignment: .leading) {
-                        if let diagnostic = arguments["originalDiagnostic"] {
-                            Text(workflowText(language, code ?? "modelManagement.operationFailed", arguments: arguments))
-                            DisclosureGroup(workflowText(language, "consistency.error.original")) {
-                                Text(verbatim: diagnostic).font(.caption)
-                            }
-                        } else {
-                            WorkbenchIssueText(raw: error, key: code, arguments: arguments)
-                        }
-                        if code == "model.library.recoveryPending" || code == "model.failure.recoveryPendingForModel",
-                           let cause = arguments["causeCode"] {
-                            let details = Dictionary(uniqueKeysWithValues: arguments.compactMap { key, value in
-                                key.hasPrefix("cause.") ? (String(key.dropFirst(6)), value) : nil
-                            })
-                            Text(workflowText(language, cause, arguments: details)).font(.caption)
-                        }
-                    }.textSelection(.enabled)
-                    Spacer()
-                    Button(text("dismiss", "收起")) { model.clearError() }
-                }.font(.callout).padding(12).background(.orange.opacity(0.1))
-            }
+            ModelRecoveryPanel(model: model, includeQueue: true)
             if let notice = model.preparationNotice { Text(notice).font(.callout).padding(8) }
             if let operation = model.globalOperation {
                 HStack {
@@ -517,9 +489,9 @@ public struct ModelLibraryView: View {
                     .font(.callout).foregroundStyle(.orange)
                     .accessibilityIdentifier("model-manager-ace-recovery-model")
             }
-            if let error = record.error { ModelLibraryFailureText(raw: error, space: record.spaceFailure, code: record.errorCode, arguments: record.errorArguments ?? [:]) }
+            if record.error != nil { ModelLibraryFailureText(space: record.spaceFailure, code: record.errorCode, arguments: record.errorArguments ?? [:]) }
             if let issue = model.snapshot?.aceFinalizationIssues[record.id] {
-                ModelLibraryFailureText(raw: issue.reason, space: nil, code: issue.code, arguments: issue.arguments ?? [:])
+                ModelLibraryFailureText(space: nil, code: issue.code, arguments: issue.arguments ?? [:])
             }
             VStack(alignment: .leading, spacing: 10) {
                 if recoveryPending || model.snapshot?.aceFinalizationIssues[record.id] != nil {
@@ -630,15 +602,15 @@ public struct ModelLibraryView: View {
                 field("postAction", "下载完成后", task.postAction == .filesOnly ? text("filesOnly", "仅下载文件") : text("downloadRegister", "下载后登记"))
                 if let deadline = task.earliestRetry { field("earliest", "最早重试", deadline.formatted()) }
             }
-            if let first = task.firstError {
-                Text(text("firstError")); ModelLibraryFailureText(raw: first, space: task.firstSpaceFailure, code: task.firstErrorCode, arguments: task.firstErrorArguments ?? [:])
+            if task.firstError != nil {
+                Text(text("firstError")); ModelLibraryFailureText(space: task.firstSpaceFailure, code: task.firstErrorCode, arguments: task.firstErrorArguments ?? [:])
             }
-            if let error = task.error {
-                Text(text("latestError")); ModelLibraryFailureText(raw: error, space: task.spaceFailure, code: task.errorCode, arguments: task.errorArguments ?? [:])
+            if task.error != nil {
+                Text(text("latestError")); ModelLibraryFailureText(space: task.spaceFailure, code: task.errorCode, arguments: task.errorArguments ?? [:])
             }
-            if let error = task.postActionError {
+            if task.postActionError != nil {
                 Text(text("postError", "文件已完成，后续动作待处理"))
-                ModelLibraryFailureText(raw: error, space: nil, code: task.postActionErrorCode, arguments: task.postActionErrorArguments ?? [:])
+                ModelLibraryFailureText(space: nil, code: task.postActionErrorCode, arguments: task.postActionErrorArguments ?? [:])
             }
             field("location", "来源与目标", taskLocation(task))
             if task.state == .failed || task.state == .waitingRetry {
@@ -656,18 +628,24 @@ public struct ModelLibraryView: View {
                         accessChecking = task.id
                         Task { @MainActor in
                             defer { accessChecking = nil }
-                            do { try await model.library.checkDownloadAccess(taskID: task.id); accessMessage[task.id] = text("accessChecked") }
-                            catch { accessMessage[task.id] = model.credentialMessage(error) }
+                            accessVerified.remove(task.id)
+                            accessFailures[task.id] = nil
+                            do {
+                                try await model.library.checkDownloadAccess(taskID: task.id)
+                                accessVerified.insert(task.id)
+                            } catch { accessFailures[task.id] = ModelLibraryModel.failure(error) }
                         }
                     }.disabled(accessChecking != nil)
                 }
                 if accessChecking == task.id { ProgressView().controlSize(.small) }
-                if let message = accessMessage[task.id] { Text(message).font(.caption).textSelection(.enabled) }
+                if accessVerified.contains(task.id) { Text(text("accessChecked")).font(.caption) }
+                if let failure = accessFailures[task.id] { ModelFailureText(failure: failure).font(.caption) }
             }
 
             HStack { taskPrimary(task); taskMenu(task) }
             if let title = model.returnTarget(for: task) {
                 Button(text("useTarget") + title) { Task { await model.confirmReturn(task) } }
+                    .accessibilityIdentifier("model-return-" + task.id.uuidString)
             }
             if let resource = model.preparedDownloadResource(for: task) ?? model.snapshot?.resources.first(where: { $0.id == task.resourceID }) {
                 Button(text("viewResource", "查看对应模型")) { model.selectedResource = resource.id; model.workspace = "resources"; narrowDetail = true }
@@ -788,7 +766,7 @@ public struct ModelLibraryView: View {
             Text(text("deleteTaskHelp", "不会删除已完成的模型文件。"))
             if !task.state.isTerminal { Text(text("deleteActiveHelp", "此任务会先停止，正在写入的内容处理结束后再删除记录。")) }
             if canCleanPartial(task) { Toggle(text("cleanupPartial", "同时删除这项任务未完成的下载文件"), isOn: $cleanupPartial) }
-            if let error = model.errorMessage, model.errorCode != "model.failure.otherLibraryLocation" { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+            if let failure = model.recovery { ModelFailureText(failure: failure).foregroundStyle(.orange) }
             HStack {
                 Button(text("cancel", "取消")) { deletingTask = nil }
                 Spacer()
@@ -908,15 +886,108 @@ struct ModelStorageDownloadSettings: View {
 }
 
 private struct ModelLibraryFailureText: View {
-    let raw: String
     let space: ModelSpaceFailure?
     var code: String? = nil
     var arguments: [String: String] = [:]
     var body: some View {
-        if let space {
-            WorkbenchIssueText(raw: raw, key: "modelManagement.insufficientSpace",
-                arguments: ["required": ModelLibraryModel.formatBytes(space.required),
-                            "available": ModelLibraryModel.formatBytes(space.available)])
-        } else { WorkbenchIssueText(raw: raw, key: code ?? "modelManagement.operationFailed", arguments: arguments) }
+        ModelFailureText(failure: ModelLibraryModel.failure(code: code, arguments: arguments, space: space))
+    }
+}
+
+public struct ModelFailureText: View {
+    private let failure: ModelLibraryModel.Recovery
+    @Environment(\.dLanguageStore) private var language
+    public init(failure: ModelLibraryModel.Recovery) { self.failure = failure }
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(workflowText(language, failure.summaryKey, arguments: failure.arguments))
+            DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                Text(verbatim: failure.diagnostic).font(.caption)
+            }
+        }.textSelection(.enabled)
+    }
+}
+
+/// Keep the sheet host mounted while inspection replaces the conflict message.
+struct ModelRecoveryPanel: View {
+    let model: ModelLibraryModel
+    var includeQueue = false
+    @Environment(\.dLanguageStore) private var language
+    @State private var reuse: ModelLibraryModel.ReuseRequest?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let failure = model.recovery {
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "exclamationmark.triangle")
+                    VStack(alignment: .leading) {
+                        ModelFailureText(failure: failure)
+                        ForEach(failure.actions) { option in
+                            Button(workflowText(language, option.titleKey)) {
+                                Task {
+                                    if let request = await model.recover(failure, action: option.id) {
+                                        reuse = request
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("model-recovery-" + option.id.rawValue)
+                        }
+                    }
+                    Spacer()
+                    Button(workflowText(language, "modelManagement.dismiss")) {
+                        if model.recovery?.id == failure.id { model.clearError() }
+                    }
+                }.font(.callout).padding(12).background(.orange.opacity(0.1))
+            } else if includeQueue, let snapshot = model.snapshot, snapshot.queueError != nil {
+                ModelFailureText(failure: ModelLibraryModel.failure(code: snapshot.queueErrorCode,
+                    arguments: snapshot.queueErrorArguments ?? [:])).font(.callout).padding(12)
+            }
+        }
+        .workbenchSheet(item: $reuse, title: workflowText(language, "modelRecovery.reuse"),
+                        size: .init(width: 680, height: 520)) { request in
+            ModelReuseForm(model: model, request: request, close: {
+                if reuse?.id == request.id { reuse = nil }
+            }).id(request.id)
+        }
+    }
+}
+
+private struct ModelReuseForm: View {
+    let model: ModelLibraryModel
+    let request: ModelLibraryModel.ReuseRequest
+    let close: () -> Void
+    @State private var inspecting = true
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(workflowText(language, "modelRecovery.inspect"))
+            Text(workflowText(language, "modelRecovery.conversion")).font(.caption)
+            if !model.ownsReuse(request) {
+                Text(workflowText(language, "modelManagement.targetChanged"))
+            } else if inspecting {
+                ProgressView()
+            } else {
+                if model.localFileChoices.isEmpty {
+                    Button(workflowText(language, "modelRecovery.originals")) {
+                        Task { await model.choosePreparationSource(request) }
+                    }
+                    .disabled(model.isChoosingLocation || model.globalOperation != nil)
+                    .accessibilityIdentifier("model-reuse-choose-originals")
+                }
+                ModelLocalFilesForm(model: model, initialStorage: .managed, reuseOnly: true,
+                                    isCurrentPresentation: { model.ownsReuse(request) }) { _ in close() }
+            }
+            Button(CommonText.cancelPanel.text(language)) {
+                model.cancelReuse(request)
+                close()
+            }.disabled(model.globalOperation != nil)
+        }
+        .padding(20)
+        .task {
+            await model.inspectReuse(request)
+            inspecting = false
+        }
+        .onDisappear { model.cancelReuse(request) }
     }
 }

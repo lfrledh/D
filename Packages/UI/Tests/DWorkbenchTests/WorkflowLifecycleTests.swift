@@ -2090,8 +2090,12 @@ extension WorkflowLifecycleTests {
     @Test func modelChooserTargetNeverFollowsLaterSelectionOrChangedBinding() async throws {
         let (_, store, _, c) = try await fixture()
         c.addExample("text"); let a = try #require(c.graph?.nodes[1])
-        c.selectedNodeID = a.id; let target = try #require(c.modelSelectionTarget())
+        c.selectedNodeID = a.id; let previousRevision = try #require(c.modelSelectionTarget())
         c.addNode(operationID: "d.text.rewrite"); let b = try #require(c.selectedNode)
+        c.bindModel("text:late", to: previousRevision)
+        #expect(c.graph?.nodes.first { $0.id == a.id }?.parameters["modelID"] == .text(""))
+        c.selectedNodeID = a.id; let target = try #require(c.modelSelectionTarget())
+        c.selectedNodeID = b.id
         c.bindModel("text:A", to: target)
         #expect(c.graph?.nodes.first { $0.id == a.id }?.parameters["modelID"] == .text("text:A"))
         #expect(c.graph?.nodes.first { $0.id == b.id }?.parameters["modelID"] == .text(""))
@@ -2102,6 +2106,123 @@ extension WorkflowLifecycleTests {
         #expect(c.graph?.nodes.contains { $0.id == b.id } == false)
         c.addExample("template"); c.bindModel("text:wrong-graph", to: target)
         #expect(c.graph?.nodes.allSatisfy { $0.parameters["modelID"] == nil } == true)
+        try await c.close(); try await store.close()
+    }
+
+    @Test func modelChooserRejectsIdenticalNodeAndGraphInOtherBranch() async throws {
+        let (_, store, _, c) = try await fixture()
+        let model = try #require(c.registry.operation("d.model.language")).definition.makeNode()
+        let result = try #require(c.registry.operation("d.value.return")).definition.makeNode()
+        var body = WorkflowGraph(nodes: [model, result], connections: [.init(sourceNode: model.id, targetNode: result.id)])
+        body.interface = .init(outputs: [.init(name: "result", nodeID: result.id, schema: .text)])
+        var branch = try #require(c.registry.operation("d.control.branch")).definition.makeNode()
+        branch.control = .branch(predicate: .init(comparison: .exists), then: body, otherwise: body)
+        var flag = try #require(c.registry.operation("d.value.input")).definition.makeNode()
+        flag.dataConfiguration = .init(value: .boolean(true))
+        let graph = WorkflowGraph(nodes: [flag, branch], connections: [.init(sourceNode: flag.id, targetNode: branch.id)])
+        let revision = try #require(try await store.workflowState().archive?.revision)
+        _ = try await store.saveWorkflow(graphs: [graph], runs: [], expectedRevision: revision)
+        await c.load()
+        c.openBody(nodeID: branch.id, slot: "then")
+        let target = try #require(c.modelSelectionTarget(nodeID: model.id))
+        c.closeBody()
+        c.openBody(nodeID: branch.id, slot: "otherwise")
+        #expect(c.graph?.id == target.graphID)
+        #expect(!c.isCurrent(target))
+        c.bindModel("text:late", to: target)
+        #expect(c.rootGraph == graph)
+        let current = try #require(c.modelSelectionTarget(nodeID: model.id))
+        c.bindModel("text:fixture", to: current)
+        let plan = try WorkflowPlanCompiler().compile(#require(c.rootGraph))
+        let choices = c.modelSelections(in: plan)
+        #expect(choices.map { $0.path.last?.slot } == ["then", "otherwise"])
+        #expect(choices.map { $0.resolution.isAutomatic } == [true, false])
+        #expect(choices.allSatisfy { $0.resolution.identity == "text:fixture" })
+        try await c.close(); try await store.close()
+    }
+
+    @Test func sameModelSelectionSurvivesReopenThenSwitchesAndFollowsNewDefault() async throws {
+        let (root, store, engine, c) = try await fixture()
+        c.addExample("text")
+        let node = try #require(c.graph?.nodes[1])
+        let target = try #require(c.modelSelectionTarget(nodeID: node.id))
+        let automatic = try #require(c.modelSelection(for: node))
+        #expect(automatic.isAutomatic && automatic.identity == "text:fixture")
+        let stale = WorkflowModelResolution(identity: automatic.identity, installation: ModelID(),
+            source: automatic.source, blocker: nil)
+        #expect(throws: WorkflowIssue.self) { _ = try c.validateAutomaticModel(stale, for: target) }
+        #expect(c.graph?.nodes[1] == node && c.isCurrent(target))
+        c.bindModel(try c.validateAutomaticModel(automatic, for: target), to: target)
+        let manual = try #require(c.graph?.nodes[1])
+        #expect(c.modelSelection(for: manual)?.source == .manual)
+        #expect(manual.selectedFromDefault == true)
+        c.undo()
+        #expect(c.graph?.nodes[1] == node)
+        #expect(!c.isCurrent(target))
+        c.redo()
+        let beforeClose = try #require(c.modelSelectionTarget(nodeID: node.id))
+        try await c.saveExplicitEdits()
+        try await c.close(); try await store.close()
+
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text")
+        let services = WorkflowServices(store: reopened, session: session, operationSelection: { _, manual in
+            .resolve(manual: manual, project: "text:new", quick: nil,
+                compatible: ["text:new", "text:other"], installations: [:], selected: [:],
+                unavailable: [], verifiedLegacy: ["text:new", "text:other"])
+        }, resolveModel: { _, id in
+            .init(identity: id, reference: .init(directory: root, revision: String(id.dropFirst(5))), backendID: "fixture.text")
+        })
+        let other = WorkflowController(services: services)
+        await other.load()
+        let stored = try #require(other.graph?.nodes[1])
+        #expect(!other.isCurrent(beforeClose))
+        #expect(stored == manual)
+        let withdrawn = try #require(other.modelSelection(for: stored))
+        #expect(withdrawn.source == .manual && withdrawn.identity == "text:fixture")
+        #expect(withdrawn.blocker == .unsupported && !withdrawn.isAutomatic)
+        let slice = try WorkflowScopePlanner.select(graph: #require(other.graph), selection: .through(node.id),
+                                                    tools: other.tools, registry: other.registry)
+        let issue = await other.previewIssue(in: slice, allowReuse: false)
+        #expect(issue?.nodeID == node.id && issue?.code == withdrawn.blockerCode)
+        await other.run(target: node.id, only: false)
+        let failed = try #require(other.runs.last)
+        #expect(failed.status == .failed && failed.graph.nodes[1] == stored)
+        #expect(await engine.requests.isEmpty)
+        let replace = try #require(other.modelSelectionTarget(nodeID: node.id))
+        try replace.validateSelection("text:other")
+        other.bindModel("text:other", to: replace)
+        other.followDefault(replace)
+        #expect(other.graph?.nodes[1].parameters["modelID"] == .text("text:other"))
+        let restore = try #require(other.modelSelectionTarget(nodeID: node.id))
+        other.followDefault(restore)
+        let restored = try #require(other.graph?.nodes[1])
+        #expect(restored == node)
+        let plan = try WorkflowPlanCompiler().compile(#require(other.graph))
+        let selection = try #require(other.modelSelections(in: plan).first?.resolution)
+        #expect(selection.identity == "text:new" && selection.isAutomatic)
+        await other.run(target: node.id, only: false)
+        #expect(await engine.requests.last?.model.revision == "new")
+        #expect(other.runs.last?.graph.nodes[1].parameters["modelID"] == .text("text:new"))
+        #expect(other.graph?.nodes[1] == node)
+        #expect(other.runs.first == failed)
+        try await other.close(); try await reopened.close()
+    }
+
+    @Test func legacyFixedModelCannotBeReplacedOrCleared() async throws {
+        let (_, store, _, c) = try await fixture()
+        c.modelChoices = [.init(id: "text:fixed", kind: .text, displayName: "Fixed")]
+        c.addBlankGraph(name: "Fixed")
+        c.addNode(operationID: "d.text.rewrite", modelID: "text:fixed")
+        let fixed = try #require(c.modelSelectionTarget())
+        #expect(!fixed.canChangeModel && !fixed.canFollowDefault)
+        let original = c.graph
+        #expect(throws: WorkflowIssue.self) { try fixed.validateSelection("text:other") }
+        c.bindModel("text:other", to: fixed)
+        c.followDefault(fixed)
+        #expect(c.graph == original)
         try await c.close(); try await store.close()
     }
 

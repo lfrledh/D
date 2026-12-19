@@ -63,14 +63,32 @@ public struct WorkflowModelSelectionTarget: Sendable, Equatable {
     public let operationID: String
     public let kind: WorkflowModelKind
     public let previousIdentity: String
+    let scope: WorkflowCanvasInsertionTarget?
+    let editToken: UUID?
+    public let canFollowDefault: Bool
+    public var canChangeModel: Bool { previousIdentity.isEmpty || canFollowDefault }
+
+    init(graphID: UUID, nodeID: UUID, operationID: String, kind: WorkflowModelKind,
+         previousIdentity: String, scope: WorkflowCanvasInsertionTarget? = nil,
+         editToken: UUID? = nil, canFollowDefault: Bool = false) {
+        self.graphID = graphID
+        self.nodeID = nodeID
+        self.operationID = operationID
+        self.kind = kind
+        self.previousIdentity = previousIdentity
+        self.scope = scope
+        self.editToken = editToken
+        self.canFollowDefault = canFollowDefault
+    }
 
     /// Check before remembering an installation, not only before editing the graph.
     public func validateSelection(_ identity: String) throws {
-        guard identity.hasPrefix(kind.rawValue + ":"),
+        guard identity.hasPrefix(kind.rawValue + ":"), identity.utf8.count > kind.rawValue.utf8.count + 1,
+              identity.utf8.count <= 4096, !identity.contains("\0"),
               WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: identity) else {
             throw WorkflowIssue("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")
         }
-        guard previousIdentity.isEmpty || previousIdentity == identity else {
+        guard canChangeModel || previousIdentity == identity else {
             throw WorkflowIssue("A fixed model node cannot change model identity.", code: "workflow.model.fixedIdentity")
         }
     }

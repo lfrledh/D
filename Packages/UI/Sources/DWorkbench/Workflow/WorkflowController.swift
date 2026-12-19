@@ -40,9 +40,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public private(set) var batchPauseRequested = false
     public private(set) var activeBatchID: UUID?
     public private(set) var graphs: [WorkflowGraph] = [] {
-        didSet { emptyInsertionRevision = UUID(); displayGraphGeneration &+= 1; contentGeneration &+= 1 }
+        didSet { graphEditToken = UUID(); displayGraphGeneration &+= 1; contentGeneration &+= 1 }
     }
-    @ObservationIgnored private var emptyInsertionRevision = UUID()
+    // Local to this controller, including across reloads and Undo to the same saved revision.
+    @ObservationIgnored private var graphEditToken = UUID()
     public private(set) var runs: [WorkflowRun] = [] { didSet { displayHistoryGeneration &+= 1; contentGeneration &+= 1; invalidateContainerRuns(oldValue) } }
     public private(set) var tools: [WorkflowToolDefinition] = [] { didSet { if oldValue != tools { displayToolGeneration &+= 1 }; contentGeneration &+= 1 } }
     @ObservationIgnored private var activeExecutor: WorkflowPlanExecutor? {
@@ -1059,7 +1060,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func canvasInsertionTarget() -> WorkflowCanvasInsertionTarget? {
         guard canEditCanvas, let projectID, let projectInstanceID else { return nil }
         if graphs.isEmpty {
-            return .init(projectID: projectID, instanceID: projectInstanceID, rootID: nil, revision: emptyInsertionRevision, bodyID: nil, path: [])
+            return .init(projectID: projectID, instanceID: projectInstanceID, rootID: nil, revision: graphEditToken, bodyID: nil, path: [])
         }
         guard let rootGraph, let graph else { return nil }
         return .init(projectID: projectID, instanceID: projectInstanceID, rootID: rootGraph.id, revision: rootGraph.revision, bodyID: graph.id, path: bodyPath)
@@ -1067,7 +1068,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     public func isCurrent(_ target: WorkflowCanvasInsertionTarget) -> Bool {
         guard canEditCanvas, projectID == target.projectID, projectInstanceID == target.instanceID else { return false }
         if target.rootID == nil {
-            return graphs.isEmpty && target.bodyID == nil && target.path.isEmpty && emptyInsertionRevision == target.revision
+            return graphs.isEmpty && target.bodyID == nil && target.path.isEmpty && graphEditToken == target.revision
         }
         return rootGraph?.id == target.rootID && rootGraph?.revision == target.revision &&
             graph?.id == target.bodyID && bodyPath == target.path
@@ -1200,13 +1201,42 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         public let resolution: WorkflowModelResolution
     }
 
+    /// Read from the editable node. A frozen plan has already replaced empty fields
+    /// with the run's identities and cannot tell a default from a manual selection.
+    public func modelSelection(for node: WorkflowNode) -> WorkflowModelResolution? {
+        guard let kind = registry.operation(node.operationID)?.definition.modelKind else { return nil }
+        guard let raw = node.parameters["modelID"]?.string else {
+            return .init(identity: nil, installation: nil, source: .unresolved, blocker: .unsupported)
+        }
+        if let selection = services.selection(for: node) { return selection }
+        // Legacy sessions expose only a per-kind default, with no installation index.
+        let id = raw.isEmpty ? WorkflowPlanBinding.identity(for: node.operationID, kind: kind,
+            defaults: services.capturedModelDefaults()) : raw
+        guard let id, !id.isEmpty else {
+            return .init(identity: nil, installation: nil, source: .unresolved, blocker: .notInstalled)
+        }
+        let allowed = WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id)
+        return .init(identity: id, installation: nil, source: raw.isEmpty ? .project : .manual,
+                     blocker: allowed ? nil : .unsupported)
+    }
+
+    private func frozenModelIssue(_ node: WorkflowNode, owner: UUID) -> WorkflowIssue? {
+        guard let choice = modelSelection(for: node) else { return nil }
+        if let code = choice.blockerCode {
+            return WorkflowIssue("Model selection required", nodeID: owner, code: code)
+        }
+        guard let id = choice.identity, !id.isEmpty, id == node.parameters["modelID"]?.string else {
+            return WorkflowIssue("Model identity mismatch", nodeID: owner, code: "workflow.issue.modelIdentityMismatch")
+        }
+        return nil
+    }
+
     public func modelSelections(in plan: WorkflowPlan) -> [ScopedSelection] {
         var result = [ScopedSelection]()
         func visit(_ body: WorkflowPlan, path: [WorkflowBodyLocation]) {
             for step in body.steps {
                 let node = step.node
-                if registry.operation(node.operationID)?.definition.modelKind != nil,
-                   let value = services.selection(for: node) {
+                if let value = modelSelection(for: node) {
                     result.append(.init(projectID: projectID, instanceID: projectInstanceID,
                         rootID: plan.graphID, rootRevision: plan.graphRevision,
                         graphID: body.graphID, graphRevision: body.graphRevision, path: path,
@@ -1230,47 +1260,56 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     }
 
     public func modelSelectionTarget(nodeID: UUID? = nil) -> WorkflowModelSelectionTarget? {
-        guard canEditCanvas, let graph else { return nil }
+        guard let scope = canvasInsertionTarget(), let graph else { return nil }
         let candidate = nodeID == nil ? selectedNode : graph.nodes.first { $0.id == nodeID }
-        guard let node = candidate, let kind = registry.operation(node.operationID)?.definition.modelKind else { return nil }
+        guard let node = candidate, let kind = registry.operation(node.operationID)?.definition.modelKind,
+              let previous = node.parameters["modelID"]?.string else { return nil }
         return .init(graphID: graph.id, nodeID: node.id, operationID: node.operationID, kind: kind,
-                     previousIdentity: node.parameters["modelID"]?.string ?? "")
+                     previousIdentity: previous, scope: scope, editToken: graphEditToken,
+                     canFollowDefault: !previous.isEmpty && node.selectedFromDefault == true &&
+                        !(isRunning && editingOriginalID == scope.rootID))
     }
     public func isCurrent(_ target: WorkflowModelSelectionTarget) -> Bool {
-        guard canEditCanvas, graph?.id == target.graphID,
-              let node = graph?.nodes.first(where: { $0.id == target.nodeID }),
-              node.operationID == target.operationID,
-              registry.operation(node.operationID)?.definition.modelKind == target.kind,
-              node.parameters["modelID"]?.string == target.previousIdentity else { return false }
-        return true
+        modelSelectionTarget(nodeID: target.nodeID) == target
     }
+    /// The inspector action means the exact choice that was shown, even when a
+    /// new installation or preference arrives without changing the graph.
+    public func validateAutomaticModel(_ displayed: WorkflowModelResolution,
+                                       for target: WorkflowModelSelectionTarget) throws -> String {
+        guard isCurrent(target), target.previousIdentity.isEmpty, displayed.isAutomatic,
+              let identity = displayed.identity, let node = graph?.nodes.first(where: { $0.id == target.nodeID }),
+              modelSelection(for: node) == displayed else {
+            throw WorkflowIssue("目标节点已改变，模型未绑定到其他节点。", code: "workflow.controller.modelTargetChanged")
+        }
+        try target.validateSelection(identity)
+        return identity
+    }
+
     public func bindModel(_ identity: String, to target: WorkflowModelSelectionTarget) {
         guard isCurrent(target) else { reportIssue(.init("目标节点已改变，模型未绑定到其他节点。", code: "workflow.controller.modelTargetChanged")); return }
-        setParameter(nodeID: target.nodeID, key: "modelID", value: .text(identity))
+        do { try target.validateSelection(identity) }
+        catch { reportIssue(error as? WorkflowIssue ?? .init(error.localizedDescription, code: "workflow.node.prepare.identityMismatch")); return }
+        guard identity != target.previousIdentity else { return }
+        edit { graph in
+            guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
+            graph.nodes[i].parameters["modelID"] = .text(identity)
+            graph.nodes[i].selectedFromDefault = true
+        }
     }
 
     public func setParameter(nodeID: UUID, key: String, value: WorkflowScalar) {
-        if key == "modelID", let modelID = value.string,
-           let node = graph?.nodes.first(where: { $0.id == nodeID }),
-           !WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: modelID) {
-            reportIssue(.init("Model does not match operation.", code: "workflow.node.prepare.identityMismatch")); return
-        }
-        if key == "modelID", let node = graph?.nodes.first(where: { $0.id == nodeID }),
-           let existing = node.parameters[key]?.string, !existing.isEmpty, value.string != existing,
-           registry.definition(for: node, tools: tools)?.modelKind != nil {
-            reportIssue(.init("A fixed model node cannot change model identity.", code: "workflow.model.fixedIdentity")); return
+        if key == "modelID" {
+            guard let target = modelSelectionTarget(nodeID: nodeID), let identity = value.string else { return }
+            bindModel(identity, to: target)
+            return
         }
         edit { g in
             guard let i = g.nodes.firstIndex(where: { $0.id == nodeID }) else { return }
-            if key == "modelID", g.nodes[i].parameters[key] == .text(""), value.string?.isEmpty == false {
-                g.nodes[i].selectedFromDefault = true
-            }
             g.nodes[i].parameters[key] = value
         }
     }
     public func followDefault(_ target: WorkflowModelSelectionTarget) {
-        guard isCurrent(target),
-              graph?.nodes.first(where: { $0.id == target.nodeID })?.selectedFromDefault == true else { return }
+        guard isCurrent(target), target.canFollowDefault else { return }
         edit { graph in
             guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
             graph.nodes[i].parameters["modelID"] = .text("")
@@ -1395,7 +1434,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
     private func isCurrentTextPublication(_ target: WorkflowCanvasInsertionTarget) -> Bool {
         guard canEditCanvas, projectID == target.projectID, projectInstanceID == target.instanceID else { return false }
         if target.rootID == nil {
-            return graphs.isEmpty && target.bodyID == nil && target.path.isEmpty && emptyInsertionRevision == target.revision
+            return graphs.isEmpty && target.bodyID == nil && target.path.isEmpty && graphEditToken == target.revision
         }
         // Appending an independent asset does not consume graph configuration.
         // Re-read the current body only after identity matches, preserving edits
@@ -1742,6 +1781,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         }
         for (step, owner) in pending {
             guard case .call = step.kind, let kind = registry.operation(step.node.operationID)?.definition.modelKind else { continue }
+            if let issue = frozenModelIssue(step.node, owner: owner) { return issue }
             do {
                 try Task.checkCancellation()
                 try await services.checkPlannedModel(step.node, kind: kind, hasReference: step.inputs.contains { $0.port == "ref" })
@@ -2406,6 +2446,14 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             }
             if let confirmedExportStep, context.stepID != confirmedExportStep {
                 throw WorkflowIssue("Retry target changed.", code: "workflow.controller.changedWorkflowSnapshot")
+            }
+            // Recheck only the reached call, after reuse. Pending publications
+            // and complete candidate sets must be recoverable without the model.
+            let candidates = self.services.retainedCandidates(stepID: context.stepID) ?? context.retryCandidates
+            if !self.services.hasPendingPublication(stepID: context.stepID),
+               candidates?.allSatisfy({ $0.asset != nil }) != true,
+               let issue = self.frozenModelIssue(context.node, owner: context.node.id) {
+                throw issue
             }
             let outcome = try await self.services.executeCall(context)
             // finish() persists the receipt before honoring this pause. A second

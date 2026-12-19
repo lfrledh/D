@@ -57,7 +57,7 @@ struct ModelAcquisitionView: View {
     @State private var tokenVisible = false
     @State private var checking: String?
     @State private var accessible: Set<String> = []
-    @State private var accessErrors: [String: String] = [:]
+    @State private var accessErrors: [String: ModelLibraryModel.Recovery] = [:]
     private func t(_ key: String, _ arguments: [String: String] = [:]) -> String {
         workflowText(language, "modelAcquisition." + key, arguments: arguments)
     }
@@ -143,7 +143,7 @@ struct ModelAcquisitionView: View {
                         if available.count != selected.count {
                             Text(t("available", ["selected": String(selected.count), "available": String(available.count)])).font(.caption)
                         }
-                        if let error = model.errorMessage { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
+                        ModelRecoveryPanel(model: model)
                     }.padding(20)
                 }
             }
@@ -162,6 +162,11 @@ struct ModelAcquisitionView: View {
         .workbenchSheet(isPresented: $tokenVisible, title: workflowText(language, "modelManagement.accessToken"), size: .init(width: 600, height: 380)) {
             ModelAccessTokenEditor(model: model)
         }
+        .onChange(of: selection) { _, _ in
+            if model.acquisitionRequest?.id == request.id, model.errorCode == "model.failure.otherLibraryLocation" {
+                model.clearError()
+            }
+        }
         .onChange(of: tokenVisible) { _, visible in if !visible { accessible = [] } }
     }
     private var storage: some View {
@@ -175,9 +180,7 @@ struct ModelAcquisitionView: View {
                 Text(model.rootURL?.path ?? workflowText(language, "start.picker.destination", arguments: ["free": defaultFree]))
                     .textSelection(.enabled)
                 Spacer()
-                if let recovery = model.recovery, let title = recovery.actionTitleKey {
-                    Button(workflowText(language, title)) { Task { await model.recover(recovery) } }
-                } else {
+                if model.recovery?.action != .chooseRoot {
                     Button(t("changeRoot")) { Task { await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false } } }
                         .disabled(!model.canChooseRoot)
                 }
@@ -258,7 +261,7 @@ struct ModelAcquisitionView: View {
                 if checking == entry.id { ProgressView().controlSize(.small) }
             }
             if accessible.contains(entry.id) { Text(t("accessVerified")).font(.caption) }
-            if let error = accessErrors[entry.id] { Text(error).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
+            if let error = accessErrors[entry.id] { ModelFailureText(failure: error).font(.caption).foregroundStyle(.orange).textSelection(.enabled) }
         }
     }
     private func check(_ entry: ModelCatalogEntry) {
@@ -266,7 +269,7 @@ struct ModelAcquisitionView: View {
         Task {
             defer { checking = nil }
             do { try await model.library.checkCatalogAccess(catalogID: entry.id); accessible.insert(entry.id); accessErrors[entry.id] = nil }
-            catch { accessible.remove(entry.id); accessErrors[entry.id] = model.credentialMessage(error) }
+            catch { accessible.remove(entry.id); accessErrors[entry.id] = ModelLibraryModel.failure(error) }
         }
     }
     private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool) {
@@ -291,7 +294,7 @@ struct ModelAcquisitionView: View {
                     model.report(error, context: workflowText(language, "modelManagement.rootFailed"))
                     return
                 }
-                guard await model.configureRoot(at: root) else { return }
+                guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id))) else { return }
             }
             guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false,
                   model.snapshot?.connectedRootID != nil, model.rootURL?.standardizedFileURL == root.standardizedFileURL else { return }

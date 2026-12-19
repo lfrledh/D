@@ -21,7 +21,7 @@ import SwiftUI
                              definition: WorkflowOperationDefinition, kind: WorkflowModelKind) -> String {
         let choice = row.resolution(in: draft.selections)
         let manual = row.node.parameters["modelID"]?.string ?? ""
-        let id = choice?.identity ?? (manual.isEmpty
+        let id = choice != nil ? choice?.identity : (manual.isEmpty
             ? WorkflowPlanBinding.identity(for: row.node.operationID, kind: kind, defaults: draft.defaults) : manual)
         let name = WorkbenchModelCard.selectedName(definition: definition, modelID: id,
                                                    choices: controller.modelChoices, language: language)
@@ -143,9 +143,11 @@ import SwiftUI
                                 if let definition=controller.registry.definition(for:step.node,tools:draft.tools),let kind=definition.modelKind {
                                     let selected = step.node.parameters["modelID"]?.string ?? ""
                                     let choice = draft.selections.first { $0.path.isEmpty && $0.nodeID == step.id }?.resolution
-                                    let modelID = choice?.identity ?? (selected.isEmpty ? WorkflowPlanBinding.identity(for: step.node.operationID, kind: kind, defaults: draft.defaults) : selected)
+                                    let modelID = choice != nil ? choice?.identity : (selected.isEmpty ? WorkflowPlanBinding.identity(for: step.node.operationID, kind: kind, defaults: draft.defaults) : selected)
                                     WorkbenchModelCard(definition:definition,modelID:modelID,choices:controller.modelChoices,
-                                        status:workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown,language:language),usingDefault:choice?.isAutomatic ?? selected.isEmpty)
+                                        status: choice?.blockerCode.map { workflowText(language, $0) }
+                                            ?? workbenchModelReadinessText(readiness[modelID ?? ""] ?? .unknown, language: language),
+                                        usingDefault: choice?.isAutomatic ?? selected.isEmpty)
                                 }
                                 let nested = WorkflowWorkspaceRunDraft.nestedSteps(step)
                                 ForEach(nested.indices, id: \.self) { i in

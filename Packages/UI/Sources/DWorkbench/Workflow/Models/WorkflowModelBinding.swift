@@ -14,6 +14,17 @@ public struct WorkflowModelResolution: Sendable, Equatable {
     public let blocker: Blocker?
     public var isAutomatic: Bool { blocker == nil && [.project, .quick, .unique].contains(source) }
 
+    public var blockerCode: String? {
+        switch blocker {
+        case .multipleInstallations: "modelManagement.multipleFiles"
+        case .ambiguous: "workflow.validation.nodeModelSelectionRequired"
+        case .notInstalled: "state.failure.installedModelRequiredForNode"
+        case .unavailable: "state.model.installationUnavailable"
+        case .unsupported: "workflow.validation.nodeModelUnavailable"
+        case nil: nil
+        }
+    }
+
     static func resolve(manual: String?, project: String?, quick: String?,
                         compatible: Set<String>, installations: [String: [ModelID]],
                         selected: [String: ModelID], unavailable: Set<String>, verifiedLegacy: Set<String> = []) -> Self {
@@ -30,8 +41,8 @@ public struct WorkflowModelResolution: Sendable, Equatable {
             return .init(identity: id, installation: exact, source: source, blocker: blocker)
         }
         if let manual, !manual.isEmpty { return choice(manual, source: .manual) }
-        if let project { return choice(project, source: .project) }
-        if let quick, compatible.contains(quick) { return choice(quick, source: .quick) }
+        if let project, !project.isEmpty { return choice(project, source: .project) }
+        if let quick, !quick.isEmpty, compatible.contains(quick) { return choice(quick, source: .quick) }
         let eligible = compatible.filter { (installations[$0]?.isEmpty == false || verifiedLegacy.contains($0)) && !unavailable.contains($0) }
         guard eligible.count == 1, let only = eligible.first else {
             return .init(identity: nil, installation: nil, source: .unresolved,

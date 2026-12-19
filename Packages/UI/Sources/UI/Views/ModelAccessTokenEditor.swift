@@ -8,7 +8,7 @@ struct ModelAccessTokenEditor: View {
     @State private var token = ""
     @State private var persistent = false
     @State private var saving = false
-    @State private var failure: WorkflowIssue?
+    @State private var failure: ModelLibraryModel.Recovery?
     private func t(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -17,7 +17,7 @@ struct ModelAccessTokenEditor: View {
                 .accessibilityIdentifier("model-access-token")
             Toggle(t("saveKeychain"), isOn: $persistent)
             Text(t("tokenLifetime")).font(.caption).foregroundStyle(.secondary)
-            if let failure { Text(workbenchIssueSummary(failure, language: language)).foregroundStyle(.red).textSelection(.enabled) }
+            if let failure { ModelFailureText(failure: failure).foregroundStyle(.red).textSelection(.enabled) }
             Spacer(minLength: 0)
             HStack {
                 Button(t("cancel")) { dismiss() }
@@ -28,7 +28,7 @@ struct ModelAccessTokenEditor: View {
                     Task { @MainActor in
                         defer { saving = false }
                         do { try await model.connectDownloadToken(token, saveToKeychain: persistent); token = ""; $dismiss() }
-                        catch { failure = .init(presenting: error, fallbackCode: "modelManagement.operationFailed") }
+                        catch { failure = ModelLibraryModel.failure(error) }
                     }
                 }.disabled(token.isEmpty || !model.canChangeDownloadCredential)
             }

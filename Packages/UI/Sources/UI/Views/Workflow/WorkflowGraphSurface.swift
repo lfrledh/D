@@ -1487,7 +1487,8 @@ private struct WorkflowNodeCard: View {
     private var collapsed: Bool { controller.graph?.layout.first(where: { $0.nodeID == node.id })?.collapsed == true }
 
     private var modelIdentity: String {
-        WorkflowNodeIdentity.modelIdentity(node: node, definition: definition, defaults: controller.services.capturedModelDefaults()) ?? ""
+        guard definition?.modelKind != nil else { return "" }
+        return controller.modelSelection(for: node)?.identity ?? ""
     }
     private var modelNotReady: Bool { definition?.modelKind != nil && modelReadiness[modelIdentity] != .available }
     private var downloadEntry: ModelCatalogEntry? {
@@ -1533,8 +1534,11 @@ private struct WorkflowNodeCard: View {
 
     private var subtitle: String {
         guard definition?.modelKind != nil else { return identitySummary }
+        let choice = controller.modelSelection(for: node)
+        let status = choice?.blockerCode.map { workflowText(languageStore, $0) }
+            ?? (choice?.isAutomatic == true ? workflowText(languageStore, "memory.automatic") : "")
         let specification = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore)
-        return [modelDescriptor.map { ModelNodeUILocalization.title($0, language: languageStore) } ?? modelIdentity, specification.precisionValue, specification.parameterValue]
+        return [status, modelDescriptor.map { ModelNodeUILocalization.title($0, language: languageStore) } ?? modelIdentity, specification.precisionValue, specification.parameterValue]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -1551,7 +1555,10 @@ private struct WorkflowNodeCard: View {
                 VStack(alignment: .leading, spacing: scale) {
                     let title = WorkflowHumanPresentation.name(node, in: graph.nodes, language: languageStore)
                     if let modelName = collapsedModelTitle, let definition {
-                        let function = WorkflowCanvasPresentation.operationTitle(definition, language: languageStore)
+                        let choice = controller.modelSelection(for: node)
+                        let function = choice?.blockerCode.map { workflowText(languageStore, $0) }
+                            ?? (choice?.isAutomatic == true ? workflowText(languageStore, "memory.automatic") :
+                                WorkflowCanvasPresentation.operationTitle(definition, language: languageStore))
                         let precision = ModelSpecificationPresentation(descriptor: modelDescriptor, language: languageStore).precisionValue
                         ViewThatFits(in: .vertical) {
                             VStack(alignment: .leading, spacing: 0) {
@@ -1639,7 +1646,7 @@ private struct WorkflowNodeCard: View {
                     }
                     WorkflowNodeActivityView(state: controller.services.activity, nodeID: node.id, graphID: graph.id, scale: scale)
                     WorkflowModelPreparationView(identity: modelIdentity, scale: scale,
-                        fallbackReady: modelReadiness[modelIdentity] == .available,
+                        fallbackReady: controller.modelSelection(for: node)?.blocker == nil && modelReadiness[modelIdentity] == .available,
                         onPrepare: !collapsed && downloadEntry != nil && prepareNode != nil ? {
                             guard scope.isCurrent(in: controller) else { return }; prepareNode?(node.id)
                         } : nil, permitsPreparation: !readOnly && controller.canEditCanvas, nodeID: node.id)

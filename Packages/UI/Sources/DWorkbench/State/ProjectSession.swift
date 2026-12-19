@@ -1408,7 +1408,13 @@ public final class ProjectSession {
                 exportLocation = .invalid(grant.name)
                 invalidExportReason = currentFailure
             }
-            if failure == nil { failure = savedFailure ?? (data == nil ? .accessUnavailable : nil) }
+            if failure == nil {
+                if let data, let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data) {
+                    failure = grant.identity == expected ? savedFailure : .differentDirectory
+                } else {
+                    failure = savedFailure ?? .accessUnavailable
+                }
+            }
         }
         activeInvalidReason = failure
         guard failure != nil else { return }
@@ -1425,8 +1431,9 @@ public final class ProjectSession {
         do {
             let lease = try await access.acquire(selected: url)
             guard workflow === controller, token == destinationIntent, !isBusy, !isChangingProject,
-                  !closePending, key != nil, exportKey == key else { await access.release(lease); return }
+                  !closePending else { await access.release(lease); return }
             do {
+                guard key != nil, exportKey == key else { throw LocationAccess.AccessError.unavailable }
                 let identity = try WorkflowDirectoryIdentity.read(lease.url)
                 guard FileManager.default.isWritableFile(atPath: lease.url.path) else { throw LocationAccess.AccessError.unavailable }
                 if remember {
