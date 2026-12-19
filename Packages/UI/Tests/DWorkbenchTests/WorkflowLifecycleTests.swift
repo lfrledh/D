@@ -1,5 +1,6 @@
 import CryptoKit
 import DInference
+import Darwin
 import Foundation
 import ImageIO
 import CoreGraphics
@@ -275,6 +276,50 @@ extension WorkflowLifecycleTests {
         let archive = try #require(try await store.workflowState().archive)
         #expect(archive.graphs == c.graphs && archive.runs.isEmpty && archive.assets.isEmpty)
         try await c.close(); try await store.close()
+    }
+
+    @Test func historyRetirementPreservesSnapshotWithUnknownAttribute() async throws {
+        let (root, store, _, c) = try await fixture()
+        c.addBlankGraph()
+        try await c.close() // Seed the ownership ledger before publishing the marked generation.
+        let directory = store.rootURL.appendingPathComponent("Workflows")
+        let before = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        let key = "org.example.D.fixture", marker = Data("keep".utf8)
+        _ = try await store.publishWorkflowAsset(data: Data("sample".utf8), mediaType: "text/plain", metadata: .init(),
+            name: "Source", parents: [], operationID: "d.text.input", stepID: nil, request: nil, details: [:], assetID: UUID(),
+            checkpoint: { point in
+                guard case .snapshotDurable = point else { return }
+                // Set it before the ledger captures ctime so a later fingerprint change cannot mask the check.
+                let added = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting(before)
+                try #require(added.count == 1)
+                let file = directory.appendingPathComponent(try #require(added.first))
+                let result = marker.withUnsafeBytes {
+                    setxattr(file.path, key, $0.baseAddress, $0.count, 0, XATTR_CREATE | XATTR_NOFOLLOW)
+                }
+                try #require(result == 0)
+            })
+        let markedPointer = try #require(await store.snapshot().workflowSnapshot)
+        let marked = store.rootURL.appendingPathComponent(markedPointer.relativePath)
+        let bytes = try Data(contentsOf: marked)
+        var archive = try #require(try await store.workflowState().archive)
+        var graph = try #require(archive.graphs.first)
+        func save(_ name: String) async throws {
+            graph.name = name
+            archive = try await store.saveWorkflow(graphs: [graph], runs: [], expectedRevision: archive.revision)
+        }
+        try await save("plain")
+        let plain = try #require(await store.snapshot().workflowSnapshot)
+        try await save("previous")
+        try await save("current")
+        let ticket = try #require(try await store.archiveEarlierSnapshots(at: root.appendingPathComponent("history.dbackup")))
+        #expect(ticket.count == 1)
+        #expect(try await store.retireArchivedSnapshots(ticket) == 1)
+        #expect(!FileManager.default.fileExists(atPath: store.rootURL.appendingPathComponent(plain.relativePath).path))
+        #expect(try Data(contentsOf: marked) == bytes)
+        var value = Data(count: marker.count)
+        let count = value.withUnsafeMutableBytes { getxattr(marked.path, key, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+        #expect(count == marker.count && value == marker)
+        try await store.close()
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["D_R3_LONG_HISTORY"] == "1"))
@@ -960,6 +1005,97 @@ struct WorkflowLifecycleTests {
         #expect(activity.current?.stage == "preparing" && activity.current?.candidateIndex == 2 && activity.current?.candidateCount == 3)
         activity.end(phase: "failed")
         #expect(activity.current?.stage == "failed" && activity.current?.finished == true)
+    }
+
+    @Test(arguments: [false, true])
+    func boundExportResumesFromDiskWithoutRepeatingInference(published: Bool) async throws {
+        let (root, store, engine, c) = try await fixture()
+        let directory = root.appendingPathComponent("A")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        c.setDestination(directory)
+        c.addExample("text")
+        let review = try #require(c.graph?.nodes.last?.id)
+        c.addNode(operationID: "d.asset.export")
+        let target = try #require(c.selectedNodeID)
+        c.connect(source: review, sourcePort: "output", target: target, targetPort: "input")
+        await c.run(target: target, only: false)
+        let run = try #require(c.runs.last)
+        let waiting = try #require(run.steps.last)
+        try #require(waiting.node.id == review && waiting.status == .waiting)
+        let approved = "Approved R06"
+        await c.decide(stepID: waiting.id, accept: true, text: approved, candidateID: nil, acceptPartial: false)
+        let input = try #require(c.runs.last?.steps.last?.outputs["output"]?.asset)
+
+        // Let the real executor persist the binding. Lose the grant before publication in one
+        // case, then block the next history write (failure or receipt) in both cases.
+        c.beforeHistorySave = { [unowned c] in
+            guard let step = c.runs.last?.steps.last, step.node.id == target, step.inputsBound == true else { return }
+            guard step.status == .running else { throw WorkflowIssue("Interrupted export history write") }
+            if !published { c.clearDestination() }
+        }
+        await c.resume(runID: run.id)
+        try #require(c.hasPendingSaves)
+        if published { try #require(c.runs.last?.steps.last?.status == .completed) }
+        else { try #require(c.runs.last?.steps.last?.errorCode == "workflow.issue.exportGrantRequired") }
+        let saved = try #require(try await store.workflowState().archive?.runs.last)
+        let bound = try #require(saved.planCheckpoint?.records.last?.step)
+        try #require(bound.node.id == target && bound.status == .running && bound.inputsBound == true)
+        try #require(bound.inputs["input"] == .asset(input) && bound.outputs.isEmpty)
+        let identity = try WorkflowDirectoryIdentity.read(directory)
+        try #require(saved.planCheckpoint?.exportDirectoryIdentity == identity)
+        try #require(await engine.requests.count == 1)
+        try await c.prepareForClose(discardEdits: true)
+        c.deactivateAfterClose()
+        try await store.close()
+
+        let name = try #require(bound.node.parameters["fileName"]?.string)
+        let bundle = directory.appendingPathComponent(name + "-" + bound.id.uuidString + ".dexport")
+        func files() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: directory.path) }
+        func fingerprints() throws -> [AssetFileFingerprint] {
+            let members = ["receipt.json", "recipe.json", "1.txt"].map { bundle.appendingPathComponent($0) }
+            return try ([bundle] + members).map { file in
+                var info = stat()
+                try #require(lstat(file.path, &info) == 0)
+                return AssetFileFingerprint(info)
+            }
+        }
+        try #require(try files() == (published ? [bundle.lastPathComponent] : []))
+        var existing = published ? try fingerprints() : nil
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let recovered = WorkflowController(services: WorkflowServices(store: reopened, session: session) { _, _ in
+            throw WorkflowIssue("Export recovery must not acquire a model")
+        })
+        await recovered.load()
+        let interrupted = try #require(recovered.runs.last)
+        try #require(interrupted.status == .interrupted && recovered.retryableExportStep(in: interrupted) == bound.id)
+        recovered.setDestination(directory)
+        await recovered.resume(runID: run.id)
+        if !published {
+            try #require(recovered.runs.last?.status == .failed && recovered.errorCode == "workflow.issue.verifyExportDestination")
+            try #require(try files().isEmpty)
+            await recovered.resume(runID: run.id, confirmingExport: bound.id)
+            let paused = try #require(recovered.runs.last)
+            try #require(paused.planCheckpoint?.state == .paused && paused.steps.last?.status == .completed)
+            #expect(recovered.retryableExportStep(in: paused) == nil)
+            existing = try fingerprints()
+            await recovered.resume(runID: run.id, confirmingExport: bound.id)
+            #expect(recovered.runs.last == paused)
+            await recovered.resume(runID: run.id)
+        }
+        let finished = try #require(recovered.runs.last)
+        try #require(finished.status == .completed && finished.id == run.id)
+        #expect(finished.steps.dropLast() == saved.steps.dropLast())
+        #expect(finished.steps.last?.inputs == bound.inputs)
+        try #require(try files() == [bundle.lastPathComponent])
+        let receipt = try JSONDecoder().decode(WorkflowExportReceipt.self, from: Data(contentsOf: bundle.appendingPathComponent("receipt.json")))
+        #expect(receipt.id == bound.id && finished.steps.last?.outputs["output"] == .receipt(receipt))
+        #expect(try Data(contentsOf: bundle.appendingPathComponent("1.txt")) == Data(approved.utf8))
+        if let existing { #expect(try fingerprints() == existing) }
+        #expect(try await reopened.workflowState().archive?.runs == [finished])
+        #expect(await engine.requests.count == 1)
+        try await recovered.close(); try await reopened.close()
     }
 
     @Test func interruptedExportNeedsOriginalDirectoryAndSpecificRetry() async throws {

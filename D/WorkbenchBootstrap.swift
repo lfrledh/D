@@ -186,14 +186,11 @@ final class WorkbenchBootstrap {
                     libraryDirectory = support.appendingPathComponent("D/ModelLibrary", isDirectory: true)
                 }
             }
-            var temporaryCleanupPending = false
-            if case .ordinary = context {
-                do {
-                    let parent = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
-                        appropriateFor: nil, create: false).appendingPathComponent("D/TemporaryChats", isDirectory: true)
-                    temporaryCleanupPending = !(try await ChatTemporaryStorage.recoverAbandoned(in: parent))
-                } catch { temporaryCleanupPending = true }
-            }
+            let ordinary: Bool
+            if case .ordinary = context { ordinary = true } else { ordinary = false }
+            // Recovery and signed engine verification touch disjoint roots.
+            // Both must finish before a workspace can start a temporary session.
+            async let temporaryRecovery = Self.temporaryRecoveryPending(ordinary: ordinary)
             languageStore = UILanguageStore(settings: settings, directory: libraryDirectory.deletingLastPathComponent()
                 .appendingPathComponent("LanguagePacks", isDirectory: true))
             nodeTags = ModelNodeTagStore(settings: settings)
@@ -257,6 +254,7 @@ final class WorkbenchBootstrap {
             async let pitch = scan(.pitch, accessRoot, "app.engine.pitchUnavailable")
             let (availability, musicAvailability, aceAvailability, videoAvailability, externalVideoAvailability, pitchAvailability)
                 = try await (audio, music, ace, video, external, pitch)
+            let temporaryCleanupPending = await temporaryRecovery
             try Task.checkCancellation()
             guard !isTerminating else { throw CancellationError() }
             checkingEngines = false
@@ -603,5 +601,16 @@ final class WorkbenchBootstrap {
             _ = await WorkbenchConfirmation.present(alert, owner: NSApp.keyWindow ?? NSApp.mainWindow, cancelResponse: .alertFirstButtonReturn)
             return false
         }
+    }
+}
+
+extension WorkbenchBootstrap {
+    nonisolated private static func temporaryRecoveryPending(ordinary: Bool) async -> Bool {
+        guard ordinary else { return false }
+        do {
+            let parent = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: false).appendingPathComponent("D/TemporaryChats", isDirectory: true)
+            return !(try await ChatTemporaryStorage.recoverAbandoned(in: parent))
+        } catch { return true }
     }
 }

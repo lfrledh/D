@@ -1717,11 +1717,20 @@ struct ChatTests {
         #expect(WorkflowIssue.presentation(for: InferenceFailure.backendFailed("other"))?.code == "workflow.failure.backendFailed")
     }
 
+    private func historyAttachment(in store: ProjectStore) async throws -> ChatAttachment {
+        let text = "Original notes · 原稿"
+        let reference = try await store.publishWorkflowAsset(data: Data(text.utf8), mediaType: "text/plain",
+            name: "notes.txt", operationID: "d.asset.import").record.reference
+        return ChatAttachment(name: "notes.txt", reference: reference, textSnapshot: text)
+    }
+
     @Test(arguments: [false, true]) func escapedSingleSessionExceedsLiveCapacityButIsRecoverable(_ editWhileBlocked: Bool) async throws {
         let (store, _, _) = try await fixture()
+        let attachment = try await historyAttachment(in: store)
         var session = ChatSession(title: "Recovery")
-        session.messages = (0..<8).map { _ in
-            ChatMessage(parentID: nil, role: .user, text: String(repeating: "/", count: 1_048_576 - 1024))
+        session.messages = (0..<8).map { index in
+            ChatMessage(parentID: nil, role: .user, text: String(repeating: "/", count: 1_048_576 - 1024),
+                        attachments: index == 0 ? [attachment] : [])
         }
         session.selectedLeafID = session.messages.first?.id
         var initial = ChatState()
@@ -1757,6 +1766,7 @@ struct ChatTests {
             #expect(try Data(contentsOf: leaf) == Data(contentsOf: copy.appendingPathComponent(name)))
         }
         let restored = try await ProjectStore.open(at: copy)
+        #expect(try await restored.workflowText(attachment.reference) == attachment.textSnapshot)
         var edit = try await restored.chatState()
         edit.sessions[0].draft = "edit"
         try await restored.saveChatState(edit, expectedRevision: edit.revision)
@@ -1772,6 +1782,7 @@ struct ChatTests {
         _ = try await ProjectStore.restoreBackup(at: second, to: secondProject)
         let recovered = try await ProjectStore.open(at: secondProject)
         #expect(try await recovered.chatState().sessions.first?.draft == "edit")
+        #expect(try await recovered.workflowText(attachment.reference) == attachment.textSnapshot)
         try await recovered.close()
         #expect(!FileManager.default.fileExists(atPath: secondProject.appendingPathComponent("Recovery/unrelated.txt").path))
         for name in ["Recovery/conversation.json", "Recovery/draft.txt"] {
@@ -2004,7 +2015,10 @@ struct ChatTests {
         try await store.close()
     }
 
-    @Test(arguments: [false, true]) func recoverPublishedOversizedAnswerWithoutResubmitting(_ interruptManifest: Bool) async throws {
+    enum ManifestScenario: CaseIterable, Sendable { case normal, interrupted, externallyEdited }
+
+    @Test(arguments: ManifestScenario.allCases)
+    func recoverPublishedOversizedAnswerWithoutResubmitting(_ scenario: ManifestScenario) async throws {
         let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
         let id = try #require(live.selectedSession?.id)
         try configure(live, session: id)
@@ -2017,19 +2031,48 @@ struct ChatTests {
         let original = try await owner.chatState()
         #expect(try live.exportSelectedPath(sessionID: id).contains(text))
         let folder = owner.rootURL.deletingLastPathComponent()
-        if interruptManifest {
+        let backup = folder.appendingPathComponent("saved.dbackup")
+        if scenario != .normal {
             let manifest = await owner.snapshot()
             let failure = WorkflowIssue("manifest ENOSPC")
-            await #expect(throws: failure) {
-                try await owner.checkManifestInterruption(manifest, beforeWrite: { throw failure })
+            if scenario == .interrupted {
+                await #expect(throws: failure) {
+                    try await owner.checkManifestInterruption(manifest, beforeWrite: { throw failure })
+                }
+                try await owner.flush()
+                #expect(await owner.snapshot() == manifest)
             }
-            try await owner.flush()
-            #expect(await owner.snapshot() == manifest)
             await #expect(throws: failure) {
                 try await owner.checkManifestAfterRename(manifest, failure: { throw failure })
             }
+            if scenario == .externallyEdited {
+                let url = owner.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+                var changed = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
+                #expect(changed.revision == manifest.revision + 1)
+                changed.name = "External edit"
+                let external = try ProjectFiles.manifestData(changed)
+                try external.write(to: url, options: .atomic)
+                await #expect(throws: ProjectStoreError.externalModification) {
+                    _ = try await live.exportSessionPackage(sessionID: id, to: backup)
+                }
+                #expect(try Data(contentsOf: url) == external)
+                #expect(!FileManager.default.fileExists(atPath: backup.path))
+                #expect(await owner.snapshot() == manifest)
+                #expect(try await owner.chatState() == original)
+                #expect(live.hasUnwrittenChanges && live.saveIssueCode == "project.failure.chatRecordSizeLimit")
+                // A reading copy can still be published without committing to the conflicted project.
+                let session = try #require(live.selectedSession)
+                let exportID = UUID()
+                _ = try await owner.exportChatHTML(session, leafID: #require(session.selectedLeafID),
+                    exportID: exportID, directory: folder, name: "answer")
+                let html = folder.appendingPathComponent("answer-\(exportID.uuidString).dexport/conversation.html")
+                #expect(try String(contentsOf: html, encoding: .utf8).contains(text))
+                #expect(await runtime.requests.count == 1)
+                try await owner.close(preserveExternalChanges: true)
+                #expect(try Data(contentsOf: url) == external)
+                return
+            }
         }
-        let backup = folder.appendingPathComponent("saved.dbackup")
         let destination = folder.appendingPathComponent("restored.dproject")
         let ticket = try await live.exportSessionPackage(sessionID: id, to: backup)
         _ = try await ProjectBackup.verify(at: backup)
@@ -2141,15 +2184,20 @@ struct ChatTests {
 
     @Test func deletedSessionsStillCountTowardLimit() async throws {
         let (store, _, _) = try await fixture()
+        let attachment = try await historyAttachment(in: store)
         var state = ChatState()
         state.sessions = (0..<511).map { _ in ChatSession(title: "Saved") }
         var deleted = ChatContextChoices()
         deleted.deletedAt = Date()
         state.sessions[0].contextChoices = deleted
+        let message = ChatMessage(parentID: nil, role: .user, text: "Keep these notes", attachments: [attachment])
+        state.sessions[1].messages = [message]
+        state.sessions[1].selectedLeafID = message.id
         try await store.saveChatState(state, expectedRevision: 0)
         let chat = ChatController(store: store) { throw WorkflowIssue("Unexpected dispatch") }
         await chat.load()
         let last = try chat.newSession()
+        _ = try await chat.addAttachment(attachment.reference, name: attachment.name, sessionID: last)
         try await chat.flush()
         #expect(throws: WorkflowIssue.self) { try chat.newSession() }
         #expect(throws: WorkflowIssue.self) { try chat.forkSession(last) }
@@ -2166,15 +2214,38 @@ struct ChatTests {
         try await chat.retireArchivedSession(ticket)
         await #expect(throws: WorkflowIssue.self) { try await chat.retireArchivedSession(ticket) }
         #expect(try await store.chatState().sessions.count == 511)
-        _ = try chat.newSession()
+        let created = try chat.newSession()
         try await chat.flush()
+        // Creating a session used the only free slot. Confirm a separate archive before forking.
+        let spareID = state.sessions[2].id
+        let spare = try #require(try await chat.exportSessionPackage(sessionID: spareID,
+            to: root.appendingPathComponent("spare.dbackup")))
+        try await chat.retireArchivedSession(spare)
+        let origin = state.sessions[1].id
+        let fork = try chat.forkSession(origin)
+        try await chat.flush()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.chatState()
+        #expect(saved.sessions.count == 512 && saved.selectedSessionID == fork)
+        let retained = state.sessions.map(\.id).filter { $0 != spareID }
+        #expect(Set(saved.sessions.map(\.id)) == Set(retained + [created, fork]))
+        #expect(saved.sessions.first { $0.id == state.sessions[0].id }?.contextChoices?.deletedAt != nil)
+        #expect(saved.sessions.first { $0.id == origin }?.messages == [message])
+        let branch = try #require(saved.sessions.first { $0.id == fork })
+        #expect(branch.originSessionID == origin && branch.originLeafID == message.id)
+        #expect(branch.messages == [message])
+        #expect(try await reopened.workflowText(attachment.reference) == attachment.textSnapshot)
+        try await reopened.close()
         let restored = root.appendingPathComponent("one.dproject")
         _ = try await ProjectStore.restoreBackup(at: archive, to: restored)
         let independent = try await ProjectStore.open(at: restored)
-        #expect(try await independent.chatState().sessions.map(\.id) == [last])
-        #expect(try await independent.chatState().sessions.first?.draft == "changed after verification")
+        let archived = try await independent.chatState().sessions
+        #expect(archived.map(\.id) == [last])
+        #expect(archived.first?.draft == "changed after verification")
+        #expect(archived.first?.attachments.map(\.reference) == [attachment.reference])
+        #expect(try await independent.workflowText(attachment.reference) == attachment.textSnapshot)
         try await independent.close()
-        try await store.close()
     }
 
     @Test func sidecarPublicationFailureRetriesOnlyItsOwnBytes() async throws {

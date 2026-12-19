@@ -13,7 +13,8 @@ enum ReleaseModelDescriptors {
         for module in CompiledImageRegistration.all {
             values.append(descriptor(id: module.id, mode: .image, title: module.title,
                 model: module.repository, revision: module.revision, precision: module.precision,
-                engine: module.backendID, operation: module.operation, device: module.device))
+                engine: module.backendID, operation: module.operation, device: module.device,
+                specification: "modelManagement.catalog." + module.id + ".spec"))
         }
         for registration in KleinRegistration.all where registration.id != ModelCatalog.flux2ID {
             values.append(descriptor(id: registration.id, mode: .image, title: registration.title,
@@ -30,7 +31,7 @@ enum ReleaseModelDescriptors {
         return values
     }
     static func descriptor(id: String, mode: CreatorMode, title: String, model: String,
-                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String, device: String = "MLX GPU") -> ModelNodeDescriptor {
+                           revision: String, precision: String, arguments: [String: String] = [:], engine: String, operation: String, device: String = "MLX GPU", specification: String? = nil) -> ModelNodeDescriptor {
         let definition = WorkflowRegistry.standard.operation(operation)!.definition
         func port(_ value: WorkflowPortDefinition) -> ModelNodePort {
             .init(id: value.id, title: value.title,
@@ -40,14 +41,14 @@ enum ReleaseModelDescriptors {
         return .init(id: id, modality: mode, title: title, summary: definition.detail,
             modelIdentity: model, revision: revision, engine: engine, device: device,
             precision: precision, availability: .evaluation,
-            deploymentNote: "modelNode.owned.c235",
+            deploymentNote: specification ?? "modelNode.owned.c235",
             operations: [.init(id: definition.id, title: definition.title, summary: definition.detail,
                 inputs: definition.inputs.map(port), outputs: definition.outputs.map(port),
                 parameters: definition.fields.map { field in
                     .init(id: field.id, title: field.title, defaultValue: field.id == "task" ? "modelNode.default.creativeProposal" : String(describing: field.defaultValue),
                         acceptedValues: String(describing: field.kind), detail: "modelNode.owned.c236", isAdjustable: true)
                 })],
-            notes: ["modelNode.owned.c237"],
+            notes: specification != nil ? ["modelManagement.catalog." + id + ".memory"] : ["modelNode.owned.c237"],
             evidencePaths: ["docs/tasks/D-RELEASE-FREEZE-01.md"], localizationArguments: arguments)
     }
 }

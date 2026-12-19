@@ -134,6 +134,26 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         editor.string = ""; accurate()
     }
 
+    @Test func longSingleParagraphHeightAndUTF16Selection() {
+        let font = NSFont.systemFont(ofSize: 17)
+        let editor = NSTextView()
+        let coordinator = NativeTextEditor.Coordinator()
+        for text in [String(repeating: "中文👩🏽‍💻", count: 5000), String(repeating: "x", count: 64000),
+                     String(repeating: "e\u{301}", count: 1200), String(repeating: "\u{200b}", count: 9000)] {
+            for width: CGFloat in [310, 560, 2100] {
+                let full = (text as NSString).boundingRect(with: NSSize(width: width - 22, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+                #expect(NativeTextEditor.fittedHeight(text: text, font: font, width: width, range: 30...160)
+                    == min(160, max(30, ceil(full.height) + 12)))
+            }
+        }
+        editor.string = "0123456"
+        editor.setSelectedRange(.init(location: 3, length: 0))
+        coordinator.update(editor, value: "a👩🏽‍💻", isEditable: true, onEdit: { _ in },
+            pointSize: 17, sendsOnReturn: false, onSubmit: nil)
+        #expect(editor.selectedRange() == NSRange(location: 1, length: 0))
+    }
+
     @Test func chatSamplingFirstClickReplacesEditedTextAndUndoesAllSix() async throws {
         let application = NSApplication.shared
         let previousPolicy = application.activationPolicy()

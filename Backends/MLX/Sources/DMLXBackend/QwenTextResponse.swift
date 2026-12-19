@@ -35,10 +35,15 @@ enum QwenTextResponse {
         if input.contains("<tool_call>"), input.utf8.count > 1_048_576 {
             return ("", [], "Tool payload exceeds 1 MiB parsing budget")
         }
+        func clean(_ segment: Substring) -> Bool {
+            !["<tool", "</tool", "<function", "</function", "<parameter", "</parameter", "<|"]
+                .contains { segment.contains($0) }
+        }
         var remaining = input[...]
         var text = ""
         var calls = [TextToolCall]()
         while let open = remaining.range(of: "<tool_call>") {
+            guard clean(remaining[..<open.lowerBound]) else { return (text, calls, "Incomplete tool delimiter") }
             text += String(remaining[..<open.lowerBound])
             remaining = remaining[open.upperBound...]
             guard let close = remaining.range(of: "</tool_call>") else {
@@ -53,13 +58,8 @@ enum QwenTextResponse {
             if let error = parsed.validationError { return (text, calls, error) }
         }
         // A prefix of a tool tag or a stray delimiter is incomplete, never final text.
-        let tail = String(remaining)
-        guard !tail.contains("<tool"), !tail.contains("</tool"),
-              !tail.contains("<function"), !tail.contains("</function"),
-              !tail.contains("<parameter"), !tail.contains("</parameter") else {
-            return (text, calls, "Incomplete tool delimiter")
-        }
-        text += tail
+        guard clean(remaining) else { return (text, calls, "Incomplete tool delimiter") }
+        text += remaining
         return (text, calls, nil)
     }
 

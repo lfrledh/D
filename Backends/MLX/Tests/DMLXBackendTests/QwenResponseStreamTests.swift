@@ -93,6 +93,30 @@ struct QwenResponseStreamTests {
         }
     }
 
+    @Test func thoughtResumesOnlyAfterAnUnambiguousClosedControlBlock() throws {
+        var f = Feed(thinking: true)
+        try f.scalarTokens("before<tool_call>arg</tool_call>after<")
+        try f.token(close)
+        try f.text("ok")
+        let response = try f.finish()
+        #expect(response.reasoningText == "beforeafter<")
+        let preview = f.events.compactMap { item -> String? in
+            if case .textPartial(_, let thought, _) = item { return thought }
+            return nil
+        }.joined()
+        #expect(preview == response.reasoningText)
+        var bad = Feed(thinking: false, tools: [tool])
+        try bad.text("<tool_call><function=sum><parameter=value>")
+        try bad.token(open)
+        try bad.scalarTokens("argument")
+        try bad.token(close)
+        try bad.text("</parameter></function></tool_call>")
+        let rejected = try bad.finish(tools: [tool])
+        #expect(rejected.finishReason == .incomplete && rejected.reasoningText == nil && bad.output.isEmpty)
+        let malformed = "<parameter=value>arg</parameter><tool_call><function=sum><parameter=value>1</parameter></function></tool_call>"
+        #expect(QwenTextResponse.parseFinal(malformed, tools: [tool]).error != nil)
+    }
+
     @Test func splitControlBlocksNeverEnterThoughtPreviewOrFinalThought() throws {
         for block in ["<tool_call>secret</tool_call>", "<|im_end|>", "<think>hidden", "<function=test>"] {
             var feed = Feed(thinking: true)

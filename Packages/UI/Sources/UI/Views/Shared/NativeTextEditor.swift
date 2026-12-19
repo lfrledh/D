@@ -96,6 +96,16 @@ struct NativeTextEditor: NSViewRepresentable {
         // Match the native 6-point insets and default 5-point line-fragment padding.
         // This is a measurement only: no authoritative text, selection or Undo mutation.
         let measured = text.isEmpty || text.hasSuffix("\n") ? text + " " : text
+        let availableWidth = max(1, width - 22)
+        // A finite layout gives a positive witness only. If it does not
+        // actually cross the cap, use the original complete measurement.
+        // Never reuse a prefix after an edit in the same paragraph.
+        if (measured as NSString).length > 2048 && range.upperBound.isFinite {
+            let probe = (measured as NSString).boundingRect(
+                with: NSSize(width: availableWidth, height: range.upperBound + 2 * font.pointSize),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+            if ceil(probe.height) + 12 >= range.upperBound { return range.upperBound }
+        }
         let bounds = (measured as NSString).boundingRect(
             with: NSSize(width: max(1, width - 22), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
@@ -298,8 +308,9 @@ struct NativeTextEditor: NSViewRepresentable {
             editor.isEditable = isEditable
             guard !editor.string.utf8.elementsEqual(value.utf8) else { return }
             let requested = min(editor.selectedRange().location, value.utf16.count)
-            let cursor = ([value.startIndex] + value.indices + [value.endIndex])
-                .map { $0.utf16Offset(in: value) }.last { $0 <= requested } ?? 0
+            let bridged = value as NSString
+            let cursor = requested == bridged.length ? requested :
+                bridged.rangeOfComposedCharacterSequence(at: requested).location
             replacing = true
             editor.string = value
             editor.setSelectedRange(NSRange(location: cursor, length: 0))
