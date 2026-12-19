@@ -387,6 +387,10 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               let next = selecting(operationID: operationID, modelID: modelID, preserveHistorical: false) else {
             throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
         }
+        return try preparedSelection(next)
+    }
+
+    private func preparedSelection(_ next: QuickCreationState) throws -> @MainActor () -> Bool {
         try validateSelection(next)
         try Task.checkCancellation()
         let generation = editGeneration, revision = diskRevision
@@ -711,6 +715,43 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         public let modelID: String
         public let created: Bool
         public let savePending: Bool
+    }
+
+    /// The model picker for a confirmed chat transfer must not bind or publish
+    /// the currently visible (possibly still unbound) canvas draft first.
+    public func prepareImageTransfer(_ text: String, operationID: String,
+                                     modelID: String) throws -> @MainActor () -> Bool {
+        guard acceptsSettings, category == .image, !modelID.isEmpty,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              WorkflowModelRoutes.isImage(operationID),
+              WorkflowModelRoutes.permitsSelection(operationID: operationID, modelID: modelID),
+              let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
+              definition.fields.contains(where: { $0.id == "promptText" }) else {
+            throw WorkflowIssue("Destination changed", code: "refinement.shell.targetChanged")
+        }
+        var next = state
+        var candidate = blankDraft(definition, modelID: modelID, id: UUID().uuidString)
+        if let original = draft, original.node.operationID == operationID {
+            candidate.id = original.id
+            candidate.node.id = original.node.id
+        }
+        if let original = draft, original.node.operationID == operationID,
+           original.node.parameters["modelID"] == .text(modelID),
+           let index = next.drafts.firstIndex(where: { $0.id == original.id }),
+           canFill(original, blank: candidate) {
+            candidate.node.parameters["promptText"] = .text(text)
+            next.drafts[index] = candidate
+        } else {
+            candidate.node.parameters["promptText"] = .text(text)
+            candidate.id = UUID().uuidString; candidate.node.id = UUID()
+            next.drafts.append(candidate)
+        }
+        var navigation = state.navigation ?? navigationFromExistingDrafts()
+        navigation.selected = .image
+        navigation.lastDrafts[QuickCategory.image.rawValue] = candidate.id
+        next.navigation = navigation
+        next.selectedDraftID = candidate.id
+        return try preparedSelection(next)
     }
 
     /// Synchronous compare-and-apply. Never attach a previous draft's private

@@ -74,7 +74,17 @@ struct DApp: App {
                             .font(.title2)
                         WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).textSelection(.enabled).multilineTextAlignment(.center)
                         Button(bootstrap.languageStore.text("workbench.startup.retry", fallback: "—")) { bootstrap.requestStart() }.buttonStyle(.glassProminent)
+                        if bootstrap.canCopyProjectAfterLibraryFailure {
+                            Button(bootstrap.languageStore.text("refinement.shell.project", fallback: "—") + " · " +
+                                   bootstrap.languageStore.text("common.action.duplicate", fallback: "—")) {
+                                Task { await bootstrap.copyProjectAfterLibraryFailure() }
+                            }
+                            if let message = bootstrap.startupCopyMessage {
+                                Text(verbatim: message).textSelection(.enabled)
+                            }
+                        }
                     }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .disabled(bootstrap.copyingStartupProject)
                 } else {
                     ProgressView(bootstrap.languageStore.text("workbench.startup.preparing", fallback: "—"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

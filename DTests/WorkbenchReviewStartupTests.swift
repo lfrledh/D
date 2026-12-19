@@ -144,6 +144,7 @@ struct WorkbenchReviewStartupTests {
         })
         await bootstrap.start()
         #expect(authorizations == 1 && bootstrap.model == nil && bootstrap.startupError != nil)
+        #expect(!bootstrap.canCopyProjectAfterLibraryFailure)
         try FileManager.default.removeItem(at: library)
         try FileManager.default.createSymbolicLink(at: library, withDestinationURL: fixture.parent)
         await bootstrap.start()
@@ -185,6 +186,7 @@ struct WorkbenchReviewStartupTests {
         await bootstrap.start()
         await bootstrap.start()
         #expect(bootstrap.startupError?.reason.contains("Review startup refused") == true)
+        #expect(!bootstrap.canCopyProjectAfterLibraryFailure)
         #expect(bootstrap.model == nil && bootstrap.quickModel == nil && bootstrap.quick == nil)
         #expect(bootstrap.libraryModel == nil && bootstrap.sharedLibrary == nil && bootstrap.nodeTags == nil)
     }

@@ -105,6 +105,15 @@ struct ChatMessageClarityTests {
         s.messages = [user, m]; s.attempts = [a]; s.selectedLeafID = m.id
         return (s, m, a)
     }
+    @Test func invisibleThoughtDoesNotProduceARecordedDisclosure() {
+        let (_, message, original) = fixture()
+        var attempt = original
+        let controls = "\n\t \u{0000}\u{001B}\u{200B}\u{2066}"
+        attempt.response = .init(rawText: controls, reasoningText: controls, finishReason: .incomplete)
+        let content = ChatMessageContent(message: message, attempt: attempt, onPreview: { _ in })
+        #expect(content.recordedReasoning == nil)
+        #expect(content.attempt?.response?.reasoningText == controls)
+    }
     @Test func commandRejectsIdentityChangesButReadsAdvancingStream() {
         var (s, m, a) = fixture()
         let capture = ChatMessageCommandTarget(session: s, message: m, attempt: a)
@@ -386,6 +395,54 @@ struct ChatMessageClarityTests {
         guarded.action?(); #expect(executed.isEmpty && !guarded.isCurrent())
         valid = true; guarded.action?(); #expect(executed == ["copy"])
     }
+    @Test func answerActionsRejectInspectionBytesButLeaveTranscriptReadable() throws {
+        let (session, message, original) = fixture()
+        let selected = try #require(session.selectedAnswer(messageID: message.id))
+        @MainActor func check(_ attempt: ChatAttempt) {
+            #expect(!attempt.permitsAnswerUse)
+            #expect(ChatMessageContent.answerText(message: message, attempt: attempt, selectedAnswer: nil).isEmpty)
+            #expect(ChatMessageContent.answerText(message: message, attempt: attempt, selectedAnswer: selected).isEmpty)
+            let view = ChatMessageContent(message: message, attempt: attempt, onPreview: { _ in })
+            #expect(view.primaryText == attempt.answerBody)
+            #expect(ChatChannelPresentation(attempt).rawText == original.rawText)
+        }
+        for cause in [WorkflowLanguageEnd.Cause.inputIntegrity, .cleanupUnconfirmed, .unknown] {
+            var value = original
+            value.languageEnd = .init(cause)
+            check(value)
+            value.response = nil
+            check(value)
+        }
+        var value = original
+        value.response = .init(rawText: value.rawText, finalText: "prefix", finishReason: .incomplete)
+        check(value)
+        value.response = .init(rawText: value.rawText, finalText: "prefix", finishReason: .toolCalls)
+        check(value)
+        value.response = .init(rawText: value.rawText, finalText: "prefix",
+                               toolCalls: [.init(id: "call", name: "lookup", arguments: [:])], finishReason: .stop)
+        check(value)
+        value.response = nil
+        value.status = .running
+        check(value)
+        value.status = .saving
+        check(value)
+    }
+
+    @Test func answerActionsKeepPermittedPartialAndLegacyText() {
+        let (session, message, original) = fixture()
+        let user = session.messages[0]
+        #expect(ChatMessageContent.answerText(message: user, attempt: nil, selectedAnswer: nil) == user.text)
+        #expect(ChatMessageContent.answerText(message: message, attempt: original,
+            selectedAnswer: session.selectedAnswer(messageID: message.id)) == "answer")
+        var value = original
+        value.status = .partial
+        value.response = .init(rawText: value.rawText, finalText: "partial", finishReason: .length)
+        #expect(ChatMessageContent.answerText(message: message, attempt: value, selectedAnswer: nil) == "partial")
+        value.response = nil
+        value.rawText = "legacy plain text"
+        #expect(ChatMessageContent.answerText(message: message, attempt: value, selectedAnswer: nil) == value.rawText)
+    }
+
     @Test func displayedManualCopyAndOriginalOutputStaySeparate() throws {
         var (s, m, a) = fixture()
         let revision = ChatTextRevision(messageID: m.id, text: "Edited é 👩🏽‍🎨")

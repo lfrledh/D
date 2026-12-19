@@ -3632,7 +3632,7 @@ extension ProjectStore {
             if case .beforeManifest = point { try Task.checkCancellation() }
         }
         do {
-            try commitWorkflow(archive, assets: assets, checkpoint: checkpoint)
+            try commitWorkflow(archive, assets: assets, verifyingCollection: item.destination, checkpoint: checkpoint)
         } catch {
             // Reconcile only our renamed manifest. editableWorkflow verifies the
             // exact pending bytes, retries directory sync and verifies the snapshot.
@@ -4174,6 +4174,7 @@ extension ProjectStore {
     }
 
     private func commitWorkflow(_ archive: WorkflowArchive, assets: [ProjectAsset],
+                                verifyingCollection destination: WorkflowAssetReference? = nil,
                                 checkpoint: (@Sendable (WorkflowStoreCheckpoint) throws -> Void)? = nil) throws {
         var archive = archive
         if archive.containerSubmissions != nil || archive.assetCollection != nil || archive.collectionRequests != nil { archive.version = 4 }
@@ -4195,14 +4196,34 @@ extension ProjectStore {
         let previous = manifest.workflowSnapshot
         var candidate = manifest; candidate.workflowSnapshot = pointer; candidate.assets = assets
         try checkpoint?(.beforeManifest)
-        let newAssets: [ProjectAsset]
+        // Registration is a second commit. Its dependency closure can already be
+        // in the manifest and must still match the precise retained versions.
+        var verify = [UUID: WorkflowAssetReference]()
         if assets.count > manifest.assets.count {
             let known = Set(manifest.assets.map(\.id))
-            newAssets = assets.filter { !known.contains($0.id) }
-        } else { newAssets = [] }
+            for asset in assets where !known.contains(asset.id) {
+                guard let ref = archive.assets.first(where: { $0.reference.assetID == asset.id })?.reference else {
+                    throw ProjectStoreError.externalModification
+                }
+                verify[asset.id] = ref
+            }
+        }
+        if let destination {
+            var queue = [destination], visited = Set<WorkflowAssetReference>()
+            while let ref = queue.popLast() {
+                guard visited.insert(ref).inserted else { continue }
+                guard visited.count <= 128, let record = archive.assets.first(where: { $0.reference == ref }),
+                      verify[ref.assetID].map({ $0 == ref }) ?? true else {
+                    throw ProjectStoreError.externalModification
+                }
+                verify[ref.assetID] = ref
+                queue.append(contentsOf: record.parents)
+            }
+        }
         try commit(candidate, beforeRename: {
-            for asset in newAssets {
-                guard let reference = archive.assets.first(where: { $0.reference.assetID == asset.id })?.reference,
+            for (id, reference) in verify {
+                if destination != nil { try Task.checkCancellation() }
+                guard let asset = assets.first(where: { $0.id == id }),
                       let format = WorkflowMediaFormat.descriptor(asset.mediaType),
                       Self.workflowHash(try readAssetData(asset, limit: format.maximumBytes)) == reference.sha256 else {
                     throw ProjectStoreError.externalModification

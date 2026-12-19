@@ -338,8 +338,22 @@ struct LowMemoryWorkflowTests {
         let attemptID = try #require(chat.selectedSession?.attempts.last?.id)
         let partial = try #require(try await store.workflowAssets(forStepID: attemptID).first)
         #expect(chat.selectedSession?.attempts.last?.rawText == "preserved partial")
+        let firstPreview = chat.thoughtPreview
+        let lateThought = service.languageThoughtPreviewChanged
+        let latePhase = service.languageReasoningChanged
+        let restart = service.languageRetryStarted
+        service.languageRetryStarted = { [weak chat] step in
+            restart(step)
+            guard let chat else { Issue.record("Missing chat owner"); return }
+            #expect(step == attemptID && chat.thoughtPreview !== firstPreview)
+            lateThought(step, "old submission")
+            latePhase(step, true)
+            #expect(firstPreview.text.isEmpty && chat.thoughtPreview.text.isEmpty)
+            #expect(chat.displayPhase == .preparing)
+        }
         #expect(owner.resolvePressureRetry(proposalID: proposal.id, entryToken: proposal.record.submissionID, retry: true))
         await chat.waitForCompletion()
+        #expect(chat.thoughtPreview !== firstPreview)
         let attempt = try #require(chat.selectedSession?.attempts.last)
         #expect(attempt.status == .completed && attempt.rawText == "fixture output")
         #expect(attempt.executionRecords?.count == 2)

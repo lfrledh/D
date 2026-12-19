@@ -944,6 +944,18 @@ struct ChatTests {
         await copy.load()
         #expect(copy.selectedSession?.attempts.first?.executionRecords == source.executionRecords)
         #expect(copy.selectedSession?.attempts.first?.languageEnd == source.languageEnd)
+        let restored = try #require(copy.selectedSession)
+        let body = try #require(source.response?.finalText)
+        #expect(!body.isEmpty && restored.attempts.first?.answerBody == body)
+        let exports = try [
+            copy.exportSelectedPath(sessionID: fork, markdown: false),
+            copy.exportSelectedPath(sessionID: fork),
+            ChatInterchange.exportHTML(session: restored, leafID: source.assistantMessageID)
+        ]
+        for text in exports {
+            #expect(text.contains("origin"))
+            #expect(!text.contains(body))
+        }
         #expect(throws: WorkflowIssue.self) { try copy.quoteSource(kind: .message, id: source.assistantMessageID, sessionID: fork) }
         #expect(throws: WorkflowIssue.self) { try copy.adoptAnswer(source.assistantMessageID, text: "manual", sessionID: fork) }
         #expect(throws: WorkflowIssue.self) { try copy.contextPreview(sessionID: fork) }

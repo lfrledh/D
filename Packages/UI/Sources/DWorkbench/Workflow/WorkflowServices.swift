@@ -118,8 +118,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         lastLanguageContent?.id == stepID ? lastLanguageContent?.content : nil
     }
     public var languageContentChanged: @MainActor (UUID, WorkflowLanguageContent) -> Void = { _, _ in }
-    /// A stage transition, never the private reasoning text or an estimated token count.
+    /// Cumulative text from the independent reasoning channel, for live display only.
     public var languageThoughtPreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
+    /// A stage transition, never the private reasoning text or an estimated token count.
     public var languageReasoningChanged: @MainActor (UUID, Bool) -> Void = { _, _ in }
     public var languagePreviewChanged: @MainActor (UUID, String) -> Void = { _, _ in }
     public var languageRetryStarted: @MainActor (UUID) -> Void = { _ in }
@@ -538,16 +539,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         } else { false }
         let collectionStarted = ContinuousClock.now
         let display = Task { @MainActor [weak self] in
-            var reasoning = false
+            var reasoning = false, hasThought = false
             while !Task.isCancelled {
                 let snapshot = await collector.snapshot()
                 guard !Task.isCancelled, self?.activity.current?.requestID == request.id else { return }
-                if showThought, displayedThought != snapshot.reasoningRevision,
-                   let value = snapshot.partialResponse?.reasoningText {
+                if showThought, displayedThought != snapshot.reasoningRevision {
                     displayedThought = snapshot.reasoningRevision
-                    self?.languageThoughtPreviewChanged(request.id, value)
+                    if let value = snapshot.thoughtPreview {
+                        hasThought = true
+                        self?.languageThoughtPreviewChanged(request.id, value)
+                    }
                 }
-                let thinking = showThought && snapshot.text.isEmpty && snapshot.partialResponse?.reasoningText?.isEmpty == false
+                let thinking = hasThought && !WorkflowEventCollector.hasVisibleText(snapshot.text)
                 if thinking != reasoning {
                     reasoning = thinking
                     self?.activity.observeReasoning(thinking, requestID: request.id)
@@ -580,7 +583,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         // Flush the last prefix even for failure/cancellation, before caller persistence.
         let final = await collector.snapshot()
         let text = final.text
-        if showThought, final.reasoningRevision != displayedThought, let value = final.partialResponse?.reasoningText {
+        if showThought, final.reasoningRevision != displayedThought, let value = final.thoughtPreview {
             languageThoughtPreviewChanged(request.id, value)
         }
         languagePreview = text

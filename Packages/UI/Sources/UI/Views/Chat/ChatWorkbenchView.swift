@@ -1965,7 +1965,7 @@ struct ChatWorkbenchView: View {
             let owner = chat.state.sessions.first { $0.id == session.id } ?? session
             return (owner, chat.transcriptAttempt(message.attemptID, in: owner))
         }
-        @MainActor func displayedText() -> String {
+        @MainActor func currentActionText() -> String {
             let (owner, current) = currentValues()
             return ChatMessageContent.answerText(message: message, attempt: current, selectedAnswer: owner.selectedAnswer(messageID: message.id))
         }
@@ -1978,7 +1978,11 @@ struct ChatWorkbenchView: View {
             selectedAnswer: session.selectedAnswer(messageID: message.id))
         let canAdopt = session.contextChoices?.deletedAt == nil && ChatContextCommands.canAdopt(attempt, in: chat)
         var result: [ChatActionMenuItem] = [
-            .init(id: "copy", title: CommonText.copy.text(language)) { copy(displayedText()) },
+            .init(id: "copy", title: CommonText.copy.text(language), enabled: !answerText.isEmpty) {
+                let text = currentActionText()
+                guard !text.isEmpty else { return }
+                copy(text)
+            },
             .init(id: "details", title: CommonText.details.text(language)) { let (owner, current) = currentValues(); present(.message(owner, message, current)) },
             .init(id: "favorite", title: favorite ? newLabel("unfavorite") : CommonText.favorite.text(language)) {
                 changeMessageChoice(session: session) { value in
@@ -2026,7 +2030,7 @@ struct ChatWorkbenchView: View {
             if let onImagePrompt, canAdopt, attempt?.status == .completed,
                attempt?.languageEnd?.interrupted != true, !answerText.isEmpty {
                 result.append(.init(id: "transfer-image", title: workflowText(language, "chat.transfer.imageTitle")) {
-                    guard stillCurrent(true), displayedText() == answerText else { return }
+                    guard stillCurrent(true), currentActionText() == answerText else { return }
                     onImagePrompt(answerText, message.id)
                 })
             }
@@ -2034,15 +2038,19 @@ struct ChatWorkbenchView: View {
                 openSources(messageID: message.id, sessionID: session.id, attemptID: message.attemptID)
             })
             result += [
-                .init(id: "speak", title: CommonText.readAloud.text(language), enabled: chat.speechPlaybackState == .idle) {
-                    perform(sessionID: session.id) { try chat.speech.speak(displayedText()) }
+                .init(id: "speak", title: CommonText.readAloud.text(language), enabled: !answerText.isEmpty && chat.speechPlaybackState == .idle) {
+                    let text = currentActionText()
+                    guard !text.isEmpty else { return }
+                    perform(sessionID: session.id) { try chat.speech.speak(text) }
                 },
                 .init(id: "adopt", title: clarity("editAnswer"), enabled: canAdopt) {
+                    guard stillCurrent(true), !answerText.isEmpty else { return }
                     present(.edit(ChatEdit(kind: .answer, sessionID: session.id, messageID: message.id, text: answerText)))
                 }
             ]
             if let attempt, attempt.status != .completed {
                 result.append(.init(id: "adopt-partial", title: newLabel("adoptPartial"), enabled: canAdopt, help: label("adoptPartialHelp", "")) {
+                    guard stillCurrent(true) else { return }
                     perform(sessionID: session.id) { try ChatContextCommands.adopt(attempt.answerBody, messageID: message.id, sessionID: session.id, in: chat, origin: .partialAccepted) }
                 })
             }

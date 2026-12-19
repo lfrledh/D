@@ -72,6 +72,20 @@ public struct ChatSelectedAnswer: Sendable, Equatable {
     public let importedSource: ChatImportedSource?
 }
 
+extension ChatMessage {
+    /// Transcript actions may use a permitted partial or legacy body without
+    /// adopting it as an asset. Inspection still has access to the original.
+    public func textForUse(attempt: ChatAttempt?, selectedAnswer: ChatSelectedAnswer?) -> String {
+        if role == .user { return text }
+        if let attemptID {
+            guard let attempt, attempt.id == attemptID, attempt.assistantMessageID == id,
+                  attempt.permitsAnswerUse else { return "" }
+            return selectedAnswer?.text ?? attempt.answerBody
+        }
+        return selectedAnswer?.text ?? text
+    }
+}
+
 extension ChatSession {
     public func selectedAnswer(messageID: UUID) -> ChatSelectedAnswer? {
         guard let message = messages.first(where: { $0.id == messageID && $0.role == .assistant }) else { return nil }

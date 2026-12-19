@@ -123,6 +123,69 @@ public actor ModelLibrary {
     private var copyKnownDirectories: [String: ModelFileIdentity] = [:]
     private static let chunkBytes: UInt64 = 16 * 1024 * 1024
 
+    private static let invalidIndex = ModelLibraryError.integrity("模型库索引版本无效或记录重复，原文件已保留。", presentationCode: "model.failure.libraryIndexInvalid")
+
+    // encodeIfPresent drops explicit nulls. Accept that only for known optional
+    // fields at their own level, never for a future field whose value is null.
+    private static let nullableStartupFields: [[String]: Set<String>] = [
+        []: ["rootBookmark", "rootURL", "rootIdentity", "rootVolumeUUID", "rootDeviceBeforeRemount",
+             "downloadCredentialBookmark", "downloadCredentialAccount", "downloads", "queueState"],
+        ["localPublication"]: ["stagePath"],
+        ["records"]: ["bookmark", "foreignGrant", "recipeIdentity", "precedingRecipeIdentity", "needsWanTokenizerUpgrade",
+                      "verifiedDirectories", "verifiedRoot", "localSourceRoots", "publicationRoot", "control",
+                      "deletion", "retiredLocations"],
+        ["records", "record"]: ["error", "errorCode", "errorArguments", "spaceFailure", "locationIssue", "directory"],
+        ["records", "retiredLocations"]: ["root"],
+        ["records", "control"]: ["downloadOwner", "parentResourceID", "executionRevision", "retryNotBefore",
+                                 "automaticRegistrationRevoked", "preparationRecipe", "weightPreparationConsent",
+                                 "executionCopyID", "requiredPaths", "requiresTokenizerUpgrade", "lastVerified", "lastAccessCheck"],
+        ["records", "control", "events"]: ["date", "result"],
+        ["downloads"]: ["earliestRetry", "error", "errorCode", "errorArguments", "spaceFailure",
+                        "firstError", "firstErrorCode", "firstErrorArguments", "firstSpaceFailure",
+                        "postActionError", "postActionErrorCode", "postActionErrorArguments", "createdAt",
+                        "acquisitionSnapshot", "completedAt", "preparationConsent", "preparationRunning", "preparedResourceID"],
+        ["downloads", "acquisitionSnapshot", "disclosure", "components"]: ["license"],
+        ["downloads", "acquisitionSnapshot", "disclosure", "components", "sources"]: ["revision", "sha256"]
+    ]
+
+    // Codable ignores extra fields. Before recovery can publish a new index,
+    // require every input key to survive decoding, including inside each array
+    // element. Legacy omissions may gain defaults and dictionaries keep their
+    // own keys. Do not compare scalar values via NSNumber (UInt64, dates).
+    private static func decodeForStartup<T: Codable>(_ type: T.Type, from data: Data) throws -> T {
+        let value = try JSONDecoder().decode(type, from: data)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let encoded = try encoder.encode(value)
+        if encoded == data { return value }
+
+        func retainsFields(_ input: Any, _ output: Any, path: [String]) -> Bool {
+            if let fields = input as? [String: Any] {
+                guard let known = output as? [String: Any] else { return false }
+                for (key, child) in fields {
+                    guard let other = known[key] else {
+                        guard child is NSNull, nullableStartupFields[path]?.contains(key) == true else { return false }
+                        continue
+                    }
+                    guard child is [String: Any] || child is [Any] else { continue }
+                    // Both publication journals embed the same StoredRecord as the index.
+                    let journalRecord = type != DiskState.self && path.count == 1 && key == "record"
+                    let childPath = journalRecord ? ["records"] : path + [key]
+                    guard retainsFields(child, other, path: childPath) else { return false }
+                }
+            } else if let items = input as? [Any] {
+                guard let known = output as? [Any], known.count == items.count else { return false }
+                for (item, other) in zip(items, known) where !retainsFields(item, other, path: path) { return false }
+            }
+            return true
+        }
+        let root = type == DiskState.self ? [] : [type == LocalPublication.self ? "localPublication" : "preparedPublication"]
+        guard try retainsFields(JSONSerialization.jsonObject(with: data), JSONSerialization.jsonObject(with: encoded), path: root) else {
+            throw invalidIndex
+        }
+        return value
+    }
+
     public init(stateDirectory: URL, wanPreparation: (@Sendable (URL, URL) async throws -> Void)? = nil, acePreparation: (@Sendable (URL, URL) async throws -> Void)? = nil) async throws {
         try await self.init(stateDirectory: stateDirectory, catalog: ModelCatalog.entries(), wanPreparation: wanPreparation, acePreparation: acePreparation)
     }
@@ -154,15 +217,15 @@ public actor ModelLibrary {
         self.now = now; self.sleepUntil = sleepUntil; self.checkpoint = checkpoint; self.credentialServices = credentialServices
         let originalIndex = try Self.exists("index.json", in: directory) ? directory.read("index.json", maximum: 32 * 1024 * 1024) : nil
         if let originalIndex {
-            disk = try JSONDecoder().decode(DiskState.self, from: originalIndex)
+            disk = try Self.decodeForStartup(DiskState.self, from: originalIndex)
             guard [1, 2].contains(disk.schemaVersion), Set(disk.records.map(\.record.id)).count == disk.records.count else {
-                throw ModelLibraryError.integrity("模型库索引版本无效或记录重复，原文件已保留。", presentationCode: "model.failure.libraryIndexInvalid")
+                throw Self.invalidIndex
             }
         } else { disk = DiskState() }
         // A local publication survives an index-write failure. Recover only the
         // exact library-owned journal, never scan/adopt arbitrary model folders.
         if try Self.exists("local-publication.json", in: directory) {
-            let pending = try JSONDecoder().decode(LocalPublication.self, from: directory.read("local-publication.json", maximum: 32 * 1024 * 1024)).record
+            let pending = try Self.decodeForStartup(LocalPublication.self, from: directory.read("local-publication.json", maximum: 32 * 1024 * 1024)).record
             guard pending.record.storage == .managed, pending.publicationRoot != nil else {
                 throw ModelLibraryError.integrity("Invalid local model publication recovery record.", presentationCode: "model.failure.localRecoveryInvalid")
             }
@@ -172,7 +235,7 @@ public actor ModelLibrary {
         // unavailable destination must not prevent unrelated inventory from opening.
         var pendingPreparedID: ModelID?
         if try Self.exists("prepared-publication.json", in: directory) {
-            let pending = try JSONDecoder().decode(PreparedPublication.self,
+            let pending = try Self.decodeForStartup(PreparedPublication.self,
                 from: directory.read("prepared-publication.json", maximum: 32 * 1024 * 1024))
             guard pending.record.record.storage == .external, pending.record.publicationRoot != nil,
                   pending.record.control?.role == .execution else { throw ModelLibraryError.integrity("Invalid prepared publication recovery record.", presentationCode: "model.failure.preparedRecoveryInvalid") }
@@ -3300,7 +3363,7 @@ extension ModelLibrary {
         defer { withExtendedLifetime(read) {} }
         let entry = try entry(for: id)
         let job = Task.detached {
-            guard try read.source.verify(entry.files) == original.verifiedFiles else {
+            guard try read.source.verifyInstallation(entry, files: entry.files) == original.verifiedFiles else {
                 throw ModelLibraryError.integrity("Installation changed.", presentationCode: "model.failure.selectedFolderChanged")
             }
             try read.library.validateAuthority()

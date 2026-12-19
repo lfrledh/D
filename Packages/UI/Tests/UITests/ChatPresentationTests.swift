@@ -82,6 +82,14 @@ private final class ChatPresentationMemorySettings: UserDefaults, @unchecked Sen
 
 private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")!
 
+@MainActor private final class HeightReadProbe: NSTextView {
+    private(set) var stringReads = 0
+    override var string: String {
+        get { stringReads += 1; return super.string }
+        set { super.string = newValue }
+    }
+}
+
 // Native focus and update probes are process-wide, so these host tests cannot overlap.
 @Suite("Chat presentation boundaries", .serialized)
 @MainActor struct ChatPresentationTests {
@@ -153,6 +161,36 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         coordinator.update(editor, value: replacement, isEditable: true, onEdit: { _ in })
         #expect(editor.string.utf8.elementsEqual(replacement.utf8))
         #expect(copy.utf8.elementsEqual(text.utf8))
+    }
+
+    @Test func longDraftHeightAfterNativeEditMatchesStringMeasurement() throws {
+        let editor = HeightReadProbe(frame: NSRect(x: 0, y: 0, width: 560, height: 160))
+        let coordinator = NativeTextEditor.Coordinator()
+        let storage = try #require(editor.textStorage)
+        let clock = ContinuousClock()
+        editor.font = .systemFont(ofSize: 17)
+        let narrow = String(repeating: "\u{200b}", count: 4096)
+        let long = String(repeating: "中文x", count: 149_790)
+        for (draft, suffix) in [(long, ""), (narrow, ""), (narrow, "\n")] {
+            editor.string = draft + suffix
+            _ = coordinator.fittedHeight(editor, width: 560, range: 30...160)
+            storage.replaceCharacters(in: NSRange(location: draft.utf16.count, length: 0), with: "界")
+            let selection = editor.selectedRange()
+            let before = coordinator.heightMeasurements
+            let reads = editor.stringReads
+            var height: CGFloat = 0
+            let elapsed = clock.measure {
+                height = coordinator.fittedHeight(editor, width: 560, range: 30...160)
+            }
+            let delta = editor.stringReads - reads
+            let expected = draft + "界" + suffix
+            print("R5_HEIGHT bytes=\(expected.utf8.count) stringReads=\(delta) elapsed=\(elapsed)")
+            #expect(coordinator.heightMeasurements == before + 1)
+            #expect(editor.selectedRange() == selection)
+            #expect(editor.string.utf8.elementsEqual(expected.utf8))
+            let font = editor.font ?? .preferredFont(forTextStyle: .body)
+            #expect(height == NativeTextEditor.fittedHeight(text: expected, font: font, width: 560, range: 30...160))
+        }
     }
 
     @Test func longSingleParagraphHeightAndUTF16Selection() {

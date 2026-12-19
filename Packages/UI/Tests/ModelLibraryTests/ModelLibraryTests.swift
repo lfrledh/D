@@ -121,6 +121,103 @@ struct ModelLibraryTests {
         try await library.shutdown()
     }
 
+    @Test func projectCopyDoesNotNeedTheMissingCatalogDefinition() async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let source = f.root.appendingPathComponent("Original.dproject")
+        let target = f.root.appendingPathComponent("Recovered.dproject")
+        let project = try await ProjectStore.create(at: source, name: "Original")
+        let saved = try await project.saveDraft(.init(prompt: "保留原稿"))
+        try await project.close()
+        let manifest = source.appendingPathComponent(ProjectStore.manifestFilename)
+        let before = try Data(contentsOf: manifest)
+        do {
+            let library = try await f.library()
+            _ = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+            try await library.shutdown()
+        }
+        let file = f.state.appendingPathComponent("index.json")
+        let index = try Data(contentsOf: file)
+        let other = ModelCatalogEntry(id: "other", title: "Other", repository: f.entry.repository,
+            revision: f.entry.revision, files: f.entry.files, imageProfile: .flux2Klein)
+        do {
+            _ = try await ModelLibrary(stateDirectory: f.state, catalog: [other])
+            Issue.record("A different catalog ID must not take over the installation")
+        } catch let error as ModelLibraryError {
+            #expect(error.presentation.code == "model.failure.modelIndexMismatch")
+        }
+        try await ProjectBackup.copyReadOnlyProject(at: source, to: target)
+        let copy = try await ProjectStore.open(at: target)
+        let recovered = await copy.snapshot()
+        #expect(recovered.id == saved.id && recovered.instanceID != saved.instanceID)
+        #expect(recovered.draft == saved.draft)
+        try await copy.close()
+        #expect(try Data(contentsOf: manifest) == before)
+        #expect(try Data(contentsOf: file) == index)
+    }
+
+    @Test(arguments: ["known", "catalogID", "index", "stored", "record", "control", "download", "snapshot"])
+    func openingAnUnrecognizedIndexPreservesItsBytes(change: String) async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let task: ModelDownloadTask
+        do {
+            let library = try await f.library()
+            try await library.configureRoot(at: f.destination)
+            task = try await library.enqueueDownloads([f.entry.id], startIfIdle: false)[0]
+            try await library.shutdown()
+        }
+        let file = f.state.appendingPathComponent("index.json")
+        var index = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var records = try #require(index["records"] as? [[String: Any]])
+        var downloads = try #require(index["downloads"] as? [[String: Any]])
+        var record = try #require(records[0]["record"] as? [String: Any])
+        var control = try #require(records[0]["control"] as? [String: Any])
+        var snapshot = try #require(downloads[0]["acquisitionSnapshot"] as? [String: Any])
+        // Omitted fields, explicit optional nulls and arbitrary argument keys are legal.
+        record.removeValue(forKey: "registrationState")
+        index["downloadCredentialBookmark"] = NSNull()
+        record["directory"] = NSNull()
+        control["lastAccessCheck"] = NSNull()
+        downloads[0]["completedAt"] = NSNull()
+        downloads[0]["errorArguments"] = ["future": "diagnostic"]
+        switch change {
+        case "known": break
+        case "catalogID": record["catalogID"] = "absent-from-fixture"
+        case "index": index["future"] = NSNull()
+        case "stored": records[0]["future"] = true
+        case "record": record["future"] = ["version": 3]
+        case "control": control["future"] = 1
+        case "download": downloads[0]["future"] = "policy"
+        case "snapshot": snapshot["future"] = []
+        default: Issue.record("Invalid fixture"); return
+        }
+        records[0]["record"] = record
+        records[0]["control"] = control
+        downloads[0]["acquisitionSnapshot"] = snapshot
+        index["records"] = records
+        index["downloads"] = downloads
+        let original = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted])
+        try original.write(to: file)
+        if change == "known" {
+            let library = try await f.library()
+            let state = await library.snapshot()
+            #expect(state.downloads.first?.id == task.id)
+            #expect(state.resources.first?.id == task.resourceID)
+            #expect(state.downloads.first?.errorArguments?["future"] == "diagnostic")
+            try await library.shutdown()
+            return
+        }
+        do {
+            _ = try await f.library()
+            Issue.record("Opened an unrecognized model index")
+        } catch let error as ModelLibraryError {
+            let expected = change == "catalogID" ? "model.failure.modelIndexMismatch" : "model.failure.libraryIndexInvalid"
+            #expect(error.presentation.code == expected)
+        }
+        #expect(try Data(contentsOf: file) == original)
+    }
+
     @Test(arguments: ["owner.json", "library.lock"])
     func detachedAuthorityCannotDeleteManagedContents(file: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }

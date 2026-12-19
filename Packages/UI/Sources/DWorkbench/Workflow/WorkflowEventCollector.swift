@@ -4,6 +4,16 @@ import Foundation
 /// Owns authoritative deltas away from MainActor. The display pulls a cumulative
 /// snapshot, never a lossy token stream; only one latest snapshot is retained.
 actor WorkflowEventCollector {
+    // Leading template whitespace and invisible controls alone do not start
+    // a display channel. Never trim or rewrite the authoritative response.
+    static func hasVisibleText(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let properties = scalar.properties
+            return !properties.isWhitespace && !properties.isDefaultIgnorableCodePoint &&
+                properties.generalCategory != .control && properties.generalCategory != .format
+        }
+    }
+
     struct Snapshot: Sendable {
         let revision: Int
         let reasoningRevision: Int
@@ -12,6 +22,11 @@ actor WorkflowEventCollector {
         let deltaCount: Int
         let byteCount: Int
         let partialResponse: TextResponse?
+        var thoughtPreview: String? {
+            guard let value = partialResponse?.reasoningText,
+                  WorkflowEventCollector.hasVisibleText(value) else { return nil }
+            return value
+        }
     }
     private let maximumBytes: Int
     private var text = ""

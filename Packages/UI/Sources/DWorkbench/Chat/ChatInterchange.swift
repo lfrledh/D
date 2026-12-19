@@ -194,17 +194,11 @@ public enum ChatInterchange {
             html += "<section><h2>\(escaped(labels.system))</h2><pre>\(escaped(session.systemPrompt))</pre></section>"
         }
         for message in path {
-            let body: String
-            if let answer = session.selectedAnswer(messageID: message.id) { body = answer.text
-            } else if message.role == .assistant, message.importedSource == nil {
-                guard let id = message.attemptID, let attempt = attempts[id],
-                      attempt.assistantMessageID == message.id else {
-                    throw ChatInterchangeError.invalid("Selected assistant message has no matching attempt.", code: "chat.interchange.reason.matchingAttemptMissing")
-                }
-                body = attempt.answerBody
-            } else {
-                body = message.text
+            let attempt = message.attemptID.flatMap { attempts[$0] }
+            if message.role == .assistant, message.importedSource == nil, attempt?.assistantMessageID != message.id {
+                throw ChatInterchangeError.invalid("Selected assistant message has no matching attempt.", code: "chat.interchange.reason.matchingAttemptMissing")
             }
+            let body = message.textForUse(attempt: attempt, selectedAnswer: session.selectedAnswer(messageID: message.id))
             sourceBytes += body.utf8.count
             guard sourceBytes <= maximumHTMLSourceBytes else {
                 throw ChatInterchangeError.invalid("Selected path exceeds HTML export limit.", code: "chat.interchange.reason.htmlExportLimit")

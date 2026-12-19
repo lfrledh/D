@@ -487,7 +487,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             if error is CancellationError { return .cancelled(request) }
             let issue = WorkflowIssue.presentation(for: error) ?? stale
             if issue.code == "container.issue.targetChanged" { return .cancelled(request) }
-            return .failed(request, issue)
+            return .failed(request, issue, copyRetained: true)
         }
     }
 

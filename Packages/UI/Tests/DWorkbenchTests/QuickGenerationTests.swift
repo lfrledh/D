@@ -1101,6 +1101,37 @@ struct QuickGenerationTests {
         #expect(!canvas.canUndoCollection && !canvas.isCollected(.asset(record.destination)))
         try await targetQuick.flush(); try await canvas.close(); try await destination.close()
     }
+    @Test(arguments: [false, true])
+    func r5CollectionRevalidatesParentsBeforeRegistration(replaceParent: Bool) async throws {
+        let (source, _, quick, _) = try await fixture()
+        let (destination, _, targetQuick, canvas) = try await fixture()
+        await canvas.initializeAssetCollection()
+        let input = try await source.publishWorkflowAsset(data: Data("source".utf8), mediaType: "text/plain",
+            name: "Input", operationID: "d.value.input")
+        let output = try await source.publishWorkflowAsset(data: Data("answer".utf8), mediaType: "text/plain",
+            name: "Result", parents: [input.record.reference], operationID: "d.model.language")
+        let origin = await source.snapshot(), target = await destination.snapshot()
+        let action = WorkflowController.CollectionTarget(instanceID: target.effectiveInstanceID, name: target.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: output.record.reference)
+        let file = destination.rootURL.appendingPathComponent((replaceParent ? input : output).asset.relativePath)
+        let result = await confirmation("Changed only after the copy succeeded") { injected in
+            await ProjectStore.collectionFault.withValue({ registering, checkpoint in
+                guard registering, case .beforeManifest = checkpoint else { return }
+                try Data("change".utf8).write(to: file, options: .atomic)
+                injected()
+            }) {
+                await canvas.collectResult(action, from: source, isCurrent: { true })
+            }
+        }
+        guard case .failed(_, _, true) = result else { Issue.record("Changed copy reported saved"); return }
+        let archive = try #require(try await destination.workflowState().archive)
+        let record = try #require(try StoredCollections(archive).quickCollections?.first)
+        #expect(!record.saved && !canvas.canUndoCollection)
+        #expect(try Data(contentsOf: file) == Data("change".utf8))
+        try await quick.flush(); try await source.close()
+        try await targetQuick.flush(); try await canvas.close(); try await destination.close()
+    }
+
     // Equivalent decoded JSON is insufficient evidence of our own rename.
     @Test func r5CollectionDifferentManifestBytesAfterRenameStayUnconfirmed() async throws {
         let (source, _, quick, _) = try await fixture()
@@ -1845,6 +1876,36 @@ struct QuickGenerationTests {
         try await copy.close()
         #expect(await engine.requests.count == 1)
         try await canvas.close(); try await store.close()
+    }
+
+    @Test func r5PicturePickerCannotBindAnUnrelatedCanvasDraft() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let modelID = "image:" + (try ModelCatalog.flux2()).revision
+        let op = "d.image.generate"
+        canvas.addNode(operationID: op)
+        var node = try #require(canvas.selectedNode)
+        node.parameters["modelID"] = .text("")
+        node.parameters["promptText"] = .text("existing")
+        try #require(quick.useSettings(node))
+        let original = try #require(quick.draft)
+        let abandoned = try quick.prepareImageTransfer("transfer", operationID: op, modelID: modelID)
+        #expect(quick.draft == original)
+        quick.setParameter("promptText", value: .text("edited"), draftID: original.id)
+        #expect(!abandoned())
+        let edited = try #require(quick.draft)
+        let commit = try quick.prepareImageTransfer("transfer", operationID: op, modelID: modelID)
+        #expect(commit())
+        #expect(!commit())
+        let added = try #require(quick.draft)
+        #expect(added.id != edited.id && added.node.parameters["modelID"] == .text(modelID))
+        #expect(edited.node.parameters["modelID"] == .text("") && added.node.parameters["promptText"] == .text("transfer"))
+        try await quick.flush()
+        #expect(await engine.requests.isEmpty)
+        try await canvas.close(); try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.quickCreationState()
+        #expect(saved.drafts.contains(edited) && saved.drafts.contains(added))
+        try await reopened.close()
     }
 
     @Test func transferredPromptProtectsOtherDraftsAndDoesNotSubmit() async throws {

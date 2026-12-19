@@ -158,8 +158,9 @@ private actor CloseoutResponseEngine: InferenceEngine {
 
 @MainActor extension WorkflowLanguageCloseoutTests {
     /// These tests drive the explicitly bounded CPU fixture through the real admission checks.
-    @Test func explicitQwenRewritePublishesOnlyCompletedFinalText() async throws {
-        let revision = "8b2b98c00a6b4d291155e4890773ca8f769aee53"
+    @Test(arguments: [true, false])
+    func explicitQwenRewritePublishesOnlyCompletedFinalText(qwen35: Bool) async throws {
+        let revision = qwen35 ? "8b2b98c00a6b4d291155e4890773ca8f769aee53" : "fixture"
         let identity = "text:" + revision
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("rewrite-" + UUID().uuidString)
@@ -168,30 +169,44 @@ private actor CloseoutResponseEngine: InferenceEngine {
         let store = try await ProjectStore.create(at: root.appendingPathComponent("QA.dproject"), name: "fixture")
         let engine = CloseoutResponseEngine(.init(rawText: "<think>private</think>final", reasoningText: "private", finalText: "final", finishReason: .stop))
         let session = WorkbenchSession(engine: engine, backendID: "fixture", status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let op = "d.text.rewrite"
         let service = WorkflowServices(store: store, session: session) { _, id in
             .init(identity: id, reference: .init(directory: root, revision: revision), backendID: "fixture",
-                  operationID: WorkflowModelRoutes.qwen35,
-                  textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256, profile: TextExecutionCapability.qwen35VLMProfile))
+                  operationID: qwen35 ? WorkflowModelRoutes.qwen35 : op,
+                  textCapability: .init(maximumPromptTokens: 2048, maximumOutputTokens: 256,
+                      profile: qwen35 ? TextExecutionCapability.qwen35VLMProfile : TextExecutionCapability.qwen2Profile))
         }
-        let op = "d.text.rewrite"
         var node = try #require(WorkflowRegistry.standard.operation(op)?.definition.makeNode())
         node.parameters["modelID"] = .text(identity)
         node.parameters["fallbackText"] = .text("red flowers")
-        #expect(WorkflowModelRoutes.permitsSelection(operationID: op, modelID: identity))
-        #expect(WorkflowModelRoutes.draftChoice(operationID: op, modelID: identity) != nil)
+        if qwen35 {
+            #expect(WorkflowModelRoutes.permitsSelection(operationID: op, modelID: identity))
+            #expect(WorkflowModelRoutes.draftChoice(operationID: op, modelID: identity) != nil)
+        }
         try service.beginPlan()
         let result = try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:]))
         guard case .outputs(let outputs) = result, case .asset(let reference) = outputs["output"] else {
             Issue.record("Missing plain text asset"); return
         }
         #expect(try await store.workflowText(reference) == "final")
+        let confirm = try #require(WorkflowRegistry.standard.operation("d.text.confirm")?.definition.makeNode())
+        let review = try await service.executeCall(.init(node: confirm, stepID: UUID(), inputs: ["input": .asset(reference)]))
+        guard case .reviewText(let candidate) = review else {
+            Issue.record("Completed rewrite did not reach confirmation"); return
+        }
+        #expect(candidate == reference)
+        #expect(try await service.readInputText(candidate) == "final")
         guard case .text(let request) = await engine.requests.first?.input else {
             Issue.record("Missing request"); return
         }
-        #expect(request.thinking?.enableThinking == false && request.prompt.contains("red flowers"))
+        #expect(request.prompt.contains("red flowers"))
+        if qwen35 { #expect(request.thinking?.enableThinking == false) }
         let rejected: [TextResponse] = [
+            .init(rawText: " \n\t", finalText: " \n\t", finishReason: .stop),
             .init(rawText: "partial", finalText: "partial", finishReason: .length),
+            .init(rawText: "prefix", finalText: "prefix", finishReason: .incomplete),
             .init(rawText: "thinking", reasoningText: "thinking", finishReason: .stop),
+            .init(rawText: "prefix", finalText: "prefix", toolCalls: [.init(id: "call", name: "none", arguments: [:])], finishReason: .stop),
             .init(rawText: "tool", finalText: "tool", toolCalls: [.init(id: "call", name: "none", arguments: [:])], finishReason: .toolCalls)
         ]
         for response in rejected {
@@ -202,9 +217,10 @@ private actor CloseoutResponseEngine: InferenceEngine {
                 Issue.record("Invalid rewrite proceeded to review")
             } catch let failure as WorkflowOutputValidationFailure {
                 #expect(try await store.workflowTextResponse(failure.raw) == response)
+                await #expect(throws: WorkflowIssue.self) { try await service.readInputText(failure.raw) }
             }
         }
-        #expect(await engine.calls == 4)
+        #expect(await engine.calls == 1 + rejected.count)
         try await store.close()
     }
 
@@ -492,13 +508,134 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         return .init(id: request.id, events: pair.stream,
             cancel: { await self.end(.cancelled) }, outcome: { await self.outcome() })
     }
-    func think() { continuation?.yield(.textPartial(raw: "intermediate", reasoning: "intermediate", text: "")) }
+    func think(_ value: String = "intermediate") {
+        continuation?.yield(.textPartial(raw: value, reasoning: value, text: ""))
+    }
     func send(_ text: String) { continuation?.yield(.textDelta(text)) }
     func end(_ value: RunOutcome) { completed = value; continuation?.finish(); continuation = nil }
     private func outcome() -> RunOutcome { completed }
 }
 
 @MainActor extension WorkflowLanguageCloseoutTests {
+    private func previewService(store: ProjectStore, engine: PreviewCloseoutEngine,
+                                operation: String = WorkflowModelRoutes.qwen35) -> WorkflowServices {
+        let session = WorkbenchSession(engine: engine, backendID: "fixture",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        let profile = operation == "d.model.language" ? TextExecutionCapability.qwen2Profile : TextExecutionCapability.qwen35VLMProfile
+        return WorkflowServices(store: store, session: session) { _, identity in
+            .init(identity: identity, reference: .init(directory: store.rootURL), backendID: "fixture", operationID: operation,
+                textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 4096, profile: profile))
+        }
+    }
+
+    @Test(arguments: ["off", "no-channel", "controls"])
+    func hiddenThoughtNeverPublishesEvenAtFinalDrain(_ mode: String) async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("hidden-" + UUID().uuidString + ".dproject")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root, name: "hidden")
+        let engine = PreviewCloseoutEngine()
+        let operation = mode == "no-channel" ? "d.model.language" : WorkflowModelRoutes.qwen35
+        let service = previewService(store: store, engine: engine, operation: operation)
+        var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+        node.parameters["modelID"] = .text("text:fixture")
+        if mode == "off" { node.parameters["thinking"] = .text("off") }
+        service.languageThoughtPreviewChanged = { _, _ in Issue.record("Unexpected thought preview") }
+        service.languageReasoningChanged = { _, active in #expect(!active) }
+        try service.beginPlan()
+        let task = Task { try await service.executeCall(.init(node: node, stepID: UUID(), inputs: [:])) }
+        for _ in 0..<500 { if await engine.ready { break }; try await Task.sleep(for: .milliseconds(5)) }
+        guard await engine.ready else {
+            task.cancel()
+            _ = await task.result
+            try await store.close()
+            Issue.record("No submitted run")
+            return
+        }
+        await engine.think(mode == "controls" ? "\n\t\u{0000}\u{001B}\u{200B}\u{2066}" : "hidden")
+        await engine.send("ok")
+        await engine.end(.completed(.init(textResponse: .init(rawText: "ok", finalText: "ok", finishReason: .stop))))
+        _ = try await task.value
+        try await store.close()
+    }
+
+    private func startPreviewChat(store: ProjectStore, service: WorkflowServices, engine: PreviewCloseoutEngine)
+        async throws -> (ChatController, UUID, UUID) {
+        let chat = ChatController(store: store, isTemporary: true) { service }
+        await chat.load()
+        let other = try chat.newSession()
+        let owner = try chat.newSession(initialDraft: "question")
+        var node = try smallFixtureNode()
+        node.parameters["modelID"] = .text("text:fixture")
+        try chat.updateConfiguration(node, sessionID: owner)
+        try await chat.send(sessionID: owner)
+        for _ in 0..<500 { if await engine.ready { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try #require(await engine.ready)
+        return (chat, owner, other)
+    }
+
+    @Test func chatThoughtStaysWithItsSubmissionAndOutOfRunningCheckpoints() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("thought-" + UUID().uuidString + ".dproject")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root, name: "thought")
+        let engine = PreviewCloseoutEngine()
+        let service = previewService(store: store, engine: engine)
+        let (chat, owner, other) = try await startPreviewChat(store: store, service: service, engine: engine)
+        let attempt = try #require(chat.selectedSession?.attempts.last)
+        let first = chat.thoughtPreview
+        let late = service.languageThoughtPreviewChanged
+        late(UUID(), "wrong request")
+        #expect(first.text.isEmpty)
+        await engine.think("first")
+        for _ in 0..<500 where first.text.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(first.text == "first")
+        try chat.selectSession(other)
+        await engine.think("第二")
+        for _ in 0..<500 where first.text == "first" { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(first.text == "first第二")
+        #expect(chat.selectedSession?.attempts.isEmpty == true)
+        try await chat.flush()
+        let saved = try await store.chatState()
+        let running = try #require(saved.sessions.first(where: { $0.id == owner })?.attempts.last)
+        #expect(running.id == attempt.id && running.status == .running)
+        #expect(running.rawText.isEmpty && running.response == nil)
+        let checkpoint = try JSONEncoder().encode(saved)
+        #expect(!String(decoding: checkpoint, as: UTF8.self).contains("first第二"))
+        #expect(try await store.workflowAssets(forStepID: attempt.id).isEmpty)
+        try chat.selectSession(owner)
+        #expect(chat.thoughtPreview === first)
+        await chat.cancel()
+        #expect(first.text.isEmpty)
+        #expect(chat.selectedSession?.attempts.last?.response?.reasoningText == "first第二")
+        #expect(chat.selectedSession?.attempts.last?.response?.finalText == nil)
+
+        try await chat.regenerate(attempt.userMessageID, sessionID: owner)
+        for _ in 0..<500 { if await engine.ready { break }; try await Task.sleep(for: .milliseconds(5)) }
+        try #require(await engine.ready)
+        let second = chat.thoughtPreview
+        let secondID = try #require(chat.activeAttemptID)
+        #expect(first !== second)
+        late(attempt.id, "stale")
+        late(secondID, "wrong owner")
+        #expect(second.text.isEmpty)
+        await engine.think("new")
+        for _ in 0..<500 where second.text.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(second.text == "new" && first.text.isEmpty)
+        await engine.send("\n\n")
+        for _ in 0..<500 where chat.selectedSession?.attempts.last?.rawText != "\n\n" { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(chat.selectedSession?.attempts.last?.rawText == "\n\n" && chat.displayPhase == .reasoning)
+        await engine.send("answer")
+        for _ in 0..<500 where chat.displayPhase == .reasoning { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(chat.selectedSession?.attempts.last?.rawText == "\n\nanswer" && chat.displayPhase != .reasoning)
+        service.languageThoughtPreviewChanged(secondID, "late after body")
+        #expect(second.text == "new")
+        try await chat.discardTemporary()
+        service.languageThoughtPreviewChanged(secondID, "after discard")
+        #expect(second.text.isEmpty && !chat.isLoaded)
+        try await store.close()
+    }
+
     @Test func transientPreviewHandsOffAcceptedContentBeforeSavingEveryTerminalOutcome() async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("preview-" + UUID().uuidString)
@@ -701,5 +838,35 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         #expect(cold.state.runs.last?.languageEnd?.cause == .invalidOutput)
         #expect((try await store.workflowAssets(forStepID: oldID)).count == 1)
         try await quick.prepareForTermination(); try await store.close()
+    }
+}
+
+@MainActor extension WorkflowLanguageCloseoutTests {
+    @Test func liveThoughtDisclosureSurvivesReselectionAndOnlyCollapsesOnceForTheAnswer() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("disclosure-" + UUID().uuidString + ".dproject")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root, name: "disclosure")
+        let engine = PreviewCloseoutEngine()
+        let service = previewService(store: store, engine: engine)
+        let (chat, owner, other) = try await startPreviewChat(store: store, service: service, engine: engine)
+        let id = try #require(chat.activeAttemptID)
+        service.languageThoughtPreviewChanged(id, "a")
+        #expect(chat.thoughtPreview.isExpanded)
+        chat.thoughtPreview.isExpanded = false
+        try chat.selectSession(other)
+        service.languageThoughtPreviewChanged(id, "ab")
+        try chat.selectSession(owner)
+        #expect(!chat.thoughtPreview.isExpanded && chat.thoughtPreview.text == "ab")
+        chat.thoughtPreview.isExpanded = true
+        service.languagePreviewChanged(id, "\n\n")
+        #expect(chat.thoughtPreview.isExpanded)
+        service.languagePreviewChanged(id, "\n\nanswer")
+        #expect(!chat.thoughtPreview.isExpanded)
+        chat.thoughtPreview.isExpanded = true
+        service.languagePreviewChanged(id, "\n\nanswer!")
+        #expect(chat.thoughtPreview.isExpanded)
+        try await chat.discardTemporary()
+        try await store.close()
     }
 }

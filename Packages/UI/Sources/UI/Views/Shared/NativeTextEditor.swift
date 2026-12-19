@@ -96,17 +96,22 @@ struct NativeTextEditor: NSViewRepresentable {
         // Match the native 6-point insets and default 5-point line-fragment padding.
         // This is a measurement only: no authoritative text, selection or Undo mutation.
         let measured = text.isEmpty || text.hasSuffix("\n") ? text + " " : text
+        return fittedHeight(measured: measured as NSString, font: font, width: width, range: range)
+    }
+
+    private static func fittedHeight(measured: NSString, font: NSFont, width: CGFloat,
+                                     range: ClosedRange<CGFloat>) -> CGFloat {
         let availableWidth = max(1, width - 22)
         // A finite layout gives a positive witness only. If it does not
         // actually cross the cap, use the original complete measurement.
         // Never reuse a prefix after an edit in the same paragraph.
-        if (measured as NSString).length > 2048 && range.upperBound.isFinite {
-            let probe = (measured as NSString).boundingRect(
+        if measured.length > 2048 && range.upperBound.isFinite {
+            let probe = measured.boundingRect(
                 with: NSSize(width: availableWidth, height: range.upperBound + 2 * font.pointSize),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
             if ceil(probe.height) + 12 >= range.upperBound { return range.upperBound }
         }
-        let bounds = (measured as NSString).boundingRect(
+        let bounds = measured.boundingRect(
             with: NSSize(width: max(1, width - 22), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
         return min(range.upperBound, max(range.lowerBound, ceil(bounds.height) + 12))
@@ -216,7 +221,14 @@ struct NativeTextEditor: NSViewRepresentable {
                     if cappedPrefix != nil { height = range.upperBound }
                     else if let measuredWholePrefix { height = min(range.upperBound, max(range.lowerBound, measuredWholePrefix)) }
                     else {
-                        height = NativeTextEditor.fittedHeight(text: editor.string, font: key.font, width: width, range: range)
+                        // Read the full native string synchronously without a Swift round trip.
+                        // Keep marked text and trailing-line padding on the original path.
+                        if newline.location == NSNotFound, text.length > search.length,
+                           text.character(at: text.length - 1) != 0x0A, !editor.hasMarkedText() {
+                            height = NativeTextEditor.fittedHeight(measured: text, font: key.font, width: width, range: range)
+                        } else {
+                            height = NativeTextEditor.fittedHeight(text: editor.string, font: key.font, width: width, range: range)
+                        }
                         heightMeasurements += 1
                     }
                 }

@@ -1537,6 +1537,9 @@ public struct DualWorkbenchView: View {
         if let pendingPicture, !matchesSource(pendingPicture) || pendingPicture.originals != controller.state.drafts {
             throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
+        if let pendingPicture, controller.category == .image {
+            return try controller.prepareImageTransfer(pendingPicture.text, operationID: operation, modelID: identity)
+        }
         return try controller.prepareModelSelection(operationID: operation, modelID: identity)
     }
 
@@ -1560,18 +1563,44 @@ public struct DualWorkbenchView: View {
             self.pendingPicture = nil
             throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
+        if let pendingPicture, quick.category == .image {
+            let commit = try prepared ?? prepareQuickSelection(quick, operation: operation, identity: identity)
+            self.pendingPicture = nil
+            let owner = quickModel.projectSession
+            let installation = owner.workflowInstallationID(for: identity)
+            let before = owner.workflowSelection(operation: operation, manual: identity).installation
+            let token = UUID()
+            pictureCheck = token
+            Task { @MainActor in
+                let ok = await owner.verifyPictureTarget(identity)
+                guard pictureCheck == token else { return }
+                pictureCheck = nil
+                guard matchesSource(pendingPicture), !Task.isCancelled, quick.category == .image,
+                      quickModel.projectSession === owner, owner.currentStore === quick.store,
+                      owner.workflowInstallationID(for: identity) == installation else { return }
+                let current = owner.workflowSelection(operation: operation, manual: identity)
+                guard current.installation == before else { return }
+                guard ok, current.blocker == nil, owner.supportsQuick(operationID: operation,
+                      identity: identity, category: .image, conversation: false) else {
+                    self.pendingPicture = pendingPicture
+                    if !libraryVisible && !library.isPresented { openModelChoices(.image) }
+                    return
+                }
+                guard commit() else {
+                    issueValue = WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
+                    return
+                }
+                if !automatic { owner.preferWorkflowModel(identity, operation: operation, quick: true) }
+            }
+            return
+        }
         guard prepared?() ?? quick.select(operationID: operation, modelID: identity) else {
             pendingPicture = nil
             throw WorkflowIssue(quick.error ?? t("targetChanged"), code: quick.errorCode ?? "refinement.shell.targetChanged",
                                 arguments: quick.errorArguments)
         }
         if !automatic { quickModel.projectSession.preferWorkflowModel(identity, operation: operation, quick: true) }
-        if quick.category == .image {
-            // Accept only the synchronous selection delta guarded above.
-            pendingPicture?.originals = quick.state.drafts
-            applyPicturePrompt()
-        }
-        else { applySelectedModelToChat() }
+        if quick.category != .image { applySelectedModelToChat() }
     }
     private func useLibraryEntry(_ value: SharedLibraryBrowserEntry, category: QuickCategory?) {
         guard !quickOwnerIsChanging else { issueValue = WorkflowIssue("项目正在切换，当前快速草稿未改变。", code: "refinement.shell.quickProjectChanging"); return }

@@ -6,6 +6,7 @@ import Foundation
 import Observation
 import OSLog
 import UI
+import UniformTypeIdentifiers
 
 /// One application owns the library and presentation observers, including with no project open.
 @MainActor @Observable
@@ -69,6 +70,9 @@ final class WorkbenchBootstrap {
     private(set) var sharedLibraryIssue: WorkflowIssue?
     private(set) var languageStore = UILanguageStore()
     private(set) var startupError: WorkflowIssue?
+    private(set) var canCopyProjectAfterLibraryFailure = false
+    private(set) var copyingStartupProject = false
+    private(set) var startupCopyMessage: String?
     private(set) var audioEngineIssues: [WorkflowIssue] = []
     private(set) var videoEngineIssues: [WorkflowIssue] = []
     private(set) var isTerminating = false
@@ -114,7 +118,7 @@ final class WorkbenchBootstrap {
     }
 
     func requestStart() {
-        guard model == nil, launchTask == nil, !loading, !isTerminating else { return }
+        guard model == nil, launchTask == nil, !loading, !copyingStartupProject, !isTerminating else { return }
         launchTask = Task { @MainActor in
             defer { launchTask = nil }
             await start()
@@ -122,9 +126,12 @@ final class WorkbenchBootstrap {
     }
 
     func start() async {
-        guard model == nil, !loading, !isTerminating else { return }
+        guard model == nil, !loading, !copyingStartupProject, !isTerminating else { return }
         loading = true
         startupError = nil
+        canCopyProjectAfterLibraryFailure = false
+        startupCopyMessage = nil
+        var openingLibrary = false
         defer { loading = false }
         do {
             // Resolve the persistent package policy before even selecting ordinary defaults
@@ -285,6 +292,7 @@ final class WorkbenchBootstrap {
                 }
             } else { acePreparation = nil }
             let library: ModelLibrary
+            openingLibrary = true
             #if DEBUG
             if let review = admittedReview {
                 let destination = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Files", isDirectory: true)
@@ -294,6 +302,7 @@ final class WorkbenchBootstrap {
             #else
             library = try await ModelLibrary(stateDirectory: libraryDirectory, wanPreparation: wanPreparation, acePreparation: acePreparation)
             #endif
+            openingLibrary = false
             let quickURL = libraryDirectory.deletingLastPathComponent().appendingPathComponent("Quick Creations.dproject", isDirectory: true)
             let quickStore: ProjectStore
             do {
@@ -383,7 +392,48 @@ final class WorkbenchBootstrap {
                 return
             }
             Self.logFailure("startup", error)
+            // Never offer an unrestricted picker during isolated review or failed admission.
+            canCopyProjectAfterLibraryFailure = openingLibrary && admittedReview == nil
             startupError = .init(error.localizedDescription, code: "app.startup.preparationFailed", arguments: WorkflowIssue.causeArguments(for: error))
+        }
+    }
+
+    // No workspace, model selection or project open. Only the new copy is migrated.
+    func copyProjectAfterLibraryFailure() async {
+        guard canCopyProjectAfterLibraryFailure, !copyingStartupProject, !loading, launchTask == nil,
+              !isTerminating, let type = UTType(filenameExtension: "dproject", conformingTo: .package) else { return }
+        copyingStartupProject = true
+        defer { copyingStartupProject = false }
+        startupCopyMessage = nil
+        let panel = NSOpenPanel()
+        panel.title = languageStore.text("workbench.native.projectOpen.title", fallback: "")
+        panel.message = languageStore.text("quick.export.onlyNew", fallback: "")
+        panel.allowedContentTypes = [type]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowsMultipleSelection = false
+        guard await panel.begin() == .OK, let source = panel.url, !isTerminating else { return }
+        let reading = source.startAccessingSecurityScopedResource()
+        defer { if reading { source.stopAccessingSecurityScopedResource() } }
+        let save = NSSavePanel()
+        save.title = languageStore.text("common.action.duplicate", fallback: "")
+        save.message = panel.message
+        save.allowedContentTypes = [type]
+        save.nameFieldStringValue = languageStore.text("workflow.node.copyTitle", fallback: "",
+            arguments: ["title": source.deletingPathExtension().lastPathComponent]) + ".dproject"
+        guard await save.begin() == .OK, let target = save.url, !isTerminating else { return }
+        let writing = target.startAccessingSecurityScopedResource()
+        defer { if writing { target.stopAccessingSecurityScopedResource() } }
+        do {
+            try await ProjectBackup.copyReadOnlyProject(at: source, to: target)
+            startupCopyMessage = languageStore.text("quick.collect.saved", fallback: "", arguments: ["project": target.path])
+        } catch ProjectBackupError.incompleteRequiresConfirmation(let missing) {
+            startupCopyMessage = languageStore.text("workbench.native.readOnlyMissing", fallback: "",
+                arguments: ["count": String(missing.count), "files": missing.prefix(8).joined(separator: "、")])
+        } catch {
+            startupCopyMessage = languageStore.text("workbench.native.readOnlyFailure", fallback: "",
+                arguments: ["reason": error.localizedDescription])
         }
     }
 

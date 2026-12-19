@@ -92,20 +92,17 @@ struct ChatMessageContent: View {
     }
 
 
-    /// Copy, speech and editing use the same selected version as the transcript.
+    /// Copy, speech and editing require a reusable answer even when inspection is available.
     static func answerText(message: ChatMessage, attempt: ChatAttempt?, selectedAnswer: ChatSelectedAnswer?) -> String {
-        if let selectedAnswer { return selectedAnswer.text }
-        if let response = attempt?.response { return response.finalText ?? "" }
-        return attempt?.rawText ?? message.text
+        message.textForUse(attempt: attempt, selectedAnswer: selectedAnswer)
     }
 
     var recordedReasoning: String? {
-        guard attempt?.status != .running, attempt?.node.parameters["thinking"]?.string != "off",
-              let value = attempt?.response?.reasoningText, !value.isEmpty else { return nil }
-        return value
+        guard attempt?.status != .running, attempt?.node.parameters["thinking"]?.string != "off" else { return nil }
+        return ChatThoughtPreview.visibleReasoning(attempt?.response?.reasoningText)
     }
 
-    var primaryText: String { Self.answerText(message: message, attempt: attempt, selectedAnswer: selectedAnswer) }
+    var primaryText: String { selectedAnswer?.text ?? attempt?.answerBody ?? message.text }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -137,7 +134,7 @@ struct ChatMessageContent: View {
                 sourceContent
             }
             if let thoughtPreview {
-                LiveChatThought(preview: thoughtPreview, hasAnswer: !primaryText.isEmpty,
+                LiveChatThought(preview: thoughtPreview,
                     title: label("reasoning", "思考过程"), pointSize: CGFloat(displayPreferences.textPointSize))
                     .id(message.id)
             }
@@ -327,20 +324,17 @@ struct ChatSelectableText: NSViewRepresentable {
 
 /// Only this subview observes the changing reasoning channel.
 @MainActor private struct LiveChatThought: View {
-    let preview: ChatThoughtPreview
-    let hasAnswer: Bool
+    @Bindable var preview: ChatThoughtPreview
     let title: String
     let pointSize: CGFloat
-    @State private var expanded = true
 
     var body: some View {
         if !preview.text.isEmpty {
-            DisclosureGroup(title, isExpanded: $expanded) {
+            DisclosureGroup(title, isExpanded: $preview.isExpanded) {
                 ChatSelectableText(text: preview.text, pointSize: pointSize, color: .labelColor, growing: true)
             }
             .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             .accessibilityIdentifier("chat-live-reasoning")
-            .onChange(of: hasAnswer, initial: true) { _, visible in if visible { expanded = false } }
         }
     }
 }
