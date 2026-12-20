@@ -864,20 +864,364 @@ extension DownloadManagementTests {
         try await library.shutdown()
     }
 }
+
+extension DownloadManagementTests {
+    // Change only the closed reader's index. Use IDs rather than assuming save order.
+    private func r51OrderReader(_ f: LibraryFixture, first: ModelID, second: ModelID) throws {
+        struct Row: Decodable {
+            struct Record: Decodable { let id: ModelID }
+            let record: Record
+        }
+        let index = f.r51ReaderState.appendingPathComponent("index.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
+        var rows = try #require(json["records"] as? [[String: Any]])
+        func ids() throws -> [ModelID] {
+            let bytes = try JSONSerialization.data(withJSONObject: rows)
+            return try JSONDecoder().decode([Row].self, from: bytes).map { $0.record.id }
+        }
+        if try ids() == [second, first] { rows.reverse() }
+        let ordered = try ids()
+        try #require(ordered == [first, second])
+        json["records"] = rows
+        try JSONSerialization.data(withJSONObject: json).write(to: index, options: .atomic)
+    }
+
+    // Opt-in only. An external driver exclusively owns both small APFS images
+    // and swaps them at the same mount point between reader lifetimes.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_R51_SWAP_ROOT"] != nil))
+    func r51MountedVolumesReuseTheSamePath() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_R51_SWAP_ROOT"]))
+        let mount = URL(fileURLWithPath: "/Volumes/D-R51-TEST")
+        let fixture = try LibraryFixture()
+        defer { fixture.clean() }
+        try await fixture.r51InstallForeignSource()
+        func register(_ reader: ModelLibrary, phase: String) async throws -> (ModelID, ModelReference, String) {
+            let ready = root.appendingPathComponent(phase + ".mounted")
+            for _ in 0..<600 {
+                if FileManager.default.fileExists(atPath: ready.path) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            var current = URL(fileURLWithPath: mount.path)
+            current.removeAllCachedResourceValues()
+            let volume = try #require(try current.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString)
+            print("r51 observed fresh UUID", phase, volume)
+            try #require(try String(contentsOf: ready, encoding: .utf8) == volume)
+            let choices = try await reader.inspectLocalCandidates(at: current, validatePrepared: nil)
+            let id = try await reader.registerLocalFiles(#require(choices.first), storage: .external, validatePrepared: nil)
+            let lease = try await reader.acquire(id)
+            let node = try ModelDirectory(lease.reference.directory).identity
+            print("r51 volume \(phase) \(volume) installation \(id) file \(node)")
+            await reader.release(lease)
+            return (id, lease.reference, volume)
+        }
+        try Data(fixture.destination.path.utf8).write(to: root.appendingPathComponent("source"), options: .atomic)
+        let a: (ModelID, ModelReference, String)
+        do {
+            let reader = try await fixture.r51OpenReader()
+            a = try await register(reader, phase: "A")
+            try await reader.shutdown()
+        }
+        try Data().write(to: root.appendingPathComponent("release-A"), options: .atomic)
+        let ready = root.appendingPathComponent("B.mounted")
+        for _ in 0..<600 {
+            if FileManager.default.fileExists(atPath: ready.path) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try #require(FileManager.default.fileExists(atPath: ready.path))
+        let reader = try await fixture.r51OpenReader()
+        let b = try await register(reader, phase: "B")
+        try #require(a.2 != b.2 && a.0 != b.0)
+        try #require(a.1.directory.path == b.1.directory.path && a.1.revision == b.1.revision)
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: reader)
+        try await r51ExpectRejected(a.1, by: engine, base: base, scenario: "previous disk")
+        try await r51ExpectRejected(.init(directory: a.1.directory, revision: a.1.revision),
+            by: engine, base: base, scenario: "two identical paths")
+        let run = try await engine.submit(.init(model: b.1, input: .text(.init(prompt: "fixture"))), backendID: "fixture")
+        #expect(await base.submissions == 1)
+        #expect(await base.requests.first?.model.installationID == b.0.rawValue)
+        let during = await reader.snapshot()
+        #expect(during.downloads.isEmpty && during.records.count == 2)
+        #expect(during.records.first { $0.id == b.0 }?.activeLeaseCount == 1)
+        #expect(during.records.first { $0.id == a.0 }?.activeLeaseCount == 0)
+        await base.finish(.cancelled)
+        #expect(await run.outcome() == .cancelled)
+        #expect(await reader.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await reader.shutdown()
+    }
+
+    @Test(arguments: ["fresh", "aFirst", "bFirst"])
+    func r51ForeignSubmissionPinsSelectedInstallation(order: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        try await f.r51InstallForeignSource()
+        let (a, original) = try await f.r51ExpireForeignGrant(scenario: "differentVolume")
+        var initial: ModelLibrary? = try await f.r51OpenReader()
+        let b = try await f.r51RegisterForeign(in: #require(initial))
+        try #require(a != b)
+        let lease = try await #require(initial).acquire(b)
+        let request = InferenceRequest(model: lease.reference, input: .image(.init(
+            prompt: "fixture", width: 512, height: 512, steps: 4, guidanceScale: 1, seed: 1)))
+        await initial?.release(lease)
+        #expect(original.directory.path == lease.reference.directory.path)
+        #expect(original.revision == lease.reference.revision)
+        #expect(original != lease.reference)
+        let reader: ModelLibrary
+        if order == "fresh" {
+            reader = try #require(initial)
+        } else {
+            try await initial?.shutdown()
+            initial = nil
+            try r51OrderReader(f, first: order == "aFirst" ? a : b, second: order == "aFirst" ? b : a)
+            reader = try await f.r51OpenReader()
+            let reopened = try await reader.acquire(b)
+            #expect(reopened.reference == lease.reference)
+            await reader.release(reopened)
+        }
+        let lock = try ModelDirectory(f.destination).openFile(".d-model-library/library.lock", writing: true)
+        defer { Darwin.close(lock) }
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: reader)
+        let run = try await engine.submit(request, backendID: "fixture")
+        #expect(await base.submissions == 1)
+        #expect(await base.requests.first?.model == lease.reference)
+        #expect(await run.executionRecord()?.model.installationID == b.rawValue)
+        let held = await reader.snapshot()
+        #expect(held.records.first { $0.id == a }?.activeLeaseCount == 0)
+        #expect(held.records.first { $0.id == b }?.activeLeaseCount == 1)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) != 0)
+        await run.cancel()
+        #expect(await reader.snapshot().records.first { $0.id == b }?.activeLeaseCount == 1)
+        #expect(flock(lock, LOCK_EX | LOCK_NB) != 0)
+        await base.finish(.cancelled)
+        #expect(await run.outcome() == .cancelled)
+        let released = await reader.snapshot()
+        #expect(Set(released.records.map(\.id)) == Set([a, b]))
+        #expect(released.records.allSatisfy { $0.activeLeaseCount == 0 })
+        #expect(flock(lock, LOCK_EX | LOCK_NB) == 0)
+        #expect(flock(lock, LOCK_UN) == 0)
+        try await reader.shutdown()
+    }
+
+    @discardableResult
+    private func r51ExpectRejected(_ reference: ModelReference, by engine: any InferenceEngine,
+                                   base: FixtureInferenceEngine, scenario: String) async throws -> String? {
+        let before = await base.submissions
+        let request = InferenceRequest(model: reference, input: .text(.init(prompt: "fixture")))
+        do {
+            let unexpected = try await engine.submit(request, backendID: "fixture")
+            Issue.record("Unexpected admission for \(scenario)")
+            await base.finish(.cancelled)
+            _ = await unexpected.outcome()
+        } catch let error as ModelLibraryError {
+            let code = try #require(error.presentation.code)
+            #expect(!code.isEmpty)
+            print("r51 \(scenario) rejected: \(code)")
+            #expect(await base.submissions == before)
+            return code
+        }
+        #expect(await base.submissions == before)
+        return nil
+    }
+
+    @Test(arguments: [false, true])
+    func r51ForeignOldAndAmbiguousReferencesCannotBorrowB(bFirst: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        try await f.r51InstallForeignSource()
+        let (a, old) = try await f.r51ExpireForeignGrant(scenario: "differentVolume")
+        let b: ModelID
+        do {
+            let reader = try await f.r51OpenReader()
+            b = try await f.r51RegisterForeign(in: reader)
+            try #require(a != b)
+            try await reader.shutdown()
+        }
+        try r51OrderReader(f, first: bFirst ? b : a, second: bFirst ? a : b)
+        let reader = try await f.r51OpenReader()
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: reader)
+        let lease = try await reader.acquire(b)
+        let reference = lease.reference
+        let legacy = ModelReference(directory: old.directory, revision: old.revision)
+        #expect(legacy == ModelReference(directory: reference.directory, revision: reference.revision))
+        // An existing B lease must not resolve an old checkpoint's ambiguity.
+        let held = try await r51ExpectRejected(legacy, by: engine, base: base, scenario: "ambiguous while held")
+        await reader.release(lease)
+        try await r51ExpectRejected(old, by: engine, base: base, scenario: "old A")
+        let idle = try await r51ExpectRejected(legacy, by: engine, base: base, scenario: "ambiguous while idle")
+        #expect(held == idle)
+        try await reader.unregister(b)
+        try await r51ExpectRejected(reference, by: engine, base: base, scenario: "revoked B")
+        #expect(await base.submissions == 0)
+        let snapshot = await reader.snapshot()
+        #expect(Set(snapshot.records.map(\.id)) == Set([a, b]))
+        #expect(snapshot.records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await reader.shutdown()
+    }
+
+    @Test func r51UniqueForeignReferenceAllowsLegacyButRejectsWrongRevisionAndPrivateSibling() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        try await f.r51InstallForeignSource()
+        let reader = try await f.r51OpenReader()
+        let id = try await f.r51RegisterForeign(in: reader)
+        let lease = try await reader.acquire(id)
+        let reference = lease.reference
+        await reader.release(lease)
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: reader)
+        let unknown = reference.directory.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try f.writeModel(at: unknown)
+        try await r51ExpectRejected(.init(directory: unknown, revision: reference.revision),
+                                    by: engine, base: base, scenario: "unknown private path")
+        try await r51ExpectRejected(.init(directory: reference.directory, revision: "wrong"),
+                                    by: engine, base: base, scenario: "wrong revision")
+        try await r51ExpectRejected(.init(directory: reference.directory, revision: reference.revision,
+            installationID: UUID()), by: engine, base: base, scenario: "unrecognized installation")
+        try await r51ExpectRejected(.init(directory: unknown, revision: reference.revision,
+            installationID: id.rawValue), by: engine, base: base, scenario: "installation path mismatch")
+        try await r51ExpectRejected(.init(directory: reference.directory, revision: "unrelated",
+            installationID: id.rawValue), by: engine, base: base, scenario: "installation revision mismatch")
+        let legacy = ModelReference(directory: reference.directory, revision: reference.revision)
+        #expect(reference != legacy)
+        for model in [legacy, reference] {
+            let request = InferenceRequest(model: model, input: .text(.init(prompt: "fixture")))
+            let run = try await engine.submit(request, backendID: "fixture")
+            #expect(await reader.snapshot().records.first { $0.id == id }?.activeLeaseCount == 1)
+            await base.finish(.cancelled)
+            #expect(await run.outcome() == .cancelled)
+            #expect(await reader.snapshot().records.first { $0.id == id }?.activeLeaseCount == 0)
+        }
+        #expect(await base.submissions == 2)
+        try await reader.shutdown()
+    }
+
+    @Test func r51OldPathCannotFollowReboundInstallation() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let library = try await f.library()
+        let id = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let lease = try await library.acquire(id)
+        await library.release(lease)
+        let replacement = f.root.appendingPathComponent("other-copy")
+        try f.writeModel(at: replacement)
+        try await library.rebind(id, to: replacement)
+        let current = try await library.acquire(id)
+        #expect(current.reference.directory.path == replacement.path)
+        await library.release(current)
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: library)
+        try await r51ExpectRejected(lease.reference, by: engine, base: base, scenario: "old path after rebind")
+        #expect(await base.submissions == 0)
+        try await library.shutdown()
+    }
+
+    @Test func r51PreparedExecutionPinsChildWithDerivedRevision() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let raw = preparedDownloadEntry(f)
+        let revision = try preparedRevision(raw)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [raw])
+        let parent = try await library.registerExisting(at: f.source, catalogID: raw.id)
+        let output = try await library.prepareVideo(parent, in: f.destination)
+        let inventory = await library.snapshot()
+        let child = try #require(inventory.resources.first { $0.control.role == .execution })
+        #expect(child.control.parentResourceID?.modelID == parent)
+        try await library.registerPreparedResource(child.id) { url in .init(directory: url, revision: revision) }
+        let lease = try await library.acquire(child.record.id)
+        #expect(lease.reference.revision == revision && lease.reference.directory.path == output.path)
+        await library.release(lease)
+        let base = FixtureInferenceEngine()
+        let engine = ModelLibraryInferenceEngine(base: base, library: library)
+        let request = InferenceRequest(model: lease.reference, input: .text(.init(prompt: "fixture")))
+        let run = try await engine.submit(request, backendID: "fixture")
+        #expect(await base.requests.first?.model == lease.reference)
+        let held = await library.snapshot()
+        #expect(held.records.first { $0.id == parent }?.activeLeaseCount == 0)
+        #expect(held.records.first { $0.id == child.record.id }?.activeLeaseCount == 1)
+        await base.finish(.cancelled)
+        #expect(await run.outcome() == .cancelled)
+        #expect(await library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await library.shutdown()
+    }
+
+    @Test(arguments: ["unchanged", "revoked", "replaced", "removedThenReplaced"])
+    func r51ForeignPressureRetryRequiresOriginalInstallation(change: String) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        try await f.r51InstallForeignSource()
+        let reader = try await f.r51OpenReader()
+        let b = try await f.r51RegisterForeign(in: reader)
+        let lease = try await reader.acquire(b)
+        let request = InferenceRequest(model: lease.reference, input: .text(.init(prompt: "fixture")),
+                                       loadingSelection: .automatic)
+        await reader.release(lease)
+        let base = FixtureInferenceEngine(offersPressureRetry: true)
+        let engine = ModelLibraryInferenceEngine(base: base, library: reader)
+        let first = try await engine.submit(request, backendID: "fixture")
+        #expect(await base.requests.first?.model == lease.reference)
+        #expect(await reader.snapshot().records.first { $0.id == b }?.activeLeaseCount == 1)
+        await base.finish(.failed(.memoryPressureStopped))
+        #expect(await first.outcome() == .failed(.memoryPressureStopped))
+        #expect(await reader.snapshot().records.first { $0.id == b }?.activeLeaseCount == 0)
+        let retry = try #require(await first.pressureRetry())
+        try retry.plan.validateSemantics(original: request)
+        #expect(retry.plan.request.model == lease.reference)
+        if change == "unchanged" {
+            let second = try await retry.start()
+            #expect(await base.submissions == 2)
+            #expect(await base.requests.last?.model == lease.reference)
+            #expect(await reader.snapshot().records.first { $0.id == b }?.activeLeaseCount == 1)
+            await base.finish(.cancelled)
+            #expect(await second.outcome() == .cancelled)
+        } else {
+            if change == "revoked" {
+                try await reader.unregister(b)
+            } else {
+                // Also test with C as the only remaining row, so a stale first
+                // match or a blanket ambiguity check cannot hide a retry onto C.
+                if change == "removedThenReplaced" { try await reader.remove(b) }
+                // A byte-identical replacement has a new inode at the same path.
+                let leaf = lease.reference.directory.appendingPathComponent("weights/payload.bin")
+                try Data(contentsOf: leaf).write(to: leaf, options: .atomic)
+                let c = try await f.r51RegisterForeign(in: reader)
+                try #require(c != b)
+                if change == "removedThenReplaced" {
+                    #expect(await reader.snapshot().records.map(\.id) == [c])
+                }
+                let replacement = try await reader.acquire(c)
+                #expect(replacement.reference.directory.path == lease.reference.directory.path)
+                #expect(replacement.reference.revision == lease.reference.revision)
+                #expect(replacement.reference != lease.reference)
+                await reader.release(replacement)
+            }
+            do {
+                let unexpected = try await retry.start()
+                Issue.record("Retry ran after its installation was revoked or replaced")
+                await base.finish(.cancelled)
+                _ = await unexpected.outcome()
+            } catch let error as ModelLibraryError {
+                #expect(error.presentation.code?.isEmpty == false)
+            }
+            #expect(await base.submissions == 1)
+        }
+        #expect(await reader.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+        try await reader.shutdown()
+    }
+}
+
 private actor FixtureInferenceEngine: InferenceEngine {
     let offersPressureRetry: Bool
     init(offersPressureRetry: Bool = false) { self.offersPressureRetry = offersPressureRetry }
-    var submissions = 0
+    private(set) var requests: [InferenceRequest] = []
+    var submissions: Int { requests.count }
     var outcome: RunOutcome?
     var waiters: [CheckedContinuation<RunOutcome, Never>] = []
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
-        submissions += 1
+        requests.append(request)
         outcome = nil
+        let record = InferenceExecutionRecord(request: request,
+            backend: .init(id: backendID, version: "fixture", capabilities: [request.input.capability]), budget: 1024)
         let plan: InferenceExecutionPlan? = offersPressureRetry && submissions == 1
             ? .init(request: try request.lowMemoryRequest(method: .layered), method: .layered,
                     strategyVersion: 1, modelIdentityToken: "fixture-seal") : nil
         return .init(id: request.id, events: AsyncThrowingStream { $0.finish() }, cancel: {},
-                     outcome: { await self.result() }, pressureRetry: {
+                     outcome: { await self.result() }, executionRecord: { record }, pressureRetry: {
             plan.map { plan in
                 InferencePressureRetry(plan: plan) { try await self.submit(plan.request, backendID: backendID) }
             }

@@ -137,7 +137,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private var capturedDestination: String?
     private var requiresCapturedDestination = false
     private var confirmedExportStep: UUID?
-    private var capturedInstallations = [String: UUID]()
+    // nil: live request. Empty: frozen plan without recorded installation IDs.
+    private var capturedInstallations: [String: UUID]?
     private struct Publication {
         let id: UUID; var data: Data; let mediaType: String; let metadata: MediaMetadata
         let parents: [WorkflowAssetReference]; let request: InferenceRequest?; let details: [String: String]
@@ -234,8 +235,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             guard kind == .text || kind == .image else { throw WorkflowIssue("旧模型解析入口不支持此模态。", code: "workflow.issue.legacyModelMode") }
             let binding = try await (kind == .text ? resolveText() : resolveImage())
             return WorkflowModelBinding(identity: binding.identity, reference: binding.reference,
-                backendID: binding.backendID, imageRecipe: binding.imageRecipe ?? (kind == .image ? .klein(capability: session.imageCapability) : nil),
-                release: binding.release)
+                backendID: binding.backendID, installationID: binding.installationID, imageRecipe: binding.imageRecipe ?? (kind == .image ? .klein(capability: session.imageCapability) : nil),
+                validateLegacyReference: binding.validateLegacyReference, release: binding.release)
         }
     }
 
@@ -382,22 +383,42 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if !ids.isEmpty { checkpoint.installationIDs = ids }
     }
     func clearPlanBindings() {
-        capturedInstallations = [:]
+        capturedInstallations = nil
         capturedDestination = nil
         requiresCapturedDestination = false
         confirmedExportStep = nil
     }
     private func planBinding(_ kind: WorkflowModelKind, _ identity: String) async throws -> WorkflowModelBinding {
         let binding = try await resolveModel(kind, identity)
-        if let expected = capturedInstallations[identity], expected != binding.installationID?.rawValue {
+        guard let capturedInstallations else { return binding }
+        do {
+            if let expected = capturedInstallations[identity] {
+                guard binding.installationID?.rawValue == expected else {
+                    throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                }
+            } else {
+                try await binding.validateLegacyReference()
+            }
+            return binding
+        } catch {
             await binding.release()
-            throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+            throw error
         }
-        return binding
+    }
+    func beginQuickPlan(node: WorkflowNode, installationID: UUID?, isRetry: Bool) throws {
+        try beginPlan()
+        if let installationID {
+            guard let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
+                throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+            }
+            capturedInstallations = [identity: installationID]
+        } else if isRetry {
+            capturedInstallations = [:]
+        }
     }
     public func beginPlan(checkpoint: WorkflowPlanCheckpoint? = nil, confirmedExportStep: UUID? = nil) throws {
         guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw WorkflowIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
-        capturedInstallations = checkpoint?.installationIDs ?? [:]
+        capturedInstallations = checkpoint.map { $0.installationIDs ?? [:] }
         capturedDestination = checkpoint?.exportDirectoryIdentity
         requiresCapturedDestination = checkpoint != nil
         self.confirmedExportStep = confirmedExportStep

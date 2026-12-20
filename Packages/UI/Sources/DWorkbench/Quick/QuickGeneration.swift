@@ -101,6 +101,7 @@ public struct QuickRunRecord: Codable, Sendable, Equatable, Identifiable {
     public var batchID: UUID? = nil
     public var attemptIndex: Int? = nil
     public var retryOf: UUID? = nil
+    public var installationID: UUID? = nil
     public var status: Status
     public var outputs: [String: WorkflowValue]
     public var candidates: [WorkflowCandidate]
@@ -1042,7 +1043,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               let previous = state.runs.first(where: { $0.id == id }),
               canRetry(previous) else { return }
         var captured = previous.draft; captured.attempts = 1
-        launch([captured], retryOf: id)
+        launch([captured], retryOf: id, originalInstallation: previous.installationID)
     }
     private func prepareAttempt(_ id: UUID) {
         activeRunID = id
@@ -1051,9 +1052,15 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         progressPresentation = .init("quick.savingInputs")
         phase = "正在保存输入…"
     }
-    private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil) {
+    private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil, originalInstallation: UUID? = nil) {
         guard !attempts.isEmpty else { return }
         if let issue = attempts.compactMap({ Self.validationIssue($0) }).first { report(issue); return }
+        // Freeze once per explicit batch, before the first asynchronous save.
+        // Retry never substitutes the current preference for a missing old ID.
+        let firstService = Result { try makeServices() }
+        let installationID = retryOf == nil
+            ? (try? firstService.get().selection(for: attempts[0].node)?.installation?.rawValue)
+            : originalInstallation
         let batch = UUID(), firstID = UUID()
         isRunning = true; streamingText = ""
         prepareAttempt(firstID)
@@ -1082,7 +1089,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                 guard ownsAdmittedBatch(), isLoaded, saveIssue == nil else { return }
                 if offset > 0 && isCancelling { break }
                 let next = QuickRunRecord(id: id, draft: captured, createdAt: Date(), batchID: batch,
-                    attemptIndex: offset + 1, retryOf: retryOf, status: .running, outputs: [:], candidates: [], issue: nil)
+                    attemptIndex: offset + 1, retryOf: retryOf, installationID: installationID, status: .running, outputs: [:], candidates: [], issue: nil)
                 do {
                     var candidate = state
                     guard diskRevision < UInt64.max else {
@@ -1111,7 +1118,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                             }
                             candidate.revision += 2
                             var reserve = QuickRunRecord(id: UUID(), draft: draft, createdAt: next.createdAt,
-                                batchID: batch, attemptIndex: index + 1, retryOf: retryOf, status: .interrupted,
+                                batchID: batch, attemptIndex: index + 1, retryOf: retryOf, installationID: installationID, status: .interrupted,
                                 outputs: [:], candidates: [], issue: candidate.runs[last].issue)
                             reserve.issueCode = candidate.runs[last].issueCode
                             candidate.runs.append(reserve)
@@ -1128,7 +1135,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
             do {
                 try await flush()
                 if isCancelling { throw CancellationError() }
-                let service = try makeServices(); services = service; executionActivity = service.activity
+                let service = try offset == 0 ? firstService.get() : makeServices(); services = service; executionActivity = service.activity
                 service.progress = { [weak self] text in
                     guard let self, self.executingRunID == id, !self.isCancelling else { return }
                     self.phase = text; self.progressPresentation = nil
@@ -1162,7 +1169,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                         .mergingExecutionRecords(service.executionRecords(for: id))
                     self.state.runs[index].candidates = candidates; try await self.flush()
                 }
-                try service.beginPlan()
+                try service.beginQuickPlan(node: captured.node, installationID: installationID, isRetry: retryOf != nil)
                 executingRunID = id
                 let result = try await service.executeCall(.init(node: captured.node, stepID: id, inputs: captured.inputs))
                 executingRunID = nil

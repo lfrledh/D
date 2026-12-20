@@ -15,7 +15,11 @@ public struct ModelReference: Sendable, Codable, Equatable {
     public let directory: URL
     public let revision: String?
 
-    public init(directory: URL, revision: String? = nil) {
+    /// Optional for old projects and unregistered resources. Never grants access.
+    public let installationID: UUID?
+
+    public init(directory: URL, revision: String? = nil, installationID: UUID? = nil) {
+        self.installationID = installationID
         self.directory = directory
         self.revision = revision
     }
@@ -24,6 +28,7 @@ public struct ModelReference: Sendable, Codable, Equatable {
         // Codable writes absolute URLs. Bundle URLs may retain a base before saving;
         // compare their locations while preserving the original URL for host access.
         lhs.directory.absoluteURL == rhs.directory.absoluteURL && lhs.revision == rhs.revision
+            && lhs.installationID == rhs.installationID
     }
 }
 

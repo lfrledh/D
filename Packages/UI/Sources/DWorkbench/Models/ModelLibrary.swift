@@ -1236,7 +1236,8 @@ public actor ModelLibrary {
             if read != nil, value.record.availability != .available {
                 mutate(id) { $0.record.availability = .available; $0.record.locationIssue = nil }
             }
-            return (.init(directory: directory.url, revision: value.control?.executionRevision ?? value.record.revision), read)
+            return (.init(directory: directory.url, revision: value.control?.executionRevision ?? value.record.revision,
+                          installationID: id.rawValue), read)
         } catch {
             // Admission already found a problem. Publish only this resource's
             // current file state, without a view action or a whole-library scan.
@@ -2420,6 +2421,30 @@ extension ModelLibrary {
             mutate(id) { $0 = value }; throw error
         }
     }
+    // Include offline and revoked rows. Filtering by availability or by the
+    // currently held lease lets a legacy reference follow a different disk.
+    private func knownResource(_ reference: ModelReference, physical: ModelFileIdentity?) throws -> StoredRecord? {
+        let path = reference.directory.standardizedFileURL.path
+        if let id = reference.installationID {
+            guard let selected = disk.records.first(where: { $0.record.id.rawValue == id }),
+                  selected.record.directory?.standardizedFileURL.path == path else {
+                throw ModelLibraryError.unavailable("Installation changed.", presentationCode: "state.failure.modelInstallationChangedOrRemoved")
+            }
+            return selected
+        }
+        let matches = disk.records.filter {
+            $0.record.directory?.standardizedFileURL.path == path ||
+                (physical != nil && $0.verifiedRoot?.sameNode(physical!) == true)
+        }
+        if disk.records.contains(where: { value in
+            (value.retiredLocations ?? []).contains { $0.url.standardizedFileURL.path == path || (physical != nil && $0.root?.sameNode(physical!) == true) }
+        }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired") }
+        guard matches.count <= 1 else {
+            throw ModelLibraryError.unavailable("Select the installation again.", presentationCode: "modelManagement.multipleFiles")
+        }
+        return matches.first
+    }
+
     /// Old URL caches must obey revocation too. Locate the exact known copy first;
     /// a missing/stale revision is never an escape from that copy's registration.
     public func acquireKnownResource(_ reference: ModelReference) throws -> ModelUsageLease? {
@@ -2429,14 +2454,8 @@ extension ModelLibrary {
         // capability and obtaining the lock. Unknown private URLs must not
         // fall through to the adapter's ordinary unregistered-file path.
         let privatePath = url.pathComponents.contains { $0.lowercased() == ".d-model-library" }
-        let physical = privatePath ? nil : (try? ModelDirectory(url).identity)
-        guard let value = disk.records.first(where: {
-            $0.record.directory?.standardizedFileURL.path == url.path ||
-                (physical != nil && $0.verifiedRoot?.sameNode(physical!) == true)
-        }) else {
-            if disk.records.contains(where: { value in
-                (value.retiredLocations ?? []).contains { $0.url.standardizedFileURL.path == url.path || (physical != nil && $0.root?.sameNode(physical!) == true) }
-            }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired") }
+        let physical = privatePath || reference.installationID != nil ? nil : (try? ModelDirectory(url).identity)
+        guard let value = try knownResource(reference, physical: physical) else {
             let canonical = privatePath ? nil : (try? ModelDirectory.canonicalURL(url))
             guard !privatePath, canonical?.pathComponents.contains(where: { $0.lowercased() == ".d-model-library" }) != true else {
                 throw ModelLibraryError.unsafePath("Select the source library.", presentationCode: "modelManagement.local.chooseLibraryRoot")
@@ -2450,7 +2469,12 @@ extension ModelLibrary {
             try requireACERecovery(for: value.record.id, allowingFinalization: true)
             throw ModelLibraryError.unavailable("已知模型资源的版本引用不符。", presentationCode: "model.failure.knownResourceRevisionMismatch")
         }
-        return try acquire(value.record.id)
+        do { return try acquire(value.record.id) }
+        catch let issue as ModelLibraryError { throw issue }
+        catch is CancellationError { throw CancellationError() }
+        catch where value.record.storage == .foreignLibrary {
+            throw ModelLibraryError.unavailable(error.localizedDescription, presentationCode: "state.failure.modelInstallationChangedOrRemoved")
+        }
     }
     public func clearDownloadHistory(_ ids: Set<UUID>, expected: DownloadCommand? = nil) throws {
         try requireAdmission()
@@ -5971,9 +5995,11 @@ public extension ModelLibrary {
         try requireAdmission()
         let directory = try ModelDirectory(request.model.directory)
         try checkACESelection(directory, allowingFinalization: true)
-        let known = disk.records.first {
-            $0.record.catalogID == entry.id && $0.record.revision == entry.revision &&
-                ($0.record.directory?.standardizedFileURL.path == directory.url.path || $0.verifiedRoot?.sameNode(directory.identity) == true)
+        let known = try knownResource(request.model, physical: directory.identity)
+        if let known {
+            guard known.record.catalogID == entry.id, known.record.revision == entry.revision else {
+                throw ModelLibraryError.unavailable("Model changed.", presentationCode: "model.failure.knownResourceRevisionMismatch")
+            }
         }
         if try Self.exists(ModelACEPreparation.directory, in: directory) {
             if let known, known.record.storage == .managed { try validatePreparedACEPackage(known, entry: entry); return nil }

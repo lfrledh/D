@@ -201,12 +201,15 @@ extension CompiledTextRegistration {
     public let textCapability: TextExecutionCapability?
     public let imageRecipe: WorkflowImageRecipe?
     public let videoRecipe: WorkflowVideoRecipe?
+    let validateLegacyReference: @MainActor () async throws -> Void
     public let release: @MainActor () async -> Void
     public init(identity: String, reference: ModelReference, backendID: String, installationID: ModelID? = nil,
                 operationID: String? = nil, textCapability: TextExecutionCapability? = nil,
                 imageRecipe: WorkflowImageRecipe? = nil,
                 videoRecipe: WorkflowVideoRecipe? = nil,
+                validateLegacyReference: @escaping @MainActor () async throws -> Void = {},
                 release: @escaping @MainActor () async -> Void = {}) {
+        self.validateLegacyReference = validateLegacyReference
         self.installationID = installationID
         self.identity = identity; self.reference = reference; self.backendID = backendID
         self.operationID = operationID; self.textCapability = textCapability

@@ -7,8 +7,10 @@ import Testing
 
 private actor ReadinessEngine: InferenceEngine {
     private(set) var submissions = 0
+    private(set) var lastModel: ModelReference?
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         submissions += 1
+        lastModel = request.model
         throw WorkflowIssue("Readiness checks must not generate")
     }
 }
@@ -844,6 +846,35 @@ struct WorkflowModelReadinessTests {
 
 
 extension WorkflowModelReadinessTests {
+    @Test func r51ImageReselectionKeepsDistinctLeaseIdentities() async throws {
+        try await withColdFixture(indexed: true) { fixture in
+            let owner = await fixture.owner(at: "r51-reselection")
+            let identity = fixture.identity
+            let first = try #require(owner.workflowInstallationID(for: identity))
+            let second = try await r51RegisterCopy(in: fixture)
+            try #require(first != second)
+            owner.observeModelAvailability(await fixture.library.snapshot())
+            try #require(await owner.verifyPictureTarget(identity))
+            let original = try await fixture.library.acquire(first)
+            let a = original.reference
+            await fixture.library.release(original)
+            #expect(a.installationID == first.rawValue)
+
+            _ = try await owner.selectWorkflowInstallation(id: second)
+            try #require(await owner.verifyPictureTarget(identity))
+            let current = try #require(owner.workflowInstallationID(for: identity))
+            try #require(current == second)
+            let selected = try await fixture.library.acquire(current)
+            let b = selected.reference
+            await fixture.library.release(selected)
+            #expect(b.installationID == second.rawValue)
+            #expect(a.revision == b.revision)
+            #expect(a.installationID != b.installationID)
+            #expect(await fixture.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await owner.requestClose())
+        }
+    }
+
     @Test func unrelatedUnavailableInstallationCannotCancelAnotherAdmission() async throws {
         try await withColdFixture { fixture in
             let owner = await fixture.owner(at: "unrelated-notification")
@@ -864,5 +895,117 @@ extension WorkflowModelReadinessTests {
             #expect(await fixture.engine.submissions == 0)
             #expect(await owner.requestClose())
         }
+    }
+}
+
+extension WorkflowModelReadinessTests {
+    @Test func r51QuickChecksSelectedCopyWithDirectoryOnlyAdapter() async throws {
+        let other = try #require(KleinRegistration.all.first { $0.offered && !$0.q8 })
+        try await withColdFixture(indexed: true, secondKlein: other) { fixture in
+            let operation = "d.image.generate"
+            let first = try await r51RegisterCopy(in: fixture, name: "r51-a", catalogID: other.id)
+            let second = try await r51RegisterCopy(in: fixture, name: "r51-b", catalogID: other.id)
+            try #require(first != second)
+            let library = fixture.library
+            let validatedB = ReadinessValidator()
+            let adapter = WorkflowModelAdapter(kind: .image, modelRevision: other.revision,
+                operationID: operation, title: other.title, backendID: "fixture.r51",
+                imageRecipe: .klein(capability: .scalableKlein4B),
+                validateModel: { url in
+                    if url.lastPathComponent == "r51-b" {
+                        let during = await library.snapshot()
+                        #expect(during.records.first { $0.id == first }?.activeLeaseCount == 0)
+                        #expect(during.records.contains { $0.id == second && $0.activeLeaseCount > 0 })
+                        try await validatedB.validate()
+                    }
+                    return ModelReference(directory: url, revision: other.revision)
+                })
+            try WorkflowModelBookmarks(settings: fixture.settings)
+                .rememberInstallation(identity: adapter.identity, id: first)
+            let owner = await fixture.owner(at: "r51-quick", adapters: [adapter])
+            await owner.enableProjectQuick()
+            let quick = try #require(owner.projectQuick)
+            owner.observeModelAvailability(await fixture.library.snapshot(), demanded: [])
+            try #require(owner.workflowInstallationID(for: adapter.identity) == first)
+            var node = try #require(WorkflowRegistry.standard.operation(operation)?.definition.makeNode())
+            node.parameters["promptText"] = .text("r51")
+            node.parameters["width"] = .integer(768)
+            let original = await owner.verifiedQuickInstallations(for: node, isCurrent: { true })
+            try #require(original == [:]) // Both copies are runnable. Never auto-pick.
+
+            #expect(await validatedB.calls == 0)
+            _ = try await owner.selectWorkflowInstallation(id: second)
+            #expect(await validatedB.calls > 0)
+            let result = await owner.verifiedQuickInstallations(for: node, isCurrent: { true })
+            let verified = try #require(result)
+            #expect(verified == [:])
+            let id = try #require(owner.workflowInstallationID(for: adapter.identity))
+            let lease = try await library.acquire(id)
+            #expect(lease.reference.installationID == second.rawValue)
+            await library.release(lease)
+            try #require(quick.select(operationID: operation, modelID: adapter.identity))
+            let draft = try #require(quick.draft)
+            quick.setParameter("promptText", value: .text("r51"), draftID: draft.id)
+            #expect(quick.canStart)
+            #expect(quick.draft?.node.parameters["modelID"] == .text(adapter.identity))
+            // The fixture engine intentionally throws after capturing the request.
+            quick.start()
+            await quick.waitForCompletion()
+            let run = try #require(quick.state.runs.last)
+            #expect(run.installationID == second.rawValue)
+            #expect(await fixture.engine.lastModel?.installationID == second.rawValue)
+            let count = await fixture.engine.submissions
+            try #require(count > 0 && quick.canRetry(run))
+            _ = try await owner.selectWorkflowInstallation(id: first)
+            quick.retryAttempt(run.id)
+            await quick.waitForCompletion()
+            let retry = try #require(quick.state.runs.last)
+            #expect(retry.retryOf == run.id && retry.installationID == second.rawValue)
+            #expect(retry.status == .failed)
+            #expect(await fixture.engine.submissions == count)
+            #expect(await fixture.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await owner.requestClose())
+        }
+    }
+
+    @Test func r51CanvasRejectsCapturedChoiceAfterInstallationSwitch() async throws {
+        try await withColdFixture(indexed: true) { fixture in
+            let operation = "d.image.generate"
+            let owner = await fixture.owner(at: "r51-canvas")
+            let first = try #require(owner.workflowInstallationID(for: fixture.identity))
+            let second = try await r51RegisterCopy(in: fixture)
+            owner.observeModelAvailability(await fixture.library.snapshot())
+            try #require(await owner.preferWorkflowModel(fixture.identity, operation: operation))
+            await owner.openWorkflow()
+            let canvas = try #require(owner.workflow)
+            canvas.addNode(operationID: operation)
+            try await canvas.saveExplicitEdits()
+            let node = try #require(canvas.selectedNode)
+            let target = try #require(canvas.modelSelectionTarget(nodeID: node.id))
+            let captured = try #require(canvas.modelSelection(for: node))
+            try #require(captured.installation == first)
+            _ = try canvas.validateAutomaticModel(captured, for: target)
+
+            _ = try await owner.selectWorkflowInstallation(id: second)
+            owner.observeModelAvailability(await fixture.library.snapshot())
+            let current = try #require(canvas.modelSelection(for: node))
+            try #require(current.installation == second)
+            // The graph, operation, preference and target have not changed.
+            _ = try canvas.validateAutomaticModel(current, for: target)
+            #expect(throws: WorkflowIssue.self) {
+                _ = try canvas.validateAutomaticModel(captured, for: target)
+            }
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await fixture.library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            #expect(await owner.requestClose())
+        }
+    }
+
+    private func r51RegisterCopy(in fixture: ColdFixture, name: String = "r51-second",
+                                 catalogID: String = ModelCatalog.flux2ID) async throws -> ModelID {
+        let directory = fixture.root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try fixture.bytes.write(to: directory.appendingPathComponent("weights.bin"))
+        return try await fixture.library.registerExisting(at: directory, catalogID: catalogID)
     }
 }

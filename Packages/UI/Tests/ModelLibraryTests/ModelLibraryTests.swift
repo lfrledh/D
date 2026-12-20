@@ -1,5 +1,6 @@
 import CryptoKit
 import Darwin
+import DInference
 import Foundation
 import Testing
 @testable import DWorkbench
@@ -455,47 +456,15 @@ struct ModelLibraryTests {
     @Test(arguments: ["expired", "remounted", "differentVolume"])
     func r5ForeignReselectionUsesFreshGrantAndPinnedIdentity(scenario: String) async throws {
         let f = try LibraryFixture(); defer { f.clean() }
-        let owner = try await f.library()
-        try await owner.configureRoot(at: f.destination)
-        _ = try await owner.registerExisting(at: f.source, catalogID: f.entry.id, storage: .managed)
-        try await owner.shutdown()
+        try await f.r51InstallForeignSource()
         let before = try ModelDirectory(f.destination).entries()
-        let state = f.root.appendingPathComponent("reader")
-        let id: ModelID
-        do {
-            let reader = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
-            let choices = try await reader.inspectLocalCandidates(at: f.destination, validatePrepared: nil)
-            let selection = try #require(choices.first)
-            id = try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
-            try await reader.shutdown()
-        }
-        // Simulate loss of the old capability in the reader's index only.
-        // A device-number change must apply to every pinned node together.
-        let index = state.appendingPathComponent("index.json")
-        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
-        var rows = try #require(json["records"] as? [[String: Any]])
-        var grant = try #require(rows[0]["foreignGrant"] as? [String: Any])
-        grant["bookmark"] = Data("expired".utf8).base64EncodedString()
-        if scenario == "expired" {
-            grant.removeValue(forKey: "volumeUUID") // pre-volume grant
-        } else {
-            _ = try #require(grant["volumeUUID"] as? String)
-            if scenario == "differentVolume" { grant["volumeUUID"] = UUID().uuidString }
-        }
-        rows[0]["foreignGrant"] = grant
-        func changedDevice(_ value: Any) -> Any {
-            guard var object = value as? [String: Any] else { return value }
-            if let device = object["device"] as? Int { object["device"] = device + 1 }
-            return object.mapValues(changedDevice)
-        }
-        if scenario != "expired" { rows[0] = rows[0].mapValues(changedDevice) }
-        json["records"] = rows
-        try JSONSerialization.data(withJSONObject: json).write(to: index, options: .atomic)
+        let (id, original) = try await f.r51ExpireForeignGrant(scenario: scenario)
         let selectedRoot = scenario == "remounted" ? f.root.appendingPathComponent("remounted") : f.destination
         if scenario == "remounted" { try FileManager.default.moveItem(at: f.destination, to: selectedRoot) }
         let refreshed: ModelID
+        let selected: ModelReference
         do {
-            let reader = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+            let reader = try await f.r51OpenReader()
             #expect(await reader.snapshot().records.first?.availability == .unavailable)
             let choices = try await reader.inspectLocalCandidates(at: selectedRoot, validatePrepared: nil)
             let fresh = try #require(choices.first)
@@ -507,19 +476,37 @@ struct ModelLibraryTests {
                 #expect(refreshed == id)
             }
             let lease = try await reader.acquire(refreshed)
+            selected = lease.reference
+            if scenario == "differentVolume" {
+                #expect(original.directory.path == selected.directory.path)
+                #expect(original.revision == selected.revision)
+                #expect(original != selected)
+            }
             await #expect(throws: ModelLibraryError.self) {
                 _ = try await reader.registerLocalFiles(fresh, storage: .external, validatePrepared: nil)
             }
             await reader.release(lease)
             try await reader.shutdown()
         }
-        let reopened = try await ModelLibrary(stateDirectory: state, catalog: [f.entry])
+        let reopened = try await f.r51OpenReader()
         let snapshot = await reopened.snapshot()
         #expect(Set(snapshot.records.map(\.id)) == Set([id, refreshed]))
         #expect(snapshot.downloads.isEmpty)
         let lease = try await reopened.acquire(refreshed)
         #expect(lease.reference.directory.path.hasPrefix(selectedRoot.path + "/.d-model-library/Installations/"))
+        #expect(lease.reference == selected)
         await reopened.release(lease)
+        if scenario == "differentVolume" {
+            #expect(snapshot.records.first { $0.id == id }?.availability == .unavailable)
+            await #expect(throws: (any Error).self) { _ = try await reopened.acquire(id) }
+            let acquired = try await reopened.acquireKnownResource(selected)
+            let known = try #require(acquired)
+            #expect(known.reference == selected)
+            let held = await reopened.snapshot()
+            #expect(held.records.first { $0.id == id }?.activeLeaseCount == 0)
+            #expect(held.records.first { $0.id == refreshed }?.activeLeaseCount == 1)
+            await reopened.release(known)
+        }
         #expect(try ModelDirectory(selectedRoot).entries() == before)
         try await reopened.shutdown()
     }
@@ -1553,5 +1540,62 @@ extension ModelLibraryTests {
         task.postActionError = nil
         #expect(task.postActionErrorCode == nil && task.firstErrorCode == cold.firstErrorCode && task.errorCode == cold.errorCode)
         #expect(task.id == cold.id && task.attemptID == cold.attemptID && task.generation == cold.generation)
+    }
+}
+
+extension LibraryFixture {
+    var r51ReaderState: URL { root.appendingPathComponent("reader") }
+
+    func r51InstallForeignSource() async throws {
+        let owner = try await library()
+        try await owner.configureRoot(at: destination)
+        _ = try await owner.registerExisting(at: source, catalogID: entry.id, storage: .managed)
+        try await owner.shutdown()
+    }
+
+    func r51OpenReader() async throws -> ModelLibrary {
+        try await ModelLibrary(stateDirectory: r51ReaderState, catalog: [entry])
+    }
+
+    func r51RegisterForeign(in reader: ModelLibrary) async throws -> ModelID {
+        let choices = try await reader.inspectLocalCandidates(at: destination, validatePrepared: nil)
+        let selection = try #require(choices.first)
+        return try await reader.registerLocalFiles(selection, storage: .external, validatePrepared: nil)
+    }
+
+    func r51ExpireForeignGrant(scenario: String) async throws -> (ModelID, ModelReference) {
+        let id: ModelID
+        let original: ModelReference
+        do {
+            let reader = try await r51OpenReader()
+            id = try await r51RegisterForeign(in: reader)
+            let lease = try await reader.acquire(id)
+            original = lease.reference
+            await reader.release(lease)
+            try await reader.shutdown()
+        }
+        // Simulate loss of the old capability in the reader's index only.
+        // A device-number change must apply to every pinned node together.
+        let index = r51ReaderState.appendingPathComponent("index.json")
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: Any])
+        var rows = try #require(json["records"] as? [[String: Any]])
+        var grant = try #require(rows[0]["foreignGrant"] as? [String: Any])
+        grant["bookmark"] = Data("expired".utf8).base64EncodedString()
+        if scenario == "expired" {
+            grant.removeValue(forKey: "volumeUUID") // pre-volume grant
+        } else {
+            _ = try #require(grant["volumeUUID"] as? String)
+            if scenario == "differentVolume" { grant["volumeUUID"] = UUID().uuidString }
+        }
+        rows[0]["foreignGrant"] = grant
+        func changedDevice(_ value: Any) -> Any {
+            guard var object = value as? [String: Any] else { return value }
+            if let device = object["device"] as? Int { object["device"] = device + 1 }
+            return object.mapValues(changedDevice)
+        }
+        if scenario != "expired" { rows[0] = rows[0].mapValues(changedDevice) }
+        json["records"] = rows
+        try JSONSerialization.data(withJSONObject: json).write(to: index, options: .atomic)
+        return (id, original)
     }
 }

@@ -12,8 +12,10 @@ public struct ModelLibraryInferenceEngine: InferenceEngine {
             return try await base.submit(request, backendID: backendID)
         }
         do {
-            let actualModel = lease.reference.directory.standardizedFileURL.path == request.model.directory.standardizedFileURL.path
-                ? request.model : ModelReference(directory: lease.reference.directory, revision: request.model.revision)
+            // The logical reference can describe a source package (or pitch
+            // digest). The backend always receives the pinned execution lease.
+            let actualModel = ModelReference(directory: lease.reference.directory, revision: request.model.revision,
+                                             installationID: lease.modelID.rawValue)
             let executionRequest = InferenceRequest(id: request.id, model: actualModel, input: request.input,
                 memoryBudgetBytes: request.memoryBudgetBytes, priority: request.priority, loadingSelection: request.loadingSelection)
             let preparation = try await library.preparationIdentity(for: lease)

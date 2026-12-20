@@ -1615,7 +1615,9 @@ public final class ProjectSession {
             let matches = await library.snapshot().runnableResources(identity: identity)
             guard matches.count <= 1 else { throw WorkflowIssue("Multiple file records exist for this model.", code: "modelManagement.multipleFiles") }
             if let resource = matches.first {
-                return try await resolveInstalledWorkflowModel(resource.record.id, kind: kind, identity: identity, session: session, library: library)
+                let binding = try await resolveInstalledWorkflowModel(resource.record.id, kind: kind, identity: identity, session: session, library: library)
+                do { try await binding.validateLegacyReference(); return binding }
+                catch { await binding.release(); throw error }
             }
         }
         if let adapter = session.modelAdapters.first(where: { $0.kind == kind && $0.identity == identity }) {
@@ -1741,10 +1743,19 @@ public final class ProjectSession {
                       let validate = session.validateVideoModel, let backend = session.videoBackendID {
                 reference = try await validate(lease.reference.directory); backendID = backend; operationID = "d.video.generate"
             } else { throw WorkflowIssue("已取得模型文件，但此应用尚未准备对应的执行引擎。", code: "state.failure.modelExecutionEngineNotPrepared") }
-            guard isFixedPitch ? reference.revision == PitchAnalysisRequest.modelSHA256
-                : reference.revision == lease.reference.revision else { throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
-            return .init(identity: identity, reference: reference, backendID: backendID, installationID: id, operationID: operationID,
+            guard reference.directory.isFileURL,
+                  reference.directory.standardizedFileURL.path == lease.reference.directory.standardizedFileURL.path,
+                  reference.installationID == nil || reference.installationID == lease.modelID.rawValue,
+                  isFixedPitch ? reference.revision == PitchAnalysisRequest.modelSHA256
+                    : reference.revision == lease.reference.revision else { throw WorkflowIssue("执行引擎验证的版本与安装目录不符。", code: "state.failure.executionEngineInstallationVersionMismatch") }
+            // Keep the user's selection separate from a derived execution copy.
+            let pinned = ModelReference(directory: lease.reference.directory, revision: reference.revision,
+                                        installationID: lease.modelID.rawValue)
+            return .init(identity: identity, reference: pinned, backendID: backendID, installationID: id, operationID: operationID,
                 textCapability: textCapability, imageRecipe: imageRecipe, videoRecipe: videoRecipe,
+                validateLegacyReference: {
+                    try await library.checkKnownResourceRegistration(.init(directory: pinned.directory, revision: pinned.revision))
+                },
                 release: { await library.release(lease) })
         } catch { await library.release(lease); throw error }
     }
