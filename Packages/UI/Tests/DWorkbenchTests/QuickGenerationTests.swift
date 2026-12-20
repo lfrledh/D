@@ -1977,6 +1977,39 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
     }
 
+    @Test func r52TransferSaveRetryDoesNotTransferTwice() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.selectCategory(.image)
+        try await quick.flush()
+        let original = quick.state.drafts
+        let id = "image:" + (try ModelCatalog.flux2()).revision
+        let commit = try quick.prepareImageTransfer("**answer**", operationID: "d.image.generate", modelID: id)
+        let folder = store.rootURL
+        let fm = FileManager.default
+        let mode = try #require(try fm.attributesOfItem(atPath: folder.path)[.posixPermissions] as? NSNumber)
+        do {
+            try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+            defer { try? fm.setAttributes([.posixPermissions: mode], ofItemAtPath: folder.path) }
+            try #require(commit())
+            await #expect(throws: (any Error).self) { try await quick.flush() }
+            #expect(quick.saveIssue != nil && quick.lastImageTransfer?.savePending == true)
+        }
+        let draftID = try #require(quick.lastImageTransfer?.draftID)
+        await quick.retrySave()
+        #expect(quick.saveIssue == nil && quick.lastImageTransfer?.savePending == false)
+        #expect(!commit())
+        #expect(await engine.requests.isEmpty)
+        try await canvas.close()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: folder)
+        let saved = try await reopened.quickCreationState()
+        #expect(saved.drafts.count == original.count + 1)
+        for draft in original { #expect(saved.drafts.contains(draft)) }
+        #expect(saved.drafts.first(where: { $0.id == draftID })?.node.parameters["promptText"] == .text("**answer**"))
+        #expect(saved.runs.isEmpty)
+        try await reopened.close()
+    }
+
     @Test func r5PicturePickerCannotBindAnUnrelatedCanvasDraft() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         let modelID = "image:" + (try ModelCatalog.flux2()).revision

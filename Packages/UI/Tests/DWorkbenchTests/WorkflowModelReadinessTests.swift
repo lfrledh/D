@@ -1072,7 +1072,10 @@ extension WorkflowModelReadinessTests {
             let matches = await owner.verifiedPictureInstallations(prompt: "**answer**", isCurrent: { scenario != "stale" })
             #expect(quick.state.drafts == old)
             if scenario == "stale" { #expect(matches == nil) }
-            else if scenario == "one" { #expect(matches == [id: first]) }
+            else if scenario == "one" {
+                #expect(matches == [id: first])
+                #expect(owner.workflowSelection(operation: op, manual: id).installation == first)
+            }
             else { #expect(matches == [:]) }
             if scenario == "one" || scenario == "two" {
                 var commit: (@MainActor () -> Bool)?
