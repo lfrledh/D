@@ -122,6 +122,12 @@ class ModelMaterials(unittest.TestCase):
                 with self.subTest(model=entry["id"], locale=path.name, field=key):
                     reviewed.reject(path, ("strings", key), strings[apache], "license")
 
+        for path, extra in zip(self.locales, (" All terms for this copy are verified.", "该副本的全部条件现已核实。")):
+            for suffix in ("flux", "exactCopyUnknown"):
+                key = "modelAcquisition.summary." + suffix
+                with self.subTest(locale=path.name, claim=suffix):
+                    reviewed.reject(path, ("strings", key), read(path)["strings"][key] + extra, "license")
+
         # Use real peer labels. A BF16 label alone does not identify Dev.
         for path in self.locales:
             strings = read(path)["strings"]
@@ -136,11 +142,12 @@ class ModelMaterials(unittest.TestCase):
 
     def test_r51_dev_access_after_catalog_repin(self):
         reviewed = fixture["ReviewedCatalog"](self)
-        index = next(i for i, e in enumerate(self.entries) if e.get("workflowProfileID") == "d.image.flux2-dev")
-        for invalid in ("publicRepo", "invented"):
-            with self.subTest(access=invalid):
-                reviewed.reject(self.root / catalog, ("entries", index, "acquisitionDisclosure", "access"),
-                                invalid, "access")
+        for model in ("flux2-dev-bf16", "flux2-klein-4b-q8"):
+            index = next(i for i, e in enumerate(self.entries) if e["id"] == model)
+            for invalid in ("publicRepo", "invented"):
+                with self.subTest(model=model, access=invalid):
+                    reviewed.reject(self.root / catalog, ("entries", index, "acquisitionDisclosure", "access"),
+                                    invalid, "access")
 
     def test_g04_klein_summary_component_and_rights(self):
         entry, _ = self.klein("q8")

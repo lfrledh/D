@@ -599,6 +599,16 @@ def check_terms(entry, commercial, fee, access):
     valid_date(d.get("checkedAt"), f'{entry["id"]}: invalid checkedAt')
 
 
+# Reviewed full claims for the fixed Dev base and copy. The same keys may
+# be shared. Any editorial change needs review in both languages.
+DEV_CLAIM_DIGESTS = {
+    "flux": ("bea1c753a20b0bd54b6fbff84bc9586b09829ad36277fd09f1d76a8f1654a3d3",
+              "7066bb18d1fb5d030498adf14942b4640d19f04523f8dfd6e332c7e990599ca5"),
+    "exactCopyUnknown": ("98117ef6299f231b090603e19982b191a33347c9f6142637022c49f27c5528ae",
+                          "f6e2c787424552e96ec3da8e1a7dc9dd685cf65f083fd5bcbc3507ae4a2bfcea"),
+}
+
+
 def check_summary(entry, item, languages, key):
     # Bind the semantic key AND its visible claims in each language. In
     # particular a publisher declaration is not proof for a quantized copy.
@@ -616,9 +626,11 @@ def check_summary(entry, item, languages, key):
     }
     label = "modelAcquisition.summary." + key
     check(item.get("summaryKey") == label, f'{entry["id"]}: license summary key mismatch')
-    for lang, claim in zip(languages, claims[key]):
+    for index, (lang, claim) in enumerate(zip(languages, claims[key])):
         text = lang.get(label)
         check(isinstance(text, str) and claim in text and not commercial_claim(text) and
+              (key not in DEV_CLAIM_DIGESTS or
+               hashlib.sha256(text.encode()).hexdigest() == DEV_CLAIM_DIGESTS[key][index]) and
               (key not in ("flux", "exactCopyUnknown", "quantizedUnknown") or
                not re.search(r"apache|\bMIT\b|CC0", text, re.I)),
               f'{entry["id"]}: misleading license summary {label}')

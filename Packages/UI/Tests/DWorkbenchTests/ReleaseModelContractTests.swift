@@ -411,6 +411,10 @@ struct ReleaseModelContractTests {
         }
         let control = try encoded(access: original)
         try Self.r51DecodeWithMatchingDigest(control)
+        // Decoder vocabulary only. The generator separately enforces model-specific terms.
+        for value in ["publicRepository", "readToken", "sourceWebsiteApproval", "unverified"] {
+            try Self.r51DecodeWithMatchingDigest(encoded(access: value))
+        }
         for value in ["publicRepo", "unknown-access"] {
             let invalid = try encoded(access: value)
             do {
