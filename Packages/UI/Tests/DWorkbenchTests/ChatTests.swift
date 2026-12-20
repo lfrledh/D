@@ -2264,13 +2264,51 @@ struct ChatTests {
 
     @Test(arguments: R51Conflict.allCases)
     func r51PendingAnswerRecovery(_ scenario: R51Conflict) async throws {
-        let (store, engine, chat) = try await fixture(publicationCheckpoint: { url, checkpoint in
+        try await exercisePendingRecovery(scenario, owner: nil)
+    }
+
+    @Test func r51PendingAnswerProjectTermination() async throws {
+        let suite = "D.R51.Pending." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let engine = ChatFixtureEngine()
+        let owner = ProjectSession(sessionFactory: { _ in
+            let model = WorkflowModelAdapter(kind: .text, modelRevision: "fixture",
+                operationID: WorkflowModelRoutes.qwen35, title: "Fixture", backendID: "fixture.text",
+                textCapability: .init(maximumPromptTokens: 8192, maximumOutputTokens: 1024,
+                                      profile: TextExecutionCapability.qwen35VLMProfile),
+                validateModel: { .init(directory: $0, revision: "fixture") })
+            return WorkbenchSession(engine: engine, backendID: "fixture", status: {
+                .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
+            }, shutdown: {}, cleanup: {}, validateModel: { _ in }, textBackendID: "fixture.text", modelAdapters: [model])
+        }, settings: settings)
+        let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent(suite)
+        let model = root.appendingPathComponent("Model")
+        try FileManager.default.createDirectory(at: model, withIntermediateDirectories: true)
+        await owner.createProject(at: root.appendingPathComponent("Pending.dproject"))
+        await owner.enableProjectQuick()
+        _ = try await owner.registerExplicitModel(at: model, kind: .text)
+        try await exercisePendingRecovery(.editB, owner: owner, projectEngine: engine)
+    }
+
+    private func exercisePendingRecovery(_ scenario: R51Conflict, owner: ProjectSession?,
+                                         projectEngine: ChatFixtureEngine? = nil) async throws {
+        let interrupt: @Sendable (URL, WorkflowStoreCheckpoint) throws -> Void = { url, checkpoint in
             guard case .manifestPublished = checkpoint else { return }
             var external = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
             external.name = "R51 concurrent writer"
             try ProjectFiles.manifestData(external).write(to: url, options: .atomic)
             throw WorkflowIssue("R51 interrupted after answer publication")
-        })
+        }
+        let (store, engine, chat): (ProjectStore, ChatFixtureEngine, ChatController)
+        if let owner {
+            store = try #require(owner.currentStore)
+            chat = try #require(owner.chat)
+            engine = try #require(projectEngine)
+        } else {
+            (store, engine, chat) = try await fixture(publicationCheckpoint: interrupt)
+        }
         let folder = store.rootURL.deletingLastPathComponent()
         let url = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
         let sidecar = store.rootURL.appendingPathComponent("quick-chat.json")
@@ -2289,8 +2327,20 @@ struct ChatTests {
         await engine.setReply(answer)
         try chat.updateDraft("A · read my notes", sessionID: aID)
         try await chat.send(sessionID: aID)
-        await gate.waitSubmitted()
         defer { Task { await gate.release() } }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while await engine.requests.isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await engine.requests.count == 1)
+        await gate.waitSubmitted()
+        if owner != nil {
+            // Test-only lookup of this project's active service. Do not expose a
+            // fault-injection API on the application's project owner.
+            let live = try #require(Mirror(reflecting: chat).descendant("services") as? WorkflowServices)
+            try #require(live.store === store)
+            live.publicationCheckpoint = { try interrupt(url, $0) }
+        }
         try await chat.flush()
         let baseline = try Data(contentsOf: sidecar)
         let disk = try JSONDecoder().decode(ChatState.self, from: baseline)
@@ -2359,7 +2409,12 @@ struct ChatTests {
         #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil && !chat.hasUnwrittenChanges)
         #expect(chat.state.sessions.first(where: { $0.id == aID })?.attempts.first?.status == .interrupted)
         try await chat.prepareForTermination()
-        try await store.close(preserveExternalChanges: true)
+        if let owner {
+            try #require(await owner.requestClose())
+            try #require(owner.currentStore == nil)
+        } else {
+            try await store.close(preserveExternalChanges: true)
+        }
         #expect(try Data(contentsOf: url) == external)
         #expect(try Data(contentsOf: sidecar) == baseline)
         let original = try await ProjectStore.open(at: store.rootURL)
