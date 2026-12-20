@@ -720,6 +720,11 @@ struct QuickGenerationView: View {
                 } else if !quick.isRunning, let feedback = toolbarCollection,
                           isShowingResult(feedback.reference, from: .toolbar) {
                     collectionStatus(feedback)
+                } else if inputNotice == nil, quick.category == .image,
+                          let receipt = quick.lastImageTransfer, !receipt.savePending,
+                          receipt.draftID == quick.draft?.id, !quick.isRunning, quick.saveIssue == nil {
+                    Text(workflowText(language, receipt.created ? "chat.transfer.created" : "chat.transfer.filled"))
+                        .foregroundStyle(.secondary)
                 } else {
                     Text(inputNotice ?? "").foregroundStyle(.secondary)
                 }

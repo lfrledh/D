@@ -3,7 +3,11 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
-    "chat.transfer.imageTitle": "Use this prompt in Image?",
+    "chat.transfer.imageAction": "Bring to Image Generation…",
+    "chat.transfer.trim": "Trim it down to the scene you want first.",
+    "chat.transfer.created": "Started a new image draft",
+    "chat.transfer.filled": "Added to the image draft",
+    "chat.transfer.imageTitle": "Bring to Image Generation",
     "chat.transfer.draft": "This text will be added to an image draft. If the current draft already has content, D will create a new one.",
     "chat.transfer.persist": "The text from this temporary chat will be saved in your image drafts and may be included in backups.",
     "chat.transfer.take": "Transfer",

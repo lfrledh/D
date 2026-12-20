@@ -3,7 +3,11 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
-    "chat.transfer.imageTitle": "把这段文字带到图像生成？",
+    "chat.transfer.imageAction": "带到图像生成…",
+    "chat.transfer.trim": "可以先删到只剩想要的画面。",
+    "chat.transfer.created": "已新开一份图像草稿",
+    "chat.transfer.filled": "已放进图像草稿",
+    "chat.transfer.imageTitle": "带到图像生成",
     "chat.transfer.draft": "这段文字将放入图像草稿。如果已有内容，D 会新建一份草稿。",
     "chat.transfer.persist": "这段临时对话文字将长期保存在图像草稿中，备份也可能包含它。",
     "chat.transfer.take": "带过去",

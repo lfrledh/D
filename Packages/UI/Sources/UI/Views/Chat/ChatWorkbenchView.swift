@@ -2084,7 +2084,7 @@ struct ChatWorkbenchView: View {
             }
             if let onImagePrompt, canAdopt, attempt?.status == .completed,
                attempt?.languageEnd?.interrupted != true, !answerText.isEmpty {
-                result.append(.init(id: "transfer-image", title: workflowText(language, "chat.transfer.imageTitle")) {
+                result.append(.init(id: "transfer-image", title: workflowText(language, "chat.transfer.imageAction")) {
                     guard stillCurrent(true), currentActionText() == answerText else { return }
                     onImagePrompt(answerText, message.id)
                 })

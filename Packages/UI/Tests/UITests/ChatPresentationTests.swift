@@ -1360,6 +1360,13 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await close(store, root: root)
     }
 
+    @Test func transferPreservesWordsAndLiteralBlocks() {
+        let code = "~~~swift\n- **literal**\n~~~"
+        let text = "Intro\n# **First**\n1. __Second__\n> third\n* fourth\n- fifth\n" + code
+        #expect(PicturePrompt.plain(text) == "Intro\nFirst\nSecond\nthird\nfourth\nfifth\n" + code)
+        #expect(PicturePrompt.plain("2 ** 3\n    **literal**") == "2 ** 3\n    **literal**")
+    }
+
     @Test func streamedMarkdownKeepsTailAfterParsingAndResize() async throws {
         var session = ChatSession(title: "Bottom follow fixture")
         session.configuration = try node(); session.draft = "Render the table"

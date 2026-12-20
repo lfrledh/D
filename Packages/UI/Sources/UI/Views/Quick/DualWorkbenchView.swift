@@ -3,6 +3,36 @@ import DWorkbench
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum PicturePrompt {
+    // Transform a copy only after the exact source answer has been checked.
+    static func plain(_ text: String) -> String {
+        var fence: (Character, Int)?
+        return text.components(separatedBy: "\n").map { line in
+            let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+            if let first = trimmed.first, first == "~" || first == "`" {
+                let run = trimmed.prefix(while: { $0 == first }).count
+                if run >= 3 {
+                    if let (symbol, length) = fence {
+                        if first == symbol && run >= length && trimmed.dropFirst(run).allSatisfy(\.isWhitespace) { fence = nil }
+                    } else { fence = (first, run) }
+                    return line
+                }
+            }
+            guard fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") else { return line }
+            return line.replacingOccurrences(of: #"^([ ]{0,3})(?:#{1,6}|[-*>]|[0-9]+\.)[ \t]+"#,
+                with: "$1", options: .regularExpression)
+                .replacingOccurrences(of: #"(\*\*|__)(?=\S)(.+?)(?<!\s)\1"#, with: "$2", options: .regularExpression)
+        }.joined(separator: "\n")
+    }
+
+    static func height(_ text: String) -> CGFloat {
+        let font = NSFont.preferredFont(forTextStyle: .body)
+        let measured = (text as NSString).boundingRect(with: CGSize(width: 494, height: 240),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        return 206 + min(12 * ceil(font.ascender - font.descender + font.leading), max(64, ceil(measured.height)))
+    }
+}
+
 enum FirstModelChoice {
     static func canAutoSelect(transfer: Bool, verifying: Bool, picker: Bool, awaitingDismissal: Bool) -> Bool {
         !transfer && !verifying && !picker && !awaitingDismissal
@@ -151,7 +181,7 @@ public struct DualWorkbenchView: View {
         var generation: UInt64
         let originals: [QuickDraft]
         let navigation: QuickNavigationState?
-        let text: String
+        var text: String
     }
     @State private var pictureCheck: UUID?
     // The transfer owns this visit, even if the picker is cancelled or a
@@ -176,7 +206,7 @@ public struct DualWorkbenchView: View {
         let request = PendingPicture(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
             session: session, temporary: chat.isTemporary, intent: navigationIntent,
             generation: quick.modelSelectionGeneration, originals: quick.state.drafts,
-            navigation: quick.state.navigation, text: text)
+            navigation: quick.state.navigation, text: messageID == nil ? text : PicturePrompt.plain(text))
         pictureConfirmation = request
     }
 
@@ -1159,17 +1189,29 @@ public struct DualWorkbenchView: View {
             }
             Button(baselineText(language, "label.ok")) { automaticQuickModel.temporaryCleanupPending = false }
         } message: { Text(workflowText(language, "chat.temporary.cleanupPending")) }
-        .workbenchConfirmation(workflowText(language, "chat.transfer.imageTitle"),
-            isPresented: Binding(get: { pictureConfirmation != nil }, set: { if !$0 { pictureConfirmation = nil } })) {
-            Button(workspaceText(language, "cancel"), role: .cancel) { pictureConfirmation = nil }
-            Button(workflowText(language, "chat.transfer.take")) {
-                guard let request = pictureConfirmation else { return }
-                pictureConfirmation = nil
-                beginPictureTransfer(request)
-            }
-        } message: {
-            Text(workflowText(language, pictureConfirmation?.temporary == true
-                ? "chat.transfer.persist" : "chat.transfer.draft"))
+        .workbenchSheet(isPresented: Binding(get: { pictureConfirmation != nil },
+            set: { if !$0 { pictureConfirmation = nil } }), title: workflowText(language, "chat.transfer.imageTitle"),
+            size: .init(width: 560, height: PicturePrompt.height(pictureConfirmation?.text ?? ""))) {
+            VStack(alignment: .leading, spacing: 10) {
+                TextEditor(text: Binding(get: { pictureConfirmation?.text ?? "" },
+                    set: { pictureConfirmation?.text = $0 }))
+                    .font(.body).accessibilityIdentifier("chat-transfer-editor")
+                    .accessibilityLabel(workflowText(language, "chat.transfer.imageTitle"))
+                Text(workflowText(language, "chat.transfer.trim"))
+                Text(workflowText(language, pictureConfirmation?.temporary == true
+                    ? "chat.transfer.persist" : "chat.transfer.draft")).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button(workspaceText(language, "cancel"), role: .cancel) { pictureConfirmation = nil }
+                    Button(workflowText(language, "chat.transfer.take")) {
+                        guard let request = pictureConfirmation,
+                              !request.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        pictureConfirmation = nil
+                        beginPictureTransfer(request)
+                    }.disabled(pictureConfirmation?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false)
+                        .accessibilityIdentifier("chat-transfer-confirm")
+                }
+            }.padding(20)
         }
         .onChange(of: navigationIntent) { _, current in
             if pendingPicture?.intent != current { pendingPicture = nil }
