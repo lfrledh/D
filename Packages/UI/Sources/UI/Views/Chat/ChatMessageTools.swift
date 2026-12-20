@@ -80,7 +80,7 @@ enum ChatMessageMenuOrganization {
         }
     }
     static func symbols(_ id: String) -> String {
-        switch id { case "copy": "doc.on.doc"; case "edit": "pencil"; case "new-candidate": "arrow.clockwise"; default: "speaker.wave.2" }
+        switch id { case "copy": "doc.on.doc"; case "edit": "pencil"; case "new-candidate": "arrow.clockwise"; case "transfer-image": "photo"; default: "speaker.wave.2" }
     }
 }
 
@@ -181,6 +181,16 @@ struct ChatMessageTools: View {
                     Text("\(candidateIndex + 1) / \(candidateCount)").font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit()
                     candidateButton("chevron.right", item: choices[min(choices.count - 1, candidateIndex + 1)], enabled: candidateIndex + 1 < choices.count)
                 }
+            }
+            if !user, let item = commands.first(where: { $0.id == "transfer-image" && $0.enabled }) {
+                Button { activate(item) } label: {
+                    Image(systemName: ChatMessageMenuOrganization.symbols(item.id))
+                        .font(.system(size: WorkbenchDesign.Icon.compactAction))
+                        .frame(width: WorkbenchDesign.Height.messageAction, height: WorkbenchDesign.Height.messageAction)
+                }.buttonStyle(ChatMessageIconStyle()).focusable(interactions: [.edit, .activate])
+                    .focused($focusedItem, equals: item.id)
+                    .accessibilityFocused($accessibleItem, equals: AccessibleItem(variant: variant, action: item.id))
+                    .help(item.title).accessibilityLabel(item.title).accessibilityIdentifier(identifier + "-" + item.id)
             }
             WorkbenchMenu(moreTitle, keyboardFocusable: true, onPresentationChange: { menuOpen = $0 }, onFocusChange: {
                 menuFocused = $0; focus = $0 || focusedItem != nil || accessibleItem != nil
