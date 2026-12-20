@@ -374,7 +374,7 @@ struct WorkbenchSidebar<Content: View>: View {
     let header: (() -> AnyView)?
     @ViewBuilder let content: () -> Content
     @State private var surfaceGroup = UUID().uuidString
-    private enum RevealPhase { case hidden, shown, fadingOut }
+    private enum RevealPhase { case hidden, layingOut, shown, fadingOut }
     @State private var revealPhase: RevealPhase
     @Environment(\.chatDisplayPreferences) private var preferences
     @Environment(\.dLanguageStore) private var language
@@ -487,8 +487,10 @@ struct WorkbenchSidebar<Content: View>: View {
                 return
             }
             guard revealPhase != .shown else { return }
-            revealPhase = .hidden
             if revealDuration != nil {
+                // Mount the retained foreground at its final size while the plate
+                // expands. It stays hidden from hits and accessibility until shown.
+                revealPhase = .layingOut
                 // Same clock as the finite plate transition; no second fade or
                 // settling delay. Task identity cancels stale reveal completions.
                 do { try await Task.sleep(for: .seconds(WorkbenchDesign.Motion.dropletDuration + WorkbenchDesign.Motion.dropletWidthDelayOnOpen)) }
