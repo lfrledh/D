@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "quick.collect.mediaScope": "This copies the result and its generation settings to “{project}”.",
     "start.storage.title": "Download Location",
     "start.storage.connected": "{folder} · {volume}, {space}",
     "start.storage.free": "{free} free",

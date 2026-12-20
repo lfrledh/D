@@ -1166,12 +1166,18 @@ struct QuickGenerationView: View {
             guard let window = commandScope.window else { return }
             let panel = NSAlert()
             panel.messageText = workflowText(language, "quick.collect.full")
+            let media = [.image, .video, .audio].contains(reference.kind)
+            let scope = media ? workflowText(language, "quick.collect.mediaScope",
+                arguments: ["project": hasOther ? otherManifest?.name ?? original.name : original.name])
+                : workflowText(language, "quick.collect.scope")
             panel.informativeText = workflowText(language, "quick.collect.choose") +
-                (hasOther ? "\n\n" + workflowText(language, "quick.collect.scope") : "")
+                (hasOther || media ? "\n\n" + scope : "")
             if hasOther, let otherManifest {
                 panel.addButton(withTitle: workflowText(language, "quick.collect.project", arguments: ["project": otherManifest.name]))
             }
-            panel.addButton(withTitle: workflowText(language, "quick.collect.quick", arguments: ["project": original.name]))
+            let quickName = workflowText(language, "common.term.quickGeneration")
+            panel.addButton(withTitle: original.name == quickName ? quickName :
+                workflowText(language, "quick.collect.quick", arguments: ["project": original.name]))
             panel.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
             let response = await WorkbenchConfirmation.present(panel, owner: window,
                 cancelResponse: hasOther ? .alertThirdButtonReturn : .alertSecondButtonReturn)
