@@ -578,7 +578,7 @@ struct QuickGenerationView: View {
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
                             isAudio: quick.category == .audio, menu: resultMenu(reference, run: run),
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference, from: .toolbar) } },
-                            collected: collectedResult(reference) != nil, saving: savingResult,
+                            collected: collectedResult(reference) != nil || collectedHere(reference), saving: savingResult,
                             save: { openOrSave(reference) },
                             continueInWorkflow: { onResultToCanvas(reference) })
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
@@ -1049,12 +1049,32 @@ struct QuickGenerationView: View {
         return feedback.receipt.target.instanceID == target?.effectiveInstanceID ? feedback : nil
     }
 
+    private func collectedHere(_ reference: WorkflowAssetReference) -> Bool {
+        guard !independentQuick || collectionProject?.manifest == nil,
+              model.projectSession.currentStore === quick.store else { return false }
+        return model.projectSession.workflow?.isCollected(.asset(reference)) == true
+    }
+
     private func openOrSave(_ reference: WorkflowAssetReference) {
         guard !savingResult, isShowingResult(reference, from: .toolbar) else { return }
         if let saved = collectedResult(reference), let onViewCollected {
             collectionFeedback = saved
             do { try onViewCollected(saved.receipt); collectionFeedback?.viewIssue = nil }
             catch { collectionFeedback?.viewIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        } else if collectedHere(reference) {
+            guard let manifest = model.manifest, let asset = manifest.assets.first(where: { $0.id == reference.assetID }),
+                  model.projectSession.canEditLibraryMetadata, let window = commandScope.window, window.isVisible else {
+                inputIssue = workflowText(language, "quick.collect.reopen")
+                inputIssueCode = "quick.collect.reopen"
+                return
+            }
+            do {
+                try model.viewers.open(.init(title: asset.name, subtitle: manifest.name, value: .asset(reference)),
+                    model: model, language: language, ownerWindow: window)
+            } catch {
+                let issue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                inputIssue = issue.reason; inputIssueCode = issue.code; inputIssueArguments = issue.arguments ?? [:]
+            }
         } else if let feedback = toolbarCollection, case .failed = feedback.receipt {
             Task { await saveResult(reference, from: .toolbar, retry: feedback.receipt) }
         } else {
@@ -1149,6 +1169,7 @@ struct QuickGenerationView: View {
         }
         guard !savingResult, stillVisible(), let original = owner.manifest else { return }
         savingResult = true
+        exportFeedback = nil
         if retry == nil { collectionFeedback = nil }
         inputIssue = nil
         inputNotice = nil
@@ -1160,7 +1181,7 @@ struct QuickGenerationView: View {
         var chosen = owner
         if let retry {
             if retry.target.instanceID != original.effectiveInstanceID, hasOther, let other { chosen = other }
-        } else if independentQuick, hasOther, let other, origin == .toolbar {
+        } else if independentQuick, hasOther, let other, origin == .toolbar || [.image, .video, .audio].contains(reference.kind) {
             chosen = other
         } else if independentQuick {
             guard let window = commandScope.window else { return }
