@@ -21,7 +21,7 @@ enum PicturePrompt {
             guard fence == nil, !line.hasPrefix("    "), !line.hasPrefix("\t") else { return line }
             return line.replacingOccurrences(of: #"^([ ]{0,3})(?:#{1,6}|[-*>]|[0-9]+\.)[ \t]+"#,
                 with: "$1", options: .regularExpression)
-                .replacingOccurrences(of: #"(\*\*|__)(?=\S)(.+?)(?<!\s)\1"#, with: "$2", options: .regularExpression)
+                .replacingOccurrences(of: #"((`+).*?\2)|\*\*(?=\S)(.+?)(?<!\s)\*\*|(?<!\w)__(?=\S)(.+?)(?<!\s)__(?!\w)"#, with: "$1$3$4", options: .regularExpression)
         }.joined(separator: "\n")
     }
 

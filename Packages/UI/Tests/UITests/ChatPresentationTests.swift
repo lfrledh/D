@@ -1366,6 +1366,8 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let code = "~~~swift\n- **literal**\n~~~"
         let text = "Intro\n# **First**\n1. __Second__\n> third\n* fourth\n- fifth\n" + code
         #expect(PicturePrompt.plain(text) == "Intro\nFirst\nSecond\nthird\nfourth\nfifth\n" + code)
+        let literal = "file__v2__final `**code**`"
+        #expect(PicturePrompt.plain(literal + " **标题**") == literal + " 标题")
         #expect(PicturePrompt.plain("2 ** 3\n    **literal**") == "2 ** 3\n    **literal**")
     }
 
