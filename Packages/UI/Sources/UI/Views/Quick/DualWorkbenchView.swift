@@ -726,11 +726,23 @@ public struct DualWorkbenchView: View {
         }
     }
 
+    @State private var savedTicket: UUID?
     private var saveCommand: WorkbenchGenerationCommand {
+        let instance = model.manifest?.effectiveInstanceID
+        guard displayedOwner === model, let instance else {
+            return .init(title: consistencyText(language, "FLOW-SAVE"), isEnabled: false) {}
+        }
         if entry == .workflow, let controller = canvasModel.projectSession.workflow {
             return .init(title: consistencyText(language, "FLOW-SAVE"), isEnabled: canPresentSettings && controller.readOnlyReason == nil && !controller.isSaving && !canvasModel.isChangingProject) {
                 guard commandScope.permitsCommands, canPresentSettings, entry == .workflow, canvasModel.projectSession.workflow === controller, controller.readOnlyReason == nil, !controller.isSaving, !canvasModel.isChangingProject else { return }
-                Task { await controller.save() }
+                Task {
+                    await controller.save()
+                    guard model.manifest?.effectiveInstanceID == instance, entry == .workflow,
+                          canvasModel.projectSession.workflow === controller,
+                          controller.savePresentation == "saved", controller.errorMessage == nil,
+                          controller.progressPresentation?.code == "workflowSaved" else { return }
+                    savedTicket = UUID()
+                }
             }
         }
         let owner = quick
@@ -741,6 +753,9 @@ public struct DualWorkbenchView: View {
                 do {
                     if let activeChat { guard chat === activeChat else { return }; try await activeChat.flush() }
                     else { try await owner.flush() }
+                    guard model.manifest?.effectiveInstanceID == instance, displayedOwner === model,
+                          entry == .quick, quick === owner, activeChat == nil || chat === activeChat else { return }
+                    savedTicket = UUID()
                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }
         }
@@ -775,7 +790,10 @@ public struct DualWorkbenchView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "folder")
-                if width >= 96 { Text(name).lineLimit(1).truncationMode(.middle) }
+                if width >= 96 {
+                    Text(savedTicket == nil ? name : workflowText(language, "workflow.management.saved"))
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }.font(.system(size: 13)).foregroundStyle(shellPalette.secondaryColor)
                 .padding(.horizontal, 10).frame(maxWidth: width, minHeight: WorkbenchDesign.Height.bar)
                 .contentShape(Capsule())
@@ -793,7 +811,12 @@ public struct DualWorkbenchView: View {
                 default: break
                 }
             }
-            .onChange(of: instance) { _, _ in showingRecovery = false }
+            .onChange(of: instance) { _, _ in showingRecovery = false; savedTicket = nil }
+            .task(id: savedTicket) {
+                guard let ticket = savedTicket else { return }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                if savedTicket == ticket { savedTicket = nil }
+            }
             .popover(isPresented: $showingRecovery, arrowEdge: .top) {
                 recoveryHint(session.lastProject, commands: commands)
             }
