@@ -735,6 +735,7 @@ public struct DualWorkbenchView: View {
         if entry == .workflow, let controller = canvasModel.projectSession.workflow {
             return .init(title: consistencyText(language, "FLOW-SAVE"), isEnabled: canPresentSettings && controller.readOnlyReason == nil && !controller.isSaving && !canvasModel.isChangingProject) {
                 guard commandScope.permitsCommands, canPresentSettings, entry == .workflow, canvasModel.projectSession.workflow === controller, controller.readOnlyReason == nil, !controller.isSaving, !canvasModel.isChangingProject else { return }
+                savedTicket = nil
                 Task {
                     await controller.save()
                     guard model.manifest?.effectiveInstanceID == instance, entry == .workflow,
@@ -749,10 +750,18 @@ public struct DualWorkbenchView: View {
         let activeChat = quick.category == .text && quick.textPresentation == .chat ? chat : nil
         return .init(title: t("saveDraft"), isEnabled: canPresentSettings && !quickOwnerIsChanging) {
             guard commandScope.permitsCommands, canPresentSettings, entry == .quick, quick === owner, !quickOwnerIsChanging else { return }
+            savedTicket = nil
             Task {
                 do {
-                    if let activeChat { guard chat === activeChat else { return }; try await activeChat.flush() }
-                    else { try await owner.flush() }
+                    if let activeChat {
+                        guard chat === activeChat else { return }
+                        try await activeChat.flush()
+                        guard activeChat.saveIssue == nil, activeChat.pendingSaveAttemptID == nil,
+                              activeChat.pendingAssistanceSaveID == nil, activeChat.pendingKnowledgeRerankSaveID == nil else { return }
+                    } else {
+                        try await owner.flush()
+                        guard owner.saveIssue == nil, owner.pendingSaveRunID == nil else { return }
+                    }
                     guard model.manifest?.effectiveInstanceID == instance, displayedOwner === model,
                           entry == .quick, quick === owner, activeChat == nil || chat === activeChat else { return }
                     savedTicket = UUID()
