@@ -551,6 +551,9 @@ public struct SharedLibraryBrowser: View {
     private func modelFunctions(_ entry: SharedLibraryBrowserEntry) -> [WorkflowOperationDefinition] {
         guard case .operation(_, let id?) = entry.selection else { return [] }
         var functions = SharedModelLibraryCard.functions(entry).filter { acceptsFunction($0.id, id) }
+        if isCurrentChoice(entry), let preferredOperation {
+            functions.removeAll { $0.id == preferredOperation }
+        }
         if let preferredOperation, let i = functions.firstIndex(where: { $0.id == preferredOperation }), i != 0 {
             let preferred = functions.remove(at: i)
             functions.insert(preferred, at: 0)
@@ -1111,7 +1114,7 @@ public struct SharedLibraryBrowser: View {
         return SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
             readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
             currentModel: isCurrentChoice(entry), unavailable: pickerReason(entry),
-            pickerTitle: useTitle(entry), facts: facts, permitted: modelFunctions(entry),
+            pickerTitle: useTitle(entry), facts: facts, permitted: isCurrentChoice(entry) && preferredOperation == nil ? [] : modelFunctions(entry),
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
             choose: { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id },
             info: { selectedKeys = [entry.id]; focusedKey = entry.id; compactDetailKey = entry.id },
@@ -2322,7 +2325,7 @@ public struct SharedLibraryBrowser: View {
         return pickerIdentity == id && entry.item.readiness == .available && !requiresFiles(id)
     }
     private func pickerViewOnly(_ entry: SharedLibraryBrowserEntry) -> Bool {
-        selectingQuickModel && (isCurrentChoice(entry) || pickerReason(entry) != nil ||
+        selectingQuickModel && ((isCurrentChoice(entry) && (preferredOperation == nil || modelFunctions(entry).isEmpty)) || pickerReason(entry) != nil ||
             PickerModelFacts(entry: entry, inventory: pickerInventory).viewOnly)
     }
     private func canUse(_ entry: SharedLibraryBrowserEntry) -> Bool {

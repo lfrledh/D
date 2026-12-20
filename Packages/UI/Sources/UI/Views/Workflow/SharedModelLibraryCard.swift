@@ -141,7 +141,7 @@ struct SharedModelVariantCard: View {
     }
 
     private var pickerCard: some View {
-        let viewOnly = currentModel || unavailable != nil || facts?.viewOnly == true
+        let viewOnly = (currentModel && functions.isEmpty) || unavailable != nil || facts?.viewOnly == true
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 Button {
@@ -177,7 +177,7 @@ struct SharedModelVariantCard: View {
             } else {
             ForEach(functions, id: \.id) { function in
                 HStack {
-                    if functions.count > 1 { Text(WorkflowCanvasPresentation.operationTitle(function, language: language)).font(.callout) }
+                    if currentModel || functions.count > 1 { Text(WorkflowCanvasPresentation.operationTitle(function, language: language)).font(.callout) }
                     Spacer(minLength: 0)
                     Button(pickerTitle) { add(function.id) }
                         .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(insertionIssue(function.id) != nil)
