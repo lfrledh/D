@@ -107,7 +107,11 @@ struct ChatMessageContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             let notice = selectedAnswer?.revisionID == nil ? attempt.flatMap(ChatMessageNotices.answerNotice) : nil
-            if let notice, notice.emptyAnswer {
+            let stopped = attempt?.languageEnd?.cause == .stopped || (attempt?.languageEnd == nil && attempt?.status == .cancelled)
+            if stopped, selectedAnswer?.revisionID == nil {
+                Text(workflowText(language, primaryText.isEmpty && recordedReasoning != nil
+                    ? "partial.stoppedReasoning" : "partial.stopped")).foregroundStyle(.secondary)
+            } else if let notice, notice.emptyAnswer {
                 HStack(alignment: .firstTextBaseline, spacing: WorkbenchDesign.Space.block) {
                     emptyNoticeContent(notice)
                 }
@@ -154,7 +158,7 @@ struct ChatMessageContent: View {
                     }
                 }.padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             }
-            if let notice, !notice.emptyAnswer {
+            if !stopped, let notice, !notice.emptyAnswer {
                 Text(notice.text(language)).font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -165,7 +169,7 @@ struct ChatMessageContent: View {
     @ViewBuilder private func emptyNoticeContent(_ notice: PartialOutputPresentation.AnswerNotice) -> some View {
         Label(notice.text(language), systemImage: "exclamationmark.triangle.fill")
             .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-        if let onAdjustLimits {
+        if let onAdjustLimits, attempt?.languageEnd?.cause == .length || attempt?.response?.reasoningEnd == .budget {
             Button(workflowText(language, "chat.notice.adjustLimits"), action: onAdjustLimits)
                 .fixedSize().accessibilityIdentifier("chat-adjust-output-limits")
         }

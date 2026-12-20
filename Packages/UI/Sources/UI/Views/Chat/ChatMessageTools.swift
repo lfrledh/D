@@ -358,7 +358,15 @@ struct ChatMessageNoticeView: View {
                 let hasTimer = attempt?.status == .running && keys.contains { $0.hasPrefix("phase.") }
                 let visible = hasTimer ? keys.filter { !$0.hasPrefix("phase.") && $0 != "preview" } : keys
                 let summary = visible.map { workflowText(language, ($0.hasPrefix("phase.") ? "chat." : "chat.clarity.") + $0) }.joined(separator: " · ")
-                if let attempt, let end = attempt.languageEnd, end.interrupted {
+                if let attempt, attempt.languageEnd?.cause == .stopped ||
+                    (attempt.languageEnd == nil && attempt.status == .cancelled) {
+                    if let issue = attempt.issue, attempt.issueCode != "partial.stopped" &&
+                        attempt.issueCode != "partial.stoppedReasoning" {
+                        Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
+                            .foregroundStyle(.red)
+                    }
+                    if keys.contains("notSaved") { Text(workflowText(language, "partial.notSaved")).foregroundStyle(.red) }
+                } else if let attempt, let end = attempt.languageEnd, end.interrupted {
                     if !emptyNoticeInBubble {
                         Text(PartialOutputPresentation.notice(end,
                             reasoningOnly: attempt.response?.finalText?.isEmpty != false && attempt.response?.reasoningText?.isEmpty == false,
