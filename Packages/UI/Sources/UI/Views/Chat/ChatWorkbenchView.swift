@@ -2348,11 +2348,11 @@ struct ChatWorkbenchView: View {
                         ChatMemoryPanel(chat: chat, session: session, wording: { en, zh in newLabel(en, english: en, chinese: zh) })
                             .id(session.id.uuidString + ":memory")
                     }
-                }.disclosureGroupStyle(ChatSettingsDisclosureStyle())
+                }.disclosureGroupStyle(WorkbenchDisclosureStyle())
                 separator
                 ChatAssistancePanel(chat: chat, session: session, section: .organization, expanded: $organizationExpanded,
                     wording: { en, zh in newLabel(en, english: en, chinese: zh) })
-                    .disclosureGroupStyle(ChatSettingsDisclosureStyle())
+                    .disclosureGroupStyle(WorkbenchDisclosureStyle())
                     .id(session.id.uuidString + ":organization").id("conversation-organization")
                 separator
                 DisclosureGroup(newLabel("advancedModelSettings"), isExpanded: $advancedModelSettingsExpanded) {
@@ -2364,7 +2364,7 @@ struct ChatWorkbenchView: View {
                             ChatTemplatePanel(chat: chat, sessionID: session.id).id(session.id.uuidString + ":template")
                         }
                     }
-                }.disclosureGroupStyle(ChatSettingsDisclosureStyle())
+                }.disclosureGroupStyle(WorkbenchDisclosureStyle())
                 #if DEBUG
                 .samplingHitMarker("chat-advanced-disclosure")
                 #endif

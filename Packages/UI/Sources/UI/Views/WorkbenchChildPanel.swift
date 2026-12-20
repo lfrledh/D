@@ -620,6 +620,7 @@ private struct WorkbenchChildSurface: View {
         .workbenchSheetFont(WorkbenchDesign.Font.body)
         .environment(\.workbenchChildClose, gate)
         .groupBoxStyle(WorkbenchSheetGroupStyle())
+        .disclosureGroupStyle(WorkbenchDisclosureStyle())
         .toggleStyle(.switch)
         .workbenchTheme(paintsCanvas: false)
         .workbenchPanel(in: shape)

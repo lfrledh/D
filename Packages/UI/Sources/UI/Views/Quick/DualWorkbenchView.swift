@@ -1353,6 +1353,7 @@ public struct DualWorkbenchView: View {
     }
     public var body: some View {
         presentedWorkspace
+        .disclosureGroupStyle(WorkbenchDisclosureStyle())
         .workbenchSheet(item: $previewAsset, title: workflowText(language, "childPanel.name.preview"), onDismiss: {
             if let pendingFilesRoute {
                 returnToLibrary = false; filesRoute = pendingFilesRoute; self.pendingFilesRoute = nil

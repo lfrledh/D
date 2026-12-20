@@ -60,31 +60,6 @@ struct ChatContentBlock: ViewModifier {
     }
 }
 
-struct ChatSettingsDisclosureStyle: DisclosureGroupStyle {
-    @Environment(\.dLanguageStore) private var language
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { configuration.isExpanded.toggle() } label: {
-                HStack(spacing: WorkbenchDesign.Space.block) {
-                    configuration.label
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: WorkbenchDesign.Icon.small))
-                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: WorkbenchDesign.Height.row)
-                .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap)
-            }.buttonStyle(ChatRowButtonStyle())
-                .accessibilityValue(workflowText(language, configuration.isExpanded
-                    ? "metadata.panel.workspace.treeExpanded" : "metadata.panel.workspace.treeCollapsed"))
-            if configuration.isExpanded {
-                configuration.content.disclosureGroupStyle(.automatic)
-                    .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.bottom, WorkbenchDesign.Space.block)
-            }
-        }
-    }
-}
-
 /// The existing format editor still owns the draft, validation and Apply action.
 struct ChatFormatPopover<Editor: View>: View {
     let title: String
