@@ -878,6 +878,12 @@ private struct ACEFileFixture: Sendable {
         #expect(await library.snapshot().aceRecoveryModelIDs.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: setup.journal.path))
         await library.release(lease)
+        // Retired and active URLs can differ only by a trailing slash on
+        // reconnect. A unique current owner must work again after recovery.
+        let legacy = ModelReference(directory: setup.installed, revision: f.entry.revision)
+        let recovered = try #require(try await library.acquireKnownResource(legacy))
+        #expect(recovered.modelID == setup.id)
+        await library.release(recovered)
         try await library.shutdown()
     }
 

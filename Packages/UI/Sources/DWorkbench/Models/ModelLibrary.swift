@@ -1816,7 +1816,7 @@ public actor ModelLibrary {
         if remounted { disk.rootDeviceBeforeRemount = previousIdentity?.device }
         for index in disk.records.indices where disk.records[index].record.storage == .managed {
             let next = root.url.appendingPathComponent("Installations/" + disk.records[index].record.id.description)
-            if let old = disk.records[index].record.directory, old.standardizedFileURL != next.standardizedFileURL {
+            if let old = disk.records[index].record.directory, old.standardizedFileURL.path != next.standardizedFileURL.path {
                 let prior = RetiredLocation(url: old, root: disk.records[index].verifiedRoot)
                 disk.records[index].retiredLocations = (disk.records[index].retiredLocations ?? []) + [prior]
             }
@@ -2444,8 +2444,19 @@ extension ModelLibrary {
                 (physical != nil && $0.verifiedRoot?.sameNode(physical!) == true)
         }
         if disk.records.contains(where: { value in
-            (value.retiredLocations ?? []).contains { $0.url.standardizedFileURL.path == path || (physical != nil && $0.root?.sameNode(physical!) == true) }
-        }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired") }
+            (value.retiredLocations ?? []).contains { prior in
+                // A library reconnect can normalize a directory URL (e.g. its
+                // trailing slash) without changing the installation at all.
+                // Ignore only this record's own identical location and root.
+                let oldPath = prior.url.standardizedFileURL.path
+                if value.record.storage == .managed, oldPath == path,
+                   value.record.directory?.standardizedFileURL.path == path,
+                   let current = value.verifiedRoot, prior.root?.sameNode(current) == true { return false }
+                return oldPath == path || (physical.map { prior.root?.sameNode($0) == true } ?? false)
+            }
+        }) {
+            throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired")
+        }
         guard matches.count > 1 else { return matches.first }
         let compatible = try matches.filter { try matchesRevision(reference, $0) }
         guard let match = compatible.first else {
