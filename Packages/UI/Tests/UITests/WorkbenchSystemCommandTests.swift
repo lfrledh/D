@@ -178,6 +178,9 @@ import Testing
         #expect(!S.hideMissingPrompt("quick.failure.portInput", attempted: false))
         #expect(S.filename(prompt: "雪/地:里\n的橘猫", fallback: "D", suffix: "png") == "雪地里的橘猫.png")
         #expect(S.filename(prompt: " /..:", fallback: "D Image", suffix: "jpg") == "D Image.jpg")
+        for mark in "，。,.；;" {
+            #expect(S.filename(prompt: "Poster\(mark) night", fallback: "D", suffix: "png") == "Poster.png")
+        }
         let long = String(repeating: "🐈", count: 32)
         #expect(S.filename(prompt: long, fallback: "D", suffix: "png") == String(long.prefix(24)) + ".png")
         typealias C = NativeTextEditor.Coordinator

@@ -29,7 +29,7 @@ enum QuickStartPresentation {
     static func filename(prompt: String, fallback: String, suffix: String) -> String {
         let forbidden = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "/:"))
         let clean = prompt.components(separatedBy: forbidden).joined().trimmingCharacters(in: .whitespacesAndNewlines)
-        let stem = String(clean.prefix(24)).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        let stem = String(clean.prefix(24).prefix { !"，。,.；;".contains($0) }).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
         return (stem.isEmpty ? fallback : stem) + "." + suffix
     }
 }
@@ -1489,6 +1489,7 @@ struct QuickGenerationView: View {
             guard command.isCurrent(), !Task.isCancelled, session === model.projectSession,
                   suggestion.status != .stale else { return }
             var attempt = 1
+            var collision: URL?
             var first = suggested
             var didExport = false
             while command.isCurrent() {
@@ -1498,10 +1499,15 @@ struct QuickGenerationView: View {
                         panel.identifier = NSUserInterfaceItemIdentifier("D.Quick.ExportResult")
                         panel.title = workflowText(language, "quick.export.title")
                         panel.prompt = workflowText(language, "quick.export.save")
-                        panel.message = workflowText(language, attempt == 1 ? "quick.export.onlyNew" : "quick.export.conflict")
+                        let next = attempt == 1 ? (suggestion.filename ?? first) : QuickStartPresentation.numberedCopy(first, number: attempt)
+                        if let collision {
+                            panel.directoryURL = collision.deletingLastPathComponent()
+                            panel.message = workflowText(language, "quick.export.conflict",
+                                arguments: ["name": collision.lastPathComponent, "next": next])
+                        } else { panel.message = workflowText(language, "quick.export.onlyNew") }
                         if let type { panel.allowedContentTypes = [type] }
                         if attempt == 1, let directory = suggestion.directory { panel.directoryURL = directory }
-                        panel.nameFieldStringValue = attempt == 1 ? (suggestion.filename ?? first) : QuickStartPresentation.numberedCopy(first, number: attempt)
+                        panel.nameFieldStringValue = next
                         guard await panel.begin() == .OK, let url = panel.url else { return nil }
                         saved = url
                         if FileManager.default.fileExists(atPath: url.path) {
@@ -1513,6 +1519,7 @@ struct QuickGenerationView: View {
                 } catch {
                     guard command.isCurrent(), let saved,
                           WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists" else { throw error }
+                    collision = saved
                     if attempt == 1 {
                         if saved.lastPathComponent == suggestion.filename { attempt = suggestion.ordinal ?? 1 }
                         else { first = saved.lastPathComponent }

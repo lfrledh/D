@@ -114,7 +114,7 @@
     "quick.collect.history": "Collection · {name} · {id}",
     "quick.collect.quick": "Quick Generation · {project}",
     "quick.export.onlyNew": "Save a new copy without replacing existing files.",
-    "quick.export.conflict": "The original file was kept. Choose a different name.",
+    "quick.export.conflict": "“{name}” already exists. D won’t replace it, so it’s using “{next}” instead.",
     "quick.export.title": "Export",
     "quick.start.first": "Write what you want first",
     "quick.start.video": "Describe the scene and the motion",

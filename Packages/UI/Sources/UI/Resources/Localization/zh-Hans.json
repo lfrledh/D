@@ -114,7 +114,7 @@
     "quick.collect.history": "收录记录 · {name} · {id}",
     "quick.collect.quick": "快速生成 · {project}",
     "quick.export.onlyNew": "仅保存新副本，不覆盖已有文件。",
-    "quick.export.conflict": "目标已存在，未覆盖原文件。请选择其他名称。",
+    "quick.export.conflict": "「{name}」已经存在。D 不会覆盖原有文件，已改用「{next}」。",
     "quick.export.title": "导出",
     "quick.start.first": "先写下想画什么",
     "quick.start.video": "描述你想要的画面和动作",
