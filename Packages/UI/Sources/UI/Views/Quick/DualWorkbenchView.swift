@@ -713,6 +713,96 @@ public struct DualWorkbenchView: View {
             }
         }
     }
+    @State private var showingRecovery = false
+    @State private var recoveryTicket = UUID()
+    @State private var recoveryFailure: WorkflowIssue?
+    @State private var recoveryInstance: UUID?
+
+    private func projectMenu(width: CGFloat) -> some View {
+        let commands = workspaceCommands
+        let instance = model.manifest?.effectiveInstanceID
+        let url = model.projectURL
+        let name = model.manifest?.name ?? layoutText(language, "independent")
+        let session = model.projectSession
+        return WorkbenchMenu(name, keyboardFocusable: true) {
+            WorkbenchMenuAction(commands.newProject.title, action: commands.newProject.action).disabled(!commands.newProject.isEnabled)
+            WorkbenchMenuAction(commands.openProject.title, action: commands.openProject.action).disabled(!commands.openProject.isEnabled)
+            WorkbenchSubmenu(systemMenuText(language, "recent")) {
+                WorkbenchMenuForEach(commands.recent.indices, id: \.self) { i in
+                    WorkbenchMenuAction(commands.recent[i].title, action: commands.recent[i].action)
+                        .disabled(!commands.recent[i].isEnabled)
+                }
+            }.disabled(commands.recent.isEmpty)
+            if let url, let instance {
+                WorkbenchMenuDivider()
+                WorkbenchMenuAction(workflowText(language, "common.action.showInFinder")) {
+                    guard model.manifest?.effectiveInstanceID == instance, model.projectURL == url else { return }
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                if width >= 96 { Text(name).lineLimit(1).truncationMode(.middle) }
+            }.font(.system(size: 13)).foregroundStyle(shellPalette.secondaryColor)
+                .padding(.horizontal, 10).frame(maxWidth: width, minHeight: WorkbenchDesign.Height.bar)
+                .contentShape(Capsule())
+        }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).workbenchPanel(in: Capsule())
+            .accessibilityLabel(name).accessibilityIdentifier("workbench-project-menu")
+            .help([name, url?.path].compactMap { $0 }.joined(separator: "\n"))
+            .onChange(of: session.lastProject, initial: true) { _, last in
+                guard model.manifest == nil, !model.didOfferLastProjectRecovery else { return }
+                switch last.state {
+                case .offline, .needsAuthorization, .inUse, .replaced, .unreadable:
+                    model.didOfferLastProjectRecovery = true
+                    let matches = session.recentProjects.filter { $0.name == last.name }
+                    recoveryInstance = matches.count == 1 ? matches.first?.effectiveInstanceID : nil
+                    showingRecovery = true
+                default: break
+                }
+            }
+            .onChange(of: instance) { _, _ in showingRecovery = false }
+            .popover(isPresented: $showingRecovery, arrowEdge: .top) {
+                recoveryHint(session.lastProject, commands: commands)
+            }
+    }
+
+    private func recoveryHint(_ last: ProjectSession.LastProject, commands: WorkbenchWorkspaceCommands) -> some View {
+        let retry = last.state == .inUse || last.state == .offline
+        let choose = last.state == .needsAuthorization
+        let canRetry = retry && recoveryInstance != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(workflowText(language, "start.restore.title",
+                arguments: ["name": last.name ?? workflowText(language, "workbench.native.recent.last")]))
+            if let failure = recoveryFailure {
+                Text(workbenchIssueSummary(failure, language: language))
+            } else {
+                Text(workflowText(language, "start.restore." + String(describing: last.state)))
+            }
+            Button(workflowText(language, canRetry ? "start.restore.retry" :
+                                  (choose ? "start.restore.choose" : "start.restore.open"))) {
+                guard model.manifest == nil, model.projectSession.lastProject == last else { showingRecovery = false; return }
+                guard canRetry, let id = recoveryInstance,
+                      model.projectSession.recentProjects.contains(where: { $0.effectiveInstanceID == id && $0.name == last.name }) else {
+                    showingRecovery = false
+                    commands.openProject.action()
+                    return
+                }
+                recoveryTicket = UUID()
+                performProjectNavigation { _ in
+                    let opened = await model.openRecentProject(id: id.uuidString) { recoveryFailure = $0 }
+                    if !opened { recoveryTicket = UUID() }
+                    return opened
+                }
+            }.disabled(!commands.openProject.isEnabled || model.isChangingProject)
+                .accessibilityIdentifier("project-recovery-action")
+        }.frame(width: 300, alignment: .leading).padding()
+            .task(id: recoveryTicket) {
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                if !model.isChangingProject { showingRecovery = false }
+            }
+    }
+
     private var workspaceCommands: WorkbenchWorkspaceCommands {
         let owner = displayedOwner, instance = displayedOwner.manifest?.effectiveInstanceID
         let store = owner.projectSession.currentStore, epoch = owner.projectSession.navigationEpoch
@@ -961,6 +1051,14 @@ public struct DualWorkbenchView: View {
         .overlay(alignment: .topLeading) {
             WorkbenchNativeWindowControls(fullScreen: $windowFullScreen, size: $windowControlSize)
                 .padding(.leading, WorkbenchDesign.Space.contentInset).padding(.top, max(0, WorkbenchDesign.Shell.trafficLightCenterY - windowControlSize.height / 2))
+        }
+        .overlay(alignment: .topLeading) {
+            GeometryReader { proxy in
+                let x = WorkbenchDesign.Space.contentInset + (windowFullScreen ? 0 : windowControlSize.width + 12)
+                let space = (proxy.size.width - WorkbenchDesign.Shell.navWidth) / 2 - x - 12
+                projectMenu(width: max(WorkbenchDesign.Height.bar, min(220, space)))
+                    .padding(.leading, x).padding(.top, navigationTop)
+            }
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: WorkbenchDesign.Space.block) {

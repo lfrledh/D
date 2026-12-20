@@ -68,6 +68,7 @@ public final class WorkbenchModel {
     private func reportNativeIssue(_ key: String, arguments: [String: String] = [:]) {
         projectSession.reportIssue(.init(nativeText(key, arguments: arguments), code: "workbench.native." + key, arguments: arguments))
     }
+    var didOfferLastProjectRecovery = false
     public let projectSession: ProjectSession
     public let audioRecordingEnabled: Bool
     private let audioPanels: any AudioWorkbenchPanelProviding
