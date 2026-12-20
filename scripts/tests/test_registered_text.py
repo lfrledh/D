@@ -113,6 +113,17 @@ class RegisteredText(unittest.TestCase):
         write(path, spec)
         self.assertEqual(generate(self.root), output)
 
+    def test_r51_text_backend_ids_and_access_after_review(self):
+        entry, spec = self.add_text_module()
+        reviewed = fixture["ReviewedCatalog"](self, added=entry["id"])
+        self.assertIn(f'backendID: "{spec["backendID"]}"', reviewed.control[INDEX])
+        for backend in sorted(tools["RESERVED_BACKEND_IDS"].union(tools["FACTORIES"])):
+            with self.subTest(backend=backend):
+                reviewed.reject(self.root / entry["provenance"], ("backendID",), backend,
+                                "reserved backendID")
+        reviewed.reject(self.catalog, ("entries", -1, "acquisitionDisclosure", "access"),
+                        "publicRepo", "access")
+
     def test_real_cli_review_and_pins(self):
         script = self.root / "scripts/generate-text-nodes.py"
         script.parent.mkdir()

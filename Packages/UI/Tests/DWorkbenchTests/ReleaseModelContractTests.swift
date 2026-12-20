@@ -372,4 +372,58 @@ struct ReleaseModelContractTests {
             #expect(throws: WorkflowIssue.self) { try registry.validateInputs(["references": value], node: node, connectedPorts: []) }
         }
     }
+
+    private static func r51ReleaseCatalogData() throws -> Data {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        return try Data(contentsOf: root.appendingPathComponent(
+            "Packages/UI/Sources/DWorkbench/Models/Resources/release-model-catalog.json"))
+    }
+
+    private static func r51DecodeWithMatchingDigest(_ data: Data) throws {
+        _ = try FrozenModelCatalog.decode(data, expectedSHA256: AssetLocationFiles.hash(data))
+    }
+
+    @Test func r51ReleaseCatalogMatchesBundledEntries() throws {
+        let data = try Self.r51ReleaseCatalogData()
+        let raw = try JSONSerialization.jsonObject(with: data)
+        let entries = try #require((raw as? [String: Any])?["entries"] as? [[String: Any]])
+        let ids = Set(entries.compactMap { $0["id"] as? String })
+        try #require(entries.count == ids.count)
+        try Self.r51DecodeWithMatchingDigest(data)
+        let loaded = try ModelCatalog.entries()
+        #expect(loaded.count == entries.count)
+        #expect(Set(loaded.map(\.id)) == ids)
+    }
+
+    @Test func r51RejectsInvalidDevAccessWithMatchingDigest() throws {
+        let raw = try JSONSerialization.jsonObject(with: Self.r51ReleaseCatalogData())
+        var catalog = try #require(raw as? [String: Any])
+        var entries = try #require(catalog["entries"] as? [[String: Any]])
+        let index = try #require(entries.firstIndex { $0["id"] as? String == "flux2-dev-bf16" })
+        var disclosure = try #require(entries[index]["acquisitionDisclosure"] as? [String: Any])
+        let original = try #require(disclosure["access"] as? String)
+        func encoded(access: String) throws -> Data {
+            disclosure["access"] = access
+            entries[index]["acquisitionDisclosure"] = disclosure
+            catalog["entries"] = entries
+            return try JSONSerialization.data(withJSONObject: catalog, options: [.sortedKeys, .withoutEscapingSlashes])
+        }
+        let control = try encoded(access: original)
+        try Self.r51DecodeWithMatchingDigest(control)
+        for value in ["publicRepo", "unknown-access"] {
+            let invalid = try encoded(access: value)
+            do {
+                try Self.r51DecodeWithMatchingDigest(invalid)
+                Issue.record("Accepted invalid access \(value)")
+            } catch DecodingError.dataCorrupted(let context) {
+                #expect(context.codingPath.last?.stringValue == "access")
+                #expect(context.codingPath.dropLast().last?.stringValue == "acquisitionDisclosure")
+                #expect(context.codingPath.dropLast(2).last?.intValue == index)
+            }
+        }
+        let repaired = try encoded(access: original)
+        #expect(repaired == control)
+        try Self.r51DecodeWithMatchingDigest(repaired)
+    }
 }

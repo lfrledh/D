@@ -21,6 +21,20 @@ private actor WorkflowSubmitGate {
 
 extension WorkflowLifecycleTests {
     @Test func r5DevPreflightBeforeInstallationLookup() async throws {
+        try await checkImageSupply(operation: WorkflowModelRoutes.fluxDev, modelRevision: FluxDevRegistration.revision,
+                                   offered: FluxDevRegistration.offered)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["D_R51_EXPECT_INK"] != nil))
+    func r51CompiledInkAvailabilityAndHistory() async throws {
+        let ink = try #require(CompiledImageRegistration.all.first { $0.id == "mnist-ink-f32" })
+        let entry = try #require(try ModelCatalog.entries().first { $0.id == ink.id })
+        let expected = try #require(ProcessInfo.processInfo.environment["D_R51_EXPECT_INK"].flatMap(Bool.init))
+        try #require(ink.offered == expected)
+        try await checkImageSupply(operation: #require(entry.workflowProfileID), modelRevision: entry.revision, offered: expected)
+    }
+
+    private func checkImageSupply(operation: String, modelRevision: String, offered: Bool) async throws {
         let (_, store, engine, controller) = try await fixture()
         let session = WorkbenchSession(engine: engine, backendID: "image",
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
@@ -30,8 +44,8 @@ extension WorkflowLifecycleTests {
             resolutions += 1
             throw WorkflowIssue("Offline fixture", code: "state.failure.installedModelRequiredForNode")
         }
-        var node = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.fluxDev)).definition.makeNode()
-        let id = "image:" + FluxDevRegistration.revision
+        var node = try #require(WorkflowRegistry.standard.operation(operation)).definition.makeNode()
+        let id = "image:" + modelRevision
         node.parameters["modelID"] = .text(id)
         node.parameters["promptText"] = .text("A red cup")
         let revision = try #require(try await store.workflowState().archive?.revision)
@@ -45,11 +59,11 @@ extension WorkflowLifecycleTests {
         let loaded = try JSONDecoder().decode(QuickCreationState.self, from: quick.checkedPublication())
         try loaded.validate()
         #expect(loaded == quick)
-        let expected = FluxDevRegistration.offered ? "state.failure.installedModelRequiredForNode" : "model.availability.notInThisVersion"
-        #expect(QuickGenerationController.validationIssue(draft)?.code == (FluxDevRegistration.offered ? nil : expected))
+        let expected = offered ? "state.failure.installedModelRequiredForNode" : "model.availability.notInThisVersion"
+        #expect(QuickGenerationController.validationIssue(draft)?.code == (offered ? nil : expected))
         let selection = try #require(controller.modelSelection(for: node))
         #expect(selection.identity == id && selection.source == .manual)
-        #expect(selection.blockerCode == (FluxDevRegistration.offered ? nil : expected))
+        #expect(selection.blockerCode == (offered ? nil : expected))
         do {
             try await services.checkPlannedModel(node, kind: .image, hasReference: false)
             Issue.record("Missing installation accepted during preflight")
@@ -58,12 +72,12 @@ extension WorkflowLifecycleTests {
             _ = try await services.prepare(WorkflowGraph(nodes: [node]), nodes: [node.id])
             Issue.record("Missing installation accepted during preparation")
         } catch let issue as WorkflowIssue { #expect(issue.code == expected) }
-        #expect(resolutions == (FluxDevRegistration.offered ? 2 : 0))
+        #expect(resolutions == (offered ? 2 : 0))
         #expect(await engine.requests.isEmpty)
         controller.copySelected()
-        #expect(controller.graph?.nodes.count == (FluxDevRegistration.offered ? 2 : 1))
+        #expect(controller.graph?.nodes.count == (offered ? 2 : 1))
         controller.addNode(operationID: node.operationID, modelID: id)
-        #expect(controller.graph?.nodes.count == (FluxDevRegistration.offered ? 3 : 1))
+        #expect(controller.graph?.nodes.count == (offered ? 3 : 1))
         #expect(controller.graph?.nodes.first == node)
         try await controller.close()
         try await store.close()

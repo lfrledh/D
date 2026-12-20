@@ -1,6 +1,7 @@
 """Registration conflicts must fail before signing, without losing historical declarations."""
 import hashlib
 import json
+import re
 import runpy
 import tempfile
 import unittest
@@ -10,6 +11,23 @@ compiler = runpy.run_path(str(Path(__file__).resolve().parents[1] / "generate-te
 
 
 class RegisteredBackends(unittest.TestCase):
+    def test_r51_runtime_reservations_and_factory_names(self):
+        engines = compiler["RESERVED_BACKEND_IDS"]
+        self.assertIsInstance(engines, frozenset)
+        self.assertEqual(len(engines), 13)
+        self.assertLessEqual({"mlx.text", "mlx.vlm.qwen35", "mlx.image.flux2-klein"}, engines)
+        self.assertIn("qwen2", compiler["FACTORIES"])
+        # Compare against actual backend declarations, not a second list of IDs.
+        root = compiler["ROOT"]
+        sources = root / "Backends/MLX/Sources/DMLXBackend"
+        fixed = {name for file in sources.glob("*.swift") if file.name != "SingingBackend.swift"
+                 for name in re.findall(r'BackendDescriptor\(\s*id:\s*"([^"]+)"', file.read_text())}
+        catalog = json.loads((root / compiler["CATALOG"]).read_text())
+        external = {"local.video." + item["workflowIdentity"][6:].split("@")[0]
+                    for item in catalog["entries"]
+                    if item.get("workflowIdentity", "").startswith("video:") and "@" in item["workflowIdentity"]}
+        self.assertEqual(engines, fixed | external)
+
     def test_two_models_one_signed_implementation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

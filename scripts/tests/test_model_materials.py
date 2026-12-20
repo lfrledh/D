@@ -106,6 +106,42 @@ class ModelMaterials(unittest.TestCase):
         self.store(entry, spec)
         return entry, spec
 
+    def test_r51_dev_and_klein_reviewed_materials(self):
+        reviewed = fixture["ReviewedCatalog"](self)
+        dev = next(e for e in self.entries if e.get("workflowProfileID") == "d.image.flux2-dev")
+        q8 = next(e for e in self.entries if e["id"] == "flux2-klein-4b-q8")
+        bf16 = next(e for e in self.entries if e["id"] == "flux2-klein-4b-bf16")
+        apache = "modelAcquisition.summary.apache"
+        for entry in (dev, q8):
+            key = entry["acquisitionDisclosure"]["summaryKey"]
+            location = ("entries", self.entries.index(entry), "acquisitionDisclosure")
+            with self.subTest(model=entry["id"], field="summaryKey"):
+                reviewed.reject(self.root / catalog, (*location, "summaryKey"), apache, "license")
+            for path in self.locales:
+                strings = read(path)["strings"]
+                with self.subTest(model=entry["id"], locale=path.name, field=key):
+                    reviewed.reject(path, ("strings", key), strings[apache], "license")
+
+        # Use real peer labels. A BF16 label alone does not identify Dev.
+        for path in self.locales:
+            strings = read(path)["strings"]
+            dev_key = f'modelManagement.catalog.{dev["id"]}.spec'
+            with self.subTest(model=dev["id"], locale=path.name, precision="Q8"):
+                reviewed.reject(path, ("strings", dev_key), "FLUX.2 Dev · Q8", "precision")
+            for entry, peer in ((dev, q8), (dev, bf16), (q8, bf16), (bf16, q8)):
+                with self.subTest(model=entry["id"], locale=path.name, peer=peer["id"]):
+                    key = f'modelManagement.catalog.{entry["id"]}.spec'
+                    wrong = strings[f'modelManagement.catalog.{peer["id"]}.spec']
+                    reviewed.reject(path, ("strings", key), wrong, "precision")
+
+    def test_r51_dev_access_after_catalog_repin(self):
+        reviewed = fixture["ReviewedCatalog"](self)
+        index = next(i for i, e in enumerate(self.entries) if e.get("workflowProfileID") == "d.image.flux2-dev")
+        for invalid in ("publicRepo", "invented"):
+            with self.subTest(access=invalid):
+                reviewed.reject(self.root / catalog, ("entries", index, "acquisitionDisclosure", "access"),
+                                invalid, "access")
+
     def test_g04_klein_summary_component_and_rights(self):
         entry, _ = self.klein("q8")
         generate(self.root)
@@ -150,13 +186,13 @@ class ModelMaterials(unittest.TestCase):
     def test_g04_unverified_module_cannot_claim_commercial_rights(self):
         entry, _ = self.module()
         key = entry["acquisitionDisclosure"]["summaryKey"]
-        generate(self.root)
+        reviewed = fixture["ReviewedCatalog"](self, added=entry["id"])
+        disclosure = fixture["entries"](reviewed.control)[-1]["acquisitionDisclosure"]
+        self.assertEqual(disclosure["commercialUse"], "unverified")
+        self.assertIsNone(disclosure["components"][0]["license"])
         for path, extra in zip(self.locales, (" Commercial use is permitted.", "允许商用。")):
-            doc = read(path)
-            self.localize(path, {key: doc["strings"][key] + extra})
-            with self.subTest(lang=path.name), self.assertRaisesRegex(ValueError, "license summary"):
-                generate(self.root)
-            write(path, doc)
+            with self.subTest(lang=path.name):
+                reviewed.reject(path, ("strings", key), read(path)["strings"][key] + extra, "license summary")
 
     def test_g05_rehashed_shards_after_review(self):
         for kind in ("q8", "bf16"):

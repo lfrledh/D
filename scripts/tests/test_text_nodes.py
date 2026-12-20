@@ -4,6 +4,8 @@ import json
 import os
 import runpy
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from copy import deepcopy
@@ -35,6 +37,85 @@ def revised(obj, old, new):
 
 def entries(output):
     return json.loads(output[CATALOG])["entries"]
+
+
+class ReviewedCatalog:
+    """Exercise the real CLI against a disposable, fully reviewed control."""
+
+    def __init__(self, case, *, added=None):
+        self.case = case
+        self.root = case.root
+        self.catalog = self.root / CATALOG
+        self.history = case.nodes / "published-recipes.json"
+        self.stamp = self.catalog.with_suffix(".sha256")
+        self.script = self.root / "scripts/generate-text-nodes.py"
+        self.script.parent.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / self.script.relative_to(self.root), self.script)
+        self.added = added
+        self.releases = read(self.history)
+        self.releases["releases"].append(dict(source="r51-fixture", added={}))
+        self.accept()
+
+    def accept(self):
+        self.repin()
+        self.control = generate(self.root, require_review=True)
+        self.case.assertEqual(self.control[CATALOG].encode(), self.catalog.read_bytes())
+        self.cli("--write")
+        self.cli("--review")
+        for path, text in self.control.items():
+            self.case.assertEqual((self.root / path).read_bytes(), text.encode())
+
+    def repin(self):
+        # Recompute from the temporary inputs, including a mutated declaration.
+        history = deepcopy(self.releases)
+        release = history["releases"][-1]
+        if self.added:
+            entry = next(e for e in read(self.catalog)["entries"] if e["id"] == self.added)
+            module = read(self.root / entry["provenance"])
+            release["added"][self.added] = TOOLS["module_registration_digest"](entry, module)
+        sha = digest(self.catalog.read_bytes())
+        release["catalogSHA256"] = sha
+        write(self.history, history)
+        self.stamp.write_text(sha + "\n")
+
+    def cli(self, flag, error=None):
+        result = subprocess.run([sys.executable, "-B", str(self.script), flag], cwd=self.root,
+                                capture_output=True, text=True, timeout=30)
+        if error is None:
+            self.case.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.case.assertGreater(result.returncode, 0, result.stderr)
+            self.case.assertNotIn("Traceback", result.stderr)
+            self.case.assertIn(str(error), result.stderr)
+
+    def reject(self, path, keys, value, reason):
+        """Change exactly one JSON field, then restore and review the same bytes."""
+        case = self.case
+        saved = path.read_bytes()
+        doc = json.loads(saved)
+        obj = doc
+        for key in keys[:-1]:
+            obj = obj[key]
+        case.assertNotEqual(obj.get(keys[-1]), value)
+        obj[keys[-1]] = value
+        try:
+            write(path, doc)
+            self.repin()
+            paths = {self.root / name for name in self.control} | {path, self.history, self.stamp}
+            before = {p: p.read_bytes() for p in paths}
+            with case.assertRaisesRegex(ValueError, reason) as caught:
+                generate(self.root, require_review=True)
+            case.assertNotRegex(str(caught.exception),
+                                "unreviewed model registrations|release digest requires review|"
+                                "published model recipe changed|stale generated")
+            for flag in ("--review", "--write"):
+                self.cli(flag, caught.exception)
+                case.assertEqual(before, {p: p.read_bytes() for p in paths})
+        finally:
+            path.write_bytes(saved)
+            self.repin()
+        case.assertEqual(generate(self.root, require_review=True), self.control)
+        self.cli("--review")
 
 
 class TextNodes(unittest.TestCase):
@@ -421,6 +502,40 @@ class TextNodes(unittest.TestCase):
                     filesSHA256=digest(json.dumps(contents, sort_keys=True, separators=(",", ":")).encode()))
         write(file, spec)
         return catalog, entry, spec
+
+    def test_r51_image_backend_ids_and_access_after_review(self):
+        _, entry, spec = self.add_study()
+        reviewed = ReviewedCatalog(self, added=entry["id"])
+        self.assertIn(spec["backendID"], reviewed.control[TOOLS["INDEX"]])
+        for backend in sorted(TOOLS["RESERVED_BACKEND_IDS"].union(TOOLS["FACTORIES"])):
+            with self.subTest(backend=backend):
+                reviewed.reject(self.root / entry["provenance"], ("backendID",), backend,
+                                "reserved backendID")
+        for access in ("publicRepo", "invented"):
+            with self.subTest(access=access):
+                reviewed.reject(self.root / CATALOG, ("entries", -1, "acquisitionDisclosure", "access"),
+                                access, "access")
+
+    def test_r51_image_offered_belongs_only_to_the_module(self):
+        _, entry, spec = self.add_study()
+        self.assertNotIn("offered", entry)
+        module = self.root / entry["provenance"]
+        reviewed = ReviewedCatalog(self, added=entry["id"])
+        outputs = {}
+        for offered in (True, False):
+            if not offered:
+                write(module, dict(spec, offered=False))
+                reviewed.accept()
+            outputs[offered] = reviewed.control
+            lines = [line for line in reviewed.control[TOOLS["INDEX"]].splitlines()
+                     if entry["revision"] in line]
+            self.assertEqual(len(lines), 1)
+            self.assertIn("offered: " + str(offered).lower(), lines[0])
+            for misplaced in (offered, not offered):
+                with self.subTest(module=offered, catalog=misplaced):
+                    reviewed.reject(self.root / CATALOG, ("entries", -1, "offered"), misplaced, "offered")
+        self.assertEqual(outputs[True][CATALOG], outputs[False][CATALOG])
+        self.assertEqual(outputs[True][TOOLS["BACKEND"]], outputs[False][TOOLS["BACKEND"]])
 
     def test_dev_supply_changes_both_routes_but_not_saved_identity(self):
         original = generate(self.root)

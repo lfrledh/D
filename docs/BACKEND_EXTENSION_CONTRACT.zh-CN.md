@@ -122,6 +122,12 @@
 
 先用户UI方案→必要显式应用接线/节点数据执行→同一整合包真实组合与编辑恢复→模型自助准备/无权重部署/干净Mac首次使用/升级恢复/渠道验收→用户明确发布授权。AP1/CORE/I2V缺口、SwiftF0包内权重及许可unknown、歌声/HUM责任、最终包安全/硬件/外部用户验收见[发布支持表](MODEL_SUPPORT_AND_RELEASE.zh-CN.md)。没有批量重写后端，没有新增节点执行器，也没有取消首发责任。
 
+## R5.1 登记和执行约束
+
+- `scripts/generate-text-nodes.py` 中的 `RESERVED_BACKEND_IDS` 覆盖可装配的固定引擎和外部视频配置。新增实现先核对它与工厂名，兼容型号复用同一声明。更新 App 的可装配引擎时同步保留集，`test_registered_backends` 用实际描述符和目录核对。测试在 `scripts/test-workbench.sh` 进入 Swift 构建前运行。
+- 图像扩展的 `offered` 只能放在对应 `module.json`。停供仍保留历史配置。现有系列保持原有声明位置。`acquisitionDisclosure.access` 使用现有四种枚举，摘要、双语说明和型号精度与各组件的来源分别核对。Dev 系列条款不能代替准确副本的核实。
+- 通过安装选择执行时保留 `ModelReference.installationID`，适配器只验证精确目录和修订。任务捕获选中的安装，执行文件可以是其已验证的派生包。旧记录缺身份时，同路径有多条记录须重选，拒绝按顺序猜测。
+
 ## R4 从注册到执行
 
 - 文字走 ModelNodes/Text/<id>/node.json、清单及证据、双语资源。生成的 TextModelProfiles 经 WorkflowModelRoutes 选到原操作。ProjectSession 取得租约，WorkflowServices 构造请求，Qwen2 复用主文字后端，有序消息走 AppModelModules 中的适配器。两者均进入 InferenceRuntime。

@@ -7,6 +7,14 @@ DEVELOPMENT_ROOT="${D_DEVELOPMENT_ROOT:-$(dirname "$PROJECT_ROOT")/D-Development
 WORKBENCH_CACHE="${D_WORKBENCH_CACHE:-$(dirname "$PROJECT_ROOT")/BuildCaches/D-Workbench}"
 export D_TEST_TEMP_DIR="${D_TEST_TEMP_DIR:-$DEVELOPMENT_ROOT/Tests/Workbench}"
 mkdir -p "$D_TEST_TEMP_DIR" "$DEVELOPMENT_ROOT/Logs"
+# Exercise both accepted and rejected registrations before compiling a host.
+# All mutated catalogs live under the caller's dedicated test root.
+(
+  cd "$PROJECT_ROOT"
+  TMPDIR="$D_TEST_TEMP_DIR" python3 -B -m unittest \
+    scripts.tests.test_text_nodes scripts.tests.test_model_materials \
+    scripts.tests.test_registered_backends scripts.tests.test_registered_text
+)
 # Installer and backend must accept the same exact pinned model files. Keep the
 # resource in both standalone packages, and reject drift at the integration gate.
 if ! cmp -s "$PROJECT_ROOT/Packages/UI/Sources/DWorkbench/Models/Resources/flux2-klein-model.json" \
