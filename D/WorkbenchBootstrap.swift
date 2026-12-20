@@ -107,13 +107,15 @@ final class WorkbenchBootstrap {
     @ObservationIgnored private var launchTask: Task<Void, Never>?
 
     @ObservationIgnored private var checkingEngines = false
+    @ObservationIgnored private var restoringNamedProject = false
 
     // The project close gate is installed only after engine checks have joined.
     // Do not cancel an authorization sheet or a store open as if it were a scan.
     func cancelEngineChecksForQuit() -> Task<Void, Never>? {
-        guard checkingEngines, let launchTask else { return nil }
+        guard checkingEngines || restoringNamedProject, let launchTask else { return nil }
         isTerminating = true
-        launchTask.cancel()
+        // A document transaction must finish under its lock, even on early Quit.
+        if checkingEngines { launchTask.cancel() }
         return launchTask
     }
 
@@ -403,6 +405,19 @@ final class WorkbenchBootstrap {
             let validator = Self.downloadPreparedValidator(shared)
             await library.configureDownloadPreparation(validate: validator)
             observer.preparedValidator = validator
+            // Keep explicit opens queued until the named owner can accept them.
+            // An event arriving while the bookmark is resolving supersedes restoration.
+            if case .ordinary = context, pendingFinderProject == nil, !isTerminating {
+                restoringNamedProject = true
+                defer { restoringNamedProject = false }
+                let intent = model.navigationIntent
+                await model.projectSession.restoreLastProject(automatic: true) {
+                    self.pendingFinderProject == nil && !self.isTerminating && model.navigationIntent == intent
+                }
+                if pendingFinderProject == nil, !isTerminating, model.manifest != nil {
+                    model.presentOpenedFinderProject(for: intent)
+                }
+            }
             self.library = library
             self.model = model
             self.libraryModel = observer
@@ -410,8 +425,6 @@ final class WorkbenchBootstrap {
             observer.start()
             await openPendingFinderProject()
             recordReviewReadiness(libraryDirectory: libraryDirectory, phase: "ready")
-            // Ordinary launch remains at the project chooser. A recent project opens only
-            // after an explicit selection; Finder open requests above retain their meaning.
         } catch {
             if isTerminating, error is CancellationError {
                 Self.lifecycleLog.notice("Startup cancelled before engine activation")

@@ -112,6 +112,56 @@ struct ProjectSessionTests {
 
     // W_OK alone survives chmod 0600. Without directory search permission a child
     // cannot be published, even when the directory identity still matches.
+    @Test func r52OrderedMessagesAreNotSinglePromptSupport() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let owner = model(root: root, backend: WorkbenchTestBackend(root: root))
+        await owner.createProject(at: root.appendingPathComponent("Routes.dproject"))
+        let id = "text:a5339a4131f135d0fdc6a5c8b5bbed2753bbe0f3"
+        let operation = "d.model.language"
+        #expect(owner.quickUnavailableReason(operationID: operation, identity: id, category: .text, conversation: true) == .orderedMessagesUnavailable)
+        #expect(!owner.supportsQuick(operationID: operation, identity: id, category: .text, conversation: true))
+        #expect(owner.supportsQuick(operationID: operation, identity: id, category: .text, conversation: false))
+        #expect(WorkflowModelRoutes.draftChoice(operationID: "d.text.rewrite", modelID: id)?.id == id)
+        await owner.closeProject()
+    }
+
+    @Test func r52SuggestBeforeQuickExport() async throws {
+        let root = try temporaryDirectory(), fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let project = try await savedWorkflowProject(in: root, name: "Preflight")
+        let session = model(root: root, backend: WorkbenchTestBackend(root: root))
+        let dest = root.appendingPathComponent("Chosen")
+        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        await session.openProject(at: project.url)
+        await session.openWorkflow()
+        let store = try #require(session.currentStore)
+        let first = "小王子海报.png"
+        let original = dest.appendingPathComponent(first)
+        let bytes = Data([1, 7, 42])
+        try bytes.write(to: original)
+        let before = try original.resourceValues(forKeys: [.contentModificationDateKey])
+        #expect(await session.suggestExport(filename: first, from: store).status == .unconfigured)
+        await session.selectWorkflowDestination(at: dest, remember: true)
+        let second = await session.suggestExport(filename: first, from: store)
+        #expect(second.originalExists == true)
+        #expect(second.filename == "小王子海报 (2).png")
+        #expect(second.directory?.path == dest.standardizedFileURL.resolvingSymlinksInPath().path)
+        try bytes.write(to: dest.appendingPathComponent("小王子海报 (2).png"))
+        let third = await session.suggestExport(filename: first, from: store)
+        #expect(third.filename == "小王子海报 (3).png")
+        #expect(try fm.contentsOfDirectory(atPath: dest.path).count == 2)
+        #expect(await session.suggestExport(filename: "../x", from: store).status == .invalidName)
+        try fm.createSymbolicLink(atPath: dest.appendingPathComponent("a.b.png").path, withDestinationPath: "missing")
+        #expect(await session.suggestExport(filename: "a.b.png", from: store).filename == "a.b (2).png")
+        #expect(try Data(contentsOf: original) == bytes)
+        #expect(try original.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == before.contentModificationDate)
+        await session.selectWorkflowDestination(at: root)
+        #expect(await session.suggestExport(filename: first, from: store).status == .temporary)
+        await session.closeProject()
+        #expect(await session.suggestExport(filename: first, from: store).status == .stale)
+    }
+
     @Test(arguments: [false, true])
     func r5ExportLosesSearchPermission(temporary: Bool) async throws {
         let root = try temporaryDirectory(), fm = FileManager.default
@@ -139,6 +189,9 @@ struct ProjectSessionTests {
         } catch {
             #expect(WorkflowIssue.presentation(for: error)?.code == "workflow.issue.verifyExportDestination")
         }
+        let source = try #require(s.currentStore)
+        let preflight = await s.suggestExport(filename: "claim.png", from: source)
+        #expect(preflight.filename == nil && preflight.originalExists == nil)
         await s.recheckWorkflowDestination()
         #expect(s.exportAccess.activeInvalidReason == .notWritable)
         #expect(controller.services.destination == nil)

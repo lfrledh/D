@@ -820,7 +820,21 @@ public final class ModelLibraryModel {
     public var records: [ModelRecord] { snapshot?.records ?? [] }
     public var catalog: [ModelCatalogEntry] { snapshot?.catalog ?? [] }
     var acquisitionCatalog: [ModelCatalogEntry] { catalog.filter { WorkbenchModelAvailability.offers(catalogID: $0.id) } }
-    public var rootURL: URL? { snapshot?.rootURL }
+    /// Nil until the actor finishes its first read. Capacity never participates
+    /// in the installation observer's equality or download-progress loop.
+    public private(set) var storageStatus: ModelStorageStatus?
+    @ObservationIgnored private var storageRead = UUID()
+    public var rootURL: URL? { storageStatus?.rootURL ?? snapshot?.rootURL }
+
+    @discardableResult public func refreshStorageStatus() async -> ModelStorageStatus? {
+        let token = UUID()
+        storageRead = token
+        let value = await library.storageStatus()
+        guard storageRead == token, !Task.isCancelled else { return nil }
+        if storageStatus != value { storageStatus = value }
+        return value
+    }
+
     public var downloadCredentialConnected: Bool { snapshot?.downloadCredentialConnected ?? false }
     public var copyProgress: ModelCopyProgress? { snapshot?.copyProgress }
     public var hasActiveWork: Bool { activityCount > 0 }
@@ -928,6 +942,7 @@ public final class ModelLibraryModel {
     public func stop() {
         cancelLocalInspection()
         pendingReturns.removeAll()
+        storageRead = UUID()
         observationGeneration = UUID(); observation?.cancel(); observation = nil
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         volumeObservers.removeAll()
@@ -945,8 +960,10 @@ public final class ModelLibraryModel {
         let ids = Set(snapshot.records.filter {
             includes($0.directory) || ($0.storage == .managed && includes(snapshot.rootURL))
         }.map(\.id))
-        guard !ids.isEmpty else { return }
-        await apply(await library.checkAvailability(ids: ids))
+        guard !ids.isEmpty || includes(snapshot.rootURL) || includes(storageStatus?.downloadURL) else { return }
+        if !ids.isEmpty { await apply(await library.checkAvailability(ids: ids)) }
+        else { await apply(await library.snapshot()) }
+        await refreshStorageStatus()
     }
 
     public func refresh(checkFiles: Bool = false) async {
@@ -960,19 +977,28 @@ public final class ModelLibraryModel {
             guard generation == refreshGeneration else { return }
             await apply(updated)
         }
+        if generation == refreshGeneration { await refreshStorageStatus() }
     }
     private(set) var downloadCredentialVersion = UUID()
 
     private func apply(_ updated: ModelLibrarySnapshot) async {
         let version = await library.downloadCredentialVersion
         guard updated.revision >= (snapshot?.revision ?? 0) else { return }
+        let needsStorage = snapshot?.rootURL != updated.rootURL || snapshot?.connectedRootID != updated.connectedRootID ||
+            snapshot?.records.map(\.id) != updated.records.map(\.id) ||
+            snapshot?.records.map(\.directory) != updated.records.map(\.directory) ||
+            snapshot?.records.map(\.availability) != updated.records.map(\.availability) ||
+            snapshot?.resources.map(\.control.fileState) != updated.resources.map(\.control.fileState) ||
+            downloadCredentialVersion != version
         if downloadCredentialVersion != version { downloadCredentialVersion = version }
+        if needsStorage { storageRead = UUID(); storageStatus = nil }
         if snapshot != updated { snapshot = updated }
         let states = updated.records.map { "\($0.id):\($0.state.rawValue):\($0.availability.rawValue):\($0.registrationState.rawValue)" }.sorted()
         if installationStates != states { installationStates = states }
         reconcileReturns(updated)
         updateNodePreparationPresentation(updated)
         await reconcileNodePreparations(updated)
+        if needsStorage && storageStatus == nil { await refreshStorageStatus() }
     }
 
     private func updateNodePreparationPresentation(_ snapshot: ModelLibrarySnapshot) {
@@ -1045,14 +1071,19 @@ public final class ModelLibraryModel {
         await configureRoot(at: url)
     }
 
-    @discardableResult public func configureRoot(at url: URL, requestedCatalogIDs: Set<String>? = nil) async -> Bool {
+    @discardableResult public func configureRoot(at url: URL, requestedCatalogIDs: Set<String>? = nil,
+                                               defaultProposal: ModelStorageStatus? = nil) async -> Bool {
         guard canChooseRoot else { return false }
         let request = acquisitionRequest?.id
         let selection = selectionGeneration
         globalOperation = .choosingRoot
         defer { globalOperation = nil }
-        do { try await library.configureRoot(at: url) }
-        catch {
+        do {
+            if let defaultProposal {
+                guard defaultProposal.downloadURL == url else { return false }
+                try await library.configureDefaultDownloadRoot(matching: defaultProposal)
+            } else { try await library.configureRoot(at: url) }
+        } catch {
             report(error, context: managementText("rootFailed", "无法连接这个模型库位置"))
             if errorCode == "model.failure.otherLibraryLocation" {
                 conflictSource = url

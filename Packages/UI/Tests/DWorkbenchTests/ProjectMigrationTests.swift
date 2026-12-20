@@ -8,6 +8,17 @@ import Testing
 struct ProjectMigrationTests {
     private enum Interrupted: Error { case afterBoundary }
 
+    @Test func r52RejectWrongInstanceBeforeMigration() async throws {
+        try await withFixture { fixture in
+            let (original, _) = try await prepareLegacy(fixture)
+            await #expect(throws: ProjectStoreError.externalModification) {
+                _ = try await ProjectStore.open(at: fixture.project, expectedInstanceID: UUID())
+            }
+            #expect(try Data(contentsOf: fixture.project.appendingPathComponent(ProjectStore.manifestFilename)) == original)
+            #expect(!FileManager.default.fileExists(atPath: fixture.project.appendingPathComponent(ProjectStore.versionOneBackupFilename).path))
+        }
+    }
+
     // Change only the last checkpoint relative to the backupDurable conflict control.
     // A successful earlier comparison cannot authorize replacing the editor's bytes.
     @Test func r5MigrationExternalEditAtBeforePublication() async throws {

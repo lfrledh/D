@@ -44,7 +44,7 @@ actor LocationAccess {
             }
             // Keep the selected URL's grant, even if its canonical path differs.
             let bookmark = try url.bookmarkData(options: [.withSecurityScope],
-                                                includingResourceValuesForKeys: nil, relativeTo: nil)
+                                                includingResourceValuesForKeys: [.volumeUUIDStringKey], relativeTo: nil)
             let id = UUID()
             if active { scopes[id] = url }
             return Lease(id: id, url: canonical, bookmark: bookmark)
@@ -54,13 +54,61 @@ actor LocationAccess {
         }
     }
 
-    func restore(_ bookmark: Data, requireCurrent: Bool = false) throws -> Lease {
+    func restore(_ bookmark: Data, requireCurrent: Bool = false, withoutMounting: Bool = false) throws -> Lease {
         var stale = false
-        let url = try URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+        var options: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutUI]
+        if withoutMounting { options.insert(.withoutMounting) }
+        let url = try URL(resolvingBookmarkData: bookmark, options: options,
                           relativeTo: nil, bookmarkDataIsStale: &stale)
         if requireCurrent && stale { throw AccessError.unavailable }
         // Recreating the bookmark refreshes stale grants while holding access.
         return try acquire(selected: url)
+    }
+
+    /// Only inspect names within a remembered, still-identical directory. Never
+    /// follow a child link or create a reservation in the user's directory.
+    func suggestExport(_ filename: String, bookmark: Data, identity: String) -> ProjectSession.ExportSuggestion {
+        typealias Result = ProjectSession.ExportSuggestion
+        guard !filename.isEmpty, filename != ".", filename != "..",
+              !filename.contains("/"), !filename.utf8.contains(0) else { return .init(.invalidName) }
+        do {
+            let lease = try restore(bookmark, requireCurrent: true, withoutMounting: true)
+            defer { release(lease) }
+            let fd = open(lease.url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { return .init(.unreadable) }
+            defer { Darwin.close(fd) }
+            guard try WorkflowDirectoryIdentity.read(lease.url, descriptor: fd) == identity else {
+                return .init(.differentDirectory)
+            }
+            guard WorkflowServices.canPublishExport(to: lease.url) else { return .init(.notWritable) }
+            var info = stat()
+            for n in 1...256 {
+                guard !Task.isCancelled else { return .init(.stale) }
+                let candidate = n == 1 ? filename : Result.numberedCopy(filename, number: n)
+                if fstatat(fd, candidate, &info, AT_SYMLINK_NOFOLLOW) == 0 { continue }
+                guard errno == ENOENT else { return .init(.unreadable) }
+                guard try WorkflowDirectoryIdentity.read(lease.url, descriptor: fd) == identity else {
+                    return .init(.differentDirectory)
+                }
+                return .init(.available, directory: lease.url, filename: candidate, originalExists: n > 1, ordinal: n)
+            }
+            return .init(.exhausted, originalExists: true)
+        } catch { return .init(.unreadable) }
+    }
+
+    func matches(_ bookmark: Data, canonicalURL: URL) -> Bool {
+        var stale = false
+        guard let old = try? URL(resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope, .withoutUI, .withoutMounting], relativeTo: nil,
+            bookmarkDataIsStale: &stale) else { return false }
+        return old.standardizedFileURL.resolvingSymlinksInPath().path == canonicalURL.path
+    }
+
+    func volumeMissing(for bookmark: Data) -> Bool {
+        guard let uuid = NSURL.resourceValues(forKeys: [.volumeUUIDStringKey], fromBookmarkData: bookmark)?[.volumeUUIDStringKey] as? String,
+              let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeUUIDStringKey]) else { return false }
+        let known = volumes.compactMap { try? $0.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString }
+        return known.count == volumes.count && !known.contains(uuid)
     }
 
     func release(_ lease: Lease?) {

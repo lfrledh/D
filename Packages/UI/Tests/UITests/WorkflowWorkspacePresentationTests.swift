@@ -1618,6 +1618,9 @@ extension WorkflowWorkspacePresentationTests {
         var saved = SharedLibraryBrowserEntry(item: .init(key: "saved", title: "Same", kind: .asset, assetFacts: snapshot.facts), selection: .unavailable("fixture"))
         saved.metadataSnapshot = snapshot
         #expect(scope.isCurrent(in: c) && scope.includes(saved))
+        let indexing = ProjectAssetMetadataSnapshot(project: f.manifest, asset: published.asset, record: published.record, job: nil, occurrences: [], sourceIssue: nil)
+        let pending = WorkflowLibraryValue.entries(c, language: nil, excludingSaved: [published.record.reference], indexedSaved: [indexing])
+        #expect(pending.count == 1 && pending.first?.runtimeValue?.reference == published.record.reference)
         #expect(WorkflowLibraryValue.entries(c, language: nil, excludingSaved: [published.record.reference], indexedSaved: [snapshot]).isEmpty)
         let ambiguous = ProjectAssetMetadataSnapshot(project: f.manifest, asset: published.asset, record: nil, job: nil, occurrences: [occurrence], sourceIssue: "multiple versions")
         saved.metadataSnapshot = ambiguous

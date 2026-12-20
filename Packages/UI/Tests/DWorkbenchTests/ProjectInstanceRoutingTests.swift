@@ -165,6 +165,59 @@ struct ProjectInstanceRoutingTests {
         await owner.closeProject()
     }
 
+    @Test func r52LastProjectResistsReplacement() async throws {
+        let base = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent("restore-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let suite = "D.LegacyRecent." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let engine = RoutingNoInferenceEngine()
+        let owner = ProjectSession(sessionFactory: { _ in
+            WorkbenchSession(engine: engine, backendID: "routing.none",
+                status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+                shutdown: {}, cleanup: {}, validateModel: { _ in })
+        }, settings: settings)
+        await owner.restoreLastProject(automatic: true)
+        #expect(owner.lastProject.state == .none)
+        let originalURL = base.appendingPathComponent("Original.dproject")
+        await owner.createProject(at: originalURL)
+        let original = try #require(owner.manifest)
+        await owner.closeProject()
+        let remembered = settings.data(forKey: "workbench.projectBookmark.v1")
+        let held = try await ProjectStore.open(at: originalURL)
+        await owner.restoreLastProject(automatic: true)
+        #expect(owner.manifest == nil)
+        #expect(owner.lastProject.state == .inUse)
+        #expect(owner.errorMessage == nil)
+        #expect(settings.data(forKey: "workbench.projectBookmark.v1") == remembered)
+        try await held.close()
+        #expect(FileManager.default.fileExists(atPath: originalURL.appendingPathComponent(".project.lock").path))
+        await owner.restoreLastProject(automatic: true)
+        #expect(owner.lastProject.state == .available)
+        #expect(owner.manifest?.instanceID == original.instanceID)
+        await owner.closeProject()
+        let file = originalURL.appendingPathComponent(ProjectStore.manifestFilename)
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["instanceID"] = UUID().uuidString
+        let changed = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+        try changed.write(to: file)
+        await owner.restoreLastProject(automatic: true)
+        #expect(owner.manifest == nil)
+        #expect(owner.lastProject.state == .replaced)
+        #expect(owner.lastProject.name == original.name)
+        #expect(try Data(contentsOf: file) == changed)
+        await owner.closeProject()
+        let permission = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+        #expect(ProjectSession.LastProject.failure(permission, missingVolume: true) == .offline)
+        #expect(ProjectSession.LastProject.failure(permission, missingVolume: false) == .needsAuthorization)
+        settings.set(Data([0, 42]), forKey: "workbench.projectBookmark.v1")
+        await owner.restoreLastProject(automatic: true)
+        #expect(owner.lastProject.state == .unreadable)
+        #expect(owner.errorMessage == nil)
+    }
+
     @Test func confirmedSamePathOpenMigratesLegacyRecentWithoutRemovingRestoredCopy() async throws {
         let base = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
             .appendingPathComponent("legacy-recent-" + UUID().uuidString)

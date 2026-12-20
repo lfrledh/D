@@ -23,9 +23,7 @@ enum QuickStartPresentation {
     }
 
     static func numberedCopy(_ first: String, number: Int) -> String {
-        let url = URL(fileURLWithPath: first)
-        let ext = url.pathExtension
-        return url.deletingPathExtension().lastPathComponent + " (" + String(number) + ")" + (ext.isEmpty ? "" : "." + ext)
+        ProjectSession.ExportSuggestion.numberedCopy(first, number: number)
     }
 
     static func filename(prompt: String, fallback: String, suffix: String) -> String {
@@ -1466,6 +1464,11 @@ struct QuickGenerationView: View {
             let type = UTType(mimeType: mime)
             let suggested = QuickStartPresentation.filename(prompt: prompt, fallback: fallback,
                 suffix: type?.preferredFilenameExtension ?? "bin")
+            guard command.isCurrent() else { return }
+            let session = model.projectSession
+            let suggestion = await session.suggestExport(filename: suggested, from: source)
+            guard command.isCurrent(), !Task.isCancelled, session === model.projectSession,
+                  suggestion.status != .stale else { return }
             var attempt = 1
             var first = suggested
             var didExport = false
@@ -1478,7 +1481,8 @@ struct QuickGenerationView: View {
                         panel.prompt = workflowText(language, "quick.export.save")
                         panel.message = workflowText(language, attempt == 1 ? "quick.export.onlyNew" : "quick.export.conflict")
                         if let type { panel.allowedContentTypes = [type] }
-                        panel.nameFieldStringValue = attempt == 1 ? first : QuickStartPresentation.numberedCopy(first, number: attempt)
+                        if attempt == 1, let directory = suggestion.directory { panel.directoryURL = directory }
+                        panel.nameFieldStringValue = attempt == 1 ? (suggestion.filename ?? first) : QuickStartPresentation.numberedCopy(first, number: attempt)
                         guard await panel.begin() == .OK, let url = panel.url else { return nil }
                         saved = url
                         if FileManager.default.fileExists(atPath: url.path) {
@@ -1490,7 +1494,10 @@ struct QuickGenerationView: View {
                 } catch {
                     guard command.isCurrent(), let saved,
                           WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists" else { throw error }
-                    if attempt == 1 { first = saved.lastPathComponent }
+                    if attempt == 1 {
+                        if saved.lastPathComponent == suggestion.filename { attempt = suggestion.ordinal ?? 1 }
+                        else { first = saved.lastPathComponent }
+                    }
                     attempt += 1
                 }
             }

@@ -35,6 +35,10 @@ public actor ProjectStore {
     public nonisolated let rootURL: URL
     /// Retain the identity of the opened project even after its path is replaced.
     nonisolated let openedDirectoryIdentity: String?
+    func confirmExportOwner() -> Bool {
+        guard let openedDirectoryIdentity else { return false }
+        return (try? WorkflowDirectoryIdentity.read(rootURL, descriptor: rootFD)) == openedDirectoryIdentity
+    }
     public nonisolated var artifactDirectory: URL { rootURL.appendingPathComponent("Tasks", isDirectory: true) }
     private var isTemporaryChatStorage = false
     public func excludeFromBackupsForTemporaryChat() throws {
@@ -152,11 +156,12 @@ public actor ProjectStore {
         } catch { Darwin.close(descriptor); throw error }
     }
 
-    public static func open(at url: URL, creationNames: ProjectCreationNames = .init()) async throws -> ProjectStore {
-        try await open(at: url, migrationCheckpoint: nil, creationNames: creationNames)
+    public static func open(at url: URL, creationNames: ProjectCreationNames = .init(),
+                            expectedInstanceID: UUID? = nil) async throws -> ProjectStore {
+        try await open(at: url, migrationCheckpoint: nil, creationNames: creationNames, expectedInstanceID: expectedInstanceID)
     }
 
-    static func open(at url: URL, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?, creationNames: ProjectCreationNames = .init()) async throws -> ProjectStore {
+    static func open(at url: URL, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?, creationNames: ProjectCreationNames = .init(), expectedInstanceID: UUID? = nil) async throws -> ProjectStore {
         let root = try ProjectFiles.projectURL(url)
         let descriptor = try ProjectFiles.openDirectory(root)
         var lock: Int32 = -1
@@ -173,11 +178,19 @@ public actor ProjectStore {
             }
         }
         try ChatTemporaryStorage.requireOrdinaryProject(in: descriptor)
+        if let expectedInstanceID {
+            // Reject a replaced package before even creating a lock file in it.
+            // The locked read below is authoritative for migration and recovery.
+            struct Identity: Decodable { let id: UUID; let instanceID: UUID? }
+            let bytes = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
+            let identity = try JSONDecoder().decode(Identity.self, from: bytes)
+            guard (identity.instanceID ?? identity.id) == expectedInstanceID else { throw ProjectStoreError.externalModification }
+        }
         lock = try ProjectFiles.lock(in: descriptor)
         #if DEBUG
         FinderOpenTiming.record("target-lock-acquired")
         #endif
-        let loaded = try loadAndMigrate(in: descriptor, migrationCheckpoint: migrationCheckpoint)
+        let loaded = try loadAndMigrate(in: descriptor, migrationCheckpoint: migrationCheckpoint, expectedInstanceID: expectedInstanceID)
         let store = ProjectStore(rootURL: root, rootFD: descriptor, lockFD: lock, manifest: loaded, creationNames: creationNames)
         // Ownership of both descriptors has moved to the actor before recovery can throw.
         transferred = true
@@ -188,7 +201,7 @@ public actor ProjectStore {
         return recovered
     }
 
-    static func loadAndMigrate(in descriptor: Int32, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?) throws -> ProjectManifest {
+    static func loadAndMigrate(in descriptor: Int32, migrationCheckpoint: (@Sendable (ProjectMigrationCheckpoint) throws -> Void)?, expectedInstanceID: UUID? = nil) throws -> ProjectManifest {
         let data = try ProjectFiles.read(relative: manifestFilename, in: descriptor, limit: 32 * 1_024 * 1_024)
         struct Header: Decodable { let schemaVersion: Int }
         let decoder = JSONDecoder()
@@ -201,6 +214,9 @@ public actor ProjectStore {
         var loaded: ProjectManifest
         do { loaded = try decoder.decode(ProjectManifest.self, from: data) }
         catch { throw ProjectStoreError.invalidProject("项目清单缺少必要字段或已经损坏。", presentationCode: "project.failure.projectManifestMissingFieldsOrCorrupt") }
+        if let expectedInstanceID, loaded.effectiveInstanceID != expectedInstanceID {
+            throw ProjectStoreError.externalModification
+        }
         let tasks = try ProjectFiles.openRelativeDirectory("Tasks", in: descriptor)
         Darwin.close(tasks)
         if loaded.schemaVersion == 1 {

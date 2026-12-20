@@ -304,6 +304,35 @@ public struct ModelRecord: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+/// A read-only projection. Neither a display path nor a free-space estimate grants access.
+public struct ModelStorageStatus: Sendable, Equatable {
+    public enum State: Sendable { case unconfigured, connected, disconnected }
+    public enum SpaceIssue: Sendable { case disconnected, inaccessible, unavailable }
+    public struct Reference: Sendable, Equatable {
+        public let id: ModelID
+        public let volumeUUID: String?
+        public let volumeName: String?
+    }
+    public let state: State
+    public let rootURL: URL?
+    public let connectedRootID: UUID?
+    public let external: [Reference]
+    public let foreign: [Reference]
+    public let downloadURL: URL?
+    public let volumeName: String?
+    public let volumeUUID: String?
+    public let capacitySource: URL?
+    public let availableBytes: UInt64?
+    public let spaceIssue: SpaceIssue?
+    public var needsReselection: Bool { state == .disconnected }
+    let sourceIdentity: ModelFileIdentity?
+    public func sameTarget(as other: Self) -> Bool {
+        state == other.state && connectedRootID == other.connectedRootID &&
+            rootURL == other.rootURL && downloadURL == other.downloadURL && volumeUUID == other.volumeUUID &&
+            capacitySource == other.capacitySource && sourceIdentity?.device == other.sourceIdentity?.device && sourceIdentity?.inode == other.sourceIdentity?.inode
+    }
+}
+
 public struct ModelLibrarySnapshot: Sendable, Equatable {
     public var holdsNewDownloads: Bool {
         queueError != nil || queueState == .paused || (queueState == .waitingForResume && hasQueueWork)

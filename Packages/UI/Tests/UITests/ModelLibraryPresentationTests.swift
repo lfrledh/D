@@ -51,6 +51,32 @@ struct ModelLibraryPresentationTests {
         }
     }
 
+    @Test func r52StorageRefreshesOnEmptyLibraryDisconnect() async throws {
+        let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
+        let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent("Models")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let library = try await ModelLibrary(stateDirectory: root.appendingPathComponent("state"))
+        let model = ModelLibraryModel(library: library)
+        #expect(model.storageStatus == nil)
+        await model.refresh()
+        #expect(model.storageStatus?.state == .unconfigured)
+        #expect(await model.configureRoot(at: directory))
+        #expect(model.rootURL?.path == directory.path)
+        #expect(model.storageStatus?.connectedRootID == model.snapshot?.connectedRootID)
+        let moved = root.appendingPathComponent("Away")
+        try FileManager.default.moveItem(at: directory, to: moved)
+        await model.volumeChanged(root)
+        #expect(model.storageStatus?.state == .disconnected)
+        #expect(model.storageStatus?.downloadURL == nil && model.storageStatus?.availableBytes == nil)
+        #expect(model.snapshot?.connectedRootID == nil)
+        try FileManager.default.moveItem(at: moved, to: directory)
+        #expect(await model.configureRoot(at: directory))
+        #expect(model.storageStatus?.state == .connected)
+        try await library.shutdown()
+    }
+
     @Test func foreignRootRecoveryIsScopedWithoutWritingToOtherLibrary() async throws {
         let base = try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"])
         let root = URL(fileURLWithPath: base).appendingPathComponent(UUID().uuidString)

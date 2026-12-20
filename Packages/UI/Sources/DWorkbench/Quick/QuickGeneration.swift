@@ -543,10 +543,18 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         }
         scheduleSave(edited: draftID)
     }
-    public func canRetry(_ run: QuickRunRecord) -> Bool {
-        allowsSubmission() && isLoaded && !isRunning && !isArchivingDraft && saveIssue == nil && pendingSaveRunID == nil &&
-            [.failed, .cancelled, .interrupted, .partial].contains(run.status) && Self.validationIssue(run.draft) == nil
+    public enum RetryUnavailableReason: Sendable, Equatable {
+        case completed, running, pendingSave, saveIssue, workspaceUnavailable, invalidDraft
     }
+    public func retryUnavailableReason(_ run: QuickRunRecord) -> RetryUnavailableReason? {
+        if run.status == .completed { return .completed }
+        if run.status == .running || isRunning { return .running }
+        if saveIssue != nil { return .saveIssue }
+        if pendingSaveRunID != nil { return .pendingSave }
+        guard allowsSubmission(), isLoaded, !isArchivingDraft else { return .workspaceUnavailable }
+        return Self.validationIssue(run.draft) == nil ? nil : .invalidDraft
+    }
+    public func canRetry(_ run: QuickRunRecord) -> Bool { retryUnavailableReason(run) == nil }
     public func setAttempts(_ count: Int, draftID: String) {
         guard (1...8).contains(count), let index = state.drafts.firstIndex(where: { $0.id == draftID }) else { return }
         state.drafts[index].attempts = count; scheduleSave(edited: draftID)
@@ -730,12 +738,26 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         public let modelID: String
         public let created: Bool
         public let savePending: Bool
+        public let installationID: ModelID?
+    }
+    private var imageTransfer: (receipt: ImageTransferReceipt, edit: UInt64)?
+    public var lastImageTransfer: ImageTransferReceipt? {
+        guard let (receipt, edit) = imageTransfer else { return nil }
+        return .init(draftID: receipt.draftID, modelID: receipt.modelID, created: receipt.created,
+                     savePending: persistedEditGeneration < edit, installationID: receipt.installationID)
+    }
+
+    private func recordTransfer(_ target: QuickDraft, modelID: String, created: Bool, installation: ModelID?) -> ImageTransferReceipt {
+        let receipt = ImageTransferReceipt(draftID: target.id, modelID: modelID, created: created,
+            savePending: hasUnwrittenChanges, installationID: installation)
+        imageTransfer = (receipt, editGeneration)
+        return receipt
     }
 
     /// The model picker for a confirmed chat transfer must not bind or publish
     /// the currently visible (possibly still unbound) canvas draft first.
     public func prepareImageTransfer(_ text: String, operationID: String,
-                                     modelID: String) throws -> @MainActor () -> Bool {
+                                     modelID: String, installation: ModelID? = nil) throws -> @MainActor () -> Bool {
         guard acceptsSettings, category == .image, !modelID.isEmpty,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               WorkflowModelRoutes.isImage(operationID),
@@ -766,12 +788,31 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         navigation.lastDrafts[QuickCategory.image.rawValue] = candidate.id
         next.navigation = navigation
         next.selectedDraftID = candidate.id
-        return try preparedSelection(next)
+        try validateSelection(next)
+        try Task.checkCancellation()
+        let captured = state, generation = editGeneration
+        let added = candidate.id != draft?.id
+        // Only this transfer can cross publication of the identical in-memory ledger.
+        // A genuine edit (including edit/undo) changes generation. A flush only
+        // advances the write token and revision. Revalidate at the new revision.
+        return { [weak self] in
+            guard let self, self.acceptsSettings, self.editGeneration == generation,
+                  self.state.revision == self.diskRevision else { return false }
+            var expected = captured
+            expected.revision = self.diskRevision
+            guard self.state == expected else { return false }
+            var updated = next
+            updated.revision = self.diskRevision
+            do { try self.acceptSelection(updated) }
+            catch { self.report(error); return false }
+            _ = self.recordTransfer(candidate, modelID: modelID, created: added, installation: installation)
+            return true
+        }
     }
 
     /// Synchronous compare-and-apply. Never attach a previous draft's private
     /// images, fields or settings to the new prompt. Retry saves via flush().
-    public func transferImagePrompt(_ text: String, to expected: QuickDraft) throws -> ImageTransferReceipt {
+    public func transferImagePrompt(_ text: String, to expected: QuickDraft, installation: ModelID? = nil) throws -> ImageTransferReceipt {
         guard allowsSubmission(), isLoaded, !isRunning, !isImporting, !switchPausesAutosave,
               saveIssue == nil, pendingSaveRunID == nil, category == .image, draft == expected,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -795,7 +836,8 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         } else {
             id = try appendProjectDraft(fresh)
         }
-        return .init(draftID: id, modelID: modelID, created: !empty, savePending: hasUnwrittenChanges)
+        fresh.id = id
+        return recordTransfer(fresh, modelID: modelID, created: !empty, installation: installation)
     }
 
     /// Copy a project document's settings without replacing any existing Quick

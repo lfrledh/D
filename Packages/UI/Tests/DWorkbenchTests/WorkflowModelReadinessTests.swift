@@ -1052,3 +1052,50 @@ extension WorkflowModelReadinessTests {
         return try await fixture.library.registerExisting(at: directory, catalogID: catalogID)
     }
 }
+
+extension WorkflowModelReadinessTests {
+    @Test(arguments: ["empty", "one", "two", "stale"])
+    func r52PictureSelectionPreservesInstallationAndDraft(_ scenario: String) async throws {
+        try await withColdFixture(indexed: true) { fixture in
+            let owner = await fixture.owner(at: "picture")
+            await owner.enableProjectQuick()
+            let quick = try #require(owner.projectQuick)
+            let id = fixture.identity, op = "d.image.generate"
+            let first = try #require(owner.workflowInstallationID(for: id))
+            let second = scenario == "two" ? try await r51RegisterCopy(in: fixture) : nil
+            owner.observeModelAvailability(await fixture.library.snapshot(), demanded: [])
+            if scenario == "empty" {
+                try FileManager.default.moveItem(at: fixture.model, to: fixture.root.appendingPathComponent("offline"))
+            }
+            quick.selectCategory(.image)
+            let old = quick.state.drafts
+            let matches = await owner.verifiedPictureInstallations(prompt: "**answer**", isCurrent: { scenario != "stale" })
+            #expect(quick.state.drafts == old)
+            if scenario == "stale" { #expect(matches == nil) }
+            else if scenario == "one" { #expect(matches == [id: first]) }
+            else { #expect(matches == [:]) }
+            if scenario == "one" || scenario == "two" {
+                var commit: (@MainActor () -> Bool)?
+                if let second {
+                    _ = try await owner.selectWorkflowInstallation(id: second) { choice in
+                        commit = try quick.prepareImageTransfer("**answer**", operationID: op, modelID: choice.id, installation: second)
+                    }
+                } else {
+                    commit = try quick.prepareImageTransfer("**answer**", operationID: op, modelID: id, installation: first)
+                }
+                try await quick.flush()
+                try #require(commit?() == true)
+                #expect(commit?() == false)
+                #expect(quick.lastImageTransfer?.installationID == (second ?? first))
+                #expect(quick.lastImageTransfer?.created == true)
+                #expect(quick.state.drafts.count == old.count + 1)
+                #expect(quick.draft?.node.parameters["promptText"] == .text("**answer**"))
+                #expect(quick.lastImageTransfer?.savePending == true)
+                try await quick.flush()
+                #expect(quick.lastImageTransfer?.savePending == false)
+            }
+            #expect(await fixture.engine.submissions == 0)
+            #expect(await owner.requestClose())
+        }
+    }
+}

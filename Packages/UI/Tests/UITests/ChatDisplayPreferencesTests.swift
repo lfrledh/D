@@ -197,6 +197,10 @@ import Testing
     }
 
     @Test func automaticChoiceRequiresOneUsableInstallation() {
+        #expect(!FirstModelChoice.canAutoSelect(transfer: true, verifying: false, picker: false, awaitingDismissal: false))
+        #expect(!FirstModelChoice.canAutoSelect(transfer: false, verifying: true, picker: false, awaitingDismissal: false))
+        #expect(!FirstModelChoice.canAutoSelect(transfer: false, verifying: false, picker: false, awaitingDismissal: true))
+        #expect(FirstModelChoice.canAutoSelect(transfer: false, verifying: false, picker: false, awaitingDismissal: false))
         #expect(FirstModelChoice.unique([:]) == nil)
         #expect(FirstModelChoice.unique(["a": 0, "b": 1]) == "b")
         #expect(FirstModelChoice.unique(["a": 1, "b": 1]) == nil)

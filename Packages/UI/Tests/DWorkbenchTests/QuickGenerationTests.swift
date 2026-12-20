@@ -434,6 +434,45 @@ struct QuickGenerationTests {
         return data as Data
     }
 
+    @Test func r52ExportResultSurvivesReopenAndLateCollision() async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        quick.selectCategory(.image)
+        let model = "image:" + (try ModelCatalog.flux2()).revision
+        try #require(quick.select(operationID: "d.image.generate", modelID: model))
+        let id = try #require(quick.draft?.id)
+        quick.setParameter("promptText", value: .text("小王子海报"), draftID: id)
+        try await quick.flush()
+        var state = quick.state
+        let runID = UUID(), draft = try #require(quick.draft)
+        let asset = try await store.publishWorkflowAsset(data: imageData(), mediaType: "image/png",
+            metadata: .init(width: 2, height: 2), name: "R52-ExportFixture", operationID: draft.node.operationID, stepID: runID)
+        let ref = asset.record.reference
+        state.runs.append(.init(id: runID, draft: draft, createdAt: Date(), status: .completed,
+            outputs: ["image": .asset(ref)], candidates: [], issue: nil))
+        _ = try await store.saveQuickCreationState(state, expectedRevision: state.revision)
+        try await canvas.close()
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let result = QuickGenerationController(store: reopened) { throw WorkflowIssue("No inference") }
+        await result.load()
+        try #require(result.state.runs.last?.outputs["image"] == .asset(ref))
+        let token = try await reopened.readOnlyAsset(id: ref.assetID, reference: ref).token
+        let target = reopened.rootURL.deletingLastPathComponent().appendingPathComponent("小王子海报 (3).png")
+        let collided = Data([1, 2, 3])
+        try collided.write(to: target, options: .withoutOverwriting)
+        let before = try target.resourceValues(forKeys: [.contentModificationDateKey])
+        do {
+            try await reopened.exportReadOnlyCopy(token, to: target)
+            Issue.record("Overwrote a competing file")
+        } catch {
+            #expect(WorkflowIssue.presentation(for: error)?.code == "project.failure.alreadyExists")
+        }
+        #expect(try Data(contentsOf: target) == collided)
+        #expect(try target.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == before.contentModificationDate)
+        #expect(await engine.requests.isEmpty)
+        try await reopened.close()
+    }
+
     @Test func sharedModelDefinitionAndOrderedQuickInputsSurviveReopen() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         let operation = try #require(WorkflowRegistry.standard.operation(WorkflowModelRoutes.qwen35)?.definition)
@@ -773,6 +812,8 @@ struct QuickGenerationTests {
         quick.retryAttempt(failed.id); await quick.waitForCompletion()
         let retried = try #require(quick.state.runs.last)
         #expect(retried.retryOf == failed.id && retried.id != failed.id)
+        #expect(quick.retryUnavailableReason(failed) == nil)
+        #expect(quick.retryUnavailableReason(retried) == .completed && !quick.canRetry(retried))
         #expect(retried.draft.node == captured.node)
         #expect(quick.state.runs.first == failed)
         let calls = await engine.requests.count
@@ -1902,6 +1943,40 @@ struct QuickGenerationTests {
         try await canvas.close(); try await store.close()
     }
 
+    @Test(arguments: [false, true])
+    func r52ImageTransferWhileChoosingInstallation(edit: Bool) async throws {
+        let (store, engine, quick, canvas) = try await fixture()
+        let id = "image:" + (try ModelCatalog.flux2()).revision
+        if edit {
+            canvas.addNode(operationID: "d.image.generate")
+            var node = try #require(canvas.selectedNode)
+            node.parameters["modelID"] = .text("")
+            try #require(quick.useSettings(node))
+        }
+        quick.selectCategory(.text)
+        try await quick.flush()
+        quick.selectCategory(.image)
+        let prior = quick.state
+        let generation = quick.modelSelectionGeneration
+        let submit = try quick.prepareImageTransfer("**answer**", operationID: "d.image.generate", modelID: id)
+        if edit {
+            let original = try #require(quick.draft)
+            quick.setParameter("promptText", value: .text("user edit"), draftID: original.id)
+        }
+        try await quick.flush()
+        print("R52 picker edited=\(edit) revisionChanged=\(prior.revision != quick.state.revision) sameGeneration=\(generation == quick.modelSelectionGeneration) sameDrafts=\(prior.drafts == quick.state.drafts)")
+        #expect(quick.state.revision != prior.revision)
+        #expect(submit() == !edit)
+        #expect(!submit())
+        if !edit {
+            #expect(quick.draft?.node.parameters["promptText"] == .text("**answer**"))
+            #expect(quick.state.drafts.count == prior.drafts.count + 1)
+        }
+        #expect(await engine.requests.isEmpty)
+        try await quick.flush()
+        try await canvas.close(); try await store.close()
+    }
+
     @Test func r5PicturePickerCannotBindAnUnrelatedCanvasDraft() async throws {
         let (store, engine, quick, canvas) = try await fixture()
         let modelID = "image:" + (try ModelCatalog.flux2()).revision
@@ -2022,6 +2097,7 @@ struct QuickGenerationTests {
         #expect(quick.saveIssue == nil)
         let failed = try #require(quick.state.runs.first)
         try #require(quick.canRetry(failed))
+        #expect(quick.retryUnavailableReason(failed) == nil)
         quick.retryAttempt(failed.id); await quick.waitForCompletion()
         #expect(quick.errorCode == "project.failure.quickRecordSizeLimit")
         #expect(quick.state.runs.first == failed && quick.state.runs.last == kept)

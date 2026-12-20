@@ -29,6 +29,81 @@ struct DownloadManagementTests {
             }, checkpoint: { try fault.check($0) })
     }
 
+    @Test func r52StorageProjectionSeparatesReferencesAndConnection() async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transport = FixtureTransfer(f.contents)
+        let library = try await self.library(f, transport: transport)
+        let proposed = f.root.appendingPathComponent("Support/Models", isDirectory: true)
+        let empty = await library.storageStatus(defaultRoot: proposed)
+        #expect(empty.state == .unconfigured && empty.external.isEmpty && empty.foreign.isEmpty)
+        #expect(empty.downloadURL == proposed && empty.capacitySource?.path == f.root.path)
+        #expect(empty.availableBytes != nil && empty.volumeUUID != nil)
+        #expect(!FileManager.default.fileExists(atPath: proposed.path))
+        do {
+            _ = try await library.enqueueDownloads([f.entry.id])
+            Issue.record("Unconfigured location accepted")
+        } catch ModelLibraryError.unavailable(_, let key, _) {
+            #expect(key == "model.failure.librarySelectionRequired")
+        }
+        let external = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+        let withExternal = await library.storageStatus(defaultRoot: proposed)
+        #expect(withExternal.state == .unconfigured && withExternal.external.first?.id == external)
+        #expect(!FileManager.default.fileExists(atPath: proposed.path))
+        try await library.configureDefaultDownloadRoot(matching: withExternal, defaultRoot: proposed)
+        let connected = await library.storageStatus(defaultRoot: proposed)
+        let original = try #require(connected.connectedRootID)
+        #expect(connected.state == .connected && connected.rootURL?.path == proposed.path)
+        #expect(connected.capacitySource?.lastPathComponent == ".d-model-library")
+        #expect(connected.external.count == 1)
+        let moved = f.root.appendingPathComponent("disconnected")
+        try FileManager.default.moveItem(at: proposed, to: moved)
+        let offline = await library.storageStatus(defaultRoot: proposed)
+        #expect(offline.state == .disconnected && offline.needsReselection)
+        #expect(offline.downloadURL == nil && offline.availableBytes == nil && offline.connectedRootID == nil)
+        do {
+            try await library.configureDefaultDownloadRoot(matching: withExternal, defaultRoot: proposed)
+            Issue.record("Unconfigured or stale location accepted")
+        } catch ModelLibraryError.libraryLocationRequired {}
+        #expect(!FileManager.default.fileExists(atPath: proposed.path))
+        try FileManager.default.moveItem(at: moved, to: proposed)
+        try await library.configureRoot(at: proposed)
+        let reconnected = await library.storageStatus()
+        #expect(reconnected.state == .connected && reconnected.connectedRootID != original)
+        await #expect(throws: ModelLibraryError.self) {
+            _ = try await library.enqueueDownloads([f.entry.id], expectedRoot: original)
+        }
+        #expect(await transport.requests == 0)
+        try await library.shutdown()
+    }
+
+    @Test(arguments: [false, true]) func r52DefaultDownloadUsesConfirmedVolume(scarce: Bool) async throws {
+        let f = try LibraryFixture(); defer { f.clean() }
+        let transfer = FixtureTransfer(f.contents)
+        let library = try await ModelLibrary(stateDirectory: f.state, catalog: [f.entry],
+                                              transport: transfer, availableBytesOverride: scarce ? 1 : nil)
+        let root = f.root.appendingPathComponent("Support/Models", isDirectory: true)
+        let initial = await library.storageStatus(defaultRoot: root)
+        try await library.configureDefaultDownloadRoot(matching: initial, defaultRoot: root)
+        let connected = await library.storageStatus()
+        if scarce {
+            #expect(connected.availableBytes == 1)
+            do {
+                _ = try await library.enqueueDownloads([f.entry.id], expectedRoot: connected.connectedRootID)
+                Issue.record("Unexpected admission")
+            } catch ModelLibraryError.insufficientSpace(_, let free) { #expect(free == 1) }
+            #expect(await transfer.requests == 0)
+        } else {
+            _ = try await library.enqueueDownloads([f.entry.id], expectedRoot: connected.connectedRootID)
+            let done = try await wait(library) { $0.downloads.first?.state == .completed }
+            let result = try #require(done.records.first?.directory)
+            #expect(result.path.hasPrefix(root.path + "/.d-model-library/Installations/"))
+            for (file, expected) in f.contents {
+                #expect(try Data(contentsOf: result.appendingPathComponent(file)) == expected)
+            }
+        }
+        try await library.shutdown()
+    }
+
     @Test func retiredAudioCannotCreateANewDownloadOrLocalBinding() async throws {
         let f = try LibraryFixture()
         defer { f.clean() }

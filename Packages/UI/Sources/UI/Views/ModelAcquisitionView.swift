@@ -71,6 +71,7 @@ struct ModelAcquisitionView: View {
     let stayInManager: () -> Void
     let didChooseTarget: () -> Void
     @State private var agreed = false
+    @State private var submission: UUID?
     init(model: ModelLibraryModel, request: ModelLibraryModel.AcquisitionRequest, returningToPicker: Bool = false, stayInManager: @escaping () -> Void = {},
          didChooseTarget: @escaping () -> Void = {}) {
         self.didChooseTarget = didChooseTarget
@@ -192,6 +193,7 @@ struct ModelAcquisitionView: View {
         .buttonStyle(WorkbenchGlassButtonStyle())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("model-acquisition-confirmation")
+        .task(id: confirming) { await model.refreshStorageStatus() }
         .workbenchCloseProtection(isDirty: ModelAcquisitionPresentation.hasEdits(selection, initial: request.catalogIDs, useTarget: useTarget), isSaving: pending)
         .workbenchSheet(isPresented: $tokenVisible, title: workflowText(language, "modelManagement.accessToken"), size: .init(width: 600, height: 380)) {
             ModelAccessTokenEditor(model: model)
@@ -223,15 +225,8 @@ struct ModelAcquisitionView: View {
     private var needsAgreement: Bool {
         selected.contains { $0.acquisitionDisclosure?.access == .sourceWebsiteApproval }
     }
-    private var defaultFolder: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Models", isDirectory: true)
-    }
     private var defaultFree: String {
-        var url = defaultFolder
-        while !FileManager.default.fileExists(atPath: url.path), url.path != "/" { url.deleteLastPathComponent() }
-        guard let bytes = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
-              bytes >= 0 else { return t("unknownBytes") }
-        return ModelLibraryModel.formatBytes(UInt64(bytes))
+        model.storageStatus?.availableBytes.map(ModelLibraryModel.formatBytes) ?? t("unknownBytes")
     }
 
     @ViewBuilder private var primary: some View {
@@ -255,12 +250,13 @@ struct ModelAcquisitionView: View {
             accessButtons(entry, primary: true).buttonStyle(WorkbenchPrimaryButtonStyle())
         } else {
             let held = self.held, available = self.available, version = model.downloadCredentialVersion
+            let proposal = model.storageStatus
             let partial = available.count != selected.count
             let title = t(partial ? (held ? "enqueueAvailable" : "startAvailable") : (held ? "enqueue" : "start"), ["count": String(available.count)])
             let size = available.first.map { ModelLibraryModel.formatBytes($0.totalBytes) } ?? ""
             Button(!held && !partial && available.count == 1 ? workflowText(language, "start.picker.download", arguments: ["size": size]) : title) {
-                submit(available, queueOnly: held, credentialVersion: version)
-            }.disabled((needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
+                if let proposal { submit(available, queueOnly: held, credentialVersion: version, proposal: proposal) }
+            }.disabled(submission != nil || proposal == nil || (needsAgreement && !agreed) || (model.rootURL == nil && !model.canChooseRoot))
                 .buttonStyle(WorkbenchPrimaryButtonStyle()).disabled(available.isEmpty || pending || (useTarget && request.target?.isCurrent() != true))
                 .keyboardShortcut(.defaultAction)
         }
@@ -321,34 +317,33 @@ struct ModelAcquisitionView: View {
             accessChecks.finish(scope, current: current, outcome: outcome)
         }
     }
-    private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool, credentialVersion: UUID) {
-        let use = useTarget
-        guard !needsAgreement || agreed, model.downloadCredentialVersion == credentialVersion,
-              entries == available else { return }
-        let configuredRoot = model.rootURL
-        let connected = model.snapshot?.connectedRootID
-        let root = configuredRoot ?? defaultFolder
+    private func submit(_ entries: [ModelCatalogEntry], queueOnly: Bool, credentialVersion: UUID, proposal: ModelStorageStatus) {
+        guard submission == nil else { return }
+        let token = UUID(), use = useTarget, ids = selection
+        submission = token
+        func currentIntent() -> Bool {
+            !Task.isCancelled && submission == token && confirming && (!needsAgreement || agreed) &&
+            useTarget == use && selection == ids && held == queueOnly &&
+            model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false &&
+            !pending && model.downloadCredentialVersion == credentialVersion && entries == available
+        }
         Task {
-            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false, !pending, model.downloadCredentialVersion == credentialVersion, model.rootURL == configuredRoot, model.snapshot?.connectedRootID == connected else { return }
-            if connected == nil {
-                guard model.canChooseRoot, model.snapshot != nil else { return }
-                if configuredRoot != nil {
-                    await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false }
-                    return // Reconnecting requires a new explicit download action.
-                }
-                do {
-                    if configuredRoot == nil { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
-                    let values = try root.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
-                    guard values.isSymbolicLink == false, values.isDirectory == true else { throw CocoaError(.fileWriteNoPermission) }
-                } catch {
-                    model.report(error, context: workflowText(language, "modelManagement.rootFailed"))
-                    return
-                }
-                guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id))) else { return }
+            defer { if submission == token { submission = nil } }
+            guard currentIntent() else { return }
+            guard let current = await model.refreshStorageStatus(), currentIntent(),
+                  proposal.sameTarget(as: current) else { return }
+            if proposal.needsReselection {
+                guard model.canChooseRoot else { return }
+                await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false }
+                return // Reconnecting requires a new explicit download action.
             }
-            guard model.acquisitionRequest?.id == request.id, request.target?.isCurrent() != false,
-                  model.isConnectedRoot(root), model.downloadCredentialVersion == credentialVersion,
-                  entries == available else { return }
+            guard let root = proposal.downloadURL, model.snapshot != nil,
+                  model.snapshot?.connectedRootID == proposal.connectedRootID else { return }
+            if proposal.state == .unconfigured {
+                guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id)), defaultProposal: proposal) else { return }
+            }
+            guard currentIntent(), model.isConnectedRoot(root),
+                  proposal.state == .unconfigured || model.snapshot?.connectedRootID == proposal.connectedRootID else { return }
             await model.confirmAcquisition(requestID: request.id, entries: entries, register: true, useTarget: use, queueOnly: queueOnly, credentialVersion: credentialVersion, didChooseTarget: didChooseTarget)
         }
     }

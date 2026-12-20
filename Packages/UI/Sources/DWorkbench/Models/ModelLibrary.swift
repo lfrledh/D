@@ -571,6 +571,86 @@ public actor ModelLibrary {
         }
     }
 
+    private static var defaultDownloadRoot: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("Models", isDirectory: true)
+    }
+
+    public func storageStatus() -> ModelStorageStatus {
+        storageStatus(defaultRoot: Self.defaultDownloadRoot)
+    }
+
+    // Only the confirmation path may create missing directories. Traverse by
+    // descriptor so an inaccessible component or symlink is never treated as absent.
+    private func downloadAncestor(_ url: URL) throws -> (ModelDirectory, [String]) {
+        var parent = url, remainder: [String] = []
+        while true {
+            do { return (try ModelDirectory(parent), remainder) }
+            catch ModelLibraryError.fileAccess(_, let code, _, _) where code == ENOENT && parent.path != "/" {
+                remainder.insert(parent.lastPathComponent, at: 0)
+                parent.deleteLastPathComponent()
+            }
+        }
+    }
+
+    func storageStatus(defaultRoot: URL) -> ModelStorageStatus {
+        let configured = rootScope?.url ?? disk.rootURL
+        var external: [ModelStorageStatus.Reference] = [], foreign: [ModelStorageStatus.Reference] = []
+        for stored in disk.records where stored.control?.fileState != .deleted && stored.control?.role != .execution &&
+            stored.deletion == nil && stored.record.storage != .managed {
+            let bookmark = stored.foreignGrant?.bookmark ?? stored.bookmark
+            let info = bookmark.flatMap { NSURL.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeNameKey], fromBookmarkData: $0) }
+            let reference = ModelStorageStatus.Reference(id: stored.record.id,
+                volumeUUID: stored.foreignGrant?.volumeUUID ?? (info?[.volumeUUIDStringKey] as? String),
+                volumeName: info?[.volumeNameKey] as? String)
+            if stored.record.storage == .foreignLibrary { foreign.append(reference) }
+            else { external.append(reference) }
+        }
+        var state: ModelStorageStatus.State = .unconfigured
+        var target: URL? = defaultRoot
+        var source: ModelDirectory?
+        if configured != nil || disk.rootBookmark != nil || libraryRoot != nil {
+            if let root = libraryRoot, (try? validateManagedRoot(root)) != nil {
+                source = root
+                target = configured
+                state = .connected
+            } else {
+                state = .disconnected
+                target = nil
+            }
+        } else {
+            source = try? downloadAncestor(defaultRoot).0
+        }
+        let values = try? source?.url.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeNameKey])
+        var bytes: UInt64?
+        var info = statvfs()
+        if let source, fstatvfs(source.descriptor, &info) == 0 {
+            let estimate = UInt64(info.f_bavail).multipliedReportingOverflow(by: UInt64(info.f_frsize))
+            if !estimate.overflow { bytes = availableBytesOverride ?? estimate.partialValue }
+        }
+        let issue: ModelStorageStatus.SpaceIssue? = state == .disconnected ? .disconnected :
+            (source == nil ? .inaccessible : (bytes == nil ? .unavailable : nil))
+        return .init(state: state, rootURL: configured, connectedRootID: state == .connected ? connectionID : nil,
+            external: external, foreign: foreign, downloadURL: target, volumeName: values?.volumeName,
+            volumeUUID: values?.volumeUUIDString, capacitySource: source?.url, availableBytes: bytes,
+            spaceIssue: issue, sourceIdentity: source?.identity)
+    }
+
+    public func configureDefaultDownloadRoot(matching proposal: ModelStorageStatus) throws {
+        try configureDefaultDownloadRoot(matching: proposal, defaultRoot: Self.defaultDownloadRoot)
+    }
+
+    func configureDefaultDownloadRoot(matching proposal: ModelStorageStatus, defaultRoot: URL) throws {
+        try requireAdmission()
+        guard proposal.state == .unconfigured, proposal.sameTarget(as: storageStatus(defaultRoot: defaultRoot)) else {
+            throw ModelLibraryError.libraryLocationRequired
+        }
+        let (parent, missing) = try downloadAncestor(defaultRoot)
+        guard let original = proposal.sourceIdentity, parent.identity.sameNode(original) else { throw ModelLibraryError.libraryLocationRequired }
+        let selected = try missing.isEmpty ? parent : parent.child(missing.joined(separator: "/"), create: true)
+        try selected.validateLocation()
+        try configureRoot(at: selected.url, initialPreparationSource: nil, expectedIdentity: selected.identity)
+    }
+
     /// Memory only; never walks directories or checks file identities.
     public func snapshot() -> ModelLibrarySnapshot {
         let leaseCounts = Dictionary(grouping: leases.values, by: \.modelID).mapValues(\.count)
@@ -726,7 +806,7 @@ public actor ModelLibrary {
     public func configureRoot(at selected: URL) throws {
         try configureRoot(at: selected, initialPreparationSource: nil)
     }
-    private func configureRoot(at selected: URL, initialPreparationSource: ModelID?) throws {
+    private func configureRoot(at selected: URL, initialPreparationSource: ModelID?, expectedIdentity: ModelFileIdentity? = nil) throws {
         try requireAdmission()
         // A first destination does not move any managed bytes. Only the source
         // held by this explicit preparation proposal may remain in use.
@@ -740,12 +820,13 @@ public actor ModelLibrary {
         let scope = try ModelScopedLocation(selected)
         let hasManaged = disk.records.contains { $0.record.storage == .managed }
         let candidate = try ModelDirectory(scope.url)
+        if let expectedIdentity, !candidate.identity.sameNode(expectedIdentity) { throw ModelLibraryError.libraryLocationRequired }
         if hasManaged, !(try Self.exists(".d-model-library/owner.json", in: candidate)) {
             throw ModelLibraryError.busy("已有受管理模型。当前仅支持原模型库在同一磁盘卷内移动；请选择包含原模型库的位置，不会接管跨卷复制的内容。", presentationCode: "model.failure.managedLibraryMoveOnly")
         }
         let previousDisk = disk, previousRoot = libraryRoot, previousScope = rootScope, previousLock = libraryLock, previousConnection = connectionID
         do {
-            try attachRoot(scope, create: !hasManaged, allowRemountRecovery: true)
+            try attachRoot(scope, create: !hasManaged, allowRemountRecovery: true, expectedIdentity: candidate.identity)
             checkAvailabilityNow(ids: Set(disk.records.filter { $0.record.storage == .managed }.map { $0.record.id }))
             try persist()
         }
@@ -1783,8 +1864,10 @@ public actor ModelLibrary {
         return try stage.child("Content", create: create)
     }
 
-    private func attachRoot(_ scope: ModelScopedLocation, create: Bool, allowRemountRecovery: Bool = false) throws {
+    private func attachRoot(_ scope: ModelScopedLocation, create: Bool, allowRemountRecovery: Bool = false,
+                            expectedIdentity: ModelFileIdentity? = nil) throws {
         let selected = try ModelDirectory(scope.url)
+        if let expectedIdentity, !selected.identity.sameNode(expectedIdentity) { throw ModelLibraryError.libraryLocationRequired }
         try requireOutsideLibraryStorage(selected)
         let root = try selected.child(".d-model-library", create: create)
         let marker = Data(disk.libraryID.uuidString.utf8)
@@ -2209,7 +2292,7 @@ private final class ModelScopedLocation: Sendable {
             url = try ModelDirectory.canonicalURL(selected)
             _ = try ModelDirectory(url)
             let options: URL.BookmarkCreationOptions = readOnly ? [.withSecurityScope, .securityScopeAllowOnlyReadAccess] : [.withSecurityScope]
-            bookmark = try selected.bookmarkData(options: options, includingResourceValuesForKeys: [.volumeUUIDStringKey], relativeTo: nil)
+            bookmark = try selected.bookmarkData(options: options, includingResourceValuesForKeys: [.volumeUUIDStringKey, .volumeNameKey], relativeTo: nil)
         } catch { if active { selected.stopAccessingSecurityScopedResource() }; throw error }
     }
     deinit { if active { selected.stopAccessingSecurityScopedResource() } }

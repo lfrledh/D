@@ -887,6 +887,7 @@ struct ModelStorageDownloadSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(text("storageTitle")).font(.headline)
             Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
+                .task { await model.refreshStorageStatus() }
             ModelRecoveryPanel(model: model)
             if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
                 Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)

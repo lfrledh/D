@@ -574,6 +574,47 @@ private actor PreviewCloseoutEngine: InferenceEngine {
         return (chat, owner, other)
     }
 
+    @Test func r52CompletionKeepsVisibleAttemptAndAnswer() async throws {
+        let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
+            .appendingPathComponent("continuous-" + UUID().uuidString + ".dproject")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try await ProjectStore.create(at: root, name: "continuous")
+        let engine = PreviewCloseoutEngine()
+        let service = previewService(store: store, engine: engine)
+        let (chat, owner, _) = try await startPreviewChat(store: store, service: service, engine: engine)
+        await engine.think()
+        await engine.send("answer")
+        for _ in 0..<500 where chat.selectedSession?.attempts.last?.answerBody != "answer" {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let first = try #require(chat.selectedSession?.attempts.last)
+        try #require(first.answerBody == "answer" && first.status == .running)
+        let leaf = try #require(chat.selectedSession?.selectedLeafID)
+        var phases: [String] = []
+        func sample() -> Bool {
+            guard let current = chat.selectedSession, current.id == owner, current.selectedLeafID == leaf,
+                  let attempt = current.attempts.last, attempt.id == first.id,
+                  attempt.assistantMessageID == first.assistantMessageID, attempt.userMessageID == first.userMessageID,
+                  current.messages.contains(where: { $0.id == first.assistantMessageID }),
+                  attempt.answerBody == "answer" else { return false }
+            if phases.last != attempt.status.rawValue { phases.append(attempt.status.rawValue) }
+            return true
+        }
+        #expect(sample())
+        await engine.end(.completed(.init(textResponse: .init(rawText: "intermediate</think>answer", reasoningText: "intermediate", finalText: "answer", finishReason: .stop))))
+        for _ in 0..<5000 where chat.isRunning {
+            try #require(sample())
+            try await Task.sleep(for: .microseconds(100))
+        }
+        await chat.waitForCompletion()
+        #expect(sample())
+        #expect(chat.selectedSession?.attempts.last?.status == .completed)
+        print("R52 anonymous continuity", phases)
+        try await chat.flush()
+        #expect(try await store.chatState().sessions.first(where: { $0.id == owner })?.attempts.last?.id == first.id)
+        try await store.close()
+    }
+
     @Test func chatThoughtStaysWithItsSubmissionAndOutOfRunningCheckpoints() async throws {
         let root = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"]))
             .appendingPathComponent("thought-" + UUID().uuidString + ".dproject")

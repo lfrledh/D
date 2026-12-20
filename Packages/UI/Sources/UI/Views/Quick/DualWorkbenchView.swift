@@ -4,6 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum FirstModelChoice {
+    static func canAutoSelect(transfer: Bool, verifying: Bool, picker: Bool, awaitingDismissal: Bool) -> Bool {
+        !transfer && !verifying && !picker && !awaitingDismissal
+    }
+
     static func unique(_ installed: [String: Int]) -> String? {
         let available = installed.filter { $0.value > 0 }
         guard available.count == 1, let only = available.first, only.value == 1 else { return nil }
@@ -144,11 +148,15 @@ public struct DualWorkbenchView: View {
         let session: ChatSession
         let temporary: Bool
         var intent: UUID
-        var originals: [QuickDraft]
+        var generation: UInt64
+        let originals: [QuickDraft]
         let navigation: QuickNavigationState?
         let text: String
     }
     @State private var pictureCheck: UUID?
+    // The transfer owns this visit, even if the picker is cancelled or a
+    // download needs an explicit return. Do not race a second automatic bind.
+    @State private var pictureVisit: ObjectIdentifier?
     @State private var pendingPicture: PendingPicture?
     @State private var pictureConfirmation: PendingPicture?
 
@@ -167,7 +175,8 @@ public struct DualWorkbenchView: View {
         pendingPicture = nil
         let request = PendingPicture(owner: ObjectIdentifier(quick), source: ObjectIdentifier(chat),
             session: session, temporary: chat.isTemporary, intent: navigationIntent,
-            originals: quick.state.drafts, navigation: quick.state.navigation, text: text)
+            generation: quick.modelSelectionGeneration, originals: quick.state.drafts,
+            navigation: quick.state.navigation, text: text)
         pictureConfirmation = request
     }
 
@@ -178,7 +187,7 @@ public struct DualWorkbenchView: View {
             && pending.temporary == source.isTemporary && !source.isDiscarding
             && source.selectedSession == pending.session && entry == .quick && !quickOwnerIsChanging
             && !quick.isRunning && !quick.isImporting && quick.saveIssue == nil && quick.pendingSaveRunID == nil
-            && navigationIntent == pending.intent
+            && navigationIntent == pending.intent && quick.modelSelectionGeneration == pending.generation
     }
 
     private func beginPictureTransfer(_ pendingPicture: PendingPicture) {
@@ -187,8 +196,11 @@ public struct DualWorkbenchView: View {
               quick.state.navigation == pendingPicture.navigation, quick.state.drafts == pendingPicture.originals
         else { self.pendingPicture = nil; return }
         pictureCheck = nil
-        self.pendingPicture = pendingPicture
+        var transfer = pendingPicture
+        pictureVisit = ObjectIdentifier(quick)
         selectCategory(.image)
+        transfer.generation = quick.modelSelectionGeneration
+        self.pendingPicture = transfer
         applyPicturePrompt()
     }
 
@@ -196,7 +208,44 @@ public struct DualWorkbenchView: View {
         guard let pendingPicture else { return }
         guard matchesSource(pendingPicture), quick.category == .image else { self.pendingPicture = nil; return }
         guard let draft = quick.draft, let id = draft.node.parameters["modelID"]?.string, !id.isEmpty else {
-            if !libraryVisible && !library.isPresented { openModelChoices(.image) }
+            let token = UUID(), owner = quickModel.projectSession
+            pictureCheck = token
+            Task { @MainActor in
+                let current: @MainActor @Sendable () -> Bool = {
+                    pictureCheck == token && self.pendingPicture?.intent == pendingPicture.intent &&
+                        matchesSource(pendingPicture) && quick.category == .image &&
+                        quick.state.drafts == pendingPicture.originals && quickModel.projectSession === owner &&
+                        owner.currentStore === quick.store && !libraryVisible && !library.isPresented
+                }
+                if library.snapshot == nil { await library.refresh() }
+                var handingOff = false
+                defer {
+                    if pictureCheck == token {
+                        pictureCheck = nil
+                        if !handingOff, self.pendingPicture?.intent == pendingPicture.intent { self.pendingPicture = nil }
+                    }
+                }
+                guard current() else { return }
+                let choices = await owner.verifiedPictureInstallations(prompt: pendingPicture.text, isCurrent: current)
+                guard current(), !Task.isCancelled else { return }
+                guard let choices, choices.count == 1, let (identity, file) = choices.first,
+                      !library.isAwaitingExplicitReturn(identity),
+                      let operation = library.catalog.first(where: { $0.workflowIdentity == identity })?.workflowProfileID,
+                      owner.workflowSelection(operation: operation, manual: identity).installation == file else {
+                    handingOff = true
+                    openModelChoices(.image)
+                    return
+                }
+                do {
+                    let commit = try prepareQuickSelection(quick, operation: operation, identity: identity, installation: file)
+                    guard current() else { return }
+                    self.pendingPicture = nil
+                    if !commit() { throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged") }
+                } catch {
+                    self.pendingPicture = nil
+                    issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+                }
+            }
             return
         }
         self.pendingPicture = nil
@@ -225,7 +274,7 @@ public struct DualWorkbenchView: View {
                 if !libraryVisible && !library.isPresented { openModelChoices(.image) }
                 return
             }
-            do { _ = try quick.transferImagePrompt(pendingPicture.text, to: draft) }
+            do { _ = try quick.transferImagePrompt(pendingPicture.text, to: draft, installation: now.installation) }
             catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
         }
     }
@@ -296,13 +345,16 @@ public struct DualWorkbenchView: View {
 
     private var pendingSettingsOperation: String? {
         guard quick.category != .text || quick.textPresentation == .single else { return nil }
+        if pendingPicture != nil && quick.category == .image { return nil }
         return quick.pendingSettingsOperation
     }
 
     private var selectionOpportunity: SelectionOpportunity? {
         guard entry == .quick, quick.isLoaded, !quickOwnerIsChanging, !temporaryChatChanging,
               pendingSettingsOperation == nil,
-              !quick.isRunning, quick.pendingSaveRunID == nil, !libraryVisible, !library.isPresented,
+              !quick.isRunning, quick.pendingSaveRunID == nil,
+              FirstModelChoice.canAutoSelect(transfer: pendingPicture != nil || (quick.category == .image && pictureVisit == ObjectIdentifier(quick)), verifying: pictureCheck != nil,
+                  picker: libraryVisible || library.isPresented, awaitingDismissal: pendingLibraryDestination != nil),
               library.snapshot != nil, (quickModelIdentity ?? "").isEmpty else { return nil }
         let owner = selectionModel.projectSession
         if quick.category == .text {
@@ -476,6 +528,7 @@ public struct DualWorkbenchView: View {
         guard !preservingConfiguration || (expectedIdentity != nil && expectedIdentity == quickModelIdentity) else { return }
         let owner = selectionModel.projectSession, temporary = usesTemporaryChat, controller = quick
         let pending = pendingSettingsOperation
+        let transfer = pendingPicture
         func route(_ choice: WorkflowModelChoice) -> String? {
             if let pending {
                 guard requested == nil || requested == pending,
@@ -499,6 +552,7 @@ public struct DualWorkbenchView: View {
         quickSelectionToken = token
         func current() -> Bool {
             quickSelectionToken == token && library.ownsSelection(token) &&
+                pendingPicture?.intent == transfer?.intent && (transfer.map(matchesSource) ?? true) &&
                 !quickOwnerIsChanging && selectionModel.projectSession === owner && owner.currentStore === store &&
                 temporary == usesTemporaryChat && quick === controller &&
                 controller.modelSelectionGeneration == generation && controller.draft == selectedDraft &&
@@ -518,7 +572,7 @@ public struct DualWorkbenchView: View {
                     guard let operation = route(choice),
                           !temporary || WorkflowModelRoutes.acceptsOrderedMessages(operation) else { throw WorkflowIssue(library.managementText("noRoute", "此配置没有可用的共享操作。"), code: "modelManagement.noRoute") }
                     if !preservingConfiguration, !temporary {
-                        commit = try prepareQuickSelection(controller, operation: operation, identity: choice.id)
+                        commit = try prepareQuickSelection(controller, operation: operation, identity: choice.id, installation: id)
                     }
                 }
                 guard current(), owner.workflowInstallationID(for: choice.id) == id else {
@@ -1121,11 +1175,11 @@ public struct DualWorkbenchView: View {
             if pendingPicture?.intent != current { pendingPicture = nil }
             pictureConfirmation = nil
         }
-        .onChange(of: entry) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil }
-        .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil }
+        .onChange(of: entry) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
+        .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: quick.category) { _, category in
             pictureConfirmation = nil
-            if category != .image { pendingPicture = nil; pictureCheck = nil }
+            if category != .image { pendingPicture = nil; pictureCheck = nil; pictureVisit = nil }
         }
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
@@ -1539,12 +1593,12 @@ public struct DualWorkbenchView: View {
     }
 
     private func prepareQuickSelection(_ controller: QuickGenerationController, operation: String,
-                                       identity: String) throws -> @MainActor () -> Bool {
+                                       identity: String, installation: ModelID?) throws -> @MainActor () -> Bool {
         if let pendingPicture, !matchesSource(pendingPicture) || pendingPicture.originals != controller.state.drafts {
             throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
         if let pendingPicture, controller.category == .image {
-            return try controller.prepareImageTransfer(pendingPicture.text, operationID: operation, modelID: identity)
+            return try controller.prepareImageTransfer(pendingPicture.text, operationID: operation, modelID: identity, installation: installation)
         }
         return try controller.prepareModelSelection(operationID: operation, modelID: identity)
     }
@@ -1570,7 +1624,7 @@ public struct DualWorkbenchView: View {
             throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged")
         }
         if let pendingPicture, quick.category == .image {
-            let commit = try prepared ?? prepareQuickSelection(quick, operation: operation, identity: identity)
+            let commit = try prepared ?? prepareQuickSelection(quick, operation: operation, identity: identity, installation: quickModel.projectSession.workflowSelection(operation: operation, manual: identity).installation)
             self.pendingPicture = nil
             let owner = quickModel.projectSession
             let installation = owner.workflowInstallationID(for: identity)
@@ -1624,8 +1678,10 @@ public struct DualWorkbenchView: View {
             let generation = controller.modelSelectionGeneration
             let sessionID = chat?.state.selectedSessionID, temporary = usesTemporaryChat, intent = navigationIntent
             let identity = quickModelIdentity, configuration = chat?.selectedSession?.configuration
+            let transfer = pendingPicture
             presentLibraryDestination(.modelSelection {
-                guard !quickOwnerIsChanging, navigationIntent == intent,
+                guard pendingPicture?.intent == transfer?.intent, transfer.map(matchesSource) ?? true,
+                      !quickOwnerIsChanging, navigationIntent == intent,
                       selectionModel.projectSession === owner, owner.currentStore === store,
                       quick === controller, quick.draft == draft, controller.modelSelectionGeneration == generation,
                       chat?.state.selectedSessionID == sessionID, usesTemporaryChat == temporary,
@@ -1876,6 +1932,7 @@ public struct DualWorkbenchView: View {
             let identity = quickModelIdentity, presentation = controller.textPresentation, category = controller.category
             let selectedOperation = category == .text && presentation == .chat ? configuration?.operationID ?? draft?.node.operationID : draft?.node.operationID
             let conversation = category == .text && presentation == .chat
+            let picture = category == .image ? pendingPicture : nil
             let matchesDraft = selectedOperation == id && identity == modelID
             let canReturn = sourceEntry == .quick && !temporary && !controller.isRunning &&
                 (pendingSettingsOperation == nil || pendingSettingsOperation == id) &&
@@ -1888,6 +1945,7 @@ public struct DualWorkbenchView: View {
             let isCurrent: @MainActor () -> Bool = {
                 !quickOwnerIsChanging && !temporaryChatChanging && selectionModel.projectSession === owner && owner.currentStore === store && quick === controller
                     && controller.modelSelectionGeneration == generation
+                    && (picture.map(matchesSource) ?? true)
                     && temporary == usesTemporaryChat && controller.draft == draft && quickModelIdentity == identity
                     && chat?.selectedSession?.draft == currentMessage
                     && chat?.selectedSession?.attachments == attachments && chat?.selectedSession?.pendingSpeechDraft == pendingSpeech
@@ -1904,8 +1962,10 @@ public struct DualWorkbenchView: View {
                             var commit: (@MainActor () -> Bool)?
                             _ = try await owner.selectWorkflowInstallation(id: installation) { choice in
                                 guard authorized(), isCurrent(), choice.id == modelID, choice.kind == kind else { throw WorkflowIssue(library.managementText("targetChanged", "选用目标或配置已改变，资源保留。"), code: "modelManagement.targetChanged") }
-                                if !matchesDraft, !conversation {
-                                    commit = try prepareQuickSelection(controller, operation: id, identity: modelID)
+                                if let picture {
+                                    commit = try controller.prepareImageTransfer(picture.text, operationID: id, modelID: modelID, installation: installation)
+                                } else if !matchesDraft, !conversation {
+                                    commit = try prepareQuickSelection(controller, operation: id, identity: modelID, installation: installation)
                                 }
                             }
                             guard !Task.isCancelled, authorized(), isCurrent(), owner.workflowInstallationID(for: modelID) == installation else {
@@ -1913,7 +1973,10 @@ public struct DualWorkbenchView: View {
                             }
                             // Explicit return is allowed to choose a new model, never to submit.
                             // Reconnecting the same variant must preserve the current parameters.
-                            if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation, prepared: commit) }
+                            if picture != nil {
+                                guard commit?() == true else { throw WorkflowIssue(t("targetChanged"), code: "refinement.shell.targetChanged") }
+                                pendingPicture = nil
+                            } else if !matchesDraft { try selectModel(operation: id, identity: modelID, chatOnly: conversation, prepared: commit) }
                             else if category == .image, pendingPicture != nil { applyPicturePrompt() }
                             returnToLibrary = false
                         }

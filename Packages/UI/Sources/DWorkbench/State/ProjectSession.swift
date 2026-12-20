@@ -356,23 +356,28 @@ public final class ProjectSession {
     }
     public var hasLegacyRecentProject: Bool { settings.data(forKey: Self.projectBookmarkKey) != nil }
     private var isInternalWorkspace = false
-    private func rememberProject() {
-        guard !isInternalWorkspace else { return }
-        guard let manifest, let bookmark = projectLease?.bookmark else { return }
-        let openedURL = projectURL?.standardizedFileURL.resolvingSymlinksInPath()
-        var entries = recentProjects.filter { entry in
-            if entry.effectiveInstanceID == manifest.effectiveInstanceID { return false }
-            guard entry.instanceID == nil, entry.id == manifest.id, let openedURL else { return true }
-            var stale = false
-            guard let oldURL = try? URL(resolvingBookmarkData: entry.bookmark,
-                options: [.withSecurityScope, .withoutUI], relativeTo: nil,
-                bookmarkDataIsStale: &stale) else { return true }
-            return oldURL.standardizedFileURL.resolvingSymlinksInPath().path != openedURL.path
+    private func rememberProject() async {
+        guard !isInternalWorkspace, !isTemporaryChatWorkspace,
+              let manifest, let lease = projectLease else { return }
+        var entries: [RecentProject] = []
+        for entry in recentProjects where entry.effectiveInstanceID != manifest.effectiveInstanceID {
+            if entry.instanceID == nil, entry.id == manifest.id,
+               await access.matches(entry.bookmark, canonicalURL: lease.url) { continue }
+            entries.append(entry)
         }
-        entries.insert(RecentProject(id: manifest.effectiveInstanceID, name: manifest.name, bookmark: bookmark,
+        guard projectLease?.id == lease.id else { return }
+        entries.insert(RecentProject(id: manifest.effectiveInstanceID, name: manifest.name, bookmark: lease.bookmark,
                                      instanceID: manifest.instanceID), at: 0)
-        if let data = try? JSONEncoder().encode(Array(entries.prefix(10))), data.count <= 262_144 {
-            settings.set(data, forKey: "workbench.recentProjects.v1")
+        entries = Array(entries.prefix(10))
+        // Preserve the association of grant and instance even at the recents byte limit.
+        while !entries.isEmpty, let data = try? JSONEncoder().encode(entries) {
+            if data.count <= 262_144 {
+                settings.set(data, forKey: "workbench.recentProjects.v1")
+                settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
+                lastProject = .init(name: manifest.name, state: .available)
+                break
+            }
+            entries.removeLast()
         }
     }
     @discardableResult public func openRecentProject(id: UUID) async -> Bool {
@@ -384,7 +389,7 @@ public final class ProjectSession {
         do {
             let lease = try await access.restore(entry.bookmark)
             do {
-                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
+                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames, expectedInstanceID: entry.instanceID)
                 try await activate(candidate, lease: lease)
                 advanceWorkflowOpening()
                 return errorMessage == nil
@@ -505,6 +510,9 @@ public final class ProjectSession {
         self.injectedAudioTransport = audioTransport
         self.audioCreationTransport = audioCreationTransport ?? AudioTransport(recordingEnabled: false)
         self.textSourcesEnabled = textSourcesEnabled
+        if let bookmark = settings.data(forKey: Self.projectBookmarkKey) {
+            lastProject = .init(name: recentProjects.first { $0.bookmark == bookmark }?.name, state: .unchecked)
+        }
         if modelLibrary != nil { modelStatus = "请在模型库中安装或选择可用模型。"; modelStatusCode = "state.status.chooseLibrary" }
     }
 
@@ -709,8 +717,7 @@ public final class ProjectSession {
                     if lease.url.path == store.rootURL.path {
                         await access.release(projectLease)
                         projectLease = lease
-                        settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
-                        rememberProject()
+                        await rememberProject()
                         if !isBusy { await recoverArtifacts(in: store) }
                         return completeProjectOpening(store, lease: lease)
                     }
@@ -746,22 +753,74 @@ public final class ProjectSession {
         return errorMessage == nil ? workflowOpeningID : nil
     }
 
-    public func restoreLastProject() async {
-        guard manifest == nil, !isChangingProject,
-              let bookmark = settings.data(forKey: Self.projectBookmarkKey) else { return }
+    public struct LastProject: Sendable, Equatable {
+        public enum State: Sendable, Equatable {
+            case none, unchecked, restoring, available, offline, needsAuthorization, inUse, replaced, unreadable
+        }
+        public let name: String?
+        public let state: State
+
+        static func failure(_ error: Error, missingVolume: Bool) -> State {
+            if missingVolume { return .offline }
+            var code: Int?
+            if let store = error as? ProjectStoreError {
+                switch store {
+                case .externalModification: return .replaced
+                case .io(_, let key, let arguments):
+                    if key == "project.failure.projectAlreadyOpen" { return .inUse }
+                    code = arguments["systemCode"].flatMap(Int.init)
+                default: break
+                }
+            } else {
+                let ns = error as NSError
+                if ns.domain == NSCocoaErrorDomain && [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(ns.code) {
+                    return .needsAuthorization
+                }
+                if ns.domain == NSPOSIXErrorDomain { code = ns.code }
+            }
+            if code == Int(EACCES) || code == Int(EPERM) { return .needsAuthorization }
+            if code == Int(ENODEV) || code == Int(ENXIO) { return .offline }
+            return .unreadable
+        }
+    }
+    public private(set) var lastProject = LastProject(name: nil, state: .none)
+
+    public func restoreLastProject(automatic: Bool = false, current: @MainActor () -> Bool = { true }) async {
+        guard manifest == nil, !isInternalWorkspace, !isTemporaryChatWorkspace, !isChangingProject,
+              current(), let bookmark = settings.data(forKey: Self.projectBookmarkKey) else { return }
+        let entry = recentProjects.first { $0.bookmark == bookmark }
+        let prior = lastProject
         isChangingProject = true
-        defer { isChangingProject = false }
+        lastProject = .init(name: entry?.name, state: .restoring)
+        defer {
+            if lastProject.state == .restoring { lastProject = prior }
+            isChangingProject = false
+        }
         do {
-            let lease = try await access.restore(bookmark)
+            let lease = try await access.restore(bookmark, withoutMounting: automatic)
             do {
-                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames)
+                guard current(), !Task.isCancelled else { throw CancellationError() }
+                let candidate = try await ProjectStore.open(at: lease.url, creationNames: creationNames,
+                                                             expectedInstanceID: entry?.instanceID)
+                guard current(), !Task.isCancelled else {
+                    try? await candidate.close()
+                    throw CancellationError()
+                }
                 try await activate(candidate, lease: lease)
                 advanceWorkflowOpening()
             } catch {
                 await access.release(lease)
                 throw error
             }
-        } catch { report(error, context: "上次的项目无法访问；请连接外置磁盘或使用“打开项目”重新定位", contextCode: "state.context.lastProjectUnavailable") }
+        } catch {
+            guard current(), !Task.isCancelled else { return }
+            let missing = await access.volumeMissing(for: bookmark)
+            guard current(), !Task.isCancelled else { return }
+            lastProject = .init(name: entry?.name, state: LastProject.failure(error, missingVolume: missing))
+            if !automatic {
+                report(error, context: "上次的项目无法访问；请连接外置磁盘或使用“打开项目”重新定位", contextCode: "state.context.lastProjectUnavailable")
+            }
+        }
     }
 
     private func activate(_ candidate: ProjectStore, selected: URL) async throws {
@@ -814,8 +873,7 @@ public final class ProjectSession {
             // deliberately prevent deletion there; leaving those files is safer than guessing.
             await access.release(projectLease)
             projectLease = lease
-            settings.set(lease.bookmark, forKey: Self.projectBookmarkKey)
-            rememberProject()
+            await rememberProject()
             if let previousURL {
                 for (id, outcome) in pendingSaves {
                     guard case .completed(let result) = outcome else { continue }
@@ -883,7 +941,6 @@ public final class ProjectSession {
         session = createdSession
         projectLease = lease
         projectURL = lease.url
-        if !isInternalWorkspace { settings.set(lease.bookmark, forKey: Self.projectBookmarkKey) }
         manifest = await candidate.snapshot()
         if !isTemporaryChatWorkspace, let owner = createdSession.artifactStore, owner !== candidate {
             do { manifest = try await candidate.recoverSharedRuntimeArtifacts(from: owner, names: creationNames) }
@@ -917,7 +974,7 @@ public final class ProjectSession {
             }
         }
         lastDocuments = [:]
-        rememberProject()
+        await rememberProject()
         installAudioController(for: candidate)
         showingAllArtworks = false
         automaticResultSelectionEnabled = true
@@ -1322,6 +1379,44 @@ public final class ProjectSession {
                      activeName: name?.isEmpty == false ? name : nil,
                      activeIsTemporary: activeIsTemporary, activeInvalidReason: activeInvalidReason, version: workflow?.destinationVersion)
     }
+    public struct ExportSuggestion: Sendable, Equatable {
+        public enum Status: Sendable { case unconfigured, temporary, invalidName, unreadable, differentDirectory, notWritable, exhausted, available, stale }
+        public let status: Status
+        public let directory: URL?
+        public let filename: String?
+        public let originalExists: Bool?
+        public let ordinal: Int?
+        init(_ status: Status, directory: URL? = nil, filename: String? = nil, originalExists: Bool? = nil, ordinal: Int? = nil) {
+            self.ordinal = ordinal
+            self.status = status
+            self.directory = directory
+            self.filename = filename
+            self.originalExists = originalExists
+        }
+        public static func numberedCopy(_ first: String, number: Int) -> String {
+            let url = URL(fileURLWithPath: first, isDirectory: false)
+            let ext = url.pathExtension
+            return url.deletingPathExtension().lastPathComponent + " (" + String(number) + ")" + (ext.isEmpty ? "" : "." + ext)
+        }
+    }
+
+    public func suggestExport(filename: String, from source: ProjectStore) async -> ExportSuggestion {
+        let intent = destinationIntent, version = exportAccess.version
+        guard !Task.isCancelled, !closePending, !isChangingProject, store === source else { return .init(.stale) }
+        guard let key = openedExportKey else { return .init(.unconfigured) }
+        // A workflow-only destination is not a remembered Quick authorization.
+        guard !activeIsTemporary else { return .init(.temporary) }
+        guard let data = settings.data(forKey: key) else { return .init(.unconfigured) }
+        guard let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else { return .init(.unreadable) }
+        if let active = workflow?.services.destinationIdentity, active != grant.identity { return .init(.differentDirectory) }
+        let result = await access.suggestExport(filename, bookmark: grant.bookmark, identity: grant.identity)
+        guard !Task.isCancelled, !closePending, !isChangingProject, store === source, openedExportKey == key,
+              intent == destinationIntent, exportAccess.version == version, settings.data(forKey: key) == data,
+              await source.confirmExportOwner(), store === source, destinationIntent == intent,
+              openedExportKey == key, settings.data(forKey: key) == data, !Task.isCancelled, !closePending, !isChangingProject, exportAccess.version == version else { return .init(.stale) }
+        return result
+    }
+
     private var invalidExportReason: ExportInvalidReason?
     private var destinationIntent = UUID()
     private var activeIsTemporary = false
@@ -2002,22 +2097,30 @@ public final class ProjectSession {
         let id = defaultWorkflowModel(target.kind)
         if !id.isEmpty { controller.bindModel(id, to: target) }
     }
+    public enum QuickUnavailableReason: Sendable, Equatable {
+        case notOffered, incompatibleOperation, unsupportedInputs, orderedMessagesUnavailable
+    }
+
     public func supportsQuick(operationID: String, identity: String, category: QuickCategory, conversation: Bool) -> Bool {
-        guard WorkbenchModelAvailability.offers(configurationIdentity: identity),
-              let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
+        quickUnavailableReason(operationID: operationID, identity: identity, category: category, conversation: conversation) == nil
+    }
+
+    public func quickUnavailableReason(operationID: String, identity: String, category: QuickCategory, conversation: Bool) -> QuickUnavailableReason? {
+        guard WorkbenchModelAvailability.offers(configurationIdentity: identity) else { return .notOffered }
+        guard let definition = WorkflowRegistry.standard.operation(operationID)?.definition,
               definition.quickCategory == category,
               category != .audio || definition.quickAudio != nil,
-              WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity) != nil else { return false }
+              WorkflowModelRoutes.draftChoice(operationID: operationID, modelID: identity) != nil else { return .incompatibleOperation }
         // Existing controls can supply text, individual media assets, and declared
         // media lists. Required generic records/collections stay in the workflow.
         let media: Set<WorkflowDataKind> = [.image, .video, .audio, .text]
         guard definition.inputs.filter(\.required).allSatisfy({ port in
             port.kinds.contains(.text) || !Set(port.kinds).isDisjoint(with: media) || port.assetListKind.map(media.contains) == true
-        }) else { return false }
-        if conversation {
-            return session?.modelAdapters.first(where: { $0.operationID == operationID && $0.identity == identity })?.textCapability?.supportsOrderedMessages == true
+        }) else { return .unsupportedInputs }
+        if conversation, session?.modelAdapters.first(where: { $0.operationID == operationID && $0.identity == identity })?.textCapability?.supportsOrderedMessages != true {
+            return .orderedMessagesUnavailable
         }
-        return true
+        return nil
     }
     public private(set) var explicitModelReadiness: [String: SharedLibraryReadiness] = [:]
     public private(set) var explicitModelIssues: [String: String] = [:]
@@ -2262,9 +2365,31 @@ public final class ProjectSession {
     /// pending explicit choice. Only a single compatible copy gets a full check.
     public func verifiedQuickInstallations(for node: WorkflowNode,
         isCurrent: @MainActor () -> Bool) async -> [String: ModelID]? {
-        guard let session, let owner = store, isCurrent() else { return nil }
-        guard let library = modelLibrary, let category = QuickCategory.category(for: node.operationID),
+        guard let category = QuickCategory.category(for: node.operationID),
               let kind = WorkflowRegistry.standard.operation(node.operationID)?.definition.modelKind else { return [:] }
+        return await verifiedQuickChoices(category: category, kind: kind, isCurrent: isCurrent) { _ in node }
+    }
+
+    /// Nil means the caller lost ownership. An empty result requires explicit selection.
+    public func verifiedPictureInstallations(prompt: String,
+        isCurrent: @MainActor () -> Bool) async -> [String: ModelID]? {
+        await verifiedQuickChoices(category: .image, kind: .image, isCurrent: isCurrent) { entry in
+            guard let op = entry.workflowProfileID, WorkflowModelRoutes.isImage(op),
+                  let definition = WorkflowRegistry.standard.operation(op)?.definition,
+                  definition.fields.contains(where: { $0.id == "promptText" }),
+                  let identity = entry.workflowIdentity else { return nil }
+            var fresh = definition.makeNode()
+            WorkflowRegistry.standard.setInitialModel(identity, on: &fresh)
+            fresh.parameters["promptText"] = .text(prompt)
+            fresh.parameters["count"] = .integer(1)
+            return fresh
+        }
+    }
+
+    private func verifiedQuickChoices(category: QuickCategory, kind: WorkflowModelKind,
+        isCurrent: @MainActor () -> Bool, proposed: (ModelCatalogEntry) -> WorkflowNode?) async -> [String: ModelID]? {
+        guard let session, let owner = store, isCurrent() else { return nil }
+        guard let library = modelLibrary else { return [:] }
         let generation = modelReadinessGeneration
         func current() -> Bool {
             !Task.isCancelled && isCurrent() && store === owner && !isChangingProject &&
@@ -2272,10 +2397,13 @@ public final class ProjectSession {
         }
         let initial = await library.snapshot()
         guard current() else { return nil }
+        var proposals: [String: WorkflowNode] = [:]
         let entries = initial.catalog.filter { entry in
-            guard let id = entry.workflowIdentity else { return false }
-            return supportsQuick(operationID: node.operationID, identity: id, category: category, conversation: false)
-                && WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id)
+            guard let id = entry.workflowIdentity, let node = proposed(entry),
+                  supportsQuick(operationID: node.operationID, identity: id, category: category, conversation: false),
+                  WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id) else { return false }
+            proposals[id] = node
+            return true
         }
         let identities = Set(entries.compactMap(\.workflowIdentity))
         let catalogIDs = Set(entries.map(\.id))
@@ -2302,7 +2430,7 @@ public final class ProjectSession {
         // Include offline records here. If one reconnects during validation,
         // the final count must see it and require a choice.
         let compatible = Set(entries.compactMap { entry -> String? in
-            guard let id = entry.workflowIdentity, checked.records.contains(where: { $0.catalogID == entry.id && ids.contains($0.id) }),
+            guard let id = entry.workflowIdentity, let node = proposals[id], checked.records.contains(where: { $0.catalogID == entry.id && ids.contains($0.id) }),
                   supportsQuickSettings(node, entry: entry, kind: kind, session: session) else { return nil }
             return id
         })
@@ -2311,7 +2439,7 @@ public final class ProjectSession {
             for id in compatible {
                 let files = snapshot.runnableResources(identity: id)
                 guard files.count <= 1 else { return nil }
-                guard let file = files.first?.record.id, ids.contains(file),
+                guard let file = files.first?.record.id, ids.contains(file), let node = proposals[id],
                       workflowSelection(operation: node.operationID, manual: id).blocker == nil,
                       workflowInstallationID(for: id).map({ $0 == file }) ?? true else { continue }
                 guard result == nil else { return nil }
