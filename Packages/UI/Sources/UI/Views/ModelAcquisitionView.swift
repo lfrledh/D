@@ -212,8 +212,9 @@ struct ModelAcquisitionView: View {
             Text(t("additional", ["size": bytes.allSatisfy { $0 != nil } ? ModelLibraryModel.formatBytes(bytes.compactMap { $0 }.reduce(0, +)) : t("unknownBytes")]))
                 .help(t("additional.help"))
             HStack {
-                Text(model.rootURL?.path ?? workflowText(language, "start.picker.destination", arguments: ["free": defaultFree]))
-                    .textSelection(.enabled)
+                if let status = model.storageStatus {
+                    Text(storageLocationText(status, language: language, download: true)).textSelection(.enabled)
+                } else { ProgressView() }
                 Spacer()
                 if model.recovery?.action != .chooseRoot {
                     Button(t("changeRoot")) { Task { await model.chooseRoot { model.acquisitionRequest?.id == request.id && request.target?.isCurrent() != false } } }
@@ -225,9 +226,7 @@ struct ModelAcquisitionView: View {
     private var needsAgreement: Bool {
         selected.contains { $0.acquisitionDisclosure?.access == .sourceWebsiteApproval }
     }
-    private var defaultFree: String {
-        model.storageStatus?.availableBytes.map(ModelLibraryModel.formatBytes) ?? t("unknownBytes")
-    }
+
 
     @ViewBuilder private var primary: some View {
         if !confirming {
@@ -340,7 +339,7 @@ struct ModelAcquisitionView: View {
             guard let root = proposal.downloadURL, model.snapshot != nil,
                   model.snapshot?.connectedRootID == proposal.connectedRootID else { return }
             if proposal.state == .unconfigured {
-                guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id)), defaultProposal: proposal) else { return }
+                guard await model.configureRoot(at: root, requestedCatalogIDs: Set(entries.map(\.id)), defaultProposal: proposal) else { await model.refreshStorageStatus(); return }
             }
             guard currentIntent(), model.isConnectedRoot(root),
                   proposal.state == .unconfigured || model.snapshot?.connectedRootID == proposal.connectedRootID else { return }

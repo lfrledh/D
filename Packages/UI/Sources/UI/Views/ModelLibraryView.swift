@@ -164,6 +164,7 @@ public struct ModelLibraryView: View {
         .onDisappear { importVisible = false; importPresentationID = UUID(); model.clearSelectionContext(); rate = .init() }
         .onChange(of: model.snapshot?.revision, initial: true) { _, _ in sampleTransfer() }
         .onChange(of: model.workspace) { _, _ in rate = .init(); sampleTransfer() }
+        .task { await model.refreshStorageStatus() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
         .workbenchSheet(item: $model.acquisitionRequest, title: workflowText(language, "modelAcquisition.title"), size: .init(width: 760, height: 600, download: true), onDismiss: {
             if returnAfterDownload && !inspectingDownload && model.acquisitionRequest == nil { model.isPresented = false }
@@ -878,6 +879,50 @@ public struct ModelLibraryView: View {
 
 /// The settings destination owns preferences only; inventory and queue stay in
 /// their explicit manager routes and share the same application service.
+@MainActor
+func storageLocationText(_ status: ModelStorageStatus, language: UILanguageStore?, download: Bool) -> String {
+    let unknown = workflowText(language, "files.unknown")
+    let free = status.spaceIssue == nil ? status.availableBytes : nil
+    let space = free.map { workflowText(language, "start.storage.free",
+        arguments: ["free": ModelLibraryModel.formatBytes($0)]) } ?? workflowText(language, "start.storage.spaceUnknown")
+    let key: String
+    switch status.state {
+    case .connected: key = download ? "start.picker.connected" : "start.storage.connected"
+    case .unconfigured: key = download ? "start.picker.destination" : "start.storage.unconfigured"
+    case .disconnected: key = "start.storage.disconnected"
+    }
+    return workflowText(language, key, arguments: ["folder": status.rootURL?.lastPathComponent ?? unknown,
+        "volume": status.volumeName ?? unknown, "space": space])
+}
+
+struct ExistingModelButton: View {
+    @Bindable var model: ModelLibraryModel
+    var picker = false
+    var onAdded: (ModelResourceID) -> Void = { _ in }
+    @Environment(\.dLanguageStore) private var language
+    @State private var showing = false
+    @State private var token = UUID()
+    var body: some View {
+        Button(workflowText(language, picker ? "start.picker.existing" : "start.storage.add")) {
+            guard model.globalOperation == nil, !model.isChoosingLocation else { return }
+            model.clearLocalDraft()
+            token = UUID()
+            showing = true
+        }.disabled(model.globalOperation != nil || model.isChoosingLocation)
+            .accessibilityIdentifier("add-existing-model")
+            .workbenchSheet(isPresented: $showing, title: workflowText(language, "modelManagement.import"),
+                            size: .init(width: 680, height: 520)) {
+                let generation = token
+                ModelLocalFilesForm(model: model, initialStorage: .external,
+                    isCurrentPresentation: { showing && token == generation }) { resource in
+                        guard showing, token == generation else { return }
+                        showing = false
+                        onAdded(resource)
+                    }.id(generation)
+            }.onDisappear { showing = false; token = UUID() }
+    }
+}
+
 struct ModelStorageDownloadSettings: View {
     @State private var tokenVisible = false
     @Bindable var model: ModelLibraryModel
@@ -885,14 +930,26 @@ struct ModelStorageDownloadSettings: View {
     private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(text("storageTitle")).font(.headline)
-            Text(model.rootURL?.path ?? text("noRoot")).textSelection(.enabled)
-                .task { await model.refreshStorageStatus() }
-            ModelRecoveryPanel(model: model)
-            if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
-                Button(text("chooseRoot")) { Task { await model.chooseRoot() } }.disabled(!model.canChooseRoot)
-            }
-            Text(text("rootHelp")).font(.caption).foregroundStyle(.secondary)
+            Text(workflowText(language, "start.storage.title")).font(.headline)
+            if let status = model.storageStatus {
+                Text(storageLocationText(status, language: language, download: false)).textSelection(.enabled)
+                ModelRecoveryPanel(model: model)
+                if model.errorCode != "model.failure.otherLibraryLocation" || model.recovery?.action == nil {
+                    let label = status.state == .connected ? "start.storage.change" :
+                        (status.state == .disconnected ? "start.storage.reselect" : "start.storage.choose")
+                    Button(workflowText(language, label)) {
+                        Task { await model.chooseRoot(); await model.refreshStorageStatus() }
+                    }.disabled(!model.canChooseRoot)
+                        .help(text(status.state == .unconfigured ? "chooseRoot" : "rootHelp"))
+                }
+                Divider()
+                Text(workflowText(language, "start.storage.existing")).font(.headline)
+                Text(workflowText(language, "start.storage.external", arguments: ["count": String(status.external.count)]))
+                if !status.foreign.isEmpty {
+                    Text(workflowText(language, "start.storage.foreign", arguments: ["count": String(status.foreign.count)]))
+                }
+                ExistingModelButton(model: model) { _ in Task { await model.refreshStorageStatus() } }
+            } else { ProgressView() }
             Divider()
             Text(text("accessToken")).font(.headline)
             Text(model.downloadCredentialConnected ? text("credentialConnected") : text("credentialMissing"))

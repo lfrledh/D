@@ -115,6 +115,7 @@ struct SharedModelVariantCard: View {
     var selectingQuickModel = false
     var canvasSidebar = false
     var currentModel = false
+    var unavailable: String?
     var pickerTitle = ""
     var facts: PickerModelFacts?
     var permitted: [WorkflowOperationDefinition]? = nil
@@ -140,7 +141,7 @@ struct SharedModelVariantCard: View {
     }
 
     private var pickerCard: some View {
-        let viewOnly = facts?.viewOnly == true
+        let viewOnly = currentModel || unavailable != nil || facts?.viewOnly == true
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 Button {
@@ -157,7 +158,9 @@ struct SharedModelVariantCard: View {
                             let subtitle = facts.subtitle(language)
                             if !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
                         }
-                        if let percent = facts?.downloading {
+                        if let unavailable {
+                            Text(unavailable).font(.callout).foregroundStyle(.secondary)
+                        } else if let percent = facts?.downloading {
                             Text(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
                         } else if facts?.installed == true {
                             Text(workflowText(language, "start.picker.ready"))
@@ -170,7 +173,7 @@ struct SharedModelVariantCard: View {
                     .buttonStyle(WorkbenchIconButtonStyle()).help(t("details")).accessibilityLabel(t("details"))
             }
             if viewOnly {
-                Button(workflowText(language, "canvas.assets.preview"), action: info)
+                if !currentModel && unavailable == nil { Button(workflowText(language, "canvas.assets.preview"), action: info) }
             } else {
             ForEach(functions, id: \.id) { function in
                 HStack {
@@ -184,7 +187,7 @@ struct SharedModelVariantCard: View {
             if let prepareTitle { Button(prepareTitle, action: prepare).buttonStyle(WorkbenchGlassButtonStyle(compact: true)) }
             }
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(facts?.rank == 3 ? 0.6 : 1)
+            .opacity(unavailable != nil || facts?.rank == 3 ? 0.6 : 1)
             .modifier(WorkbenchItemFeedback(selected: selected, focused: focused, shape: .rounded(12)))
             .accessibilityElement(children: .contain).accessibilityIdentifier("model-variant-card-" + entry.id)
     }

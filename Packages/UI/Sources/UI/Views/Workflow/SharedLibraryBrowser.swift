@@ -530,11 +530,13 @@ public struct SharedLibraryBrowser: View {
     private var pickerInventory: ModelLibrarySnapshot?
 
     private var downloadNeeded: (String, String) -> Bool = { _, _ in false }
+    private var pickerReason: (SharedLibraryBrowserEntry) -> String? = { _ in nil }
     private var pickerIdentity: String?
     private var preferredOperation: String?
     private var acceptsFunction: (String, String) -> Bool = { _, _ in true }
     private var requiresFiles: (String) -> Bool = { _ in false }
     func quickModelSelection(_ value: Bool, current: String? = nil, inventory: ModelLibrarySnapshot? = nil,
+                             reason: @escaping (SharedLibraryBrowserEntry) -> String? = { _ in nil },
                              preferred: String? = nil,
                              download: @escaping (String, String) -> Bool = { _, _ in false },
                              accepts: @escaping (String, String) -> Bool = { _, _ in true },
@@ -542,7 +544,7 @@ public struct SharedLibraryBrowser: View {
         var copy = self
         copy.selectingQuickModel = value
         copy.pickerInventory = inventory
-        if value { copy.downloadNeeded = download; copy.pickerIdentity = current; copy.preferredOperation = preferred; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
+        if value { copy.pickerReason = reason; copy.downloadNeeded = download; copy.pickerIdentity = current; copy.preferredOperation = preferred; copy.acceptsFunction = accepts; copy.requiresFiles = needsFiles }
         return copy
     }
 
@@ -732,7 +734,7 @@ public struct SharedLibraryBrowser: View {
         if headerOnly { searchMore.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)) }
         else {
         VStack(spacing: 0) {
-            if !compact { header }
+            if !compact && !selectingQuickModel { header }
             if let errorMessage {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -1059,7 +1061,7 @@ public struct SharedLibraryBrowser: View {
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
             if selectingQuickModel {
                 let sorted = models.map { ($0, PickerModelFacts(entry: $0, inventory: pickerInventory)) }
-                    .sorted { $0.1.rank < $1.1.rank }
+                    .sorted { (pickerReason($0.0) == nil ? $0.1.rank : 4) < (pickerReason($1.0) == nil ? $1.1.rank : 4) }
                 ForEach(sorted, id: \.0.id) { entry, facts in
                     modelCard(entry, facts: facts).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1108,7 +1110,7 @@ public struct SharedLibraryBrowser: View {
         let identity: String? = { if case .operation(_, let id) = entry.selection { return id }; return nil }()
         return SharedModelVariantCard(entry: entry, selected: selectedKeys.contains(entry.id), focused: entryKeyboardFocus == entry.id,
             readiness: readinessName(entry.item.readiness), query: query.text, selectingQuickModel: selectingQuickModel, canvasSidebar: canvasNodeList,
-            currentModel: pickerIdentity != nil && pickerIdentity == identity,
+            currentModel: isCurrentChoice(entry), unavailable: pickerReason(entry),
             pickerTitle: useTitle(entry), facts: facts, permitted: modelFunctions(entry),
             expanded: Binding(get: { state.expandedModelFunctions.contains(entry.id) }, set: { if $0 { state.expandedModelFunctions.insert(entry.id) } else { state.expandedModelFunctions.remove(entry.id) } }),
             choose: { selectedKeys = [entry.id]; focusedKey = entry.id; entryKeyboardFocus = entry.id },
@@ -2315,8 +2317,13 @@ public struct SharedLibraryBrowser: View {
         }
         return depth
     }
+    private func isCurrentChoice(_ entry: SharedLibraryBrowserEntry) -> Bool {
+        guard selectingQuickModel, case .operation(_, let id?) = entry.selection else { return false }
+        return pickerIdentity == id && entry.item.readiness == .available && !requiresFiles(id)
+    }
     private func pickerViewOnly(_ entry: SharedLibraryBrowserEntry) -> Bool {
-        selectingQuickModel && PickerModelFacts(entry: entry, inventory: pickerInventory).viewOnly
+        selectingQuickModel && (isCurrentChoice(entry) || pickerReason(entry) != nil ||
+            PickerModelFacts(entry: entry, inventory: pickerInventory).viewOnly)
     }
     private func canUse(_ entry: SharedLibraryBrowserEntry) -> Bool {
         !pickerViewOnly(entry) && SharedLibraryBrowserLogic.allows(.use, entry: entry)

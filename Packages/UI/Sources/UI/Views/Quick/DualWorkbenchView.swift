@@ -436,6 +436,38 @@ public struct DualWorkbenchView: View {
         }
     }
 
+    private func pickerReason(_ entry: SharedLibraryBrowserEntry) -> String? {
+        guard let category = modelPickerCategory, case .operation(_, let identity?) = entry.selection else { return nil }
+        let owner = selectionModel.projectSession
+        var reason: ProjectSession.QuickUnavailableReason = .incompatibleOperation
+        for operation in SharedModelLibraryCard.functions(entry)
+            where pendingSettingsOperation == nil || pendingSettingsOperation == operation.id {
+            guard let item = owner.quickUnavailableReason(operationID: operation.id, identity: identity,
+                category: category, conversation: category == .text && quick.textPresentation == .chat) else { return nil }
+            if reason == .incompatibleOperation { reason = item }
+        }
+        return workflowText(language, "start.picker." + String(describing: reason))
+    }
+
+    private func focusAddedResource(_ resource: ModelResourceID, picker: SharedLibraryBrowserState, intent: UUID) {
+        let owner = selectionModel.projectSession
+        Task {
+            await refreshLibrary(checkModels: false)
+            guard libraryVisible, !expandedLibraryForCanvas, picker === pickerState, navigationIntent == intent,
+                  selectionModel.projectSession === owner, let snapshot = library.snapshot else { return }
+            for entry in libraryEntries(forCanvas: false) {
+                guard case .operation(_, let id?) = entry.selection,
+                      snapshot.runnableResources(identity: id).contains(where: { $0.id == resource }) else { continue }
+                picker.setDraftQuery(.init())
+                picker.scope = .all
+                picker.selectedKeys = [entry.id]
+                picker.focusedKey = entry.id
+                if pickerReason(entry) == nil { await owner.checkExplicitModelReadiness(for: [id]) }
+                return
+            }
+        }
+    }
+
     private func openModelChoices(_ category: QuickCategory) {
         expandedLibraryMode = .nodes; expandedLibraryForCanvas = false; expandedLibraryContext = nil; clearExpandedContext = {}
         pickerState = SharedLibraryBrowserState()
@@ -1148,6 +1180,12 @@ public struct DualWorkbenchView: View {
                 libraryBrowser(compact: false, at: { CGPoint(x: 160, y: 140) }, canvasMode: expandedLibraryMode, forCanvas: expandedLibraryForCanvas)
                     .environment(\.workflowLibraryContext, expandedLibraryContext)
                     .environment(\.workflowContainerNavigation, expandedLibraryNavigation)
+                if modelPickerCategory != nil, !expandedLibraryForCanvas {
+                    let picker = pickerState, intent = navigationIntent
+                    ExistingModelButton(model: library, picker: true) {
+                        focusAddedResource($0, picker: picker, intent: intent)
+                    }.padding(8)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .task { await refreshLibrary(checkModels: true) }
@@ -1437,7 +1475,12 @@ public struct DualWorkbenchView: View {
                 guard !forCanvas, let family = modelPickerCategory else { return candidates }
                 return candidates.filter { value in
                     guard case .operation(_, let identity?) = value.selection else { return false }
-                    return SharedModelLibraryCard.functions(value).contains { definition in
+                    let functions = SharedModelLibraryCard.functions(value)
+                    if functions.contains(where: { $0.quickCategory == family }),
+                       value.item.readiness == .available || library.snapshot?.runnableResources(identity: identity).isEmpty == false {
+                        return true
+                    }
+                    return functions.contains { definition in
                         (pendingSettingsOperation == nil || pendingSettingsOperation == definition.id) &&
                         selectionModel.projectSession.supportsQuick(operationID: definition.id, identity: identity,
                             category: family, conversation: family == .text && quick.textPresentation == .chat)
@@ -1465,6 +1508,7 @@ public struct DualWorkbenchView: View {
                 .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
                     inventory: forCanvas || modelPickerCategory == nil ? nil : library.snapshot,
+                    reason: pickerReason,
                     preferred: quick.category == .text && quick.textPresentation == .chat
                         ? chat?.selectedSession?.configuration?.operationID : quick.draft?.node.operationID,
                     download: { op, identity in
