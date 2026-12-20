@@ -363,7 +363,9 @@ extension EnvironmentValues {
     var body:some View {
         VStack(spacing:10) {
             HStack {
-                VStack(alignment:.leading) { Text(session.displayTitle(language)).font(.headline).lineLimit(2);Text(session.displaySubtitle(language)).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if session.displaySubtitle(language) != session.displayTitle(language) {
+                    Text(session.displaySubtitle(language)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
                 Spacer()
                 Button(text("newViewer"),systemImage:"rectangle.on.rectangle") { session.performViewerCommand(reopen) }.workbenchHelp("WORKSPACE-VIEWER-NEW").disabled(!session.canRead || session.suspended)
                 Button(text("info"),systemImage:"info.circle") { showInfo.toggle() }.workbenchHelp("WORKSPACE-VIEWER-INFO").disabled(session.editingAnnotations)
@@ -441,15 +443,24 @@ extension EnvironmentValues {
                         .disabled((!session.canRead || session.suspended) && !session.editingAnnotations)
                 }.frame(maxHeight:210)
             }
-        }.padding(16).frame(minWidth:480,minHeight:360)
+        }.padding(16).frame(minWidth:480,maxWidth:.infinity,minHeight:360,maxHeight:.infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
             .onChange(of: session.displayTitle(language), initial: true) { _, title in titleChanged(title) }
             .onChange(of:session.generation) { _,_ in search="";zoom = .fit }
             .onChange(of:session.canRead) { _,_ in session.reconcile() }
     }
     @ViewBuilder private var content:some View {
         if let image=session.image {
-            WorkbenchGlassSegments(title:text("imageZoom"),selection:$zoom,choices:[(.fit,text("fit")),(.actual,"1:1"),(.double,WorkbenchDisplayFormat.percent(200, language: language)),(.quadruple,WorkbenchDisplayFormat.percent(400, language: language))],owner:AnyHashable(session.generation))
-            PixelCanvas(image:image,zoom:zoom)
+            VStack(spacing: 8) {
+                WorkbenchGlassSegments(title:text("imageZoom"),selection:$zoom,choices:[(.fit,text("fit")),(.actual,"1:1"),(.double,WorkbenchDisplayFormat.percent(200, language: language)),(.quadruple,WorkbenchDisplayFormat.percent(400, language: language))],owner:AnyHashable(session.generation))
+                    .fixedSize(horizontal: false, vertical: true)
+                if zoom == .fit {
+                    GeometryReader { area in
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            .frame(width: area.size.width, height: area.size.height)
+                    }
+                } else { PixelCanvas(image: image, zoom: zoom) }
+            }
         } else if let value=session.text { textContent(value) }
         else if let url=session.mediaURL { VideoPreview(url:url,identity:session.generation,session:session.video) }
         else if let format=session.audioFormat {
