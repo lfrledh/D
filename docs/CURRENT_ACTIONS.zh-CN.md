@@ -2,9 +2,9 @@
 
 ## 当前任务 · D-1.0-NONVISUAL-R5.2
 
-**用户已确认 Claude 1451 试用后的短轮修补，交 Mac 原 Agent 执行。** 仅 `codex/ui-consolidated-20261020`。起点 `daf00fe1e5e4710f87260e06c768f047700f2ff6`。下方 1451 为修前对照，本次只交接文档。
+2026-12-20 · **R5.2 等待独立后端验收。** 仅 `codex/ui-consolidated-20261020`。交接 `76252de2304b420e1f3f07c185c1a397ca5fb907`，产品 `b17ec968a0799a69451c19e7937b19bc345d751f`。两份开发签名 Release 同号 `2026.12.20-2018`，请按标识区分。留作复核后转交的全新包 `first-test.D.preview.nonvisualr52v20261220` 在 `D-Development/AgentTrials/D-REL-01/run-20261220-nonvisual-r52/candidates/clean/b17ec968a0799a69451c19e7937b19bc345d751f/D.app`，未启动。实际验收使用同级 `qa` 下的独立包，已退出。1451 等旧版本保留。
 
-按[任务书](tasks/D-1.0-nonvisual-r5.2.zh-CN.md)和[验收及前端接口表](tasks/D-1.0-nonvisual-r5.2-results.zh-CN.md)处理。B1 回答选模转图、B2 恢复项目、B3 导出预检、B4 统一存储状态必做。B5–B8 限小改或逐条书面答复。只接必要功能，呈现交 Claude。隔离验证，不动原项目、真实模型、原库、旧容器或默认关联。另交无聊天、无预登记模型的全新普通候选，回填后交回独立复核。
+[任务](tasks/D-1.0-nonvisual-r5.2.zh-CN.md) · [逐项验收、接口及证据](tasks/D-1.0-nonvisual-r5.2-results.zh-CN.md)。已修回答转图、启动恢复、导出重名预检、存储状态，补重试和模式原因。原生检查覆盖取消转图、临时对话、项目重开与持锁回退、同名导出、库位置。唯一与多安装使用隔离夹具，无真实模型推理。完成瞬间空白未见后端断档，界面待复核。未启动前端、未合入 main。
 
 ## 历史交付 · D-1.0-NONVISUAL-R5.1
 
