@@ -948,8 +948,8 @@ struct ModelStorageDownloadSettings: View {
                 if !status.foreign.isEmpty {
                     Text(workflowText(language, "start.storage.foreign", arguments: ["count": String(status.foreign.count)]))
                 }
-                ExistingModelButton(model: model) { _ in Task { await model.refreshStorageStatus() } }
             } else { ProgressView() }
+            ExistingModelButton(model: model) { _ in Task { await model.refreshStorageStatus() } }
             Divider()
             Text(text("accessToken")).font(.headline)
             Text(model.downloadCredentialConnected ? text("credentialConnected") : text("credentialMissing"))
@@ -962,6 +962,7 @@ struct ModelStorageDownloadSettings: View {
             Text(text("credentialHelp")).font(.caption).foregroundStyle(.secondary)
             if let error = model.errorMessage, model.recovery == nil { WorkbenchIssueText(raw: error, key: model.errorCode, arguments: model.errorArguments).foregroundStyle(.orange).textSelection(.enabled) }
         }.buttonStyle(WorkbenchGlassButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
+        .task { await model.refreshStorageStatus() }
         .workbenchSheet(isPresented: $tokenVisible, title: text("accessToken"), size: .init(width: 600, height: 380)) { ModelAccessTokenEditor(model: model) }
     }
 }
