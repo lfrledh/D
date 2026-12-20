@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前任务 · D-1.0-NONVISUAL-R5.2
+## 当前任务 · D-UI-START-02
+
+2026-12-21 · [新手第二条路](tasks/D-UI-START-02.md)。从 `6fae5a11` 继续，限现有前端接线，独立 QA 与未启动试用包分开。证据在 `D-REL-01/run-20261221-start02`。只推施工分支。
+
+## 历史交付 · D-1.0-NONVISUAL-R5.2
 
 2026-12-20 · **R5.2 等待独立后端验收。** 仅 `codex/ui-consolidated-20261020`。交接 `76252de2304b420e1f3f07c185c1a397ca5fb907`，产品 `b17ec968a0799a69451c19e7937b19bc345d751f`。两份开发签名 Release 同号 `2026.12.20-2018`，请按标识区分。留作复核后转交的全新包 `first-test.D.preview.nonvisualr52v20261220` 在 `D-Development/AgentTrials/D-REL-01/run-20261220-nonvisual-r52/candidates/clean/b17ec968a0799a69451c19e7937b19bc345d751f/D.app`，未启动。实际验收使用同级 `qa` 下的独立包，已退出。1451 等旧版本保留。
 
