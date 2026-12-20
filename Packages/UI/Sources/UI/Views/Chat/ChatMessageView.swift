@@ -169,7 +169,10 @@ struct ChatMessageContent: View {
     @ViewBuilder private func emptyNoticeContent(_ notice: PartialOutputPresentation.AnswerNotice) -> some View {
         Label(notice.text(language), systemImage: "exclamationmark.triangle.fill")
             .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
-        if let onAdjustLimits, attempt?.languageEnd?.cause == .length || attempt?.response?.reasoningEnd == .budget {
+        if let onAdjustLimits, notice.keys.contains(where: {
+            ["chat.notice.outputLimitDuringThinking", "chat.notice.noAnswerAfterBudget",
+             "chat.notice.thinkingBudgetReached", "partial.length", "partial.lengthReasoning"].contains($0)
+        }) {
             Button(workflowText(language, "chat.notice.adjustLimits"), action: onAdjustLimits)
                 .fixedSize().accessibilityIdentifier("chat-adjust-output-limits")
         }

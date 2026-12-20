@@ -371,7 +371,7 @@ struct ChatMessageNoticeView: View {
                 if let attempt, attempt.languageEnd?.cause == .stopped ||
                     (attempt.languageEnd == nil && attempt.status == .cancelled) {
                     if let issue = attempt.issue, attempt.issueCode != "partial.stopped" &&
-                        attempt.issueCode != "partial.stoppedReasoning" {
+                        attempt.issueCode != "partial.stoppedReasoning" && attempt.issueCode != "workflow.stepStatus.cancelled" {
                         Text(ChatErrorText.display(issue, code: attempt.issueCode, arguments: attempt.issueArguments ?? [:], language: language))
                             .foregroundStyle(.red)
                     }
