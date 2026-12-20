@@ -1,0 +1,11 @@
+20 local-ltx-2.3-dev-q8-gemma3-q4-test-v1 2c064e21445fae5433908211959f6dc5296fcda4240ba82f1036d8a7656e0c6c
+21 coder 7a8e2ccfab5f54c2f7de47aa910e788339b8707a45e7754b417fa39bb33e7446
+22 mnist-ink-f32 ce84bfd2c674885a5990408546f6a69f537aff16c178f1b481b0914e6fb7598d
+23 tinystory-260k-f32 f20f210f47d02572395e085ca51e401896533791bcadc44c2af339a9d161064e
+ ............................................
+----------------------------------------------------------------------
+Ran 44 tests in 15.898s
+
+OK
+
+OK - catalog only, no application, runtime, model weights or private inputs

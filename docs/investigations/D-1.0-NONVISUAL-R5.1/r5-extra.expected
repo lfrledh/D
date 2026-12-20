@@ -1,0 +1,21 @@
+original-20 ACCEPTED
+flux2-klein-4b-q8-apache-summary-key REJECTED flux2-klein-4b-q8: license summary key mismatch
+flux2-klein-4b-q8-wrong-zh-claims REJECTED flux2-klein-4b-q8: misleading license summary modelAcquisition.summary.quantizedUnknown
+cli flux2-klein-4b-q8-wrong-zh-claims REJECTED 1
+flux2-klein-4b-q8-wrong-zh-spec REJECTED flux2-klein-4b-q8: Klein precision mismatch
+cli flux2-klein-4b-q8-wrong-zh-spec REJECTED 1
+flux2-dev-bf16-apache-summary-key ACCEPTED changed ['release-model-catalog.json']
+flux2-dev-bf16-wrong-zh-claims ACCEPTED changed []
+cli flux2-dev-bf16-wrong-zh-claims ACCEPTED 0
+flux2-dev-bf16-wrong-zh-spec ACCEPTED changed []
+cli flux2-dev-bf16-wrong-zh-spec ACCEPTED 0
+cli original ACCEPTED 0
+cli flux2-klein-4b-q8-invalid-access-with-new-catalog-stamp REJECTED 1
+cli flux2-dev-bf16-invalid-access-with-new-catalog-stamp ACCEPTED 0
+text-base ACCEPTED changed ['release-model-catalog.json', 'TextNodeIndex.generated.swift']
+signed-text-backendID-qwen2 REJECTED tiny-text: reserved backendID qwen2
+signed-text-backendID-mlx.text ACCEPTED changed ['release-model-catalog.json', 'TextNodeIndex.generated.swift']
+signed-text-backendID-mlx.image.flux2-klein ACCEPTED changed ['release-model-catalog.json', 'TextNodeIndex.generated.swift']
+image-base ACCEPTED
+image-legacy-offered-in-catalog ACCEPTED changed ['release-model-catalog.json']
+image-offered-in-module ACCEPTED changed ['TextNodeIndex.generated.swift']

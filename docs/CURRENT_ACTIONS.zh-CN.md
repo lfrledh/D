@@ -1,6 +1,14 @@
 # 当前行动与接手点
 
-## 当前任务 · D-1.0-NONVISUAL-R5
+## 当前任务 · D-1.0-NONVISUAL-R5.1
+
+2026-12-20 · **用户已批准两项优先级连续完成。** 仓库 `lfrledh/D`，仅开发线 `codex/ui-consolidated-20261020`。上轮独立审计基线 `f8638b0c6378832be587cfe0fb96fcff16cb6b48`。交接提交见用户提示词。新任务使用完整 ID 和规格 1.0，不沿用旧 R5 任务里同名的规格号。
+
+先读 [R5.1 收尾计划](tasks/D-1.0-nonvisual-r5.1.zh-CN.md)、[逐项验收表](tasks/D-1.0-nonvisual-r5.1-results.zh-CN.md) 和[独立审计实验](investigations/D-1.0-NONVISUAL-R5.1/README.md)。A、B 先复验多聊天冲突和同路径换盘，复现才修。C 必须完成模型资料、引擎编号和停供检查，并加入自动测试。D 对最终候选复验，回填清单并交回独立验收。单项受阻时继续其余工作。
+
+单台 Mac 串行使用，保护下方普通包 F、旧候选、个人改动、真实项目和模型库。仅在隔离样例中模拟故障。不清盘、不新增正式模型、不改默认思考、不推 main、不发布。暂存前端事项，独立验收通过后由用户转交 Claude。
+
+## 历史交付 · D-1.0-NONVISUAL-R5
 
 2026-12-20 · **等待独立后端验收。** 仅开发线 `codex/ui-consolidated-20261020`，交接 `3d203ebcf3c18d4357604159af5b2c717bf5a63e`。按[五阶段计划](tasks/D-1.0-nonvisual-r5.zh-CN.md)实施。产品冻结后只补测试、复建工具与验收资料。保留 R4 的 1608、旧工作区和模型库，未清盘、未推 main、未发布。前端观察只记入[结果表 §7](tasks/D-1.0-nonvisual-r5-results.zh-CN.md)，不启动 Claude 试用。
 
