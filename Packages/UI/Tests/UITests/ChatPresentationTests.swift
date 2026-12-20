@@ -1356,6 +1356,8 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         try await Task.sleep(until: start + .milliseconds(500), clock: .continuous)
         let later = try frame("settled")
         if readingHistory { #expect(abs(first - before) < 1 && abs(later - before) < 1) }
+        window.orderOut(nil)
+        window.contentView = nil
         try await chat.flush()
         try await close(store, root: root)
     }

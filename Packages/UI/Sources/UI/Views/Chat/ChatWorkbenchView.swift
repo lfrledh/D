@@ -371,7 +371,7 @@ struct ChatReadingPoint {
 
     /// A collapsing live thought can leave the old clip outside the new document.
     /// Never force layout while SwiftUI is replacing the lazy rows.
-    func constrain(sessionID: UUID, answer: UUID? = nil) -> Bool {
+    func constrain(sessionID: UUID, answer: UUID? = nil, settled: ((Bool) -> Void)? = nil) -> Bool {
         let target = answer.flatMap { entries[Key(sessionID: sessionID, messageID: $0)]?.view }
         let view = target ?? entries.first(where: {
             $0.key.sessionID == sessionID && $0.value.view?.window != nil &&
@@ -382,6 +382,12 @@ struct ChatReadingPoint {
         let clip = scroll.contentView
         if target != nil, view.bounds.height > 0 {
             _ = align(offset: -clip.bounds.height / 3, rect: view.convert(view.bounds, to: nil), in: scroll)
+            if let document = scroll.documentView {
+                let remaining = document.isFlipped
+                    ? document.bounds.maxY - document.visibleRect.maxY
+                    : document.visibleRect.minY - document.bounds.minY
+                settled?(remaining <= 28)
+            }
             return true
         }
         let point = clip.constrainBoundsRect(clip.bounds).origin
@@ -1426,6 +1432,13 @@ struct ChatWorkbenchView: View {
                         followsBottom = false
                         hasNewContent = false
                         revealAnswer(latest.assistantMessageID, in: session.id, using: scrollProxy)
+                    } else if previous.hasSuffix(":\(ChatAttempt.Status.saving.rawValue)"),
+                              let latest = session.attempts.last, latest.status == .completed,
+                              previous.hasPrefix("\(session.id):\(latest.assistantMessageID):"),
+                              session.selectedLeafID == latest.assistantMessageID,
+                              ChatThoughtPreview.visibleReasoning(latest.response?.reasoningText) != nil {
+                        // Persistence alone is neither new content nor a second scroll request.
+                        return
                     } else if followsBottom {
                         traceScroll("scroll:auto-bottom", session: session, target: "bottom")
                         scrollToLastMessage(in: session, using: scrollProxy)
@@ -1555,7 +1568,10 @@ struct ChatWorkbenchView: View {
             pendingBottomScroll = nil
             guard workspaceVisible, !userScrollingTranscript, searchJump == nil, scrollRestoration == nil,
                   chat.state.selectedSessionID == session, chat.selectedSession?.selectedLeafID == leaf else { return }
-            if !readingMarkers.constrain(sessionID: session, answer: leaf) {
+            if !readingMarkers.constrain(sessionID: session, answer: leaf, settled: { atBottom in
+                followsBottom = atBottom
+                saveScrollState(for: session)
+            }) {
                 proxy.scrollTo(leaf, anchor: .top)
             }
         }
