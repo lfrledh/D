@@ -1835,6 +1835,7 @@ struct QuickCountRow: View {
         }.padding(.leading, WorkbenchDesign.Space.contentInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(minHeight: WorkbenchDesign.Height.row)
             .background(paintsBlock ? palette.ink(WorkbenchDesign.Ink.block) : .clear, in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.block))
     }
+    @Environment(\.dLanguageStore) private var countLanguage
     private func countButton(_ symbol: String, offset: Int) -> some View {
         let next = count + offset
         let enabled = (1...8).contains(next)
@@ -1842,6 +1843,7 @@ struct QuickCountRow: View {
             Image(systemName: symbol).frame(width: WorkbenchDesign.Height.control, height: WorkbenchDesign.Height.control)
         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .circle)).disabled(!enabled)
             .opacity(enabled ? 1 : WorkbenchDesign.Ink.disabled)
+            .accessibilityLabel(workflowText(countLanguage, offset > 0 ? "quick.count.more" : "quick.count.less"))
             .help(title + " " + (offset > 0 ? "+" : "−") + "1 (1–8)")
     }
 }

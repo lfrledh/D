@@ -3,6 +3,8 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "quick.count.less": "减少一张",
+    "quick.count.more": "增加一张",
     "workflow.plan.through": "运行到「{node}」",
     "quick.collect.mediaScope": "会把这个结果和它的生成设置复制到「{project}」。",
     "start.storage.title": "下载位置",
