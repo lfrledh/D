@@ -71,7 +71,7 @@ extension EnvironmentValues {
 private typealias TabMetrics = WorkbenchDesign.SidebarTab
 
 private enum SidebarTabForm {
-    case titles, compact, compactNarrow
+    case titles, compact, compactNarrow, icons
 }
 
 private struct CompactTabBounds<Tab: Hashable>: PreferenceKey {
@@ -177,12 +177,16 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
             track(inset: TabMetrics.tightInset, balanced: true)
             track(inset: TabMetrics.minimumInset, balanced: true)
             track(inset: TabMetrics.minimumInset, balanced: false)
-            track(inset: TabMetrics.minimumInset, balanced: false, form: .compact)
-            track(inset: TabMetrics.minimumInset, balanced: false, form: .compactNarrow)
+            if helpPrefix == "TAB-CHAT-LEFT-" {
+                track(inset: TabMetrics.minimumInset, balanced: false, form: .icons)
+            } else {
+                track(inset: TabMetrics.minimumInset, balanced: false, form: .compact)
+                track(inset: TabMetrics.minimumInset, balanced: false, form: .compactNarrow)
+            }
         }.frame(maxWidth: .infinity)
     }
     private func track(inset: CGFloat, balanced: Bool, form: SidebarTabForm = .titles, equalWidth: Bool = false) -> some View {
-        let compact = form != .titles
+        let compact = form == .compact || form == .compactNarrow
         let variant = "\(inset)-\(balanced)-\(form)"
         let layout = equalWidth ? AnyLayout(EqualWidthSidebarTabs(spacing: TabMetrics.itemGap)) : AnyLayout(HStackLayout(spacing: TabMetrics.itemGap))
         return layout {
@@ -191,8 +195,8 @@ struct WorkbenchSidebarTabs<Tab: Hashable>: View {
                 let squareIcon = form == .compactNarrow && !selected
                 Button { selection = item.0 } label: {
                     HStack(spacing: TabMetrics.labelGap) {
-                        if compact { compactIcon(item.0) }
-                        if !compact || selected {
+                        if compact || form == .icons { compactIcon(item.0) }
+                        if form != .icons && (!compact || selected) {
                             Text(item.1).font(.system(size: WorkbenchDesign.Font.body, weight: selected ? .semibold : .regular))
                                 .fixedSize()
                         }
