@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前交付 · D-1.0-NONVISUAL-R5.1
+## 当前任务 · D-1.0-NONVISUAL-R5.2
+
+**用户已确认 Claude 1451 试用后的短轮修补，交 Mac 原 Agent 执行。** 仅 `codex/ui-consolidated-20261020`。起点 `daf00fe1e5e4710f87260e06c768f047700f2ff6`。下方 1451 为修前对照，本次只交接文档。
+
+按[任务书](tasks/D-1.0-nonvisual-r5.2.zh-CN.md)和[验收及前端接口表](tasks/D-1.0-nonvisual-r5.2-results.zh-CN.md)处理。B1 回答选模转图、B2 恢复项目、B3 导出预检、B4 统一存储状态必做。B5–B8 限小改或逐条书面答复。只接必要功能，呈现交 Claude。隔离验证，不动原项目、真实模型、原库、旧容器或默认关联。另交无聊天、无预登记模型的全新普通候选，回填后交回独立复核。
+
+## 历史交付 · D-1.0-NONVISUAL-R5.1
 
 2026-12-20 · **等待独立后端验收。** 仅 `codex/ui-consolidated-20261020`。从 `8ef25f54828f2847a9dfc30494928bd99fb79127` 接续，产品 `461e0a8781b4a1db88ebcb2fa63a2757268a3e90`。普通开发签名包 `2026.12.20-1451` 在 `D-Development/AgentTrials/D-REL-01/run-20261220-nonvisual-r51/candidates/461e0a8781b4a1db88ebcb2fa63a2757268a3e90/D.app`，同目录有 Archive。独立沙盒，保留原关联和下方 R5 普通包 F。
 
