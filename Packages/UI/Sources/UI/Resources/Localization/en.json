@@ -4024,7 +4024,7 @@
     "metadata.panel.workspace.batchStart": "Start This Stage",
     "metadata.tags.runtimeStorage": "These tags are stored only on this Mac. They do not change the asset content or its compatibility and are not included in project exports.",
     "workbench.native.projectNew.title": "New D Project",
-    "workbench.native.projectNew.filename": "Untitled.dproject",
+    "workbench.native.projectNew.filename": "Untitled",
     "workbench.native.projectOpen.title": "Open D Project",
     "workbench.native.imageModel.title": "Choose the FLUX.2 Klein 4B q8 Model Folder",
     "workbench.native.pngExport.title": "Export PNG",

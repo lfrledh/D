@@ -133,11 +133,8 @@ struct WorkflowGraphSurface: View {
                             }
                             .contentShape(Rectangle())
                             .modifier(WorkflowHandPointerStyle(presentation: handPointer, tool: tool))
-                            .help(workflowText(
-                                languageStore,
-                                "workflow.canvas.dropHint",
-                                fallback: "将节点或项目素材拖到这里；拖动输出端口可建立连接。"
-                            ))
+                            .help(graph.nodes.isEmpty || libraryDropPreview.location != nil
+                                ? workflowText(languageStore, "workflow.canvas.dropHint") : "")
                             .background(viewportInput(geometry: geometry, layout: layout, scope: scope))
                             .workbenchContextMenu { if let blankMenu { blankMenu() } }
                         ZStack(alignment: .topLeading) {

@@ -541,7 +541,7 @@ public final class WorkbenchModel {
         panel.nameFieldStringValue = nativeText("projectNew.filename")
         panel.canCreateDirectories = true
         panel.allowedContentTypes = ProjectDocumentType.allowedContentTypes
-        panel.isExtensionHidden = false
+        panel.isExtensionHidden = true
         guard await panel.begin() == .OK, let url = panel.url else { return false }
         projectSession.clearError()
         viewers.suspend()

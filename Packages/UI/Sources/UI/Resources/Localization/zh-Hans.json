@@ -4024,7 +4024,7 @@
     "metadata.panel.workspace.batchStart": "开始本阶段生成",
     "metadata.tags.runtimeStorage": "这些标签只保存在本机，不会改变资产内容或兼容性，也不会随项目导出。",
     "workbench.native.projectNew.title": "新建 D 项目",
-    "workbench.native.projectNew.filename": "未命名.dproject",
+    "workbench.native.projectNew.filename": "未命名",
     "workbench.native.projectOpen.title": "打开 D 项目",
     "workbench.native.imageModel.title": "选择 FLUX.2 Klein 4B q8 模型文件夹",
     "workbench.native.pngExport.title": "导出 PNG",
