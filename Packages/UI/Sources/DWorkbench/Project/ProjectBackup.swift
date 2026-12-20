@@ -42,6 +42,12 @@ public struct ProjectBackupPlan: Sendable {
     public let revision: UInt64
     public let files: [ProjectBackupInput]
     var detachedFrom: URL?
+    // In-memory confirmation only. Never copied to the portable archive.
+    struct ConflictStamp: Sendable, Equatable {
+        let manifest: String
+        let chat: String?
+    }
+    var conflictStamp: ConflictStamp?
     public let modelDependencies: [ProjectBackupModelDependency]
     public let missing: [String]
     public init(projectID: UUID, revision: UInt64, files: [ProjectBackupInput],
@@ -235,6 +241,12 @@ public enum ProjectBackup {
         let leaf = try relativeFile(pointer.relativePath, in: now)
         defer { Darwin.close(leaf) }
         guard try RecoverySeal(now) == seal, try identity(leaf) == before else { throw ProjectStoreError.externalModification }
+    }
+
+    static func checkRecoveryLocation(_ url: URL, seal: RecoverySeal) throws {
+        let root = try directory(absolute(url))
+        defer { Darwin.close(root) }
+        guard try RecoverySeal(root) == seal else { throw ProjectStoreError.externalModification }
     }
 
     @discardableResult

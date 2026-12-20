@@ -2516,6 +2516,7 @@ struct ChatWorkbenchView: View {
                     .help(clarity("retrySaveHelp"))
                     .disabled(chat.isRunning).accessibilityIdentifier("chat-composer-retry-save")
                     .chatMeasured("composer-retry-save", probe: layoutProbe)
+                recoveryButton(session.id)
             }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .workbenchPanel(cornerRadius: 20).padding(.horizontal, 8).padding(.top, 8)
@@ -2579,6 +2580,7 @@ struct ChatWorkbenchView: View {
                         Button(CommonText.retrySaving.text(language)) { Task { await chat.retrySave() } }
                             .help(clarity("retrySaveHelp"))
                             .disabled(chat.isRunning)
+                        recoveryButton(session.id)
                 }
             }
             if let failure = importFailureText(for: session.id) { Text(failure).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
@@ -3281,27 +3283,50 @@ struct ChatWorkbenchView: View {
               assistant: workflowText(language, "chat.role.assistant"))
     }
 
-    private func exportSessionPackage(sessionID: UUID) async {
+    @ViewBuilder private func recoveryButton(_ id: UUID) -> some View {
+        if chat.offersConflictRecovery {
+            Button(workflowText(language, "chat.recovery.saveChanges")) {
+                Task { await exportSessionPackage(sessionID: id, allChanges: true) }
+            }
+            .disabled(filePanelBusy || chat.isBusy)
+            .accessibilityIdentifier("chat-recover-unsaved")
+        }
+    }
+
+    private func exportSessionPackage(sessionID: UUID, allChanges: Bool = false) async {
         guard !filePanelBusy else { return }
         filePanelBusy = true; defer { filePanelBusy = false }
         let owner = chat
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = workflowText(language, "chat.sessionPackage.defaultName") + ".dbackup"
-        panel.title = workflowText(language, "chat.sessionPackageTitle")
-        panel.message = ["chat.sessionPackageSummary", "chat.sessionPackagePrivacy"].map { workflowText(language, $0) }.joined(separator: "\n")
-        let memoryNote = workflowText(language, "chat.sessionPackageMemory")
-        panel.accessoryView = NSHostingView(rootView:
-            DisclosureGroup(CommonText.technicalInformation.text(language)) {
-                Text(memoryNote).font(.caption).fixedSize(horizontal: false, vertical: true)
-            }.frame(width: 360, alignment: .leading).padding(6))
-        guard await panel.begin() == .OK, let destination = panel.url, owner === chat else { return }
-        let scoped = destination.startAccessingSecurityScopedResource()
-        defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
+        var scopes: [URL] = []
+        defer { for url in scopes { url.stopAccessingSecurityScopedResource() } }
         do {
-            if let receipt = try await owner.exportSessionPackage(sessionID: sessionID, to: destination),
-               owner === chat {
+            var ids = [sessionID]
+            if allChanges {
+                ids = try await owner.conflictRecoverySessions()
+                if ids.isEmpty { ids = [sessionID] }
+            }
+            var packages: [ChatController.RecoveryReceipt] = []
+            for (index, id) in ids.enumerated() {
+                guard owner === chat, let session = owner.state.sessions.first(where: { $0.id == id }) else { return }
+                let panel = sessionPackagePanel()
+                if allChanges {
+                    panel.title += " (\(index + 1)/\(ids.count))"
+                    panel.message = session.title + "\n" + panel.message
+                    panel.nameFieldStringValue = workflowText(language, "chat.sessionPackage.defaultName")
+                        + "-\(index + 1).dbackup"
+                }
+                guard await panel.begin() == .OK, let destination = panel.url, owner === chat else { return }
+                if destination.startAccessingSecurityScopedResource() { scopes.append(destination) }
+                if let receipt = try await owner.exportSessionPackage(
+                    sessionID: id, to: destination, following: packages.first) {
+                    packages.append(receipt)
+                } else { break }
+            }
+            if packages.count == ids.count, let receipt = packages.first, owner === chat {
                 let alert = NSAlert()
                 alert.messageText = workflowText(language, "chat.recovery.verified")
+                let grouped = packages.count > 1
+
                 if !receipt.isDetached && !receipt.needsReload && !receipt.independentFiles {
                     alert.informativeText = workflowText(language, "chat.recovery.retireAtCapacity")
                     alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
@@ -3319,8 +3344,8 @@ struct ChatWorkbenchView: View {
                     return
                 }
                 if receipt.isDetached {
-                    alert.informativeText = workflowText(language, "chat.recovery.detached")
-                    if receipt.independentFiles {
+                    alert.informativeText = workflowText(language, grouped ? "chat.recovery.grouped" : "chat.recovery.detached")
+                    if packages.contains(where: { $0.independentFiles }) {
                         alert.informativeText += "\n" + workflowText(language, "chat.recovery.filesOnly")
                     }
                 } else {
@@ -3328,13 +3353,26 @@ struct ChatWorkbenchView: View {
                         ? "chat.recovery.separate" : "chat.recovery.reloadExplanation")
                 }
                 alert.addButton(withTitle: workflowText(language, "chat.recovery.keep"))
-                alert.addButton(withTitle: workflowText(language, "chat.recovery.reload"))
+                alert.addButton(withTitle: workflowText(language, grouped ? "chat.recovery.reloadAll" : "chat.recovery.reload"))
                 if alert.runModal() == .alertSecondButtonReturn, owner === chat {
-                    try await owner.reloadExportedSession(receipt)
+                    try await owner.reloadExportedSessions(packages)
                 }
             }
             report(nil, for: sessionID)
         } catch { report(error.localizedDescription, for: sessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
+    }
+
+    private func sessionPackagePanel() -> NSSavePanel {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = workflowText(language, "chat.sessionPackage.defaultName") + ".dbackup"
+        panel.title = workflowText(language, "chat.sessionPackageTitle")
+        panel.message = ["chat.sessionPackageSummary", "chat.sessionPackagePrivacy"].map { workflowText(language, $0) }.joined(separator: "\n")
+        let memoryNote = workflowText(language, "chat.sessionPackageMemory")
+        panel.accessoryView = NSHostingView(rootView:
+            DisclosureGroup(CommonText.technicalInformation.text(language)) {
+                Text(memoryNote).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }.frame(width: 360, alignment: .leading).padding(6))
+        return panel
     }
 
     private func export(sessionID: UUID, markdown: Bool, html: Bool = false) async {

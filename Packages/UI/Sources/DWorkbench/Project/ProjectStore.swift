@@ -5800,6 +5800,23 @@ extension ProjectStore {
         try chatSessionBackupPlan(sessionID: sessionID, expectedChatRevision: expectedChatRevision, recovery: nil)
     }
 
+    // A rescue may read the last version this writer verified. It must never
+    // adopt a foreign sidecar just because its revision number is unchanged.
+    func localChatBaseline(revision: UInt64) throws -> ChatState {
+        try checkLocation()
+        guard chatWriteBaselineInitialized, chatPendingBytes == nil else {
+            throw ProjectStoreError.externalModification
+        }
+        let local = try chatValidatedBytes.map { try JSONDecoder().decode(ChatState.self, from: $0) } ?? ChatState()
+        guard local.revision == revision else { throw ProjectStoreError.externalModification }
+        return recoveringForkEvidence(local)
+    }
+
+    private func conflictStamp(chat: Data?) throws -> ProjectBackupPlan.ConflictStamp {
+        let bytes = try ProjectFiles.read(relative: Self.manifestFilename, in: rootFD, limit: 32 * 1_024 * 1_024)
+        return .init(manifest: AssetLocationFiles.hash(bytes), chat: chat.map { AssetLocationFiles.hash($0) })
+    }
+
     func verifiedChatBaseline(revision: UInt64, detachedPlan: ProjectBackupPlan? = nil) throws -> ChatState {
         try checkLocation()
         if let detachedPlan {
@@ -5807,9 +5824,12 @@ extension ProjectStore {
             // reconcile pendingManifest or adopt the external writer's baseline.
             let frozen = pendingManifest?.value ?? manifest
             guard !isTemporaryChatStorage, detachedPlan.detachedFrom == rootURL,
-                  detachedPlan.projectID == frozen.id, detachedPlan.revision == frozen.revision else {
+                  detachedPlan.projectID == frozen.id, detachedPlan.revision == frozen.revision,
+                  let stamp = detachedPlan.conflictStamp,
+                  try conflictStamp(chat: readChatState().bytes) == stamp else {
                 throw ProjectStoreError.externalModification
             }
+            return try localChatBaseline(revision: revision)
         } else {
             try verifyUnchangedManifest()
         }
@@ -5933,9 +5953,14 @@ extension ProjectStore {
                                pendingAnswer: WorkflowServices.PendingChatPublication? = nil) throws -> ProjectBackupPlan {
         guard !isTemporaryChatStorage else { throw WorkflowIssue("临时会话不进入常规备份。", code: "project.failure.temporarySessionExcludedFromBackup") }
         try checkLocation(); try Task.checkCancellation()
+        let captured = try readChatState()
+        guard chatWriteBaselineInitialized else { throw ProjectStoreError.externalModification }
+        let changedChat = captured.bytes != chatValidatedBytes
+        let stamp = try allowDetached ? conflictStamp(chat: captured.bytes) : nil
         let detached: ProjectManifest?
         do {
             try verifyUnchangedManifest()
+            if changedChat { throw ProjectStoreError.externalModification }
             detached = nil
         } catch ProjectStoreError.externalModification where allowDetached && recovery != nil {
             // Only our previously validated state can supply a rescue. Never adopt
@@ -5949,9 +5974,11 @@ extension ProjectStore {
             }
             try recovery.validate()
         }
-        let captured = try readChatState()
-        guard chatWriteBaselineInitialized, captured.bytes == chatValidatedBytes,
-              captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
+        if detached != nil {
+            _ = try localChatBaseline(revision: expectedChatRevision)
+        } else {
+            guard captured.state.revision == expectedChatRevision else { throw ProjectStoreError.externalModification }
+        }
         var chat = recovery ?? recoveringForkEvidence(captured.state)
         let stored = try readWorkflowState(for: manifest)
         guard let archive = stored.archive else {
@@ -6029,7 +6056,11 @@ extension ProjectStore {
         if detached == nil { try verifyUnchangedManifest() }
         guard try readChatState().bytes == captured.bytes else { throw ProjectStoreError.externalModification }
         var plan = ProjectBackupPlan(projectID: manifest.id, revision: manifest.revision, files: files, modelDependencies: dependencies)
-        if detached != nil { plan.detachedFrom = rootURL }
+        if detached != nil {
+            guard try conflictStamp(chat: captured.bytes) == stamp else { throw ProjectStoreError.externalModification }
+            plan.detachedFrom = rootURL
+            plan.conflictStamp = stamp
+        }
         return plan
     }
 

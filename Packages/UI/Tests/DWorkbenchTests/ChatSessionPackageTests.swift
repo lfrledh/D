@@ -118,6 +118,50 @@ struct ChatSessionPackageTests {
         #expect(try Data(contentsOf: path) == changed)
         try await store.close(preserveExternalChanges: true)
     }
+    @Test func r51RecoveryNeedsFreshAndIntactPackagesTogether() async throws {
+        let (root, store, chat) = try await fixture()
+        let a = try chat.newSession()
+        let b = try chat.newSession()
+        try await chat.flush()
+        let path = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        var manifest = await store.snapshot()
+        manifest.name = "external project"
+        let external = try ProjectFiles.manifestData(manifest)
+        try external.write(to: path, options: .atomic)
+        try chat.updateDraft("local one", sessionID: a)
+        try chat.updateDraft("local two", sessionID: b)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.flush() }
+        #expect(Set(try await chat.conflictRecoverySessions()) == [a, b])
+        let one = root.appendingPathComponent("one.dbackup")
+        let two = root.appendingPathComponent("two.dbackup")
+        let first = try #require(try await chat.exportSessionPackage(sessionID: a, to: one))
+        // Cancelling the second save leaves the first backup and both drafts.
+        await #expect(throws: (any Error).self) { try await chat.prepareForTermination() }
+        let second = try #require(try await chat.exportSessionPackage(sessionID: b, to: two, following: first))
+        let before = chat.state
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([first, first]) }
+        try FileManager.default.moveItem(at: one, to: root.appendingPathComponent("original.dbackup"))
+        try FileManager.default.copyItem(at: two, to: one)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([first, second]) }
+        #expect(chat.state == before && chat.hasUnwrittenChanges)
+        // Saving is blocked in this window. Even the attempted late edit
+        // cannot discharge the drafts. A new external edit invalidates both receipts.
+        #expect(throws: WorkflowIssue.self) { try chat.updateDraft("later edit", sessionID: a) }
+        manifest.name = "another external update"
+        let latest = try ProjectFiles.manifestData(manifest)
+        try latest.write(to: path, options: .atomic)
+        let third = try #require(try await chat.exportSessionPackage(sessionID: a, to: root.appendingPathComponent("three.dbackup")))
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSessions([third, second]) }
+        #expect(chat.state.sessions.first(where: { $0.id == a })?.draft == "local one")
+        #expect(chat.hasUnwrittenChanges)
+        let fourth = try #require(try await chat.exportSessionPackage(sessionID: b,
+            to: root.appendingPathComponent("four.dbackup"), following: third))
+        try await chat.reloadExportedSessions([third, fourth])
+        try await chat.prepareForTermination()
+        #expect(try Data(contentsOf: path) == latest)
+        try await store.close(preserveExternalChanges: true)
+    }
+
     @Test func r5ConflictRescuesOnlyRequiredAttachments() async throws {
         let (root, store, chat) = try await fixture()
         let id = try chat.newSession()

@@ -1652,6 +1652,55 @@ struct ChatTests {
         try await store.close()
     }
 
+    @Test func r51PublishedAnswerCanLeaveSameRevisionExternalChatIntact() async throws {
+        let (store, engine, chat) = try await fixture()
+        let id = try chat.newSession(initialDraft: "Independent recovery")
+        try configure(chat, session: id)
+        let gate = ChatOutcomeGate()
+        await engine.setCompletionGate(gate)
+        try await chat.send(sessionID: id)
+        await gate.waitSubmitted()
+        try await chat.flush()
+        let file = store.rootURL.appendingPathComponent("quick-chat.json")
+        let manifest = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        var external = try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: file))
+        external.sessions[0].title = "Writer two"
+        try JSONEncoder().encode(external).write(to: file, options: .atomic)
+        await gate.release()
+        await chat.waitForCompletion()
+        let answer = try #require(chat.selectedSession?.attempts.first)
+        let output = try #require(answer.output)
+        #expect(answer.status == .completed && chat.pendingSaveAttemptID == nil)
+        #expect(chat.saveIssue != nil && chat.hasUnsavedResult(answer.id))
+        #expect(external.revision == chat.state.revision)
+        let originalManifest = try Data(contentsOf: manifest)
+        let root = store.rootURL.deletingLastPathComponent()
+        let stale = try await chat.exportSessionPackage(sessionID: id, to: root.appendingPathComponent("first.dbackup"))
+        let first = try #require(stale)
+        #expect(first.isDetached)
+        external.sessions[0].title = "Writer three"
+        let latest = try JSONEncoder().encode(external)
+        try latest.write(to: file, options: .atomic)
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(first) }
+        #expect(chat.hasUnsavedResult(answer.id) && chat.hasUnwrittenChanges)
+        let saved = root.appendingPathComponent("last.dbackup")
+        let ticket = try await chat.exportSessionPackage(sessionID: id, to: saved)
+        let receipt = try #require(ticket)
+        try await chat.reloadExportedSession(receipt)
+        try await chat.prepareForTermination()
+        try await store.close(preserveExternalChanges: true)
+        #expect(try Data(contentsOf: file) == latest)
+        #expect(try Data(contentsOf: manifest) == originalManifest)
+        let url = root.appendingPathComponent("independent.dproject")
+        _ = try await ProjectStore.restoreBackup(at: saved, to: url)
+        let recovered = try await ProjectStore.open(at: url)
+        let state = try await recovered.chatState()
+        #expect(state.sessions.first?.attempts.first?.rawText == answer.rawText)
+        #expect(try await recovered.workflowText(output) == answer.rawText)
+        try await recovered.close()
+        #expect(await engine.requests.count == 1)
+    }
+
     @Test func terminalRetryConflictRetainsPendingAndProtectsExternalBytes() async throws {
         let (store, engine, chat) = try await fixture()
         let id = try chat.newSession(); try configure(chat, session: id)
@@ -2129,6 +2178,275 @@ struct ChatTests {
         #expect(owner.currentStore == nil)
         #expect(try Data(contentsOf: url) == external)
         #expect(try Data(contentsOf: sidecar) == original)
+    }
+
+    // R5.1 A01–03/A06. Read the file independently of the live controller and store cache.
+    private func r51DiskChat(_ file: URL) throws -> ChatState {
+        try JSONDecoder().decode(ChatState.self, from: Data(contentsOf: file))
+    }
+
+    private func r51CheckCopy(_ backup: URL, sessionID: UUID, draft: String,
+                              verify: (ProjectStore, ChatSession) async throws -> Void) async throws {
+        let destination = backup.deletingPathExtension().appendingPathExtension("dproject")
+        _ = try await ProjectStore.restoreBackup(at: backup, to: destination)
+        let copy = try await ProjectStore.open(at: destination)
+        let editor = ChatController(store: copy) { throw WorkflowIssue("Unexpected recovery inference") }
+        await editor.load()
+        try #require(editor.state.sessions.map(\.id) == [sessionID])
+        let session = try #require(editor.selectedSession)
+        try #require(session.draft == draft)
+        try await verify(copy, session)
+        let continuation = draft + " · continued in " + backup.lastPathComponent
+        try editor.updateDraft(continuation, sessionID: sessionID)
+        try await editor.flush()
+        try await editor.prepareForTermination()
+        try await copy.close()
+
+        let reopened = try await ProjectStore.open(at: destination)
+        let state = try await reopened.chatState()
+        try #require(state.sessions.map(\.id) == [sessionID])
+        #expect(state.sessions[0].draft == continuation)
+        try await verify(reopened, state.sessions[0])
+        try await reopened.close()
+    }
+
+    @Test func r51NormalAnswerAndRealDraftAutosave() async throws {
+        let (store, engine, chat) = try await fixture()
+        let b = try chat.newSession(initialDraft: "saved B")
+        let a = try chat.newSession()
+        try configure(chat, session: a)
+        let gate = ChatOutcomeGate()
+        await engine.setCompletionGate(gate)
+        await engine.setReply("normal answer A")
+        try chat.updateDraft("question A", sessionID: a)
+        try await chat.send(sessionID: a)
+        await gate.waitSubmitted()
+        defer { Task { await gate.release() } }
+        try await chat.flush()
+        let file = store.rootURL.appendingPathComponent("quick-chat.json")
+        let baseline = try r51DiskChat(file)
+        try #require(baseline.selectedSessionID == a)
+        let attempt = try #require(baseline.sessions.first { $0.id == a }?.attempts.first)
+        #expect(attempt.output == nil && attempt.status != .completed)
+        try chat.selectSession(b)
+        let draft = "B saved automatically before A completes"
+        try chat.updateDraft(draft, sessionID: b)
+        // No flush or completion here. Only the production autosave can advance B.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            if try r51DiskChat(file).sessions.first(where: { $0.id == b })?.draft == draft { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let autosaved = try r51DiskChat(file)
+        try #require(autosaved.revision > baseline.revision)
+        try #require(autosaved.sessions.first(where: { $0.id == b })?.draft == draft)
+        #expect(chat.activeSessionID == a && chat.isRunning)
+        await gate.release()
+        await chat.waitForCompletion()
+        try await chat.prepareForTermination()
+        #expect(chat.saveIssue == nil && chat.pendingSaveAttemptID == nil && !chat.hasUnwrittenChanges)
+        try await store.close()
+        let reopened = try await ProjectStore.open(at: store.rootURL)
+        let saved = try await reopened.chatState()
+        #expect(saved.revision > autosaved.revision)
+        #expect(saved.sessions.first(where: { $0.id == b })?.draft == draft)
+        let result = try #require(saved.sessions.first { $0.id == a }?.attempts.first)
+        #expect(result.id == attempt.id && result.status == .completed)
+        let output = try #require(result.output)
+        #expect(try await reopened.workflowText(output) == "normal answer A")
+        #expect(await engine.requests.count == 1)
+        try await reopened.close()
+    }
+
+    enum R51Conflict: CaseIterable, Sendable {
+        case singleSession, stayOnA, selectB, editB
+    }
+
+    @Test(arguments: R51Conflict.allCases)
+    func r51PendingAnswerRecovery(_ scenario: R51Conflict) async throws {
+        let (store, engine, chat) = try await fixture(publicationCheckpoint: { url, checkpoint in
+            guard case .manifestPublished = checkpoint else { return }
+            var external = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
+            external.name = "R51 concurrent writer"
+            try ProjectFiles.manifestData(external).write(to: url, options: .atomic)
+            throw WorkflowIssue("R51 interrupted after answer publication")
+        })
+        let folder = store.rootURL.deletingLastPathComponent()
+        let url = store.rootURL.appendingPathComponent(ProjectStore.manifestFilename)
+        let sidecar = store.rootURL.appendingPathComponent("quick-chat.json")
+        let savedB = "B before question"
+        let editedB = "B only in memory · 未落盘 👩🏽‍🎨"
+        let bID: UUID?
+        if scenario == .singleSession { bID = nil }
+        else { bID = try chat.newSession(initialDraft: savedB) }
+        let aID = try chat.newSession()
+        try configure(chat, session: aID)
+        let notes = try await historyAttachment(in: store)
+        _ = try await chat.addAttachment(notes.reference, name: notes.name, sessionID: aID)
+        let answer = "Answer A · 原稿 e\u{301}"
+        let gate = ChatOutcomeGate()
+        await engine.setCompletionGate(gate)
+        await engine.setReply(answer)
+        try chat.updateDraft("A · read my notes", sessionID: aID)
+        try await chat.send(sessionID: aID)
+        await gate.waitSubmitted()
+        defer { Task { await gate.release() } }
+        try await chat.flush()
+        let baseline = try Data(contentsOf: sidecar)
+        let disk = try JSONDecoder().decode(ChatState.self, from: baseline)
+        try #require(disk.selectedSessionID == aID)
+        let running = try #require(disk.sessions.first { $0.id == aID }?.attempts.first)
+        try #require(running.output == nil && running.status != .completed)
+        let before = try JSONDecoder().decode(ProjectManifest.self, from: Data(contentsOf: url))
+        if let bID {
+            try #require(disk.sessions.first(where: { $0.id == bID })?.draft == savedB)
+            if scenario == .selectB || scenario == .editB { try chat.selectSession(bID) }
+            if scenario == .editB { try chat.updateDraft(editedB, sessionID: bID) }
+        }
+        let selected: UUID? = (scenario == .selectB || scenario == .editB) ? bID : aID
+        try #require(chat.activeSessionID == aID && chat.state.selectedSessionID == selected)
+        try #require(try Data(contentsOf: sidecar) == baseline)
+        await gate.release()
+        await chat.waitForCompletion()
+
+        let external = try Data(contentsOf: url)
+        let manifest = try JSONDecoder().decode(ProjectManifest.self, from: external)
+        try #require(manifest.name == "R51 concurrent writer" && manifest.revision > before.revision)
+        let asset = try #require(manifest.assets.last)
+        let bytes = try Data(contentsOf: store.rootURL.appendingPathComponent(asset.relativePath))
+        try #require(try Data(WorkflowTextResponseFile.decodeContent(bytes).rawText.utf8) == Data(answer.utf8))
+        // An autosaved selection or draft would invalidate this particular reproduction.
+        try #require(try Data(contentsOf: sidecar) == baseline)
+        try #require(try r51DiskChat(sidecar).revision == disk.revision)
+        try #require(chat.saveIssueCode == "files.error.projectChanged")
+        let pending = try #require(chat.pendingSaveAttemptID)
+        try #require(pending == running.id && running.sessionID == aID)
+        #expect(await engine.requests.count == 1)
+
+        func checkRetained() throws {
+            try #require(chat.hasUnwrittenChanges && chat.pendingSaveAttemptID == pending)
+            try #require(chat.state.selectedSessionID == selected)
+            let local = try #require(chat.state.sessions.first { $0.id == aID }?.attempts.first)
+            try #require(local.id == pending && local.rawText == answer)
+            try #require(chat.hasUnsavedResult(pending))
+            if let bID {
+                let draft = try #require(chat.state.sessions.first { $0.id == bID }?.draft)
+                try #require(draft == (scenario == .editB ? editedB : savedB))
+            }
+            try #require(try Data(contentsOf: url) == external)
+            try #require(try Data(contentsOf: sidecar) == baseline)
+        }
+        try checkRetained()
+        let aURL = folder.appendingPathComponent("A.dbackup")
+        let bURL = folder.appendingPathComponent("B.dbackup")
+        let a = try #require(try await chat.exportSessionPackage(sessionID: aID, to: aURL))
+        #expect(a.needsReload && !a.independentFiles)
+        await #expect(throws: (any Error).self) { try await chat.prepareForTermination() }
+        try checkRetained()
+        if scenario == .editB {
+            await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(a) }
+            try checkRetained()
+            let second = try #require(bID)
+            let b = try #require(try await chat.exportSessionPackage(sessionID: second, to: bURL, following: a))
+            #expect(b.needsReload && !b.independentFiles)
+            try checkRetained()
+            try await chat.reloadExportedSessions([a, b])
+        } else {
+            try await chat.reloadExportedSession(a)
+        }
+        #expect(chat.pendingSaveAttemptID == nil && chat.saveIssue == nil && !chat.hasUnwrittenChanges)
+        #expect(chat.state.sessions.first(where: { $0.id == aID })?.attempts.first?.status == .interrupted)
+        try await chat.prepareForTermination()
+        try await store.close(preserveExternalChanges: true)
+        #expect(try Data(contentsOf: url) == external)
+        #expect(try Data(contentsOf: sidecar) == baseline)
+        let original = try await ProjectStore.open(at: store.rootURL)
+        #expect(await original.snapshot().name == "R51 concurrent writer")
+        #expect(try await original.chatState() == disk)
+        try await original.close()
+
+        try await r51CheckCopy(aURL, sessionID: aID, draft: "") { copy, session in
+            let saved = try #require(session.attempts.first)
+            #expect(saved.id == pending && saved.status == .completed)
+            #expect(saved.rawText.utf8.elementsEqual(answer.utf8))
+            let output = try #require(saved.output)
+            #expect(output.assetID == asset.id && output.sha256 == AssetLocationFiles.hash(bytes))
+            #expect(try await copy.workflowData(output) == bytes)
+            let attachment = try #require(session.messages.first?.attachments.first)
+            #expect(attachment.reference == notes.reference)
+            #expect(try await copy.workflowText(attachment.reference) == notes.textSnapshot)
+        }
+        if scenario == .editB {
+            let second = try #require(bID)
+            try await r51CheckCopy(bURL, sessionID: second, draft: editedB) { _, session in
+                #expect(session.messages.isEmpty && session.attempts.isEmpty)
+            }
+        }
+        #expect(await engine.requests.count == 1)
+    }
+
+    // Exercise the project's own controller and termination path independently of the
+    // injected WorkflowServices above. Both local edits must survive a refused close.
+    @Test func r51ProjectCloseRequiresBothDraftReceipts() async throws {
+        let suite = "D.R51.Close." + UUID().uuidString
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        let engine = ChatFixtureEngine()
+        let owner = ProjectSession(sessionFactory: { _ in
+            WorkbenchSession(engine: engine, backendID: "fixture", status: {
+                .init(activeRunID: nil, phase: nil, queuedRunIDs: [])
+            }, shutdown: {}, cleanup: {}, validateModel: { _ in })
+        }, settings: settings)
+        let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["D_TEST_TEMP_DIR"] ?? NSTemporaryDirectory())
+            .appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = folder.appendingPathComponent("Original.dproject")
+        await owner.createProject(at: source)
+        await owner.enableProjectQuick()
+        let chat = try #require(owner.chat)
+        let bID = try chat.newSession(initialDraft: "saved B")
+        let aID = try chat.newSession(initialDraft: "saved A")
+        try await chat.flush()
+        let url = source.appendingPathComponent(ProjectStore.manifestFilename)
+        let sidecar = source.appendingPathComponent("quick-chat.json")
+        let baseline = try Data(contentsOf: sidecar)
+        var manifest = await chat.store.snapshot()
+        manifest.name = "R51 external project"
+        let external = try ProjectFiles.manifestData(manifest)
+        try external.write(to: url, options: .atomic)
+        try chat.updateDraft("local A", sessionID: aID)
+        try chat.selectSession(bID)
+        try chat.updateDraft("local B", sessionID: bID)
+        await #expect(throws: ProjectStoreError.externalModification) { try await chat.flush() }
+        let aURL = folder.appendingPathComponent("A.dbackup")
+        let bURL = folder.appendingPathComponent("B.dbackup")
+        let a = try #require(try await chat.exportSessionPackage(sessionID: aID, to: aURL))
+        await #expect(throws: (any Error).self) { try await chat.reloadExportedSession(a) }
+        try #require(await owner.requestClose() == false)
+        try #require(owner.currentStore != nil && owner.chat === chat)
+        try #require(chat.state.sessions.first(where: { $0.id == aID })?.draft == "local A")
+        try #require(chat.state.sessions.first(where: { $0.id == bID })?.draft == "local B")
+        let b = try #require(try await chat.exportSessionPackage(sessionID: bID, to: bURL, following: a))
+        await #expect(throws: (any Error).self) { try await chat.prepareForTermination() }
+        #expect(chat.hasUnwrittenChanges && chat.saveIssue != nil)
+        #expect(try Data(contentsOf: url) == external)
+        #expect(try Data(contentsOf: sidecar) == baseline)
+        try await chat.reloadExportedSessions([a, b])
+        #expect(!chat.hasUnwrittenChanges && chat.saveIssue == nil)
+        try await chat.prepareForTermination()
+        try #require(await owner.requestClose())
+        try #require(owner.currentStore == nil)
+        #expect(try Data(contentsOf: url) == external)
+        #expect(try Data(contentsOf: sidecar) == baseline)
+        let original = try await ProjectStore.open(at: source)
+        #expect(await original.snapshot().name == manifest.name)
+        let disk = try await original.chatState()
+        #expect(disk.sessions.first(where: { $0.id == aID })?.draft == "saved A")
+        #expect(disk.sessions.first(where: { $0.id == bID })?.draft == "saved B")
+        try await original.close()
+        try await r51CheckCopy(aURL, sessionID: aID, draft: "local A") { _, _ in }
+        try await r51CheckCopy(bURL, sessionID: bID, draft: "local B") { _, _ in }
+        #expect(await engine.requests.isEmpty)
     }
 
     // S01/S03: replace the just-renamed manifest before the answer publisher returns.
