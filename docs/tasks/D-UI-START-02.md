@@ -483,3 +483,77 @@
 - HIT-01 顶栏点击（1.3）：每个顶栏按钮真实点击 50 次，改变窗口尺寸前后各一轮；
 - `check-ui-consistency.py`；
 - 现有 Swift 与 XCUITest 全部通过。
+
+## 8. 2026-12-21 · 实施与验收
+
+### 8.1 版本与复核入口
+
+从开发线 `6fae5a11fe16eb1ad263ef25cb8ddc82cbfaf3b3` 继续。规格和 18 张 1451 试用底图见 `0ebd18f8`，R068 见 `c095b0fd`。产品源码 `d5e0a9f0534120a3f2281e778d4159d970fefbe5`。未修改 DWorkbench、WorkbenchBootstrap、麦克风、存储格式及模型执行。只交付开发线，不改默认打开方式。
+
+本机证据根目录 `D-Development/AgentTrials/D-REL-01/run-20261221-start02`。打开 `review/index.html` 查看完成前后、英文十步及中文抽查，点图放大。试用图、原始测试输出和作品只留在本机。运行与保存证据见 `tests/native.jsonl`。下表中的源码在 `Packages/UI/Sources/UI`，相关中英文变动见 `Resources/Localization/{zh-Hans,en}.json`，组件用例在 `Packages/UI/Tests/UITests`。
+
+| 项 | 主要文件（省略 .swift） | 提交 | 改动与验收范围 |
+|---|---|---|---|
+| 1.1 | ChatWorkbenchView、ChatPresentationTests | cdabe66b、4132295e | 折叠长思考时一次定位，保护上翻与保存阶段。组件和一次 9B 实跑见下文，原整屏空白未精确复现。 |
+| 1.2 | DualWorkbenchView、ChatWorkbenchView、QuickGenerationView、ChatPresentationTests | febf167c、d5e0a9f0 | 核对来源后编辑正式回答，保留代码和标识符。单一适配安装实跑，双安装选择、取消和保存重试由组件覆盖。 |
+| 1.3 | WorkbenchModel、DualWorkbenchView | d7936942、ab925168 | 项目胶囊、恢复失败及重试。具名项目退出重开、外进程持锁后解锁重试均实跑。失联、换件、授权过期和损坏未造故障。 |
+| 2.1 | QuickGenerationView、WorkbenchSystemCommandTests | 4a8c313a | 从句读取默认名，冲突面板显示原名和下一名称。重名保护及目录授权差异见下文。ProjectFilesView 的系统导出选址不沿用 Quick 的项目目录。 |
+| 2.2 | ChatWorkbenchView、WorkflowLanguageResultView | e03c54c4 | 输入区与高级设置共用 thinking，终态提示按真实额度。9B 开启思考实跑，未改默认值。 |
+| 2.3 | ChatMessageTools、ChatMessageView | 7ee78c0e | 生成中简化标记、完成后复用正文渲染，去重复状态。普通包记录生成中和完成后，未逐种核对复制。 |
+| 2.4 | ChatMessageTools、ChatMessageView | 5c9f3f51、2d49e777 | 中性停止提示，单列限额与保存失败。普通包实停图像，未在第二次 9B 请求上验证聊天中断。 |
+| 2.5 | QuickGenerationView、QuickResultToolbar | a9cc8131、acf45510 | 有字的项目收录、工作流入口及真实回执。图像存入项目、工作流带入实跑。未制造重试保存故障。 |
+| 2.6 | WorkbenchDesignTokens、WorkbenchChildPanel、RetainedContentHost、ChatMessageChrome、ChatWorkbenchView、DualWorkbenchView | 2aeb39e7、155c82ff | 主窗、子面板和独立宿主整行折叠。全部 115 处源码位置见 `tests/disclosure-final.txt`，抽查 10 处标题中部实点并读回展开值，见 `tests/native.jsonl` 的 title 记录。 |
+| 2.7 | ModelAcquisitionView、ModelLibraryView、DualWorkbenchView、SharedLibraryBrowser、SharedModelLibraryCard | 116e2dae、c73813c7、57ad9c68 | 下载位置、原位引用及用途说明分开。实加三份，0.5B 在多轮对话中灰显原因。未实际下载、断盘或迁移旧库。 |
+| 2.8 | QuickGenerationView | 5f84106b | 按媒体种类说明收录范围。普通包抽查图像。切换语言后保留原记录名，跨语言同义名称仍可能同时出现。 |
+| 2.9 | WorkflowViewer | 8d6b3deb | 独立预览按可用区适配图片，实点适合窗口。 |
+| 2.10 | WorkflowCanvasView、WorkflowCanvasViewportInteraction、WorkflowGraphSurface、WorkflowModelPreparationState、WorkflowWorkspaceRunPlan、WorkflowNodeActivityView、WorkflowAssetContainerView、WorkflowCanvasViewportTests | 0d4ca606、69369c6b | 首显适配、运行目标和属性归位、预览收录。非对称布局组件通过，普通包单资产和四节点模板实跑，保存按钮启用读数见下文。 |
+| 2.11 | DualWorkbenchView、SharedLibraryBrowser、SharedLibraryPropertyControls | 246c6952、a9e08807 | 归属、分类和筛选计数。项目结果与完整资源库对照见第 10 步。 |
+| 3.1 | WorkbenchModel、WorkflowGraphSurface | 9ea2721e | 默认名与放置提示已改。系统开启显示全部扩展名时仍可见 .dproject，未改系统偏好。 |
+| 3.2 | DualWorkbenchView | a67fc496、d94e55a7 | 按项目归属与保存结果短暂显示成功，待重试不得显示成功。普通包 ⌘S 有反馈。 |
+| 3.3 | ChatMessageTools | 8f0e1ee4 | 回答操作栏 photo 与菜单共用命令。第 3 步实点。 |
+| 3.4 | WorkbenchSidebar | 64dc8b58 | 文字栏标签统一退让，缩短英文。中英文窗口抽查。 |
+| 3.5 | QuickGenerationView | b91cc755 | 增减数量按钮读回 One Fewer / One More，未用真人旁白验收。 |
+| 3.6 | WorkbenchSidebar | 69798939 | 展开先布局再淡入。从节点返回后首次点文字有效，未确认旧版吞点击的根因，未逐帧证明所有空帧消失。 |
+| 3.7 | 对照 6fae5a11，只核查 | 未改产品 | 见 8.4。 |
+
+### 8.2 完成时的视口与新手剧本
+
+- 修前跟随底部时，长思考收起让内容高度骤减。仍贴着末尾时，长回答的开头会留在视口外。修后对仍在跟随且没有主动阅读或搜索跳转的情况，在完成切换时撤销过期的贴底动作，围绕当前回答定位一次。短回答能继续跟随，越界时用原生可滚动范围夹回。不替换列表、焦点或阅读恢复。
+- CPU 替身、原生窗口，约 6,000 字思考和 40 行回答。视口顶 y=88、高 452。修前首个完成采样和约 500 ms 后，回答行顶部都为 −450，即比顶边高 538 pt。修后均为 247.67，即在视口内约 160 pt。阅读上文的对照组三次行顶均为 96。见 `tests/{captureBefore,checkFinal}.log` 和 `review/{captureBefore,checkFinal}/thought-*.png`。完成事件后首次取样无法证明每个显示刷新帧。1451 的整屏空白未完整复现，不能从首行修复推断 I012 已关闭。
+- 独立 QA 首次启动后创建「读书会海报」。通过已有文件入口原位使用 Qwen3.5-9B 4-bit、Qwen2.5 0.5B 4-bit、FLUX.2 Klein 4B Q8。9B 只运行一次，深度思考开，得到三个海报方案，约 251 秒为窗口采样耗时。只带出第一方案 216 个字符，新图像草稿没有自动发起请求。Klein 512 × 512、4 步另行生成，存入具名项目。
+- 先测 Quick 导出再进画布。直接继续得到一个项目资产节点。另选文字生成图像模板，首次适配约 77%，修改提示后跑通四节点，预览收录，在库核实。另起图像任务主动停止，前一张仍在。保存、退出、普通重开及锁冲突重试后的工作流摘要 `31ddb2d13b3fc6890647a5b826c9364fd684f52125703cd15277796fddc82462`。
+- 同名导出拒绝覆盖并建议新名。小王子海报两份 PNG 各 375,625 字节，SHA-256 均为 `9cba415697b8ec25f7fde6230b73d19dffeba567ced5907a41b1ee96e65a6c23`，原件修改时间不变。单靠系统记住上次目录无法预检。明确记住本项目导出目录后，重复导出同一图片预填 `Concept 1 The Horizon Li (2).png`。手输「小王子海报」不会改写提示词产生的默认名。对照见 `review/06-{default2,collision,suggestion,remember,granted2}.png`。
+
+### 8.3 检查与限制
+
+- HIT-01 使用 QA 普通包。两个工作台切换、四个类型、项目菜单、三个全局入口、文字和工作流菜单、三个工作区各左右两个显隐按钮，共 18 个控件。在 1280 × 820 与 1150 × 730 两种尺寸各按 50 次，共 1,800 次。每次核对前台和点击归属、目标状态、窗口原点和尺寸。见 `tests/hit-{1280,1150}.log`。文字菜单初次用源码行识别未确认，现场能读到三条菜单，改用菜单面板标识重新跑满。额外测图像页 1080、1150、1280 宽（原图见 `review/hit-*.png`），项目右缘至导航左缘分别为 66、101、166 pt。窗口红黄绿和会连续创建对话的操作不在此计数。没有据此推断所有拖动手势或无障碍通过。
+- 语言检查 `tests/guard.log` 六项为零。全量 `scripts/test-workbench.sh` 见 `tests/all.log`，未全绿。补齐准确的 tokenizer 路径和影音测试临时目录后，Wan 20 项和影音检验套件通过，见 `tests/checkFinal.log`、`tests/av.log`。Swift Testing UI 全量输出在 activeStage 用例处没有最终汇总，该用例单测通过，不外推整套。转图选择与保存重试见 `tests/picker.log`。全量中 testCompletedShortStreamCanJumpPastAdoptedListAndEmptyCancellation 未取得活动主窗口，按用例规则跳过指针验证。
+- 改前 `tests/i012-before.log`、`tests/captureBefore.log`，改后 `tests/checkFinal.log`、`tests/native-focus.log`。焦点集 40 项中 39 通过。60 行 Markdown 表格解析后从 1080 缩至 900，`streamedMarkdownKeepsTailAfterParsingAndResize` 末行离底超过 24 pt。修前组合也曾失败，修前单跑有通过记录。这个无思考用例不进入新增长思考分支，不能证明偶发失败完全无关。本包只许可完成时修正与越界夹回，未改持续尺寸跟随。未完成 I012 原具名 Find 卡死组合及旁白回归，保持开放。
+- 后端 `WorkflowLifecycleTests.swift:4059` 的 `quickImageBatchResetsEachInputSaveAndRejectsPreviousCallbacks` 及定向复跑失败。该用例在服务创建时读取 `current.state.runs.last`，而 `QuickGeneration.swift` 先建服务后追加运行。本批未改这条后端路径或测试。需要后端复核建服务与取得运行身份的时点，保留旧回调拒绝断言。
+
+### 8.4 需要设计方裁定
+
+按开工说明 §2，3.7 本次只做核对。检查点均为 6fae5a11。未找到可用于确认具体规则的 12-18 草案正文。
+
+| 项 | 现状 | 建议 |
+|---|---|---|
+| U26 | ChatWorkbenchView:2612、2783 分别控制草稿和提交，未见专门的跨会话占位。 | 确认切到非运行对话时的提示，保留现有草稿和运行归属。 |
+| U28 | SharedModelLibraryCard:160 的需要准备状态包含多种来源。 | 仅在明确缺少本地文件且有下载路线时使用未下载，避免误报外盘断开。 |
+| U29 | WorkflowOperationTree:81 有模态和分组顺序；选择器的排序不等于节点组内的业务顺序。 | 请提供组内目标顺序。 |
+| U30 | WorkflowExamples:72 两行使用同组横坐标 0、280、560、840，纵坐标 0、400。 | 未见静态错位证据。完整模板的实际渲染仍需与具体反例核对。 |
+| U31 | ChatImageSuggestion:13–22 接受「画」、draw、paint 等前缀，可能误中「画面比例」或 drawing tips。 | 确定中英文意图正反例后收窄。 |
+| 导出和新建 | 未明确授权目录时只能碰撞后防覆盖。全局显示扩展名时系统面板仍显示 .dproject。 | 保留系统决定和权限边界。如希望延用手输名，需定义跨次记忆范围。 |
+| 结果与画布 | 继续使用带入项目资产。重做可编辑配方需要另选模板。预览保存后显示已保存，按钮变灰，但当时 AXEnabled=1，见 `review/05-saved.ax.txt`。一次取消导出后工具条短暂灰显，切换模式恢复，未稳定复现。 | 单独确认是否需要带完整可编辑配方。后续分开复核无障碍激活和取消面板后的可用状态。 |
+| 测试 | XCUITest 第二个场景遇到系统要求测试运行器访问可移除宗卷。 | 仅在设计方准备复验且本人愿意授予该访问时补跑。未点选系统授权。 |
+
+### 8.5 双包与原生测试
+
+两份 1.0 开发签名 Release 的 build 均为 `2026.12.21-0122`。相对于上述证据根，主程序在 `candidates/<用途>/d5e0a9f0534120a3f2281e778d4159d970fefbe5/D.app/Contents/MacOS/D`，同级候选目录有 D.xcarchive、匹配 dSYM、build/build-report.json、release-facts.json 及 prelaunch.json。
+
+| 用途 | Bundle | 主程序 SHA-256 | 状态 |
+|---|---|---|---|
+| clean | first-test.D.preview.start02v20261221 | c6b9eb880a60abdc169ac3d3e2feb647bfbc0fac4d2ad9a0300d25a8af00c9a5 | 从未启动，复查没有容器、偏好、应用数据或保存的应用状态，留给下一次独立试用。 |
+| qa | first-test.D.preview.start02qav20261221 | bc702e793ceb3a88c53ae598a4ab693c7a402eb48928fedb2819f6ea7eab7b17 | 首次运行前无容器，本批真实操作仅用该包，正常退出。 |
+
+- `tests/paired.json` 验证相同产品输入 `a1a5572cba838bfcc7f0cec7880a6e60b6592151ae8a81abd41555c55d2b6455`、引擎资源清单 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。两个包和归档均验签，沙盒开启，无共享组、测试残留和随包模型权重，七引擎齐全。两份默认关联读数一致。未把 QA 的使用状态带入全新包。
+- Xcode 独立 Debug `first-test.start02x20261221.D` 与两个 Release 隔离。串行执行 `xcodebuild build-for-testing` 与 `xcodebuild test-without-building -xctestrun <隔离配置> -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO -only-testing:DUITests`。配置副本仅对齐实际签名的两个宿主 ID。构建成功。19 场中首场关闭欢迎窗后重开模型管理通过，第二场添加模型选择器取消未完成，余 17 场未执行。第二场等待空列表文字未命中，取界面快照时受系统询问阻塞，不能把未命中直接归因于权限。中止本轮 xcodebuild，不重复请求，测试进程已退出。见 `tests/xc-{build,run}.log`、`tests/xc-blocked.txt`。本轮交试用与独立审计，未通过全部回归，不作发布结论。
