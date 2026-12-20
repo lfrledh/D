@@ -1385,7 +1385,7 @@ public struct SharedLibraryBrowser: View {
                 if selectingQuickModel {
                     Text(kindName(.model)).font(.caption)
                 } else {
-                WorkbenchMenu(scope != .all ? workflowText(language, "baseline02.library.folders") : (onCollect != nil ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle)) {
+                WorkbenchMenu(scope != .all && !(onCollect != nil && state.collectedOnly) ? workflowText(language, "baseline02.library.folders") : (onCollect != nil ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle)) {
                     if onCollect != nil {
                         WorkbenchMenuAction(CommonText.savedToProjectAssetLibrary.text(language)) { state.collectedOnly = true; selectScope(.all) }
                         WorkbenchMenuAction(workflowText(language, "container.library.all")) { state.collectedOnly = false; selectScope(.all) }
