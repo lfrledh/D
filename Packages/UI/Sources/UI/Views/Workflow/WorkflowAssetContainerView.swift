@@ -237,10 +237,18 @@ struct ContainerProjectionIdentity: Equatable {
     }
     // The two container nodes that accept a collection rule also own the Candidates submenu.
     // Static source containers keep their existing actions directly in the node menu.
-    private var projectAsset: Bool { node.assetReference != nil }
+    private var projectAsset: Bool { node.assetReference != nil ||
+        (WorkflowAssetContainer.isContainer(node.operationID) && !supportsCandidateCollection &&
+         node.operationID != WorkflowAssetContainer.sourceID) }
+    private var savedLocation: WorkflowLibraryContext? {
+        guard let location = presentation.collectionLocation, location.isCurrent(in: controller),
+              case .sources(let sources) = location.source, !sources.isEmpty,
+              sources.allSatisfy({ controller.isCollected($0) }) else { return nil }
+        return location
+    }
     private var selectionSaved: Bool {
-        presentation.collectionLocation?.isCurrent(in: controller) == true &&
-            presentation.savedSelection == chosen.map(\.id)
+        presentation.savedSelection == chosen.map(\.id) &&
+            savedLocation?.source == .sources(transferSources(chosen))
     }
     private var supportsCandidateCollection: Bool {
         [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID)
@@ -447,9 +455,9 @@ struct ContainerProjectionIdentity: Equatable {
             }
             if !projectAsset {
                 ZStack {
-                    if let location = presentation.collectionLocation, location.isCurrent(in: controller) {
+                    if let location = savedLocation, error == nil, !presentation.collecting {
                         HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
-                            guard location.isCurrent(in: controller) else { error = .init("Container target changed.", code: "container.stale"); return }
+                            guard savedLocation == location else { error = .init("Container target changed.", code: "container.stale"); return }
                             navigation?.reveal(location)
                         }.workflowNodeControl(node.id) }
                     }
