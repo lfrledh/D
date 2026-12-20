@@ -1048,7 +1048,14 @@ extension DownloadManagementTests {
         await reader.release(lease)
         try await r51ExpectRejected(old, by: engine, base: base, scenario: "old A")
         let idle = try await r51ExpectRejected(legacy, by: engine, base: base, scenario: "ambiguous while idle")
-        #expect(held == idle)
+        #expect(held == "modelManagement.multipleFiles" && idle == held)
+        var nonFile = URLComponents()
+        nonFile.scheme = "https"; nonFile.host = "example.invalid"; nonFile.path = reference.directory.path
+        for id in [b.rawValue, nil] {
+            let invalid = ModelReference(directory: try #require(nonFile.url), revision: reference.revision, installationID: id)
+            let code = try await r51ExpectRejected(invalid, by: engine, base: base, scenario: "non-local URL")
+            #expect(code == "model.failure.absoluteDirectoryRequired")
+        }
         try await reader.unregister(b)
         try await r51ExpectRejected(reference, by: engine, base: base, scenario: "revoked B")
         #expect(await base.submissions == 0)

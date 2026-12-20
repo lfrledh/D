@@ -1157,6 +1157,7 @@ public final class ProjectSession {
         return WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] in self?.defaultWorkflowModel($0) ?? "" },
             operationSelection: selectionProvider(store),
+            installationBookmark: { [weak self] in self?.workflowInstallationID(for: $0) },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("工作区已关闭。", code: "state.failure.workspaceClosed") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1200,6 +1201,7 @@ public final class ProjectSession {
         let services = WorkflowServices(store: store, session: session, creationText: creationText,
             defaultIdentity: { [weak self] kind in self?.defaultWorkflowModel(kind) ?? "" },
             operationSelection: selectionProvider(store),
+            installationBookmark: { [weak self] in self?.workflowInstallationID(for: $0) },
             resolveModel: { [weak self] kind, identity in
                 guard let self, self.store === store else { throw WorkflowIssue("项目已切换。", code: "state.failure.projectChanged") }
                 return try await self.resolveWorkflowModel(kind, identity: identity, session: session)
@@ -1616,7 +1618,7 @@ public final class ProjectSession {
             guard matches.count <= 1 else { throw WorkflowIssue("Multiple file records exist for this model.", code: "modelManagement.multipleFiles") }
             if let resource = matches.first {
                 let binding = try await resolveInstalledWorkflowModel(resource.record.id, kind: kind, identity: identity, session: session, library: library)
-                do { try await binding.validateLegacyReference(); return binding }
+                do { try await binding.validateLegacyReference(false); return binding }
                 catch { await binding.release(); throw error }
             }
         }
@@ -1753,8 +1755,9 @@ public final class ProjectSession {
                                         installationID: lease.modelID.rawValue)
             return .init(identity: identity, reference: pinned, backendID: backendID, installationID: id, operationID: operationID,
                 textCapability: textCapability, imageRecipe: imageRecipe, videoRecipe: videoRecipe,
-                validateLegacyReference: {
-                    try await library.checkKnownResourceRegistration(.init(directory: pinned.directory, revision: pinned.revision))
+                validateLegacyReference: { missingLocation in
+                    try await library.checkLegacyInstallation(id, reference: .init(directory: pinned.directory, revision: pinned.revision),
+                                                              missingLocation: missingLocation)
                 },
                 release: { await library.release(lease) })
         } catch { await library.release(lease); throw error }

@@ -1043,7 +1043,18 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
               let previous = state.runs.first(where: { $0.id == id }),
               canRetry(previous) else { return }
         var captured = previous.draft; captured.attempts = 1
-        launch([captured], retryOf: id, originalInstallation: previous.installationID)
+        // A failed retry may have stopped before producing execution records.
+        // Preserve the original evidence across such retries, even in old projects.
+        var cursor: QuickRunRecord? = previous
+        var seen = Set<UUID>(), originals = [ModelReference]()
+        var pinned: UUID?
+        while let run = cursor, seen.insert(run.id).inserted {
+            if let id = run.installationID { pinned = id; break }
+            originals.append(contentsOf: (run.executionRecords ?? []).map(\.model))
+            guard let parent = run.retryOf else { break }
+            cursor = state.runs.first { $0.id == parent }
+        }
+        launch([captured], retryOf: id, originalInstallation: pinned, originals: originals)
     }
     private func prepareAttempt(_ id: UUID) {
         activeRunID = id
@@ -1052,14 +1063,15 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
         progressPresentation = .init("quick.savingInputs")
         phase = "正在保存输入…"
     }
-    private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil, originalInstallation: UUID? = nil) {
+    private func launch(_ attempts: [QuickDraft], retryOf: UUID? = nil, originalInstallation: UUID? = nil,
+                        originals: [ModelReference] = []) {
         guard !attempts.isEmpty else { return }
         if let issue = attempts.compactMap({ Self.validationIssue($0) }).first { report(issue); return }
         // Freeze once per explicit batch, before the first asynchronous save.
         // Retry never substitutes the current preference for a missing old ID.
         let firstService = Result { try makeServices() }
         let installationID = retryOf == nil
-            ? (try? firstService.get().selection(for: attempts[0].node)?.installation?.rawValue)
+            ? (try? firstService.get().capturedInstallation(for: attempts[0].node)?.rawValue)
             : originalInstallation
         let batch = UUID(), firstID = UUID()
         isRunning = true; streamingText = ""
@@ -1169,7 +1181,7 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
                         .mergingExecutionRecords(service.executionRecords(for: id))
                     self.state.runs[index].candidates = candidates; try await self.flush()
                 }
-                try service.beginQuickPlan(node: captured.node, installationID: installationID, isRetry: retryOf != nil)
+                try service.beginQuickPlan(node: captured.node, installationID: installationID, originals: originals)
                 executingRunID = id
                 let result = try await service.executeCall(.init(node: captured.node, stepID: id, inputs: captured.inputs))
                 executingRunID = nil

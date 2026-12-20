@@ -2421,6 +2421,13 @@ extension ModelLibrary {
             mutate(id) { $0 = value }; throw error
         }
     }
+    private func matchesRevision(_ reference: ModelReference, _ value: StoredRecord) throws -> Bool {
+        let entry = try entry(for: value.record.id)
+        let exactPitchContent = ModelCatalog.isPitch(entry) && value.record.revision == ModelCatalog.pitchSourceRevision
+            && value.control?.role != .execution && reference.revision == PitchAnalysisRequest.modelSHA256
+        return exactPitchContent || reference.revision == (value.control?.executionRevision ?? value.record.revision)
+    }
+
     // Include offline and revoked rows. Filtering by availability or by the
     // currently held lease lets a legacy reference follow a different disk.
     private func knownResource(_ reference: ModelReference, physical: ModelFileIdentity?) throws -> StoredRecord? {
@@ -2439,16 +2446,24 @@ extension ModelLibrary {
         if disk.records.contains(where: { value in
             (value.retiredLocations ?? []).contains { $0.url.standardizedFileURL.path == path || (physical != nil && $0.root?.sameNode(physical!) == true) }
         }) { throw ModelLibraryError.unavailable("This resource location was retired. Select the registered copy explicitly.", presentationCode: "model.failure.resourceLocationRetired") }
-        guard matches.count <= 1 else {
+        guard matches.count > 1 else { return matches.first }
+        let compatible = try matches.filter { try matchesRevision(reference, $0) }
+        guard let match = compatible.first else {
+            throw ModelLibraryError.unavailable("Version mismatch.", presentationCode: "model.failure.knownResourceRevisionMismatch")
+        }
+        guard compatible.count == 1 else {
             throw ModelLibraryError.unavailable("Select the installation again.", presentationCode: "modelManagement.multipleFiles")
         }
-        return matches.first
+        return match
     }
 
     /// Old URL caches must obey revocation too. Locate the exact known copy first;
     /// a missing/stale revision is never an escape from that copy's registration.
     public func acquireKnownResource(_ reference: ModelReference) throws -> ModelUsageLease? {
         try requireAdmission()
+        guard reference.directory.isFileURL, reference.directory.path.hasPrefix("/") else {
+            throw ModelLibraryError.unsafePath("A local model folder is required.", presentationCode: "model.failure.absoluteDirectoryRequired")
+        }
         let url = reference.directory.standardizedFileURL
         // Do not probe a private installation before restoring its root
         // capability and obtaining the lock. Unknown private URLs must not
@@ -2462,10 +2477,7 @@ extension ModelLibrary {
             }
             return nil
         }
-        let entry = try entry(for: value.record.id)
-        let exactPitchContent = ModelCatalog.isPitch(entry) && value.record.revision == ModelCatalog.pitchSourceRevision
-            && value.control?.role != .execution && reference.revision == PitchAnalysisRequest.modelSHA256
-        guard exactPitchContent || reference.revision == (value.control?.executionRevision ?? value.record.revision) else {
+        guard try matchesRevision(reference, value) else {
             try requireACERecovery(for: value.record.id, allowingFinalization: true)
             throw ModelLibraryError.unavailable("已知模型资源的版本引用不符。", presentationCode: "model.failure.knownResourceRevisionMismatch")
         }
@@ -3393,6 +3405,23 @@ extension ModelLibrary {
     private func restoreVerifiedExecutionState(_ id: ModelID, original: StoredRecord) {
         mutate(id) { $0.record.state = .installed; $0.record.registrationState = original.record.registrationState }
         try? persist(purpose: "executionReverified")
+    }
+    // A checkpoint without even a recorded URL cannot use today's preference
+    // to break a tie. Count offline sources too, but group generated children
+    // with their source (a source and its execution copy are one selection).
+    func checkLegacyInstallation(_ id: ModelID, reference: ModelReference, missingLocation: Bool) throws {
+        if missingLocation {
+            let catalog = try stored(id).record.catalogID
+            let owners = Set(disk.records.compactMap { row -> ModelID? in
+                guard row.record.catalogID == catalog, row.record.directory != nil else { return nil }
+                if row.control?.role == .execution, let parent = row.control?.parentResourceID { return parent.modelID }
+                return row.record.id
+            })
+            guard owners.count <= 1 else {
+                throw ModelLibraryError.unavailable("Select the installation again.", presentationCode: "modelManagement.multipleFiles")
+            }
+        }
+        try checkKnownResourceRegistration(reference)
     }
     public func checkKnownResourceRegistration(_ reference: ModelReference) throws {
         if let lease = try acquireKnownResource(reference) { release(lease) }

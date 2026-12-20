@@ -139,6 +139,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private var confirmedExportStep: UUID?
     // nil: live request. Empty: frozen plan without recorded installation IDs.
     private var capturedInstallations: [String: UUID]?
+    private var legacyReferences = [String: [ModelReference]]()
+    private let installationBookmark: @MainActor (String) -> ModelID?
     private struct Publication {
         let id: UUID; var data: Data; let mediaType: String; let metadata: MediaMetadata
         let parents: [WorkflowAssetReference]; let request: InferenceRequest?; let details: [String: String]
@@ -219,7 +221,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 creationText: @escaping @MainActor (String, String) -> String = { _, fallback in fallback },
                 defaultIdentity: @escaping @MainActor (WorkflowModelKind) -> String = { _ in "" },
                 operationSelection: (@MainActor (String, String?) -> WorkflowModelResolution)? = nil,
+                installationBookmark: @escaping @MainActor (String) -> ModelID? = { _ in nil },
                 resolveModel: @escaping @MainActor (WorkflowModelKind, String) async throws -> WorkflowModelBinding) {
+        self.installationBookmark = installationBookmark
         self.lookup = operationSelection
         self.creationText = creationText
         self.store = store; self.session = session; self.registry = registry; self.resolveModel = resolveModel; self.defaultIdentity = defaultIdentity
@@ -364,11 +368,18 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
         return result
     }
+    func capturedInstallation(for node: WorkflowNode) -> ModelID? {
+        let choice = selection(for: node)
+        guard let identity = node.parameters["modelID"]?.string ?? choice?.identity else { return nil }
+        if let saved = installationBookmark(identity) { return saved }
+        return choice?.identity == identity ? choice?.installation : nil
+    }
     func captureBindings(_ checkpoint: inout WorkflowPlanCheckpoint) {
         var ids = [String: UUID]()
         func visit(_ plan: WorkflowPlan) {
             for step in plan.steps {
-                if let choice = selection(for: step.node), let model = choice.identity, let id = choice.installation {
+                if let model = step.node.parameters["modelID"]?.string ?? selection(for: step.node)?.identity,
+                   let id = capturedInstallation(for: step.node) {
                     ids[model] = id.rawValue
                 }
                 switch step.kind {
@@ -384,6 +395,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     func clearPlanBindings() {
         capturedInstallations = nil
+        legacyReferences.removeAll()
         capturedDestination = nil
         requiresCapturedDestination = false
         confirmedExportStep = nil
@@ -397,7 +409,17 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
                 }
             } else {
-                try await binding.validateLegacyReference()
+                let originals = legacyReferences[identity] ?? []
+                for old in originals {
+                    guard old.directory.isFileURL, old.revision == binding.reference.revision,
+                          old.directory.standardizedFileURL.path == binding.reference.directory.standardizedFileURL.path,
+                          old.installationID == nil || old.installationID == binding.reference.installationID else {
+                        throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+                    }
+                }
+                if originals.isEmpty || originals.contains(where: { $0.installationID == nil }) {
+                    try await binding.validateLegacyReference(originals.isEmpty)
+                }
             }
             return binding
         } catch {
@@ -405,20 +427,29 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             throw error
         }
     }
-    func beginQuickPlan(node: WorkflowNode, installationID: UUID?, isRetry: Bool) throws {
+    func beginQuickPlan(node: WorkflowNode, installationID: UUID?, originals: [ModelReference]) throws {
         try beginPlan()
         if let installationID {
             guard let identity = node.parameters["modelID"]?.string, !identity.isEmpty else {
                 throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
             }
             capturedInstallations = [identity: installationID]
-        } else if isRetry {
+        } else {
             capturedInstallations = [:]
+            if let identity = node.parameters["modelID"]?.string { legacyReferences[identity] = originals }
         }
     }
     public func beginPlan(checkpoint: WorkflowPlanCheckpoint? = nil, confirmedExportStep: UUID? = nil) throws {
         guard bindings.isEmpty, activeRun == nil, !languageCallActive else { throw WorkflowIssue("上一操作尚未释放。", code: "workflow.issue.previousOperationActive") }
         capturedInstallations = checkpoint.map { $0.installationIDs ?? [:] }
+        legacyReferences = checkpoint?.legacyModelReferences ?? [:]
+        for record in checkpoint?.records ?? [] {
+            guard let identity = record.step.node.parameters["modelID"]?.string,
+                  capturedInstallations?[identity] == nil else { continue }
+            for execution in record.step.executionRecords ?? [] {
+                legacyReferences[identity, default: []].append(execution.model)
+            }
+        }
         capturedDestination = checkpoint?.exportDirectoryIdentity
         requiresCapturedDestination = checkpoint != nil
         self.confirmedExportStep = confirmedExportStep

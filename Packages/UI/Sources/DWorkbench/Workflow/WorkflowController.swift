@@ -1263,9 +1263,10 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard let id, !id.isEmpty else {
             return .init(identity: nil, installation: nil, source: .unresolved, blocker: .notInstalled)
         }
+        let supplied = WorkbenchModelAvailability.offers(configurationIdentity: id)
         let allowed = WorkflowModelRoutes.permitsSelection(operationID: node.operationID, modelID: id)
         return .init(identity: id, installation: nil, source: raw.isEmpty ? .project : .manual,
-                     blocker: allowed ? nil : .unsupported)
+                     blocker: supplied ? (allowed ? nil : .unsupported) : .withdrawn)
     }
 
     private func frozenModelIssue(_ node: WorkflowNode, owner: UUID) -> WorkflowIssue? {
@@ -3042,7 +3043,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             try WorkflowArchiveInspection.validateScopeHistory(runs, tools: tools, registry: registry)
             var checkpoint = WorkflowPlanCheckpoint(plan: originalCheckpoint.plan, arguments: originalCheckpoint.arguments)
             checkpoint.modelDefaults = originalCheckpoint.modelDefaults
-            checkpoint.installationIDs = originalCheckpoint.installationIDs
+            checkpoint.retainRetryBindings(from: originalCheckpoint, steps: originalCheckpoint.records.map(\.step))
             checkpoint.exportDirectoryIdentity = originalCheckpoint.exportDirectoryIdentity
             checkpoint.externalInputs = originalCheckpoint.externalInputs
             checkpoint.batchSeeds = originalCheckpoint.batchSeeds
@@ -3092,7 +3093,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
             var retry = WorkflowRun(graph: frozen, targetNodeID: old.node.id, steps: [replacement], status: .running)
             let compiled = try WorkflowPlanCompiler(registry: registry).compile(frozen, tools: tools, target: old.node.id, only: true)
             var checkpoint = WorkflowPlanCheckpoint(runID: retry.id, plan: compiled)
-            checkpoint.installationIDs = runs[ri].planCheckpoint?.installationIDs
+            checkpoint.retainRetryBindings(from: runs[ri].planCheckpoint, steps: [old])
             if old.node.parameters["randomSeed"]?.flag == true {
                 // Retry only the failed candidates using this call's already
                 // captured seed. This is not authorization to draw another seed.

@@ -1,3 +1,4 @@
+import DInference
 import Foundation
 
 public struct WorkflowNamedOutput: Codable, Sendable, Equatable, Identifiable {
@@ -125,6 +126,22 @@ public struct WorkflowPlanCheckpoint: Codable, Sendable, Equatable {
     public var modelDefaults: [String: String]?
     /// Optional for legacy checkpoints. Neither field grants access.
     public var installationIDs: [String: UUID]?
+    // Replacing a step on retry must not erase the only binding evidence in
+    // a pre-ID project. These constrain resolution, never confer permission
+    // and are not execution records for the new attempt.
+    var legacyModelReferences: [String: [ModelReference]]?
+
+    mutating func retainRetryBindings(from source: Self?, steps: [WorkflowStepRun]) {
+        installationIDs = source?.installationIDs
+        var evidence = source?.legacyModelReferences ?? [:]
+        for step in steps {
+            guard let key = step.node.parameters["modelID"]?.string, !key.isEmpty, installationIDs?[key] == nil else { continue }
+            for execution in step.executionRecords ?? [] where evidence[key]?.contains(execution.model) != true {
+                evidence[key, default: []].append(execution.model)
+            }
+        }
+        legacyModelReferences = evidence.isEmpty ? nil : evidence
+    }
     public var exportDirectoryIdentity: String?
     /// Optional for old archives. Allocated once before dispatch, never on resume.
     public var batchSeeds: WorkflowBatchSeedSchedule?

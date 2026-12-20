@@ -954,6 +954,49 @@ extension WorkflowModelReadinessTests {
             let run = try #require(quick.state.runs.last)
             #expect(run.installationID == second.rawValue)
             #expect(await fixture.engine.lastModel?.installationID == second.rawValue)
+            let capturedNode = run.draft.node
+            let graph = WorkflowGraph(nodes: [capturedNode])
+            let plan = try WorkflowPlanCompiler().compile(graph)
+            let fromA = try await library.acquire(first)
+            let old = ModelReference(directory: fromA.reference.directory, revision: fromA.reference.revision)
+            await library.release(fromA)
+            let current = try #require(await fixture.engine.lastModel)
+            let legacyB = ModelReference(directory: current.directory, revision: current.revision)
+            let mismatch = "workflow.issue.modelIdentityMismatch"
+            for (id, previous, expected) in [(first.rawValue, nil, mismatch),
+                                             (nil, nil, "modelManagement.multipleFiles"),
+                                             (nil, old, mismatch),
+                                             (nil, legacyB, nil),
+                                             (second.rawValue, nil, nil)] as [(UUID?, ModelReference?, String?)] {
+                let before = await fixture.engine.submissions
+                let service = try owner.makeExplicitOperationServices()
+                var checkpoint = WorkflowPlanCheckpoint(plan: plan)
+                if let id { checkpoint.installationIDs = [adapter.identity: id] }
+                if let previous {
+                    var step = WorkflowStepRun(node: capturedNode, signature: "old")
+                    step.executionRecords = [InferenceExecutionRecord(
+                        request: .init(model: previous, input: .text(.init(prompt: "context"))),
+                        backend: .init(id: "fixture", version: "1", capabilities: [.imageGeneration]), budget: 128)]
+                    checkpoint.records = [.init(address: .init(runID: checkpoint.runID), step: step)]
+                    var retry = WorkflowPlanCheckpoint(plan: plan)
+                    retry.retainRetryBindings(from: checkpoint, steps: [step])
+                    let data = try JSONEncoder().encode(retry)
+                    checkpoint = try JSONDecoder().decode(WorkflowPlanCheckpoint.self, from: data)
+                    #expect(checkpoint.records.isEmpty)
+                    #expect(checkpoint.legacyModelReferences?[adapter.identity] == [previous])
+                }
+                try service.beginPlan(checkpoint: checkpoint)
+                var cause: String?
+                do {
+                    _ = try await service.executeCall(.init(node: capturedNode, stepID: UUID(), inputs: [:], graphID: graph.id))
+                } catch {
+                    cause = WorkflowIssue.presentation(for: error)?.arguments?["causeCode"]
+                }
+                await service.finish()
+                if let expected { #expect(cause == expected) }
+                #expect(await fixture.engine.submissions == before + (expected == nil ? 1 : 0))
+                #expect(await library.snapshot().records.allSatisfy { $0.activeLeaseCount == 0 })
+            }
             let count = await fixture.engine.submissions
             try #require(count > 0 && quick.canRetry(run))
             _ = try await owner.selectWorkflowInstallation(id: first)
