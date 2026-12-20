@@ -145,10 +145,10 @@ struct ChatMessageContent: View {
                             Text(workflowText(language, "partial.reasoning")).font(.caption).foregroundStyle(.secondary)
                             copyReasoningButton(reasoning)
                         }
-                        Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
+                        ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
                     } else {
                         DisclosureGroup(label("reasoning", "思考过程"), isExpanded: $reasoningExpanded) {
-                            Text(reasoning).font(.system(size: CGFloat(displayPreferences.textPointSize))).textSelection(.enabled)
+                            ChatMarkdownView(messageID: message.id, text: reasoning, rawText: reasoning, isStreaming: false)
                             copyReasoningButton(reasoning)
                         }
                     }
@@ -328,10 +328,15 @@ struct ChatSelectableText: NSViewRepresentable {
     let title: String
     let pointSize: CGFloat
 
+    static func readable(_ text: String) -> String {
+        text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+            .replacingOccurrences(of: #"(?m)^#{1,6}[ \t]+"#, with: "", options: .regularExpression)
+    }
+
     var body: some View {
         if !preview.text.isEmpty {
             DisclosureGroup(title, isExpanded: $preview.isExpanded) {
-                ChatSelectableText(text: preview.text, pointSize: pointSize, color: .labelColor, growing: true)
+                ChatSelectableText(text: Self.readable(preview.text), pointSize: pointSize, color: .labelColor, growing: true)
             }
             .padding(WorkbenchDesign.Space.block).modifier(ChatContentBlock())
             .accessibilityIdentifier("chat-live-reasoning")

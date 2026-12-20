@@ -355,7 +355,9 @@ struct ChatMessageNoticeView: View {
                         .foregroundStyle(.primary).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("chat-automatic-search-notice")
                 }
-                let summary = keys.map { workflowText(language, ($0.hasPrefix("phase.") ? "chat." : "chat.clarity.") + $0) }.joined(separator: " · ")
+                let hasTimer = attempt?.status == .running && keys.contains { $0.hasPrefix("phase.") }
+                let visible = hasTimer ? keys.filter { !$0.hasPrefix("phase.") && $0 != "preview" } : keys
+                let summary = visible.map { workflowText(language, ($0.hasPrefix("phase.") ? "chat." : "chat.clarity.") + $0) }.joined(separator: " · ")
                 if let attempt, let end = attempt.languageEnd, end.interrupted {
                     if !emptyNoticeInBubble {
                         Text(PartialOutputPresentation.notice(end,
