@@ -1793,7 +1793,7 @@ public struct WorkflowCanvasView: View {
 
     private func fitNewGraphIfMeasured() {
         guard let pending = camera.pendingFirstFit, pending == viewContext,
-              let width = camera.viewport?.clip.width, let graph = controller.graph,
+              let width = camera.viewport?.surfaceWidth, let graph = controller.graph,
               graph.nodes.allSatisfy({ measuredCardSizes[$0.id] != nil }) else { return }
         fitAllNodes(targetWidth: width, initial: true)
     }
@@ -1812,12 +1812,9 @@ public struct WorkflowCanvasView: View {
             requested: sidebars.requestedWidths(at: width), leading: showInspector, trailing: showLibrary)
         var visible = shell.center.offsetBy(dx: -Self.canvasInset, dy: 0)
         visible.size.height -= WorkbenchDesign.Height.runDock + WorkbenchDesign.Space.edge
-        guard let fitted = WorkflowCanvasFit.view(for: bounds, clip: canvasViewport.clip, visible: visible) else { return }
+        guard let fitted = WorkflowCanvasFit.view(for: bounds, clip: canvasViewport.clip, visible: visible, margin: initial ? 24 : 28) else { return }
         camera.pendingFirstFit = nil
-        let zoom = initial ? max(fitted.zoom, 0.75) : fitted.zoom
-        let center = zoom == fitted.zoom ? fitted.center : CGPoint(
-            x: bounds.minX + (canvasViewport.clip.width / 2 - visible.minX - 28) / zoom,
-            y: bounds.minY + (canvasViewport.clip.height / 2 - visible.minY - 28) / zoom)
+        let (zoom, center) = fitted
         camera.restoringCenter = center
         camera.zoom = zoom
         camera.visibleCenter = center
@@ -1848,11 +1845,12 @@ public struct WorkflowCanvasView: View {
                 }
             }
         }
+        let firstOpen = camera.restoredOwner != ObjectIdentifier(controller)
         camera.restoredOwner = ObjectIdentifier(controller)
-        restoreViewContext(viewContext)
+        restoreViewContext(viewContext, firstOpen: firstOpen)
     }
 
-    private func restoreViewContext(_ context: WorkflowCanvasViewContext) {
+    private func restoreViewContext(_ context: WorkflowCanvasViewContext, firstOpen: Bool = false) {
         camera.context = nil
         camera.pendingFirstFit = nil
         camera.restoringCenter = nil
@@ -1881,6 +1879,8 @@ public struct WorkflowCanvasView: View {
         }
         camera.insertionPoint = camera.visibleCenter
         camera.context = context
+        if firstOpen, controller.graph?.nodes.isEmpty == false { camera.pendingFirstFit = context }
+        fitNewGraphIfMeasured()
         // A graph switch can complete without any scrolling or selection event.
         // Preserve the saved zoom and center while navigation settles.
         if camera.restoredOwner == ObjectIdentifier(controller), context == viewContext,
@@ -2405,6 +2405,10 @@ private struct WorkflowNodeInspector: View {
             .buttonStyle(WorkbenchRowButtonStyle())
             .accessibilityIdentifier("canvas-technical-toggle")
             if showTechnical {
+                if let identity = model.identity {
+                    WorkflowModelPreparationView(identity: identity,
+                        fallbackReady: model.selection?.blocker == nil && modelReadiness[identity] == .available)
+                }
                 WorkflowTechnicalDetails(value: node.id.uuidString + "\n" + node.operationID + "\n" + String(node.definitionVersion) + "\n" + String(describing: node.parameters) + "\n" + String(describing: node.assetReference) + "\n" + String(describing: node.control))
                 WorkflowMetadataRow(workflowText(languageStore, "workflow.metadata.operation"),
                                     node.operationID)

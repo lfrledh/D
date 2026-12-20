@@ -68,7 +68,8 @@ import SwiftUI
         VStack(alignment:.leading,spacing:8) {
             HStack {
                 Text(text("plan")).font(.headline)
-                Text(draft.graph.nodes.first { $0.id == draft.target }?.title ?? text("missing")).lineLimit(2)
+                Text(draft.mode == 0 ? workflowText(language, "workflow.plan.through",
+                    arguments: ["node": name(draft.target)]) : name(draft.target)).lineLimit(2)
                 Spacer()
                 Button(text("close"),systemImage:"xmark",action:close)
             }
@@ -125,7 +126,7 @@ import SwiftUI
                     }
                     Text(options.batch ? text("batchFresh") : draft.mode == 0 ? text("reuseNote") : draft.mode == 1 ? text("singleNote") : text("boundaryNote"))
                         .font(.callout).foregroundStyle(.secondary)
-                    Text(workflowText(language, "workflow.dock.range." + String(draft.mode))).font(.subheadline)
+                    if draft.mode != 0 { Text(workflowText(language, "workflow.dock.range." + String(draft.mode))).font(.subheadline) }
                     if draft.mode >= 1 || options.batch {
                         ForEach(Array(draft.slice.boundaries.enumerated()),id:\.offset) { _,boundary in boundaryPicker(boundary) }
                     }

@@ -183,7 +183,8 @@ private struct WorkflowModelPreparationCellView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.chatDisplayPreferences) private var preferences
     var body: some View {
-        if let value = cell.value {
+        if let value = cell.value, nodeID == nil ||
+            value.displayPhase(ready: fallbackReady, hasExplicitInstallation: hasExplicitInstallation) != "registered" {
             VStack(alignment: .leading, spacing: 3 * scale) {
                 Text(workflowText(language, "workflow.preparation." + value.displayPhase(ready: fallbackReady, hasExplicitInstallation: hasExplicitInstallation)))
                 if let completed = value.completed, let total = value.total, total > 0 {

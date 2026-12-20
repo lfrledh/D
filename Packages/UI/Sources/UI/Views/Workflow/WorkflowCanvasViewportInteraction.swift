@@ -48,10 +48,10 @@ enum WorkflowCanvasFit {
         return display.offsetBy(dx: -geometry.translation.width, dy: -geometry.translation.height)
     }
 
-    static func view(for bounds: CGRect, clip: CGSize, visible: CGRect)
+    static func view(for bounds: CGRect, clip: CGSize, visible: CGRect, margin: CGFloat = 28)
         -> (zoom: CGFloat, center: CGPoint)? {
         let area = visible.intersection(CGRect(origin: .zero, size: clip))
-        guard !area.isEmpty, let fit = view(for: bounds, viewport: area.size) else { return nil }
+        guard !area.isEmpty, let fit = view(for: bounds, viewport: area.size, margin: margin) else { return nil }
         // Navigation targets the full clip's center. Offset in graph coordinates
         // so the cards themselves land at the center of the unobscured area.
         return (fit.zoom, CGPoint(

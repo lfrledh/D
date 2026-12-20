@@ -139,6 +139,8 @@ struct ContainerProjectionIdentity: Equatable {
     fileprivate var projectedIdentity: ContainerProjectionIdentity?
     var playback = WorkflowContainerPlayback()
     var collectionLocation: WorkflowLibraryContext?
+    var collecting = false
+    var savedSelection: [String] = []
     var expanded = false
     static func submissionSnapshot(displayed: WorkflowContainerSnapshot, fresh: WorkflowContainerSnapshot) throws -> WorkflowContainerSnapshot {
         guard displayed.projectID == fresh.projectID, displayed.instanceID == fresh.instanceID,
@@ -235,6 +237,11 @@ struct ContainerProjectionIdentity: Equatable {
     }
     // The two container nodes that accept a collection rule also own the Candidates submenu.
     // Static source containers keep their existing actions directly in the node menu.
+    private var projectAsset: Bool { node.assetReference != nil }
+    private var selectionSaved: Bool {
+        presentation.collectionLocation?.isCurrent(in: controller) == true &&
+            presentation.savedSelection == chosen.map(\.id)
+    }
     private var supportsCandidateCollection: Bool {
         [WorkflowAssetContainer.filterID, WorkflowAssetContainer.previewID].contains(node.operationID)
     }
@@ -253,16 +260,16 @@ struct ContainerProjectionIdentity: Equatable {
         if supportsCandidateCollection {
             WorkbenchMenuAction(t("selectAll")) { selectAll() }.disabled(review && !mutable)
         }
-        WorkbenchMenuAction(t("invert")) { selectAll(invert: true) }.disabled(review && !mutable)
+        if !projectAsset { WorkbenchMenuAction(t("invert")) { selectAll(invert: true) }.disabled(review && !mutable) }
         if supportsCandidateCollection {
             WorkbenchMenuAction(t("clear")) { selectAll(clear: true) }.disabled(review && !mutable)
         }
         WorkbenchMenuDivider()
         if supportsCandidateCollection {
             WorkbenchMenuAction(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }
-                .disabled(chosen.isEmpty).help(t("library.add.help"))
+                .disabled(chosen.isEmpty || presentation.collecting || selectionSaved).help(t("library.add.help"))
         }
-        WorkbenchMenuAction(CommonText.saveAllToProjectAssetLibrary.text(language)) { collect(rows) }.disabled(rows.isEmpty)
+        if !projectAsset { WorkbenchMenuAction(CommonText.saveAllToProjectAssetLibrary.text(language)) { collect(rows) }.disabled(rows.isEmpty || presentation.collecting) }
         WorkbenchMenuAction(CommonText.showInProjectAssetLibrary.text(language)) { showInLibrary(chosen.isEmpty ? rows : chosen) }.disabled(rows.isEmpty || navigation == nil)
         if let item = rows.first(where: { $0.id == currentItem }), let call = sourceCall(item) {
             WorkbenchMenuAction(CommonText.showSourceOnCanvas.text(language)) { navigation?.source(call) }
@@ -383,12 +390,6 @@ struct ContainerProjectionIdentity: Equatable {
                 }
                 Button(t("retryCollection")) { Task { await retryCollection() } }.workflowNodeControl(node.id)
             }
-            if let location = presentation.collectionLocation, location.isCurrent(in: controller) {
-                HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
-                    guard location.isCurrent(in: controller) else { error = .init("Container target changed.", code: "container.stale"); return }
-                    navigation?.reveal(location)
-                }.workflowNodeControl(node.id) }
-            }
             if let error { WorkbenchIssueText(raw: error.reason, key: error.code, arguments: error.arguments ?? [:]).foregroundStyle(.red) }
             WorkbenchScrollView {
                 if compactNode && review {
@@ -424,7 +425,7 @@ struct ContainerProjectionIdentity: Equatable {
                     }
                     .buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).disabled(continueDisabled).help(continueHelp).workflowNodeControl(node.id)
                 }.padding(.leading, WorkbenchDesign.Space.iconLabelGap * scale).frame(height: WorkbenchDesign.Control.rowControl * scale)
-            } else {
+            } else if !projectAsset {
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
                     Button(t("selectAll")) { selectAll() }.workflowNodeControl(node.id).disabled(review && !mutable)
                     Button(t("clear")) { selectAll(clear: true) }.workflowNodeControl(node.id).disabled(review && !mutable)
@@ -433,7 +434,7 @@ struct ContainerProjectionIdentity: Equatable {
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
-                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.workflowNodeControl(node.id).disabled(chosen.isEmpty)
+                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.workflowNodeControl(node.id).disabled(chosen.isEmpty || presentation.collecting || selectionSaved)
                         .buttonStyle(WorkbenchGlassButtonStyle())
                         .help(t("library.add.help"))
                     Spacer(minLength: 0)
@@ -443,6 +444,16 @@ struct ContainerProjectionIdentity: Equatable {
                             .help(continueHelp)
                     }
                 }
+            }
+            if !projectAsset {
+                ZStack {
+                    if let location = presentation.collectionLocation, location.isCurrent(in: controller) {
+                        HStack { Text(CommonText.savedToProjectAssetLibrary.text(language)).font(.caption).foregroundStyle(.secondary); Button(CommonText.showInProjectAssetLibrary.text(language)) {
+                            guard location.isCurrent(in: controller) else { error = .init("Container target changed.", code: "container.stale"); return }
+                            navigation?.reveal(location)
+                        }.workflowNodeControl(node.id) }
+                    }
+                }.lineLimit(1).frame(height: 20 * scale)
             }
         }.font(.system(size: 11 * scale))
             .padding((compactNode ? WorkbenchDesign.Space.inset : WorkbenchDesign.Space.contentInset) * scale).frame(height: max(190, height) * scale)
@@ -567,19 +578,21 @@ struct ContainerProjectionIdentity: Equatable {
     private func row(_ item: ContainerItem) -> some View {
         let shape = WorkbenchControlShape.rounded(6 * scale)
         return HStack(alignment: .top, spacing: 6 * scale) {
-            Button { toggle(item) } label: {
-                Image(systemName: selected(item) ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
-            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
-                .workflowNodeControl(node.id)
-                .accessibilityRepresentation {
-                    Toggle(name(item), isOn: Binding(
-                        get: { selected(item) },
-                        set: { value in if value != selected(item) { toggle(item) } }
-                    ))
-                    .accessibilityIdentifier("container-select-" + item.id)
-                }
-                .disabled(item.value == nil || item.failure != nil || (review && (!mutable || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true)))
+            if !projectAsset {
+                Button { toggle(item) } label: {
+                    Image(systemName: selected(item) ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 16 * scale)).frame(width: 28 * scale, height: 28 * scale)
+                }.buttonStyle(WorkbenchChromeButtonStyle(shape: .rectangle))
+                    .workflowNodeControl(node.id)
+                    .accessibilityRepresentation {
+                        Toggle(name(item), isOn: Binding(
+                            get: { selected(item) },
+                            set: { value in if value != selected(item) { toggle(item) } }
+                        ))
+                        .accessibilityIdentifier("container-select-" + item.id)
+                    }
+                    .disabled(item.value == nil || item.failure != nil || (review && (!mutable || item.record.map { !controller.canEditContainerCall(.init(address: $0.address, stepID: $0.id)) } == true)))
+            }
             VStack(alignment: .leading, spacing: 5 * scale) {
                 if compactNode {
                     Text(name(item)).fontWeight(.medium).lineLimit(2)
@@ -806,8 +819,18 @@ struct ContainerProjectionIdentity: Equatable {
         var seen = Set<String>()
         let sources = items.compactMap(\.source).filter { seen.insert($0.key).inserted }
         let location = WorkflowLibraryContext(controller: controller, source: .sources(sources), name: displayTitle)
-        presentation.collectionLocation = nil; error = nil
-        Task { do { try await controller.setCollected(sources, collected: true, owner: owner); presentation.collectionLocation = location } catch { self.error = .init(presenting: error, fallbackCode: "container.issue.actionFailed") } }
+        guard !projectAsset, !presentation.collecting, !sources.isEmpty else { return }
+        presentation.collecting = true
+        error = nil
+        Task {
+            defer { presentation.collecting = false }
+            do {
+                try await controller.setCollected(sources, collected: true, owner: owner)
+                guard location.isCurrent(in: controller) else { return }
+                presentation.savedSelection = items.map(\.id)
+                presentation.collectionLocation = location
+            } catch { self.error = .init(presenting: error, fallbackCode: "container.issue.actionFailed") }
+        }
     }
     private func open(_ item: ContainerItem) {
         guard let model, let value = item.value, model.projectSession.workflow === controller else { return }

@@ -14,6 +14,7 @@ struct WorkflowNodeActivityView: View {
     let nodeID: UUID
     let graphID: UUID
     var scale: CGFloat = 1
+    var showsElapsed = true
     @Environment(\.dLanguageStore) private var language
     var body: some View {
         if let value = state.current, value.nodeID == nodeID, value.graphID == graphID {
@@ -28,7 +29,9 @@ struct WorkflowNodeActivityView: View {
                     }
                 }
                 else if let progress = value.progress { Text(progress).lineLimit(2) }
-                Text(workspaceText(language, "callElapsed") + String(format: " %.1f s", value.elapsedSeconds)).monospacedDigit()
+                if showsElapsed && value.elapsedSeconds >= 0.2 {
+                    Text(workspaceText(language, "callElapsed") + String(format: " %.1f s", value.elapsedSeconds)).monospacedDigit()
+                }
             }.font(.system(size: 10 * scale)).foregroundStyle(.secondary).allowsHitTesting(false)
         }
     }

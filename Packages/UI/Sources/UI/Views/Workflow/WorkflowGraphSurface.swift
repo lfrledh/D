@@ -1641,10 +1641,11 @@ private struct WorkflowNodeCard: View {
             if !collapsed {
                 VStack(alignment: .leading, spacing: 5 * scale) {
                     if runTarget {
-                        Label(workflowText(languageStore, "semantics.nextRunTarget"), systemImage: "flag.fill")
-                            .font(.system(size: 10 * scale)).foregroundStyle(.tint).allowsHitTesting(false)
+                        Image(systemName: "flag.fill").font(.system(size: 10 * scale)).foregroundStyle(.tint)
+                            .help(workflowText(languageStore, "semantics.nextRunTarget"))
+                            .accessibilityLabel(workflowText(languageStore, "semantics.nextRunTarget"))
                     }
-                    WorkflowNodeActivityView(state: controller.services.activity, nodeID: node.id, graphID: graph.id, scale: scale)
+                    WorkflowNodeActivityView(state: controller.services.activity, nodeID: node.id, graphID: graph.id, scale: scale, showsElapsed: !isContainer)
                     WorkflowModelPreparationView(identity: modelIdentity, scale: scale,
                         fallbackReady: controller.modelSelection(for: node)?.blocker == nil && modelReadiness[modelIdentity] == .available,
                         onPrepare: !collapsed && downloadEntry != nil && prepareNode != nil ? {

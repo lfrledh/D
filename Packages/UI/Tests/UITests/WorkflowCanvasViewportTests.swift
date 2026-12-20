@@ -483,6 +483,8 @@ struct WorkflowCanvasViewportTests {
                                    y: clip.height/2 + (bounds.minY - fit.center.y) * fit.zoom,
                                    width: bounds.width * fit.zoom, height: bounds.height * fit.zoom)
             #expect(visible.insetBy(dx: 27.99, dy: 27.99).contains(projected))
+            let initial = try #require(WorkflowCanvasFit.view(for: bounds, clip: clip, visible: visible, margin: 24))
+            #expect(abs(initial.zoom - min((visible.width - 48) / bounds.width, (visible.height - 48) / bounds.height)) < 0.001)
             #expect(abs(projected.midX - visible.midX) < 0.01)
             #expect(abs(projected.midY - visible.midY) < 0.01)
         }
