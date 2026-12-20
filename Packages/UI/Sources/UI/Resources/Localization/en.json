@@ -2073,7 +2073,6 @@
     "baseline02.library.registered": "Registered entries",
     "baseline02.library.logicalObjects": "logical objects",
     "library.filter.matchCount": "Showing {count} of {total} items with the current scope and filters.",
-    "baseline02.library.locations": "Result locations",
     "baseline02.library.removeCondition": "Remove this filter only; object tags are unchanged",
     "canvas.library.unavailableTags": "Shared tags unavailable; legacy records remain read only.",
     "canvas.assets.unavailableTags": "Shared tags unavailable; legacy records remain read only.",

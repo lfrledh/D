@@ -1382,7 +1382,7 @@ public struct SharedLibraryBrowser: View {
                 if selectingQuickModel {
                     Text(kindName(.model)).font(.caption)
                 } else {
-                WorkbenchMenu(onCollect != nil && (scope == .all || scope == .assets(.all)) ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle) {
+                WorkbenchMenu(scope != .all ? workflowText(language, "baseline02.library.folders") : (onCollect != nil ? workflowText(language, state.collectedOnly ? "container.library.collected" : "container.library.all") : scopeTitle)) {
                     if onCollect != nil {
                         WorkbenchMenuAction(CommonText.savedToProjectAssetLibrary.text(language)) { state.collectedOnly = true; selectScope(.all) }
                         WorkbenchMenuAction(workflowText(language, "container.library.all")) { state.collectedOnly = false; selectScope(.all) }
@@ -1419,7 +1419,7 @@ public struct SharedLibraryBrowser: View {
                 }
             }
             if query.scope != nil || query.properties?.isEmpty == false {
-                SharedLibraryPropertySummary(query: Binding(get: { query }, set: { query = $0 }), items: entries.map(\.item), context: queryContext, store: store, fixedScopeDescription: scopeTitle)
+                SharedLibraryPropertySummary(query: Binding(get: { query }, set: { query = $0 }), items: entries.map(\.item), context: queryContext, store: store, fixedScopeDescription: scopeTitle, showsFixedScope: scope == .all)
             }
             if query.textTagCombination == .any { Text(word("logicAnyBadge", "文字或标签任一符合")).font(.caption.weight(.semibold)).foregroundStyle(.tint) }
             if hasSearchTokens { ScrollView(.horizontal) {
@@ -1457,9 +1457,9 @@ public struct SharedLibraryBrowser: View {
                     Text(metadataText(language, "countUnavailable")).font(.caption2)
                 } else {
                     let count = visible.count, total = entries.count
-                    Text("\(count)/\(total) " + word("locations", "结果位置")).font(.caption2).foregroundStyle(.secondary)
-                        .help(workflowText(language, "library.filter.matchCount",
-                            arguments: ["count": String(count), "total": String(total)]))
+                    Text(workflowText(language, "library.filter.matchCount",
+                        arguments: ["count": String(count), "total": String(total)]))
+                        .font(.caption2).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 WorkbenchFeatureGuideButton(store: featureHelp)

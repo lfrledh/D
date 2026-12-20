@@ -2075,7 +2075,6 @@
     "baseline02.library.registered": "已登记条目",
     "baseline02.library.logicalObjects": "逻辑对象",
     "library.filter.matchCount": "当前范围和筛选条件下显示 {count} 项，共 {total} 项。",
-    "baseline02.library.locations": "结果位置",
     "baseline02.library.removeCondition": "仅移除检索条件，不改变对象标签",
     "canvas.library.unavailableTags": "共享标签库不可用，旧记录只读保留。",
     "canvas.assets.unavailableTags": "共享标签库不可用，旧记录只读保留。",

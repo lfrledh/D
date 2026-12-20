@@ -82,6 +82,7 @@ struct SharedLibraryPropertySummary: View {
     let context: SharedLibraryQueryContext
     var store: SharedLibraryStore? = nil
     var fixedScopeDescription: String? = nil
+    var showsFixedScope = true
     @Environment(\.dLanguageStore) private var language
     private func t(_ key: String, _ zh: String = "", _ en: String = "") -> String { metadataText(language, key, zh, en) }
     private var p: SharedLibraryPropertyQuery {
@@ -98,7 +99,7 @@ struct SharedLibraryPropertySummary: View {
                 if !items.contains(where: { $0.assetFacts?.matches(scope: scope, properties: nil, context: context) == true }) {
                     Text(t("unavailableScope")).foregroundStyle(.orange)
                 }
-            } else { Text(fixedScopeDescription ?? t("registeredScope")).foregroundStyle(.secondary) }
+            } else if showsFixedScope { Text(fixedScopeDescription ?? t("registeredScope")).foregroundStyle(.secondary) }
             if let favorite = p.favorite { remove(favorite ? t("onlyFavorite") : t("notFavorite")) { p.favorite = nil } }
             if let width = p.width { remove(t("width") + ": " + rangeLabel(width)) { p.width = nil } }
             if let height = p.height { remove(t("height") + ": " + rangeLabel(height)) { p.height = nil } }
