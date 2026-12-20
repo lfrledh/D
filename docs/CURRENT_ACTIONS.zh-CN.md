@@ -1,12 +1,12 @@
 # 当前行动与接手点
 
-## 当前任务 · D-1.0-NONVISUAL-R5.1
+## 当前交付 · D-1.0-NONVISUAL-R5.1
 
-2026-12-20 · **用户已批准两项优先级连续完成。** 仓库 `lfrledh/D`，仅开发线 `codex/ui-consolidated-20261020`。上轮独立审计基线 `f8638b0c6378832be587cfe0fb96fcff16cb6b48`。交接提交见用户提示词。新任务使用完整 ID 和规格 1.0，不沿用旧 R5 任务里同名的规格号。
+2026-12-20 · **等待独立后端验收。** 仅 `codex/ui-consolidated-20261020`。从 `8ef25f54828f2847a9dfc30494928bd99fb79127` 接续，产品 `461e0a8781b4a1db88ebcb2fa63a2757268a3e90`。普通开发签名包 `2026.12.20-1451` 在 `D-Development/AgentTrials/D-REL-01/run-20261220-nonvisual-r51/candidates/461e0a8781b4a1db88ebcb2fa63a2757268a3e90/D.app`，同目录有 Archive。独立沙盒，保留原关联和下方 R5 普通包 F。
 
-先读 [R5.1 收尾计划](tasks/D-1.0-nonvisual-r5.1.zh-CN.md)、[逐项验收表](tasks/D-1.0-nonvisual-r5.1-results.zh-CN.md) 和[独立审计实验](investigations/D-1.0-NONVISUAL-R5.1/README.md)。A、B 先复验多聊天冲突和同路径换盘，复现才修。C 必须完成模型资料、引擎编号和停供检查，并加入自动测试。D 对最终候选复验，回填清单并交回独立验收。单项受阻时继续其余工作。
+[计划](tasks/D-1.0-nonvisual-r5.1.zh-CN.md) · [24 项结果、复核方法和实测边界](tasks/D-1.0-nonvisual-r5.1-results.zh-CN.md) · [审计实验](investigations/D-1.0-NONVISUAL-R5.1/README.md)。冲突时分别备份改动的对话，全部核验后才允许重新载入。模型执行及重试核对安装身份。修前 current 九处差异已消除，20–23 项目录分别验证，正式仍为 20 项。精确双会话冲突用组件，真实换卷用两个专属 APFS 映像和计数引擎。普通包另验冲突恢复、实模运行、旧库只读重选及转图保留原稿。
 
-单台 Mac 串行使用，保护下方普通包 F、旧候选、个人改动、真实项目和模型库。仅在隔离样例中模拟故障。不清盘、不新增正式模型、不改默认思考、不推 main、不发布。暂存前端事项，独立验收通过后由用户转交 Claude。
+不改变思考默认、个人设置、main 或发布状态。R5 的启动性能、语言宿主、断网、干净机器及原标识升级缺口见下。前端仍由用户在独立验收后决定移交。
 
 ## 历史交付 · D-1.0-NONVISUAL-R5
 
