@@ -369,6 +369,29 @@ struct ChatReadingPoint {
         var isAligned: Bool { abs(offset) <= 0.5 }
     }
 
+    /// A collapsing live thought can leave the old clip outside the new document.
+    /// Never force layout while SwiftUI is replacing the lazy rows.
+    func constrain(sessionID: UUID, answer: UUID? = nil) -> Bool {
+        let target = answer.flatMap { entries[Key(sessionID: sessionID, messageID: $0)]?.view }
+        let view = target ?? entries.first(where: {
+            $0.key.sessionID == sessionID && $0.value.view?.window != nil &&
+                $0.value.view?.isHiddenOrHasHiddenAncestor == false
+        })?.value.view
+        guard let view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
+              let scroll = view.enclosingScrollView else { return false }
+        let clip = scroll.contentView
+        if target != nil, view.bounds.height > 0 {
+            _ = align(offset: -clip.bounds.height / 3, rect: view.convert(view.bounds, to: nil), in: scroll)
+            return true
+        }
+        let point = clip.constrainBoundsRect(clip.bounds).origin
+        if abs(point.y - clip.bounds.origin.y) > 0.5 {
+            clip.scroll(to: point)
+            scroll.reflectScrolledClipView(clip)
+        }
+        return false
+    }
+
     /// Reports geometry before correction so a later layout can confirm that the
     /// explicit search stayed aligned, rather than treating a scroll call as success.
     func alignTop(messageID: UUID, sessionID: UUID, layoutIfNeeded: Bool = true) -> TopAlignment? {
@@ -1374,6 +1397,13 @@ struct ChatWorkbenchView: View {
                         followsBottom = false
                         pendingBottomScroll = nil
                     }
+                    if !userScrollingTranscript && !followsBottom && (current.offset < -1 || current.distanceToBottom < -1) {
+                        DispatchQueue.main.async {
+                            guard workspaceVisible, !userScrollingTranscript, !followsBottom,
+                                  chat.state.selectedSessionID == session.id else { return }
+                            _ = readingMarkers.constrain(sessionID: session.id)
+                        }
+                    }
                     traceScroll("geometry", session: session, position: current)
                     saveScrollState(for: session.id)
                 }
@@ -1386,7 +1416,17 @@ struct ChatWorkbenchView: View {
                 .onChange(of: transcriptRevision(session)) { previous, _ in
                     guard previous.hasPrefix(session.id.uuidString + ":"),
                           scrollRestoration?.sessionID != session.id else { return }
-                    if followsBottom {
+                    if followsBottom, !userScrollingTranscript, searchJump == nil,
+                       let latest = session.attempts.last, latest.assistantMessageID == session.selectedLeafID,
+                       previous.hasPrefix("\(session.id):\(latest.assistantMessageID):"),
+                       previous.hasSuffix(":\(ChatAttempt.Status.running.rawValue)"), latest.status != .running,
+                       ChatThoughtPreview.visibleReasoning(latest.response?.reasoningText) != nil,
+                       latest.response?.finalText?.isEmpty == false {
+                        // A saving → completed notification must not move this answer a second time.
+                        followsBottom = false
+                        hasNewContent = false
+                        revealAnswer(latest.assistantMessageID, in: session.id, using: scrollProxy)
+                    } else if followsBottom {
                         traceScroll("scroll:auto-bottom", session: session, target: "bottom")
                         scrollToLastMessage(in: session, using: scrollProxy)
                     } else {
@@ -1491,6 +1531,7 @@ struct ChatWorkbenchView: View {
                             scrollRestoration = nil; searchJump = nil
                             followsBottom = true; hasNewContent = false
                             saveScrollState(for: session.id)
+                            _ = readingMarkers.constrain(sessionID: session.id)
                             traceScroll("scroll:manual-bottom", session: session, target: "bottom")
                             scrollToLastMessage(in: session, using: scrollProxy)
                         }.padding(12).accessibilityIdentifier("chat-bottom-button")
@@ -1504,6 +1545,20 @@ struct ChatWorkbenchView: View {
     private func transcriptRevision(_ session: ChatSession) -> String {
         let latest = session.attempts.last
         return "\(session.id):\(session.selectedLeafID?.uuidString ?? ""):\(session.messages.count):\(latest?.rawText.utf8.count ?? 0):\(latest?.status.rawValue ?? "")"
+    }
+
+    private func revealAnswer(_ leaf: UUID, in session: UUID, using proxy: ScrollViewProxy) {
+        let ticket = UUID()
+        pendingBottomScroll = ticket
+        DispatchQueue.main.async {
+            guard pendingBottomScroll == ticket else { return }
+            pendingBottomScroll = nil
+            guard workspaceVisible, !userScrollingTranscript, searchJump == nil, scrollRestoration == nil,
+                  chat.state.selectedSessionID == session, chat.selectedSession?.selectedLeafID == leaf else { return }
+            if !readingMarkers.constrain(sessionID: session, answer: leaf) {
+                proxy.scrollTo(leaf, anchor: .top)
+            }
+        }
     }
 
     private func scrollToLastMessage(in session: ChatSession, using proxy: ScrollViewProxy) {

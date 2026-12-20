@@ -53,6 +53,7 @@ private actor ChatPresentationGatedStreamEngine: InferenceEngine {
             })
     }
     func emit(_ text: String) { continuation?.yield(.textDelta(text)) }
+    func think(_ text: String) { continuation?.yield(.textPartial(raw: text, reasoning: text, text: "")) }
     private func cancel() { cancellationSeen = true; continuation?.finish() }
     private func waitForDrain() async {
         if drained { return }
@@ -1281,6 +1282,80 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         #expect(chat.selectedSession?.attempts == session.attempts)
         #expect(chat.selectedSession?.messages.count == 5)
+        try await chat.flush()
+        try await close(store, root: root)
+    }
+
+    @Test(.serialized, arguments: [false, true])
+    func completedThoughtKeepsAnswerOrEarlierReadingPosition(readingHistory: Bool) async throws {
+        var session = ChatSession(title: "Thought transition")
+        session.configuration = try node()
+        session.draft = "Design a poster"
+        for index in 0..<2 {
+            session.messages.append(.init(parentID: session.messages.last?.id,
+                role: index == 0 ? .user : .assistant, text: String(repeating: "Earlier line \(index).\n", count: 18),
+                importedSource: .init(format: ChatInterchange.sourceFormat, version: ChatInterchange.sourceVersion,
+                    sourceSHA256: String(repeating: "a", count: 64), sourceIndex: index)))
+        }
+        session.selectedLeafID = session.messages.last?.id
+        var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
+        let engine = ChatPresentationGatedStreamEngine()
+        let (chat, model, store, root) = try await fixture(state, engine: engine)
+        var rectangles: [String: CGRect] = [:]
+        let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
+            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {}, initiallyFollowsBottom: !readingHistory)
+            .observingLayout { rectangles[$0] = $1 })
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 1080, height: 612),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        func settle() async throws {
+            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        }
+        try await settle()
+        try await chat.send(sessionID: session.id)
+        for _ in 0..<100 where await engine.submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        let thought = String(repeating: "先看画面再考虑标题。", count: 600)
+        let answer = "First answer line\n" + String(repeating: "A night sky over a reading club.\n", count: 40)
+        await engine.think(thought)
+        try await settle()
+        #expect(chat.thoughtPreview.text == thought)
+        let leaf = try #require(chat.selectedSession?.selectedLeafID)
+        let earlier = "message-\(session.messages[0].id.uuidString)"
+        func frame(_ name: String) throws -> CGFloat {
+            host.layoutSubtreeIfNeeded()
+            if let path = ProcessInfo.processInfo.environment["D_CHAT_PRESENTATION_EVIDENCE"],
+               ProcessInfo.processInfo.environment["D_START02_CAPTURE_WINDOW"] == "1" {
+                window.displayIfNeeded()
+                CATransaction.flush()
+                let capture = Process()
+                capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                capture.arguments = ["-x", "-o", "-l\(window.windowNumber)",
+                    path + "/thought-\(readingHistory)-\(name).png"]
+                try capture.run()
+                capture.waitUntilExit()
+                #expect(capture.terminationStatus == 0)
+            }
+            let viewport = try #require(rectangles["transcript"])
+            let target = readingHistory ? earlier : "original-version-\(leaf.uuidString)"
+            let row = try #require(rectangles[target])
+            print("THOUGHT_FRAME \(readingHistory) \(name) row \(row) viewport \(viewport)")
+            #expect(row.intersects(viewport))
+            if !readingHistory && name != "before" {
+                #expect(row.minY >= viewport.minY - 1 && row.minY < viewport.maxY - 12)
+            }
+            return row.minY
+        }
+        let before = try frame("before")
+        await engine.drain(response: .init(rawText: thought + "</think>" + answer,
+            reasoningText: thought, finalText: answer, finishReason: .stop))
+        await chat.waitForCompletion()
+        let start = ContinuousClock.now
+        let first = try frame("first")
+        try await Task.sleep(until: start + .milliseconds(500), clock: .continuous)
+        let later = try frame("settled")
+        if readingHistory { #expect(abs(first - before) < 1 && abs(later - before) < 1) }
         try await chat.flush()
         try await close(store, root: root)
     }
