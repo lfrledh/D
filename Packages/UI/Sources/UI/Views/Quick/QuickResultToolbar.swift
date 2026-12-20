@@ -10,6 +10,9 @@ struct QuickResultToolbar: View {
     let step: (Int) -> Void
     let details: () -> Void
     let export: () -> Void
+    let collected: Bool
+    let saving: Bool
+    let save: () -> Void
     let continueInWorkflow: () -> Void
 
     @State private var commandScope = WorkbenchCommandScope()
@@ -29,19 +32,24 @@ struct QuickResultToolbar: View {
             HStack(spacing: WorkbenchDesign.Space.gap) {
                 navigation
                 if let mediaZoom { scaling(mediaZoom) }
+                projectActions
                 actions
-            }
-            .fixedSize()
-
-            if let mediaZoom {
-                VStack(spacing: WorkbenchDesign.Space.gap) {
-                    HStack(spacing: WorkbenchDesign.Space.gap) {
-                        navigation
-                        scaling(mediaZoom)
-                    }
-                    actions
+            }.fixedSize()
+            VStack(spacing: WorkbenchDesign.Space.gap) {
+                HStack(spacing: WorkbenchDesign.Space.gap) {
+                    navigation
+                    if let mediaZoom { scaling(mediaZoom) }
                 }
-                .fixedSize()
+                HStack(spacing: WorkbenchDesign.Space.gap) { projectActions; actions }
+            }.fixedSize()
+            VStack(spacing: WorkbenchDesign.Space.gap) {
+                HStack(spacing: WorkbenchDesign.Space.gap) {
+                    navigation
+                    if let mediaZoom { scaling(mediaZoom) }
+                    else { actions }
+                }
+                projectActions
+                if mediaZoom != nil { actions }
             }
         }
         .environment(\.workbenchSurfaceGroup, "quick-artwork:\(ObjectIdentifier(commandScope))")
@@ -54,11 +62,11 @@ struct QuickResultToolbar: View {
         let previous = isAudio ? audioText("previous") : workflowText(language, "refinement.quick.previousResult")
         let next = isAudio ? audioText("next") : workflowText(language, "refinement.quick.nextResult")
         return group("quick-artwork-navigation", label: workflowText(language, "refinement.quick.resultsAndCandidates")) {
-            iconButton(previous, symbol: "chevron.left", id: "quick-artwork-previous", shortcut: "←",
+            iconButton(previous, symbol: "chevron.left", id: "quick-artwork-previous",
                        enabled: hasPrevious) { step(-1) }
             fixedNumber("\(count == 0 ? 0 : index + 1) / \(count)", template: "\(count) / \(count)",
                         size: WorkbenchDesign.Font.body, inset: WorkbenchDesign.Space.compactInset, color: palette.foregroundColor)
-            iconButton(next, symbol: "chevron.right", id: "quick-artwork-next", shortcut: "→",
+            iconButton(next, symbol: "chevron.right", id: "quick-artwork-next",
                        enabled: hasNext) { step(1) }
         }
     }
@@ -67,16 +75,27 @@ struct QuickResultToolbar: View {
         let percentage = Int((QuickMediaZoom.clamped(zoom.wrappedValue) * 100).rounded())
         return group("quick-artwork-zoom", label: consistencyText(language, "remaining.zoom")) {
             iconButton(workflowText(language, "refinement.quick.media.zoomOut"), symbol: "minus",
-                       id: "quick-media-zoom-out", shortcut: "⌘−") { adjustZoom(zoom, by: 1 / QuickMediaZoom.step) }
+                       id: "quick-media-zoom-out") { adjustZoom(zoom, by: 1 / QuickMediaZoom.step) }
             fixedNumber(WorkbenchDisplayFormat.percent(percentage, language: language),
                         template: WorkbenchDisplayFormat.percent(1200, language: language),
                         size: WorkbenchDesign.Font.caption, inset: WorkbenchDesign.Space.segmentGap, color: palette.secondaryColor)
             iconButton(workflowText(language, "refinement.quick.media.zoomIn"), symbol: "plus",
-                       id: "quick-media-zoom-in", shortcut: "⌘+") { adjustZoom(zoom, by: QuickMediaZoom.step) }
+                       id: "quick-media-zoom-in") { adjustZoom(zoom, by: QuickMediaZoom.step) }
             iconButton(fitLabel, symbol: "arrow.up.left.and.arrow.down.right", id: "quick-media-fit") {
                 zoom.wrappedValue = QuickMediaZoom.fit
             }
         }
+    }
+
+    private var projectActions: some View {
+        let title = workflowText(language, collected ? "quick.result.inProject" : "quick.result.saveProject")
+        let next = workflowText(language, "quick.result.continueWorkflow")
+        return group("quick-artwork-project", label: title) {
+            Button(title, action: save).disabled(saving)
+                .accessibilityIdentifier("quick-artwork-save-project")
+            Button(next, action: continueInWorkflow)
+                .accessibilityIdentifier("quick-artwork-continue")
+        }.font(.system(size: WorkbenchDesign.Font.body * typeScale))
     }
 
     private var actions: some View {
@@ -86,9 +105,7 @@ struct QuickResultToolbar: View {
             iconButton(detailsTitle, symbol: "info.circle", id: "quick-artwork-details", action: details)
             // The parent Export command owns Shift-Command-E.
             iconButton(CommonText.export.text(language), symbol: "square.and.arrow.up",
-                       id: "quick-artwork-export", shortcut: "⇧⌘E", action: export)
-            iconButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up",
-                       id: "quick-artwork-continue", action: continueInWorkflow)
+                       id: "quick-artwork-export", action: export)
             WorkbenchMenu(moreTitle, keyboardFocusable: true) {
                 menu
             } label: {
@@ -124,13 +141,13 @@ struct QuickResultToolbar: View {
             .accessibilityLabel(value)
     }
 
-    private func iconButton(_ title: String, symbol: String, id: String, shortcut: String? = nil,
+    private func iconButton(_ title: String, symbol: String, id: String,
                             enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) { icon(symbol) }
             .buttonStyle(QuickResultIconStyle())
             .disabled(!enabled)
             .opacity(enabled ? 1 : WorkbenchDesign.Ink.mediaDisabled)
-            .help(shortcut.map { "\(title) (\($0))" } ?? title)
+            .help(title)
             .accessibilityLabel(title)
             .accessibilityIdentifier(id)
     }

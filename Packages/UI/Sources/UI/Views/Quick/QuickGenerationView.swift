@@ -578,6 +578,8 @@ struct QuickGenerationView: View {
                         QuickResultToolbar(index: index, count: mediaReferences.count, zoom: reference.kind == .image ? $zoom : nil,
                             isAudio: quick.category == .audio, menu: resultMenu(reference, run: run),
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference, from: .toolbar) } },
+                            collected: collectedResult(reference) != nil, saving: savingResult,
+                            save: { openOrSave(reference) },
                             continueInWorkflow: { onResultToCanvas(reference) })
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
                     }
@@ -838,23 +840,14 @@ struct QuickGenerationView: View {
     }
 
     private func retryMenuAction(_ run: QuickRunRecord) -> WorkbenchMenuRows {
+        let reason = quick.retryUnavailableReason(run)
+        guard reason != .completed else { return .init(items: []) }
         let command = WorkbenchMenuAction(CommonText.regenerateWithOriginalSettings.text(language), systemImage: "arrow.clockwise") {
             guard let actual = historyRun(run.id), quick.canRetry(actual) else { return }
             quick.retryAttempt(actual.id)
-        }.disabled(!quick.canRetry(run))
-        if quick.canRetry(run) { return command }
-        if run.status != .completed {
-            if let issue = quick.saveIssue {
-                return command.help(workbenchIssueSummary(.init(issue, code: quick.saveIssueCode, arguments: quick.saveIssueArguments), language: language))
-            }
-            if quick.pendingSaveRunID != nil { return command.help(CommonText.retrySaving.text(language)) }
-            if quick.isRunning { return command.help(runningStatus) }
-            if let issue = QuickGenerationController.validationIssue(run.draft) {
-                return command.help(workbenchIssueSummary(issue, language: language))
-            }
-            return command.help(workflowText(language, "quick.result.retryUnavailableWorkspace"))
-        }
-        return command.help(workflowText(language, "quick.result.retryUnavailableCompleted"))
+        }.disabled(reason != nil)
+        guard let reason else { return command }
+        return command.help(workflowText(language, "quick.retry." + String(describing: reason)))
     }
 
     @ViewBuilder private func selectionRing(_ reference: WorkflowAssetReference) -> some View {
@@ -1050,6 +1043,25 @@ struct QuickGenerationView: View {
         return .init(receipt: receipt, origin: origin)
     }
 
+    private func collectedResult(_ reference: WorkflowAssetReference) -> CollectionFeedback? {
+        guard let feedback = feedbackFor(reference, .toolbar), case .saved = feedback.receipt else { return nil }
+        let target = independentQuick ? collectionProject?.manifest ?? model.manifest : model.manifest
+        return feedback.receipt.target.instanceID == target?.effectiveInstanceID ? feedback : nil
+    }
+
+    private func openOrSave(_ reference: WorkflowAssetReference) {
+        guard !savingResult, isShowingResult(reference, from: .toolbar) else { return }
+        if let saved = collectedResult(reference), let onViewCollected {
+            collectionFeedback = saved
+            do { try onViewCollected(saved.receipt); collectionFeedback?.viewIssue = nil }
+            catch { collectionFeedback?.viewIssue = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+        } else if let feedback = toolbarCollection, case .failed = feedback.receipt {
+            Task { await saveResult(reference, from: .toolbar, retry: feedback.receipt) }
+        } else {
+            Task { await saveResult(reference, from: .toolbar) }
+        }
+    }
+
     private var toolbarCollection: CollectionFeedback? {
         selectedMedia.flatMap { feedbackFor($0, .toolbar) }
     }
@@ -1148,6 +1160,8 @@ struct QuickGenerationView: View {
         var chosen = owner
         if let retry {
             if retry.target.instanceID != original.effectiveInstanceID, hasOther, let other { chosen = other }
+        } else if independentQuick, hasOther, let other, origin == .toolbar {
+            chosen = other
         } else if independentQuick {
             guard let window = commandScope.window else { return }
             let panel = NSAlert()
