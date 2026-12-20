@@ -118,6 +118,24 @@ struct ChatSessionPackageTests {
         #expect(try Data(contentsOf: path) == changed)
         try await store.close(preserveExternalChanges: true)
     }
+    @Test func r51RecoverySealRejectsAnInPlaceEditAfterHashing() async throws {
+        let (root, store, chat) = try await fixture()
+        let a = try chat.newSession(initialDraft: "only in backup")
+        try await chat.flush()
+        let url = root.appendingPathComponent("inplace.dbackup")
+        let plan = try await chat.sessionBackupPlan(sessionID: a)
+        let receipt = try await ProjectBackup.create(plan, at: url)
+        let verified = try await ProjectBackup.verifyRecoveryContents(at: url, id: receipt.id, plan: plan)
+        try verified.checkUnchanged(plan, at: url)
+        let input = try #require(plan.files.first { $0.relativePath == "quick-chat.json" })
+        let file = url.appendingPathComponent(input.relativePath)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: Data([0xff]))
+        try handle.close()
+        #expect(throws: ProjectStoreError.externalModification) { try verified.checkUnchanged(plan, at: url) }
+        try await store.close()
+    }
+
     @Test func r51RecoveryNeedsFreshAndIntactPackagesTogether() async throws {
         let (root, store, chat) = try await fixture()
         let a = try chat.newSession()

@@ -761,16 +761,16 @@ public enum ChatGenerationPhase: String, Sendable {
         }
         // Last suspension before discarding any live state. Validate both the
         // rescue package and the in-memory owner after preparing the comparison.
-        var seals: [ProjectBackup.RecoverySeal] = []
+        var seals: [ProjectBackup.VerifiedRecovery] = []
         for item in receipts {
-            seals.append(try await ProjectBackup.verifyRecovery(at: item.url, id: item.archiveID, plan: item.plan))
+            seals.append(try await ProjectBackup.verifyRecoveryContents(at: item.url, id: item.archiveID, plan: item.plan))
             try check()
         }
         if receipt.isDetached {
             _ = try await store.verifiedChatBaseline(revision: receipt.revision, detachedPlan: receipt.plan)
             try check()
             for (item, seal) in zip(receipts, seals) {
-                try ProjectBackup.checkRecoveryLocation(item.url, seal: seal)
+                try seal.checkUnchanged(item.plan, at: item.url)
             }
         }
         if matchesBaseline {

@@ -243,14 +243,22 @@ public enum ProjectBackup {
         guard try RecoverySeal(now) == seal, try identity(leaf) == before else { throw ProjectStoreError.externalModification }
     }
 
-    static func checkRecoveryLocation(_ url: URL, seal: RecoverySeal) throws {
-        let root = try directory(absolute(url))
-        defer { Darwin.close(root) }
-        guard try RecoverySeal(root) == seal else { throw ProjectStoreError.externalModification }
+    struct VerifiedRecovery: Sendable {
+        let seal: RecoverySeal
+        // File identities include inode, size and both change timestamps.
+        fileprivate let inputs: [Identity]
+
+        func checkUnchanged(_ plan: ProjectBackupPlan, at url: URL) throws {
+            try ProjectBackup.requireDraftIdentities(inputs, plan: plan, at: url, seal: seal)
+        }
     }
 
     @discardableResult
     static func verifyRecovery(at backup: URL, id: UUID, plan: ProjectBackupPlan) async throws -> RecoverySeal {
+        try await verifyRecoveryContents(at: backup, id: id, plan: plan).seal
+    }
+
+    static func verifyRecoveryContents(at backup: URL, id: UUID, plan: ProjectBackupPlan) async throws -> VerifiedRecovery {
         let work = Task.detached(priority: .userInitiated) {
             let location = try absolute(backup)
             try rejectPartial(location)
@@ -266,11 +274,9 @@ public enum ProjectBackup {
                 guard let input = inputs[file.path], input.byteCount == file.byteCount,
                       input.sha256 == file.sha256 else { throw ProjectStoreError.externalModification }
             }
-            _ = try inspect(manifest: manifest, in: root, directory: location, verifyFiles: true)
-            let now = try directory(location)
-            defer { Darwin.close(now) }
-            guard try RecoverySeal(now) == seal else { throw ProjectStoreError.externalModification }
-            return seal
+            let verified = VerifiedRecovery(seal: seal, inputs: try digestDraft(plan, at: location, seal: seal))
+            try verified.checkUnchanged(plan, at: location)
+            return verified
         }
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
@@ -533,7 +539,7 @@ private extension ProjectBackup {
         let modelDependencies: [Dependency]
         let missing: [String]
     }
-    struct Identity: Equatable {
+    struct Identity: Equatable, Sendable {
         let device: dev_t; let inode: ino_t; let size: off_t
         let mtimeSec: Int; let mtimeNsec: Int
         let ctimeSec: Int; let ctimeNsec: Int

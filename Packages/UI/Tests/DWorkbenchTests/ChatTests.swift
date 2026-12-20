@@ -2337,6 +2337,8 @@ struct ChatTests {
             try #require(try Data(contentsOf: sidecar) == baseline)
         }
         try checkRetained()
+        let ids = try await chat.conflictRecoverySessions()
+        #expect(ids == (scenario == .editB ? [aID] + [bID].compactMap { $0 } : [aID]))
         let aURL = folder.appendingPathComponent("A.dbackup")
         let bURL = folder.appendingPathComponent("B.dbackup")
         let a = try #require(try await chat.exportSessionPackage(sessionID: aID, to: aURL))

@@ -5817,19 +5817,33 @@ extension ProjectStore {
         return .init(manifest: AssetLocationFiles.hash(bytes), chat: chat.map { AssetLocationFiles.hash($0) })
     }
 
+    private func conflictFiles() throws -> [AssetFileFingerprint?] {
+        try [Self.manifestFilename, "quick-chat.json"].map { name in
+            var info = stat()
+            if fstatat(rootFD, name, &info, AT_SYMLINK_NOFOLLOW) != 0 {
+                if name == "quick-chat.json", errno == ENOENT { return nil }
+                throw ProjectFiles.error()
+            }
+            return AssetFileFingerprint(info)
+        }
+    }
+
     func verifiedChatBaseline(revision: UInt64, detachedPlan: ProjectBackupPlan? = nil) throws -> ChatState {
         try checkLocation()
         if let detachedPlan {
             // A detached confirmation only resets the local projection. Do not
             // reconcile pendingManifest or adopt the external writer's baseline.
             let frozen = pendingManifest?.value ?? manifest
+            let local = try localChatBaseline(revision: revision)
+            let before = try conflictFiles()
             guard !isTemporaryChatStorage, detachedPlan.detachedFrom == rootURL,
                   detachedPlan.projectID == frozen.id, detachedPlan.revision == frozen.revision,
                   let stamp = detachedPlan.conflictStamp,
-                  try conflictStamp(chat: readChatState().bytes) == stamp else {
+                  try conflictStamp(chat: readChatState().bytes) == stamp,
+                  try conflictFiles() == before else {
                 throw ProjectStoreError.externalModification
             }
-            return try localChatBaseline(revision: revision)
+            return local
         } else {
             try verifyUnchangedManifest()
         }
