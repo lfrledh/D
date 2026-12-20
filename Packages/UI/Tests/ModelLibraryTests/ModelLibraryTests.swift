@@ -1012,6 +1012,49 @@ struct ModelLibraryTests {
         try await library.shutdown()
     }
 
+    // Older indexes can retain the active managed directory with a different
+    // trailing slash. Only its own verified root makes that entry redundant.
+    @Test(arguments: [true, false])
+    func r51RetiredManagedLocationRequiresSameRoot(sameRoot: Bool) async throws {
+        let f = try LibraryFixture()
+        defer { f.clean() }
+        let directory: URL
+        let copyID: ModelID
+        do {
+            let library = try await f.library()
+            try await library.configureRoot(at: f.destination)
+            let source = try await library.registerExisting(at: f.source, catalogID: f.entry.id)
+            copyID = try await library.copyExistingToLibrary(source)
+            directory = try await library.resolve(copyID).directory
+            try await library.shutdown()
+        }
+        let file = f.state.appendingPathComponent("index.json")
+        var index = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var rows = try #require(index["records"] as? [[String: Any]])
+        let managed = try #require(rows.firstIndex { row in
+            guard let record = row["record"] as? [String: Any],
+                  let url = (record["directory"] as? String).flatMap(URL.init(string:)) else { return false }
+            return url.path == directory.path
+        })
+        let root = try #require(rows[managed]["verifiedRoot"])
+        let other = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ModelDirectory(f.source).identity))
+        let old = URL(fileURLWithPath: directory.path, isDirectory: !directory.hasDirectoryPath)
+        rows[managed]["retiredLocations"] = [["url": old.absoluteString, "root": sameRoot ? root : other]]
+        index["records"] = rows
+        try JSONSerialization.data(withJSONObject: index).write(to: file, options: .atomic)
+
+        let reopened = try await f.library()
+        let reference = ModelReference(directory: directory, revision: f.entry.revision)
+        do {
+            let lease = try #require(try await reopened.acquireKnownResource(reference))
+            #expect(sameRoot && lease.modelID == copyID)
+            await reopened.release(lease)
+        } catch let error as ModelLibraryError {
+            #expect(!sameRoot && error.presentation.code == "model.failure.resourceLocationRetired")
+        }
+        try await reopened.shutdown()
+    }
+
     @Test func copiedInstallationIsIndependentAndSurvivesReopen() async throws {
         let fixture = try LibraryFixture(); defer { fixture.clean() }
         var library: ModelLibrary? = try await fixture.library()
