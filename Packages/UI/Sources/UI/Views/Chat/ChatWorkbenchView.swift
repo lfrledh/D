@@ -2696,6 +2696,7 @@ struct ChatWorkbenchView: View {
                         .chatMeasured("composer-editor", probe: layoutProbe)
                         .help(composerShortcutHint)
                         .frame(minHeight: WorkbenchDesign.Height.composerControl)
+                    thinkingMenu(session)
                     composerSpeechButton
                     composerSubmitButton(session)
                 }
@@ -2835,6 +2836,30 @@ struct ChatWorkbenchView: View {
     }
 
     @State private var submittingFromComposer = false
+    @ViewBuilder private func thinkingMenu(_ session: ChatSession) -> some View {
+        if let node = session.configuration,
+           let field = WorkflowRegistry.standard.definition(for: node)?.fields.first(where: { $0.id == "thinking" }),
+           case .choice(let options) = field.kind {
+            let selected = WorkflowParameterPresentation.value(field, node: node).string ?? "model"
+            let title = workflowText(language, "chat.thinking." + selected)
+            WorkbenchMenu(title, keyboardFocusable: true) {
+                WorkbenchMenuForEach(["model", "on", "off"].filter(options.contains), id: \.self) { value in
+                    WorkbenchMenuAction(workflowText(language, "chat.thinking." + value), checked: value == selected) {
+                        changeParameter("thinking", value: .text(value), node: node, sessionID: session.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(title).font(.caption).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2)
+                }.padding(.horizontal, 8).frame(height: WorkbenchDesign.Height.control).contentShape(Capsule())
+            }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).workbenchPanel(in: Capsule())
+                .disabled(chat.isRunning || chat.saveIssue != nil || chat.pendingSaveAttemptID != nil || session.archived)
+                .help(workflowText(language, "chat.thinking.help"))
+                .accessibilityLabel(title).accessibilityIdentifier("chat-thinking-menu")
+        }
+    }
+
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
         if chat.canStopGeneration {
             let requestID = chat.stopRequestID

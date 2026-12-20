@@ -132,7 +132,7 @@ enum PartialOutputPresentation {
         var limit: Int?
 
         @MainActor func text(_ language: UILanguageStore?) -> String {
-            let arguments = limit.map { ["limit": String($0)] } ?? [:]
+            let arguments = ["limit": limit.map(String.init) ?? workflowText(language, "files.unknown")]
             return keys.map { workflowText(language, $0, arguments: arguments) }.joined(separator: " ")
         }
     }
@@ -141,7 +141,8 @@ enum PartialOutputPresentation {
                              hasUnseparatedContent: Bool = false) -> AnswerNotice? {
         guard !hasUnseparatedContent else { return nil }
         if let answer = response?.finalText, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if response?.reasoningEnd == .budget, let limit = response?.effectiveThinkingBudgetTokens {
+            if response?.reasoningEnd == .budget {
+                let limit = response?.effectiveThinkingBudgetTokens
                 return AnswerNotice(emptyAnswer: false, keys: ["chat.notice.thinkingBudgetReached"], limit: limit)
             }
             return nil
