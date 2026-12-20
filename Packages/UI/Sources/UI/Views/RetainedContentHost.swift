@@ -169,7 +169,8 @@ struct RetainedContentRoot<Content: View>: View {
         return value
     }
     var body: some View {
-        content.environment(\.workbenchChildClose, childClose).environment(\.metadataEditorLifecycle, lifecycle)
+        content.disclosureGroupStyle(WorkbenchDisclosureStyle())
+            .environment(\.workbenchChildClose, childClose).environment(\.metadataEditorLifecycle, lifecycle)
             .environment(\.workbenchSidebars, sidebars)
             .environment(\.workbenchTips, tips)
             .environment(\.workbenchNavigationTop, navigationTop)
