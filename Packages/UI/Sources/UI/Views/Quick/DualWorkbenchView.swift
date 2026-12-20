@@ -777,8 +777,8 @@ public struct DualWorkbenchView: View {
     private func projectMenu(width: CGFloat) -> some View {
         let commands = workspaceCommands
         let instance = model.manifest?.effectiveInstanceID
-        let url = model.projectURL
-        let name = model.manifest?.name ?? layoutText(language, "independent")
+        let url = displayedOwner === model ? model.projectURL : nil
+        let name = displayedTitle
         let session = model.projectSession
         return WorkbenchMenu(name, keyboardFocusable: true) {
             WorkbenchMenuAction(commands.newProject.title, action: commands.newProject.action).disabled(!commands.newProject.isEnabled)
@@ -792,7 +792,7 @@ public struct DualWorkbenchView: View {
             if let url, let instance {
                 WorkbenchMenuDivider()
                 WorkbenchMenuAction(workflowText(language, "common.action.showInFinder")) {
-                    guard model.manifest?.effectiveInstanceID == instance, model.projectURL == url else { return }
+                    guard displayedOwner === model, model.manifest?.effectiveInstanceID == instance, model.projectURL == url else { return }
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
             }
@@ -800,7 +800,7 @@ public struct DualWorkbenchView: View {
             HStack(spacing: 6) {
                 Image(systemName: "folder")
                 if width >= 96 {
-                    Text(savedTicket == nil ? name : workflowText(language, "workflow.management.saved"))
+                    Text(savedTicket == nil || displayedOwner !== model ? name : workflowText(language, "workflow.management.saved"))
                         .lineLimit(1).truncationMode(.middle)
                 }
             }.font(.system(size: 13)).foregroundStyle(shellPalette.secondaryColor)
@@ -849,7 +849,7 @@ public struct DualWorkbenchView: View {
                 guard canRetry, let id = recoveryInstance,
                       model.projectSession.recentProjects.contains(where: { $0.effectiveInstanceID == id && $0.name == last.name }) else {
                     showingRecovery = false
-                    commands.openProject.action()
+                    performProjectNavigation { await model.openProject(onFailure: $0) }
                     return
                 }
                 recoveryTicket = UUID()
