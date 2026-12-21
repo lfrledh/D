@@ -98,10 +98,26 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         let add = labeled(app.buttons, "Add Local Model…", "添加本地模型…")
         let catalog = labeled(app.buttons, "New Download…", "新建下载…")
-        let empty = labeled(app.staticTexts, "No matching models", "没有匹配模型")
+        let empty = labeled(app.staticTexts, "No models yet", "还没有模型")
         XCTAssertTrue(empty.waitForExistence(timeout: 8))
         XCTAssertTrue(add.isEnabled)
         XCTAssertTrue(catalog.isEnabled)
+
+        // An empty library offers onboarding. An empty search offers a way to clear it.
+        // SwiftUI exposes the manager's identifier on the embedded native field.
+        let resourceSearch = app.textFields.matching(NSPredicate(format: "placeholderValue IN %@",
+            ["Search models", "搜索模型"])).firstMatch
+        XCTAssertTrue(resourceSearch.waitForExistence(timeout: 5))
+        resourceSearch.click()
+        resourceSearch.typeText("Klein")
+        resourceSearch.typeKey(.return, modifierFlags: [])
+        let noMatch = labeled(app.staticTexts, "No matching models", "没有匹配模型")
+        XCTAssertTrue(noMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(empty.exists)
+        resourceSearch.typeKey("a", modifierFlags: .command)
+        resourceSearch.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        XCTAssertFalse(noMatch.exists)
 
         let windows = app.windows.count
         let dialogs = app.dialogs.count
@@ -130,28 +146,37 @@ final class DUITests: XCTestCase {
             let toggles = app.switches.allElementsBoundByIndex + app.checkBoxes.allElementsBoundByIndex
             let matches = toggles.filter { control in
                 let frame = control.frame
-                return control.isHittable && control.isEnabled
-                    && abs(frame.midY - titleFrame.midY) <= 2 && frame.maxX >= titleFrame.maxX
+                return control.isEnabled && (control.label == modelName
+                    || (abs(frame.midY - titleFrame.midY) <= 2 && frame.minX >= titleFrame.maxX - 1))
             }
-            XCTAssertEqual(matches.count, 1)
+            XCTAssertEqual(matches.count, 1, "Title \(titleFrame), choices \(toggles.map { $0.frame })")
             return try XCTUnwrap(matches.first)
         }
-        try toggleForExactModel().click()
+        try clickCenter(toggleForExactModel(), in: app)
         let review = labeled(app.buttons, "Review Download Details (1)", "查看下载信息（1 项）")
         XCTAssertTrue(review.isEnabled)
         review.click()
-        XCTAssertTrue(labeled(app.staticTexts, "mzbac/FLUX.2-klein-4B-q8", "mzbac/FLUX.2-klein-4B-q8").waitForExistence(timeout: 8))
-        XCTAssertTrue(labeled(app.buttons, "Change…", "更改…").exists)
+        XCTAssertTrue(labeled(app.buttons, "Change…", "更改…").waitForExistence(timeout: 8))
+        // Details are behind the per-model disclosure, not on the summary row.
+        let details = app.descendants(matching: .disclosureTriangle).matching(NSPredicate(format:
+            "label BEGINSWITH %@ OR label BEGINSWITH %@", "License: ", "许可：")).firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        try clickCenter(details, in: app)
+        let repository = "mzbac/FLUX.2-klein-4B-q8"
+        XCTAssertTrue(labeled(app.staticTexts, repository, repository).waitForExistence(timeout: 8))
+        XCTAssertEqual((details.value as? NSNumber)?.boolValue, true)
         XCTAssertTrue(labeled(app.staticTexts,
             "Limited testing on M4 / 16 GiB; approximately 8 GiB budget per task.",
             "M4 / 16 GiB 上已有有限实测；约需 8 GiB 单任务预算。").exists)
-        XCTAssertFalse(app.checkBoxes.matching(NSPredicate(format:
-            "label BEGINSWITH %@ OR label BEGINSWITH %@", "Use this model for", "将此模型用于")).firstMatch.exists)
+        let useTarget = NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@",
+                                    "Use this model for", "将此模型用于")
+        XCTAssertFalse(app.checkBoxes.matching(useTarget).firstMatch.exists)
+        XCTAssertFalse(app.switches.matching(useTarget).firstMatch.exists)
         XCTAssertFalse(labeled(app.buttons, "Use for the Specified Target", "用于已指定的目标").exists)
         recordScreenshot(app, name: "Exact Klein model and destination with no open project")
         labeled(app.buttons, "Back to Selection", "返回选择").click()
         XCTAssertTrue(search.waitForExistence(timeout: 8))
-        try toggleForExactModel().click()
+        try clickCenter(toggleForExactModel(), in: app)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 8))
         recordScreenshot(app, name: "D model manager without an open project")
@@ -172,13 +197,15 @@ final class DUITests: XCTestCase {
         XCTAssertTrue(app.buttons["open-model-library"].waitForExistence(timeout: 10))
         app.buttons["open-model-library"].click()
         let add = labeled(app.buttons, "Add Local Model…", "添加本地模型…")
-        let empty = labeled(app.staticTexts, "No matching models", "没有匹配模型")
+        let empty = labeled(app.staticTexts, "No models yet", "还没有模型")
         XCTAssertTrue(empty.waitForExistence(timeout: 8))
         XCTAssertTrue(add.isEnabled)
         add.click()
         let folder = labeled(app.buttons, "Choose Model Folder…", "选择模型文件夹…")
         XCTAssertTrue(folder.waitForExistence(timeout: 8))
-        folder.click()
+        // Element.click tries to auto-scroll the entire modal ScrollView on macOS.
+        // Hit the actual button centre within the visible host, then require the native panel.
+        try clickCenter(folder, in: app)
         let picker = try nativePanel(in: app, identifier: "open-panel")
         XCTAssertFalse(folder.isEnabled && folder.isHittable)
         app.typeKey(.escape, modifierFlags: [])
@@ -310,8 +337,10 @@ final class DUITests: XCTestCase {
     private func launchWithUnavailableAutomaticProject() throws -> XCUIApplication {
         let sessionID = UUID().uuidString
         let app = launchWithoutRestoringProject(sessionID: sessionID)
-        var recoveryReady = false
-        defer { if !recoveryReady && app.state != .notRunning { app.terminate() } }
+        // XCUI can abort a test on a failed interaction before a Swift defer runs.
+        addTeardownBlock { @MainActor in
+            if app.state != .notRunning { app.terminate() }
+        }
         XCTAssertTrue(app.buttons["workbench-entry-quick"].waitForExistence(timeout: 12))
         let host = try XCTUnwrap(NSWorkspace.shared.frontmostApplication)
         XCTAssertEqual(host.bundleURL?.lastPathComponent, "D.app")
@@ -348,7 +377,6 @@ final class DUITests: XCTestCase {
             XCTFail("The locked automatic project must show the recovery chooser.")
             throw NativePanelError.notFound
         }
-        recoveryReady = true
         return app
     }
 
@@ -370,6 +398,15 @@ final class DUITests: XCTestCase {
             "-ApplePersistenceIgnoreState", "YES"
         ]
         return app
+    }
+
+    @MainActor
+    private func clickCenter(_ control: XCUIElement, in app: XCUIApplication) throws {
+        let target = control.frame
+        XCTAssertTrue(control.isEnabled && !target.isEmpty)
+        let host = try XCTUnwrap(app.windows.allElementsBoundByIndex.first { $0.frame.contains(target) })
+        host.coordinate(withNormalizedOffset: .zero).withOffset(.init(
+            dx: target.midX - host.frame.minX, dy: target.midY - host.frame.minY)).click()
     }
 
     @MainActor
