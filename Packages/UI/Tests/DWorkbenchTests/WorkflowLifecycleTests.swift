@@ -4041,6 +4041,28 @@ extension WorkflowLifecycleTests {
         try await f.source.close()
     }
 
+    @Test func r53NewImageUsesFrozenPromptAtFirstPublication() async throws {
+        let f = try await imageRepairFixture(count: 1)
+        try await f.controller.close()
+        let q = QuickGenerationController(store: f.destination) { f.controller.services }
+        await q.load()
+        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        let id = try #require(q.draft?.id)
+        q.setParameter("promptText", value: .text("  Moon/light: garden，later words"), draftID: id)
+        q.start(); await q.waitForCompletion()
+        let result = try #require(q.state.runs.last?.candidates.first?.asset)
+        q.setParameter("promptText", value: .text("newer draft"), draftID: id)
+        let snapshot = try await f.destination.assetMetadataSnapshot(id: result.assetID, reference: result)
+        var named = snapshot.asset
+        named.name = "Garden 1"
+        #expect(GeneratedAssetName.title(prompt: "  ，", project: "Garden", existing: [named]) == "Garden 2")
+        #expect(GeneratedAssetName.stem("a/b:cd；more") == "abcd")
+        #expect(GeneratedAssetName.stem(String(repeating: "风", count: 25)).count == 24)
+        #expect(snapshot.asset.name == "Moonlight garden")
+        try await f.destination.close()
+        try await f.source.close()
+    }
+
     @Test func quickImageBatchResetsEachInputSaveAndRejectsPreviousCallbacks() async throws {
         let f = try await imageRepairFixture(count: 1)
         try await f.controller.close()

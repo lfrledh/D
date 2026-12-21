@@ -145,6 +145,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let id: UUID; var data: Data; let mediaType: String; let metadata: MediaMetadata
         let parents: [WorkflowAssetReference]; let request: InferenceRequest?; let details: [String: String]
         var languageContent: WorkflowLanguageContent? = nil
+        var taskName: String? = nil
+        var generatedPrompt: String? {
+            switch request?.input {
+            case .image(let input): input.prompt
+            case .audio(let input): input.prompt
+            case .video(let input): input.prompt
+            case .text: taskName
+            default: nil
+            }
+        }
     }
     private var pending: [UUID: Publication] = [:]
     struct PendingChatPublication: Sendable, Equatable {
@@ -686,14 +696,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         let binding = try model(for: context)
         reportProgress(.init("preparingContext"))
         let request = try await languageRequest(task: task, content: content, context: context, binding: binding)
-        return try await generateLanguage(request: request, binding: binding, context: context, preserved: [])
+        // Never derive a title from ordered chat history, attachment text or reasoning.
+        let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : nil
+        return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
     }
     /// Shared by Quick, workflow and chat. A retry retains the exact frozen
     /// request, including seed/context/files, and changes residency only.
     private func generateLanguage(request: InferenceRequest, binding: WorkflowModelBinding,
                                   context: WorkflowExecutionContext,
                                   preserved: [WorkflowAssetReference], rewriteParents: [WorkflowAssetReference]? = nil,
-                                  pressureRetry: InferencePressureRetry? = nil) async throws -> WorkflowAssetReference {
+                                  pressureRetry: InferencePressureRetry? = nil, taskName: String? = nil) async throws -> WorkflowAssetReference {
         languagePreview = ""; lastLanguageContent = nil
         languagePreviewChanged(context.stepID, "")
         var terminalContent: WorkflowLanguageContent?
@@ -753,7 +765,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             } else {
                 pending[context.stepID] = Publication(id: UUID(), data: Data(),
                     mediaType: WorkflowTextResponseFile.mediaType, metadata: .init(),
-                    parents: parents, request: request, details: details, languageContent: terminalContent)
+                    parents: parents, request: request, details: details, languageContent: terminalContent, taskName: taskName)
             }
             do { published = try await publish(context, retainingPartial: rewriteParents != nil) }
             catch var error as WorkflowSaveFailure { error.languageEnd = terminalContent.end; throw error }
@@ -790,7 +802,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 languageRetryStarted(context.stepID)
                 return try await generateLanguage(request: sealedRetry.plan.request, binding: binding, context: context,
                     preserved: preserved + (published.map { [$0] } ?? []),
-                    rewriteParents: rewriteParents, pressureRetry: sealedRetry)
+                    rewriteParents: rewriteParents, pressureRetry: sealedRetry, taskName: taskName)
             }
         }
         if let published {
@@ -1069,12 +1081,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
             if let request = content.request, case .video(let expected) = request.input {
                 result = try await store.publishWorkflowVideo(data: bytes, expected: expected, name: context.node.title,
                     parents: content.parents, operationID: context.node.operationID, stepID: context.stepID,
-                    request: request, details: content.details, assetID: content.id)
+                    request: request, details: content.details, assetID: content.id, generatedPrompt: content.generatedPrompt)
             } else {
                 result = try await store.publishWorkflowAsset(data: bytes, mediaType: content.mediaType,
                     metadata: content.metadata, name: context.node.title, parents: content.parents,
                     operationID: context.node.operationID, stepID: context.stepID, request: content.request,
-                    details: content.details, assetID: content.id, checkpoint: publicationCheckpoint)
+                    details: content.details, assetID: content.id, checkpoint: publicationCheckpoint,
+                    generatedPrompt: content.generatedPrompt)
             }
             pending.removeValue(forKey: context.stepID)
             imageCandidateParents.removeValue(forKey: context.stepID)

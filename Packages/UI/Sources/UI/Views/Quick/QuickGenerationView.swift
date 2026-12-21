@@ -27,9 +27,7 @@ enum QuickStartPresentation {
     }
 
     static func filename(prompt: String, fallback: String, suffix: String) -> String {
-        let forbidden = CharacterSet.controlCharacters.union(.newlines).union(CharacterSet(charactersIn: "/:"))
-        let clean = prompt.components(separatedBy: forbidden).joined().trimmingCharacters(in: .whitespacesAndNewlines)
-        let stem = String(clean.prefix(24).prefix { !"，。,.；;".contains($0) }).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        let stem = GeneratedAssetName.stem(prompt)
         return (stem.isEmpty ? fallback : stem) + "." + suffix
     }
 }

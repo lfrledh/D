@@ -4281,6 +4281,7 @@ extension ProjectStore {
                               verifiedVideo: VideoAssetMetadata? = nil, copiedAudioOrigin: AudioOrigin? = nil,
                               externalLocation: AssetFileLocation? = nil,
                               copiesPinnedImage: Bool = false,
+                              generatedPrompt: String? = nil,
                               stagedCollection: CollectionStaging? = nil) throws -> WorkflowPublishedAsset {
         try checkLocation()
         var metadata = metadata
@@ -4319,6 +4320,11 @@ extension ProjectStore {
             _ = try workflowData(record.reference)
             return .init(record: record, asset: asset)
         }
+        // Assign only on first publication, inside the store transaction. Retries
+        // above return the original metadata even if the user has since renamed it.
+        let name = generatedPrompt.map {
+            GeneratedAssetName.title(prompt: $0, project: manifest.name, existing: manifest.assets)
+        } ?? name
         guard !manifest.assets.contains(where: { $0.id == assetID }), !name.isEmpty,
               let format = WorkflowMediaFormat.descriptor(mediaType),
               data.count <= format.maximumBytes else { throw WorkflowIssue("发布内容类型、大小或身份不合法。", code: "project.failure.publishedContentInvalid") }
@@ -4468,7 +4474,8 @@ extension ProjectStore {
     public func publishWorkflowVideo(data: Data, expected: VideoRequest, name: String,
                                      parents: [WorkflowAssetReference] = [], operationID: String,
                                      stepID: UUID? = nil, request: InferenceRequest? = nil,
-                                     details: [String: String] = [:], assetID: UUID = UUID()) async throws -> WorkflowPublishedAsset {
+                                     details: [String: String] = [:], assetID: UUID = UUID(),
+                                     generatedPrompt: String? = nil) async throws -> WorkflowPublishedAsset {
         let format = WorkflowMediaFormat.descriptor("video/mp4")!
         let url = try stageWorkflowMedia(data, assetID: assetID, suffix: format.suffix, limit: format.maximumBytes)
         let inspected = try await VideoMediaInspector.inspect(at: url, expected: expected)
@@ -4479,7 +4486,7 @@ extension ProjectStore {
         }
         return try publishWorkflowAsset(data: data, mediaType: "video/mp4", metadata: .init(), name: name,
             parents: parents, operationID: operationID, stepID: stepID, request: request, details: details,
-            assetID: assetID, checkpoint: nil, verifiedVideo: inspected)
+            assetID: assetID, checkpoint: nil, verifiedVideo: inspected, generatedPrompt: generatedPrompt)
     }
 
     public func workflowData(_ ref: WorkflowAssetReference) throws -> Data {
