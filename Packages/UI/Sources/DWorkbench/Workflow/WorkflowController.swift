@@ -963,6 +963,16 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         return true
     }
 
+    var canResolveCollectedRecipe: Bool { !isRunning && !copyingCollection && !collectionWriting }
+
+    func appendRecipeGraph(_ value: WorkflowGraph) {
+        undoStack.append(editSnapshot)
+        redoStack = []
+        graphs.append(value)
+        selectedGraphID = value.id
+        selectedNodeID = value.nodes.first?.id
+    }
+
     public func insertQuickSettings(_ draft: QuickDraft, target: WorkflowCanvasInsertionTarget) async throws {
         if let issue = QuickGenerationController.validationIssue(draft, forCanvas: true) { throw issue }
         guard isCurrent(target) else { throw WorkflowIssue("目标流程已改变，未添加到其他流程。", code: "workflow.issue.workflowChangedNotAdded") }
@@ -1349,6 +1359,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard identity != target.previousIdentity else { return }
         edit { graph in
             guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
+            graph.nodes[i].recipeInstallation = nil
             graph.nodes[i].parameters["modelID"] = .text(identity)
             graph.nodes[i].selectedFromDefault = true
         }
@@ -1369,6 +1380,7 @@ public struct WorkflowNodePresentationStatus: Equatable, Sendable {
         guard allowsSelection(target), target.canFollowDefault else { return }
         edit { graph in
             guard let i = graph.nodes.firstIndex(where: { $0.id == target.nodeID }) else { return }
+            graph.nodes[i].recipeInstallation = nil
             graph.nodes[i].parameters["modelID"] = .text("")
             graph.nodes[i].selectedFromDefault = nil
         }

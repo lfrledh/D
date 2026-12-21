@@ -263,7 +263,8 @@ struct WorkflowImageHistoryFailure: LocalizedError {
 
     /// A preview borrows one installation at a time, never the execution bindings.
     /// Execution will resolve it again because files may change after confirmation.
-    func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind, hasReference: Bool) async throws {
+    func checkPlannedModel(_ node: WorkflowNode, kind: WorkflowModelKind, hasReference: Bool,
+                           original: InferenceRequest? = nil) async throws {
         let identity = node.parameters["modelID"]?.string ?? ""
         try requireSupply(node, identity: identity)
         guard !identity.isEmpty else {
@@ -276,6 +277,17 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                 throw WorkflowIssue("Model identity mismatch", code: "workflow.validation.nodeModelUnavailable")
             }
             try validate(binding: binding, node: node)
+            if let original, case .image(let image) = original.input {
+                let p = node.parameters
+                let budget = try WorkflowLanguageMessageForm.memoryBudgetBytes(p)
+                guard let recipe = binding.imageRecipe, original.memoryBudgetBytes == budget,
+                      original.loadingSelection == (p["loadingStrategy"]?.string == "automatic" ? .automatic : nil),
+                      let prompt = p["promptText"]?.string, let seed = p["seed"]?.string.flatMap(UInt64.init),
+                      try recipe.request(node: node, prompt: prompt, seed: seed,
+                                         references: image.resolvedReferences()) == image else {
+                    throw QuickRecipeFailure.incompleteParameters
+                }
+            }
             try binding.imageRecipe?.preflight(node: node, hasReference: hasReference)
             if let capability = binding.imageRecipe?.capability, WorkflowModelRoutes.isImage(node.operationID) {
                 let p = node.parameters
@@ -558,6 +570,12 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         }
     }
     private func validate(binding: WorkflowModelBinding, node: WorkflowNode) throws {
+        if let pin = node.recipeInstallation {
+            guard pin.identity == binding.identity, pin.selected == binding.installationID?.rawValue,
+                  pin.executable == binding.reference.installationID, pin.revision == binding.reference.revision else {
+                throw WorkflowIssue("Selected installation changed.", code: "workflow.issue.modelIdentityMismatch")
+            }
+        }
         try requireSupply(node, identity: binding.identity)
         if let module = CompiledTextRegistration.identity(binding.identity) {
             guard module.offered, binding.reference.revision == module.revision,
@@ -697,7 +715,7 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         reportProgress(.init("preparingContext"))
         let request = try await languageRequest(task: task, content: content, context: context, binding: binding)
         // Never derive a title from ordered chat history, attachment text or reasoning.
-        let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : nil
+        let prompt = (context.node.parameters["messagesJSON"]?.string ?? "").isEmpty ? task : (context.graphID == nil ? nil : "")
         return try await generateLanguage(request: request, binding: binding, context: context, preserved: [], taskName: prompt)
     }
     /// Shared by Quick, workflow and chat. A retry retains the exact frozen

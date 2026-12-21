@@ -65,6 +65,8 @@ public struct WorkflowNode: Codable, Sendable, Equatable, Identifiable {
     public var control: WorkflowControlBlock?
     public var dataConfiguration: WorkflowDataConfiguration?
     public var assetReference: WorkflowAssetReference?
+    // Absent on ordinary and legacy nodes. Checked again at execution.
+    var recipeInstallation: QuickRecipeInstallation?
     // Only a user selection on an originally unbound node can be undone.
     // Absent on legacy fixed nodes and on automatic previews.
     public var selectedFromDefault: Bool?

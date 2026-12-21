@@ -3561,6 +3561,8 @@ private actor A2DirectoryValidationProbe {
 
 extension WorkflowLifecycleTests {
     @MainActor private final class ImageRepairProbe {
+        var selected: ModelID?
+        var executable: UUID?
         var modelAvailable = true
         var resolutions = 0
         var releases = 0
@@ -3603,12 +3605,14 @@ extension WorkflowLifecycleTests {
             status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) }, shutdown: {}, cleanup: {},
             validateModel: { _ in }, imageCapability: .scalableKlein4B).borrowed(artifactStore: source)
         let probe = ImageRepairProbe()
-        let service = WorkflowServices(store: destination, session: session) { kind, identity in
+        let service = WorkflowServices(store: destination, session: session,
+            installationBookmark: { _ in probe.selected }) { kind, identity in
             probe.resolutions += 1
             #expect(kind == .image && identity == "image:frozen")
             if let resolveGate { await resolveGate.wait() }
             guard probe.modelAvailable else { throw WorkflowIssue("controlled image model unavailable") }
-            return .init(identity: identity, reference: .init(directory: root, revision: "fixture"), backendID: "fixture.image",
+            return .init(identity: identity, reference: .init(directory: root, revision: "fixture", installationID: probe.executable),
+                backendID: "fixture.image", installationID: probe.selected,
                 imageRecipe: .klein(capability: .scalableKlein4B), release: { probe.releases += 1 })
         }
         let c = WorkflowController(services: service); await c.load()
@@ -4039,6 +4043,176 @@ extension WorkflowLifecycleTests {
         #expect(await f.engine.requests.count == 1)
         #expect(await f.source.snapshot().assets.isEmpty)
         try await f.source.close()
+    }
+
+    @Test func r53CollectedRecipeExecutesFrozenImageAndRejectsSwaps() async throws {
+        let f = try await imageRepairFixture(count: 1)
+        let c = f.controller
+        let selected = ModelID(), executable = UUID()
+        f.probe.selected = selected
+        f.probe.executable = executable
+        let q = QuickGenerationController(store: f.destination) { c.services }
+        await q.load()
+        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        let id = try #require(q.draft?.id)
+        q.setParameter("promptText", value: .text("Bridge, at dusk"), draftID: id)
+        q.setParameter("seed", value: .text("730"), draftID: id)
+        q.setAttempts(2, draftID: id)
+        q.start(); await q.waitForCompletion()
+        let run = try #require(q.state.runs.last)
+        let ref = try #require(run.candidates.first?.asset)
+        q.setParameter("promptText", value: .text("Unrelated later draft"), draftID: id)
+        try await q.flush()
+        await c.initializeAssetCollection()
+        let source = await f.destination.snapshot()
+        let request = WorkflowController.CollectionTarget(instanceID: source.effectiveInstanceID, name: source.name,
+            sourceInstanceID: source.effectiveInstanceID, source: ref, sourceRunID: run.id)
+        let original = c.graphs
+        guard case .saved = await c.collectResult(request, from: f.destination, isCurrent: { true }) else {
+            Issue.record("Missing saved result"); return
+        }
+        let target = try #require(c.canvasInsertionTarget())
+        func resolve(_ current: Bool = true) async throws -> WorkflowGraph {
+            try await c.collectedQuickWorkflow(for: ref, from: f.destination, target: target, isCurrent: { current })
+        }
+        await #expect(throws: QuickRecipeFailure.targetChanged) { try await resolve(false) }
+        f.probe.selected = ModelID()
+        await #expect(throws: QuickRecipeFailure.installationChanged) { try await resolve() }
+        f.probe.selected = selected
+        f.probe.executable = UUID()
+        await #expect(throws: QuickRecipeFailure.installationChanged) { try await resolve() }
+        f.probe.executable = executable
+        let recipe = try await resolve()
+        #expect(c.graphs == original && recipe.connections.count == 3)
+        #expect(recipe.nodes.map(\.operationID) == ["d.text.input", "d.image.generate", "d.value.candidates", "d.asset.preview"])
+        #expect(recipe.nodes[0].parameters["text"] == .text("Bridge, at dusk"))
+        #expect(recipe.nodes[1].parameters == run.draft.node.parameters)
+        #expect(recipe.nodes[1].parameters["seed"] == .text("731"))
+        #expect(await f.engine.requests.count == 2)
+        let newID = try await c.addCollectedQuickWorkflow(for: ref, from: f.destination, target: target, isCurrent: { true })
+        #expect(c.graph?.id == newID)
+        await #expect(throws: QuickRecipeFailure.targetChanged) { try await resolve() }
+        let saved = try #require(try await f.destination.workflowState().archive?.graphs.first(where: { $0.id == newID }))
+        #expect(saved.nodes[1].recipeInstallation?.selected == selected.rawValue)
+        #expect(saved.nodes[1].recipeInstallation?.executable == executable)
+        await c.run(target: saved.nodes[3].id, only: false)
+        #expect(c.runs.last?.status == .completed)
+        let requests = await f.engine.requests
+        try #require(requests.count == 3)
+        #expect(requests[1].input == requests[2].input)
+        #expect(requests[1].model == requests[2].model)
+        let generated = await f.destination.snapshot()
+        #expect(generated.assets.last?.name == "Bridge")
+        f.probe.selected = ModelID()
+        await c.run(target: saved.nodes[3].id, only: false)
+        #expect(await f.engine.requests.count == 3)
+        #expect(c.isCollected(.asset(ref)))
+        try await c.close()
+        try await f.destination.close()
+        try await f.source.close()
+    }
+
+    @Test(arguments: ["d.video.generate", "d.music.generate", "d.model.language"])
+    func r53RecipePortsAndMissingParameters(_ operation: String) async throws {
+        let (_, store, engine, c) = try await fixture()
+        let definition = try #require(c.registry.operation(operation)?.definition)
+        var node = definition.makeNode()
+        let isText = operation == "d.model.language"
+        let key = isText ? "task" : "promptText"
+        let identity = try #require(definition.modelKind?.rawValue).appending(":fixture")
+        node.parameters["modelID"] = .text(identity)
+        node.parameters[key] = .text("Moon")
+        let p = node.parameters
+        let pin = QuickRecipeInstallation(identity: identity, selected: UUID(), executable: UUID(), revision: "fixture")
+        let seed = p["seed"]?.string.flatMap(UInt64.init)
+        let kind: WorkflowDataKind, input: InferenceInput
+        switch operation {
+        case "d.video.generate":
+            kind = .video
+            input = .video(.init(prompt: "Moon", negativePrompt: "", width: try #require(p["width"]?.integer),
+                height: try #require(p["height"]?.integer), frameCount: try #require(p["frameCount"]?.integer),
+                frameRate: try WorkflowVideoDraftParameters.frameRate(p), steps: try #require(p["steps"]?.integer),
+                guidanceScale: Float(try #require(p["guidance"]?.decimal)),
+                scheduleShift: Float(try #require(p["scheduleShift"]?.decimal)), seed: try #require(seed),
+                executionProfile: VideoExecutionCapability.wan21.profile))
+        case "d.music.generate":
+            kind = .audio
+            input = .audio(.init(operation: .generate, prompt: "Moon", durationSeconds: 4, seed: try #require(seed), steps: 1))
+        default:
+            kind = .text
+            input = .text(.init(prompt: "Moon", seed: seed))
+        }
+        let ref = WorkflowAssetReference(projectID: UUID(), assetID: UUID(), kind: kind, sha256: String(repeating: "a", count: 64))
+        let step = UUID()
+        let record = WorkflowAssetRecord(reference: ref, parents: [], operationID: operation, stepID: step)
+        func graph(_ node: WorkflowNode) throws -> WorkflowGraph {
+            let run = QuickRunRecord(id: step, draft: .init(id: operation, node: node), createdAt: Date(),
+                installationID: pin.selected, status: .completed,
+                outputs: isText ? ["raw": .asset(ref), "output": .data(.text("final"))] : ["output": .asset(ref)],
+                candidates: [], issue: nil)
+            return try c.recipeGraph(run, record: record, input: input, mapping: [:], installation: pin, name: "Moon")
+        }
+        let flow = try graph(node)
+        #expect(flow.nodes.map(\.operationID) == ["d.text.input", operation, "d.asset.preview"])
+        #expect(flow.nodes[1].parameters == p && flow.nodes[2].parameters["kind"] == .text(kind.rawValue))
+        #expect(flow.connections.last?.sourcePort == "output")
+        node.parameters.removeValue(forKey: key)
+        #expect(throws: QuickRecipeFailure.incompleteParameters) { try graph(node) }
+        #expect(await engine.requests.isEmpty)
+        try await c.close()
+        try await store.close()
+    }
+
+    @Test func r53CrossProjectRecipeHonorsCollectionAndSaveRetry() async throws {
+        let f = try await imageRepairFixture(count: 1)
+        let selected = ModelID(), executable = UUID()
+        f.probe.selected = selected; f.probe.executable = executable
+        let q = QuickGenerationController(store: f.destination) { f.controller.services }
+        await q.load()
+        q.select(operationID: "d.image.generate", modelID: "image:frozen")
+        let id = try #require(q.draft?.id)
+        q.setParameter("promptText", value: .text("Moon garden"), draftID: id)
+        q.start(); await q.waitForCompletion(); try await q.flush()
+        let run = try #require(q.state.runs.last)
+        let ref = try #require(run.candidates.first?.asset)
+        let work = WorkbenchSession(engine: f.engine, backendID: "fixture.image",
+            status: { .init(activeRunID: nil, phase: nil, queuedRunIDs: []) },
+            shutdown: {}, cleanup: {}, validateModel: { _ in }, imageCapability: .scalableKlein4B)
+        let service = WorkflowServices(store: f.source, session: work, installationBookmark: { _ in selected }) { _, identity in
+            .init(identity: identity, reference: .init(directory: f.root, revision: "fixture", installationID: executable),
+                  backendID: "fixture.image", installationID: selected, imageRecipe: .klein(capability: .scalableKlein4B))
+        }
+        let c = WorkflowController(services: service)
+        await c.load(); await c.initializeAssetCollection()
+        let src = await f.destination.snapshot(), dest = await f.source.snapshot()
+        let request = WorkflowController.CollectionTarget(instanceID: dest.effectiveInstanceID, name: dest.name,
+            sourceInstanceID: src.effectiveInstanceID, source: ref, sourceRunID: run.id)
+        let receipt = await c.collectResult(request, from: f.destination, isCurrent: { true })
+        guard case .saved(_, let copy, _) = receipt else { Issue.record("Cross-project save failed"); return }
+        let target = try #require(c.canvasInsertionTarget())
+        await #expect(throws: QuickRecipeFailure.notCollected) {
+            try await c.collectedQuickWorkflow(for: ref, from: f.destination, target: target, isCurrent: { true })
+        }
+        let plan = try await c.collectedQuickWorkflow(for: copy, from: f.destination, target: target, isCurrent: { true })
+        #expect(plan.nodes[0].parameters["text"] == .text("Moon garden") && c.graphs.isEmpty)
+        c.beforeHistorySave = { throw WorkflowIssue("Controlled recipe save failure") }
+        await #expect(throws: (any Error).self) {
+            try await c.addCollectedQuickWorkflow(for: copy, from: f.destination, target: target, isCurrent: { true })
+        }
+        let graph = try #require(c.graph)
+        c.beforeHistorySave = {}
+        try await c.saveExplicitEdits()
+        #expect(try await f.source.workflowState().archive?.graphs == [graph])
+        let owner = try #require(c.assetLibraryOwner)
+        try await c.setCollected([.asset(copy)], collected: false, owner: owner)
+        let next = try #require(c.canvasInsertionTarget())
+        await #expect(throws: QuickRecipeFailure.notCollected) {
+            try await c.collectedQuickWorkflow(for: copy, from: f.destination, target: next, isCurrent: { true })
+        }
+        #expect(c.graphs.count == 1 && !c.isCollected(.asset(copy)))
+        #expect(await f.engine.requests.count == 1)
+        try await c.close(); try await f.controller.close()
+        try await f.destination.close(); try await f.source.close()
     }
 
     @Test func r53NewImageUsesFrozenPromptAtFirstPublication() async throws {
