@@ -14,8 +14,12 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let url = URL(fileURLWithPath: path).standardizedFileURL
         let process = try XCTUnwrap(NSRunningApplication(processIdentifier: pid))
-        XCTAssertEqual(process.bundleURL?.standardizedFileURL, url)
+        guard process.bundleURL?.standardizedFileURL == url,
+              Bundle(url: url)?.object(forInfoDictionaryKey: "DBuildConfiguration") as? String == "Release"
+        else { throw NSError(domain: "DMenuNativeQualification", code: 7) }
         let app = XCUIApplication(url: url)
+        guard app.state == .runningBackground || app.state == .runningForeground,
+              !process.isTerminated else { throw NSError(domain: "DMenuNativeQualification", code: 8) }
         app.activate()
         XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, pid)
         return (app, pid)
@@ -42,17 +46,32 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
     func testMenuBarOrderAndShortcuts() throws {
         let (app, pid) = try candidate()
         let en = try XCTUnwrap(options["D_MENU_LANGUAGE"]) == "en"
-        let chatComposer = app.buttons.matching(identifier: "chat-send").firstMatch
-        let createAction: String
-        let inChat = chatComposer.exists && chatComposer.frame.intersects(app.windows.firstMatch.frame)
-        if inChat {
-            createAction = en ? "Send" : "发送"
-        } else {
-            createAction = en ? "Start Generation" : "开始生成"
+        func visible(_ identifier: String) -> Bool {
+            let control = app.descendants(matching: .any)[identifier].firstMatch
+            return control.exists && control.frame.intersects(app.windows["workbench"].frame)
         }
+        let inQuick = visible("quick-category-image")
+        XCTAssertNotEqual(inQuick, visible("workflow-management-menu"), "Stage one idle workbench")
+        let inChat = inQuick && visible("chat-send")
+        let send = en ? "Send" : "发送"
+        let generate = en ? "Start Generation" : "开始生成"
+        let run = en ? "Run…" : "运行…"
+        let createAction = inChat ? send : (inQuick ? generate : run)
+        // File scope is independent of the selected mode. A named project
+        // can itself be called "Independent Workspace".
+        let independent = options["D_MENU_INDEPENDENT"] == "1"
+        let projectFiles = en ? "Project Files and Backups…" : "项目文件与备份…"
+        let workspaceFiles = en ? "Workspace Files and Backups…" : "工作区文件与备份…"
+        let destination = en ? "Save Quick Generation To" : "快速生成保存到"
+        var files = en ? ["New Project…", "Open Project…", "Recent Projects", "Save Changes"]
+            : ["新建项目…", "打开项目…", "最近项目", "保存更改"]
+        files.append(independent ? workspaceFiles : projectFiles)
+        if inQuick { files.append(destination) }
+        files += en ? ["Import Assets…", "Import Conversation…", "Export Selected Assets…", "Close Window"]
+            : ["导入资产…", "导入对话…", "导出所选资产…", "关闭窗口"]
         let lists = [
             en ? ["Settings…"] : ["设置…"],
-            en ? ["New Project…","Open Project…","Recent Projects","Save Changes","Project Files and Backups…","Save Quick Generation To","Import Assets…","Import Conversation…","Export Selected Assets…","Close Window"] : ["新建项目…","打开项目…","最近项目","保存更改","项目文件与备份…","快速生成保存到","导入资产…","导入对话…","导出所选资产…","关闭窗口"],
+            files,
             en ? ["Node Editing"] : ["节点编辑"],
             en ? ["Quick Generation","Node Workflow","Left Sidebar","Right Sidebar","Zoom In","Zoom Out","Actual Size","Show All Nodes","Type Legend"] : ["快速生成","节点工作流","左边栏","右边栏","放大","缩小","实际大小","显示全部节点","类型图例"],
             en ? [createAction,"Run Settings…","Pause","Continue","Stop","Retry Saving"] : [createAction,"运行设置…","暂停","继续","停止","重试保存"],
@@ -87,7 +106,7 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         XCTAssertEqual(native.pid, pid)
         XCTAssertEqual(native.source, source)
         XCTAssertEqual(native.language, options["D_MENU_LANGUAGE"])
-        let owned = Set(lists.flatMap { $0 })
+        let owned = Set(lists.flatMap { $0 }).union([projectFiles, workspaceFiles, destination, send, generate, run])
         var seen: [String: String] = [:]
         for ((header, name), expected) in zip(zip(headers.dropFirst(start), expectedNames), lists) {
             header.click()
@@ -143,7 +162,12 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         let local = caches.appendingPathComponent("DMenuWitness-" + runID.uuidString, isDirectory: true)
         let candidatePath = try XCTUnwrap(options["D_MENU_APP"])
         let source = try XCTUnwrap(Bundle(path: candidatePath)?.object(forInfoDictionaryKey: "DSourceCommit") as? String)
-        guard runnerID == "first-test.DUITests.xctrunner", local.standardizedFileURL.path == local.resolvingSymlinksInPath().path else {
+        // Match the signed test bundle to its own runner, including the isolated
+        // START-02 host. The external witness independently pins that host and PID.
+        let suiteID = try XCTUnwrap(Bundle(for: WorkbenchMenuAcceptanceTests.self).bundleIdentifier)
+        guard ["first-test.DUITests", "first-test.start02x20261221.DUITests"].contains(suiteID),
+              runnerID == suiteID + ".xctrunner",
+              local.standardizedFileURL.path == local.resolvingSymlinksInPath().path else {
             throw NSError(domain: "DMenuNativeQualification", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected test runner cache"])
         }
         // Each request is created only by this runner. Outside the sandbox it reads only the observer's reply.
