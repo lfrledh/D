@@ -4047,6 +4047,7 @@ extension WorkflowLifecycleTests {
         let service = f.controller.services
         weak var owner: QuickGenerationController?
         var saving: [UUID] = []
+        var serviceAttempts = 0
         let q = QuickGenerationController(store: f.destination, ownsAdmittedBatch: {
             // Just before each input record is appended and flushed.
             guard let owner, let id = owner.activeRunID else { return false }
@@ -4056,9 +4057,16 @@ extension WorkflowLifecycleTests {
             return true
         }) {
             let current = try #require(owner)
+            serviceAttempts += 1
+            // The first service freezes the installation before any input is saved.
+            // Return a real factory error, not a failed test assertion about a missing run.
+            if serviceAttempts == 1 {
+                #expect(current.state.runs.isEmpty && saving.isEmpty && current.activeRunID == nil)
+                throw WorkflowIssue("controlled first image failure")
+            }
             let run = try #require(current.state.runs.last)
-            #expect(current.activeRunID == run.id)
-            if run.attemptIndex == 1 { throw WorkflowIssue("controlled first image failure") }
+            #expect(run.attemptIndex == serviceAttempts)
+            #expect(current.activeRunID == run.id && saving.last == run.id)
             let first = try #require(current.state.runs.first)
             #expect(first.status == .failed && first.issue != nil)
             #expect(!current.requestStop(for: first.id))
@@ -4076,6 +4084,7 @@ extension WorkflowLifecycleTests {
         q.setParameter("promptText", value: .text("batch"), draftID: id)
         q.setAttempts(3, draftID: id)
         q.start(); await q.waitForCompletion()
+        #expect(serviceAttempts == 3 && Set(saving).count == 3)
         #expect(q.state.runs.map(\.id) == saving)
         #expect(q.state.runs.map(\.status) == [.failed, .completed, .completed])
         #expect(q.error == nil && q.state.runs.first?.issue != nil)
