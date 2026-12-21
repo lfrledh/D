@@ -2,9 +2,9 @@
 
 ## 当前任务 · D-UI-START-02
 
-2026-12-21 · **交独立试用，回归有余项**。仅施工分支 `codex/ui-consolidated-20261020`。产品 `d5e0a9f0534120a3f2281e778d4159d970fefbe5`，普通签名 Release `2026.12.21-0122`。下一次请用从未启动的 `first-test.D.preview.start02v20261221`，路径 `D-Development/AgentTrials/D-REL-01/run-20261221-start02/candidates/clean/d5e0a9f0534120a3f2281e778d4159d970fefbe5/D.app`。同级 qa 已正常退出，不作为新手起点。审阅页为本轮目录下的 `review/index.html`。
+2026-12-21 · **交独立试用，回归有余项**。仅施工分支 `codex/ui-consolidated-20261020`。产品 `d5e0a9f0534120a3f2281e778d4159d970fefbe5`，普通签名 Release `2026.12.21-0122`。保留交给 Claude 的 `first-test.D.preview.start02v20261221`，路径 `D-Development/AgentTrials/D-REL-01/run-20261221-start02/candidates/clean/d5e0a9f0534120a3f2281e778d4159d970fefbe5/D.app`。同级 qa 已正常退出，不作为新手起点。审阅页为本轮目录下的 `review/index.html`。
 
-[任务记录与复试边界](tasks/D-UI-START-02.md#8-2026-12-21--实施与验收) · [R068](tasks/D-REL-01-issues.tsv)。重点复核长思考完成、转图、项目恢复及导出目录授权。长表格缩窗贴底、Quick 图像批次服务时序测试失败，XCUITest 被运行器的可移除宗卷权限中断。I012 仍开放，保留原有各轮未验范围。
+[任务记录与复试边界](tasks/D-UI-START-02.md#8-2026-12-21--实施与验收) · [R068](tasks/D-REL-01-issues.tsv)。重点复核长思考完成、转图、项目恢复及导出目录授权。[授权后续验](tasks/D-UI-START-02.md#9-自动化续验)修正了 Quick 图像批次夹具和界面测试。19 个 XCUITest 方法有 15 个通过样本、1 失败、3 跳过，定向组件 56/57。长表格缩窗贴底和侧栏辅助功能边界仍未解决。续验未启动 Claude 包，开始前已存在同名容器。I012 仍开放，保留原有各轮未验范围。
 
 ## 历史交付 · D-1.0-NONVISUAL-R5.2
 
