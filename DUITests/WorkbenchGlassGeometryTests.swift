@@ -248,8 +248,21 @@ final class WorkbenchGlassStopBTests: XCTestCase {
                 check("M34/35 input.width", input.width, scene == "left-closed" ? 900 : 1152)
                 return
             }
-            let groups = try ["quick-artwork-navigation", "quick-artwork-zoom", "quick-artwork-actions"].map(rect)
-            let all = groups[0].union(groups[1]).union(groups[2])
+            let save = try rect("quick-artwork-save-project")
+            let reuse = try rect("quick-artwork-continue")
+            let projectAX = try rect("quick-artwork-project")
+            // The parent AX width can differ from the visible capsule.
+            // Measure both live buttons with the symmetric 4 pt end insets.
+            // Keep the AX reading separate so stale metadata remains observable.
+            let buttons = save.union(reuse)
+            let project = CGRect(x: buttons.minX - 4, y: projectAX.minY,
+                                 width: buttons.width + 8, height: projectAX.height)
+            rows.append("Project AX width vs live buttons\t\(project.width)\t\(projectAX.width)\t\(projectAX.width - project.width)")
+            check("M33 project leading", projectAX.minX, project.minX)
+            check("M33 project center", buttons.midY, project.midY)
+            let groups = try [rect("quick-artwork-navigation"), rect("quick-artwork-zoom"),
+                              project, rect("quick-artwork-actions")]
+            let all = groups.reduce(CGRect.null) { $0.union($1) }
             let narrow = scene.contains("-")
             if !narrow {
                 check("M30 x", input.minX, 316); check("M30 width", input.width, 648); check("M30 bottom", input.maxY, 792)
@@ -263,18 +276,32 @@ final class WorkbenchGlassStopBTests: XCTestCase {
                 check("M36 center width", input.width + 24, scene == "414-fit" ? 414 : 360)
             }
             for (i, group) in groups.enumerated() { check("M33/36 capsule \(i)", group.height, 36) }
-            check("M33/36 first gap", groups[1].minX - groups[0].maxX, 8)
+            XCTAssertLessThanOrEqual(save.maxX, reuse.minX)
+            for button in [save, reuse] {
+                XCTAssertTrue(groups[2].insetBy(dx: -1, dy: -1).contains(button))
+                XCTAssertTrue(button.minX >= input.minX && button.maxX <= input.maxX)
+            }
+            // START-02 §2.5 added a fourth capsule. Check every gap and every
+            // row against the available composer width at the current language.
+            let top = groups[0].width + 8 + groups[1].width
+            let bottom = groups[2].width + 8 + groups[3].width
+            let bands = top + 8 + bottom <= input.width ? [[0, 1, 2, 3]]
+                : (bottom <= input.width ? [[0, 1], [2, 3]] : [[0, 1], [2], [3]])
+            var previous: CGRect?
+            for band in bands {
+                let bounds = band.reduce(CGRect.null) { $0.union(groups[$1]) }
+                XCTAssertLessThanOrEqual(bounds.width, input.width + 1)
+                check("M33/36 center", bounds.midX, input.midX, 0.5)
+                for (l, r) in zip(band, band.dropFirst()) {
+                    check("M33/36 gap \(l)-\(r)", groups[r].minX - groups[l].maxX, 8)
+                    check("M33/36 same row", groups[r].midY, groups[l].midY, 0.5)
+                }
+                if let previous { check("M36 row gap", bounds.minY - previous.maxY, 8) }
+                previous = bounds
+            }
             check("M33/36 center", all.midX, window.frame.width / 2, 0.5)
             check("M33/36 clearance", input.minY - all.maxY, 12)
-            if scene.hasPrefix("360-") {
-                let row = groups[0].union(groups[1])
-                check("M36 row gap", groups[2].minY - row.maxY, 8)
-                check("M36 lower center", groups[2].midX, row.midX, 0.5)
-                rows.append("M36 total width\t\t\(all.width)\t")
-            } else {
-                check("M33/36 next gap", groups[2].minX - groups[1].maxX, 8)
-                check("M33/36 single row", groups[0].midY, groups[2].midY, 0.5)
-            }
+            rows.append("M36 total width\t\t\(all.width)\t")
         case "chat":
             let title = try rect("glass-chat-title"), input = try rect("glass-chat-composer")
             check("M40 top", title.minY, 52); check("M40 height", title.height, 36); check("M40 center", title.midX, 640, 0.5)
