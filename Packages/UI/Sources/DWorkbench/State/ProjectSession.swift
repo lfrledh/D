@@ -1413,6 +1413,7 @@ public final class ProjectSession {
             guard !filename.isEmpty, filename != ".", filename != "..",
                   !filename.contains("/"), !filename.utf8.contains(0) else { return .init(.invalidName) }
             let previous = lastPanelExport
+            guard previous == nil || key == exportKey else { return .init(.stale) }
             let number = previous?.base == filename ? (previous?.ordinal ?? 0) + 1 : 1
             var suggestion = ExportSuggestion(previous == nil ? .unconfigured : .panelHint,
                 directory: previous?.directory,
