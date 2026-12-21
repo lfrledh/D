@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前任务 · D-UI-START-02
+## 当前任务 · D-1.0-NONVISUAL-R5.3
+
+2026-12-22 · **等待独立后端验收**。仅施工分支 `codex/ui-consolidated-20261020`，产品 `c28aeda4ac04513b71274c8e5571cc0d3b989a73`。普通开发签名 Release `2026.12.21-2341`。全新试用包 `first-test.D.preview.nonvisualr53v20261221` 未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261221-nonvisual-r53/candidates/clean/c28aeda4ac04513b71274c8e5571cc0d3b989a73/D.app`。同源码的独立 `qa` 已正常退出。
+
+[逐项结果、调用位置与失效条件](tasks/D-1.0-nonvisual-r5.3-results.zh-CN.md)。B9 复验通过，B10 新资产按原请求命名。B11 已提供收录结果还原工作流接口，现有按钮保留，待 START-03 接线。B12 同一项目连续导出已避开上次文件，跨重启检查重名须明确授权目录。思考用量仅有终态数据。未启动前端任务或操作旧包。
+
+## 历史交付 · D-UI-START-02
 
 2026-12-21 · **交独立试用，回归有余项**。仅施工分支 `codex/ui-consolidated-20261020`。产品 `d5e0a9f0534120a3f2281e778d4159d970fefbe5`，普通签名 Release `2026.12.21-0122`。保留交给 Claude 的 `first-test.D.preview.start02v20261221`，路径 `D-Development/AgentTrials/D-REL-01/run-20261221-start02/candidates/clean/d5e0a9f0534120a3f2281e778d4159d970fefbe5/D.app`。同级 qa 已正常退出，不作为新手起点。审阅页为本轮目录下的 `review/index.html`。
 
