@@ -126,6 +126,49 @@ struct ProjectSessionTests {
         await owner.closeProject()
     }
 
+    @Test func r53PanelHintCannotGrantFolderAccessOrSurviveForget() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = try await savedWorkflowProject(in: root, name: "Hint")
+        let session = model(root: root, backend: WorkbenchTestBackend(root: root))
+        await session.openProject(at: project.url)
+        await session.openWorkflow()
+        let store = try #require(session.currentStore)
+        let name = "Garden.png"
+        let initial = await session.suggestExport(filename: name, from: store)
+        #expect(initial.status == .unconfigured && initial.filename == nil)
+        // Cancelling the panel has no side effect.
+        let ticket = await session.suggestExport(filename: name, from: store)
+        #expect(ticket.directory == nil)
+        let first = root.appendingPathComponent(name)
+        try Data([1]).write(to: first, options: .withoutOverwriting)
+        session.noteSuccessfulPanelExport(first, suggested: name, ordinal: 1, suggestion: ticket, from: store)
+        let second = await session.suggestExport(filename: name, from: store)
+        #expect(second.status == .panelHint && second.filename == "Garden (2).png")
+        #expect(second.originalExists == nil && second.directory?.path == root.path)
+        #expect(session.exportAccess.saved == .unset && session.exportAccess.activeName == nil)
+        #expect(await session.suggestExport(filename: "Other.png", from: store).filename == nil)
+        let file = root.appendingPathComponent("Garden (2).png")
+        try Data([2]).write(to: file, options: .withoutOverwriting)
+        session.noteSuccessfulPanelExport(file, suggested: name, ordinal: 2, suggestion: second, from: store)
+        #expect(await session.suggestExport(filename: name, from: store).filename == "Garden (3).png")
+        #expect(await session.forgetWorkflowDestination())
+        session.noteSuccessfulPanelExport(file, suggested: name, ordinal: 2, suggestion: second, from: store)
+        #expect(await session.suggestExport(filename: name, from: store).directory == nil)
+        await session.selectWorkflowDestination(at: root, remember: true)
+        let verified = await session.suggestExport(filename: name, from: store)
+        #expect(verified.status == .available && verified.originalExists == true)
+        #expect(verified.filename == "Garden (3).png")
+        #expect(await session.forgetWorkflowDestination())
+        await session.closeProject()
+        await session.openProject(at: project.url)
+        let next = try #require(session.currentStore)
+        session.noteSuccessfulPanelExport(first, suggested: name, ordinal: 1, suggestion: ticket, from: store)
+        #expect(await session.suggestExport(filename: name, from: next).directory == nil)
+        #expect(try Data(contentsOf: first) == Data([1]))
+        await session.closeProject()
+    }
+
     @Test func r52SuggestBeforeQuickExport() async throws {
         let root = try temporaryDirectory(), fm = FileManager.default
         defer { try? fm.removeItem(at: root) }

@@ -1380,11 +1380,14 @@ public final class ProjectSession {
                      activeIsTemporary: activeIsTemporary, activeInvalidReason: activeInvalidReason, version: workflow?.destinationVersion)
     }
     public struct ExportSuggestion: Sendable, Equatable {
-        public enum Status: Sendable { case unconfigured, temporary, invalidName, unreadable, differentDirectory, notWritable, exhausted, available, stale }
+        public enum Status: Sendable { case unconfigured, panelHint, temporary, invalidName, unreadable, differentDirectory, notWritable, exhausted, available, stale }
         public let status: Status
         public let directory: URL?
         public let filename: String?
         public let originalExists: Bool?
+        fileprivate var panelIntent: UUID?
+        fileprivate var panelVersion: UUID?
+        fileprivate var panelKey: String?
         public let ordinal: Int?
         init(_ status: Status, directory: URL? = nil, filename: String? = nil, originalExists: Bool? = nil, ordinal: Int? = nil) {
             self.ordinal = ordinal
@@ -1406,7 +1409,20 @@ public final class ProjectSession {
         guard let key = openedExportKey else { return .init(.unconfigured) }
         // A workflow-only destination is not a remembered Quick authorization.
         guard !activeIsTemporary else { return .init(.temporary) }
-        guard let data = settings.data(forKey: key) else { return .init(.unconfigured) }
+        guard let data = settings.data(forKey: key) else {
+            guard !filename.isEmpty, filename != ".", filename != "..",
+                  !filename.contains("/"), !filename.utf8.contains(0) else { return .init(.invalidName) }
+            let previous = lastPanelExport
+            let number = previous?.base == filename ? (previous?.ordinal ?? 0) + 1 : 1
+            var suggestion = ExportSuggestion(previous == nil ? .unconfigured : .panelHint,
+                directory: previous?.directory,
+                filename: number > 1 ? ExportSuggestion.numberedCopy(filename, number: number) : nil,
+                ordinal: number > 1 ? number : nil)
+            suggestion.panelIntent = intent
+            suggestion.panelVersion = version
+            suggestion.panelKey = key
+            return suggestion
+        }
         guard let grant = try? JSONDecoder().decode(LocalExportGrant.self, from: data) else { return .init(.unreadable) }
         if let active = workflow?.services.destinationIdentity, active != grant.identity { return .init(.differentDirectory) }
         let result = await access.suggestExport(filename, bookmark: grant.bookmark, identity: grant.identity)
@@ -1418,7 +1434,33 @@ public final class ProjectSession {
     }
 
     private var invalidExportReason: ExportInvalidReason?
-    private var destinationIntent = UUID()
+    // The save panel grants a file, not its parent. This volatile hint can only
+    // position another panel. No bookmark, sibling lookup or workflow authority.
+    private struct PanelExport {
+        let directory: URL
+        let base: String
+        let ordinal: Int
+    }
+    private var lastPanelExport: PanelExport?
+    private var destinationIntent = UUID() {
+        didSet { lastPanelExport = nil }
+    }
+
+    /// Call only after atomic, no-overwrite publication succeeded. Changing the
+    /// destination, closing the project or forgetting a grant invalidates the ticket.
+    public func noteSuccessfulPanelExport(_ url: URL, suggested base: String, ordinal: Int,
+                                          suggestion: ExportSuggestion, from source: ProjectStore) {
+        guard !Task.isCancelled, !isChangingProject, !closePending, store === source,
+              let key = openedExportKey, key == suggestion.panelKey, key == exportKey,
+              suggestion.panelIntent == destinationIntent, suggestion.panelVersion == exportAccess.version,
+              !activeIsTemporary, settings.object(forKey: key) == nil, url.isFileURL,
+              !base.isEmpty, !base.contains("/"), ordinal > 0, ordinal < Int.max else { return }
+        let expected = ordinal == 1 ? base : ExportSuggestion.numberedCopy(base, number: ordinal)
+        let directory = URL(fileURLWithPath: url.deletingLastPathComponent().path, isDirectory: true)
+        // A manually changed name says nothing about occupation of the suggested name.
+        lastPanelExport = PanelExport(directory: directory, base: base,
+                                     ordinal: url.lastPathComponent == expected ? ordinal : 0)
+    }
     private var activeIsTemporary = false
     private var activeInvalidReason: ExportInvalidReason?
     private var openedExportKey: String? {

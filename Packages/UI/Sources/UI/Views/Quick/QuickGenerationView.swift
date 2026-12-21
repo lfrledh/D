@@ -1553,6 +1553,9 @@ struct QuickGenerationView: View {
                 }
             }
             if didExport, command.isCurrent(), let saved {
+                session.noteSuccessfulPanelExport(saved, suggested: suggested,
+                    ordinal: attempt == 1 ? suggestion.ordinal ?? 1 : attempt,
+                    suggestion: suggestion, from: source)
                 exportFeedback = ExportFeedback(reference: reference, origin: origin, result: .success(saved))
                 try? await Task.sleep(for: .seconds(8))
                 if exportTicket == ticket { exportFeedback = nil }
