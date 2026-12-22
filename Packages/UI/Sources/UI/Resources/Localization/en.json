@@ -3,6 +3,7 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "modelManagement.local.intro": "Choose a folder on this Mac that contains a model. D will identify it, then you can use the original files or copy them into the model library.",
     "chat.thinking.item.model": "Automatic",
     "chat.thinking.item.on": "On",
     "chat.thinking.item.off": "Off",

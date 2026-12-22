@@ -88,6 +88,10 @@ struct ModelLocalFilesForm: View {
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 16) {
             if !reuseOnly && knownSource == nil && copyingModelID == nil {
+                if model.localFileSelection == nil {
+                    Text(t("local.intro")).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button(t("chooseFolder")) { startManualInspection() }
                     .disabled(model.isChoosingLocation || model.globalOperation != nil)
             }

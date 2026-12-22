@@ -3,6 +3,7 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "modelManagement.local.intro": "选择电脑上存放模型的文件夹。D 会识别型号，然后你可以直接使用原文件，或复制一份到模型库。",
     "chat.thinking.item.model": "自动",
     "chat.thinking.item.on": "开",
     "chat.thinking.item.off": "关",
