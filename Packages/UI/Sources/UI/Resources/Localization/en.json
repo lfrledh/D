@@ -3,6 +3,9 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "chat.thinking.item.model": "Automatic",
+    "chat.thinking.item.on": "On",
+    "chat.thinking.item.off": "Off",
     "chat.otherRunning.placeholder": "Another conversation is generating…",
     "chat.otherRunning.help": "Another conversation is generating. You can send when it finishes or stops.",
     "chat.list.generating": "Generating",

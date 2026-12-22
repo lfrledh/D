@@ -2898,7 +2898,7 @@ struct ChatWorkbenchView: View {
             let title = workflowText(language, "chat.thinking." + selected)
             WorkbenchMenu(title, keyboardFocusable: true) {
                 WorkbenchMenuForEach(["model", "on", "off"].filter(options.contains), id: \.self) { value in
-                    WorkbenchMenuAction(workflowText(language, "chat.thinking." + value), checked: value == selected) {
+                    WorkbenchMenuAction(workflowText(language, "chat.thinking.item." + value), checked: value == selected) {
                         changeParameter("thinking", value: .text(value), node: node, sessionID: session.id)
                     }
                 }

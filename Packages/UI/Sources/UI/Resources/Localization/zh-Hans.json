@@ -3,6 +3,9 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "chat.thinking.item.model": "自动",
+    "chat.thinking.item.on": "开",
+    "chat.thinking.item.off": "关",
     "chat.otherRunning.placeholder": "另一个对话正在生成…",
     "chat.otherRunning.help": "另一个对话正在生成。完成或停止后才能发送。",
     "chat.list.generating": "正在生成",
