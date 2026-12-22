@@ -2141,12 +2141,20 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             onSavedAsset: { _ in }, onAssetsChanged: {}, initialInspectorVisible: true,
             initialSettingsVisible: true, initiallyFollowsBottom: replay, initiallyHasNewContent: !replay)
             .observingLayout { frames[$0] = $1 }
+        // This test supplies a fixed viewport, as in the stream/resize tests.
+        // Negotiating a second ideal height for the lazy document can leave
+        // the clip at its estimated bottom without laying out the last row.
+        func fixedViewport<Content: View>(_ content: Content) -> NSView {
+            let host = NSHostingView(rootView: content)
+            host.sizingOptions = []
+            return host
+        }
         let host: NSView
         if nativeHistory {
-            host = NSHostingView(rootView: ChatBottomCompositionFixture(chat: chat, model: model,
+            host = fixedViewport(ChatBottomCompositionFixture(chat: chat, model: model,
                 content: AnyView(content), includesHiddenWorkflow: hiddenWorkflow,
                 libraryStore: sharedLibrary ? try SharedLibraryStore() : nil))
-        } else { host = NSHostingView(rootView: content) }
+        } else { host = fixedViewport(content) }
         host.frame = .init(x: 0, y: 0, width: 1057, height: nativeHistory ? 520 : 640)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = host; window.makeKeyAndOrderFront(nil)
