@@ -114,7 +114,10 @@ public struct WorkbenchSettingsView: View {
                         }
                     case .models:
                         WorkbenchSheetForm {
-                            if let lowMemoryDecisions { LowMemoryPreferenceControl(owner: lowMemoryDecisions) }
+                            if let lowMemoryDecisions {
+                                LowMemoryPreferenceControl(owner: lowMemoryDecisions)
+                                    .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
+                            }
                             ModelStorageDownloadSettings(model: library)
                         }
                     case .network:
