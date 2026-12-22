@@ -40,11 +40,37 @@ import Testing
 @Test func startImageSuggestionMatchesIntentAndPreservesContent() {
     #expect(ChatImageSuggestion.prompt("给我画一只猫") == "一只猫")
     #expect(ChatImageSuggestion.prompt(" 画 ") == nil)
-    #expect(ChatImageSuggestion.prompt("帮我画 猫") == "猫")
-    #expect(ChatImageSuggestion.prompt("请画个桃子") == "请画个桃子")
-    #expect(ChatImageSuggestion.prompt("  PAINT flowers") == "PAINT flowers")
+    #expect(ChatImageSuggestion.prompt("帮我画 猫") == nil)
+    #expect(ChatImageSuggestion.prompt("请画个桃子") == "个桃子")
+    #expect(ChatImageSuggestion.prompt("  PAINT flowers") == nil)
     #expect(ChatImageSuggestion.prompt("Generate an image of snow") == "Generate an image of snow")
     #expect(ChatImageSuggestion.prompt("Tell me about painting") == nil)
+}
+
+@Test func start03ImageIntentExamples() {
+    #expect(ChatImageSuggestion.prompt("画一只雪地里的橘猫") == "一只雪地里的橘猫")
+    #expect(ChatImageSuggestion.prompt("画面比例怎么调") == nil)
+    #expect(ChatImageSuggestion.prompt("帮我画张读书会海报") == "张读书会海报")
+    #expect(ChatImageSuggestion.prompt("画家梵高的生平") == nil)
+    #expect(ChatImageSuggestion.prompt("请画两幅水彩风景") == "两幅水彩风景")
+    #expect(ChatImageSuggestion.prompt("画质太差了怎么办") == nil)
+    #expect(ChatImageSuggestion.prompt("给我画个小王子") == "个小王子")
+    #expect(ChatImageSuggestion.prompt("画一下这个流程") == nil)
+    #expect(ChatImageSuggestion.prompt("生成一张小王子的海报") == "生成一张小王子的海报")
+    #expect(ChatImageSuggestion.prompt("生成一张表格") == nil)
+    #expect(ChatImageSuggestion.prompt("做几张夏日壁纸") == "做几张夏日壁纸")
+    #expect(ChatImageSuggestion.prompt("做一张计划表") == nil)
+    #expect(ChatImageSuggestion.prompt("生成图片：海边日落") == "生成图片：海边日落")
+    #expect(ChatImageSuggestion.prompt("怎么画好人像") == nil)
+    #expect(ChatImageSuggestion.prompt("Draw a cat in the snow") == "Draw a cat in the snow")
+    #expect(ChatImageSuggestion.prompt("drawing tips for beginners") == nil)
+    #expect(ChatImageSuggestion.prompt("paint me a sunset") == "paint me a sunset")
+    #expect(ChatImageSuggestion.prompt("draw a conclusion from this data") == nil)
+    #expect(ChatImageSuggestion.prompt("Generate an image of a lighthouse") == "Generate an image of a lighthouse")
+    #expect(ChatImageSuggestion.prompt("paint colors for a bedroom") == nil)
+    #expect(ChatImageSuggestion.prompt("  请帮我画一座山  ") == "一座山")
+    #expect(ChatImageSuggestion.prompt("DRAW A LINE.") == nil)
+    #expect(ChatImageSuggestion.prompt("  pAinT An Orchid ") == "pAinT An Orchid")
 }
 
 @Test func startWorkflowRunEndpoints() {
