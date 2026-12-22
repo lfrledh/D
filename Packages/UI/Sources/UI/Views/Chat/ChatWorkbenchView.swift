@@ -1221,6 +1221,11 @@ struct ChatWorkbenchView: View {
                         }
                         Text(item.title).font(.system(size: WorkbenchDesign.Font.body, weight: selected ? .semibold : .regular))
                             .lineLimit(1)
+                        if ownsGeneration(item.id) {
+                            ProgressView().controlSize(.mini)
+                                .accessibilityLabel(workflowText(language, "chat.list.generating"))
+                                .accessibilityIdentifier("chat-list-generating")
+                        }
                     }
                     Text("\(item.messages.count) " + label("messages", "条消息"))
                         .font(.system(size: WorkbenchDesign.Font.caption)).monospacedDigit().foregroundStyle(.secondary)
@@ -2697,7 +2702,8 @@ struct ChatWorkbenchView: View {
                             Task { await importSharedAssets(items, sessionID: owner) }
                         }, contentHeight: singleLineHeight...editorLimit, transparentBackground: true,
                         foregroundColor: NSColor(model.chatDisplaySettings.preferences.resolvedAppearance.palette(for: colorScheme).foregroundColor),
-                        placeholder: chat.saveIssue == nil
+                        placeholder: chat.canStopGeneration && !ownsGeneration(session.id)
+                            ? workflowText(language, "chat.otherRunning.placeholder") : chat.saveIssue == nil
                             ? !Self.hasModel(session) ? workflowText(language, "chat.start.first") : refinement("draftPlaceholder", "Write a message, or drop files here…", "输入消息，或拖入文件…")
                             : newLabel("draftSaveBlocked"),
                         focusRequest: composerFocusRequest,
@@ -2876,10 +2882,15 @@ struct ChatWorkbenchView: View {
         }
     }
 
+    private func ownsGeneration(_ id: UUID) -> Bool {
+        chat.canStopGeneration && (chat.activeSessionID == id || chat.preparingSendSessionID == id)
+    }
+
     @ViewBuilder private func composerSubmitButton(_ session: ChatSession) -> some View {
-        if chat.canStopGeneration {
+        if ownsGeneration(session.id) {
             let requestID = chat.stopRequestID
             Button {
+                guard chat.state.selectedSessionID == session.id, ownsGeneration(session.id) else { return }
                 if let requestID { chat.requestStop(for: requestID) }
             } label: {
                 Image(systemName: "stop.fill").font(.system(size: WorkbenchDesign.Icon.compactAction))
@@ -2895,14 +2906,16 @@ struct ChatWorkbenchView: View {
             .chatMeasured("composer-stop", probe: layoutProbe)
             .transition(.identity)
         } else {
+            let hint = chat.canStopGeneration ? workflowText(language, "chat.otherRunning.help") :
+                (Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
             Button { submitFromComposer(session.id) } label: {
                 Image(systemName: "arrow.up").font(.system(size: WorkbenchDesign.Icon.action))
             }
                 .buttonStyle(ChatComposerButtonStyle())
                 .accessibilityLabel(label("send", "发送"))
-                .help(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
-                .accessibilityHint(Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
-                .disabled(submittingFromComposer || !(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
+                .help(hint)
+                .accessibilityHint(hint)
+                .disabled(chat.canStopGeneration || submittingFromComposer || !(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
                     hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
                     invalidFields: chat.invalidParameterFields)))
                 .accessibilityIdentifier("chat-send")
@@ -2968,7 +2981,7 @@ struct ChatWorkbenchView: View {
 
     private var chatCommands: WorkbenchChatCommands {
         let controller = chat, id = chat.state.selectedSessionID
-        let requestID = controller.stopRequestID
+        let requestID = id.map(ownsGeneration) == true ? controller.stopRequestID : nil
         func command(_ title: String, enabled: Bool, _ perform: @escaping () -> Void) -> WorkbenchGenerationCommand {
             .init(title: title, isEnabled: workspaceVisible && enabled && !filePanelBusy) {
                 guard workspaceVisible, commandScope.permitsVisibleCommands, chat === controller, chat.state.selectedSessionID == id, !filePanelBusy else { return }

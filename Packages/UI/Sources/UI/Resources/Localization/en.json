@@ -3,6 +3,9 @@
   "locale": "en",
   "displayName": "English",
   "strings": {
+    "chat.otherRunning.placeholder": "Another conversation is generating…",
+    "chat.otherRunning.help": "Another conversation is generating. You can send when it finishes or stops.",
+    "chat.list.generating": "Generating",
     "quick.continue.created": "Created workflow “{name}”. Edit the prompt or settings, then run it.",
     "quick.continue.fallback": "Couldn’t restore the settings used for this result. It was added to the workflow as an asset.",
     "quick.continue.modelChanged": "The model used for this result has changed, so its settings couldn’t be restored. It was added to the workflow as an asset.",
