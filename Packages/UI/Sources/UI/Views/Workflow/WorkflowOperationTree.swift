@@ -37,7 +37,16 @@ struct WorkflowOperationTree: Identifiable {
     let title:String
     let entry:SharedLibraryBrowserEntry?
     var children:[WorkflowOperationTree]?
-    @MainActor static func make(_ entries:[SharedLibraryBrowserEntry],models:Bool,language:UILanguageStore?) -> [Self] {
+    @MainActor static func make(_ entries: [SharedLibraryBrowserEntry], models: Bool,
+                                language: UILanguageStore?, inventory: ModelLibrarySnapshot? = nil) -> [Self] {
+        buildTree(entries, models: models, language: language) {
+            PickerModelFacts(entry: $0, inventory: inventory).rank
+        }
+    }
+
+    @MainActor static func buildTree(_ entries: [SharedLibraryBrowserEntry], models: Bool,
+                                     language: UILanguageStore?, rank: (SharedLibraryBrowserEntry) -> Int) -> [Self] {
+        let ranks = models ? Dictionary(entries.map { ($0.id, rank($0)) }, uniquingKeysWith: min) : [:]
         typealias Segment = (id: String, title: String)
         func path(_ entry: SharedLibraryBrowserEntry) -> [Segment] {
             if models {
@@ -82,18 +91,32 @@ struct WorkflowOperationTree: Identifiable {
             var result:[Self]=[]
             let groups=Dictionary(grouping:values,by:{$0.1.first?.id ?? ""})
             let order = ["mode:image", "mode:text", "mode:video", "mode:audio"]
+            let best = models ? groups.mapValues { group in
+                group.compactMap { ranks[$0.0.id] }.min() ?? 2
+            } : [:]
             let keys = groups.keys.sorted { lhs, rhs in
                 if prefix == "models" {
                     let l = order.firstIndex(of: lhs) ?? order.count
                     let r = order.firstIndex(of: rhs) ?? order.count
                     if l != r { return l < r }
+                } else if models, let l = best[lhs], let r = best[rhs] {
+                    if l != r { return l < r }
+                    let a = groups[lhs]?.first?.1.first?.title ?? lhs
+                    let b = groups[rhs]?.first?.1.first?.title ?? rhs
+                    let comparison = a.localizedStandardCompare(b)
+                    if comparison != .orderedSame { return comparison == .orderedAscending }
                 }
                 return lhs.localizedStandardCompare(rhs) == .orderedAscending
             }
             for title in keys {
                 let items=groups[title]!
                 if title.isEmpty {
-                    result += items.map { .init(id:$0.0.id,title:$0.0.item.detail,entry:$0.0,children:nil) }
+                    let leaves = models ? items.sorted { a, b in
+                        let l = ranks[a.0.id] ?? 2, r = ranks[b.0.id] ?? 2
+                        if l != r { return l < r }
+                        return a.0.item.title.localizedStandardCompare(b.0.item.title) == .orderedAscending
+                    } : items
+                    result += leaves.map { .init(id:$0.0.id,title:$0.0.item.detail,entry:$0.0,children:nil) }
                 } else {
                     let id=prefix+"/"+title
                     result.append(.init(id:id,title:items[0].1[0].title,entry:nil,children:build(items.map { ($0.0,Array($0.1.dropFirst())) },prefix:id)))

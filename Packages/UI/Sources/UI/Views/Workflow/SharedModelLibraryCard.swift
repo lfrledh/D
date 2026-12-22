@@ -93,15 +93,17 @@ struct PickerModelFacts {
 @MainActor final class SharedModelGroupCache {
     private var entries: [SharedLibraryBrowserEntry] = []
     private weak var language: UILanguageStore?
+    private var inventory: ModelLibrarySnapshot?
     private var languageRevision: UInt64?
     private var languageID: String?
     private var value: [WorkflowOperationTree] = []
     private(set) var builds = 0
-    func tree(_ current: [SharedLibraryBrowserEntry], language: UILanguageStore?) -> [WorkflowOperationTree] {
+    func tree(_ current: [SharedLibraryBrowserEntry], language: UILanguageStore?, inventory: ModelLibrarySnapshot? = nil) -> [WorkflowOperationTree] {
         let revision = language?.presentationRevision, id = language?.effectiveLanguageIdentifier
-        if current == entries, self.language === language, languageRevision == revision, languageID == id, builds > 0 { return value }
+        if current == entries, inventory == self.inventory, self.language === language, languageRevision == revision, languageID == id, builds > 0 { return value }
         entries = current; self.language = language; languageRevision = revision; languageID = id
-        value = WorkflowOperationTree.make(current, models: true, language: language); builds += 1
+        self.inventory = inventory
+        value = WorkflowOperationTree.make(current, models: true, language: language, inventory: inventory); builds += 1
         return value
     }
 }

@@ -1578,7 +1578,7 @@ public struct DualWorkbenchView: View {
                 annotationSave: libraryAnnotationSave)
                 .importingFiles { canvasMode?.resourceCategory != nil ? captureLibraryImport(forCanvas: forCanvas) : nil }
                 .quickModelSelection(!forCanvas && modelPickerCategory != nil, current: quickModelIdentity,
-                    inventory: forCanvas || modelPickerCategory == nil ? nil : library.snapshot,
+                    inventory: canvasMode == .nodes || modelPickerCategory != nil ? library.snapshot : nil,
                     reason: pickerReason,
                     preferred: quick.category == .text && quick.textPresentation == .chat
                         ? chat?.selectedSession?.configuration?.operationID : quick.draft?.node.operationID,

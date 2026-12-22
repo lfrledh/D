@@ -1060,7 +1060,7 @@ public struct SharedLibraryBrowser: View {
 
     private var modelGroups: some View {
         let models = visible.filter { $0.item.kind == .model && (state.modelModality == nil || SharedModelLibraryCard.descriptor($0)?.modality == state.modelModality) }
-        let modes = state.modelGroupsCache.tree(models, language: language)
+        let modes = state.modelGroupsCache.tree(models, language: language, inventory: pickerInventory)
         return VStack(alignment: .leading, spacing: canvasNodeList ? WorkbenchDesign.Space.block : WorkbenchDesign.Space.groupInset) {
             if selectingQuickModel {
                 let sorted = models.map { ($0, PickerModelFacts(entry: $0, inventory: pickerInventory)) }
@@ -1166,7 +1166,7 @@ public struct SharedLibraryBrowser: View {
     }
 
     private var operationNavigation: some View {
-        let root = WorkflowOperationTree.make(visible, models: canvasMode == .nodes, language: language)
+        let root = WorkflowOperationTree.make(visible, models: canvasMode == .nodes, language: language, inventory: pickerInventory)
         var children = root
         var ancestors: [WorkflowOperationTree] = []
         for id in state.operationPath {

@@ -30,6 +30,18 @@ import Testing
     #expect(WorkflowRunEndpoint.resolve(nil, ids: graph.nodes.map(\.id), sources: Set(graph.connections.map(\.sourceNode))) == target.id)
 }
 
+@MainActor @Test func start03ModelTreeUsesPickerRanksThenNumericTitles() throws {
+    let samples = [("B", 3), ("Model 11", 1), ("A", 2), ("Z", 0), ("Model 2", 1)]
+    let items = samples.map { title, _ in
+        SharedLibraryBrowserEntry(item: SharedLibraryItem(key: title, title: title, kind: .model),
+                                  selection: .operation(id: title, modelID: nil))
+    }
+    let rank = Dictionary(uniqueKeysWithValues: samples)
+    let tree = WorkflowOperationTree.buildTree(items, models: true, language: nil) { rank[$0.item.title]! }
+    let group = try #require(tree.first?.children)
+    #expect(group.compactMap { $0.entry?.item.title } == ["Z", "Model 2", "Model 11", "A", "B"])
+}
+
 @Test func startPickerRanksVerifiedBeforeEstimatedAndUnknown() {
     #expect(PickerModelFacts.rank(installed: true, estimate: 128, physical: 16) == 0)
     #expect(PickerModelFacts.rank(installed: false, estimate: 8, physical: 16) == 1)
