@@ -57,6 +57,24 @@ import Testing
 }
 
 @Suite(.serialized) @MainActor struct WorkbenchSystemCommandTests {
+    @Test func continuationUsesOneEditAndNeverFallsBackOnSaveOrCancellation() async throws {
+        var edits = 0, assets: [QuickCanvasResult] = []
+        let id = UUID()
+        func insert(_ cause: (any Error)?) async throws -> QuickCanvasResult {
+            try await QuickCanvasResult.insert(create: {
+                if let cause { throw cause }
+                edits += 1; return id
+            }, insertAsset: { assets.append($0) })
+        }
+        #expect(try await insert(nil) == .recipe(id))
+        #expect(try await insert(QuickRecipeFailure.installationChanged) == .modelChanged)
+        #expect(try await insert(QuickRecipeFailure.incompleteParameters) == .asset)
+        await #expect(throws: QuickRecipeFailure.targetChanged) { try await insert(QuickRecipeFailure.targetChanged) }
+        await #expect(throws: CancellationError.self) { try await insert(CancellationError()) }
+        await #expect(throws: CocoaError.self) { try await insert(CocoaError(.fileWriteNoPermission)) }
+        #expect(edits == 1 && assets == [.modelChanged, .asset])
+    }
+
     @Test func retiringCommandBridgeCannotUnbindItsSameWindowReplacement() {
         let window = MenuScopeWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 400),
             styleMask: [.titled], backing: .buffered, defer: false)

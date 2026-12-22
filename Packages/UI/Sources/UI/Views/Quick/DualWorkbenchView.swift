@@ -725,6 +725,8 @@ public struct DualWorkbenchView: View {
         }
     }
 
+    @State private var recipeNotice: QuickCanvasNotice?
+    @State private var nextInsertion: (target: WorkflowCanvasInsertionTarget, point: CGPoint)?
     @State private var savedTicket: UUID?
     private var saveCommand: WorkbenchGenerationCommand {
         let session = model.projectSession
@@ -1051,6 +1053,8 @@ public struct DualWorkbenchView: View {
                                                 fields["source"] = .asset(try await chat.retainTemporaryText(source, in: destination, admittedActivity: activity))
                                                 try Task.checkCancellation()
                                                 await valueToCanvas(.record(schema: schema, fields: fields), from: destination)
+                                            } else if case .asset(let saved) = value {
+                                                await resultToCanvas(saved, from: chat.store)
                                             } else { await valueToCanvas(value, from: chat.store) }
                                         },
                                         onResolveSharedAsset: { projectID, instanceID in
@@ -1087,6 +1091,7 @@ public struct DualWorkbenchView: View {
                         return canvasModel.projectSession.workflow?.projectInstanceID == instance &&
                             projects.contains(where: { $0.effectiveInstanceID == instance && $0.assets.contains(where: { $0.id == assetID }) })
                     }).environment(\.workbenchNavigationSource, navigationSource)
+                    .environment(\.quickCanvasNotice, recipeNotice)
                     .workbenchTheme(paintsCanvas: false).environment(\.dLanguageStore, language)
                     .preferredColorScheme(automaticQuickModel.chatDisplaySettings.resolvedColorScheme)
                     .environment(\.chatDisplayPreferences, automaticQuickModel.chatDisplaySettings.preferences),
@@ -1201,6 +1206,7 @@ public struct DualWorkbenchView: View {
             }
         }
         .onChange(of: libraryVisible) { _, shown in
+            if !shown { nextInsertion = nil }
             if shown {
                 let transfer = modelPickerCategory == .image && pendingPicture?.intent == navigationIntent
                 let next = model.beginNavigationIntent()
@@ -1223,7 +1229,11 @@ public struct DualWorkbenchView: View {
                             .help(workspaceText(language, "removeRelated"))
                     }.padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                libraryBrowser(compact: false, at: { CGPoint(x: 160, y: 140) }, canvasMode: expandedLibraryMode, forCanvas: expandedLibraryForCanvas)
+                libraryBrowser(compact: false, at: {
+                    guard let nextInsertion else { return CGPoint(x: 160, y: 140) }
+                    guard canvasModel.projectSession.workflow?.isCurrent(nextInsertion.target) == true else { return nil }
+                    return nextInsertion.point
+                }, canvasMode: expandedLibraryMode, forCanvas: expandedLibraryForCanvas)
                     .environment(\.workflowLibraryContext, expandedLibraryContext)
                     .environment(\.workflowContainerNavigation, expandedLibraryNavigation)
                 if modelPickerCategory != nil, !expandedLibraryForCanvas {
@@ -1399,7 +1409,10 @@ public struct DualWorkbenchView: View {
             if pendingPicture?.intent != current { pendingPicture = nil }
             pictureConfirmation = nil
         }
-        .onChange(of: entry) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
+        .onChange(of: canvasModel.projectSession.workflow?.graph?.id) { _, id in
+            if recipeNotice?.graph != id { recipeNotice = nil }
+        }
+        .onChange(of: entry) { _, mode in if mode != .workflow { recipeNotice = nil }; pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: quick.category) { _, category in
             pictureConfirmation = nil
@@ -1775,7 +1788,7 @@ public struct DualWorkbenchView: View {
                     selectedResults: Binding(get: { quickPreviewSelections[owner] ?? [:] },
                         set: { quickPreviewSelections[owner] = $0 }), onChooseModel: { openModelChoices(quick.category) },
                     onSettingsToCanvas: { draft in sendToCanvas { source in await settingsToCanvas(draft, from: source) } },
-                    onResultToCanvas: { ref in sendToCanvas { source in await resultToCanvas(ref, from: source) } },
+                    onResultToCanvas: continueOnCanvas,
                     onValueToCanvas: { value in sendToCanvas { source in await valueToCanvas(value, from: source) } },
                     onRecoverModel: { presentQuickModelSelection(expectedIdentity: quickModelIdentity, preservingConfiguration: true) },
                     onOpenLibrary: { openLibrary(.assets, forCanvas: false) },
@@ -2372,23 +2385,101 @@ public struct DualWorkbenchView: View {
             if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
         } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
     }
+    // Chat excerpts have no Quick run. Collect them before using the common
+    // handoff, including temporary excerpts already retained by explicit action.
     private func resultToCanvas(_ ref: WorkflowAssetReference, from source: ProjectStore) async {
-        let target = canvasModel, intent = navigationIntent
-        guard let destination = target.projectSession.currentStore, quick.store === source else { return }
-        await target.projectSession.openWorkflow()
-        guard !Task.isCancelled else { return }
-        guard canvasModel === target, navigationIntent == intent, target.projectSession.currentStore === destination,
-              quick.store === source, let controller = target.projectSession.workflow, controller.services.store === destination else { return }
-        guard let scope = controller.canvasInsertionTarget() else { issueValue = WorkflowIssue("Workflow is not editable.", code: "workflow.failure.notEditable"); return }
+        let target = canvasModel, intent = navigationIntent, original = chat, session = chat?.selectedSession?.id
+        let owner = target.projectSession
+        guard let destination = owner.currentStore, let manifest = owner.manifest,
+              quick.store === source || (usesTemporaryChat && automaticQuickModel.projectSession.currentStore === source) else { return }
+        func current() -> Bool {
+            !Task.isCancelled && canvasModel === target && navigationIntent == intent &&
+                chat === original && chat?.selectedSession?.id == session &&
+                owner.currentStore === destination && owner.canEditLibraryMetadata &&
+                (quick.store === source || (usesTemporaryChat && automaticQuickModel.projectSession.currentStore === source))
+        }
+        let origin = await source.snapshot()
+        guard current() else { return }
+        await owner.openWorkflow()
+        guard current() else { return }
+        guard let controller = owner.workflow else { issueValue = owner.workflowOpenIssue; return }
+        if controller.assetCollection == nil { await controller.initializeAssetCollection() }
+        guard current(), controller === owner.workflow, !controller.isRunning else { return }
+        let receipt = await controller.collectResult(.init(instanceID: manifest.effectiveInstanceID, name: manifest.name,
+            sourceInstanceID: origin.effectiveInstanceID, source: ref), from: source, isCurrent: current)
+        guard current() else { return }
+        switch receipt {
+        case .saved(_, let saved, _):
+            await continueOnCanvas(.init(reference: saved, source: source, controller: controller, current: current, dismiss: {}))
+        case .failed(_, let issue, _): issueValue = issue
+        case .cancelled: break
+        }
+    }
+
+    private func continueOnCanvas(_ request: QuickCanvasRequest) async {
+        let c = request.controller, intent = navigationIntent
+        func current() -> Bool {
+            request.current() && entry == .quick && navigationIntent == intent && !Task.isCancelled &&
+                canvasModel.projectSession.workflow === c && !c.isRunning
+        }
+        guard current() else { return }
+        guard let scope = c.canvasInsertionTarget() else {
+            issueValue = WorkflowIssue("Workflow is not editable.", code: "workflow.failure.notEditable"); return
+        }
+        let old = Set(c.graphs.map(\.id))
+        var fallback: QuickCanvasResult?
         do {
-            try Task.checkCancellation()
-            let copy = try await copiedReference(ref, from: source, to: controller.services.store)
-            try Task.checkCancellation()
-            guard canvasModel === target, navigationIntent == intent, quick.store === source, target.projectSession.workflow === controller else { throw WorkflowIssue("目标项目已改变。", code: "consistency.ownedIssue.e14") }
-            try await controller.insertQuickResult(copy, target: scope)
-            try Task.checkCancellation()
-            if navigationIntent == intent, canvasModel === target, target.projectSession.workflow === controller { navigate(to: .workflow) }
-        } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+            let result = try await QuickCanvasResult.insert(create: {
+                try await c.addCollectedQuickWorkflow(for: request.reference, from: request.source,
+                                                       target: scope, isCurrent: current)
+            }, insertAsset: { reason in
+                guard current(), c.isCurrent(scope) else { throw QuickRecipeFailure.targetChanged }
+                fallback = reason
+                try await c.insertQuickResult(request.reference, target: scope)
+            })
+            guard current(), let graph = c.graph else { return }
+            if case .recipe(let id) = result, id != graph.id { return }
+            if fallback != nil && c.selectedNode?.assetReference != request.reference { return }
+            request.dismiss()
+            navigate(to: .workflow)
+            showContinuation(c, graph: graph.id, result: result, node: fallback == nil ? nil : c.selectedNodeID)
+        } catch is CancellationError { return }
+        catch QuickRecipeFailure.targetChanged { return }
+        catch {
+            guard current() else { return }
+            let failure = WorkflowIssue(presenting: error, fallbackCode: "workflow.stepStatus.failed")
+            guard c.hasSaveFailure, let graph = c.graph,
+                  fallback == nil ? !old.contains(graph.id) : c.selectedNode?.assetReference == request.reference else {
+                issueValue = failure; return
+            }
+            request.dismiss()
+            navigate(to: .workflow)
+            showContinuation(c, graph: graph.id, result: fallback ?? .recipe(graph.id),
+                             node: fallback == nil ? nil : c.selectedNodeID, failure: failure)
+        }
+    }
+
+    private func showContinuation(_ c: WorkflowController, graph: UUID, result: QuickCanvasResult,
+                                  node: UUID?, failure: WorkflowIssue? = nil) {
+        recipeNotice = .init(owner: ObjectIdentifier(c), graph: graph, result: result, node: node, failure: failure, action: {
+            guard entry == .workflow, canvasModel.projectSession.workflow === c,
+                  let value = c.graph, value.id == graph, !c.isRunning, !c.isSaving else { return }
+            if failure != nil {
+                Task { @MainActor in
+                    guard canvasModel.projectSession.workflow === c, c.graph?.id == graph, !c.isSaving, !c.isRunning else { return }
+                    let nextError: WorkflowIssue?
+                    do { try await c.saveExplicitEdits(); nextError = nil }
+                    catch { nextError = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+                    guard entry == .workflow, canvasModel.projectSession.workflow === c, c.graph?.id == graph else { return }
+                    showContinuation(c, graph: graph, result: result, node: node, failure: nextError)
+                }
+            } else if let node, value.nodes.contains(where: { $0.id == node }), let scope = c.canvasInsertionTarget() {
+                let center = WorkflowGraphGeometry(graph: value).rawPosition(node)
+                nextInsertion = (scope, CGPoint(x: center.x + WorkflowCanvasLayoutPolicy.nodeWidth + 40, y: center.y))
+                recipeNotice = nil
+                openLibrary(.nodes, forCanvas: true)
+            }
+        }, close: { recipeNotice = nil })
     }
     private func valueToCanvas(_ value: WorkflowDatum, from source: ProjectStore) async {
         let target = canvasModel, intent = navigationIntent

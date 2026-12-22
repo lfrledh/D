@@ -85,7 +85,7 @@ struct QuickGenerationView: View {
     @Binding var selectedResults: [QuickCategory: WorkflowAssetReference]
     let onChooseModel: () -> Void
     let onSettingsToCanvas: (QuickDraft) -> Void
-    let onResultToCanvas: (WorkflowAssetReference) -> Void
+    let onResultToCanvas: (QuickCanvasRequest) async -> Void
     let onValueToCanvas: (WorkflowDatum) -> Void
     var onRecoverModel: (() -> Void)? = nil
     var onOpenLibrary: () -> Void = {}
@@ -578,7 +578,7 @@ struct QuickGenerationView: View {
                             step: stepCandidate, details: { detailRun = run }, export: { Task { await export(reference, from: .toolbar) } },
                             collected: collectedResult(reference) != nil || collectedHere(reference), saving: savingResult,
                             save: { openOrSave(reference) },
-                            continueInWorkflow: { onResultToCanvas(reference) })
+                            continueInWorkflow: { continueResult(reference, from: .toolbar) })
                             .padding(.horizontal, WorkbenchDesign.Space.contentInset).padding(.vertical, WorkbenchDesign.Space.contentInset)
                     }
                 }
@@ -830,7 +830,7 @@ struct QuickGenerationView: View {
         WorkbenchMenuAction(workflowText(language, "quick.collect.full"), systemImage: "square.and.arrow.down") {
             Task { guard current() else { return }; await saveResult(reference, from: .toolbar) }
         }.disabled(savingResult).validation(current)
-        WorkbenchMenuAction(CommonText.useResultInWorkflow.text(language), systemImage: "square.stack.3d.up") { onResultToCanvas(reference) }
+        WorkbenchMenuAction(CommonText.useResultInWorkflow.text(language), systemImage: "square.stack.3d.up") { guard current() else { return }; continueResult(reference, from: .toolbar) }
             .validation(current)
         WorkbenchMenuAction(CommonText.export.text(language), systemImage: "square.and.arrow.up") {
             Task { guard current() else { return }; await export(reference, from: .toolbar, selectionIsCurrent: current) }
@@ -1141,8 +1141,16 @@ struct QuickGenerationView: View {
         }
     }
 
+    private func continueResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) {
+        let context = collectionContext
+        Task {
+            guard context == collectionContext else { return }
+            await saveResult(reference, from: origin, continuing: true)
+        }
+    }
+
     private func saveResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin,
-                            retry: WorkflowController.CollectionReceipt? = nil) async {
+                            retry: WorkflowController.CollectionReceipt? = nil, continuing: Bool = false) async {
         let retained: Bool
         if let retry {
             guard case .failed(let pending, _, let kept) = retry, pending.source == reference,
@@ -1166,6 +1174,7 @@ struct QuickGenerationView: View {
                 quick.draft?.id == draftID && owner.currentStore === source && isShowingResult(reference, from: origin)
         }
         guard !savingResult, stillVisible(), let original = owner.manifest else { return }
+        let existing = continuing ? feedbackFor(reference, origin)?.receipt : nil
         savingResult = true
         exportFeedback = nil
         if retry == nil { collectionFeedback = nil }
@@ -1179,7 +1188,11 @@ struct QuickGenerationView: View {
         var chosen = owner
         if let retry {
             if retry.target.instanceID != original.effectiveInstanceID, hasOther, let other { chosen = other }
-        } else if independentQuick, hasOther, let other, origin == .toolbar || [.image, .video, .audio].contains(reference.kind) {
+        } else if continuing, case .saved(let target, _, _)? = existing,
+                  target.instanceID == (otherManifest?.effectiveInstanceID ?? original.effectiveInstanceID),
+                  let destination = destinationOwner(target) {
+            chosen = destination
+        } else if independentQuick, hasOther, let other, continuing || origin == .toolbar || [.image, .video, .audio].contains(reference.kind) {
             chosen = other
         } else if independentQuick {
             guard let window = commandScope.window else { return }
@@ -1233,6 +1246,13 @@ struct QuickGenerationView: View {
         }
         func ready() -> Bool { current() && chosen.workflow === controller }
         if controller.assetCollection == nil, !retained, ready() { await controller.initializeAssetCollection() }
+        guard ready() else { return }
+        if case .saved(let target, let saved, _)? = existing,
+           target.instanceID == manifest.effectiveInstanceID, controller.isCollected(.asset(saved)) {
+            await onResultToCanvas(.init(reference: saved, source: source, controller: controller,
+                                         current: ready, dismiss: { detailRun = nil }))
+            return
+        }
         let result: WorkflowController.CollectionReceipt
         if let retry {
             result = await retry.retryCollection(in: controller, from: source, isCurrent: ready)
@@ -1242,8 +1262,14 @@ struct QuickGenerationView: View {
         guard result.target == target, chosen.currentStore === destination,
               chosen.manifest?.effectiveInstanceID == target.instanceID else { return }
         switch result {
-        case .saved:
+        case .saved(_, let saved, _):
             onAssetsChanged()
+            if continuing, ready() {
+                collectionFeedback = .init(receipt: result, origin: origin)
+                await onResultToCanvas(.init(reference: saved, source: source, controller: controller,
+                                             current: ready, dismiss: { detailRun = nil }))
+                return
+            }
         case .failed(_, _, let retained):
             if retained { onAssetsChanged() }
         case .cancelled:
@@ -1329,7 +1355,7 @@ struct QuickGenerationView: View {
         }
         .disabled(savingResult)
         .accessibilityIdentifier("quick-save-result-" + reference.assetID.uuidString)
-        resultButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { onResultToCanvas(reference) }
+        resultButton(CommonText.useResultInWorkflow.text(language), symbol: "square.stack.3d.up", iconsOnly: iconsOnly) { continueResult(reference, from: origin) }
         resultButton(CommonText.export.text(language), symbol: "square.and.arrow.up", iconsOnly: iconsOnly) { Task { await export(reference, from: origin) } }
     }
 

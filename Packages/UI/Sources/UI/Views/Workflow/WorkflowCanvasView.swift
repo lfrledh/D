@@ -127,6 +127,7 @@ func workflowRecoveryErrorText(_ value: String, runs: [WorkflowRun], language: U
 /// ``WorkflowController``; this view never reads files or starts inference directly.
 @MainActor
 public struct WorkflowCanvasView: View {
+    @Environment(\.quickCanvasNotice) private var quickNotice
     @Environment(\.workbenchSaveAction) private var sharedSaveCommand
     private let controller: WorkflowController
     private let nodeTags: ModelNodeTagStore
@@ -553,6 +554,27 @@ public struct WorkflowCanvasView: View {
         return true
     }
 
+    private func continuationStrip(_ note: QuickCanvasNotice, name: String) -> some View {
+        HStack(spacing: 8) {
+            if let failure = note.failure {
+                WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:])
+                Button(workflowText(languageStore, "quick.continue.retrySave"), action: note.action)
+                    .disabled(controller.isSaving).accessibilityIdentifier("quick-continue-retry")
+            } else {
+                Text(workflowText(languageStore, note.result.message, arguments: ["name": name]))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let id = note.node, controller.graph?.nodes.contains(where: { $0.id == id }) == true {
+                    Button(workflowText(languageStore, "quick.continue.addNext"), action: note.action)
+                        .disabled(!controller.canEditCanvas).accessibilityIdentifier("quick-continue-next")
+                }
+            }
+            Button(CommonText.closePanel.text(languageStore), systemImage: "xmark", action: note.close)
+                .labelStyle(.iconOnly)
+        }
+        .font(.callout).padding(10).workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Space.block))
+        .accessibilityIdentifier("quick-continue-status")
+    }
+
     private func revealInspector() {
         showInspector = true
         narrowLibrary = false
@@ -677,6 +699,11 @@ public struct WorkflowCanvasView: View {
             }
             .padding(.horizontal, WorkbenchDesign.Space.block)
             VStack(spacing: 0) {
+                if let note = quickNotice, note.owner == ObjectIdentifier(controller),
+                   let graph = controller.graph, graph.id == note.graph, !controller.isRunning {
+                    continuationStrip(note, name: graph.name)
+                        .frame(maxWidth: max(1, shell.center.width - 24)).padding(.bottom, 8)
+                }
                 secondaryRunSurface(width: shell.center.width, height: shell.center.height)
                     .padding(.bottom, workspaceDraft != nil || runSettingsVisible || activityVisible ? 8 : 0)
                 runDock
