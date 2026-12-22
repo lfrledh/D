@@ -187,6 +187,7 @@ public struct DualWorkbenchView: View {
     // The transfer owns this visit, even if the picker is cancelled or a
     // download needs an explicit return. Do not race a second automatic bind.
     @State private var pictureVisit: ObjectIdentifier?
+    @State private var pictureSubmitted = false
     @State private var pendingPicture: PendingPicture?
     @State private var pictureConfirmation: PendingPicture?
 
@@ -228,6 +229,7 @@ public struct DualWorkbenchView: View {
         pictureCheck = nil
         var transfer = pendingPicture
         pictureVisit = ObjectIdentifier(quick)
+        pictureSubmitted = false
         selectCategory(.image)
         transfer.generation = quick.modelSelectionGeneration
         self.pendingPicture = transfer
@@ -1433,7 +1435,10 @@ public struct DualWorkbenchView: View {
         .task(id: selectionOpportunity) { await chooseOnlyInstalledModel() }
         // Draft autosaves do not change installed models or assets. Refresh at
         // result/publication boundaries, not on every typing pause.
-        .onChange(of: quick.isRunning) { _, running in if !running { Task { await refreshLibrary(checkModels: false) } } }
+        .onChange(of: quick.isRunning) { _, running in
+            if running, quick.category == .image { pictureSubmitted = true }
+            if !running { Task { await refreshLibrary(checkModels: false) } }
+        }
         .onChange(of: quick.pendingSaveRunID) { _, _ in Task { await refreshLibrary(checkModels: false) } }
         .onChange(of: library.isPresented) { _, presented in
             if !presented {
@@ -1807,6 +1812,7 @@ public struct DualWorkbenchView: View {
                     onImportAsset: { beginLibraryImport(forCanvas: false) },
                     importTargetTitle: quickImportTitle,
             onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
+                    showTransferNotice: pictureVisit == ObjectIdentifier(quick) && !pictureSubmitted && pendingPicture == nil,
                     canvasIntent: navigationIntent, collectionProject: model.projectSession, independentQuick: quickModel === automaticQuickModel,
                     onViewCollected: viewCollectedResult,
                     onResolveSharedAsset: { projectID, instanceID in

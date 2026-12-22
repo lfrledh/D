@@ -110,6 +110,7 @@ struct QuickGenerationView: View {
     var onImportAsset: () -> Void = {}
     var importTargetTitle: String = ""
     var onAssetsChanged: () -> Void = {}
+    var showTransferNotice = false
     var canvasIntent: UUID? = nil
     var collectionProject: ProjectSession? = nil
     var independentQuick: Bool = false
@@ -744,7 +745,7 @@ struct QuickGenerationView: View {
                 } else if !quick.isRunning, let feedback = toolbarCollection,
                           isShowingResult(feedback.reference, from: .toolbar) {
                     collectionStatus(feedback)
-                } else if inputNotice == nil, quick.category == .image,
+                } else if showTransferNotice, inputNotice == nil, quick.category == .image,
                           let receipt = quick.lastImageTransfer, !receipt.savePending,
                           receipt.draftID == quick.draft?.id, !quick.isRunning, quick.saveIssue == nil {
                     Text(workflowText(language, receipt.created ? "chat.transfer.created" : "chat.transfer.filled"))
