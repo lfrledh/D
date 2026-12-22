@@ -558,7 +558,7 @@ public struct WorkflowCanvasView: View {
         HStack(spacing: 8) {
             if let failure = note.failure {
                 WorkbenchIssueText(raw: failure.reason, key: failure.code, arguments: failure.arguments ?? [:])
-                Button(workflowText(languageStore, "quick.continue.retrySave"), action: note.action)
+                Button(workflowText(languageStore, "chat.knowledgePanel.retrySavingRawOrderingNoInference"), action: note.action)
                     .disabled(controller.isSaving).accessibilityIdentifier("quick-continue-retry")
             } else {
                 Text(workflowText(languageStore, note.result.message, arguments: ["name": name]))
