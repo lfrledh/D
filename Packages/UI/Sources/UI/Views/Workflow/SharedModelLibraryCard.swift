@@ -9,6 +9,16 @@ struct PickerModelFacts {
     let bytes: UInt64?
     let estimate: UInt64?
     let downloading: Int?
+    let notDownloaded: Bool
+
+    static func noLocalFiles(catalogID: String?, inventory: ModelLibrarySnapshot?) -> Bool {
+        guard let catalogID, let inventory,
+              inventory.rootURL == nil || inventory.connectedRootID != nil else { return false }
+        // A lost grant, a partial download and an offline original still have records.
+        return !inventory.records.contains { $0.catalogID == catalogID }
+            && !inventory.resources.contains { $0.record.catalogID == catalogID && $0.control.fileState != .deleted }
+            && !inventory.downloads.contains { $0.catalogID == catalogID && $0.state.isActive }
+    }
     let installed: Bool
     let hasFiles: Bool
     var viewOnly: Bool { rank == 3 || downloading != nil }
@@ -39,6 +49,7 @@ struct PickerModelFacts {
         estimate = catalog?.imageProfile?.estimatedPeakBytes ?? (catalog?.workflowProfileID == WorkflowModelRoutes.fluxDev
             ? try? ImageExecutionCapability.flux2Dev.estimatedPeakBytes(width: 512, height: 512) : nil)
         installed = entry.item.readiness == .available
+        notDownloaded = !files && !installed && Self.noLocalFiles(catalogID: catalog?.id, inventory: inventory)
         hasFiles = files
         downloading = progress
     }
@@ -166,6 +177,8 @@ struct SharedModelVariantCard: View {
                             Text(workflowText(language, "start.picker.downloading", arguments: ["percent": String(percent)]))
                         } else if facts?.installed == true {
                             Text(workflowText(language, "start.picker.ready"))
+                        } else if facts?.notDownloaded == true {
+                            Text(workflowText(language, "start.picker.notDownloaded")).font(.caption).foregroundStyle(.secondary)
                         } else if entry.item.readiness != .unknown {
                             Text(readiness).font(.caption).foregroundStyle(.secondary)
                         }

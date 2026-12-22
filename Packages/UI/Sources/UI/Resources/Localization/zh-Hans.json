@@ -71,6 +71,7 @@
     "start.picker.add": "添加已有模型…",
     "start.picker.recommend": "下载推荐模型…",
     "start.picker.empty": "还没有模型",
+    "start.picker.notDownloaded": "未下载",
     "start.picker.ready": "可以使用",
     "start.picker.downloading": "下载中 {percent}%",
     "start.picker.agree": "我同意此许可",

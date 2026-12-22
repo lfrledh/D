@@ -71,6 +71,7 @@
     "start.picker.add": "Add a Model You Have…",
     "start.picker.recommend": "Download a Recommended Model…",
     "start.picker.empty": "No models yet",
+    "start.picker.notDownloaded": "Not downloaded",
     "start.picker.ready": "Ready",
     "start.picker.downloading": "Downloading {percent}%",
     "start.picker.agree": "I agree to this license",
