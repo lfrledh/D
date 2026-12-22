@@ -44,7 +44,13 @@ enum WorkflowCanvasFit {
     static func bounds(geometry: WorkflowGraphGeometry, sizes: [UUID: CGSize]) -> CGRect {
         // Use the same measured or configured plate bounds as the wires and hit tests.
         let frames = WorkflowConnectionGeometry.nodeFrames(geometry: geometry, sizes: sizes)
-        let display = frames.values.reduce(CGRect.null) { $0.union($1) }
+        var display = frames.values.reduce(CGRect.null) { $0.union($1) }
+        for connection in geometry.graph.connections {
+            let curve = WorkflowConnectionGeometry.path(for: connection, geometry: geometry,
+                                                        portCenters: [:], nodeFrames: frames)
+            // Use the curve extrema, not the off-curve Bezier control points.
+            display = display.union(curve.cgPath.boundingBoxOfPath.insetBy(dx: -3, dy: -3))
+        }
         return display.offsetBy(dx: -geometry.translation.width, dy: -geometry.translation.height)
     }
 

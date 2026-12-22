@@ -473,6 +473,29 @@ struct WorkflowCanvasViewportTests {
         #expect(WorkflowCanvasFit.bounds(geometry: geometry, sizes: [node.id: measured]).size == measured)
     }
 
+    @Test func completeImageFitIncludesReturningWires() throws {
+        let graph = WorkflowExamples.image()
+        let geometry = WorkflowGraphGeometry(graph: graph)
+        #expect(graph.nodes.count == 8 && graph.connections.count == 7)
+        let bounds = WorkflowCanvasFit.bounds(geometry: geometry, sizes: [:])
+        let frames = WorkflowConnectionGeometry.nodeFrames(geometry: geometry, sizes: [:])
+        let cards = frames.values.reduce(CGRect.null) { $0.union($1) }
+        let scene = bounds.offsetBy(dx: geometry.translation.width, dy: geometry.translation.height)
+        #expect(scene.contains(cards) && scene.minX < cards.minX)
+        let visible = CGRect(x: 304, y: 52, width: 672, height: 740)
+        let fit = try #require(WorkflowCanvasFit.view(for: bounds, clip: .init(width: 1280, height: 800),
+                                                     visible: visible, margin: 24))
+        for connection in graph.connections {
+            let path = WorkflowConnectionGeometry.path(for: connection, geometry: geometry,
+                                                        portCenters: [:], nodeFrames: frames)
+            let box = path.cgPath.boundingBoxOfPath
+            let pixels = CGRect(x: 640 + (box.minX - geometry.translation.width - fit.center.x) * fit.zoom,
+                                y: 400 + (box.minY - geometry.translation.height - fit.center.y) * fit.zoom,
+                                width: box.width * fit.zoom, height: box.height * fit.zoom)
+            #expect(visible.insetBy(dx: 24, dy: 24).contains(pixels))
+        }
+    }
+
     @Test func fitReservesBothPanelsAndCompensatesForAnAsymmetricViewport() throws {
         let clip = CGSize(width: 1048, height: 660)
         let bounds = CGRect(x: -120, y: 30, width: 1200, height: 780)
