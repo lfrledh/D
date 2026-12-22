@@ -343,8 +343,7 @@ public struct DualWorkbenchView: View {
     private var displayedOwner: WorkbenchModel { entry == .workflow ? canvasModel : chatModel }
     private var displayedTitle: String {
         if usesTemporaryChat { return layoutText(language, "temporary") }
-        if automaticWorkspace && displayedOwner === automaticQuickModel { return layoutText(language, "independent") }
-        return displayedOwner.manifest?.name ?? layoutText(language, "independent")
+        return model.manifest?.name ?? layoutText(language, "independent")
     }
     private var expandedLibraryNavigation: WorkflowContainerNavigation? {
         guard expandedLibraryForCanvas, let navigation = expandedContainerNavigation else { return nil }
@@ -728,44 +727,57 @@ public struct DualWorkbenchView: View {
 
     @State private var savedTicket: UUID?
     private var saveCommand: WorkbenchGenerationCommand {
-        let instance = model.manifest?.effectiveInstanceID
-        guard displayedOwner === model, let instance else {
-            return .init(title: consistencyText(language, "FLOW-SAVE"), isEnabled: false) {}
+        let session = model.projectSession
+        let title = consistencyText(language, "FLOW-SAVE")
+        guard let instance = model.manifest?.effectiveInstanceID, let store = session.currentStore else {
+            return .init(title: title, isEnabled: false) {}
         }
-        if entry == .workflow, let controller = canvasModel.projectSession.workflow {
-            return .init(title: consistencyText(language, "FLOW-SAVE"), isEnabled: canPresentSettings && controller.readOnlyReason == nil && !controller.isSaving && !canvasModel.isChangingProject) {
-                guard commandScope.permitsCommands, canPresentSettings, entry == .workflow, canvasModel.projectSession.workflow === controller, controller.readOnlyReason == nil, !controller.isSaving, !canvasModel.isChangingProject else { return }
-                savedTicket = nil
-                Task {
-                    await controller.save()
-                    guard model.manifest?.effectiveInstanceID == instance, entry == .workflow,
-                          canvasModel.projectSession.workflow === controller,
-                          controller.savePresentation == "saved", controller.errorMessage == nil,
-                          controller.progressPresentation?.code == "workflowSaved" else { return }
-                    savedTicket = UUID()
-                }
+        let opening = session.workflowOpeningID, intent = navigationIntent
+        let controller = session.workflow
+        let enabled = canPresentSettings && controller?.readOnlyReason == nil &&
+            controller?.isSaving != true && session.canEditLibraryMetadata
+        return .init(title: title, isEnabled: enabled) {
+            func current() -> Bool {
+                model.manifest?.effectiveInstanceID == instance && session.currentStore === store &&
+                    session.workflowOpeningID == opening && navigationIntent == intent &&
+                    session.canEditLibraryMetadata
             }
-        }
-        let owner = quick
-        let activeChat = quick.category == .text && quick.textPresentation == .chat ? chat : nil
-        return .init(title: t("saveDraft"), isEnabled: canPresentSettings && !quickOwnerIsChanging) {
-            guard commandScope.permitsCommands, canPresentSettings, entry == .quick, quick === owner, !quickOwnerIsChanging else { return }
+            guard enabled, commandScope.permitsCommands, current(), canPresentSettings,
+                  session.workflow === controller else { return }
             savedTicket = nil
-            Task {
-                do {
-                    if let activeChat {
-                        guard chat === activeChat else { return }
-                        try await activeChat.flush()
-                        guard activeChat.saveIssue == nil, activeChat.pendingSaveAttemptID == nil,
-                              activeChat.pendingAssistanceSaveID == nil, activeChat.pendingKnowledgeRerankSaveID == nil else { return }
-                    } else {
-                        try await owner.flush()
-                        guard owner.saveIssue == nil, owner.pendingSaveRunID == nil else { return }
+            Task { @MainActor in
+                guard current() else { return }
+                // Only explicitly project-owned drafts belong to this save.
+                if entry == .quick, displayedOwner === model {
+                    do {
+                        if quick.category == .text, quick.textPresentation == .chat, let chat {
+                            try await chat.flush()
+                            guard chat.saveIssue == nil, chat.pendingSaveAttemptID == nil,
+                                  chat.pendingAssistanceSaveID == nil, chat.pendingKnowledgeRerankSaveID == nil else { return }
+                        } else {
+                            let owner = quick
+                            try await owner.flush()
+                            guard owner.saveIssue == nil, owner.pendingSaveRunID == nil else { return }
+                        }
+                    } catch {
+                        if current() { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+                        return
                     }
-                    guard model.manifest?.effectiveInstanceID == instance, displayedOwner === model,
-                          entry == .quick, quick === owner, activeChat == nil || chat === activeChat else { return }
+                }
+                guard current() else { return }
+                if controller == nil { await session.openWorkflow() }
+                guard current() else { return }
+                guard let workflow = session.workflow else { issueValue = session.workflowOpenIssue; return }
+                guard (controller == nil || controller === workflow), workflow.services.store === store,
+                      workflow.readOnlyReason == nil, !workflow.isSaving else { return }
+                await workflow.save()
+                guard current(), session.workflow === workflow else { return }
+                if workflow.savePresentation == "saved", workflow.progressPresentation?.code == "workflowSaved" {
                     savedTicket = UUID()
-                } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
+                } else if let message = workflow.errorMessage {
+                    issueValue = WorkflowIssue(message, code: workflow.errorCode ?? "workflow.stepStatus.failed",
+                                               arguments: workflow.errorArguments ?? [:])
+                }
             }
         }
     }
@@ -777,7 +789,7 @@ public struct DualWorkbenchView: View {
     private func projectMenu(width: CGFloat) -> some View {
         let commands = workspaceCommands
         let instance = model.manifest?.effectiveInstanceID
-        let url = displayedOwner === model ? model.projectURL : nil
+        let url = model.projectURL
         let name = displayedTitle
         let session = model.projectSession
         return WorkbenchMenu(name, keyboardFocusable: true) {
@@ -792,7 +804,7 @@ public struct DualWorkbenchView: View {
             if let url, let instance {
                 WorkbenchMenuDivider()
                 WorkbenchMenuAction(workflowText(language, "common.action.showInFinder")) {
-                    guard displayedOwner === model, model.manifest?.effectiveInstanceID == instance, model.projectURL == url else { return }
+                    guard model.manifest?.effectiveInstanceID == instance, model.projectURL == url else { return }
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
             }
@@ -800,7 +812,7 @@ public struct DualWorkbenchView: View {
             HStack(spacing: 6) {
                 Image(systemName: "folder")
                 if width >= 96 {
-                    Text(savedTicket == nil || displayedOwner !== model ? name : workflowText(language, "workflow.management.saved"))
+                    Text(savedTicket == nil || usesTemporaryChat ? name : workflowText(language, "workflow.management.saved"))
                         .lineLimit(1).truncationMode(.middle)
                 }
             }.font(.system(size: 13)).foregroundStyle(shellPalette.secondaryColor)
@@ -808,7 +820,9 @@ public struct DualWorkbenchView: View {
                 .contentShape(Capsule())
         }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule)).workbenchPanel(in: Capsule())
             .accessibilityLabel(name).accessibilityIdentifier("workbench-project-menu")
-            .help([name, url?.path].compactMap { $0 }.joined(separator: "\n"))
+            .help(entry == .quick && instance != nil && !usesTemporaryChat ?
+                  workflowText(language, "layout.chip.projectHelp", arguments: ["name": name]) :
+                  [name, url?.path].compactMap { $0 }.joined(separator: "\n"))
             .onChange(of: session.lastProject, initial: true) { _, last in
                 guard model.manifest == nil, !model.didOfferLastProjectRecovery else { return }
                 switch last.state {

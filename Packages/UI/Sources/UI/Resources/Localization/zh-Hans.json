@@ -3,6 +3,7 @@
   "locale": "zh-Hans",
   "displayName": "简体中文",
   "strings": {
+    "layout.chip.projectHelp": "当前项目「{name}」。这里的内容要存进项目后才会保存到项目里。",
     "quick.count.less": "减少一张",
     "quick.count.more": "增加一张",
     "workflow.plan.through": "运行到「{node}」",
