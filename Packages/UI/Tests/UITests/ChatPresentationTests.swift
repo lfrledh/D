@@ -53,6 +53,7 @@ private actor ChatPresentationGatedStreamEngine: InferenceEngine {
             })
     }
     func emit(_ text: String) { continuation?.yield(.textDelta(text)) }
+    func body(_ text: String) { continuation?.yield(.textPartial(raw: text, reasoning: "", text: text)) }
     func think(_ text: String) { continuation?.yield(.textPartial(raw: text, reasoning: text, text: "")) }
     private func cancel() { cancellationSeen = true; continuation?.finish() }
     private func waitForDrain() async {
@@ -1371,6 +1372,93 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         #expect(PicturePrompt.plain("2 ** 3\n    **literal**") == "2 ** 3\n    **literal**")
     }
 
+    @Test(.serialized, .enabled(if: ProcessInfo.processInfo.environment["D_CHAT_SAMPLE_LIVE"] == "1"),
+          arguments: [false, true])
+    func start03LiveTailSamples(readEarlier: Bool) async throws {
+        var session = ChatSession(title: "Bottom follow fixture")
+        session.configuration = try node(); session.draft = "Render the table"
+        var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
+        let engine = ChatPresentationGatedStreamEngine()
+        let (chat, model, store, root) = try await fixture(state, engine: engine)
+        var rectangles: [String: CGRect] = [:]
+        let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
+            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {})
+            .observingLayout { rectangles[$0] = $1 })
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: .init(x: 100, y: 100, width: 1080, height: 612),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; HostingControlClick.presentKeyWindow(window)
+        defer { window.orderOut(nil); window.contentView = nil; window.close() }
+        func settle() async throws {
+            for _ in 0..<25 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        }
+        try await settle()
+        try await chat.send(sessionID: session.id)
+        for _ in 0..<100 where await engine.submissions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        // A CPU fixture token is the literal " sky" plus a separator. No model tokenizer.
+        let leaf = try #require(chat.selectedSession?.selectedLeafID)
+        let key = "message-\(leaf.uuidString)"
+        var held: CGFloat?
+        let start = ContinuousClock.now
+        var thought = "", answer = ""
+        for second in 1...12 {
+            for tick in 0..<5 {
+                let chunk = String(repeating: " sky", count: 10) + "\n"
+                if second <= 10 {
+                    let next = String(repeating: chunk, count: 6)
+                    thought += next
+                    await engine.think(next)
+                } else {
+                    let next = String(repeating: chunk, count: 3)
+                    answer += next
+                    await engine.body(next)
+                }
+                let ms = (second - 1) * 1000 + tick * 150 + 150
+                try await Task.sleep(until: start + .milliseconds(ms), clock: .continuous)
+            }
+            try await Task.sleep(until: start + .seconds(second), clock: .continuous)
+            host.layoutSubtreeIfNeeded()
+            let row = try #require(rectangles[key])
+            let port = try #require(rectangles["transcript"])
+            print("LIVE", readEarlier, second, "bottom", row.maxY - port.maxY, "top", row.minY, "height", row.height)
+            if let held { #expect(abs(row.minY - held) <= 1) }
+            else { #expect(abs(row.maxY - port.maxY) <= 1) }
+            if readEarlier && second == 5 {
+                func scroll(_ view: NSView) -> NSScrollView? {
+                    if String(reflecting: type(of: view)).contains("ChatReadingMarker") { return view.enclosingScrollView }
+                    for child in view.subviews { if let result = scroll(child) { return result } }
+                    return nil
+                }
+                let scroller = try #require(scroll(host))
+                let center = scroller.convert(CGPoint(x: scroller.bounds.midX, y: scroller.bounds.midY), to: nil)
+                for (phase, delta) in [(1, 0), (2, 100), (2, 100), (4, 0)] {
+                    let cg = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                        wheelCount: 1, wheel1: Int32(delta), wheel2: 0, wheel3: 0))
+                    cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase))
+                    let positioned = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: center,
+                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+                    cg.location = try #require(positioned.cgEvent).location
+                    let base = try #require(NSEvent(cgEvent: cg))
+                    window.sendEvent(FixtureWheel(base: base, owner: window, point: center))
+                    try await Task.sleep(for: .milliseconds(20))
+                    print("LIVE-WHEEL", phase, base.scrollingDeltaY, scroller.contentView.bounds)
+                }
+                try await Task.sleep(for: .milliseconds(125))
+                held = row.minY + 200
+            }
+            if readEarlier && second == 8 {
+                let button = try #require(rectangles["bottom-button"])
+                let point = host.convert(.init(x: button.midX, y: host.isFlipped ? button.midY : host.bounds.height - button.midY), to: nil)
+                try #require(HostingControlClick.send(from: point, to: nil, in: window))
+                held = nil
+            }
+        }
+        await engine.drain(response: .init(rawText: thought + answer, reasoningText: thought, finalText: answer, finishReason: .stop))
+        await chat.waitForCompletion()
+        try await chat.flush(); try await close(store, root: root)
+    }
+
     @Test func streamedMarkdownKeepsTailAfterParsingAndResize() async throws {
         var session = ChatSession(title: "Bottom follow fixture")
         session.configuration = try node(); session.draft = "Render the table"
@@ -1400,6 +1488,7 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         func expectTail(_ phase: String) throws {
             let row = try #require(rectangles["message-\(leaf.uuidString)"])
             let viewport = try #require(rectangles["transcript"])
+            print("TAIL table", phase, "gap", viewport.maxY - row.maxY, "row", row, "viewport", viewport)
             #expect(row.maxY <= viewport.maxY + 1 && row.maxY >= viewport.maxY - 24, "\(phase) must keep the last row at the bottom")
         }
         try expectTail("stream")
