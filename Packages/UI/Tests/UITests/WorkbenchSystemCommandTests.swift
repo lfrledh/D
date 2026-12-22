@@ -47,6 +47,21 @@ import Testing
     #expect(ChatImageSuggestion.prompt("Tell me about painting") == nil)
 }
 
+@MainActor @Test func start03ExportPanelEndsBeforeFeedbackOrRetry() async throws {
+    enum Failure: Error { case write }
+    var modal = true
+    let cancelled: URL? = await QuickExportPresentation.choose(dismiss: { modal = false }) { nil }
+    #expect(cancelled == nil && !modal)
+    modal = true
+    do {
+        let _: URL? = try await QuickExportPresentation.choose(dismiss: { modal = false }) { throw Failure.write }
+        Issue.record("The export failure must reach the presenter")
+    } catch Failure.write { #expect(!modal) }
+    modal = true
+    let selected = await QuickExportPresentation.choose(dismiss: { modal = false }) { "test.png" }
+    #expect(selected == "test.png" && !modal)
+}
+
 @Test func start03ImageIntentExamples() {
     #expect(ChatImageSuggestion.prompt("画一只雪地里的橘猫") == "一只雪地里的橘猫")
     #expect(ChatImageSuggestion.prompt("画面比例怎么调") == nil)

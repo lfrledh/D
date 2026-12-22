@@ -442,9 +442,18 @@ struct ContainerProjectionIdentity: Equatable {
                 }.buttonStyle(WorkbenchChromeButtonStyle(shape: .capsule, hoverOpacity: WorkbenchDesign.Ink.hover))
                 if review, submission == nil { batchControls }
                 HStack(spacing: WorkbenchDesign.Space.block * scale) {
-                    Button(CommonText.saveSelectedToProjectAssetLibrary.text(language)) { collect(chosen) }.workflowNodeControl(node.id).disabled(chosen.isEmpty || presentation.collecting || selectionSaved)
-                        .buttonStyle(WorkbenchGlassButtonStyle())
-                        .help(t("library.add.help"))
+                    let saveTitle = CommonText.saveSelectedToProjectAssetLibrary.text(language)
+                    let saved = selectionSaved
+                    Button(saveTitle) {
+                        guard !selectionSaved else { return }
+                        collect(chosen)
+                    }
+                    .workflowNodeControl(node.id)
+                    .buttonStyle(WorkbenchGlassButtonStyle())
+                    .help(t("library.add.help"))
+                    .accessibilityLabel(saved ? workflowText(language, "workflow.management.saved") : saveTitle)
+                    .disabled(chosen.isEmpty || presentation.collecting || saved)
+                    .id(saved)
                     Spacer(minLength: 0)
                     if review {
                         Button(primaryTitle) { submit() }.buttonStyle(WorkbenchPrimaryButtonStyle())

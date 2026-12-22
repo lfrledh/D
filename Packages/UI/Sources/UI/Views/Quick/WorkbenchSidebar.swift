@@ -412,8 +412,8 @@ struct WorkbenchSidebar<Content: View>: View {
                     // Replace only the native material when the user switches appearance.
                     // The sidebar's retained pages, selection and editor stay mounted.
                     .id(preferences.preferredColorScheme ?? scheme)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityIdentifier(identifier + "-plate")
+                    .accessibilityHidden(true)
+                    .overlay { WorkbenchPlateAccessibility(identifier: identifier + "-plate") }
                     .allowsHitTesting(false)
                 // Keep the retained editor outside the two independently animated dimensions.
                 VStack(spacing: WorkbenchDesign.Space.block) {
@@ -499,6 +499,33 @@ struct WorkbenchSidebar<Content: View>: View {
             guard !Task.isCancelled else { return }
             revealPhase = .shown
         }
+    }
+}
+
+/// Keep the AX frame on the actual laid-out plate. A synthetic container
+/// outside the two animatable dimensions could retain its first reported size.
+private struct WorkbenchPlateAccessibility: NSViewRepresentable {
+    let identifier: String
+    final class Plate: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func accessibilityFrame() -> NSRect {
+            guard let window else { return .zero }
+            return window.convertToScreen(convert(bounds, to: nil))
+        }
+        override func setFrameSize(_ size: NSSize) {
+            let previous = frame.size
+            super.setFrameSize(size)
+            if window != nil && size != previous { NSAccessibility.post(element: self, notification: .resized) }
+        }
+    }
+    func makeNSView(context: Context) -> Plate {
+        let plate = Plate()
+        plate.setAccessibilityElement(true)
+        plate.setAccessibilityRole(.group)
+        return plate
+    }
+    func updateNSView(_ view: Plate, context: Context) {
+        view.setAccessibilityIdentifier(identifier)
     }
 }
 

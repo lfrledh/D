@@ -8,6 +8,24 @@ import UniformTypeIdentifiers
     workflowText(language, "baseline02.ui." + key, fallback: fallback)
 }
 
+@MainActor enum QuickExportPresentation {
+    // Release modal ownership on every exit, before feedback or a collision retry.
+    static func choose<T>(dismiss: () -> Void, present: () async throws -> T?) async rethrows -> T? {
+        defer { dismiss() }
+        return try await present()
+    }
+
+    static func run(_ panel: NSSavePanel, owner: NSWindow?) async -> NSApplication.ModalResponse {
+        guard let owner, owner.isVisible, owner.attachedSheet == nil else { return .cancel }
+        let response = await choose(dismiss: {
+            guard owner.isVisible, NSApp.isActive, owner.attachedSheet == nil,
+                  NSApp.keyWindow == nil || NSApp.keyWindow === panel else { return }
+            owner.makeKey()
+        }, present: { await panel.beginSheetModal(for: owner) })
+        return response ?? .cancel
+    }
+}
+
 enum QuickRunStatus {
     static func lowMemory(_ label: String, progress: String) -> String {
         let parts = progress.split(separator: "/", omittingEmptySubsequences: false)
@@ -1575,7 +1593,11 @@ struct QuickGenerationView: View {
                         if let type { panel.allowedContentTypes = [type] }
                         if attempt == 1, let directory = suggestion.directory { panel.directoryURL = directory }
                         panel.nameFieldStringValue = next
-                        guard await panel.begin() == .OK, let url = panel.url else { return nil }
+                        let response: NSApplication.ModalResponse
+                        if origin == .toolbar {
+                            response = await QuickExportPresentation.run(panel, owner: commandScope.window)
+                        } else { response = await panel.begin() }
+                        guard response == .OK, let url = panel.url else { return nil }
                         saved = url
                         if FileManager.default.fileExists(atPath: url.path) {
                             throw ProjectStoreError.alreadyExists(url.lastPathComponent)
