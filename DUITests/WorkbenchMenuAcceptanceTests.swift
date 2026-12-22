@@ -163,9 +163,9 @@ final class WorkbenchMenuAcceptanceTests: XCTestCase {
         let candidatePath = try XCTUnwrap(options["D_MENU_APP"])
         let source = try XCTUnwrap(Bundle(path: candidatePath)?.object(forInfoDictionaryKey: "DSourceCommit") as? String)
         // Match the signed test bundle to its own runner, including the isolated
-        // START-02 host. The external witness independently pins that host and PID.
+        // START-02 and START-03 hosts. The external witness independently pins that host and PID.
         let suiteID = try XCTUnwrap(Bundle(for: WorkbenchMenuAcceptanceTests.self).bundleIdentifier)
-        guard ["first-test.DUITests", "first-test.start02x20261221.DUITests"].contains(suiteID),
+        guard ["first-test.DUITests", "first-test.start02x20261221.DUITests", "first-test.start03x20261222.DUITests"].contains(suiteID),
               runnerID == suiteID + ".xctrunner",
               local.standardizedFileURL.path == local.resolvingSymlinksInPath().path else {
             throw NSError(domain: "DMenuNativeQualification", code: 3, userInfo: [NSLocalizedDescriptionKey: "Unexpected test runner cache"])
