@@ -700,7 +700,9 @@ public struct WorkflowCanvasView: View {
             .padding(.horizontal, WorkbenchDesign.Space.block)
             VStack(spacing: 0) {
                 if let note = quickNotice, note.owner == ObjectIdentifier(controller),
-                   let graph = controller.graph, graph.id == note.graph, !controller.isRunning {
+                   let graph = controller.graph, graph.id == note.graph, !controller.isRunning,
+                   note.failure == nil || controller.hasSaveFailure,
+                   note.node.map({ id in graph.nodes.contains { $0.id == id } }) ?? true {
                     continuationStrip(note, name: graph.name)
                         .frame(maxWidth: max(1, shell.center.width - 24)).padding(.bottom, 8)
                 }

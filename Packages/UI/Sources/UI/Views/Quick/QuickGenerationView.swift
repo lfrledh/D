@@ -92,6 +92,7 @@ struct QuickGenerationView: View {
     var onImportAsset: () -> Void = {}
     var importTargetTitle: String = ""
     var onAssetsChanged: () -> Void = {}
+    var canvasIntent: UUID? = nil
     var collectionProject: ProjectSession? = nil
     var independentQuick: Bool = false
     var onViewCollected: ((WorkflowController.CollectionReceipt) throws -> Void)? = nil
@@ -114,6 +115,8 @@ struct QuickGenerationView: View {
     @State private var audioPlayback = QuickAudioPlayback()
     @State private var savingResult = false
     @State private var collectionContext = UUID()
+    @State private var continuationTask: Task<Void, Never>?
+
     @State private var collectionFeedback: CollectionFeedback?
     @State private var restoredCollections: [WorkflowController.CollectionReceipt] = []
     @State private var history = false
@@ -286,6 +289,9 @@ struct QuickGenerationView: View {
             collectionContext = UUID(); collectionFeedback = nil
             inputIssue = nil; inputIssueCode = nil; inputNotice = nil
         }
+        .onChange(of: collectionContext) { _, _ in continuationTask?.cancel() }
+        .onChange(of: canvasIntent) { _, _ in continuationTask?.cancel() }
+        .onDisappear { continuationTask?.cancel() }
         .task(id: collectionReadKey) { await restoreCollections() }
         .task(id: audioIdentity) {
             audioPlayback.stop()
@@ -1142,10 +1148,18 @@ struct QuickGenerationView: View {
     }
 
     private func continueResult(_ reference: WorkflowAssetReference, from origin: ResultActionOrigin) {
+        guard continuationTask == nil, !savingResult else { return }
         let context = collectionContext
-        Task {
-            guard context == collectionContext else { return }
-            await saveResult(reference, from: origin, continuing: true)
+        continuationTask = Task {
+            defer { continuationTask = nil }
+            guard !Task.isCancelled, context == collectionContext else { return }
+            let previous = feedbackFor(reference, origin)?.receipt
+            let destination = independentQuick ? collectionProject?.manifest ?? model.manifest : model.manifest
+            if case .failed(let target, _, true)? = previous, target.instanceID == destination?.effectiveInstanceID {
+                await saveResult(reference, from: origin, retry: previous, continuing: true)
+            } else {
+                await saveResult(reference, from: origin, continuing: true)
+            }
         }
     }
 
@@ -1244,7 +1258,9 @@ struct QuickGenerationView: View {
         guard let controller = chosen.workflow, controller.services.store === destination else {
             fail(chosen.workflowOpenIssue ?? changed); return
         }
-        func ready() -> Bool { current() && chosen.workflow === controller }
+        func ready() -> Bool {
+            current() && chosen.workflow === controller && (!continuing || (!Task.isCancelled && !controller.isRunning))
+        }
         if controller.assetCollection == nil, !retained, ready() { await controller.initializeAssetCollection() }
         guard ready() else { return }
         if case .saved(let target, let saved, _)? = existing,

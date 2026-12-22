@@ -3526,8 +3526,13 @@ struct ChatWorkbenchView: View {
         let owner = chat
         do {
             let activity = try owner.beginExternalActivity(); defer { owner.endExternalActivity(activity) }
+            let revision = owner.selectedSession?.selectedAnswer(messageID: messageID)?.revisionID
             let asset = try await owner.saveAssistantFinal(messageID, sessionID: sessionID, name: workflowText(language, "chat.message.responseAssetName"))
             guard owner === chat else { return }
+            if useInWorkflow {
+                guard let session = owner.selectedSession, session.id == sessionID,
+                      session.selectedAnswer(messageID: messageID)?.revisionID == revision else { return }
+            }
             if owner.isTemporary {
                 guard let onRetainTemporary else { throw WorkflowIssue("长期保存入口不可用；成果仍在临时会话。", code: "chat.error.retainTemporary") }
                 try await onRetainTemporary(asset, useInWorkflow, activity)

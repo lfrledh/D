@@ -775,6 +775,9 @@ public struct DualWorkbenchView: View {
                 await workflow.save()
                 guard current(), session.workflow === workflow else { return }
                 if workflow.savePresentation == "saved", workflow.progressPresentation?.code == "workflowSaved" {
+                    if recipeNotice?.owner == ObjectIdentifier(workflow), recipeNotice?.failure != nil {
+                        recipeNotice = nil
+                    }
                     savedTicket = UUID()
                 } else if let message = workflow.errorMessage {
                     issueValue = WorkflowIssue(message, code: workflow.errorCode ?? "workflow.stepStatus.failed",
@@ -1026,22 +1029,31 @@ public struct DualWorkbenchView: View {
                     importTargetTitle: quickImportTitle,
                                         openToolsRequest: openToolsRequest,
                                         onToolsOpened: { id in if openToolsRequest?.id == id { openToolsRequest = nil } },
-                                        onSavedAsset: { reference in
+                                        onSavedAsset: { [intent = navigationIntent, project = canvasModel.projectSession.currentStore] reference in
+                                            let session = chat.state.selectedSessionID
                                             Task {
+                                                guard chat.state.selectedSessionID == session, navigationIntent == intent,
+                                                      self.chat === chat, canvasModel.projectSession.currentStore === project else { return }
                                                 do {
                                                     if chat.isTemporary, let destination = automaticQuickModel.projectSession.currentStore {
                                                         let saved = try await chat.retainTemporaryText(reference, in: destination)
+                                                        guard chat.state.selectedSessionID == session, navigationIntent == intent,
+                                                              self.chat === chat, canvasModel.projectSession.currentStore === project else { return }
                                                         await resultToCanvas(saved, from: destination)
                                                     } else { await resultToCanvas(reference, from: chat.store) }
                                                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
                                             }
                                         },
-                                        onRetainTemporary: { reference, useInWorkflow, activity in
+                                        onRetainTemporary: { [intent = navigationIntent, project = canvasModel.projectSession.currentStore] reference, useInWorkflow, activity in
+                                            let session = chat.state.selectedSessionID
                                             guard let destination = automaticQuickModel.projectSession.currentStore else { throw WorkflowIssue("长期工作区不可用。", code: "consistency.ownedIssue.e0") }
                                             let saved = try await chat.retainTemporaryText(reference, in: destination, admittedActivity: activity)
                                             await refreshLibrary(checkModels: false)
                                             try Task.checkCancellation()
-                                            if useInWorkflow { await resultToCanvas(saved, from: destination) }
+                                            if useInWorkflow, navigationIntent == intent, chat.state.selectedSessionID == session,
+                                               self.chat === chat, canvasModel.projectSession.currentStore === project {
+                                                await resultToCanvas(saved, from: destination)
+                                            }
                                         },
                                         onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
                                         onSavedValue: { value, activity in
@@ -1795,7 +1807,7 @@ public struct DualWorkbenchView: View {
                     onImportAsset: { beginLibraryImport(forCanvas: false) },
                     importTargetTitle: quickImportTitle,
             onAssetsChanged: { Task { await refreshLibrary(checkModels: false) } },
-                    collectionProject: model.projectSession, independentQuick: quickModel === automaticQuickModel,
+                    canvasIntent: navigationIntent, collectionProject: model.projectSession, independentQuick: quickModel === automaticQuickModel,
                     onViewCollected: viewCollectedResult,
                     onResolveSharedAsset: { projectID, instanceID in
                         try await store(for: projectID, instanceID: instanceID)
