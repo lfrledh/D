@@ -737,7 +737,7 @@ public struct DualWorkbenchView: View {
         let enabled = canPresentSettings && controller?.readOnlyReason == nil &&
             controller?.isSaving != true && session.canEditLibraryMetadata
         return .init(title: title, isEnabled: enabled) {
-            func current() -> Bool {
+            @MainActor func current() -> Bool {
                 model.manifest?.effectiveInstanceID == instance && session.currentStore === store &&
                     session.workflowOpeningID == opening && navigationIntent == intent &&
                     session.canEditLibraryMetadata
