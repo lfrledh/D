@@ -2,7 +2,9 @@
 
 ## 当前任务 · D-UI-START-03
 
-2026-12-22 · [新手第二条路收口](tasks/D-UI-START-03.md) · R069。基于施工线 4d16f1b5，处理 START-02 复试返工和 R5.3 接线。保护旧包，仅用隔离 QA，交付包不启动。不动后端、用户资料、默认关联和 main。
+2026-12-22 · [新手第二条路收口与复试清单](tasks/D-UI-START-03.md#8-2026-12-22-实施与复验) · R069 部分通过，待独立复试。开发分支 `codex/ui-consolidated-20261020`，产品 `161d180e2f21a928c5ffcd449d0d72578f122dc3`，普通 Release `2026.12.22-1913`。全新包 `first-test.D.preview.start03v20261222` 未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261222-start03/candidates/clean/161d180e2f21a928c5ffcd449d0d72578f122dc3/D.app`。同源码 QA 正常退出。
+
+隔离项目已验 Klein 生成、收录、建图、手动重跑和同次导出避重。见同轮 `review/index.html`。0.5B 不能验证多轮对话。任务包原文有三处术语冲突，紧凑聊天宿主及 Runner 宗卷访问仍影响完整回归。未关闭 I012，不改后端、默认关联、旧试用包或 main。
 
 ## 历史交付 · D-1.0-NONVISUAL-R5.3
 

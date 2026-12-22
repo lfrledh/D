@@ -364,3 +364,67 @@ START-02 设计方复试有条件通过：三个 P0 成立，剩下的问题都�
 - `check-ui-consistency.py`；
 - Swift 测试全部通过；
 - **XCUITest 全套跑一次**（宗卷授权已允许），F3、J11 按第 4 节标跳过。其余每个方法都要有本包源码上的通过样本，失败的写原因。
+
+## 8. 2026-12-22 实施与复验
+
+以施工分支 `4d16f1b532dac619d06885c3c329b3abeaba6e9e` 为起点。首交规格 `8a3be761`，R069 与当前行动 `6a5e393e`。证据根为外盘 `D-Development/AgentTrials/D-REL-01/run-20261222-start03/`，审阅入口 `review/index.html`。下表的日志均在 `tests/`，原始画面、测试项目和本地路径不入 Git。
+
+### 8.1 逐项结果
+
+| 范围 | 文件与提交 | 已核范围、边界 |
+|---|---|---|
+| 1.1 | DualWorkbenchView、双语包，df181a6c、c86a4f2e | 具名画布项目是标题、收录与接续的目标。临时对话例外。独立内容不会随保存自动收录。英文新建、切 Quick、⌘S 显示 Saved、切对话及工作流，见 qa-01 系列和顶栏实点。 |
+| 1.2 | DualWorkbenchView、QuickCanvasRequest、QuickGenerationView、WorkflowCanvasView、WorkbenchSystemCommandTests、双语包，dad4fcc4、58543ffe、8dc29981、ee533039、a937203f | 工具条、更多菜单、收录回执走同一路径。只调用 B11，用原安装和原参数，不自动运行。切会话、模式或项目时取消，聊天收录第一处异步等待前即持有可取消任务。最后一项经独立只读复核，未在真实模型写入中强制打断。组件见 continuation2.log、continuation-final.log。 |
+| 2.2 | ChatWorkbenchView、ChatPresentationTests、WorkbenchAppearance、双语包，cc259444、730b6bf4 | 在 A 可停，B 发送不可用、可写草稿，切回 A 再停止并等释放。final-native.log、ax-final-native.txt、review/final-native/owner-*.png 为 CPU 宿主。0.5B 阻塞见下。 |
+| 2.3 | ChatImageSuggestion、WorkbenchSystemCommandTests，7ed930f3 | 20 条指定正反例及补例，chat-intent.log。真实英文草稿两正两反、中文一正一反。 |
+| 2.1 | ChatWorkbenchView、ChatPresentationTests，a02891c8、9d331b0b、101a8b66 | 内容变化合并跟随，保留原生滚动与按需列表。固定宿主窗口尺寸，末行断言保留。帧读数和未通过项见下。 |
+| 2.7 | WorkbenchSidebar、WorkflowAssetContainerView、WorkbenchAppearance、QuickGenerationView、WorkbenchSystemCommandTests，3e77f298、fb8066b5 | 导出面板结束后恢复操作，取消后直接再次导出。panels.log 覆盖返回、取消和错误。侧栏与收录读数见下。 |
+| 2.5 | WorkflowCanvasViewportInteraction、WorkflowCanvasViewportTests，53fc976a | 首次适配含曲线路径与线宽，不移模板节点。1280 × 800 双栏展开，8 节点和 7 条线见 qa-07-both.png。 |
+| 2.4 | WorkflowOperationTree、DualWorkbenchView、SharedLibraryBrowser、SharedModelLibraryCard、WorkbenchSystemCommandTests，af6ebbd7 | 按选择器四档、家族内最佳档、同档按本地化自然顺序。2.4、2.5 见 model-fit.log。 |
+| 2.6 | SharedModelLibraryCard、ModelLibraryPresentationTests、双语包，f3ff35ae | 仅可下载且明确无文件时报未下载，脱盘及失权保留原状态。dyn-sized.log 组件，qa-02-picker.png 实景。 |
+| 3.1–3.4 | DualWorkbenchView、QuickGenerationView、ChatWorkbenchView、WorkbenchSettingsView、ModelLocalFilesForm、双语包，236b8e46、e814247e、93f364b3、e7435401 | 图像草稿提示随离开或开始生成收起，思考菜单精简并标当前项，存储间距和本地文件说明见 qa-08、qa-cn。未用 9B 重跑。 |
+| 3.5 | 未实施 | 可选。鉴于紧凑窗口末行定位仍不稳定，保留流式纯文本与结束后排版，不额外增加段落切换。 |
+| 7.3 | WorkbenchMenuAcceptanceTests、ChatMessageClarityTests，38639ea3、161d180e | 只增加隔离 QA 身份和按起点已有 partial.stopped 中英文更新两条过期断言，保留停止原因与原内容不变的断言。continuation-final.log 修前失败，continue-ui03.log 修后该项通过。 |
+
+### 8.2 普通应用与退回
+
+首次试用是隔离空容器 1835（`101a8b66195ec9860d281e3be26eb6ec87c0f574`），之后增补停用状态的辅助功能读回和聊天收录期间的归属保护。英文剧本和中文抽查按步骤列于 `tests/photos.tsv`。两个本地模型均直接使用原文件。Klein 4B Q8 共两次，第一次生成后存进「读书会海报」，资产名和新图为 Book club poster。第二次在审阅运行计划后手动启动。原文、安装、参数一致，种子 42，4 步，512 × 512。四节点执行成功，两份 PNG 的 SHA-256 均为 `105e14cf7aa2b07c2b74546fbce0d5a611799e74dbe3dce2af5b0865fac2c846`。见 `recipe.json` 和 qa-02 系列。B12 同一次打开第二次预填 Book club poster (2).png，原文件与新文件都可读，见 `export-read.txt`。未扩大为跨重开授权。
+
+| 分支 | 状态行与后续动作 | 证据 |
+|---|---|---|
+| 目标变化或取消 | 无状态行，不插入 | 组件，未损坏真实项目造错 |
+| 安装已换 | quick.continue.modelChanged，放入材料，可点“添加下一步…” | 组件 |
+| 缺参数等无法还原 | quick.continue.fallback，同样提供下一步，插入点在原材料右侧 | 组件 |
+| 新图已建但保存失败 | 沿用原错误，点“重试保存”只调 saveExplicitEdits，保留同一张图 | 路由与 R5.3 保存重试组件 |
+
+### 8.3 跟随、重排与辅助功能
+
+- 修改前 native-before.log 5 项，修改后 final-native.log 前台 7 项通过。CPU 流按 3,000 个思考片段、300 个正文片段注入，观察间隔 1 秒。修前离底从第 1 秒 287 pt 增至第 10 秒 4877 pt，修后 12 个样本均 0。第 5 秒后原生上滑 200 pt，第 6–8 秒同一行顶均为 −1945 pt，第 8 秒后点到底部，第 9–12 秒均 0。折叠时上方阅读行 y 保持 96。表格流式、解析、缩窄三点分别为修前 0 / 0 / 20.5，修后 0 / 0 / −0.5 pt。见 live-before.log、chat-intent.log、final-native.log。未以此关闭 I012。
+- 侧栏原先在两层动画尺寸修饰器外做合成辅助功能分组，父级可能保留第一次报告的 36 或 288。现在在实际玻璃板上从原生 bounds 换算屏幕边界，变化时发尺寸通知，测量层不接收点击。隔离普通应用中 1280、1100、1080 窗宽两栏各 288、256、256，折叠至 36 × 36，展开回 256。宽窄各实点 11 个顶栏入口，见 native.jsonl。这些普通应用读数与 XCUITest 分开。
+- 730b6bf4 的中间 QA 编译因独立复核发现收录时序问题，在打包前停止。最终 QA 1913 在原隔离项目冷开，读回同一 4 节点配方和两个各 8 节点模板。再次收录后，预览按钮从前包的 Saved、AXEnabled=1 变为“已保存”、AXEnabled=0，且没有第三件资产。见 qa-02-asset.ax.txt、qa-final-saved.ax.txt。复测三档，1080 × 700 下用两个原生把手各向内拖 200 pt，两栏各 344，中间列 360。对话和工作流 ⌘S 都显示“已保存”。⌘W 关闭项目后重新打开窗口，工作流、图像、对话均为“独立工作区”。见 qa-final-*。QA 已正常退出。
+
+### 8.4 检查与待裁定
+
+- 语言包结构、占位和代码消费检查无新增问题。§6 要求原文与现行术语检查冲突，`check-ui-consistency.py` **失败**（guard-final.log）。建议只将 quick.continue.created 的“提示词”改为“描述”，另外两句的“素材”改为“材料”。本次保留任务包原文和原检查，不提升基线。重试保存复用 `chat.knowledgePanel.retrySavingRawOrderingNoInference` 的中英同文，§2.6 采用 `start.picker.notDownloaded`。
+- 0.5B 直接使用原文件成功。ProjectSession 的多轮能力检查要求 supportsOrderedMessages，Qwen2.5 0.5B Instruct 4-bit 不符合。英文与中文分别见 qa-04-incompatible、qa-cn-chat-picker 的 AX 记录。未改后端、未改模型、未用 9B。建议换用获准支持多轮的小模型另做真人切换。规格写左栏，现有对话列表在右栏，本批保留原位置。
+- `scripts/test-workbench.sh` 在术语门禁停下。单独运行 50 项目录与注册检查通过。Swift 全量见 final-all.log，240、1537 两套 Swift Testing 汇总通过（含环境跳过），DWorkbench XCTest 44 项通过。UITests XCTest 7 项中 3 失败、1 跳过。ChatDynamicBottomHostingTests 的隐藏工作流、隐藏资料库、紧凑重生成三项底部估值约 20 pt 但末行 frame 未读到。恢复原跟随实现仍失败，启用跟踪曾通过，不能据此判定已修复或全属旧问题。见 dyn-pre-follow.log、dyn-sized.log、host-final.log。保留断言，按 §3 限制停止该宿主反复试验。
+- Xcode 使用独立 Debug 身份，`xcodebuild build-for-testing` 后串行 `test-without-building`（`-parallel-testing-enabled NO`）。代码快照 ee533039。逐方法见 xc/methods.tsv、xc/base-full.log。19 个方法中 8 通过。testNativeSidebarAndNavigationGeometry 请求 1280 × 800，实际 1280 × 816，记录失败时 Runner 被可移除宗卷权限挡住，见 xc/geometry-debug.json、xc/runner1.txt。未代点或再触发。其余 7 项受阻未跑，F3 两项及 J11 一项按 §4 跳过。需在授权可用时核对原生调窗端点，保留窗口和侧栏断言后复跑。独立原生读数不替代 XCUITest。
+
+- 补做同条件对照。用 git archive 取起点 4d16f1b5 的 UI 包和根 Swift 包，使用无差异的后端、Vendor 和同一构建缓存，完成对照后切回交付源码重新编译测试。base-hosts.log、final-hosts.log 中同三项在相同 XCTUnwrap 处失败（2153 / 2299 行）。不能用单次读取成功关闭。
+- 普通 SwiftPM 的 UI Swift Testing 输出没有最终汇总，改用独立前台宿主串行加载同一 UITests.xctest。marker-ui03.log 显示 867 项，6 跳过，19 个方法共 50 处失败。两项音视频最初缺测试文件，补合成样本后发现 H.264 首帧时间戳不连续，改用无 B 帧的连续 PTS 样本，两版均通过（base-av03.log、final-av03.log）。另 17 个方法在起点和交付版定向重放的失败断言集合相同，各 47 处，涉及侧栏显隐、草稿撤销和保存、画布定位、命中、缩放及检查器等。全跑和定向时有个别失败位置不同。见 compare03.tsv、base-marker03.log、final-marker03.log。不能推断根因都相同。后续应先在可见窗口区分输入与辅助功能挂载，再定位具体产品路径，不更改验收阈值。最终产品定向 26 项通过，见 proof03.log，复得相同流式与表格读数。
+
+### 8.5 复试入口
+
+产品提交 `161d180e2f21a928c5ffcd449d0d72578f122dc3`，普通开发签名 Release `2026.12.22-1913`，资源 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。同源码双包，应用、归档、两架构 dSYM、签名、沙盒、七引擎、零模型权重、无可见测试残留见 `tests/paired.json` 及各候选目录的 `release-facts.json`。默认关联未变。以下路径相对证据根，同目录有 D.xcarchive。
+
+| 用途 | bundle | 应用 | 主程序 SHA-256 |
+|---|---|---|---|
+| 已正常退出的 QA | `first-test.D.preview.start03qav20261222` | `candidates/qa/161d180e2f21a928c5ffcd449d0d72578f122dc3/D.app` | `0f865de2feff134e967721372223ed9f31a41a0e2172c9678b245f07602b5a96` |
+| 未启动，无容器、偏好或保存状态 | `first-test.D.preview.start03v20261222` | `candidates/clean/161d180e2f21a928c5ffcd449d0d72578f122dc3/D.app` | `d2406151f4b781699a8aff1beea4efb09d64ac22d6b011d60a4d4258b7a3fdb1` |
+
+1. 新建项目后切到快速生成与对话，按 ⌘S 应看到项目名短暂变为“已保存”。
+2. 生成一张图并存进项目，点“在工作流里接着用”，应得到保留描述、安装与种子的四节点新图，点击运行前不推理。
+3. 同一次打开里取消导出后应能立即再试，第二次导出应预填不冲突的名字。
+4. 用支持多轮的模型在 A 生成时切到 B，应能写草稿但不能停止 A，切回 A 才有停止按钮。
+5. 观察思考和长表格的跟随，上滑后阅读位置应保持，点到底部后应继续跟随。
+6. 在 1280 × 800 两栏展开时新建完整图像流程，应看全 8 个节点与 7 条连线。
