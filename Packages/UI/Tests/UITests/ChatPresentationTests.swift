@@ -1135,14 +1135,41 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let oldIDs = Set(session.messages.map(\.id))
         session.configuration = try node(); session.draft = "保持原输入 👩🏽‍🎨"
         var closed = ChatSession(title: "Archived reference"); closed.archived = true
-        var state = ChatState(); state.sessions = [session, closed]; state.selectedSessionID = session.id
+        var other = ChatSession(title: "Draft B")
+        other.configuration = session.configuration
+        var state = ChatState(); state.sessions = [session, other, closed]; state.selectedSessionID = session.id
         let engine = ChatPresentationGatedStreamEngine()
         let (chat, model, store, root) = try await fixture(state, engine: engine)
         var rectangles: [String: CGRect] = [:]
+        let captureRoot = ProcessInfo.processInfo.environment["D_CHAT_SAMPLE_LIVE"] == "1"
+            ? ProcessInfo.processInfo.environment["D_CHAT_PRESENTATION_EVIDENCE"] : nil
+        var sampleWindow: NSWindow?
         let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model,
-            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {})
+            onChooseModel: {}, onSavedAsset: { _ in }, onAssetsChanged: {},
+            initialInspectorVisible: captureRoot != nil)
             .observingLayout { rectangles[$0] = $1 })
         host.frame = .init(x: 0, y: 0, width: 900, height: 640)
+        if captureRoot != nil {
+            let window = NSWindow(contentRect: .init(x: 80, y: 110, width: 1100, height: 680),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            host.sizingOptions = []
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            HostingControlClick.presentKeyWindow(window)
+            sampleWindow = window
+        }
+        defer { sampleWindow?.orderOut(nil); sampleWindow?.contentView = nil; sampleWindow?.close() }
+        func capture(_ name: String) throws {
+            guard let sampleWindow, let captureRoot else { return }
+            sampleWindow.displayIfNeeded()
+            CATransaction.flush()
+            let tool = Process()
+            tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            tool.arguments = ["-x", "-o", "-l\(sampleWindow.windowNumber)", captureRoot + "/owner-" + name + ".png"]
+            try tool.run()
+            tool.waitUntilExit()
+            #expect(tool.terminationStatus == 0)
+        }
         host.layoutSubtreeIfNeeded()
         try await chat.send(sessionID: session.id)
         for _ in 0..<100 {
@@ -1174,13 +1201,28 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         let visibleStop = try #require(withInspector["composer-stop"])
         #expect(!visibleStop.intersects(pane))
         #expect(horizontallyInside(visibleStop, width: 1_057))
-        try chat.selectSession(closed.id)
-        rectangles.removeAll()
-        host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
-        let closedComposer = try #require(rectangles["composer-readonly"])
-        #expect(closedComposer.contains(try #require(rectangles["composer-stop"])),
-                "Browsing a closed conversation must retain global cancellation")
-        try chat.selectSession(session.id)
+        try capture("a")
+        func visit(_ id: UUID) async throws {
+            try chat.selectSession(id)
+            rectangles.removeAll()
+            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(30)) }
+            #expect(chat.activeSessionID == session.id)
+            #expect(await engine.submissions == 1)
+        }
+        try await visit(other.id)
+        #expect(rectangles["composer-stop"] == nil)
+        #expect(rectangles["composer-send"] != nil)
+        try capture("b")
+        try chat.updateDraft("Keep this draft", sessionID: other.id)
+        #expect(chat.selectedSession?.draft == "Keep this draft")
+        try await visit(closed.id)
+        #expect(rectangles["composer-readonly"] != nil)
+        #expect(rectangles["composer-stop"] == nil)
+        try await visit(session.id)
+        #expect(rectangles["composer-stop"] != nil)
+        #expect(!chat.isCancelling && chat.canStopGeneration)
+        #expect(chat.state.sessions.first(where: { $0.id == other.id })?.draft == "Keep this draft")
+        try capture("back")
         let cancelling = Task { await chat.cancel() }
         for _ in 0..<100 {
             if await engine.cancellationSeen { break }

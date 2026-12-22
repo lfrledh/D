@@ -2946,17 +2946,21 @@ struct ChatWorkbenchView: View {
         } else {
             let hint = chat.canStopGeneration ? workflowText(language, "chat.otherRunning.help") :
                 (Self.hasModel(session) ? composerShortcutHint : workflowText(language, "chat.start.first"))
+            let sendTitle = label("send", "发送")
+            let canSend = !submittingFromComposer && chat.rejectedPrompts[session.id] == nil &&
+                ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
+                    hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
+                    invalidFields: chat.invalidParameterFields)
             Button { submitFromComposer(session.id) } label: {
                 Image(systemName: "arrow.up").font(.system(size: WorkbenchDesign.Icon.action))
             }
                 .buttonStyle(ChatComposerButtonStyle())
-                .accessibilityLabel(label("send", "发送"))
+                .accessibilityLabel(sendTitle)
                 .help(hint)
                 .accessibilityHint(hint)
-                .disabled(chat.canStopGeneration || submittingFromComposer || !(chat.rejectedPrompts[session.id] == nil && ChatRunAdmission.allowsSend(session, isRunning: chat.isRunning,
-                    hasPendingSave: chat.pendingSaveAttemptID != nil, hasSaveIssue: chat.saveIssue != nil,
-                    invalidFields: chat.invalidParameterFields)))
                 .accessibilityIdentifier("chat-send")
+                .disabled(!canSend)
+                .disabledWorkbenchAction(chat.canStopGeneration, label: sendTitle, help: hint, identifier: "chat-send")
                 .chatMeasured("composer-send", probe: layoutProbe)
                 .transition(.identity)
         }
