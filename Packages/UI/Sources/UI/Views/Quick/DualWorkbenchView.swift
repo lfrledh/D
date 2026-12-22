@@ -2418,36 +2418,39 @@ public struct DualWorkbenchView: View {
         guard let destination = owner.currentStore, let manifest = owner.manifest,
               quick.store === source || (usesTemporaryChat && automaticQuickModel.projectSession.currentStore === source) else { return }
         func current() -> Bool {
-            !Task.isCancelled && canvasModel === target && navigationIntent == intent &&
+            !Task.isCancelled && entry == .quick && quick.category == .text && quick.textPresentation == .chat &&
+                canvasModel === target && navigationIntent == intent &&
                 chat === original && chat?.selectedSession?.id == session &&
                 owner.currentStore === destination && owner.canEditLibraryMetadata &&
                 (quick.store === source || (usesTemporaryChat && automaticQuickModel.projectSession.currentStore === source))
         }
-        let origin = await source.snapshot()
         guard current() else { return }
-        await owner.openWorkflow()
-        guard current() else { return }
-        guard let controller = owner.workflow else { issueValue = owner.workflowOpenIssue; return }
-        if controller.assetCollection == nil { await controller.initializeAssetCollection() }
-        guard current(), controller === owner.workflow, !controller.isRunning else { return }
-        let receipt = await controller.collectResult(.init(instanceID: manifest.effectiveInstanceID, name: manifest.name,
-            sourceInstanceID: origin.effectiveInstanceID, source: ref), from: source, isCurrent: current)
-        guard current() else { return }
-        switch receipt {
-        case .saved(_, let saved, _):
-            // insertQuickResult checks cancellation after reading the asset.
-            // Keep that operation attached to this chat even during the read.
-            chatCanvasTransfer?.cancel()
-            let transfer = Task { @MainActor in
+        // Start owning the transfer before the first suspension. Switching
+        // away and back during collection must also invalidate this action.
+        chatCanvasTransfer?.cancel()
+        let transfer = Task { @MainActor in
+            guard current() else { return }
+            let origin = await source.snapshot()
+            guard current() else { return }
+            await owner.openWorkflow()
+            guard current() else { return }
+            guard let controller = owner.workflow else { issueValue = owner.workflowOpenIssue; return }
+            if controller.assetCollection == nil { await controller.initializeAssetCollection() }
+            guard current(), controller === owner.workflow, !controller.isRunning else { return }
+            let receipt = await controller.collectResult(.init(instanceID: manifest.effectiveInstanceID, name: manifest.name,
+                sourceInstanceID: origin.effectiveInstanceID, source: ref), from: source, isCurrent: current)
+            guard current() else { return }
+            switch receipt {
+            case .saved(_, let saved, _):
                 await continueOnCanvas(.init(reference: saved, source: source, controller: controller,
                                              current: current, dismiss: {}))
+            case .failed(_, let issue, _): issueValue = issue
+            case .cancelled: break
             }
-            chatCanvasTransfer = transfer
-            await withTaskCancellationHandler { await transfer.value } onCancel: { transfer.cancel() }
-            if chatCanvasTransfer == transfer { chatCanvasTransfer = nil }
-        case .failed(_, let issue, _): issueValue = issue
-        case .cancelled: break
         }
+        chatCanvasTransfer = transfer
+        await withTaskCancellationHandler { await transfer.value } onCancel: { transfer.cancel() }
+        if chatCanvasTransfer == transfer { chatCanvasTransfer = nil }
     }
 
     private func continueOnCanvas(_ request: QuickCanvasRequest) async {
