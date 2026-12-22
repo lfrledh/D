@@ -1,6 +1,10 @@
 # 当前行动与接手点
 
-## 当前任务 · D-1.0-NONVISUAL-R5.3
+## 当前任务 · D-UI-START-03
+
+2026-12-22 · [新手第二条路收口](tasks/D-UI-START-03.md) · R069。基于施工线 4d16f1b5，处理 START-02 复试返工和 R5.3 接线。保护旧包，仅用隔离 QA，交付包不启动。不动后端、用户资料、默认关联和 main。
+
+## 历史交付 · D-1.0-NONVISUAL-R5.3
 
 2026-12-22 · **等待独立后端验收**。仅施工分支 `codex/ui-consolidated-20261020`，产品 `c28aeda4ac04513b71274c8e5571cc0d3b989a73`。普通开发签名 Release `2026.12.21-2341`。全新试用包 `first-test.D.preview.nonvisualr53v20261221` 未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261221-nonvisual-r53/candidates/clean/c28aeda4ac04513b71274c8e5571cc0d3b989a73/D.app`。同源码的独立 `qa` 已正常退出。
 
