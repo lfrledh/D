@@ -473,6 +473,48 @@ extension View {
     }
 }
 
+/// The retained canvas can expose a disabled, styled SwiftUI button as
+/// enabled. Expose one inert native button at the control's actual bounds
+/// while it is disabled. The real action and hit target stay in SwiftUI.
+private struct DisabledActionDescription: NSViewRepresentable {
+    let title: String
+    let help: String
+    let identifier: String?
+
+    final class DescriptionView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func isAccessibilityEnabled() -> Bool { false }
+    }
+
+    func makeNSView(context: Context) -> DescriptionView {
+        let view = DescriptionView()
+        view.setAccessibilityElement(true)
+        view.setAccessibilityRole(.button)
+        view.setAccessibilityEnabled(false)
+        return view
+    }
+
+    func updateNSView(_ view: DescriptionView, context: Context) {
+        view.setAccessibilityLabel(title)
+        view.setAccessibilityHelp(help)
+        view.setAccessibilityIdentifier(identifier)
+    }
+}
+
+extension View {
+    func disabledWorkbenchAction(_ disabled: Bool, label: String, help: String,
+                                 identifier: String? = nil) -> some View {
+        self.disabled(disabled)
+            .accessibilityHidden(disabled)
+            .overlay {
+                if disabled {
+                    DisabledActionDescription(title: label, help: help, identifier: identifier)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 /// Ordinary actions use a quiet plate inside their owning surface. The legacy
 /// name remains source-compatible; it no longer adds an independent glass lens.
 private struct WorkbenchActionHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 32 }

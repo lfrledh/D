@@ -451,9 +451,9 @@ struct ContainerProjectionIdentity: Equatable {
                     .workflowNodeControl(node.id)
                     .buttonStyle(WorkbenchGlassButtonStyle())
                     .help(t("library.add.help"))
-                    .accessibilityLabel(saved ? workflowText(language, "workflow.management.saved") : saveTitle)
-                    .disabled(chosen.isEmpty || presentation.collecting || saved)
-                    .id(saved)
+                    .disabledWorkbenchAction(chosen.isEmpty || presentation.collecting || saved,
+                        label: saved ? workflowText(language, "workflow.management.saved") : saveTitle,
+                        help: t("library.add.help"))
                     Spacer(minLength: 0)
                     if review {
                         Button(primaryTitle) { submit() }.buttonStyle(WorkbenchPrimaryButtonStyle())
