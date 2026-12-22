@@ -1,6 +1,12 @@
 # 当前行动与接手点
 
-## 当前任务 · D-UI-START-03
+## 当前任务 · D-CLOSE-01
+
+2026-12-23 · [复试后收口](tasks/D-CLOSE-01.md) · 进行中，施工方 Claude，分支 `codex/ui-consolidated-20261020`，起点 `ea2f58f9`。只做五项界面小修、失败测试定性、XCUITest 全套重跑。不改后端、滚动容器、默认关联或 main。
+
+## 上一任务 · D-UI-START-03
+
+用户 2026-12-23 告知：设计方已用全新包复试通过。以下为交付时的原记录。
 
 2026-12-22 · [新手第二条路收口与复试清单](tasks/D-UI-START-03.md#8-2026-12-22-实施与复验) · R069 部分通过，待独立复试。开发分支 `codex/ui-consolidated-20261020`，产品 `161d180e2f21a928c5ffcd449d0d72578f122dc3`，普通 Release `2026.12.22-1913`。全新包 `first-test.D.preview.start03v20261222` 未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261222-start03/candidates/clean/161d180e2f21a928c5ffcd449d0d72578f122dc3/D.app`。同源码 QA 正常退出。
 
