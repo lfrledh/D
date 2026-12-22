@@ -321,7 +321,7 @@ struct ChatSessionScrollState {
 }
 
 /// Ephemeral view geometry, never project data or a continuously bound scroll target.
-struct ChatReadingPoint {
+struct ChatReadingPoint: Equatable {
     let messageID: UUID
     let offset: CGFloat
     let width: CGFloat
@@ -425,7 +425,7 @@ struct ChatReadingPoint {
     /// changes focus nor responds to a link's focus/geometry notifications.
     func restore(_ point: ChatReadingPoint, sessionID: UUID, reflow: Bool = false) -> Bool {
         guard let entry = entries[Key(sessionID: sessionID, messageID: point.messageID)],
-              let view = entry.view, view.window != nil,
+              let view = entry.view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
               let scroll = view.enclosingScrollView else { return false }
         if !reflow { scroll.layoutSubtreeIfNeeded() }
         let rect = view.convert(view.bounds, to: nil)
@@ -437,8 +437,11 @@ struct ChatReadingPoint {
         // Do not consume the bounded restoration while layout is incomplete. Permanent
         // reflow keeps Reader's message anchor after that bounded attempt expires.
         guard reflow || (abs(rect.width - point.width) < 1 && abs(rect.height - point.height) < 1) else { return false }
-        if abs(rect.maxY - viewport.maxY - point.offset) <= 0.5 { return true }
-        return align(offset: point.offset, rect: rect, in: scroll)
+        // If a wide window makes the same paragraph shorter than its old
+        // reading offset, keep the anchor message on screen.
+        let offset = reflow && point.offset >= rect.height ? 0 : point.offset
+        if abs(rect.maxY - viewport.maxY - offset) <= 0.5 { return true }
+        return align(offset: offset, rect: rect, in: scroll)
     }
 
     private func align(offset: CGFloat, rect: CGRect, in scroll: NSScrollView) -> Bool {
@@ -1412,6 +1415,8 @@ struct ChatWorkbenchView: View {
                         // AX reading can move above the tail without a pointer-scroll phase.
                         followsBottom = false
                         pendingBottomScroll = nil
+                        scrollStates[session.id]?.readingPoint = nil
+                        saveScrollState(for: session.id, captureReadingPoint: true)
                     }
                     if !userScrollingTranscript && !followsBottom && (current.offset < -1 || current.distanceToBottom < -1) {
                         DispatchQueue.main.async {
@@ -1428,14 +1433,15 @@ struct ChatWorkbenchView: View {
                         if followsBottom {
                             scrollToLastMessage(in: session, using: scrollProxy, throttled: true)
                         } else if let point = scrollStates[session.id]?.readingPoint,
-                                  point.leafID == session.selectedLeafID,
+                                  point.matches(session),
                                   previous.viewport.width != current.viewport.width ||
-                                  session.attempts.last?.status != .running && point.matches(session) {
+                                  session.attempts.last?.status != .running {
                             DispatchQueue.main.async {
                                 guard !userScrollingTranscript, !followsBottom, searchJump == nil, workspaceVisible,
                                       scrollRestoration == nil, chat.state.selectedSessionID == session.id,
-                                      chat.selectedSession?.selectedLeafID == point.leafID,
-                                      scrollStates[session.id]?.readingPoint?.messageID == point.messageID else { return }
+                                      let latest = chat.selectedSession, point.matches(latest),
+                                      chat.selectedPath.contains(where: { $0.id == point.messageID }),
+                                      scrollStates[session.id]?.readingPoint == point else { return }
                                 _ = readingMarkers.restore(point, sessionID: session.id, reflow: true)
                             }
                         }

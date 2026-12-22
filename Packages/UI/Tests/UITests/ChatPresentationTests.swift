@@ -2005,6 +2005,13 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             marker.frame.size.height = 3600
             XCTAssertTrue(owner.restore(point, sessionID: sessionID))
             XCTAssertEqual(scroll.contentView.bounds.origin.y, target, accuracy: 0.5)
+            marker.frame.size.height = 600
+            marker.isHidden = true
+            XCTAssertFalse(owner.restore(point, sessionID: sessionID, reflow: true))
+            marker.isHidden = false
+            XCTAssertTrue(owner.restore(point, sessionID: sessionID, reflow: true))
+            XCTAssertNotNil(owner.capture(sessionID: sessionID, path: [messageID]))
+            marker.frame.size.height = 3600
             let unreachable = ChatReadingPoint(messageID: messageID, offset: 9000, width: point.width, height: point.height)
             XCTAssertFalse(owner.restore(unreachable, sessionID: sessionID), "A clamped scroll is not restoration")
         }
