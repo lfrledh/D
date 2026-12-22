@@ -727,6 +727,7 @@ public struct DualWorkbenchView: View {
         }
     }
 
+    @State private var chatCanvasTransfer: Task<Void, Never>?
     @State private var recipeNotice: QuickCanvasNotice?
     @State private var nextInsertion: (target: WorkflowCanvasInsertionTarget, point: CGPoint)?
     @State private var savedTicket: UUID?
@@ -1419,7 +1420,12 @@ public struct DualWorkbenchView: View {
                 }
             }.padding(20)
         }
+        .onDisappear { chatCanvasTransfer?.cancel() }
+        .onChange(of: chat?.state.selectedSessionID) { chatCanvasTransfer?.cancel() }
+        .onChange(of: canvasModel.projectSession.currentStore.map(ObjectIdentifier.init)) { chatCanvasTransfer?.cancel() }
+        .onChange(of: quick.textPresentation) { chatCanvasTransfer?.cancel() }
         .onChange(of: navigationIntent) { _, current in
+            chatCanvasTransfer?.cancel()
             if pendingPicture?.intent != current { pendingPicture = nil }
             pictureConfirmation = nil
         }
@@ -1429,6 +1435,7 @@ public struct DualWorkbenchView: View {
         .onChange(of: entry) { _, mode in if mode != .workflow { recipeNotice = nil }; pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: quick.category) { _, category in
+            chatCanvasTransfer?.cancel()
             pictureConfirmation = nil
             if category != .image { pendingPicture = nil; pictureCheck = nil; pictureVisit = nil }
         }
@@ -2428,7 +2435,16 @@ public struct DualWorkbenchView: View {
         guard current() else { return }
         switch receipt {
         case .saved(_, let saved, _):
-            await continueOnCanvas(.init(reference: saved, source: source, controller: controller, current: current, dismiss: {}))
+            // insertQuickResult checks cancellation after reading the asset.
+            // Keep that operation attached to this chat even during the read.
+            chatCanvasTransfer?.cancel()
+            let transfer = Task { @MainActor in
+                await continueOnCanvas(.init(reference: saved, source: source, controller: controller,
+                                             current: current, dismiss: {}))
+            }
+            chatCanvasTransfer = transfer
+            await withTaskCancellationHandler { await transfer.value } onCancel: { transfer.cancel() }
+            if chatCanvasTransfer == transfer { chatCanvasTransfer = nil }
         case .failed(_, let issue, _): issueValue = issue
         case .cancelled: break
         }
