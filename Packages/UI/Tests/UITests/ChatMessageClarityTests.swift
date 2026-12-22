@@ -441,9 +441,9 @@ struct ChatMessageClarityTests {
         let before = try encoder.encode(attempt)
         let language = UILanguageStore(preferredLanguages: ["en"])
         #expect(ChatMessageNotices.finishKey(attempt) == "partial.stopped")
-        #expect(workflowText(language, ChatMessageNotices.finishKey(attempt)) == "Generation stopped. The generated content is kept.")
+        #expect(workflowText(language, ChatMessageNotices.finishKey(attempt)) == "Stopped. What was generated so far is kept.")
         try language.select("zh-Hans")
-        #expect(workflowText(language, ChatMessageNotices.finishKey(attempt)) == "已停止生成，已生成的内容保留。")
+        #expect(workflowText(language, ChatMessageNotices.finishKey(attempt)) == "已停止。保留了已经生成的内容。")
         #expect(try encoder.encode(attempt) == before)
 
         attempt.response = .init(rawText: "answer", finalText: "answer", finishReason: .stop)
