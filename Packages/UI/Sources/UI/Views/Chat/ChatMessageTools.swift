@@ -1,4 +1,5 @@
 import AppKit
+import DInference
 import DWorkbench
 import SwiftUI
 
@@ -306,6 +307,11 @@ enum ChatMessageNotices {
     }
 
     static func footerIssue(_ attempt: ChatAttempt, emptyNoticeInBubble: Bool) -> String? {
+        // The line above the issue already says the same thing in the same words.
+        let stopped = InferenceFailure.memoryPressureStopped.localizedDescription
+        if let end = attempt.languageEnd, end.cause == .pressureStopped, attempt.issueCode == end.noticeKey(),
+           attempt.issue == end.cause.rawValue || attempt.issue == stopped,
+           attempt.issueArguments?.isEmpty != false { return nil }
         // A terminal-only failure carries its stable cause as the raw issue.
         // Keep any separate diagnostic, even when it has the same presentation code.
         guard emptyNoticeInBubble, let end = attempt.languageEnd,
@@ -339,7 +345,10 @@ enum ChatMessageNotices {
             if attempt.status != .running, !showsEmptyNotice, revisionOrigin != .edited, !presentation.isUnseparatedRaw, presentation.text.isEmpty { result.append("emptyBody") }
             if presentation.formatReport?.status == .invalid { result.append("invalidFormat") }
             if !(attempt.response?.toolCalls.isEmpty ?? true) { result.append("toolsUnexecuted") }
-            if pendingSave || attempt.status == .saving { result.append("notSaved") }
+            // A pressure stop publishes the kept text before offering the retry, so
+            // only a save that failed may ask the user to save again.
+            let waitsForRetry = attempt.status == .saving && attempt.languageEnd?.cause == .pressureStopped
+            if pendingSave || (attempt.status == .saving && !waitsForRetry) { result.append("notSaved") }
         }
         if edited { result.append(revisionKey(revisionOrigin)) }
         return result

@@ -1,4 +1,5 @@
 import AppKit
+import DInference
 import DWorkbench
 import SwiftUI
 import Testing
@@ -315,6 +316,29 @@ struct ChatMessageClarityTests {
         attempt.response = nil
         attempt.rawText = "unfinished raw"
         #expect(ChatMessageNotices.answerNotice(attempt) == nil)
+    }
+
+    @Test func pressureStopSaysItOnceAndDoesNotReportASaveThatDidNotFail() {
+        var (_, _, attempt) = fixture()
+        attempt.response = .init(rawText: "kept", finalText: "kept", finishReason: .incomplete)
+        attempt.languageEnd = .init(.pressureStopped)
+        attempt.status = .saving
+        #expect(!ChatMessageNotices.keys(attempt: attempt, edited: false, pendingSave: false).contains("notSaved"))
+        #expect(ChatMessageNotices.keys(attempt: attempt, edited: false, pendingSave: true).contains("notSaved"))
+        attempt.status = .partial
+        let recorded = InferenceFailure.memoryPressureStopped.localizedDescription
+        attempt.languageEnd = .init(.pressureStopped, diagnostic: recorded)
+        for issue in ["pressureStopped", recorded] {
+            attempt.issue = issue
+            attempt.issueCode = "memory.pressureStopped"
+            #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: false) == nil)
+        }
+        attempt.issue = "disk full"
+        attempt.issueCode = "memory.pressureStopped"
+        #expect(ChatMessageNotices.footerIssue(attempt, emptyNoticeInBubble: false) == "disk full")
+        attempt.languageEnd = nil
+        attempt.status = .saving
+        #expect(ChatMessageNotices.keys(attempt: attempt, edited: false, pendingSave: false).contains("notSaved"))
     }
 
     @Test func reasoningAllocationTracksActualFieldsAndKeepsLegacyBudgetAbsent() {
