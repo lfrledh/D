@@ -289,3 +289,41 @@ private struct VisualEditor: NSViewRepresentable {
         record.preferences = preferences; record.background = background
     }
 }
+
+extension WorkbenchVisualBridgeTests {
+    private struct DropMarker: NSViewRepresentable {
+        let name: String
+        func makeNSView(context: Context) -> NSTextField { let v = NSTextField(string: name); v.identifier = .init(name); return v }
+        func updateNSView(_ view: NSTextField, context: Context) {}
+    }
+
+    /// In some launches SwiftUI leaves the native subviews of a page exactly reversed while the
+    /// layers, and so the picture, stay right. AppKit picks drop targets in subview order.
+    @Test func dropOrderFollowsTheDrawnOrderAfterSwiftUIReversesSubviews() async throws {
+        let host = RetainedNativeHostingView(rootView: ZStack { ForEach(["canvas", "refusal", "sidebar"], id: \.self) { DropMarker(name: $0) } })
+        host.frame = .init(x: 0, y: 0, width: 300, height: 200)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        func name(_ v: NSView) -> String? { v.identifier.map(\.rawValue).flatMap { ["canvas", "refusal", "sidebar"].contains($0) ? $0 : nil } ?? v.subviews.lazy.compactMap(name).first }
+        try #require(host.subviews.compactMap(name) == ["canvas", "refusal", "sidebar"])
+        let layers = try #require(host.layer?.sublayers), views = host.subviews
+        let field = try #require(host.subviews.last?.subviews.first ?? host.subviews.last)
+        window.makeFirstResponder(field); let responder = window.firstResponder
+
+        // The state read from a launch where files fell through the sidebar.
+        host.subviews = views.reversed(); host.layer?.sublayers = layers
+        try #require(host.subviews.compactMap(name) == ["sidebar", "refusal", "canvas"])
+        host.matchSubviewsToDrawingOrder()
+        #expect(host.subviews == views)
+        #expect(host.layer?.sublayers?.elementsEqual(layers, by: ===) == true, "The picture must not change")
+        #expect(window.firstResponder === responder)
+
+        // The page repairs itself; nothing has to ask for it.
+        host.subviews = views.reversed(); host.layer?.sublayers = layers; host.needsLayout = true
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
+        #expect(host.subviews == views)
+        host.matchSubviewsToDrawingOrder(); #expect(host.subviews == views)
+    }
+}

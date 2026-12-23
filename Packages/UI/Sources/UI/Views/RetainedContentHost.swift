@@ -137,6 +137,44 @@ struct RetainedContentHost<Content: View>: NSViewRepresentable {
         guard desiredVisible, acceptsInput, !visibilityInvalidated else { return nil }
         return super.hitTest(point)
     }
+
+    private var orderCheckQueued = false
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        checkOrderSoon()
+    }
+    override func layout() {
+        super.layout()
+        checkOrderSoon()
+    }
+    /// SwiftUI is still placing its views on this stack; look once it has finished.
+    private func checkOrderSoon() {
+        guard !orderCheckQueued else { return }
+        orderCheckQueued = true
+        DispatchQueue.main.async { [weak self] in
+            self?.orderCheckQueued = false
+            self?.matchSubviewsToDrawingOrder()
+        }
+    }
+
+    /// AppKit looks for a drop target in `subviews` order, front to back. SwiftUI draws in layer
+    /// order and in some launches leaves `subviews` exactly reversed, so a file released over a
+    /// sidebar went to the canvas behind it. Only the views move; the drawn order is kept.
+    func matchSubviewsToDrawingOrder() {
+        guard let layers = layer?.sublayers else { return }
+        let drawn = Dictionary(layers.enumerated().map { (ObjectIdentifier($1), $0) }, uniquingKeysWith: { first, _ in first })
+        let order = subviews.map { view in view.layer.flatMap { drawn[ObjectIdentifier($0)] } }
+        guard !order.contains(nil), zip(order, order.dropFirst()).contains(where: { $0! > $1! }) else { return }
+        let wanted = NSMapTable<NSView, NSNumber>.strongToStrongObjects()
+        for (view, index) in zip(subviews, order) { wanted.setObject(NSNumber(value: index!), forKey: view) }
+        withExtendedLifetime(wanted) {
+            sortSubviews({ a, b, context in
+                let wanted = Unmanaged<NSMapTable<NSView, NSNumber>>.fromOpaque(context!).takeUnretainedValue()
+                return wanted.object(forKey: a)!.compare(wanted.object(forKey: b)!)
+            }, context: Unmanaged.passUnretained(wanted).toOpaque())
+        }
+        if let current = layer?.sublayers, !current.elementsEqual(layers, by: ===) { layer?.sublayers = layers }
+    }
 }
 
 
