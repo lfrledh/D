@@ -512,6 +512,69 @@ final class DUITests: XCTestCase {
         }
     }
 
+    /// R028: after a real drag into the canvas, or one released where nothing accepts it,
+    /// each of the next ten clicks must take effect.
+    @MainActor
+    func testCanvasDragRoutesKeepTheNextTenClicksWorking() throws {
+        for language in ["en", "zh-Hans"] {
+            let project = try makeExplorationFixture()
+            let app = configuredApp(sessionID: UUID().uuidString)
+            app.launchArguments += ["-D.UILanguage.Selection", language]
+            app.open(project)
+            defer { app.terminate(); try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
+            let window = app.windows["workbench"], all = window.descendants(matching: .any)
+            XCTAssertTrue(all["workbench-project-menu"].firstMatch.waitForExistence(timeout: 20))
+            all["workbench-entry-workflow"].firstMatch.click()
+            let cards = canvasCards(in: window), surface = all["workflow-graph-surface"].firstMatch
+            func landed(_ count: Int, _ route: String) {
+                let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cards.count == count }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 6), .completed, "\(language) \(route): \(cards.count) nodes")
+            }
+            dragTemplateNode(in: window, to: .init(dx: 0.4, dy: 0.3)); landed(1, "program")
+            expectTenClicks(app, language + " program")
+            // Released over the sidebar's own tabs, which accept nothing.
+            all["shared-library-entry-operation:d.text.template"].firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.5))
+                .click(forDuration: 0.25, thenDragTo: all["workflow-left-tab-programs"].firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)))
+            landed(1, "refused"); expectTenClicks(app, language + " refused")
+            all["workflow-left-tab-models"].firstMatch.click()
+            recordScreenshot(app, name: language + " models")
+            let tree = XCTAttachment(string: window.debugDescription); tree.name = language + " tree"; tree.lifetime = .keepAlways; add(tree)
+            let asset = all.matching(NSPredicate(format: "identifier BEGINSWITH 'shared-library-entry-asset'")).firstMatch
+            if !asset.exists { all["canvas-library-toggle"].firstMatch.click() }
+            XCTAssertTrue(asset.waitForExistence(timeout: 8), language + ": no asset is listed")
+            asset.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.5)).click(forDuration: 0.25,
+                thenDragTo: surface.coordinate(withNormalizedOffset: .init(dx: 0.45, dy: 0.6)))
+            landed(2, "asset"); expectTenClicks(app, language + " asset")
+            recordScreenshot(app, name: language + " after routes")
+        }
+    }
+
+    /// Ten clicks with no retry: both sidebars, two mode buttons, and settings.
+    @MainActor
+    private func expectTenClicks(_ app: XCUIApplication, _ route: String) {
+        let window = app.windows["workbench"], all = window.descendants(matching: .any)
+        var number = 0
+        func click(_ element: XCUIElement, _ changed: @escaping () -> Bool) {
+            number += 1
+            element.click()
+            let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in changed() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 4), .completed, "\(route): click \(number) had no effect")
+        }
+        func toggle(_ side: String) {
+            let plate = all["canvas-\(side)-toggle-plate"].firstMatch, wasOpen = plate.frame.width > 100
+            click(all["canvas-\(side)-toggle"].firstMatch) { (plate.frame.width > 100) != wasOpen }
+        }
+        for side in ["inspector", "library"] { toggle(side); toggle(side) }
+        let surface = all["workflow-graph-surface"].firstMatch
+        click(all["workbench-entry-quick"].firstMatch) { !surface.exists }
+        click(all["workbench-entry-workflow"].firstMatch) { surface.exists }
+        let close = app.descendants(matching: .any)["child-panel-close"].firstMatch
+        click(all["workbench-global-settings"].firstMatch) { close.exists }
+        click(close) { !close.exists }
+        toggle("inspector"); toggle("inspector")
+        XCTAssertEqual(number, 10)
+    }
+
     private let fixtureFirstDocument = "10000000-0000-0000-0000-000000000001"
     private let fixtureSecondDocument = "10000000-0000-0000-0000-000000000002"
     private let fixtureFirstAsset = "20000000-0000-0000-0000-000000000001"

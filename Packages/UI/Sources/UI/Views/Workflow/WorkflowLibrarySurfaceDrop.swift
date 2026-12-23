@@ -172,6 +172,15 @@ enum WorkflowLibraryDropAdmission: Equatable {
     }
 }
 
+/// The canvas continues under the floating sidebars. Without this, an item dragged back to
+/// its list and released there was added to the canvas, out of sight behind the panel.
+/// Drop targets inside a sidebar still come first.
+struct WorkflowPanelDropRefusal: DropDelegate {
+    static let types: [UTType] = [.workflowCanvasItem, .fileURL, .image]
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .cancel) }
+    func performDrop(info: DropInfo) -> Bool { false }
+}
+
 /// Observe mouse movement here, not in the graph/card layout body.
 struct WorkflowLibraryDropFeedback: View {
     let preview: WorkflowLibraryDropPreview

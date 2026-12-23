@@ -701,6 +701,7 @@ public struct WorkflowCanvasView: View {
                         showInspector.toggle(); narrowLibrary = false
                     }, header: { AnyView(preparationTabs) }) { preparationPanel }
                     .frame(width: shown.inspector ? panelWidths.leading : WorkbenchDesign.Shell.dropletSize, alignment: .leading)
+                    .onDrop(of: WorkflowPanelDropRefusal.types, delegate: WorkflowPanelDropRefusal())
                     // The sidebar clips its own content; this layout slot must
                     // neither crop the glass shadow nor animate across the button.
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -711,6 +712,7 @@ public struct WorkflowCanvasView: View {
                         showLibrary.toggle(); narrowLibrary = true
                     }, actions: { AnyView(resourceActions) }) { resourcePanel }
                     .frame(width: shown.library ? panelWidths.trailing : WorkbenchDesign.Shell.dropletSize, alignment: .trailing)
+                    .onDrop(of: WorkflowPanelDropRefusal.types, delegate: WorkflowPanelDropRefusal())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, shell.panelTop).padding(.bottom, WorkbenchDesign.Space.block)
             }
