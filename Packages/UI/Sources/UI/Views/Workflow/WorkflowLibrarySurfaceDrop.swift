@@ -216,6 +216,7 @@ struct WorkflowLibraryDropIssue: Equatable {
 struct WorkflowDropOverlayLayout: Layout {
     let area: CGRect
     let toolbarOrigin: CGPoint?
+    var avoidsToolbar = true
 
     static func issueOrigin(in area: CGRect, size: CGSize, avoiding toolbar: CGRect?) -> CGPoint {
         let gap = WorkbenchDesign.Space.gap
@@ -241,7 +242,7 @@ struct WorkflowDropOverlayLayout: Layout {
         }
         guard let issue = subviews.dropFirst(bar == nil ? 0 : 1).first else { return }
         let proposed = ProposedViewSize(width: region.width, height: nil)
-        let point = Self.issueOrigin(in: region, size: issue.sizeThatFits(proposed), avoiding: bar)
+        let point = Self.issueOrigin(in: region, size: issue.sizeThatFits(proposed), avoiding: avoidsToolbar ? bar : nil)
         issue.place(at: point, anchor: .topLeading, proposal: proposed)
     }
 }

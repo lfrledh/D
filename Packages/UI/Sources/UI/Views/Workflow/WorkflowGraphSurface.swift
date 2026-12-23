@@ -917,18 +917,24 @@ struct WorkflowGraphSurface: View {
 
     private func dropOverlays(_ toolbar: WorkflowNodeToolbarAnchor.Payload?, in proxy: GeometryProxy,
                               area: CGRect, scope: WorkflowCanvasScope) -> some View {
+        // A zoom lays the cards out once before its anchored scroll offset lands, so
+        // the plate can leave the area for one pass. Hide the toolbar for that pass
+        // instead of tearing down its controls and glass and building them again.
+        let onscreen = toolbar.map { area.intersects(proxy[$0.bounds]) } ?? false
         let origin: CGPoint? = {
             guard let toolbar, nodeDrag.movingNodeIDs.isEmpty, !handPointer.pressed,
                   !scrollTracking.isPanning, marquee == nil else { return nil }
             let plate = proxy[toolbar.bounds]
-            guard area.intersects(plate) else { return nil }
             let below = plate.maxY + WorkbenchDesign.Space.gap
             let top = below + WorkbenchDesign.Height.bar <= area.maxY - WorkbenchDesign.Workflow.toolbarBottomReserve
                 ? below : plate.minY - WorkbenchDesign.Workflow.actionClearance
             return CGPoint(x: plate.minX, y: top)
         }()
-        return WorkflowDropOverlayLayout(area: area, toolbarOrigin: origin) {
-            if origin != nil, let toolbar { toolbar.content }
+        return WorkflowDropOverlayLayout(area: area, toolbarOrigin: origin, avoidsToolbar: onscreen) {
+            if origin != nil, let toolbar {
+                toolbar.content.opacity(onscreen ? 1 : 0)
+                    .allowsHitTesting(onscreen).accessibilityHidden(!onscreen)
+            }
             if let issue = libraryDropIssues.issue, issue.isVisible(in: scope) {
                 WorkflowLibraryDropIssueView(message: issue.message, code: issue.code, arguments: issue.arguments) { libraryDropIssues.clear() }
             }
