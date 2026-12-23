@@ -31,6 +31,15 @@ public struct WorkbenchIssueText: View {
     }
 }
 
+extension WorkbenchIssueText {
+    /// The same wording for native alerts, with a nested cause resolved instead of left as a placeholder.
+    @MainActor public static func summary(raw: String, key: String?, arguments: [String: String],
+                                          language: UILanguageStore) -> String {
+        guard let key else { return raw }
+        return workflowText(language, key, fallback: raw, arguments: arguments)
+    }
+}
+
 // Captures diagnostics without translating business identity or matching sentences.
 extension WorkflowIssue {
     public init(presenting error: any Error, fallbackCode: String) {

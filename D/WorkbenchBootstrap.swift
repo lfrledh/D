@@ -563,8 +563,24 @@ final class WorkbenchBootstrap {
             #endif
             if opened {
                 model.presentOpenedFinderProject(for: intent)
+            } else if model.navigationIntent == intent, quickModel != nil, !isTerminating {
+                await presentFinderOpenFailure(model)
             }
         }
+    }
+
+    /// The workbench keeps showing its current project after a failed open. Without this,
+    /// a double-click in Finder that could not open its project left no sign of why.
+    private func presentFinderOpenFailure(_ model: WorkbenchModel) async {
+        let session = model.projectSession
+        guard let raw = session.errorMessage else { return }
+        let alert = NSAlert()
+        alert.messageText = languageStore.text("consistency.error.incomplete", fallback: "")
+        alert.informativeText = WorkbenchIssueText.summary(raw: raw, key: session.errorCode,
+            arguments: session.errorArguments, language: languageStore)
+        alert.addButton(withTitle: languageStore.text("common.done", fallback: ""))
+        _ = await WorkbenchConfirmation.present(alert, owner: NSApp.mainWindow, cancelResponse: .alertFirstButtonReturn)
+        if session.errorMessage == raw { session.clearError() }
     }
 
     private func allowLeavingAutomaticWorkspace() async -> Bool {

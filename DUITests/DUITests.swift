@@ -283,6 +283,46 @@ final class DUITests: XCTestCase {
         }
     }
 
+    /// R001: a double-clicked project that cannot open must say so, never just leave the
+    /// previous workspace on screen. The next project then still opens in the same window.
+    @MainActor
+    func testUnreadableProjectFromFinderReportsTheFailureThenAnotherOpens() async throws {
+        let fixture = try makeExplorationFixture()
+        let folder = fixture.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let broken = folder.appendingPathComponent("Broken.dproject", isDirectory: true)
+        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: false)
+        let bytes = Data("not a project".utf8)
+        try bytes.write(to: broken.appendingPathComponent("project.json"))
+        let app = configuredApp(sessionID: UUID().uuidString)
+        app.open(broken)
+        defer { if app.state != .notRunning { app.terminate() } }
+        let window = app.windows["workbench"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let titles = ["Action Not Completed", "操作未完成"]
+        let failure = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN %@ OR title IN %@ OR value IN %@", titles, titles, titles)).firstMatch
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), "The failed open left no message")
+        recordScreenshot(app, name: "Unreadable project message")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "{cause}", "{cause}"))
+            .firstMatch.exists, "The message shows a placeholder instead of the reason")
+        labeled(app.buttons, "Done", "完成").click()
+        XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(try Data(contentsOf: broken.appendingPathComponent("project.json")), bytes)
+        // XCUIApplication.open starts a second copy, which the model library lock refuses.
+        // Launch Services delivers the request to the copy already on screen, as Finder does.
+        let running = NSWorkspace.shared.runningApplications.filter {
+            $0.bundleURL?.lastPathComponent == "D.app" && $0.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
+        XCTAssertEqual(running.count, 1)
+        let bundle = try XCTUnwrap(running.first?.bundleURL)
+        let reused = try await NSWorkspace.shared.open([fixture], withApplicationAt: bundle, configuration: .init())
+        XCTAssertEqual(reused.processIdentifier, running.first?.processIdentifier, "A second copy was started")
+        let opened = window.descendants(matching: .any).matching(identifier: "workbench-project-menu")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Exploration")).firstMatch
+        XCTAssertTrue(opened.waitForExistence(timeout: 20), "The next project did not open")
+    }
+
     private let fixtureFirstDocument = "10000000-0000-0000-0000-000000000001"
     private let fixtureSecondDocument = "10000000-0000-0000-0000-000000000002"
     private let fixtureFirstAsset = "20000000-0000-0000-0000-000000000001"
