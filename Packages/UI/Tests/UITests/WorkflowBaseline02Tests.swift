@@ -6,7 +6,7 @@ import SwiftUI
 import Testing
 @testable import UI
 
-private actor Baseline02NoInferenceEngine: InferenceEngine {
+actor Baseline02NoInferenceEngine: InferenceEngine {
     private(set) var calls = 0
     func submit(_ request: InferenceRequest, backendID: String) async throws -> InferenceRun {
         calls += 1

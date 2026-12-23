@@ -43,6 +43,18 @@ struct QuickCanvasNotice {
     let failure: WorkflowIssue?
     let action: @MainActor () -> Void
     let close: @MainActor () -> Void
+
+    /// "Created" only reports what happened. A note that still offers a next
+    /// step or a save retry stays until the person acts on it or closes it.
+    var isReceipt: Bool {
+        guard failure == nil, case .recipe = result else { return false }
+        return true
+    }
+    func retires(planOpen: Bool, running: Bool) -> Bool { isReceipt && (planOpen || running) }
+    static func remains(_ note: Self?, graph: UUID?, onCanvas: Bool) -> Bool {
+        guard let note else { return false }
+        return !note.isReceipt || (onCanvas && note.graph == graph)
+    }
 }
 extension EnvironmentValues {
     @Entry var quickCanvasNotice: QuickCanvasNotice? = nil

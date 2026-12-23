@@ -588,6 +588,7 @@ public struct WorkflowCanvasView: View {
                 .labelStyle(.iconOnly)
         }
         .font(.callout).padding(10).workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Space.block))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quick-continue-status")
     }
 
@@ -738,7 +739,11 @@ public struct WorkflowCanvasView: View {
             } content: { cornerTools(targetWidth: targetCanvasWidth) }
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
-        }.overlay(alignment: .top) {
+        }
+        .onChange(of: quickNotice?.retires(planOpen: workspaceDraft != nil, running: controller.isRunning) == true, initial: true) { _, retires in
+            if retires { quickNotice?.close() }
+        }
+        .overlay(alignment: .top) {
             captureControls
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { captureWidth = $0 }
                 .frame(maxWidth: shell.center.width).padding(.top, shell.panelTop + WorkbenchDesign.Space.gap)
@@ -818,6 +823,7 @@ public struct WorkflowCanvasView: View {
                     }
                     .frame(width: WorkflowDockLayout.panelWidth(available: width), height: panelHeight)
                     .workbenchPanel(in: RoundedRectangle(cornerRadius: WorkbenchDesign.Radius.panel, style: .continuous))
+                    .workbenchMeasureLayout("workflow-workspace-plan")
             } else if runSettingsVisible {
                 runSettings.frame(width: WorkflowDockLayout.panelWidth(available: width, settings: true), height: panelHeight).workbenchPanel(cornerRadius: WorkbenchDesign.Radius.panel)
             }

@@ -1430,9 +1430,9 @@ public struct DualWorkbenchView: View {
             pictureConfirmation = nil
         }
         .onChange(of: canvasModel.projectSession.workflow?.graph?.id) { _, id in
-            if recipeNotice?.graph != id { recipeNotice = nil }
+            if !QuickCanvasNotice.remains(recipeNotice, graph: id, onCanvas: entry == .workflow) { recipeNotice = nil }
         }
-        .onChange(of: entry) { _, mode in if mode != .workflow { recipeNotice = nil }; pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
+        .onChange(of: entry) { _, mode in if !QuickCanvasNotice.remains(recipeNotice, graph: canvasModel.projectSession.workflow?.graph?.id, onCanvas: mode == .workflow) { recipeNotice = nil }; pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: ObjectIdentifier(quick)) { _, _ in pictureCheck = nil; pendingPicture = nil; pictureConfirmation = nil; pictureVisit = nil }
         .onChange(of: quick.category) { _, category in
             chatCanvasTransfer?.cancel()
