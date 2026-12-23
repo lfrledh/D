@@ -102,10 +102,28 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
             records.append("drag-\(index + 1)\tmouse-released")
             try fixture.requireOwner()
             try observe(drag.after, in: window)
+            for kept in plan.unchanged ?? [] { try observe(kept, in: window) }
             attachScreen("\(index + 1)-drop-result", in: window)
             records.append("drag-\(index + 1)\tvisible-result-confirmed")
             // No activate(), resize, menu command, or keyboard recovery before
             // these clicks: those actions could conceal the reported failure.
+            if let bundle = plan.sourceBundle, let first = plan.clicks.first {
+                // macOS leaves the source app in front after a drop, and a person's next click on D
+                // brings it forward. Record whether that click also worked; the ten still follow.
+                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle else { throw J11Failure("Unexpected app in front after the drop") }
+                try observe(first.before, in: window)
+                let target = try point(first.target, in: window)
+                try fixture.requireNeutralInput()
+                target.click()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+                try fixture.requireForeground()
+                let acted = first.after.matches(in: window)
+                records.append("drag-\(index + 1)\tforward-click\t\(acted ? "also changed the visible state" : "only brought D forward")")
+                if acted, let restore = plan.clicks.first(where: { $0.before == first.after && $0.after == first.before }) {
+                    try point(restore.target, in: window).click()
+                }
+                try observe(first.before, in: window)
+            }
             for (clickIndex, click) in plan.clicks.enumerated() {
                 try fixture.requireOwner(); try fixture.requireForeground()
                 try observe(click.before, in: window)
@@ -147,7 +165,9 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
         let query = target.query.elements(in: root)
         guard query.count == 1 else { throw J11Failure("Ambiguous or missing input target: \(target.query)") }
         let item = query.element(boundBy: 0)
-        guard item.isEnabled, item.isHittable else { throw J11Failure("Target is not interactable") }
+        // Scroll areas and groups publish no enabled state, which XCUITest reads as disabled.
+        let hasEnabledState = ![.scrollView, .group, .textView].contains(item.elementType)
+        guard item.isEnabled || !hasEnabledState, item.isHittable else { throw J11Failure("Target is not interactable") }
         let coordinate = item.coordinate(withNormalizedOffset: CGVector(dx: target.x, dy: target.y))
         guard root.frame.contains(coordinate.screenPoint) else { throw J11Failure("Input point outside the prepared window") }
         return coordinate
@@ -166,6 +186,8 @@ private struct J11Plan: Decodable {
     let requiresFilePromise: Bool?
     let source: J11Target
     let initial: J11Observation
+    /// What the drop must leave alone, e.g. the canvas behind a sidebar.
+    let unchanged: [J11Observation]?
     let drags: [J11Drag]
     let clicks: [J11Click]
 }
@@ -309,10 +331,11 @@ private struct J11Observation: Decodable, Equatable {
         guard isolationReceipt == nil, identifier.hasPrefix("first-test.D.preview."), identifier.contains("qa"),
               let bundle = Bundle(url: appURL), bundle.bundleIdentifier == identifier,
               let executable = bundle.executableURL,
-              let home = FileManager.default.homeDirectory(forUser: NSUserName()) else {
+              // The runner is sandboxed too, so Foundation's home is its own container.
+              let account = getpwuid(getuid())?.pointee.pw_dir.map({ String(cString: $0) }) else {
             throw J11Failure("Not a candidate with a QA identity of its own")
         }
-        let container = home.appendingPathComponent("Library/Containers/").appendingPathComponent(identifier)
+        let container = URL(fileURLWithPath: account).appendingPathComponent("Library/Containers/").appendingPathComponent(identifier)
         let built = try FileManager.default.attributesOfItem(atPath: executable.path)[.creationDate] as? Date
         let made = try FileManager.default.attributesOfItem(atPath: container.path)[.creationDate] as? Date
         let automatic = container.appendingPathComponent("Data/Library/Application Support/D/Quick Creations.dproject/.project.lock")
