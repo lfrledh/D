@@ -40,4 +40,82 @@ START-03 §8.4 的 17 个方法 47 处失败和对话宿主 3 项失败，逐个
 
 ## 6. 实施与复验
 
-进行中。
+证据根为外盘 `D-Development/AgentTrials/D-REL-01/run-20261223-close01/`，日志在 `tests/`。用户 2026-12-23 要求从 `aa0f65c6` 接着收尾。
+
+### 6.1 逐项结果
+
+| 项 | 提交 | 怎么验的 | 边界 |
+|---|---|---|---|
+| 1.1 三句文案 | 944da5d8 | `check-ui-consistency.py` 通过，基线未变 | 英文未改 |
+| 1.2 新建提示收起 | 486520b5 | 组件规则测试；宿主窗口 1280 × 820 与 1080 × 580 点开运行计划，普通提示收起，带动作的提示在计划上方约 11 pt | 同时修正「添加下一步…」「重试保存」按钮标识被容器盖掉 |
+| 1.3 沿用模型 | 2b698979 | 宿主窗口：A 生成中新建 B，B 显示 A 的模型且发送不可用 | 未改后端。多个模型时沿用正在生成的对话的模型，只带模型，不带其他设置 |
+| 1.4 间距 | bf75d72a | 界面测试读数：小字底边到「下载位置」33 pt，与「选择…」到「电脑上已有的模型」相同 | `review/settings-spacing.png` |
+| 1.5 空白处打字 | b326bd3b | 宿主窗口对两个输入框逐点点击，无遗漏；对话框另有 XCUITest 实点三处 | 图像框选好模型后的实点见 6.4 |
+
+### 6.2 失败测试逐个判定
+
+START-03 §8.4 的 17 个方法 47 处和宿主 3 项都不属于后端。
+
+| 方法 | 判定 | 处理 |
+|---|---|---|
+| ChatDynamicBottomHostingTests 隐藏工作流、隐藏资料库、紧凑重生成 3 项 | 产品 | 长对话跳到底部可停在估算出的空白处。46fa1953 |
+| coldCanvasHostRestoresZoomAndLogicalCenterWithoutEditingGraph | 产品 + 测试假设 | 重开项目时首次适配被丢掉，98c51b6f。测试按 START-02 §2.10 更新首次显示的预期，422b9570 |
+| zoomDoesNotRebuildUnrelatedLibraryContent | 产品 | 缩放时重建整个画布。99940287 |
+| productionWheelBurstRetainsEveryStepBeforeNativeLayout | 产品 | 缩放中节点工具条被拆掉重建。605c5721 |
+| nativeWindowWheelAndMiddleClickStayInsideVisibleCanvas | 测试假设 | 按下中键后没有松开，之后的点击都失效；拖端口后指针不在空白处 |
+| nodeDropKeepsTheCameraAndUndo | 测试假设 | 假定初始缩放为 100% |
+| nodeDragHostingMeasuresPresentationWork | 测试假设 | 位移未按当前缩放换算 |
+| actualCanvasOverlayKeepsViewportAndNodeScreenPositions | 测试假设 | 首次适配后探测点落在节点工具条上 |
+| actualWorkbenchTopRowDoesNotRouteDragIntoCanvas | 测试假设 | 按旧顶栏找空白段 |
+| savedRevisionAndLayoutDoNotDiscardUnconfirmedInput | 测试假设 | 假定没改动的草稿也会重写 |
+| sidebarRevealCancellationAndOwnerDisableHideNativeReceiver | 测试假设 | 侧栏先布置再淡入，期间不收输入但不算隐藏 |
+| completeComposerGrowsFromShortDraftWithoutReplacingInput | 测试假设 | 无真实按键时撤销组没有结束 |
+| buttonBodiesReceivePaddingEdgesAndCancelOutsideRelease、actualFailureRecoveryButtonSavesOnlyAndThenOffersExplicitRetry、hostedCanvasSwitchPreservesDraftSelectionParametersAndControllerIdentity、actualCanvasHostsMediaInspectorsWithoutRunning、realCanvasHostRoutesOccludedPortToTopCardAndKeepsButtonsAndBothDirections | 测试假设 | 测试进程没有辅助功能客户端，系统不建控件树，因此找不到按钮 |
+| categoryFeedbackUsesTheUnengagedSlotInBothRenderingBranches | 运行环境 | 未改。同一进程出现过 SwiftUI 窗口后，系统玻璃改为真实折射，相邻标签的悬停、按下色从选中镜片右缘透出 2–3/255，超过 1/255 的限值。单独进程通过 |
+
+全量运行时另发现并处理：
+
+- 产品：长思考收起后回答可落在画面外。893eb6d4，同一测试连续 6 次通过。
+- 测试：一项测试模拟进入全屏后没有收尾，同进程后面的窗口都不收点击。d5cc76ed 补发结束通知。主题测试同时改为等待主队列。
+- 运行环境：`WorkbenchReviewStartupTests` 12 处“文件不存在”。夹具只在应用标识为 `first-test.D.review.D`，或提供外盘 `D_TEST_TEMP_DIR` 时建目录，否则主动抛出该错误，未执行到产品代码。当时使用本轮标识 `first-test.close01x20261223.D`。
+
+没有删除测试或新增跳过。有三处断言改写，需设计方确认：侧栏淡入期间由“控件隐藏”改为“点不到且不持有输入焦点”；节点拖动位移按缩放换算，浮点比较容差 0.001；首次打开项目由“恢复旧缩放”改为“适配全部节点”，同一次打开内的恢复断言保留。
+
+46fa1953 与 98c51b6f 因分块暂存落错位置，单独检出不能编译，由 4782e903 纠正，未改写历史。节点落在画布最远空白边缘时，画面最多移动约 33 pt，属 I012，未改。
+
+### 6.3 测试汇总
+
+| 套件 | 结果 |
+|---|---|
+| 界面包 Swift Testing 全量，前台宿主，`full3.log` | 871 项，7 项按环境跳过，1 个方法 2 处失败，即上表颜色检查 |
+| 颜色检查单独进程，`color3.log` | 通过 |
+| 对话宿主 XCTest，前台，`hosts3` | 6 项通过，0 跳过 |
+| 工作台与模型库包，`dworkbench2.log` | 240 项、1537 项通过（含环境跳过），XCTest 44 项通过。第一遍漏配 `D_TEST_WORKBENCH_ROOT` 与 `D_TEST_WAN_TOKENIZER`，19 个方法失败，配齐后 `dworkbench2.log` 全部通过 |
+| 目录与注册脚本 | 50 项通过 |
+| 界面一致性 | 通过，基线未变 |
+| XCUITest | **全套未完成。** 单跑通过：窗口与侧栏几何、对话输入框空白处点击。12:21 的全套误含应用单元测试，停在 D.app 的外盘授权弹窗，未跑到界面测试 |
+
+窗口高 816 的原因：系统把拖窗口边缘的最初一段留给自己，14 次实测丢失 1–6 pt，手势越快丢得越多；默认窗口高 820，拖 20 pt 到不了 800。产品没有限制窗口高度。e132fbd2 让测试补回丢失的距离，尺寸断言不变。
+
+每项多出约 300 秒：用例 10–55 秒结束，随后 XCTest 停在 `waitForPendingCrashReports`。日志显示它把 `usernotificationcenter`、`claude`、`d` 列入崩溃监视，屏幕上当时有未处理的系统弹窗。昨天无弹窗时每项 12–40 秒。待弹窗清除后重跑确认。
+
+### 6.4 尚未完成
+
+- XCUITest 全套重跑，F3 两项和 J11 一项按范围不跑。
+- 图像输入框选好模型后的真实点击。原界面测试使用的空白环境没有模型，图像页只显示「选择一个模型」和生成按钮，没有文字框，所以测试在等文字框时失败，并非点击无效。该测试因此只保留对话框，图像框另在 QA 包核对。
+- QA 包内 1.2、1.3、1.5 实点；`WorkbenchReviewStartupTests` 用 `first-test.D.review.D` 复跑。
+
+### 6.5 复试包
+
+产品提交 `aa0f65c66349490755f0429b217ca02d1e5cf3fd`，普通开发签名 Release，资源 `24c4066cc4b73a6986eaf46cab1380140a095ef0448bfdbba42dd112df85b564`。路径相对证据根，同目录有 D.xcarchive。
+
+| 用途 | build | bundle | 应用 | 主程序 SHA-256 |
+|---|---|---|---|---|
+| QA | `2026.12.23-1221` | `first-test.D.preview.close01qa2v20261223` | `candidates/qa/aa0f65c66349490755f0429b217ca02d1e5cf3fd/D.app` | `e0578682e699fba373712c7e4d854d45ff22f8e9dc63f38288f37b58278b7295` |
+| 全新，未启动 | `2026.12.23-1221` | `first-test.D.preview.close01v20261223` | `candidates/clean/aa0f65c66349490755f0429b217ca02d1e5cf3fd/D.app` | `610b1ee008ebbde625b9bf68f5ca9af7ede587431fc4333ebe8dd9beb0e6d221` |
+
+`first-test.D.preview.close01qav20261223`（`2026.12.23-1145`，e132fbd2）已被上表 QA 包替代，已正常退出，未删除。
+
+### 6.6 需要后端处理
+
+本轮失败测试和五项小修都没有新增后端问题。沿用 START-03 §8.4：Qwen2.5 0.5B Instruct 4-bit 不支持多轮，多轮能力检查会拒绝，需换获准的小模型复验。

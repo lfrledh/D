@@ -2,7 +2,9 @@
 
 ## 当前任务 · D-CLOSE-01
 
-2026-12-23 · [复试后收口](tasks/D-CLOSE-01.md) · 进行中，施工方 Claude，分支 `codex/ui-consolidated-20261020`，起点 `ea2f58f9`。只做五项界面小修、失败测试定性、XCUITest 全套重跑。不改后端、滚动容器、默认关联或 main。
+2026-12-23 · [复试后收口](tasks/D-CLOSE-01.md) · 进行中，施工方 Claude，产品 `aa0f65c6`，分支 `codex/ui-consolidated-20261020`，起点 `ea2f58f9`。只做五项界面小修、失败测试定性、XCUITest 全套重跑。不改后端、滚动容器、默认关联或 main。
+
+五项小修和失败测试定性已完成。XCUITest 全套、图像输入框实点和 QA 包实点未完成，见[记录 §6.4](tasks/D-CLOSE-01.md)。全新包 `first-test.D.preview.close01v20261223`，build `2026.12.23-1221`，未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261223-close01/candidates/clean/aa0f65c66349490755f0429b217ca02d1e5cf3fd/D.app`。
 
 ## 上一任务 · D-UI-START-03
 
