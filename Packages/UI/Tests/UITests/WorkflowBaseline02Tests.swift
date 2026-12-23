@@ -196,6 +196,38 @@ struct WorkflowBaseline02Tests {
             host.rootView = RetainedContentHost(content: view, visible: true, identifier: "cold-retained-canvas", inheritsWindowSafeArea: false)
                 .ignoresSafeArea(.container, edges: .top)
         }
+        func firstProbe(_ view: NSView) -> WorkflowCanvasViewportInput.ProbeView? {
+            if let probe = view as? WorkflowCanvasViewportInput.ProbeView { return probe }
+            return view.subviews.lazy.compactMap(firstProbe).first
+        }
+        // Opening a project shows its last graph or body with every node fitted
+        // (D-UI-START-02 2.10), whichever graph the project loads first.
+        for _ in 0..<80 {
+            if mountCase != 3 { host.layoutSubtreeIfNeeded() }
+            if controller.graph?.id == displayGraph.id, let observed, observed.zoom <= 1,
+               abs(observed.zoom - saved.zoom) > 0.001 || mountCase == 3,
+               firstProbe(host)?.navigationID == nil { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        let opened = try #require(observed)
+        #expect(controller.rootGraph?.id == graph.id && controller.bodyPath == bodyPath)
+        #expect(opened.zoom > 0 && opened.zoom <= 1 && !opened.hasReachedRestoredCenter(target))
+        #expect(memory.state(for: context)?.zoom == opened.zoom)
+        let openedClip = try #require(firstProbe(host)?.enclosingScrollView).contentView
+        let openedLayout = try #require(firstProbe(host)?.wheelLayout(openedClip.bounds.size))
+        for node in displayGraph.nodes {
+            let raw = WorkflowGraphGeometry(graph: displayGraph, tools: controller.tools, registry: controller.registry).rawPosition(node.id)
+            let origin = openedLayout.rawPoint(screenPoint: .zero, offset: openedClip.bounds.origin)
+            let end = openedLayout.rawPoint(screenPoint: CGPoint(x: openedClip.bounds.width, y: openedClip.bounds.height), offset: openedClip.bounds.origin)
+            #expect(raw.x > origin.x && raw.x < end.x && raw.y > origin.y && raw.y < end.y, "Every node is in view on first display")
+        }
+        // Coming back to a graph within the same session restores its saved view.
+        let elsewhere = try #require(controller.graphs.first { $0.id != graph.id })
+        controller.selectedGraphID = elsewhere.id
+        for _ in 0..<20 { if mountCase != 3 { host.layoutSubtreeIfNeeded() }; try await Task.sleep(for: .milliseconds(15)) }
+        memory.save(saved, for: context, makeCurrent: false)
+        controller.selectedGraphID = graph.id
+        for location in bodyPath { controller.openBody(nodeID: location.nodeID, slot: location.slot) }
         for _ in 0..<80 {
             if mountCase != 3 { host.layoutSubtreeIfNeeded() }
             if let observed, abs(observed.zoom - saved.zoom) < 0.001,
@@ -211,10 +243,6 @@ struct WorkflowBaseline02Tests {
         #expect(await engine.calls == 0)
         #expect(memory.state(for: context)?.rawVisibleCenter == actual.visibleRawCenter)
         // Check the first cold presentation before resize can repair native geometry.
-        func firstProbe(_ view: NSView) -> WorkflowCanvasViewportInput.ProbeView? {
-            if let probe = view as? WorkflowCanvasViewportInput.ProbeView { return probe }
-            return view.subviews.lazy.compactMap(firstProbe).first
-        }
         let initialProbe = try #require(firstProbe(host))
         let initialScroll = try #require(initialProbe.enclosingScrollView)
         let initialLayout = try #require(initialProbe.wheelLayout(initialScroll.contentView.bounds.size))
@@ -247,6 +275,16 @@ struct WorkflowBaseline02Tests {
         defer { app.setActivationPolicy(previousPolicy) }
         HostingControlClick.presentKeyWindow(window)
         try #require(window.isKeyWindow && window.isVisible && probe.window === window)
+        if mountCase == 3 {
+            // This page was revealed in a window ordered in before the test process became a
+            // regular app, and SwiftUI never publishes such a window's accessibility tree.
+            // Put the same live host back so its hand button can be found and clicked.
+            window.contentView = NSView()
+            HostingControlClick.pumpRunLoop(for: 0.1)
+            window.contentView = host
+            HostingControlClick.pumpRunLoop(for: 0.3)
+            try #require(probe.window === window)
+        }
         let hand = try #require(HostingControlClick.control("workflow-canvas-hand", in: host))
         if hand.selected != true {
             try #require(HostingControlClick.send(to: hand, in: host))
@@ -367,6 +405,7 @@ struct WorkflowBaseline02Tests {
         let canvas = try #require(scroll)
         let probe = try #require(descendants(host).compactMap { $0 as? WorkflowCanvasViewportInput.ProbeView }.first)
         try await Task.sleep(for: .milliseconds(150))
+        let dragZoom = try #require(probe.wheelLayout(canvas.contentView.bounds.size)).zoom
         let node = try #require(originalGraph.nodes.first)
         let port = try #require(portCenters.keys.first { $0.nodeID == node.id })
         let originalPort = try #require(portCenters[port])
@@ -407,11 +446,13 @@ struct WorkflowBaseline02Tests {
         #expect(descendants(host).contains { $0 === nativePort }, "Keep the native port identity")
         #expect(controller.graph == originalGraph, "Preview must not write the graph")
         #expect(Set(positions.map { Int($0.x) }).count >= 20, "Actual displayed port centers must move during the gesture")
-        #expect(abs((positions.last!.x - originalPort.x) - 144) < 1)
+        // Port centers and saved positions use graph units; the pointer moved screen points.
+        #expect(abs((positions.last!.x - originalPort.x) * dragZoom - 144) < 1)
         update(.ended, CGSize(width: 144, height: 72))
         try await Task.sleep(for: .milliseconds(100))
         let moved = try #require(controller.graph)
-        #expect(WorkflowGraphGeometry(graph: moved).rawPosition(node.id) == CGPoint(x: originalPosition.x + 144, y: originalPosition.y + 72))
+        let movedPosition = WorkflowGraphGeometry(graph: moved).rawPosition(node.id)
+        #expect(abs(movedPosition.x - originalPosition.x - 144 / dragZoom) < 0.001 && abs(movedPosition.y - originalPosition.y - 72 / dragZoom) < 0.001)
         controller.undo()
         #expect(controller.graph == originalGraph, "One Undo must restore the graph")
         try await Task.sleep(for: .milliseconds(100))

@@ -371,14 +371,23 @@ private actor LocalGlassNoInference: InferenceEngine {
             try #require(!probe.isHiddenOrHasHiddenAncestor && !scroll.isHiddenOrHasHiddenAncestor && !scroll.visibleRect.isEmpty)
             try #require(probe.navigationAllowed())
             let frameView = try #require(host.superview)
-            // Test a blank section between the traffic lights and the centered navigation capsule.
-            // Points at midX now belong to the navigation buttons, not the window drag owner.
+            // The project capsule now sits between the traffic lights and the navigation, so the
+            // blank section is on the other side: from the navigation to the library, models and
+            // settings capsule. The strip above the project capsule still drags the window.
             let controls = try #require(window.standardWindowButton(.closeButton)?.superview as? WorkbenchWindowControlHost)
             let controlsEnd = region.convert(controls.bounds, from: controls).maxX
             let navigationStart = region.bounds.midX - WorkbenchDesign.Shell.navWidth / 2
             try #require(controlsEnd + 24 < navigationStart)
-            let blankX = (controlsEnd + navigationStart) / 2
-            for local in [CGPoint(x: blankX - 10, y: 2), CGPoint(x: blankX, y: region.bounds.midY), CGPoint(x: blankX + 10, y: 32)] {
+            let projectX = (controlsEnd + navigationStart) / 2
+            let projectPoint = region.convert(CGPoint(x: projectX, y: region.bounds.midY), to: nil)
+            #expect(frameView.hitTest(frameView.superview?.convert(projectPoint, from: nil) ?? projectPoint) !== region,
+                    "The project capsule keeps its own clicks")
+            let navigationEnd = region.bounds.midX + WorkbenchDesign.Shell.navWidth / 2
+            let globalWidth = 3 * WorkbenchDesign.Height.control + 2 * WorkbenchDesign.Space.segmentGap + 2 * WorkbenchDesign.Space.compactInset
+            let globalStart = region.bounds.maxX - WorkbenchDesign.Space.block - globalWidth
+            try #require(navigationEnd + 48 < globalStart)
+            let blankX = (navigationEnd + globalStart) / 2
+            for local in [CGPoint(x: projectX, y: region.bounds.height - 6), CGPoint(x: blankX - 10, y: 2), CGPoint(x: blankX, y: region.bounds.midY), CGPoint(x: blankX + 10, y: 32)] {
                 let point = region.convert(local, to: nil)
                 let hit = try #require(frameView.hitTest(frameView.superview?.convert(point, from: nil) ?? point))
                 try #require(hit === region)
@@ -388,7 +397,7 @@ private actor LocalGlassNoInference: InferenceEngine {
                 hit.mouseDown(with: event)
                 #expect(window.dragEvents.last === event)
             }
-            #expect(window.dragEvents.count == 3)
+            #expect(window.dragEvents.count == 4)
         } catch { await project.closeProject(); throw error }
         await project.closeProject()
     }

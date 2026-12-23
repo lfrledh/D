@@ -155,6 +155,8 @@ struct WorkbenchAddendumTests {
             while let current = hit, current !== scroll { hit = current.superview }
             return hit === scroll
         }
+        // The first fit can place the selected node's own toolbar under a probe point.
+        controller.selectedNodeID = nil; try await settle(host)
         let center = CGPoint(x: frame.midX, y: frame.midY)
         #expect(hitsCanvas(center))
         let leftPoint = CGPoint(x: frame.minX + 70, y: frame.midY)
@@ -322,6 +324,15 @@ extension WorkbenchAddendumTests {
             #expect(before.id != oldID && scroll.documentView?.frame.size == size)
             #expect(views(host).contains { $0 === probe })
         }
+        // The first display fits every node. Start each case at 100% again, so the
+        // graph is larger than the viewport and its far edge can grow.
+        let fitted = try #require(probe.wheelLayout(clip.bounds.size)).zoom
+        try #require(fitted > 0 && fitted <= 1)
+        if fitted < 1 {
+            #expect(probe.dispatchWheel(-CGFloat(log(Double(fitted)) / 0.015), .init(x: 400,y: 350),clip.bounds.origin,clip.bounds.size))
+            try await settle(host)
+        }
+        try #require(abs(try #require(probe.wheelLayout(clip.bounds.size)).zoom - 1) < 0.001)
         if zoomed { #expect(probe.dispatchWheel(-20, .init(x: 400,y: 350),clip.bounds.origin,clip.bounds.size)); try await settle(host) }
         if axis.contains("shrink") || axis == "left-far" {
             let size = try #require(scroll.documentView?.frame.size)

@@ -64,8 +64,12 @@ struct QuickCompositionTests {
         let marked = text.markedRange()
         let revision = quick.state.revision
         try #require(quick.draft?.node.parameters["task"]?.string == original)
+        // An unchanged draft is no longer written again, so save a real change that
+        // leaves this text alone.
+        quick.setParameter("seed", value: .text("4202"), draftID: id)
         try await quick.flush()
         try #require(quick.state.revision > revision)
+        try #require(quick.draft?.node.parameters["task"]?.string == original)
         try await settle()
         #expect(text.hasMarkedText(), "A revision-only save must preserve composition even without resizing")
         #expect(text.string == original + "zhong")

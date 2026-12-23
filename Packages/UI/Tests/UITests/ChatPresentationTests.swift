@@ -464,6 +464,13 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         }
         try await settle()
         let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first)
+        func reaches(_ editor: NSTextView) -> Bool {
+            let area = editor.visibleRect
+            let point = editor.convert(CGPoint(x: area.midX, y: area.midY), to: nil)
+            guard !area.isEmpty, let hit = host.hitTest(host.superview?.convert(point, from: nil) ?? point) else { return false }
+            return hit === editor || hit.isDescendant(of: editor)
+        }
+        #expect(reaches(editor))
         #expect(window.makeFirstResponder(editor))
         host.rootView = pane(open: true, enabled: false); try await settle()
         #expect(editor.isHiddenOrHasHiddenAncestor && window.firstResponder !== editor)
@@ -475,11 +482,15 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
         #expect(editor.isHiddenOrHasHiddenAncestor)
         host.rootView = pane(open: true)
         try await settle()
-        #expect(editor.isHiddenOrHasHiddenAncestor, "An expired reveal must not bypass the new opening transition")
+        // Opening lays the retained page out at once and only then fades it in. Until
+        // that finishes, an expired reveal must not hand the old receiver any input.
+        #expect(!reaches(editor), "An expired reveal must not bypass the new opening transition")
+        #expect(window.firstResponder !== editor)
         // Allow width delay, spring and content fade before checking the retained editor.
         try await Task.sleep(for: .milliseconds(820)); host.layoutSubtreeIfNeeded()
         #expect(descendants(host).contains { $0 === editor })
         #expect(!editor.isHiddenOrHasHiddenAncestor && editor.string == "保留输入")
+        #expect(reaches(editor), "The finished reveal hands input back")
         #expect(window.firstResponder !== editor)
     }
 
@@ -694,9 +705,12 @@ private let chatFixturePNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAA
             #expect(editor.frame.height > scroll.contentView.bounds.height + 1)
             editor.breakUndoCoalescing()
             let undo = try #require(editor.undoManager)
+            // Each real key press ends its own event group. These edits run without
+            // events, so close the open group here or one Undo would revert them all.
+            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
             undo.beginUndoGrouping()
             editor.insertText("", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-            undo.endUndoGrouping()
+            while undo.groupingLevel > 0 { undo.endUndoGrouping() }
             try await Task.sleep(for: .milliseconds(100)); host.layoutSubtreeIfNeeded()
             #expect(scroll.frame.height <= 36)
             #expect(editor.frame.height <= scroll.contentView.bounds.height + 1,

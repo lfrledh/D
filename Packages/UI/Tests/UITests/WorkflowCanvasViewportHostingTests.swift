@@ -361,6 +361,14 @@ struct WorkflowCanvasViewportHostingTests {
                 NSApplication.shared.sendEvent(queued)
             }
         }
+        /// A mouse always releases what it pressed. SwiftUI ignores left clicks while
+        /// another button is still down, so an unmatched press would disable every later one.
+        func dispatchMiddleClick(_ down: NSEvent) async throws {
+            try await dispatch(down)
+            try await dispatch(#require(NSEvent.mouseEvent(with: .otherMouseUp, location: down.locationInWindow,
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: down.eventNumber, clickCount: 1, pressure: 0)))
+        }
         func dispatch(_ event: NSEvent) async throws {
             try dispatchQueued(event)
             for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
@@ -421,7 +429,13 @@ struct WorkflowCanvasViewportHostingTests {
         func isVisible(_ pane: NSView) -> Bool {
             !pane.isHiddenOrHasHiddenAncestor && pane.bounds.width > 0 && pane.bounds.height > 0
         }
-        func waitForPanes(_ requiredIDs: [String], open: Bool) async throws {
+        /// An opening pane is laid out first and takes input only once shown.
+        func takesInput(_ pane: NSView) -> Bool {
+            let point = pane.convert(CGPoint(x: pane.bounds.midX, y: pane.bounds.midY), to: nil)
+            guard isVisible(pane), let hit = host.hitTest(host.superview?.convert(point, from: nil) ?? point) else { return false }
+            return hit === pane || hit.isDescendant(of: pane)
+        }
+        func waitForPanes(_ requiredIDs: [String], open: Bool, takingInput: Bool = false) async throws {
             // The panel content becomes visible after the material's 0.55 s
             // transition and 0.08 s opening delay. Wait on both actual hosts.
             let deadline = ContinuousClock.now + .seconds(2)
@@ -429,16 +443,16 @@ struct WorkflowCanvasViewportHostingTests {
                 host.layoutSubtreeIfNeeded()
                 if requiredIDs.allSatisfy({ id in
                     let views = paneViews(id)
-                    return !views.isEmpty && views.contains(where: { isVisible($0) }) == open
+                    return !views.isEmpty && views.contains(where: { takingInput ? takesInput($0) : isVisible($0) }) == open
                 }) { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            let states = requiredIDs.map { id in paneViews(id).map { isVisible($0) } }
+            let states = requiredIDs.map { id in paneViews(id).map { takingInput ? takesInput($0) : isVisible($0) } }
             try #require(states.allSatisfy { !$0.isEmpty && $0.contains(true) == open },
                          "Required expanded=\(open), actual \(states)")
         }
         overlays.leading = true; overlays.trailing = true
-        try await waitForPanes(paneIDs, open: true)
+        try await waitForPanes(paneIDs, open: true, takingInput: true)
         #expect(clip.bounds.origin == beforeOutside && clip.bounds.size == viewport)
         for identifier in paneIDs {
             let pane = try #require(paneViews(identifier).first { isVisible($0) })
@@ -467,7 +481,7 @@ struct WorkflowCanvasViewportHostingTests {
             windowNumber: window.windowNumber, context: nil,
             eventNumber: 1, clickCount: 1, pressure: 1))
         let beforeMiddle = clip.bounds.origin
-        try await dispatch(middle)
+        try await dispatchMiddleClick(middle)
         #expect(clip.bounds.origin == beforeMiddle, "Middle click no longer moves the viewport")
         #expect(scroll.documentView?.frame.size == zoomedSize, "Middle click keeps the zoom")
 
@@ -579,7 +593,12 @@ struct WorkflowCanvasViewportHostingTests {
         #expect(lockChanges.last == false && controller.graphs == graphBefore)
         controller.selectedGraphID = graph.id
         for _ in 0..<15 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
-        try await dispatch(middle) // return to content center before testing blank pan
+        // Middle click no longer recenters. Leave the port that was just dragged, so the
+        // pointer is over blank canvas again whichever port the dictionary listed first.
+        try await dispatchMiddleClick(middle)
+        clip.scroll(to: portLayout.centeredOffset(on: portLayout.centerRawPoint))
+        scroll.reflectScrolledClipView(clip)
+        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
 
         let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 320, height: 180),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -621,7 +640,7 @@ struct WorkflowCanvasViewportHostingTests {
             location: mouseInWindow, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil,
             eventNumber: 2, clickCount: 1, pressure: 1))
-        try await dispatch(quickMiddle)
+        try await dispatchMiddleClick(quickMiddle)
         try await dispatch(wheel(at: CGPoint(x: window.frame.width / 2,
             y: window.frame.height / 2), in: window, delta: 32)) // Quick's virtual controls
         let quickEditor = try #require(descendants(host).compactMap { $0 as? NSTextField }
@@ -702,7 +721,7 @@ struct WorkflowCanvasViewportHostingTests {
             windowNumber: window.windowNumber, context: nil,
             eventNumber: 3, clickCount: 1, pressure: 1))
         let graphlessBeforeMiddle = clip.bounds.origin
-        try await dispatch(graphlessMiddle)
+        try await dispatchMiddleClick(graphlessMiddle)
         #expect(clip.bounds.origin == graphlessBeforeMiddle)
         #expect(scroll.documentView?.frame.size == graphlessZoomedSize)
         #expect(!HostingControlClick.contains("workflow-canvas-reset-view", in: host))
@@ -748,6 +767,8 @@ struct WorkflowCanvasViewportHostingTests {
             #expect(controller.selectedNodeID == nodeID)
             let visibleConfiguration = try #require(configurationHost())
             #expect(!visibleConfiguration.isHiddenOrHasHiddenAncestor)
+            // Choosing a menu row ends on later passes; a click sent in the same instant is lost.
+            for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(10)) }
         }
         try await selectAndRevealNode(firstNode.id)
         #expect(configurationHost().map { $0.isHiddenOrHasHiddenAncestor } ?? true,

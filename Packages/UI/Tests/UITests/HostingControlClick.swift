@@ -4,6 +4,17 @@ import AppKit
 /// AX press is unsupported by some hosted SwiftUI virtual controls. Deliver the
 /// same down/up pair at their real geometry; callers must assert the action result.
 @MainActor enum HostingControlClick {
+    /// SwiftUI builds its accessibility tree only while an assistive client is
+    /// attached, and a test process has none. Set the attribute such a client sets
+    /// on this process, so identifier lookups see the same tree XCUITest does.
+    private static var attached = false
+    static func attachAccessibilityClient() {
+        guard !attached else { return }
+        attached = true
+        NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+            with: NSNumber(value: true), with: "AXEnhancedUserInterface")
+    }
+
     /// A SwiftPM test runner has no NSApplication.run() loop. Dispatch its AppKit system
     /// notifications while it acquires the key window, before synthesizing any user input.
     static func presentKeyWindow(_ window: NSWindow) {
@@ -28,7 +39,20 @@ import AppKit
             let settle = Date(timeIntervalSinceNow: 0.4)
             while Date() < settle { CFRunLoopRunInMode(.defaultMode, 0.02, false) }
         }
+        if !attached {
+            attachAccessibilityClient()
+            // The hosting view publishes its tree on a following run-loop pass.
+            let publish = Date(timeIntervalSinceNow: 0.2)
+            while Date() < publish { CFRunLoopRunInMode(.defaultMode, 0.02, false) }
+        }
         window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// Suspending a test only drains the main queue. SwiftUI publishes accessibility
+    /// changes, and AppKit runs its own transitions, on real run-loop passes.
+    static func pumpRunLoop(for seconds: TimeInterval) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        repeat { CFRunLoopRunInMode(.defaultMode, 0.01, false) } while Date() < end
     }
 
     static func diagnoseTree(in root: NSView) {
