@@ -29,6 +29,10 @@ import XCTest
 /// Use a non-executing toolbar control (e.g. pointer/hand), never Run or Delete.
 /// The sequence must restore the prepared layout for the next drag. program-canvas
 /// requires three drags with explicit, different empty-canvas destinations.
+/// The app's automatic project stays open beside the named one. Say why it is
+/// disposable: "isolationReceipt" for an exchanged support directory, or
+/// "dedicatedContainer":"first-test.D.preview.…qa…" for a candidate built with a
+/// sandbox identity of its own, whose container must be newer than the candidate.
 /// Queries use EXACT id, id prefix, or EXACT label; optional elementType is an
 /// XCUIElement.ElementType rawValue (use it to exclude duplicate AX wrappers).
 ///
@@ -158,7 +162,7 @@ final class WorkflowDragAcceptanceTests: XCTestCase {
 private struct J11Failure: Error { let message: String; init(_ message: String) { self.message = message } }
 private struct J11Plan: Decodable {
     let appPath, sourceCommit, qaRoot, projectPath, instanceID, language, route, evidenceRoot: String
-    let sourceBundle, sourceWindow, isolationReceipt: String?
+    let sourceBundle, sourceWindow, isolationReceipt, dedicatedContainer: String?
     let requiresFilePromise: Bool?
     let source: J11Target
     let initial: J11Observation
@@ -199,6 +203,7 @@ private struct J11Observation: Decodable, Equatable {
 @MainActor private struct J11Fixture {
     let appURL, projectURL, qaURL: URL
     let isolationReceipt: URL?
+    let dedicatedContainer: String?
     let pid: pid_t
     init(_ plan: J11Plan) throws {
         func canonical(_ path: String) throws -> URL {
@@ -207,6 +212,7 @@ private struct J11Observation: Decodable, Equatable {
         }
         appURL = try canonical(plan.appPath); projectURL = try canonical(plan.projectPath); qaURL = try canonical(plan.qaRoot)
         isolationReceipt = try plan.isolationReceipt.map(canonical)
+        dedicatedContainer = plan.dedicatedContainer
         guard qaURL.lastPathComponent == "QA", projectURL.path.hasPrefix(qaURL.path + "/"),
               projectURL.pathExtension == "dproject", ["en", "zh-Hans"].contains(plan.language),
               plan.drags.count >= 1, plan.drags.count <= 3, plan.clicks.count == 10,
@@ -262,6 +268,7 @@ private struct J11Observation: Decodable, Equatable {
     /// Both the named QA project and the ordinary app's automatic project can be open.
     /// The latter is admissible only while the exchange still owns that exact directory.
     private func isolatedQuickLock() throws -> String? {
+        if let dedicatedContainer { return try dedicatedQuickLock(dedicatedContainer) }
         guard let file = isolationReceipt else { return nil }
         let native = qaURL.deletingLastPathComponent().appendingPathComponent("native")
         struct Exchange: Decodable {
@@ -293,6 +300,24 @@ private struct J11Observation: Decodable, Equatable {
               let dev = attr[.systemNumber] as? NSNumber, let inode = attr[.systemFileNumber] as? NSNumber,
               exchange.qaSupport == [dev.uint64Value, inode.uint64Value], exchange.qaSupport != exchange.support.id else {
             throw J11Failure("The automatic project is outside the exchanged QA directory")
+        }
+        return automatic.path
+    }
+
+    /// A sandboxed candidate with its own QA identity cannot reach another copy's data.
+    private func dedicatedQuickLock(_ identifier: String) throws -> String {
+        guard isolationReceipt == nil, identifier.hasPrefix("first-test.D.preview."), identifier.contains("qa"),
+              let bundle = Bundle(url: appURL), bundle.bundleIdentifier == identifier,
+              let executable = bundle.executableURL,
+              let home = FileManager.default.homeDirectory(forUser: NSUserName()) else {
+            throw J11Failure("Not a candidate with a QA identity of its own")
+        }
+        let container = home.appendingPathComponent("Library/Containers/").appendingPathComponent(identifier)
+        let built = try FileManager.default.attributesOfItem(atPath: executable.path)[.creationDate] as? Date
+        let made = try FileManager.default.attributesOfItem(atPath: container.path)[.creationDate] as? Date
+        let automatic = container.appendingPathComponent("Data/Library/Application Support/D/Quick Creations.dproject/.project.lock")
+        guard let built, let made, made > built, automatic.resolvingSymlinksInPath().path == automatic.path else {
+            throw J11Failure("The QA container is older than the candidate or leaves its own directory")
         }
         return automatic.path
     }
