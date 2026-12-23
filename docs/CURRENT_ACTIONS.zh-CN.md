@@ -1,12 +1,20 @@
 # 当前行动与接手点
 
-## 当前任务 · D-CLOSE-01
+## 当前任务 · D-CLOSE-02
+
+2026-12-24 · [一级问题清零](tasks/D-CLOSE-02.md) · 候选已交付，待设计方复试。施工方 Claude，产品 `dcce017f`，分支 `codex/ui-consolidated-20261020`，起点 `fe098277`。未合入 main，可以快进合入。
+
+R028、R030 已修，R001 已修但差真人在访达双击。I012 仍开放：要开旁白，等用户同意。菜单 4 项缺“辅助功能”授权未跑。`scripts/test-workbench.sh` 2,704 项，失败 0。二级问题待用户决定，见[记录 §4.2](tasks/D-CLOSE-02.md)，真人项目见 §6。全新包 `first-test.D.preview.close02v20261224`，build `2026.12.24-0718`，未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261224-close02/candidates/clean/dcce017fee9d441a7d489449eb49d8445616b5a9/D.app`。
+
+## 上一任务 · D-CLOSE-01
+
+用户 2026-12-23 告知：设计方已用全新包复试通过。以下为交付时的原记录。
 
 2026-12-23 · [复试后收口](tasks/D-CLOSE-01.md) · 施工完成待复试，施工方 Claude，产品 `aa0f65c6`，分支 `codex/ui-consolidated-20261020`，起点 `ea2f58f9`。只做五项界面小修、失败测试定性、XCUITest 全套重跑。不改后端、滚动容器、默认关联或 main。
 
 五项小修和失败测试定性已完成。XCUITest 全套 17 项中 10 项通过，1 项受运行环境限制失败，6 项缺预置场景跳过。QA 包实点已完成，图像输入框通过。跳过项补跑两项：图像几何通过，工作流几何有 1 处辅助功能读数不符；菜单 4 项缺授权未跑，见[记录 §6.4](tasks/D-CLOSE-01.md)。待设计方复试全新包。全新包 `first-test.D.preview.close01v20261223`，build `2026.12.23-1221`，未启动，位于 `D-Development/AgentTrials/D-REL-01/run-20261223-close01/candidates/clean/aa0f65c66349490755f0429b217ca02d1e5cf3fd/D.app`。
 
-## 上一任务 · D-UI-START-03
+## 历史交付 · D-UI-START-03
 
 用户 2026-12-23 告知：设计方已用全新包复试通过。以下为交付时的原记录。
 
