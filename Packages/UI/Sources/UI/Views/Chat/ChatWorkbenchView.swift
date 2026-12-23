@@ -388,6 +388,24 @@ struct ChatReadingPoint: Equatable {
                 let remaining = document.isFlipped
                     ? document.bounds.maxY - document.visibleRect.maxY
                     : document.visibleRect.minY - document.bounds.minY
+    func isOnScreen(messageID: UUID, sessionID: UUID) -> Bool {
+        guard let view = entries[Key(sessionID: sessionID, messageID: messageID)]?.view,
+              view.window != nil, !view.isHiddenOrHasHiddenAncestor,
+              let clip = view.enclosingScrollView?.contentView else { return false }
+        return view.convert(view.bounds, to: nil).intersects(clip.convert(clip.bounds, to: nil))
+    }
+
+    /// Puts the end of the lowest message that was laid out in the middle of the viewport.
+    /// Rows scrolled far out of view are hidden but keep their place in the document.
+    func returnToLaidOutMessages(sessionID: UUID) -> Bool {
+        let views = entries.filter { $0.key.sessionID == sessionID }.compactMap { $0.value.view }
+            .filter { $0.window != nil && $0.bounds.height > 0 }
+        guard let last = views.min(by: { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }),
+              let scroll = last.enclosingScrollView else { return false }
+        let rect = last.convert(last.bounds, to: nil)
+        return align(offset: rect.height - scroll.contentView.bounds.height / 2, rect: rect, in: scroll)
+    }
+
                 settled?(remaining <= 1)
             }
             return true
@@ -1631,8 +1649,29 @@ struct ChatWorkbenchView: View {
                   chat.selectedSession?.selectedLeafID == leaf else { return }
             guard !userScrollingTranscript else { return }
             if throttled { lastTailUpdate = .now() }
-            if let leaf { proxy.scrollTo(leaf, anchor: .bottom) }
-            else { proxy.scrollTo("chat-transcript-bottom", anchor: .bottom) }
+            if let leaf {
+                proxy.scrollTo(leaf, anchor: .bottom)
+                confirmLastMessage(leaf, in: sessionID, using: proxy, attempts: 7)
+            } else { proxy.scrollTo("chat-transcript-bottom", anchor: .bottom) }
+        }
+    }
+
+    /// The lazy stack estimates the rows it has not laid out. A jump from far above can stop in
+    /// that estimated space, past the real last message, and leave the transcript blank: asking
+    /// again changes nothing, because the scroll view is already where it was asked to be. Go back
+    /// to the rows that exist so the next ones are laid out, then return to the message. A newer
+    /// request, the reader or another chat ends it.
+    private func confirmLastMessage(_ leaf: UUID, in sessionID: UUID, using proxy: ScrollViewProxy, attempts: Int) {
+        guard attempts > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
+            guard pendingBottomScroll == nil, workspaceVisible, followsBottom, !userScrollingTranscript,
+                  searchJump == nil, scrollRestoration == nil, chat.state.selectedSessionID == sessionID,
+                  chat.selectedSession?.selectedLeafID == leaf,
+                  !readingMarkers.isOnScreen(messageID: leaf, sessionID: sessionID) else { return }
+            if attempts.isMultiple(of: 2) || !readingMarkers.returnToLaidOutMessages(sessionID: sessionID) {
+                proxy.scrollTo(leaf, anchor: .bottom)
+            }
+            confirmLastMessage(leaf, in: sessionID, using: proxy, attempts: attempts - 1)
         }
     }
 
