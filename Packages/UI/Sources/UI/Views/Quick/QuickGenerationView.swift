@@ -738,6 +738,7 @@ struct QuickGenerationView: View {
                         } else {
                             WorkbenchIssueText(raw: issue.reason, key: issue.code, arguments: issue.arguments ?? [:])
                                 .foregroundStyle(.red).help(workbenchIssueSummary(issue, language: language))
+                                .accessibilityElement(children: .contain).accessibilityIdentifier("quick-input-issue")
                         }
                         if !quick.isRunning, let feedback = toolbarCollection,
                            isShowingResult(feedback.reference, from: .toolbar) {
@@ -790,7 +791,8 @@ struct QuickGenerationView: View {
                 .accessibilityLabel(actionName).accessibilityIdentifier(stopping ? "quick-stop" : retry ? "quick-retry-save" : "quick-generate")
                 .help(stopping ? actionName : QuickStartPresentation.hideMissingPrompt(quick.inputIssueCode, attempted: triedEmpty)
                       ? workflowText(language, "quick.start.first") : visibleIssue().map { workbenchIssueSummary($0, language: language) } ?? (quick.draft == nil ? refinementText("chooseModel") : name))
-        }.frame(height: WorkbenchDesign.Control.rowControl)
+        // An issue takes two lines, more when its details are open; the box grows with it.
+        }.frame(minHeight: WorkbenchDesign.Control.rowControl)
     }
 
     private func actionLabel(_ text: String, symbol: String, size: CGFloat, shortcut: Bool) -> some View {

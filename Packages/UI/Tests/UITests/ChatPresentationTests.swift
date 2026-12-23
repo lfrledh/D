@@ -2616,4 +2616,35 @@ extension ChatPresentationTests {
         #expect(quick.draft?.id == draft.id && quick.state.runs.isEmpty)
         try await quick.flush(); try await close(store, root: root)
     }
+
+    @Test func invalidSeedNoticeStaysBelowTheDescription() async throws {
+        let (_, model, store, root) = try await fixture(ChatState())
+        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Layout must not infer") }
+        await quick.load()
+        quick.selectCategory(.image)
+        if quick.draft == nil { quick.select(operationID: "d.image.generate", modelID: "fixture:image") }
+        let draft = try #require(quick.draft)
+        let field = try #require(WorkflowRegistry.standard.definition(for: draft.node)?.fields
+            .first { ["task", "promptText"].contains($0.id) })
+        quick.setParameter(field.id, value: .text("A quiet harbor at dawn"), draftID: draft.id)
+        quick.setParameter("seed", value: .text("not a seed"), draftID: draft.id)
+        #expect(quick.inputIssue != nil)
+        let host = NSHostingView(rootView: QuickGenerationView(quick: quick, model: model,
+            selectedResults: .constant([:]), onChooseModel: {}, onSettingsToCanvas: { _ in },
+            onResultToCanvas: { _ in }, onValueToCanvas: { _ in })
+            .environment(\.workbenchSidebars, WorkbenchSidebarState()))
+        host.frame = .init(x: 0, y: 0, width: 1080, height: 700)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.close() }
+        HostingControlClick.presentKeyWindow(window)
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier().hasPrefix("quick-field-") })
+        let words = window.convertToScreen(editor.convert(editor.bounds, to: nil))
+        let notice = try #require(HostingControlClick.control("quick-input-issue", in: host)).frame
+        let box = try #require(HostingControlClick.control("quick-composer", in: host)).frame
+        #expect(notice.height > 0 && notice.maxY <= words.minY, "notice \(notice) description \(words)")
+        #expect(box.contains(notice), "notice \(notice) box \(box)")
+        try await quick.flush(); try await close(store, root: root)
+    }
 }

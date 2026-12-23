@@ -108,7 +108,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
                 }
                 prompt
                 controls(addControl(ports, draft: draft))
-                    .frame(height: WorkbenchDesign.Height.composerControl)
+                    .frame(minHeight: WorkbenchDesign.Height.composerControl)
             }
             .padding(WorkbenchDesign.Space.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
