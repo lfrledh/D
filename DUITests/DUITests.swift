@@ -581,6 +581,18 @@ final class DUITests: XCTestCase {
             let panelRow = app.descendants(matching: .any)["shared-library-results"].firstMatch
                 .descendants(matching: .staticText).matching(NSPredicate(format: "value == 'Warm candidate'")).firstMatch
             XCTAssertTrue(panelRow.waitForExistence(timeout: 8), language + ": the library lists no asset")
+            // Released over the panel's own details, which accept nothing. The List behind the
+            // row must not keep waiting for the button and take the next click.
+            let scope = app.descendants(matching: .button).matching(NSPredicate(format: "label IN %@", ["Data resources", "数据资产"]))
+            XCTAssertEqual(scope.count, 1, language)
+            let panel = app.descendants(matching: .any)["shared-library-results"].firstMatch.frame
+            try dragPointer([grab(panelRow), CGPoint(x: panel.maxX + 60, y: panel.midY)], hold: 0.4,
+                            then: CGPoint(x: panel.maxX + 80, y: panel.midY))
+            scope.firstMatch.click()
+            let filtered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in scope.count == 2 }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [filtered], timeout: 4), .completed, language + ": the click after a list drag had no effect")
+            app.descendants(matching: .button).matching(NSPredicate(format: "label IN %@", ["All resources", "全部资产"])).firstMatch.click()
+            XCTAssertTrue(panelRow.waitForExistence(timeout: 4), language)
             let below = CGPoint(x: window.frame.midX - 60, y: window.frame.maxY - 95)
             try dragPointer([grab(panelRow), below], hold: 0.8, then: CGPoint(x: below.x - 20, y: below.y - 70))
             landed(2, "library panel"); expectTenClicks(app, language + " library panel")

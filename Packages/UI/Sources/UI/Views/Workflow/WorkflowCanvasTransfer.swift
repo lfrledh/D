@@ -326,6 +326,8 @@ extension EnvironmentValues {
     private var navigation: WorkflowAssetDragMove?
     private var hoverTimer: Timer?
     private var didActivate = false
+    /// The window of a drag that began in a List row. See `releaseList`.
+    private weak var listWindow: NSWindow?
     private static var sessionOwnerKey: UInt8 = 0
 
     func start(provider: () -> NSItemProvider, navigation beginNavigation: (@MainActor (NSView) -> WorkflowAssetDragMove?)?,
@@ -360,6 +362,7 @@ extension EnvironmentValues {
             let size = preview.size
             dragging.setDraggingFrame(NSRect(x: cursor.x - size.width / 2, y: cursor.y - size.height / 2,
                                               width: size.width, height: size.height), contents: preview)
+            listWindow = sequence(first: marker as NSView, next: \.superview).contains { $0 is NSTableView } ? window : nil
             marker.beginDraggingSession(with: [dragging], event: event, source: self)
         }
     }
@@ -413,6 +416,18 @@ extension EnvironmentValues {
         activeSession = nil
         objc_setAssociatedObject(session, &Self.sessionOwnerKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         finish()
+        releaseList()
+    }
+
+    /// The table behind a List tracks the press on its row until the button goes up, but the
+    /// drag session takes that event. The table would keep waiting and swallow the next click.
+    private func releaseList() {
+        guard let window = listWindow else { return }
+        listWindow = nil
+        guard let up = NSEvent.mouseEvent(with: .leftMouseUp, location: window.mouseLocationOutsideOfEventStream,
+            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 0) else { return }
+        NSApp.postEvent(up, atStart: false)
     }
 }
 
