@@ -67,6 +67,20 @@ private struct WorkflowCanvasFitScope<Content: View>: View {
     }
 }
 
+/// Zooming changes the percentage label's width. Keep that measurement here so
+/// it repositions the tools without rebuilding the canvas shell and libraries.
+private struct WorkflowCornerToolsPlacement<Content: View>: View {
+    let frame: (CGFloat) -> CGRect
+    @ViewBuilder let content: () -> Content
+    @State private var width: CGFloat = 0
+    var body: some View {
+        let placed = frame(width)
+        content()
+            .fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .position(x: placed.midX, y: placed.midY)
+    }
+}
+
 enum WorkflowCanvasAssetIdentity {
     static func payload(_ item: WorkflowCanvasTransfer) -> (project: UUID, instance: UUID?, asset: UUID)? {
         switch item {
@@ -197,7 +211,6 @@ public struct WorkflowCanvasView: View {
     @Environment(\.colorScheme) private var colorScheme
     private var palette: WorkbenchPalette { displayPreferences.resolvedAppearance.palette(for: colorScheme) }
     @State private var runDockWidth: CGFloat = 0
-    @State private var cornerToolsWidth: CGFloat = 0
     @State private var captureWidth: CGFloat = 0
     @State private var nodeToolDetails: WorkflowFixedToolPresentation?
     @State private var filterInspector: WorkflowFilterInspectorProjection?
@@ -717,13 +730,12 @@ public struct WorkflowCanvasView: View {
             }.padding(.bottom, 16).offset(x: shell.center.midX - width / 2)
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
-            let toolFrame = WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: runDockWidth,
-                toolsWidth: cornerToolsWidth,
-                runPanelHeight: workspaceDraft != nil || runSettingsVisible || activityVisible ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0,
-                panelWidth: WorkflowDockLayout.panelWidth(available: shell.center.width, settings: workspaceDraft == nil && runSettingsVisible))
-            cornerTools(targetWidth: targetCanvasWidth)
-                .fixedSize().onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerToolsWidth = $0 }
-                .position(x: toolFrame.midX, y: toolFrame.midY)
+            WorkflowCornerToolsPlacement { toolsWidth in
+                WorkbenchFloatingLayout.canvasTools(center: shell.center, dockWidth: runDockWidth,
+                    toolsWidth: toolsWidth,
+                    runPanelHeight: workspaceDraft != nil || runSettingsVisible || activityVisible ? WorkbenchFloatingLayout.runPanelHeight(available: shell.center.height) : 0,
+                    panelWidth: WorkflowDockLayout.panelWidth(available: shell.center.width, settings: workspaceDraft == nil && runSettingsVisible))
+            } content: { cornerTools(targetWidth: targetCanvasWidth) }
                 .modifier(WorkbenchSidebarMotion(expanded: shown.inspector))
                 .modifier(WorkbenchSidebarMotion(expanded: shown.library))
         }.overlay(alignment: .top) {
