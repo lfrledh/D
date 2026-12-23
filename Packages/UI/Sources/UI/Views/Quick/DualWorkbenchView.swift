@@ -715,7 +715,7 @@ public struct DualWorkbenchView: View {
                       !quickOwnerIsChanging, !temporaryChatChanging, !destination.projectSession.isChangingProject,
                       target.isLoaded, !target.isDiscarding, target.saveIssue == nil else { return }
                 do {
-                    try target.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"))
+                    try ChatNewConversation.create(in: target, title: workflowText(language, "quick.textWorkspace.newConversation"), language: language)
                     owner.selectTextPresentation(.chat)
                 } catch { issueValue = .init(presenting: error, fallbackCode: "workflow.stepStatus.failed") }
             }.labelStyle(.iconOnly)
@@ -1878,12 +1878,9 @@ public struct DualWorkbenchView: View {
         try Task.checkCancellation()
         if usesTemporaryChat || chatOnly, let chat {
             guard selectionModel.projectSession.supportsQuick(operationID: operation, identity: identity, category: .text, conversation: true),
-                  let definition = WorkflowRegistry.standard.operation(operation)?.definition else {
+                  let node = ChatNewConversation.configuration(operation: operation, identity: identity, language: language) else {
                 throw WorkflowIssue("临时聊天需要支持有序消息的文字模型；其他能力请返回普通快速生成。", code: "consistency.ownedIssue.e7")
             }
-            var node = definition.makeNode { key, fallback in workflowText(language, key, fallback: fallback) }
-            node.title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
-            node.parameters["modelID"] = .text(identity); node.parameters["outputMode"] = .text("text")
             try chat.selectModelConfiguration(node, sessionID: try chat.state.selectedSessionID ?? chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation")))
             return
         }

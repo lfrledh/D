@@ -38,6 +38,30 @@ enum ChatRunAdmission {
     }
 }
 
+@MainActor enum ChatNewConversation {
+    /// The usual only-model selection waits until generation ends. Until then,
+    /// carry the generating conversation's model, never its other settings.
+    @discardableResult
+    static func create(in chat: ChatController, title: String, language: UILanguageStore?) throws -> UUID {
+        let source = chat.canStopGeneration ? chat.activeSessionID ?? chat.preparingSendSessionID : nil
+        let node = chat.state.sessions.first { $0.id == source }?.configuration
+        let id = try chat.newSession(title: title)
+        if let node, let identity = node.parameters["modelID"]?.string, !identity.isEmpty,
+           let carried = configuration(operation: node.operationID, identity: identity, language: language) {
+            try chat.selectModelConfiguration(carried, sessionID: id)
+        }
+        return id
+    }
+
+    static func configuration(operation: String, identity: String, language: UILanguageStore?) -> WorkflowNode? {
+        guard let definition = WorkflowRegistry.standard.operation(operation)?.definition else { return nil }
+        var node = definition.makeNode { key, fallback in workflowText(language, key, fallback: fallback) }
+        node.title = WorkflowCanvasPresentation.operationTitle(definition, language: language)
+        node.parameters["modelID"] = .text(identity); node.parameters["outputMode"] = .text("text")
+        return node
+    }
+}
+
 enum ChatPresentationLayout {
     static let sidebarWidth: CGFloat = 260
     static let inspectorWidth: CGFloat = 288
@@ -3681,7 +3705,7 @@ struct ChatWorkbenchView: View {
         do {
             if let currentID = chat.state.selectedSessionID { saveScrollState(for: currentID, captureReadingPoint: true) }
             searchJump = nil
-            _ = try chat.newSession(title: workflowText(language, "quick.textWorkspace.newConversation"))
+            try ChatNewConversation.create(in: chat, title: workflowText(language, "quick.textWorkspace.newConversation"), language: language)
             closeNarrowPanel()
         } catch { report(error.localizedDescription, for: chat.state.selectedSessionID, code: ChatToolIssue.code(error), arguments: ChatToolIssue.arguments(error) ?? [:]) }
     }
