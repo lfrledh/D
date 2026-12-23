@@ -1,5 +1,5 @@
 import DInference
-import DRuntime
+@testable import DRuntime
 import Foundation
 import Testing
 
@@ -180,4 +180,44 @@ struct MemoryPressureTests {
         #expect(await run.executionRecord()?.reason != "pressureStopped")
         await runtime.shutdown()
     }
+
+    /// macOS may never notify the process that holds the memory, so the level itself must count.
+    @Test func aRisingSystemLevelWarnsWithoutANotification() async throws {
+        let level = PressureLevel(), warned = PressureLevel()
+        let stop = await RuntimeMemoryPressure.observation(level: { level.read() }, every: .milliseconds(5))({ warned.add() })
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(warned.value == 0 && level.reads > 2)
+        level.set(2)
+        for _ in 0..<200 where warned.value == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warned.value == 1)
+        await stop()
+        let reads = level.reads
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(level.reads == reads && warned.value == 1)
+    }
+
+    @Test func aStoppedObservationIgnoresLaterPressure() async throws {
+        let level = PressureLevel(), warned = PressureLevel()
+        let stop = await RuntimeMemoryPressure.observation(level: { level.read() }, every: .milliseconds(5))({ warned.add() })
+        await stop()
+        level.set(4)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(warned.value == 0)
+    }
+
+    #if os(macOS)
+    @Test func theSystemLevelIsReadable() {
+        #expect([1, 2, 4].contains(RuntimeMemoryPressure.systemLevel()))
+    }
+    #endif
+}
+
+private final class PressureLevel: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current: Int32 = 0, count = 0
+    var value: Int32 { lock.withLock { current } }
+    var reads: Int { lock.withLock { count } }
+    func read() -> Int32 { lock.withLock { count += 1; return current } }
+    func set(_ next: Int32) { lock.withLock { current = next } }
+    func add() { lock.withLock { current += 1 } }
 }
