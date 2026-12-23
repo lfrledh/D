@@ -10,6 +10,7 @@ struct DApp: App {
     @State private var bootstrap = WorkbenchBootstrap.application
     @State private var settingsRequest: UUID?
     @State private var fallbackSettingsVisible = false
+    @Environment(\.openWindow) private var openWindow
 
     private var fallbackSettingsReady: Bool {
         bootstrap.quick == nil && bootstrap.model != nil && bootstrap.libraryModel != nil
@@ -33,7 +34,17 @@ struct DApp: App {
         #endif
     }
 
+    /// Ready before the first open event, and kept while the only window is closed.
+    private func installFinderPresentation() {
+        guard bootstrap.showWindowForFinder == nil else { return }
+        let show = openWindow
+        bootstrap.showWindowForFinder = { [weak applicationDelegate] in
+            if applicationDelegate?.bringWorkbenchForward() != true { show(id: "workbench") }
+        }
+    }
+
     var body: some Scene {
+        let _ = installFinderPresentation()
         let projectTitle = bootstrap.model?.projectURL?.deletingPathExtension().lastPathComponent ?? "D"
         Window(Text(verbatim: projectTitle), id: "workbench") {
             Group {
@@ -124,10 +135,13 @@ struct DApp: App {
             .onReceive(WorkflowSubmenuPlaceholders.changes) { notification in
                 WorkflowSubmenuPlaceholders.install(for: notification.object as? NSMenu, language: bootstrap.languageStore)
             }
-            .modifier(FinderWindowPresentation(bootstrap: bootstrap, delegate: applicationDelegate))
             .workbenchPanelLayer()
         }
         .defaultLaunchBehavior(.presented)
+        // The app delegate opens projects. If the scene also handled them, SwiftUI would hide the
+        // window and present it again, and Stage Manager would leave it in the side strip. A
+        // launch by file then has no window of its own, so the delegate's request presents it.
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 1280, height: 820)
         .windowResizability(.contentMinSize)
         .commands { WorkbenchCommands(bootstrap: bootstrap, settingsBlocked: applicationDelegate.hasPresentedSheet, requestSettings: { settingsRequest = UUID() }) }
@@ -141,22 +155,6 @@ extension WorkbenchApplicationDelegate {
             return
         }
         WorkbenchBootstrap.application.receiveFinderProjects(urls)
-    }
-}
-
-private struct FinderWindowPresentation: ViewModifier {
-    let bootstrap: WorkbenchBootstrap
-    let delegate: WorkbenchApplicationDelegate
-    @Environment(\.openWindow) private var openWindow
-
-    func body(content: Content) -> some View {
-        content.onAppear {
-            let show = openWindow
-            // Keep the singleton scene's action when its last window is closed.
-            bootstrap.showWindowForFinder = { [weak delegate] in
-                if delegate?.bringWorkbenchForward() != true { show(id: "workbench") }
-            }
-        }
     }
 }
 

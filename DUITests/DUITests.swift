@@ -309,18 +309,149 @@ final class DUITests: XCTestCase {
         labeled(app.buttons, "Done", "完成").click()
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try Data(contentsOf: broken.appendingPathComponent("project.json")), bytes)
-        // XCUIApplication.open starts a second copy, which the model library lock refuses.
-        // Launch Services delivers the request to the copy already on screen, as Finder does.
-        let running = NSWorkspace.shared.runningApplications.filter {
-            $0.bundleURL?.lastPathComponent == "D.app" && $0.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier
-        }
-        XCTAssertEqual(running.count, 1)
-        let bundle = try XCTUnwrap(running.first?.bundleURL)
-        let reused = try await NSWorkspace.shared.open([fixture], withApplicationAt: bundle, configuration: .init())
-        XCTAssertEqual(reused.processIdentifier, running.first?.processIdentifier, "A second copy was started")
+        try await openInRunningApp(fixture)
         let opened = window.descendants(matching: .any).matching(identifier: "workbench-project-menu")
             .matching(NSPredicate(format: "label CONTAINS %@", "Exploration")).firstMatch
         XCTAssertTrue(opened.waitForExistence(timeout: 20), "The next project did not open")
+    }
+
+    /// XCUIApplication.open starts a second copy, which the model library lock refuses.
+    /// Launch Services delivers the request to the copy already on screen, as Finder does.
+    @MainActor
+    private func openInRunningApp(_ project: URL) async throws {
+        let front = NSWorkspace.shared.frontmostApplication
+        XCTAssertEqual(front?.bundleURL?.lastPathComponent, "D.app")
+        let bundle = try XCTUnwrap(front?.bundleURL)
+        let reused = try await NSWorkspace.shared.open([project], withApplicationAt: bundle, configuration: .init())
+        XCTAssertEqual(reused.processIdentifier, front?.processIdentifier, "A second copy was started")
+        // Stage Manager can activate D and still leave its window as a side-strip thumbnail,
+        // which accessibility reports at full size. The window server knows the drawn size.
+        let pid = Int(reused.processIdentifier)
+        func drawnWidth() -> CGFloat {
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            return windows.filter { $0[kCGWindowOwnerPID as String] as? Int == pid && $0[kCGWindowLayer as String] as? Int == 0 }
+                .compactMap { ($0[kCGWindowBounds as String] as? [String: CGFloat])?["Width"] }.max() ?? 0
+        }
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in drawnWidth() >= 900 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, "The window is not on screen at full size: \(drawnWidth())")
+    }
+
+    /// R001: the window returns at full size however it was left.
+    @MainActor
+    func testFinderOpenShowsTheWindowWhenVisibleMinimizedOrClosed() async throws {
+        let first = try makeExplorationFixture(), second = try makeExplorationFixture(name: "Another")
+        defer {
+            for project in [first, second] { try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
+        }
+        let app = configuredApp(sessionID: UUID().uuidString)
+        app.launch()
+        defer { if app.state != .notRunning { app.terminate() } }
+        let window = app.windows["workbench"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        func expectProject(_ name: String, _ state: String) {
+            let menu = window.descendants(matching: .any).matching(identifier: "workbench-project-menu")
+                .matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20), state)
+            XCTAssertEqual(app.windows.matching(identifier: "workbench").count, 1, state)
+        }
+        XCTAssertTrue(window.descendants(matching: .any)["workbench-entry-workflow"].firstMatch.waitForExistence(timeout: 15))
+        try await openInRunningApp(first)
+        expectProject("Exploration", "visible")
+        app.typeKey("m", modifierFlags: .command)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        try await openInRunningApp(second)
+        expectProject("Another", "minimized")
+        window.buttons[XCUIIdentifierCloseWindow].firstMatch.click()
+        XCTAssertTrue(window.waitForNonExistence(timeout: 10))
+        guard app.state == .runningForeground else { return XCTFail("Closing the window ended D") }
+        try await openInRunningApp(first)
+        expectProject("Exploration", "closed")
+    }
+
+    /// R001: opening another project from Finder over unsaved workflow edits asks first.
+    /// Cancel keeps the edit and the project, Discard writes nothing, Save writes it.
+    @MainActor
+    func testFinderOpenOverUnsavedWorkflowHonorsCancelDiscardAndSave() async throws {
+        let first = try makeExplorationFixture(), second = try makeExplorationFixture(name: "Another")
+        defer {
+            for project in [first, second] { try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
+        }
+        func savedNode() throws -> Bool {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: first, includingPropertiesForKeys: nil)?.allObjects as? [URL])
+            return try files.contains { try $0.pathExtension == "json" && String(contentsOf: $0, encoding: .utf8).contains("d.text.template") }
+        }
+        let app = configuredApp(sessionID: UUID().uuidString)
+        app.open(first)
+        defer { if app.state != .notRunning { app.terminate() } }
+        let window = app.windows["workbench"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let all = window.descendants(matching: .any)
+        func project(_ name: String) -> XCUIElement {
+            all.matching(identifier: "workbench-project-menu").matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        }
+        XCTAssertTrue(project("Exploration").waitForExistence(timeout: 20))
+        let nodes = canvasCards(in: window)
+        func addNode() {
+            all["workbench-entry-workflow"].firstMatch.click()
+            dragTemplateNode(in: window, to: .init(dx: 0.35, dy: 0.4))
+            XCTAssertTrue(nodes.firstMatch.waitForExistence(timeout: 5), "The node did not reach the canvas")
+        }
+        func answer(_ english: String, _ chinese: String) {
+            let button = labeled(app.buttons, english, chinese)
+            XCTAssertTrue(button.waitForExistence(timeout: 8), "No question before leaving unsaved work")
+            recordScreenshot(app, name: "Before " + english)
+            button.click()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        }
+        addNode()
+        XCTAssertFalse(try savedNode())
+        try await openInRunningApp(second)
+        answer("Cancel", "取消")
+        XCTAssertTrue(project("Exploration").exists && nodes.firstMatch.exists)
+        XCTAssertFalse(try savedNode())
+
+        try await openInRunningApp(second)
+        answer("Close Without Saving", "不保存并关闭")
+        XCTAssertTrue(project("Another").waitForExistence(timeout: 10))
+        XCTAssertFalse(try savedNode())
+
+        try await openInRunningApp(first)
+        XCTAssertTrue(project("Exploration").waitForExistence(timeout: 10), "A clean project must not ask")
+        XCTAssertTrue(nodes.firstMatch.waitForNonExistence(timeout: 5), "The discarded node came back")
+        addNode()
+        try await openInRunningApp(second)
+        answer("Save and Close", "保存并关闭")
+        XCTAssertTrue(project("Another").waitForExistence(timeout: 10))
+        XCTAssertTrue(try savedNode())
+        try await openInRunningApp(first)
+        XCTAssertTrue(project("Exploration").waitForExistence(timeout: 10))
+        all["workbench-entry-workflow"].firstMatch.click()
+        XCTAssertTrue(nodes.firstMatch.waitForExistence(timeout: 10), "The saved node is missing after reopening")
+        recordScreenshot(app, name: "Saved node after reopening")
+    }
+
+    /// A card is "workflow-node-" plus its UUID; its ports and actions carry longer names.
+    @MainActor
+    private func canvasCards(in window: XCUIElement) -> XCUIElementQuery {
+        window.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES %@", "workflow-node-[0-9A-Fa-f-]{36}"))
+    }
+
+    /// A real pointer drag of the Text Template program from the left sidebar to the canvas.
+    @MainActor
+    private func dragTemplateNode(in window: XCUIElement, to point: CGVector) {
+        let all = window.descendants(matching: .any)
+        let blank = labeled(all, "Blank Workflow", "空白工作流")
+        if blank.exists { blank.click() }
+        let programs = all["workflow-left-tab-programs"].firstMatch
+        XCTAssertTrue(programs.waitForExistence(timeout: 10))
+        programs.click()
+        let source = all["shared-library-entry-operation:d.text.template"].firstMatch
+        let folder = labeled(all, "Transform and process", "转换与处理")
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        if !source.exists { folder.click() }
+        XCTAssertTrue(source.waitForExistence(timeout: 5), "The program is not listed")
+        source.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.5)).click(forDuration: 0.25,
+            thenDragTo: all["workflow-graph-surface"].firstMatch.coordinate(withNormalizedOffset: point))
     }
 
     private let fixtureFirstDocument = "10000000-0000-0000-0000-000000000001"
@@ -329,13 +460,13 @@ final class DUITests: XCTestCase {
     private let fixtureSecondAsset = "20000000-0000-0000-0000-000000000002"
 
     @MainActor
-    private func makeExplorationFixture() throws -> URL {
+    private func makeExplorationFixture(name: String = "Exploration") throws -> URL {
         // The system denies D writes inside another app's container, and D then opens the
         // project read-only. The runner's entitlement covers only this shared folder, so
         // the normal open event can hand D a project it may save. /private/tmp cannot serve:
         // its public path /tmp is a symbolic link, which D refuses for projects.
         let root = URL(fileURLWithPath: "/Users/Shared/D-UITests", isDirectory: true).appendingPathComponent("D-UI-\(UUID())", isDirectory: true)
-        let project = root.appendingPathComponent("Exploration.dproject", isDirectory: true)
+        let project = root.appendingPathComponent(name + ".dproject", isDirectory: true)
         try FileManager.default.createDirectory(at: project.appendingPathComponent("Tasks"), withIntermediateDirectories: true)
         let date = Date().timeIntervalSinceReferenceDate
         var assets: [[String: Any]] = []
@@ -370,7 +501,7 @@ final class DUITests: XCTestCase {
         }
         let draft: [String: Any] = ["prompt": "An unfinished draft", "randomSeed": true, "seedText": "-"]
         let manifest: [String: Any] = ["schemaVersion": 2, "revision": 0, "id": UUID().uuidString,
-            "name": "Exploration", "createdAt": date, "updatedAt": date, "activeDocumentID": fixtureFirstDocument,
+            "name": name, "createdAt": date, "updatedAt": date, "activeDocumentID": fixtureFirstDocument,
             "documents": [["id": fixtureFirstDocument, "name": "Landscape study", "draft": draft, "selectedAssetID": fixtureFirstAsset],
                 ["id": fixtureSecondDocument, "name": "Another study", "draft": draft]], "jobs": jobs, "assets": assets]
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]).write(to: project.appendingPathComponent("project.json"))
