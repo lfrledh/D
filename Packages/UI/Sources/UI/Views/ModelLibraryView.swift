@@ -929,7 +929,7 @@ struct ModelStorageDownloadSettings: View {
     @Environment(\.dLanguageStore) private var language
     private func text(_ key: String) -> String { workflowText(language, "modelManagement." + key) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: WorkbenchDesign.Space.groupInset) {
             Text(workflowText(language, "start.storage.title")).font(.headline)
             if let status = model.storageStatus {
                 Text(storageLocationText(status, language: language, download: false)).textSelection(.enabled)

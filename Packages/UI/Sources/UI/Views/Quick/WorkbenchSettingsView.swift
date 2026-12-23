@@ -117,8 +117,12 @@ public struct WorkbenchSettingsView: View {
                             if let lowMemoryDecisions {
                                 LowMemoryPreferenceControl(owner: lowMemoryDecisions)
                                     .padding(.top, WorkbenchDesign.Sheet.sectionTopInset)
+                                    .padding(.bottom, WorkbenchDesign.Space.groupInset)
                             }
+                            // The row separator between these two groups gets the
+                            // same clearance as the dividers inside the next one.
                             ModelStorageDownloadSettings(model: library)
+                                .padding(.top, lowMemoryDecisions == nil ? 0 : WorkbenchDesign.Space.groupInset)
                         }
                     case .network:
                         WorkbenchSheetForm {
