@@ -364,6 +364,24 @@ struct ChatReadingPoint: Equatable {
         return nil
     }
 
+    func isOnScreen(messageID: UUID, sessionID: UUID) -> Bool {
+        guard let view = entries[Key(sessionID: sessionID, messageID: messageID)]?.view,
+              view.window != nil, !view.isHiddenOrHasHiddenAncestor,
+              let clip = view.enclosingScrollView?.contentView else { return false }
+        return view.convert(view.bounds, to: nil).intersects(clip.convert(clip.bounds, to: nil))
+    }
+
+    /// Puts the end of the lowest message that was laid out in the middle of the viewport.
+    /// Rows scrolled far out of view are hidden but keep their place in the document.
+    func returnToLaidOutMessages(sessionID: UUID) -> Bool {
+        let views = entries.filter { $0.key.sessionID == sessionID }.compactMap { $0.value.view }
+            .filter { $0.window != nil && $0.bounds.height > 0 }
+        guard let last = views.min(by: { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }),
+              let scroll = last.enclosingScrollView else { return false }
+        let rect = last.convert(last.bounds, to: nil)
+        return align(offset: rect.height - scroll.contentView.bounds.height / 2, rect: rect, in: scroll)
+    }
+
     struct TopAlignment: Equatable {
         let offset: CGFloat
         let messageSize: CGSize
@@ -388,24 +406,6 @@ struct ChatReadingPoint: Equatable {
                 let remaining = document.isFlipped
                     ? document.bounds.maxY - document.visibleRect.maxY
                     : document.visibleRect.minY - document.bounds.minY
-    func isOnScreen(messageID: UUID, sessionID: UUID) -> Bool {
-        guard let view = entries[Key(sessionID: sessionID, messageID: messageID)]?.view,
-              view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              let clip = view.enclosingScrollView?.contentView else { return false }
-        return view.convert(view.bounds, to: nil).intersects(clip.convert(clip.bounds, to: nil))
-    }
-
-    /// Puts the end of the lowest message that was laid out in the middle of the viewport.
-    /// Rows scrolled far out of view are hidden but keep their place in the document.
-    func returnToLaidOutMessages(sessionID: UUID) -> Bool {
-        let views = entries.filter { $0.key.sessionID == sessionID }.compactMap { $0.value.view }
-            .filter { $0.window != nil && $0.bounds.height > 0 }
-        guard let last = views.min(by: { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }),
-              let scroll = last.enclosingScrollView else { return false }
-        let rect = last.convert(last.bounds, to: nil)
-        return align(offset: rect.height - scroll.contentView.bounds.height / 2, rect: rect, in: scroll)
-    }
-
                 settled?(remaining <= 1)
             }
             return true

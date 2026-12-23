@@ -395,6 +395,9 @@ public struct WorkflowCanvasView: View {
             }
         }
         .onChange(of: viewContext) { _, next in
+            // Opening the remembered graph changes this value after that graph was
+            // already restored. A second pass would drop its pending first fit.
+            guard camera.owner != ObjectIdentifier(controller) || camera.context != next else { return }
             if camera.restoredOwner == ObjectIdentifier(controller) { restoreViewContext(next) }
             else { restoreInitialViewContext() }
         }
@@ -408,9 +411,6 @@ public struct WorkflowCanvasView: View {
             if !ids.isEmpty {
                 controller.selectedNodeID = ids.count == 1 ? ids.first : nil
                 selectedConnectionID = nil
-            // Opening the remembered graph changes this value after that graph was
-            // already restored. A second pass would drop its pending first fit.
-            guard camera.owner != ObjectIdentifier(controller) || camera.context != next else { return }
             }
         }
         .onChange(of: controller.selectedNodeID) { _, value in
