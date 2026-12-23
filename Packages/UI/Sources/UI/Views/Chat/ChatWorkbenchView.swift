@@ -1709,8 +1709,12 @@ struct ChatWorkbenchView: View {
                 pendingBottomScroll = nil
                 return
             }
-            if attempts.isMultiple(of: 2) || !readingMarkers.returnToLaidOutMessages(sessionID: sessionID) {
+            if attempts.isMultiple(of: 2) {
                 proxy.scrollTo(leaf, anchor: .bottom)
+            } else if !readingMarkers.returnToLaidOutMessages(sessionID: sessionID) {
+                // Requests that replaced each other can leave no row at all; see showAnswer.
+                let before = chat.selectedSession?.messages.first { $0.id == leaf }?.parentID
+                proxy.scrollTo(before ?? leaf, anchor: .bottom)
             }
             confirmLastMessage(leaf, in: sessionID, request: request, using: proxy, attempts: attempts - 1)
         }
