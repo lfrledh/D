@@ -242,7 +242,13 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(app.state, .notRunning)
             app.open(fixture)
             defer { if app.state != .notRunning { app.terminate() } }
-            XCTAssertTrue(app.windows["workbench"].waitForExistence(timeout: 10))
+            let window = app.windows["workbench"]
+            XCTAssertTrue(window.waitForExistence(timeout: 10))
+            // The window appears with the automatic workspace first. Opening the menu before
+            // the project arrives shows that workspace's commands, so wait for the project.
+            let opened = window.descendants(matching: .any).matching(identifier: "workbench-project-menu")
+                .matching(NSPredicate(format: "label CONTAINS %@ OR title CONTAINS %@ OR value CONTAINS %@", "Exploration", "Exploration", "Exploration")).firstMatch
+            XCTAssertTrue(opened.waitForExistence(timeout: 20), "The window never showed the opened project")
             let file = app.menuBars.firstMatch.menuBarItems.matching(NSPredicate(
                 format: "title IN %@ OR label IN %@", ["File", "文件"], ["File", "文件"])).firstMatch
             XCTAssertTrue(file.waitForExistence(timeout: 8))
@@ -284,9 +290,11 @@ final class DUITests: XCTestCase {
 
     @MainActor
     private func makeExplorationFixture() throws -> URL {
-        // The UI runner is sandboxed. This tiny CPU fixture must start in its own
-        // temporary container; the app receives access through the normal open panel.
-        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("D-UI-\(UUID())", isDirectory: true)
+        // The system denies D writes inside another app's container, and D then opens the
+        // project read-only. The runner's entitlement covers only this shared folder, so
+        // the normal open event can hand D a project it may save. /private/tmp cannot serve:
+        // its public path /tmp is a symbolic link, which D refuses for projects.
+        let root = URL(fileURLWithPath: "/Users/Shared/D-UITests", isDirectory: true).appendingPathComponent("D-UI-\(UUID())", isDirectory: true)
         let project = root.appendingPathComponent("Exploration.dproject", isDirectory: true)
         try FileManager.default.createDirectory(at: project.appendingPathComponent("Tasks"), withIntermediateDirectories: true)
         let date = Date().timeIntervalSinceReferenceDate
