@@ -89,16 +89,22 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
             value(id + ".x", actual.minX, x); value(id + ".y", actual.minY, y)
             value(id + ".w", actual.width, width); value(id + ".h", actual.height, height)
         }
+        // The system keeps the first 1 to 6 points of an edge drag to itself, so one drag of the
+        // exact distance stops short. Add back what the last drag lost until the edge arrives.
+        func drag(_ edge: CGVector, inward: CGVector, remaining: () -> CGFloat) {
+            var lost: CGFloat = 0
+            for _ in 0..<10 where remaining() != 0 {
+                let before = remaining(), distance = before + (before < 0 ? -lost : lost)
+                let start = window.coordinate(withNormalizedOffset: edge).withOffset(inward)
+                start.click(forDuration: 0.15, thenDragTo: start.withOffset(.init(dx: inward.dx == 0 ? 0 : distance,
+                    dy: inward.dy == 0 ? 0 : distance)), withVelocity: 60, thenHoldForDuration: 0.3)
+                lost = abs(distance) - abs(before - remaining())
+            }
+        }
         func resize(_ width: CGFloat, _ height: CGFloat) throws {
             let size = CGSize(width: width, height: height)
-            if window.frame.width != width {
-                let right = window.coordinate(withNormalizedOffset: .init(dx: 1, dy: 0.5)).withOffset(.init(dx: -1, dy: 0))
-                right.click(forDuration: 0.15, thenDragTo: right.withOffset(.init(dx: width - window.frame.width, dy: 0)))
-            }
-            if window.frame.height != height {
-                let bottom = window.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1)).withOffset(.init(dx: 0, dy: -1))
-                bottom.click(forDuration: 0.15, thenDragTo: bottom.withOffset(.init(dx: 0, dy: height - window.frame.height)))
-            }
+            drag(.init(dx: 1, dy: 0.5), inward: .init(dx: -1, dy: 0)) { width - window.frame.width }
+            drag(.init(dx: 0.5, dy: 1), inward: .init(dx: 0, dy: -1)) { height - window.frame.height }
             XCTAssertTrue(awaitValue { window.frame.size == size }, "Window \(window.frame) should be \(size)")
         }
         let left = "quick-settings-toggle", right = "quick-assets-toggle"
