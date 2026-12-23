@@ -169,6 +169,42 @@ final class WorkbenchGlassGeometryTests: XCTestCase {
         try control("workbench-entry-quick").click()
         XCTAssertTrue(try control("quick-category-image").exists)
     }
+    @MainActor func testClickingBlankSpaceInTheChatComposerStartsTyping() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["D_UI_TEST_SESSION"] = UUID().uuidString
+        app.launchArguments = ["-workbench.projectBookmark.v1", "UI-test-no-project",
+                               "-ApplePersistenceIgnoreState", "YES", "-D.UILanguage.Selection", "zh-Hans"]
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows.matching(identifier: "workbench").firstMatch
+        let items = window.descendants(matching: .any)
+        XCTAssertTrue(items["workbench-entry-quick"].firstMatch.waitForExistence(timeout: 15))
+        items["workbench-entry-quick"].firstMatch.click()
+        items["quick-category-text"].firstMatch.click()
+        let editor = window.textViews.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-draft-'")).firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        let box = items["glass-chat-composer"].firstMatch.frame
+        let taken = ([editor] + window.buttons.allElementsBoundByIndex + window.popUpButtons.allElementsBoundByIndex
+            + window.menuButtons.allElementsBoundByIndex).map(\.frame).filter { $0.intersects(box) }
+        // Points inside the rounded outline that no control and no line of text covers.
+        let blank = stride(from: box.minY + 4, through: box.maxY - 4, by: 4).flatMap { y in
+            stride(from: box.minX + 24, through: box.maxX - 24, by: 12).map { CGPoint(x: $0, y: y) }
+        }.filter { point in !taken.contains { $0.insetBy(dx: -2, dy: -2).contains(point) } }
+        XCTAssertGreaterThan(blank.count, 3, "\(box) \(taken)")
+        var typed = ""
+        for (index, point) in [blank[0], blank[blank.count / 2], blank[blank.count - 1]].enumerated() {
+            // Leave the text first, so that only the next click can bring typing back.
+            items["quick-category-text"].firstMatch.click()
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(.init(dx: point.x - window.frame.minX, dy: point.y - window.frame.minY)).click()
+            app.typeText("\(index)")
+            typed += "\(index)"
+            XCTAssertTrue(awaitValue { (editor.value as? String)?.count == typed.count },
+                          "\(point) in \(box): \(String(describing: editor.value))")
+        }
+    }
+
     @MainActor func testEnglishCompactWorkflowTabsKeepAllThreeActionsAvailable() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
