@@ -25,7 +25,8 @@ import Testing
         #expect(record.scheme == .light)
         choice.theme = .system
         try #require(state.update(choice))
-        settle()
+        // A nested run loop does not drain the main queue this test runs on; suspend, as below.
+        try await Task.sleep(for: .milliseconds(160))
         #expect(record.scheme == .dark)
         for scheme in [ColorScheme.light, .dark] {
             app.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)

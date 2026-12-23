@@ -164,6 +164,12 @@ private actor LocalGlassNoInference: InferenceEngine {
         #expect(window.standardWindowButton(.closeButton) === buttons[0])
         canvas.releaseTitlebar()
         #expect(!window.titlebarAppearsTransparent && !window.styleMask.contains(.fullSizeContentView))
+        // The simulated transition never ends by itself, and until one does SwiftUI ignores
+        // clicks in every other window of this process. Close it for the tests that follow.
+        for name in [NSWindow.didEnterFullScreenNotification, NSWindow.willExitFullScreenNotification,
+                     NSWindow.didExitFullScreenNotification] {
+            NotificationCenter.default.post(name: name, object: window)
+        }
     }
 
     @Test func chromePropertiesRecoverIndependentlyOfUnchangedButtons() throws {
