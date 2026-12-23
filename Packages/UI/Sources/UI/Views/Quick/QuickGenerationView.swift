@@ -669,6 +669,7 @@ struct QuickGenerationView: View {
         }
     }
 
+    @State private var promptFocusRequest: UUID?
     private var composer: some View {
         QuickMaterialComposer(quick: quick, busy: inputAction != nil, importFiles: { port, draft in
             _ = startInputAction { await importInput(port: port, draft: draft, ticket: $0) }
@@ -676,7 +677,8 @@ struct QuickGenerationView: View {
             _ = startInputAction { await pasteInput(port: port, draft: draft, ticket: $0) }
         }, openLibrary: onOpenLibrary, applyItems: { items, port, draft in
             startInputAction { await applyInput(items, port: port, draft: draft, ticket: $0) }
-        }, showPreview: { preview = $0 }, edit: editInput) {
+        }, showPreview: { preview = $0 }, edit: editInput,
+           focusPrompt: quick.category == .audio ? nil : { promptFocusRequest = UUID() }) {
             promptFields
         } controls: { add in
             generationBar(add: add)
@@ -694,7 +696,7 @@ struct QuickGenerationView: View {
                     id: "quick-field-" + field.id, label: CommonText.prompt.text(language),
                     placeholder: quick.category == .image || quick.category == .video
                         ? workflowText(language, "quick.start." + quick.category.rawValue) : nil, maxLines: WorkbenchDesign.Material.promptMaximumLines, onEdit: { quick.setParameter(field.id, value: .text($0), draftID: draft.id) },
-                    onSubmit: submitDraft).id([draft.id, field.id])
+                    onSubmit: submitDraft, focusRequest: promptFocusRequest).id([draft.id, field.id])
             }
             if definition.inputs.contains(where: { $0.id == "content" && $0.assetListKind == nil && $0.kinds.contains(.text) }) {
                 Rectangle().fill(palette.ink(WorkbenchDesign.Ink.menuSeparator)).frame(height: WorkbenchDesign.Stroke.hairline).padding(.horizontal, WorkbenchDesign.Space.labelInset)

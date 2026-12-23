@@ -150,6 +150,16 @@ import AppKit
         return matches.count == 1 ? matches[0] : nil
     }
 
+    /// Screen frames of everything that handles its own click.
+    static func controlFrames(in root: NSView) -> [CGRect] {
+        let roles: Set<NSAccessibility.Role> = [.button, .menuButton, .popUpButton, .checkBox, .radioButton, .slider, .link]
+        return objects(in: root).compactMap { object -> CGRect? in
+            guard let native = object as? any NSAccessibilityElementProtocol else { return nil }
+            let element = Element(native: native, object: object)
+            return element.role.map(roles.contains) == true ? element.frame : nil
+        }
+    }
+
     static func contains(_ identifier: String, in root: NSView) -> Bool { control(identifier, in: root) != nil }
 
     static func displayedStrings(in root: NSView) -> Set<String> {

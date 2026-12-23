@@ -10,6 +10,7 @@ struct QuickPromptEditor: View {
     let maxLines: Int
     let onEdit: (String) -> Void
     let onSubmit: () -> Void
+    var focusRequest: UUID? = nil
     @Environment(\.chatDisplayPreferences) private var preferences
 
     var body: some View {
@@ -20,7 +21,7 @@ struct QuickPromptEditor: View {
         NativeTextEditor(value: value, editEpoch: 0, isEditable: true,
             accessibilityIdentifier: id, accessibilityLabel: label, onEdit: onEdit, pointSize: size,
             sendsOnReturn: preferences.sendShortcut == .return, alwaysSubmitCommandReturn: true, onSubmit: onSubmit, contentHeight: minimum...(minimum + CGFloat(maxLines - 1) * line),
-            placeholder: placeholder)
+            placeholder: placeholder, focusRequest: focusRequest)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

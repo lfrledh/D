@@ -13,6 +13,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
     private let applyItems: ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool
     private let showPreview: (WorkflowAssetReference) -> Void
     private let edit: (() throws -> Void) -> Void
+    private let focusPrompt: (() -> Void)?
     private let prompt: Prompt
     private let controls: (AnyView) -> Controls
 
@@ -31,6 +32,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
          applyItems: @escaping ([QuickInputImport.Item], WorkflowPortDefinition, QuickDraft) -> Bool,
          showPreview: @escaping (WorkflowAssetReference) -> Void,
          edit: @escaping (() throws -> Void) -> Void,
+         focusPrompt: (() -> Void)? = nil,
          @ViewBuilder prompt: () -> Prompt,
          @ViewBuilder controls: @escaping (AnyView) -> Controls) {
         self.quick = quick
@@ -41,6 +43,7 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
         self.applyItems = applyItems
         self.showPreview = showPreview
         self.edit = edit
+        self.focusPrompt = focusPrompt
         self.prompt = prompt()
         self.controls = controls
     }
@@ -109,6 +112,12 @@ struct QuickMaterialComposer<Prompt: View, Controls: View>: View {
             }
             .padding(WorkbenchDesign.Space.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                // Behind every control, so buttons keep their own hit areas.
+                if let focusPrompt {
+                    Color.clear.contentShape(shape).onTapGesture(perform: focusPrompt).accessibilityHidden(true)
+                }
+            }
             .workbenchPanel(in: shape)
             .overlay {
                 if editable && !drop.destinations.isEmpty {

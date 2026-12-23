@@ -2545,3 +2545,75 @@ extension ChatPresentationTests {
         try FileManager.default.removeItem(at: root)
     }
 }
+
+/// D-CLOSE-01 1.5: a click on any part of an input box that is not a control starts typing.
+extension ChatPresentationTests {
+    private func sweepComposer(_ box: CGRect, host: NSView, window: NSWindow, editor: NSTextView) async throws -> (tried: Int, missed: [CGPoint]) {
+        let controls = HostingControlClick.controlFrames(in: host).map { host.convert(window.convertFromScreen($0), from: nil) }
+            .filter { $0.intersects(box) && $0.width < box.width - 1 }
+        try #require(!controls.isEmpty, "The box must expose its buttons")
+        // Both boxes round their corners; stay inside the outline.
+        let area = box.insetBy(dx: 4, dy: 4), corner: CGFloat = 24
+        var tried = 0, missed: [CGPoint] = []
+        for y in stride(from: area.minY, through: area.maxY, by: max(6, area.height / 8)) {
+            for x in stride(from: area.minX + corner, through: area.maxX - corner, by: area.width / 24) {
+                let point = CGPoint(x: x, y: y)
+                guard !controls.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(point) }) else { continue }
+                window.makeFirstResponder(nil)
+                try #require(window.firstResponder !== editor)
+                try #require(HostingControlClick.send(from: host.convert(point, to: nil), to: nil, in: window))
+                for _ in 0..<8 where window.firstResponder !== editor { try await Task.sleep(for: .milliseconds(5)) }
+                tried += 1
+                if window.firstResponder !== editor { missed.append(CGPoint(x: x - box.minX, y: y - box.minY)) }
+            }
+        }
+        return (tried, missed)
+    }
+
+    @Test(arguments: ["", "First line\nSecond line"]) func chatBoxBlankSpaceStartsTyping(draft: String) async throws {
+        var session = ChatSession(title: "Blank space"); session.configuration = try node(); session.draft = draft
+        var state = ChatState(); state.sessions = [session]; state.selectedSessionID = session.id
+        let (chat, model, store, root) = try await fixture(state)
+        var frames: [String: CGRect] = [:]
+        let host = NSHostingView(rootView: ChatWorkbenchView(chat: chat, model: model, onChooseModel: {},
+            onSavedAsset: { _ in }, onAssetsChanged: {}).observingLayout { frames[$0] = $1 })
+        host.frame = .init(x: 0, y: 0, width: 1080, height: 640)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.close() }
+        HostingControlClick.presentKeyWindow(window)
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        let editor = try #require(descendants(host).compactMap { $0 as? FileDropTextView }.first)
+        let result = try await sweepComposer(try #require(frames["composer-capsule"]), host: host, window: window, editor: editor)
+        #expect(result.tried > 40)
+        #expect(result.missed.isEmpty, "Blank points that did not start typing: \(result.missed)")
+        #expect(chat.selectedSession?.draft == draft && !chat.isRunning)
+        try await chat.flush(); try await close(store, root: root)
+    }
+
+    @Test func imageBoxBlankSpaceStartsTyping() async throws {
+        let (_, model, store, root) = try await fixture(ChatState())
+        let quick = QuickGenerationController(store: store) { throw WorkflowIssue("Focus must not infer") }
+        await quick.load()
+        quick.selectCategory(.image)
+        if quick.draft == nil { quick.select(operationID: "d.image.generate", modelID: "fixture:image") }
+        let draft = try #require(quick.draft)
+        let host = NSHostingView(rootView: QuickGenerationView(quick: quick, model: model,
+            selectedResults: .constant([:]), onChooseModel: {}, onSettingsToCanvas: { _ in },
+            onResultToCanvas: { _ in }, onValueToCanvas: { _ in })
+            .environment(\.workbenchSidebars, WorkbenchSidebarState()))
+        host.frame = .init(x: 0, y: 0, width: 1080, height: 700)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host
+        defer { window.close() }
+        HostingControlClick.presentKeyWindow(window)
+        for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
+        let editor = try #require(descendants(host).compactMap { $0 as? NSTextView }.first { $0.accessibilityIdentifier().hasPrefix("quick-field-") })
+        let box = try #require(HostingControlClick.control("quick-composer", in: host)).frame
+        let result = try await sweepComposer(host.convert(window.convertFromScreen(box), from: nil), host: host, window: window, editor: editor)
+        #expect(result.tried > 40)
+        #expect(result.missed.isEmpty, "Blank points that did not start typing: \(result.missed)")
+        #expect(quick.draft?.id == draft.id && quick.state.runs.isEmpty)
+        try await quick.flush(); try await close(store, root: root)
+    }
+}
