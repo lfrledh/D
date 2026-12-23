@@ -454,6 +454,64 @@ final class DUITests: XCTestCase {
             thenDragTo: all["workflow-graph-surface"].firstMatch.coordinate(withNormalizedOffset: point))
     }
 
+    /// WP7 M62/M63 on a scene the test stages itself: the run bar and the corner tools keep
+    /// the frames that are drawn, including after the canvas has been laid out at other widths.
+    @MainActor
+    func testRunBarAndCornerToolsReportTheirDrawnFrames() throws {
+        let app = configuredApp(sessionID: UUID().uuidString)
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows["workbench"]
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let controls = window.descendants(matching: .any)
+        let entry = controls["workbench-entry-workflow"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 15))
+        entry.click()
+        let dock = controls["workflow-run-dock"].firstMatch
+        XCTAssertTrue(dock.waitForExistence(timeout: 10))
+        var rows: [String] = []
+        defer {
+            let data = XCTAttachment(string: rows.joined(separator: "\n"))
+            data.name = "Run bar frames"; data.lifetime = .keepAlways; add(data)
+            recordScreenshot(app, name: "Run bar")
+        }
+        func measure(_ step: String) {
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            let origin = window.frame.origin
+            func box(_ id: String) -> CGRect { controls[id].firstMatch.frame.offsetBy(dx: -origin.x, dy: -origin.y) }
+            let left = box("canvas-inspector-toggle-plate"), right = box("canvas-library-toggle-plate")
+            let bar = box("workflow-run-dock"), records = box("workflow-records"), summary = box("workflow-run-summary")
+            let hand = box("workflow-canvas-hand"), zoom = box("workflow-canvas-reset-zoom")
+            rows.append("\(step) window \(window.frame.size) left \(left) right \(right) bar \(bar) summary \(summary) records \(records) hand \(hand) zoom \(zoom)")
+            XCTAssertEqual(bar.midX, (left.maxX + right.minX) / 2, accuracy: 0.5, step + ": run bar center")
+            XCTAssertEqual(bar.height, 44, accuracy: 1, step)
+            XCTAssertEqual(bar.maxX - records.maxX, 6, accuracy: 1, step + ": records button inside the bar")
+            XCTAssertEqual(hand.width, 36, accuracy: 1, step); XCTAssertEqual(hand.height, 36, accuracy: 1, step)
+            XCTAssertEqual(zoom.height, 36, accuracy: 1, step)
+            XCTAssertEqual(zoom.minX - hand.maxX, 8, accuracy: 1, step)
+            XCTAssertEqual(right.minX - zoom.maxX, 16, accuracy: 1, step)
+            XCTAssertEqual(hand.midY, zoom.midY, accuracy: 0.5, step)
+        }
+        continueAfterFailure = true
+        measure("first")
+        for (name, id) in [("left", "canvas-inspector-toggle"), ("right", "canvas-library-toggle")] {
+            controls[id].firstMatch.click(); measure(name + " toggled")
+            controls[id].firstMatch.click(); measure(name + " restored")
+        }
+        // Nodes, a run target and the unsaved state each change what the bar contains.
+        for (count, point) in [CGVector(dx: 0.6, dy: 0.5), CGVector(dx: 0.35, dy: 0.35)].enumerated() {
+            dragTemplateNode(in: window, to: point)
+            let cards = canvasCards(in: window)
+            let landed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cards.count == count + 1 }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 5), .completed, "Drop \(count + 1) did not add one node")
+            measure("node \(count + 1)")
+        }
+        app.typeKey("s", modifierFlags: .command); measure("saved")
+        for (name, id) in [("left", "canvas-inspector-toggle"), ("right", "canvas-library-toggle")] {
+            controls[id].firstMatch.click(); measure("nodes, " + name + " toggled")
+        }
+    }
+
     private let fixtureFirstDocument = "10000000-0000-0000-0000-000000000001"
     private let fixtureSecondDocument = "10000000-0000-0000-0000-000000000002"
     private let fixtureFirstAsset = "20000000-0000-0000-0000-000000000001"

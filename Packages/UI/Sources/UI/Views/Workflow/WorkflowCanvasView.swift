@@ -1552,7 +1552,10 @@ public struct WorkflowCanvasView: View {
                 .accessibilityIdentifier("workflow-records")
         }.font(.system(size: WorkbenchDesign.Font.body))
             .padding(.leading, WorkbenchDesign.Space.groupInset).padding(.trailing, WorkbenchDesign.Space.iconLabelGap).frame(height: WorkbenchDesign.Height.runDock)
-            .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain).accessibilityIdentifier("workflow-run-dock")
+            // A container without its own shape keeps the first width it reported, and the
+            // summary's width changes with the workflow.
+            .workbenchPanel(in: Capsule()).accessibilityElement(children: .contain)
+            .contentShape(.accessibility, Rectangle()).accessibilityIdentifier("workflow-run-dock")
     }
     @ViewBuilder private var dockMainAction: some View {
         if controller.isRunning {
