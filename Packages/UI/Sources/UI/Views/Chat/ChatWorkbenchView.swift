@@ -1644,17 +1644,29 @@ struct ChatWorkbenchView: View {
         // As with a version switch, leave the old tall row at its top before
         // the lazy stack can virtualize the answer at the old thought offset.
         _ = readingMarkers.alignTop(messageID: leaf, sessionID: session, layoutIfNeeded: false)
-        DispatchQueue.main.async {
+        showAnswer(leaf, in: session, ticket: ticket, using: proxy, attempts: 8)
+    }
+
+    /// Collapsing a long thought can leave the answer outside the laid-out rows, so the first
+    /// jump may stop in estimated space, as in confirmLastMessage. Repeat until it is placed.
+    private func showAnswer(_ leaf: UUID, in session: UUID, ticket: UUID, using proxy: ScrollViewProxy, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(attempts == 8 ? 0 : 50)) {
             guard pendingBottomScroll == ticket else { return }
-            pendingBottomScroll = nil
-            guard workspaceVisible, !userScrollingTranscript, searchJump == nil, scrollRestoration == nil,
-                  chat.state.selectedSessionID == session, chat.selectedSession?.selectedLeafID == leaf else { return }
-            if !readingMarkers.constrain(sessionID: session, answer: leaf, settled: { atBottom in
-                followsBottom = atBottom
-                saveScrollState(for: session)
-            }) {
-                proxy.scrollTo(leaf, anchor: .top)
+            guard attempts > 0, workspaceVisible, !userScrollingTranscript, searchJump == nil, scrollRestoration == nil,
+                  chat.state.selectedSessionID == session, chat.selectedSession?.selectedLeafID == leaf,
+                  !readingMarkers.constrain(sessionID: session, answer: leaf, settled: { atBottom in
+                      followsBottom = atBottom
+                      saveScrollState(for: session)
+                  }) else {
+                pendingBottomScroll = nil
+                return
             }
+            if !attempts.isMultiple(of: 2) || !readingMarkers.returnToLaidOutMessages(sessionID: session) {
+                // With every row gone, only another message can bring the answer's row back.
+                let before = chat.selectedSession?.messages.first { $0.id == leaf }?.parentID
+                proxy.scrollTo(attempts.isMultiple(of: 2) ? before ?? leaf : leaf, anchor: .top)
+            }
+            showAnswer(leaf, in: session, ticket: ticket, using: proxy, attempts: attempts - 1)
         }
     }
 
@@ -1667,7 +1679,8 @@ struct ChatWorkbenchView: View {
         // SwiftUI is still applying that path. Only the latest intent may scroll.
         DispatchQueue.main.asyncAfter(deadline: deadline) {
             guard pendingBottomScroll == request else { return }
-            pendingBottomScroll = nil
+            var confirming = false
+            defer { if !confirming { pendingBottomScroll = nil } }
             guard workspaceVisible, followsBottom, chat.state.selectedSessionID == sessionID,
                   searchJump?.sessionID != sessionID,
                   chat.selectedSession?.selectedLeafID == leaf else { return }
@@ -1675,7 +1688,8 @@ struct ChatWorkbenchView: View {
             if throttled { lastTailUpdate = .now() }
             if let leaf {
                 proxy.scrollTo(leaf, anchor: .bottom)
-                confirmLastMessage(leaf, in: sessionID, using: proxy, attempts: 7)
+                confirming = true
+                confirmLastMessage(leaf, in: sessionID, request: request, using: proxy, attempts: 7)
             } else { proxy.scrollTo("chat-transcript-bottom", anchor: .bottom) }
         }
     }
@@ -1683,19 +1697,22 @@ struct ChatWorkbenchView: View {
     /// The lazy stack estimates the rows it has not laid out. A jump from far above can stop in
     /// that estimated space, past the real last message, and leave the transcript blank: asking
     /// again changes nothing, because the scroll view is already where it was asked to be. Go back
-    /// to the rows that exist so the next ones are laid out, then return to the message. A newer
-    /// request, the reader or another chat ends it.
-    private func confirmLastMessage(_ leaf: UUID, in sessionID: UUID, using proxy: ScrollViewProxy, attempts: Int) {
-        guard attempts > 0 else { return }
+    /// to the rows that exist so the next ones are laid out, then return to the message. The
+    /// request stays pending meanwhile, so whatever replaces or cancels it also ends this.
+    private func confirmLastMessage(_ leaf: UUID, in sessionID: UUID, request: UUID, using proxy: ScrollViewProxy, attempts: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {
-            guard pendingBottomScroll == nil, workspaceVisible, followsBottom, !userScrollingTranscript,
+            guard pendingBottomScroll == request else { return }
+            guard attempts > 0, workspaceVisible, followsBottom, !userScrollingTranscript,
                   searchJump == nil, scrollRestoration == nil, chat.state.selectedSessionID == sessionID,
                   chat.selectedSession?.selectedLeafID == leaf,
-                  !readingMarkers.isOnScreen(messageID: leaf, sessionID: sessionID) else { return }
+                  !readingMarkers.isOnScreen(messageID: leaf, sessionID: sessionID) else {
+                pendingBottomScroll = nil
+                return
+            }
             if attempts.isMultiple(of: 2) || !readingMarkers.returnToLaidOutMessages(sessionID: sessionID) {
                 proxy.scrollTo(leaf, anchor: .bottom)
             }
-            confirmLastMessage(leaf, in: sessionID, using: proxy, attempts: attempts - 1)
+            confirmLastMessage(leaf, in: sessionID, request: request, using: proxy, attempts: attempts - 1)
         }
     }
 
