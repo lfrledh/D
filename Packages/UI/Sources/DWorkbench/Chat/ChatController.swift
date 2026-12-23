@@ -695,18 +695,19 @@ public enum ChatGenerationPhase: String, Sendable {
             throw WorkflowIssue("Unconfirmed chat edits.", code: "chat.recovery.unconfirmedEdits")
         }
         let activity = UUID()
-        func check() throws {
+        func check(writing: Bool = false) throws {
             try Task.checkCancellation()
             try requireReadable()
             guard receipt.needsReload, receipt.owner == recoveryOwner, receipt.generation == mutation, receipt.revision == diskRevision,
-                  !switchPausesAutosave, allowsSubmission(), writingRevision == nil, externalActivities.isSubset(of: [activity]),
+                  !switchPausesAutosave, allowsSubmission(), writing || writingRevision == nil, externalActivities.isSubset(of: [activity]),
                   try recoveryPublication(sessionID: receipt.sessionID) == receipt.pendingAnswer,
                   receipt.isDetached || saveIssueCode == "project.failure.chatRecordSizeLimit" else {
                 throw WorkflowIssue("Conversation changed.", code: "chat.error.exportChanged")
             }
         }
         guard !isBusy, !isTemporary else { throw WorkflowIssue("Busy", code: "chat.error.backupBusy") }
-        try check()
+        // An automatic save may still be writing the same content; it is awaited below.
+        try check(writing: true)
         externalActivities.insert(activity)
         exportingRecovery = true
         defer { endExternalActivity(activity); exportingRecovery = false }

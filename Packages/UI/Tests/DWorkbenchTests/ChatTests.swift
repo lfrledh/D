@@ -2702,6 +2702,27 @@ struct ChatTests {
         try await reopened.close()
     }
 
+    /// Exporting a conversation that cannot be saved schedules another automatic save. Reloading
+    /// while that write is still running must wait for it, not report a changed conversation.
+    @Test func reloadingAnExportedSessionWaitsForTheAutomaticSaveInProgress() async throws {
+        let (owner, runtime, live) = try await fixture(freeBytes: 96 * 1024)
+        let id = try #require(live.selectedSession?.id)
+        try configure(live, session: id)
+        await runtime.setReply(String(repeating: "y", count: 65_536))
+        try await live.sendAfterDraft("test", sessionID: id)
+        try #require(live.saveIssueCode == "project.failure.chatRecordSizeLimit")
+        let backup = owner.rootURL.deletingLastPathComponent().appendingPathComponent("saved.dbackup")
+        let receipt = try #require(try await live.exportSessionPackage(sessionID: id, to: backup))
+        let automatic = Task { try? await live.flush() }
+        while live.writingRevision == nil { await Task.yield() }
+        try await live.reloadExportedSession(receipt)
+        await automatic.value
+        #expect(!live.hasUnwrittenChanges && live.saveIssue == nil)
+        try await live.prepareForTermination()
+        #expect(await runtime.requests.count == 1)
+        try await owner.close()
+    }
+
     @Test func oversizedEditsLeaveAnEmptyDraftSessionRecoverable() async throws {
         let (store, engine, seed) = try await fixture()
         let id = try seed.newSession()
