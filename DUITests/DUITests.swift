@@ -549,9 +549,102 @@ final class DUITests: XCTestCase {
         }
     }
 
+    /// R028: drags that change what is on screen while the button is still down.
+    @MainActor
+    func testCrossPageDragRoutesKeepTheNextTenClicksWorking() throws {
+        for language in ["en", "zh-Hans"] {
+            let project = try makeExplorationFixture()
+            let app = configuredApp(sessionID: UUID().uuidString)
+            app.launchArguments += ["-D.UILanguage.Selection", language]
+            app.open(project)
+            defer { app.terminate(); try? FileManager.default.removeItem(at: project.deletingLastPathComponent()) }
+            let window = app.windows["workbench"], all = window.descendants(matching: .any)
+            XCTAssertTrue(all["workbench-project-menu"].firstMatch.waitForExistence(timeout: 20))
+            let workflow = all["workbench-entry-workflow"].firstMatch, quick = all["workbench-entry-quick"].firstMatch
+            workflow.click()
+            let blank = labeled(all, "Blank Workflow", "空白工作流")
+            XCTAssertTrue(blank.waitForExistence(timeout: 8)); blank.click()
+            let cards = canvasCards(in: window), surface = all["workflow-graph-surface"].firstMatch
+            func landed(_ count: Int, _ route: String) {
+                let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cards.count == count }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 6), .completed, "\(language) \(route): \(cards.count) nodes")
+            }
+            func grab(_ element: XCUIElement) -> CGPoint { CGPoint(x: element.frame.minX + element.frame.width * 0.3, y: element.frame.midY) }
+            let model = all.matching(NSPredicate(format: "identifier BEGINSWITH 'model-variant-card-'")).firstMatch
+            XCTAssertTrue(model.waitForExistence(timeout: 8), language + ": no model card")
+            model.coordinate(withNormalizedOffset: .init(dx: 0.3, dy: 0.5)).click(forDuration: 0.25,
+                thenDragTo: surface.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.25)))
+            landed(1, "model"); expectTenClicks(app, language + " model")
+
+            // The library panel covers the canvas and closes once the drag leaves it.
+            all["workbench-global-library"].firstMatch.click()
+            let panelRow = app.descendants(matching: .any)["shared-library-results"].firstMatch
+                .descendants(matching: .staticText).matching(NSPredicate(format: "value == 'Warm candidate'")).firstMatch
+            XCTAssertTrue(panelRow.waitForExistence(timeout: 8), language + ": the library lists no asset")
+            let below = CGPoint(x: window.frame.midX - 60, y: window.frame.maxY - 95)
+            try dragPointer([grab(panelRow), below], hold: 0.8, then: CGPoint(x: below.x - 20, y: below.y - 70))
+            landed(2, "library panel"); expectTenClicks(app, language + " library panel")
+
+            let asset = all.matching(NSPredicate(format: "identifier BEGINSWITH 'shared-library-entry-asset'")).firstMatch
+            if !asset.exists { all["canvas-library-toggle"].firstMatch.click() }
+            XCTAssertTrue(asset.waitForExistence(timeout: 8))
+            try dragPointer([grab(asset), CGPoint(x: quick.frame.midX, y: quick.frame.midY)], hold: 1.2,
+                            then: CGPoint(x: window.frame.midX, y: window.frame.maxY - 30))
+            let attached = all.matching(NSPredicate(format: "identifier BEGINSWITH 'chat-attachment-remove-'")).firstMatch
+            let reached = attached.waitForExistence(timeout: 6)
+            recordScreenshot(app, name: language + " chat")
+            XCTAssertTrue(reached, language + ": the asset did not reach the chat input")
+            expectTenClicks(app, language + " chat", sides: ["chat-inspector", "chat-sessions"], pages: [workflow, quick])
+        }
+    }
+
+    /// One mouse press that travels through every point, waits at the last of them, and is
+    /// released at `end`. XCUITest's own drag has a single leg, and D opens its other
+    /// workbench only while a dragged asset waits over that button.
+    @MainActor
+    private func dragPointer(_ points: [CGPoint], hold: TimeInterval, then end: CGPoint) throws {
+        func new(_ name: String) throws -> AnyObject {
+            let type = try XCTUnwrap(NSClassFromString(name) as? NSObject.Type, name)
+            return try XCTUnwrap(type.perform(NSSelectorFromString("alloc"))?.takeUnretainedValue())
+        }
+        func method<T>(_ object: AnyObject, _ name: String, _: T.Type) throws -> T {
+            let found = try XCTUnwrap(class_getInstanceMethod(type(of: object), NSSelectorFromString(name)), name)
+            return unsafeBitCast(method_getImplementation(found), to: T.self)
+        }
+        typealias Start = @convention(c) (AnyObject, Selector, CGPoint) -> Unmanaged<AnyObject>
+        typealias Button = @convention(c) (AnyObject, Selector, UInt64, Double, UInt64) -> Void
+        typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double, Double) -> Void
+        typealias Drag = @convention(c) (AnyObject, Selector, UInt64, CGPoint, Double, Double) -> Void
+        let begin = "initForMouseEventsAtLocation:", press = "pressButton:atOffset:clickCount:"
+        let release = "releaseButton:atOffset:clickCount:", move = "moveMouseToPoint:atOffset:duration:"
+        let drag = "dragWithButton:toPoint:atOffset:duration:"
+        let empty = try new("XCPointerEventPath")
+        let path = try method(empty, begin, Start.self)(empty, NSSelectorFromString(begin), points[0]).takeUnretainedValue()
+        // The start location only describes the pointer; it still has to be moved there.
+        try method(path, move, Move.self)(path, NSSelectorFromString(move), points[0], 0, 0.1)
+        try method(path, press, Button.self)(path, NSSelectorFromString(press), 1, 0.3, 1)
+        var time = 0.6
+        let route = points.dropFirst() + [end]
+        for (index, point) in route.enumerated() {
+            try method(path, drag, Drag.self)(path, NSSelectorFromString(drag), 1, point, time, 0.8)
+            time += 0.8 + (index == route.count - 2 ? hold : 0.4)
+        }
+        try method(path, release, Button.self)(path, NSSelectorFromString(release), 1, time, 1)
+        let record = try XCTUnwrap(new("XCSynthesizedEventRecord").perform(NSSelectorFromString("initWithName:"), with: "Drag with a stop")?.takeUnretainedValue())
+        _ = record.perform(NSSelectorFromString("addPointerEventPath:"), with: path)
+        let synthesizer = try XCTUnwrap(XCUIDevice.shared.perform(NSSelectorFromString("eventSynthesizer"))?.takeUnretainedValue())
+        let sent = expectation(description: "Pointer path")
+        let completion: @convention(block) (Bool, NSError?) -> Void = { ok, error in
+            XCTAssertTrue(ok, String(describing: error)); sent.fulfill()
+        }
+        _ = synthesizer.perform(NSSelectorFromString("synthesizeEvent:completion:"), with: record, with: completion)
+        wait(for: [sent], timeout: time + 10)
+    }
+
     /// Ten clicks with no retry: both sidebars, two mode buttons, and settings.
     @MainActor
-    private func expectTenClicks(_ app: XCUIApplication, _ route: String) {
+    private func expectTenClicks(_ app: XCUIApplication, _ route: String,
+                                 sides: [String] = ["canvas-inspector", "canvas-library"], pages: [XCUIElement]? = nil) {
         let window = app.windows["workbench"], all = window.descendants(matching: .any)
         var number = 0
         func click(_ element: XCUIElement, _ changed: @escaping () -> Bool) {
@@ -561,17 +654,18 @@ final class DUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 4), .completed, "\(route): click \(number) had no effect")
         }
         func toggle(_ side: String) {
-            let plate = all["canvas-\(side)-toggle-plate"].firstMatch, wasOpen = plate.frame.width > 100
-            click(all["canvas-\(side)-toggle"].firstMatch) { (plate.frame.width > 100) != wasOpen }
+            let plate = all["\(side)-toggle-plate"].firstMatch, wasOpen = plate.frame.width > 100
+            click(all["\(side)-toggle"].firstMatch) { (plate.frame.width > 100) != wasOpen }
         }
-        for side in ["inspector", "library"] { toggle(side); toggle(side) }
-        let surface = all["workflow-graph-surface"].firstMatch
-        click(all["workbench-entry-quick"].firstMatch) { !surface.exists }
-        click(all["workbench-entry-workflow"].firstMatch) { surface.exists }
+        for side in sides { toggle(side); toggle(side) }
+        let page = all[sides[0] + "-toggle"].firstMatch
+        let modes = pages ?? [all["workbench-entry-quick"].firstMatch, all["workbench-entry-workflow"].firstMatch]
+        click(modes[0]) { !page.exists }
+        click(modes[1]) { page.exists }
         let close = app.descendants(matching: .any)["child-panel-close"].firstMatch
         click(all["workbench-global-settings"].firstMatch) { close.exists }
         click(close) { !close.exists }
-        toggle("inspector"); toggle("inspector")
+        toggle(sides[0]); toggle(sides[0])
         XCTAssertEqual(number, 10)
     }
 
