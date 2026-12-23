@@ -77,7 +77,7 @@ START-03 §8.4 的 17 个方法 47 处和宿主 3 项都不属于后端。
 
 - 产品：长思考收起后回答可落在画面外。893eb6d4，同一测试连续 6 次通过。
 - 测试：一项测试模拟进入全屏后没有收尾，同进程后面的窗口都不收点击。d5cc76ed 补发结束通知。主题测试同时改为等待主队列。
-- 运行环境：`WorkbenchReviewStartupTests` 12 处“文件不存在”。夹具只在应用标识为 `first-test.D.review.D`，或提供外盘 `D_TEST_TEMP_DIR` 时建目录，否则主动抛出该错误，未执行到产品代码。当时使用本轮标识 `first-test.close01x20261223.D`。
+- 运行环境：`WorkbenchReviewStartupTests` 12 处“文件不存在”。夹具只在应用标识为 `first-test.D.review.D`，或提供外盘 `D_TEST_TEMP_DIR` 时建目录，否则主动抛出该错误，未执行到产品代码。当时使用本轮标识 `first-test.close01x20261223.D`。改用 `first-test.D.review.D` 单独构建后复跑，10 项全部通过，`rev1`。
 
 没有删除测试或新增跳过。有三处断言改写，需设计方确认：侧栏淡入期间由“控件隐藏”改为“点不到且不持有输入焦点”；节点拖动位移按缩放换算，浮点比较容差 0.001；首次打开项目由“恢复旧缩放”改为“适配全部节点”，同一次打开内的恢复断言保留。
 
@@ -93,17 +93,21 @@ START-03 §8.4 的 17 个方法 47 处和宿主 3 项都不属于后端。
 | 工作台与模型库包，`dworkbench2.log` | 240 项、1537 项通过（含环境跳过），XCTest 44 项通过。第一遍漏配 `D_TEST_WORKBENCH_ROOT` 与 `D_TEST_WAN_TOKENIZER`，19 个方法失败，配齐后 `dworkbench2.log` 全部通过 |
 | 目录与注册脚本 | 50 项通过 |
 | 界面一致性 | 通过，基线未变 |
-| XCUITest | **全套未完成。** 单跑通过：窗口与侧栏几何、对话输入框空白处点击。12:21 的全套误含应用单元测试，停在 D.app 的外盘授权弹窗，未跑到界面测试 |
+| XCUITest | `full2`：17 项，10 项通过，1 项失败，6 项跳过，共 721 秒。F3 两项与 J11 一项按范围未跑。失败与跳过见下 |
 
 窗口高 816 的原因：系统把拖窗口边缘的最初一段留给自己，14 次实测丢失 1–6 pt，手势越快丢得越多；默认窗口高 820，拖 20 pt 到不了 800。产品没有限制窗口高度。e132fbd2 让测试补回丢失的距离，尺寸断言不变。
 
-每项多出约 300 秒：用例 10–55 秒结束，随后 XCTest 停在 `waitForPendingCrashReports`。日志显示它把 `usernotificationcenter`、`claude`、`d` 列入崩溃监视，屏幕上当时有未处理的系统弹窗。昨天无弹窗时每项 12–40 秒。待弹窗清除后重跑确认。
+每项多出约 300 秒：用例 10–55 秒结束，随后 XCTest 停在 `waitForPendingCrashReports`。日志显示它把 `usernotificationcenter`、`claude`、`d` 列入崩溃监视，屏幕上当时有未处理的系统弹窗。弹窗清除后重跑，这段等待消失，除两项长用例外每项 12–46 秒。
+
+XCUITest 失败 1 项，`testNamedProjectReopensInWorkbenchWithOriginalAssetsAndDraftsIntact`，单跑两次同样失败（`np1`、`np2`），判为运行环境。测试项目放在 Runner 自己的容器里，系统拒绝 D 写入，D 按只读项目弹出「复制到可写位置」，菜单因此禁用。系统日志：`kTCCServiceSystemPolicyAppDataDetailed access requires indirect object have an associated app bundle`，随后 `TCC denied`。Runner 已在系统登记，刷新登记无效，系统为何认不出其应用包未查明。打开项目的代码本轮没有改动，START-03 换用另一测试标识时此项通过。
+
+跳过 6 项：Stop B 几何 1 项、WP7 几何 1 项、菜单 4 项。它们要先在 QA 包里摆好场景，再传入应用路径和进程号。
 
 ### 6.4 尚未完成
 
-- XCUITest 全套重跑，F3 两项和 J11 一项按范围不跑。
+- 上述 6 项跳过的 XCUITest，需先在 QA 包内摆好场景。
 - 图像输入框选好模型后的真实点击。原界面测试使用的空白环境没有模型，图像页只显示「选择一个模型」和生成按钮，没有文字框，所以测试在等文字框时失败，并非点击无效。该测试因此只保留对话框，图像框另在 QA 包核对。
-- QA 包内 1.2、1.3、1.5 实点；`WorkbenchReviewStartupTests` 用 `first-test.D.review.D` 复跑。
+- QA 包内 1.2、1.3、1.5 实点。操作 QA 包需要用户在本机批准。
 
 ### 6.5 复试包
 
