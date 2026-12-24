@@ -1,6 +1,14 @@
 # 当前行动与接手点
 
-## 当前任务 · D-MEDIA-01
+## 当前任务 · D-CLOSE-03
+
+2026-12-25 · [结果、实测和商店只读预检](tasks/D-CLOSE-03.md) · `codex/ui-consolidated-20261020`，从 `bc01412b` 继续，普通 Release `2026.12.25-0639`，产品 `07990939eeb97483f799142e8f6a7df3636b68f7`。证据根目录 `/Volumes/CodexProjects/Codex/D-Development/AgentTrials/D-REL-01/run-20261225-close03`，两包在 `candidates/{clean,qa}/<产品提交>/D.app`。全新包未启动，QA 已保存退出。只交开发分支。
+
+R078 按实测采用 B。H3 与 LTX 新建默认分别 56、49 帧，普通包各完成中止、再生成、入项目、重开和导出。R075 常帧率 H.264 有声/无声、含/不含 B 帧均实测。回归 2,730 项中通过 2,691，已知接受 1，跳过 38。见 [问题表](tasks/D-REL-01-issues.tsv)、本地 `review/index.html` 与 `review/LTX/index.html`。深色部分说明低于 4.5，保持原设计待裁定。旁白、全部询问、完全离线首开与正式审核未覆盖。
+
+按[存储规则](STORAGE_RULES.zh-CN.md)核验 569 处归档链接。收尾快盘可用 429.53 GB、舟 1,811.01 GB。依赖归档内容须挂载舟。保留 `75796a90` 与 `dcce017f` 双包和桌面旧入口，未调整默认关联。
+
+## 历史交付 · D-MEDIA-01
 
 2026-12-24 · [媒体第一轮及实测](tasks/D-MEDIA-01.md) · `codex/ui-consolidated-20261020`，产品 `75796a9022cbdbdaf4879a1e4eadf63eac3be3b4`。全新包未启动，QA 已退出，build `2026.12.24-1803`。见外盘 `D-Development/AgentTrials/D-REL-01/run-20261224-media01/candidates/{clean,qa}/<产品提交>/D.app`。未合入 main。
 

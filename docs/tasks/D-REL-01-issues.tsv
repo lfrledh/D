@@ -107,10 +107,31 @@ R068	新手第二条路	一级	已关闭：设计方全新包复试通过（2026
 R069	新手第二条路收口	一级	已关闭：设计方全新包复试通过（2026-12-23）	D-UI-START-03	START-02 设计方复试返工 + R5.3 接线，用户同意 2026-12-22	D-UI-START-03.md §8，161d180e，run-20261222-start03/review/index.html	设计方 2026-12-23 用全新包复试通过，用户告知可关闭。原记录：Klein 四节点重跑、导出避重、辅助功能读数已验。0.5B 多轮能力、术语、紧凑宿主和 Runner 授权见 §8.4。全新包未启动。
 R070	复试后收口	一级	已关闭：设计方全新包复试通过（2026-12-23）	D-CLOSE-01	START-03 复试通过后的小修与测试定性，用户批准 2026-12-23	D-CLOSE-01.md §6，aa0f65c6，run-20261223-close01	设计方 2026-12-23 用全新包复试通过，用户告知可关闭。原记录：五项小修已提交；47 处与宿主 3 项已逐个定性，全量另发现 1 处产品问题并修正；XCUITest 17 项中 10 过、1 项环境失败、6 项缺场景跳过。QA 包实点通过，含图像输入框。补跑 2 项：图像几何通过，工作流几何的运行条容器辅助功能框偏左 18 pt，画面居中，原因未查明；菜单 4 项缺授权未跑。全新包未启动，待复试。
 R071	图像页种子填写无效时，红色提示与描述文字略有重叠	三级	已关闭（2026-12-24）：dcc2681f，QA 包实看不再重叠。	D-CLOSE-02	用户 2026-12-23	D-CLOSE-02 §2.4，review/r071-seed-notice.png	图像页填入无效种子，提示与描述文字不重叠
-R072	把其他项目的条目拖进资料库分类时没有任何提示	三级	开放。规则是只收本项目的条目，缺一句说明。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3	拒绝时说明原因
-R073	浅色外观下资料库列表选中行的小字几乎看不清	三级	开放。亮蓝底配深色字。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3	选中行文字清晰
-R074	应用内选英文、系统是中文时菜单栏中英混排	三级	开放。文件、编辑、显示等菜单名跟随系统语言。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3	菜单栏语言一致，或在语言设置里说明
-R075	拒绝带重排帧的普通 H.264 视频	待定	开放。已核实无声分支拒绝有重排的 H.264，有声分支另验完整时间网格。导入范围待设计方决定。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3、D-MEDIA-01 U4	常见 H.264 文件能导入，或明确说明原因
-R076	文件拖到顶部工具条上松手，会在工具条下方加一个节点	三级	开放。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3	取消，或把节点放在可见位置
-R077	冷启动重开具名项目后窗口按钮旁出现白色文稿图标	三级	待复核，只看到一次。	待定	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3	重开后标题区无多余图标
-R078	LTX 首帧的苹果压缩与旧处理在细纹上的差异	待定	待设计方选 A 或 B。两张图各三版已生成，暂用 A。	D-MEDIA-01	按 §2.4 比对时发现	D-MEDIA-01 §2.6 首图评审、review/LTX/index.html	对照旧处理、苹果压缩和不压缩的成片后确认首图策略
+R072	把其他项目的条目拖进资料库分类时没有任何提示	三级	已实现。组件通过	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3。D-CLOSE-03 §6。组件通过。WorkflowDragBoundaryTests 断言异常编号，SharedLibraryBrowser 传到错误提示。普通包未实拖两个项目。	拒绝时说明原因
+R073	浅色外观下资料库列表选中行的小字几乎看不清	三级	浅色已修。深色对比度另待裁定	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3。D-CLOSE-03 §4 普通包选中小字 5.42，方向键、多选已验，旁白未验	选中行文字清晰
+R074	应用内选英文、系统是中文时菜单栏中英混排	三级	已实现。普通包通过	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3。D-CLOSE-03 §6。普通包通过。tests/native.jsonl 的 menu-en 和 menu-zh，重开后 File、Edit、View、Window 和对应中文，已恢复跟随。	菜单栏语言一致，或在语言设置里说明
+R075	拒绝带重排帧的普通 H.264 视频	二级	已修，限 §5 规定的常帧率 H.264	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3、D-MEDIA-01 U4。D-CLOSE-03 §5 普通包 4 组导入重开，组件 7 正 5 反，静音播放至末尾和无覆盖导出	常见 H.264 文件能导入，或明确说明原因
+R076	文件拖到顶部工具条上松手，会在工具条下方加一个节点	三级	已实现。组件通过	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3。D-CLOSE-03 §6。组件通过。WorkflowDragBoundaryTests.toolbarRefusesExternalFilesOnlyOverTheCanvas 、WorkbenchLocalGlassTests.actualWorkbenchTopRowDoesNotRouteDragIntoCanvas 和 WorkbenchChildPanelTests 真实控件边界，普通包跨应用松手未重做。	取消，或把节点放在可见位置
+R077	冷启动重开具名项目后窗口按钮旁出现白色文稿图标	三级	已实现。普通包复验	D-CLOSE-03	D-CLOSE-02 施工时看到	D-CLOSE-02 §4.3。D-CLOSE-03 §6。普通包复验。旧版第 7/10 次出现，修后深色对照 10 次无白块。最终包 10 次重开时系统已转浅色，原阈值不适用，改比同区范围和实图，均未见图标。见 evidence/proxy-{before-count,both-count,final-count,range}.txt 和 review/qa-proxy-*.png。不能排除偶发复现。	重开后标题区无多余图标
+R078	LTX 首帧的苹果压缩与旧处理在细纹上的差异	二级	已按规则选 B。LTX 直接使用核对后的首帧	D-CLOSE-03	按 §2.4 比对时发现	D-MEDIA-01 §2.6 首图评审、review/LTX/index.html。D-CLOSE-03 §1 软件往返最大差 4，A 纹理误差比 1.2093，四组三路实片在 review/LTX/index.html	对照旧处理、苹果压缩和不压缩的成片后确认首图策略
+R079	原位视频漏计	三级	已实现。普通包通过	D-CLOSE-03	D-CLOSE-03 N1	D-CLOSE-03 §6。普通包通过。qa-models-two、externalVideoPackCountsOnceWithoutGrantingDeletion。	设置按安装计数，执行文件不重复计数，不新增删除权限。
+R080	模型卡悬停框	三级	已实现。源码与构建	D-CLOSE-03	D-CLOSE-03 N2	D-CLOSE-03 §6。源码与构建。SharedModelLibraryCard，缺普通包悬停前后定点对照。	悬停覆盖卡片轮廓。
+R081	询问时背景高亮	三级	已实现。源码与构建	D-CLOSE-03	D-CLOSE-03 N3	D-CLOSE-03 §6。源码与构建。DualWorkbenchView、SharedModelLibraryCard。普通包见 qa-ltxfull-ask，未覆盖每种询问的指针移动。	自绘询问出现时阻断后层卡片悬停。
+R082	准备标签	三级	已实现。源码与构建	D-CLOSE-03	D-CLOSE-03 N4	D-CLOSE-03 §6。源码与构建。WorkflowCanvasView，未逐状态量取像素。	胶囊左右各留 8 pt。
+R083	模型文件检查提示	三级	已实现。普通包通过	D-CLOSE-03	D-CLOSE-03 N5	D-CLOSE-03 §6。普通包通过。qa-checking-H3、qa-checking-LTX。	进度旁显示检查阶段。
+R084	首尾帧文件用途	三级	已实现。普通包首帧通过，见 qa-ltx-first	D-CLOSE-03	D-CLOSE-03 N6	D-CLOSE-03 §6。普通包首帧通过，见 qa-ltx-first。尾帧分支查 QuickMaterialComposer，未另跑双图。	文件名前按用途加首帧、尾帧。
+R085	资源库双标题	三级	已实现。普通包核对	D-CLOSE-03	D-CLOSE-03 N7	D-CLOSE-03 §6。普通包核对。qa-{zh,en}-{light,dark}-global-library，其他分支保留原语义。	节点分支移除重复内标题。
+R086	资源库搜索提示	三级	已实现。普通包核对搜索框，见同组资源库图	D-CLOSE-03	D-CLOSE-03 N8	D-CLOSE-03 §6。普通包核对搜索框，见同组资源库图。说明经 SharedLibraryBrowser 核对，未单独抓取悬停气泡。	短提示，原说明移到悬停。
+R087	项目文件重复关闭按钮	三级	已实现。普通包核对	D-CLOSE-03	D-CLOSE-03 N9	D-CLOSE-03 §6。普通包核对。qa-{zh,en}-{light,dark}-project，退出与重开正常。	去掉额外文字按钮，保留窗口关闭入口。
+R088	空值详情	三级	已实现。源码与构建	D-CLOSE-03	D-CLOSE-03 N10	D-CLOSE-03 §6。源码与构建。SharedAssetMetadataPanel，未覆盖不同媒体的每个空字段。	没有值的元数据行不显示，保留有值行。
+R089	右栏标题对齐	三级	已实现。普通包实图	D-CLOSE-03	D-CLOSE-03 N11	D-CLOSE-03 §6。普通包实图。qa-{zh,en}-{light,dark}-workflow，未在所有栏宽量取。	标题与下方内容共用左边界。
+R090	关于页版本与声明	三级	已实现。普通包通过	D-CLOSE-03	D-CLOSE-03 N12	D-CLOSE-03 §6。普通包通过。qa-{zh,en}-{light,dark}-{about,notices}，打开已有窗口。	显示版本和第三方声明入口，保持支持入口。
+R091	无音频模型引导	三级	已实现。普通包通过	D-CLOSE-03	D-CLOSE-03 N13	D-CLOSE-03 §6。普通包通过。qa-en-light-audio-ready、其他三组 audio。	无模型时提示从模型开始。
+R092	收录询问标题和按钮	三级	已实现。源码和双语资源核对	D-CLOSE-03	D-CLOSE-03 N14	D-CLOSE-03 §6。源码和双语资源核对。QuickGenerationView.swift:1297–1312 在已有收录询问内用 quick.collect.title 和 quick.collect.add。两次实际保存见 qa-h3-save、qa-ltx-save，直接保存未验证此弹窗。	标题与单目标按钮使用指定中英文，保留原有目标和确认规则。
+U1	WAV 写入合并	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U1	D-MEDIA-01 §3，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U2	WAV 检查合并	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U2	D-MEDIA-01 §3，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U3	PNG 编码共用	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U3	D-MEDIA-01 §3，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U5	解释器和同版本依赖复用	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U5	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U6	Torch 与首次准备依赖	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U6	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U7	pip、Tcl/Tk 等裁剪	后续	1.0 之后	D-CLOSE-03	D-MEDIA-01 U7	D-MEDIA-01 §4，D-CLOSE-03 §11	按原建议单独验证，不在本轮调整
+U8	ACE 读取参考音频与运行依赖	后续	保留	D-CLOSE-03	D-MEDIA-01 U8	D-MEDIA-01 §4，D-CLOSE-03 §11	保留 soundfile、libsndfile 和 frozendict
