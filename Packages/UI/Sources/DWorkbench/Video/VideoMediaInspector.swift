@@ -167,7 +167,7 @@ public enum VideoMediaInspector {
             guard let description = descriptions.first,
                   frame.isNumeric, frame > .zero, frame.value <= Int32.max,
                   duration.isNumeric, duration > .zero else {
-                throw findings.variableRate(.invalid("需要明确恒定帧时钟", presentationCode: "media.video.invalid.constantFrameClockRequired"))
+                throw findings.unsupported ?? .invalid("需要明确恒定帧时钟", presentationCode: "media.video.invalid.constantFrameClockRequired")
             }
             let dimensions = CMVideoFormatDescriptionGetDimensions(description)
             let count = duration.seconds / frame.seconds
@@ -617,7 +617,9 @@ struct VideoImportFindings {
     init(transform: CGAffineTransform, start: CMTime, codecs: [FourCharCode]) {
         self.start = start
         if transform != .identity {
-            arguments["videoImportRotation"] = String(describing: transform)
+            // A nonidentity translation/scale alone is not evidence of rotation.
+            let rotated = transform.b != 0 || transform.c != 0 || (transform.a < 0 && transform.d < 0)
+            arguments[rotated ? "videoImportRotation" : "videoImportTransform"] = String(describing: transform)
         }
         if start.isNumeric, start != .zero {
             arguments["videoImportStart"] = "\(start.value)/\(start.timescale)"
@@ -642,7 +644,7 @@ struct VideoImportFindings {
     }
 
     var unsupported: VideoInspectionError? {
-        if arguments["videoImportRotation"] != nil {
+        if arguments["videoImportRotation"] != nil || arguments["videoImportTransform"] != nil {
             return .invalid("视频轨方向变换必须为恒等变换", presentationCode: "media.video.invalid.videoTransformMustBeIdentity", arguments: arguments)
         }
         if arguments["videoImportCodec"] != nil {

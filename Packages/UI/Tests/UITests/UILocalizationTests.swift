@@ -284,10 +284,23 @@ struct UILocalizationTests {
         defer { settings.removePersistentDomain(forName: suite) }
         settings.set(["en"], forKey: "AppleLanguages")
         let store = UILanguageStore(settings: settings, preferredLanguages: ["zh-CN"], appLanguageDomain: suite)
-        for choice in ["en", "zh-Hans", UILanguageStore.systemIdentifier] {
+        for choice in ["en", UILanguageStore.systemIdentifier] {
             try store.select(choice)
             #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])
         }
+    }
+
+    @Test func priorMenuLanguageRestoredAfterExplicitSwitchAndReopen() throws {
+        let suite = "D.UILocalization.Preserve.\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: suite))
+        defer { settings.removePersistentDomain(forName: suite) }
+        settings.set(["zh-Hans", "fr"], forKey: "AppleLanguages")
+        let store = UILanguageStore(settings: settings, appLanguageDomain: suite)
+        try store.select("en")
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])
+        let reopened = UILanguageStore(settings: settings, appLanguageDomain: suite)
+        try reopened.select(UILanguageStore.systemIdentifier)
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["zh-Hans", "fr"])
     }
 
     @Test func externalChangeRevokesOwnershipBeforeAnotherSelectionOrWithdrawal() throws {
@@ -297,8 +310,10 @@ struct UILocalizationTests {
         let store = UILanguageStore(settings: settings, preferredLanguages: ["en"], appLanguageDomain: suite)
         try store.select("en")
         settings.set(["en", "fr"], forKey: "AppleLanguages")
-        try store.select("zh-Hans")
+        let reopened = UILanguageStore(settings: settings, appLanguageDomain: suite)
         #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en", "fr"])
+        try reopened.select("zh-Hans")
+        #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["zh-Hans"])
         settings.set(["en"], forKey: "AppleLanguages")
         try store.select(UILanguageStore.systemIdentifier)
         #expect(settings.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["en"])

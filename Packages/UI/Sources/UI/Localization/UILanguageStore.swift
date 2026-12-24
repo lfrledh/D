@@ -69,6 +69,7 @@ public final class UILanguageStore {
     public static let systemIdentifier = "system"
     static let selectionDefaultsKey = "D.UILanguage.Selection"
     private static let appLanguagesKey = "AppleLanguages"
+    private static let priorLanguagesKey = "D.UILanguage.PreviousAppleLanguages"
     private static let ownedLanguagesKey = "D.UILanguage.OwnedAppleLanguages"
 
     public private(set) var selection: String
@@ -186,9 +187,11 @@ public final class UILanguageStore {
         // After relaunch Locale can include our override. Bypass only that value,
         // keeping any independently configured macOS app language in effect.
         if let settings, let domain, domain == Bundle.main.bundleIdentifier,
-           let local = settings.persistentDomain(forName: domain), ownsAppLanguages(in: local),
-           let global = settings.persistentDomain(forName: UserDefaults.globalDomain)?[appLanguagesKey] as? [String] {
-            return global
+           let local = settings.persistentDomain(forName: domain), ownsAppLanguages(in: local) {
+            if let prior = local[priorLanguagesKey] as? [String] { return prior }
+            if let global = settings.persistentDomain(forName: UserDefaults.globalDomain)?[appLanguagesKey] as? [String] {
+                return global
+            }
         }
         return Locale.preferredLanguages
     }
@@ -206,16 +209,34 @@ public final class UILanguageStore {
         let owned = marker as? [String]
         let matches = Self.ownsAppLanguages(in: domain)
         if selection == Self.systemIdentifier {
-            if matches { settings.removeObject(forKey: Self.appLanguagesKey) }
+            if matches {
+                if let prior = domain[Self.priorLanguagesKey] as? [String] {
+                    settings.set(prior, forKey: Self.appLanguagesKey)
+                } else {
+                    settings.removeObject(forKey: Self.appLanguagesKey)
+                }
+            }
             if marker != nil { settings.removeObject(forKey: Self.ownedLanguagesKey) }
+            if domain[Self.priorLanguagesKey] != nil { settings.removeObject(forKey: Self.priorLanguagesKey) }
             return
         }
 
-        // An empty marker records lost ownership, including an external removal.
-        // Never replay the saved selection over that change on a later launch.
-        if !matches && (current != nil || (onLaunch && marker != nil)) {
-            if owned != [] { settings.set([String](), forKey: Self.ownedLanguagesKey) }
-            return
+        if !matches {
+            // Relaunch never overrides an external change. An explicit choice
+            // temporarily supersedes the prior app-only preference, if any.
+            if domain[Self.priorLanguagesKey] != nil { settings.removeObject(forKey: Self.priorLanguagesKey) }
+            if onLaunch && (current != nil || marker != nil) {
+                if owned != [] { settings.set([String](), forKey: Self.ownedLanguagesKey) }
+                return
+            }
+            if let current {
+                guard let original = current as? [String] else { return }
+                if original == [selection] {
+                    settings.set([String](), forKey: Self.ownedLanguagesKey)
+                    return
+                }
+                settings.set(original, forKey: Self.priorLanguagesKey)
+            }
         }
         if matches && owned == [selection] { return }
         settings.set([selection], forKey: Self.appLanguagesKey)

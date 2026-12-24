@@ -1798,8 +1798,9 @@ public struct WorkflowCanvasView: View {
                 let error = controller.errorCode.map { workflowText(languageStore, $0, fallback: rawError, arguments: controller.errorArguments ?? [:]) }
                     ?? workflowRecoveryErrorText(rawError, runs: controller.runs, language: languageStore)
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(error, systemImage: "exclamationmark.triangle.fill").lineLimit(2)
-                    if let video = VideoImportDiagnostic(controller.errorCode, controller.errorArguments ?? [:]) {
+                    let diagnostic = VideoImportDiagnostic(controller.errorCode, controller.errorArguments ?? [:])
+                    Label(error, systemImage: "exclamationmark.triangle.fill").lineLimit(diagnostic == nil ? 2 : nil)
+                    if let video = diagnostic {
                         video.technicalInformation(languageStore)
                     } else if controller.errorCode != nil {
                         DisclosureGroup(consistencyText(languageStore, "error.original")) {

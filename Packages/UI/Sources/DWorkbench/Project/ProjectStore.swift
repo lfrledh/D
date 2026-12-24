@@ -3866,6 +3866,12 @@ extension ProjectStore {
                   asset.mediaType == known[ref.assetID]?.mediaType else {
                 throw WorkflowIssue("流程资产身份或媒体类型不合法。", code: "project.failure.workflowAssetIdentityOrTypeInvalid")
             }
+            // Imported video has no generation recipe. Recheck recorded output
+            // contracts without requiring the original model installation.
+            if let metadata = asset.metadata.video, let request = record.request,
+               case .video(let video) = request.input {
+                try metadata.validate(matching: video)
+            }
             if let metadata = asset.metadata.audio, asset.relativePath.hasPrefix("WorkflowAssets/") {
                 var policy: AudioInspectionPolicy = asset.role == .original ? .workflowOriginal : .generated
                 if let request = record.request, case .audio(let audio) = request.input, audio.ace != nil {
@@ -5554,7 +5560,11 @@ extension ProjectStore {
             if ref.kind == .video {
                 let staged = try store.stageWorkflowMedia(data, assetID: ref.assetID, suffix: "mp4", limit: 512 * 1_024 * 1_024,
                                                     collection: staging)
-                verifiedVideo = try await VideoMediaInspector.inspectImported(at: staged)
+                if let request = snapshot.record.request, case .video(let video) = request.input {
+                    verifiedVideo = try await VideoMediaInspector.inspect(at: staged, expected: video)
+                } else {
+                    verifiedVideo = try await VideoMediaInspector.inspectImported(at: staged)
+                }
             }
             // Actor awaits above allow another publication. Recheck provenance immediately
             // before synchronous commit; same media bytes do not imply the same source/version.

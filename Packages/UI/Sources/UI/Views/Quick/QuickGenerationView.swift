@@ -1299,14 +1299,15 @@ struct QuickGenerationView: View {
             let scope = media ? workflowText(language, "quick.collect.mediaScope",
                 arguments: ["project": hasOther ? otherManifest?.name ?? original.name : original.name])
                 : workflowText(language, "quick.collect.scope")
-            panel.informativeText = workflowText(language, "quick.collect.choose") +
-                (hasOther || media ? "\n\n" + scope : "")
+            let quickName = workflowText(language, "common.term.quickGeneration")
+            let sourceName = original.name == quickName ? quickName :
+                workflowText(language, "quick.collect.quick", arguments: ["project": original.name])
             if hasOther, let otherManifest {
+                panel.informativeText = workflowText(language, "quick.collect.choose") + "\n\n" + scope
                 panel.addButton(withTitle: workflowText(language, "quick.collect.project", arguments: ["project": otherManifest.name]))
-                let quickName = workflowText(language, "common.term.quickGeneration")
-                panel.addButton(withTitle: original.name == quickName ? quickName :
-                    workflowText(language, "quick.collect.quick", arguments: ["project": original.name]))
+                panel.addButton(withTitle: sourceName)
             } else {
+                panel.informativeText = media ? scope : sourceName
                 panel.addButton(withTitle: workflowText(language, "quick.collect.add"))
             }
             panel.addButton(withTitle: workflowText(language, "common.action.cancelPanel"))
