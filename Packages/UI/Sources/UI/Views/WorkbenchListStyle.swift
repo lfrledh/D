@@ -22,6 +22,8 @@ private struct WorkbenchListStyle: ViewModifier {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.workbenchListHighlight, highlight)
+            .onAppear { highlight.show() }
+            .onDisappear { highlight.hide() }
     }
 }
 
@@ -59,36 +61,52 @@ private extension EnvironmentValues {
     @Entry var workbenchListHighlight: ListHighlight?
 }
 
-// All visible rows share one saved style. Recycling a single row must not
-// restore the blue highlight while other rows are still on screen.
+// AppKit reloads every row when the selection style changes. The list owns
+// this override, never the rows recycled during that reload (even the last one).
 @MainActor private final class ListHighlight {
     private weak var table: NSTableView?
-    private var original: NSTableView.SelectionHighlightStyle = .regular
-    private var rows = Set<ObjectIdentifier>()
+    private var original: NSTableView.SelectionHighlightStyle?
+    private var visible = false
+    private var scheduled = false
 
-    func attach(_ row: NSView, to target: NSTableView) {
+    func show() {
+        visible = true
+        scheduleUpdate()
+    }
+
+    func hide() {
+        visible = false
+        restore()
+    }
+
+    func found(_ target: NSTableView) {
         if table !== target {
             restore()
             table = target
-            original = target.selectionHighlightStyle
         }
-        rows.insert(ObjectIdentifier(row))
-        if target.selectionHighlightStyle != .none {
-            target.selectionHighlightStyle = .none
-        }
+        if target.selectionHighlightStyle != .none { scheduleUpdate() }
     }
 
-    func detach(_ row: NSView) {
-        rows.remove(ObjectIdentifier(row))
-        if rows.isEmpty { restore() }
+    private func scheduleUpdate() {
+        guard visible, !scheduled else { return }
+        scheduled = true
+        // Do not purge row views inside AppKit's addSubview / setWindow.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            scheduled = false
+            guard visible, let table, table.window != nil,
+                  table.selectionHighlightStyle != .none else { return }
+            original = table.selectionHighlightStyle
+            table.selectionHighlightStyle = .none
+        }
     }
 
     private func restore() {
-        if let table, table.selectionHighlightStyle == .none {
-            table.selectionHighlightStyle = original
+        let previous = original
+        original = nil
+        if let table, let previous, table.selectionHighlightStyle == .none {
+            table.selectionHighlightStyle = previous
         }
-        table = nil
-        rows.removeAll()
     }
 }
 
@@ -100,12 +118,7 @@ private struct ListRowMarker: NSViewRepresentable {
     static func dismantleNSView(_ view: Marker, coordinator: Void) { view.highlight = nil }
 
     final class Marker: NSView {
-        var highlight: ListHighlight? {
-            didSet {
-                if oldValue !== highlight { oldValue?.detach(self) }
-                synchronize()
-            }
-        }
+        weak var highlight: ListHighlight? { didSet { synchronize() } }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
@@ -118,11 +131,8 @@ private struct ListRowMarker: NSViewRepresentable {
             // Never cross a scroll boundary to reach a containing list.
             let container = sequence(first: self as NSView, next: \.superview)
                 .first { $0 is NSTableView || $0 is NSScrollView }
-            guard window != nil, let table = container as? NSTableView else {
-                highlight.detach(self)
-                return
-            }
-            highlight.attach(self, to: table)
+            guard window != nil, let table = container as? NSTableView else { return }
+            highlight.found(table)
         }
     }
 }

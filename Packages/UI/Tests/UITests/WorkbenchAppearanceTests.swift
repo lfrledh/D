@@ -7,6 +7,36 @@ import Testing
 
 @Suite("Workbench appearance preferences")
 @MainActor struct WorkbenchAppearanceTests {
+    @Test func singleSelectedListRowSurvivesNativeStyleReload() async throws {
+        let host = NSHostingView(rootView: List(selection: .constant(Int?.some(1))) {
+            Text("One").tag(1).workbenchListRow(selected: true)
+        }.workbenchListStyle().frame(width: 300, height: 200))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.contentView = nil; window.close() }
+        func findTable(_ parent: NSView) -> NSTableView? {
+            if let table = parent as? NSTableView { return table }
+            for child in parent.subviews {
+                if let table = findTable(child) { return table }
+            }
+            return nil
+        }
+        for _ in 0..<2 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            let table = try #require(findTable(host))
+            #expect(table.selectionHighlightStyle == .none)
+            #expect(table.selectedRow == 0)
+            let row = try #require(table.rowView(atRow: 0, makeIfNecessary: false))
+            #expect(row.window === window)
+            #expect(!row.visibleRect.isEmpty)
+            table.reloadData()
+        }
+    }
+
     @Test func legacyClarityDoesNotSelectAnotherTint() {
         for strength in [0.0, 0.275, 0.55, 0.775, 1.0] {
             var preferences = ChatDisplayPreferences()
