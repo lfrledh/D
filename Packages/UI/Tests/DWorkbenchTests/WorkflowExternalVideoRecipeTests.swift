@@ -38,6 +38,21 @@ struct WorkflowExternalVideoRecipeTests {
         }
     }
 
+    @Test func longerVideoDefaultsDoNotReplaceSavedFrameCounts() throws {
+        for profile in ExternalVideoExecutionProfile.allCases {
+            let recipe = WorkflowVideoRecipe(profile: profile)
+            let definition = try #require(WorkflowRegistry.standard.operation(recipe.operationID)?.definition)
+            var node = definition.makeNode()
+            let fresh = try recipe.request(node: node, prompt: "same", seed: 42)
+            #expect(fresh.frameCount == (profile == .h3BF16Full ? 56 : 49))
+            let oldCount = profile == .h3BF16Full ? 22 : 9
+            node.parameters["frameCount"] = .integer(oldCount)
+            let decoded = try JSONDecoder().decode(WorkflowNode.self, from: JSONEncoder().encode(node))
+            let saved = try recipe.request(node: decoded, prompt: "same", seed: 42)
+            #expect(saved.frameCount == oldCount)
+        }
+    }
+
     @Test func newVideoRecipesFollowGlobalChoiceButFrozenLegacyValuesRemainExplicit() throws {
         for profile in ExternalVideoExecutionProfile.allCases {
             let recipe = WorkflowVideoRecipe(profile: profile)

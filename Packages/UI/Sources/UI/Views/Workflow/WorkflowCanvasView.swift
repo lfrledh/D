@@ -1505,15 +1505,17 @@ public struct WorkflowCanvasView: View {
     private var pendingCalls: [WorkflowPlanCallRecord] {
         controller.runs.flatMap(WorkflowWorkspacePanels.records).filter { $0.step.status == .waiting }
     }
-    private var dockSummary: String {
+    private func runningSummary(fallback: String) -> String {
         if controller.activePresentationRun?.status == .cancelling { return dockText("cancelling") }
+        if controller.isSaving { return workflowText(languageStore, "workflow.status.savingNow") }
         if let pending = controller.pausePendingPresentation {
             return workflowProgressText(.init(pending), language: languageStore)
         }
-        if controller.isRunning {
-            return controller.progressPresentation.map { workflowProgressText($0, language: languageStore) }
-                ?? (controller.progressMessage.isEmpty ? dockText("running") : workflowRecoveryProgressText(controller.progressMessage, language: languageStore))
-        }
+        return controller.progressPresentation.map { workflowProgressText($0, language: languageStore) }
+            ?? (controller.progressMessage.isEmpty ? fallback : workflowRecoveryProgressText(controller.progressMessage, language: languageStore))
+    }
+    private var dockSummary: String {
+        if controller.isRunning { return runningSummary(fallback: dockText("running")) }
         if controller.hasPendingSaves { return controller.hasSaveFailure ? workflowText(languageStore, "workflow.save.failed") : dockText("savePending") }
         let pausedQueues = WorkflowDockRecovery.pausedQueues(controller)
         if let stage = pausedQueues.first {
@@ -1543,7 +1545,7 @@ public struct WorkflowCanvasView: View {
     private var runDock: some View {
         HStack(spacing: WorkbenchDesign.Space.compactInset) {
             Text(dockSummary).font(.system(size: WorkbenchDesign.Font.caption)).foregroundStyle(.secondary).lineLimit(1)
-                .help(controller.progressPresentation?.code == "phase.lowMemoryExecution" ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
+                .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : dockSummary)
                 .padding(.trailing, WorkbenchDesign.Space.iconLabelGap).layoutPriority(-1)
                 .accessibilityIdentifier("workflow-run-summary")
             dockMainAction.fixedSize(horizontal: true, vertical: false)
@@ -1783,10 +1785,8 @@ public struct WorkflowCanvasView: View {
                 Text(workflowText(languageStore, "workflow.status.savingNow"))
             } else if controller.isRunning {
                 ProgressView().controlSize(.small)
-                Text(controller.pausePendingPresentation.map { workflowProgressText(.init($0), language: languageStore) } ?? (controller.progressMessage.isEmpty && controller.progressPresentation == nil
-                     ? workflowText(languageStore, "workflow.status.runningNow")
-                     : controller.progressPresentation.map { workflowProgressText($0, language: languageStore) } ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)))
-                    .help(controller.progressPresentation?.code == "phase.lowMemoryExecution" ? workflowText(languageStore, "memory.runningHelp") : "")
+                Text(runningSummary(fallback: workflowText(languageStore, "workflow.status.runningNow")))
+                    .help(controller.progressPresentation?.showsLowMemory == true ? workflowText(languageStore, "memory.runningHelp") : "")
             } else if !controller.progressMessage.isEmpty || controller.progressPresentation != nil {
                 Text(controller.progressPresentation.map { workflowProgressText($0, language: languageStore) } ?? workflowRecoveryProgressText(controller.progressMessage, language: languageStore)).foregroundStyle(.secondary)
             }
@@ -2077,6 +2077,7 @@ func workflowModelPreferenceRows(owner: ProjectSession, operation: String, quick
 
 private struct WorkflowNodeInspector: View {
     @State private var samplingFocus = QwenSamplingFocus()
+    @State private var videoFieldText: [String: String] = [:]
     let controller: WorkflowController
     var metadata: SharedLibraryStore? = nil
     var filterInspector: WorkflowFilterInspectorProjection? = nil
@@ -2174,6 +2175,7 @@ private struct WorkflowNodeInspector: View {
         }
         .environment(\.workbenchMenuContext, "inspector:\(ObjectIdentifier(controller)):\(controller.projectID):\(controller.projectInstanceID):\(controller.bodyPath):\(controller.rootGraph?.revision.uuidString ?? "none"):\(controller.graph?.id.uuidString ?? "none"):\(controller.graph?.revision.uuidString ?? "none"):\(node?.id.uuidString ?? "none"):\(resultRunID):\(resultRecord?.id):\(resultRecord?.address)")
         .accessibilityIdentifier("workflow-inspector")
+        .onChange(of: node?.id) { _, _ in videoFieldText.removeAll() }
         .workbenchSheet(item: $scopePresentation, title: workflowText(languageStore, "childPanel.name.scope")) { request in
             WorkflowScopePanel(controller: controller, graphID: request.graphID, revision: request.revision, nodeID: request.nodeID, initialMode: request.mode).workbenchPresentation()
         }
@@ -2541,6 +2543,8 @@ private struct WorkflowNodeInspector: View {
     @ViewBuilder private func fieldEditor(_ field: WorkflowFieldDefinition, node: WorkflowNode,
                                           definition: WorkflowOperationDefinition, model: WorkflowInspectorModel) -> some View {
         WorkflowFieldEditor(field: field, operationID: node.operationID, nodeID: node.id, pendingTextFocus: $pendingTextFocus,
+            timingText: WorkflowVideoRecipe.isTimingField(field.id, operationID: node.operationID)
+                ? $videoFieldText[field.id] : nil,
             modelIdentity: model.identity,
             value: WorkflowParameterPresentation.value(field, node: node),
             readOnly: readOnly || !controller.canEditCanvas,
@@ -2551,6 +2555,10 @@ private struct WorkflowNodeInspector: View {
             })
             .qwenSamplingField(field, operationID: node.operationID, owner: node.id.uuidString, focus: samplingFocus)
         QwenBudgetDescription(node: node, field: field)
+        // The graph can reject an intermediate integer (e.g. a partial H3 frame count).
+        if field.id == "frameCount", videoFieldText.allSatisfy({ Int($0.value) == node.parameters[$0.key]?.integer }) {
+            VideoDurationDescription(node: node, raw: videoFieldText)
+        }
     }
 
     @ViewBuilder
@@ -2892,6 +2900,7 @@ private struct WorkflowFieldEditor: View {
     let nodeID: UUID
     @Binding var pendingTextFocus: UUID?
     @FocusState private var editingText: Bool
+    let timingText: Binding<String?>?
     let modelIdentity: String?
     let value: WorkflowScalar
     let readOnly: Bool
@@ -2941,7 +2950,30 @@ private struct WorkflowFieldEditor: View {
                 TextField(title, text: textBinding).disabled(readOnly)
             }
         case .integer:
-            TextField(title, value: integerBinding, format: .number).disabled(readOnly)
+            if let timingText {
+                // A formatted integer binding alone cannot report cleared or unfinished input.
+                TextField(title, text: Binding(
+                    get: { timingText.wrappedValue ?? value.integer.map { String($0) } ?? "" },
+                    set: { text in
+                        timingText.wrappedValue = text
+                        if let number = Int(text) { onChange(.integer(number)) }
+                    }
+                ))
+                .disabled(readOnly)
+                .focused($editingText)
+                .onSubmit { timingText.wrappedValue = nil }
+                .onChange(of: editingText) { _, focused in
+                    if !focused { timingText.wrappedValue = nil }
+                }
+                .onChange(of: value) { _, updated in
+                    if let text = timingText.wrappedValue, Int(text) != updated.integer {
+                        timingText.wrappedValue = nil
+                    }
+                }
+                .id(nodeID)
+            } else {
+                TextField(title, value: integerBinding, format: .number).disabled(readOnly)
+            }
         case .decimal:
             TextField(title, value: decimalBinding, format: .number).disabled(readOnly)
         case .flag:
@@ -4074,7 +4106,20 @@ enum WorkflowCanvasPresentation {
     }
 }
 
+private extension WorkflowProgressMessage {
+    var showsLowMemory: Bool { code == "phase.lowMemoryExecution" || code == "lowMemorySteps" }
+}
+
 @MainActor func workflowProgressText(_ message: WorkflowProgressMessage, language: UILanguageStore?) -> String {
+    switch message.code {
+    case "videoLoading": return workspaceText(language, "phase.loadingModel")
+    case "videoDecoding": return workflowText(language, "workflow.progress.videoDecoding")
+    case "videoWriting": return workflowText(language, "workflow.progress.videoWriting")
+    case "steps": return message.steps ?? workspaceText(language, "phase.running")
+    case "lowMemorySteps":
+        return QuickRunStatus.lowMemory(workspaceText(language, "phase.lowMemoryExecution"), progress: message.steps ?? "")
+    default: break
+    }
     if message.code.hasPrefix("phase.") { return workspaceText(language, message.code) }
     return workflowText(language, "workflow.progress." + message.code, arguments: message.arguments)
 }

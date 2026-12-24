@@ -1174,6 +1174,7 @@
     "workflow.musicCapabilities.optionalNotes": "When both notes and harmony are absent, note conditioning is unconstrained. With no harmony, an explicitly empty note list sends all-pitches-OFF conditioning rather than omitting conditioning, but does not promise silence. Connected harmony is still merged with note conditioning.",
     "workflow.musicCapabilities.output": "Output is limited to stereo 48 kHz WAV up to 16 seconds.",
     "workflow.musicCapabilities.sampling": "Fixed sampling: temperature 1.3, Top-k 40, MusicCoCa CFG 3, and notes/drums CFG 1.",
+    "workflow.video.duration": "About {seconds} s",
     "workflow.videoPresets.title": "Video Parameter Presets",
     "workflow.videoPresets.connectivity.title": "Connectivity Check",
     "workflow.videoPresets.connectivity.detail": "256×256 · 17 frames · 16 fps · 4 steps · CFG 5 · shift 5",
@@ -8059,6 +8060,15 @@
     "quick.draftArchive.effectBatch": "Other drafts, project files and history stay here. Removal cannot be undone. Restore each backup as a separate project.",
     "quick.draftArchive.removeBatch": "Remove Listed Drafts",
     "quick.draftArchive.filesOnly": "Draft exceeds 16 MiB. Recovery files saved.",
-    "quick.draftArchive.filesDetail": "All drafts remain. Oversized edits are still unsaved in this project. Keep this package. Recovery/quick-draft.json holds the full text, settings and inputs. Common text fields also have TXT files. Attachments are included. Restoring the package will not reopen this draft. In the model menu, choose “Edit a Draft to Reduce Record Size”, shorten the text and retry saving."
+    "quick.draftArchive.filesDetail": "All drafts remain. Oversized edits are still unsaved in this project. Keep this package. Recovery/quick-draft.json holds the full text, settings and inputs. Common text fields also have TXT files. Attachments are included. Restoring the package will not reopen this draft. In the model menu, choose “Edit a Draft to Reduce Record Size”, shorten the text and retry saving.",
+    "workflow.progress.videoDecoding": "Decoding picture and sound",
+    "workflow.progress.videoWriting": "Writing video file",
+    "workflow.progress.quick.video": "Generating video",
+    "workflow.progress.quick.image": "Generating image",
+    "workflow.progress.quick.audio": "Generating audio",
+    "workflow.progress.quick.text": "Generating text",
+    "workflow.progress.quick.videoSteps": "Generating video · {completed}/{total}",
+    "workflow.progress.quick.imageSteps": "Generating image · {completed}/{total}",
+    "workflow.progress.quick.audioSteps": "Generating audio · {completed}/{total}"
   }
 }

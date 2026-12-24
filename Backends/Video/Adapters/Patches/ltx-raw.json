@@ -8,8 +8,8 @@
     "ltx25-gemma4-streaming.json",
     "ltx23-gemma3-streaming.json"
   ],
-  "scope": "D-MEDIA-01: prepared PNG with explicit CRF 0, streaming RGB24 (conv and diffusion), optional interleaved stereo s16le at 48 kHz.",
-  "patch_sha256": "fadb7aaec1c4dae3dda3295fc14db51c6dff40b0e6fc027354872732c2ad8e25",
+  "scope": "D-MEDIA-01: prepared PNG with explicit CRF 0, streaming RGB24 (conv and diffusion), optional interleaved stereo s16le at 48 kHz. D-CLOSE-03: optional one-stage completion hook after joint Euler materialization and decode-start hook for 2.3 and 2.5.",
+  "patch_sha256": "c559d648b702e74622e3030ae219035fe2ba6b9d7b19f0e0b07703f88d4df241",
   "files": [
     {
       "path": "packages/ltx-core-mlx/src/ltx_core_mlx/utils/ffmpeg.py",
@@ -54,7 +54,17 @@
     {
       "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/cli.py",
       "before_sha256": "05befd15f983b131a0163140787e163a25665278c8e249a9a56f34f0132e43ee",
-      "after_sha256": "dd37782d34c26cc45a2545f2435a57eb1290030b8c38f7c509bde48322628302"
+      "after_sha256": "317d2670ed5d4b648ad890dec0fcc85f051960c0195be2c1833b8037cc9d364f"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/ti2vid_one_stage.py",
+      "before_sha256": "db6a6b79854186e43f52bddce64e12024bce23f1384d44e25de49b75bb4afc11",
+      "after_sha256": "5de34dfab0aadbe6cb025745d023c62a3ef595bf0c79b309468838d0945a6984"
+    },
+    {
+      "path": "packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/samplers.py",
+      "before_sha256": "dcf5d61d4b21d7956140b51e4072facebc78da6e9964e0cca35067b792807755",
+      "after_sha256": "2aad8d403abb66f06f318f970eb81eb80d8eb617894cbd940317cbc0cbc2c881"
     }
   ]
 }

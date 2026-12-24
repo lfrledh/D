@@ -63,7 +63,7 @@
  		h3_real_dit_schedule_test h3_real_dit_test h3_semantic_dit_test \
 --- a/main.c
 +++ b/main.c
-@@ -1,7 +1,5 @@
+@@ -1,26 +1,25 @@
  #include "h3.h"
 -#include "h3_cli.h"
  #include "h3_host.h"
@@ -71,7 +71,14 @@
  
  #include <errno.h>
  #include <getopt.h>
-@@ -14,13 +12,12 @@
+ #include <inttypes.h>
++#include <limits.h>
+ #include <math.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/stat.h>
++#include <unistd.h>
  
  static void usage(const char *program) {
      fprintf(stderr,
@@ -87,7 +94,7 @@
          "      --width N          Output width (default: 864)\n"
          "      --height N         Output height (default: 480)\n"
          "      --render-width N   Lower internal model width (optional)\n"
-@@ -46,21 +43,12 @@
+@@ -46,21 +45,12 @@
          "      --use-slower-dynamic-fc1-k  Use runtime-bound FC1 K loop\n"
          "      --use-slower-grouped-quantizer  Force 256-thread FC2 quantizer\n"
          "      --seed N           Random seed (default: 42)\n"
@@ -112,7 +119,7 @@
  }
  
  static int parse_int(const char *value, const char *label) {
-@@ -147,10 +135,6 @@
+@@ -147,15 +137,53 @@
      int active;
      int completed;
      int total;
@@ -120,10 +127,57 @@
 -    int display_failed;
 -    const char *frames_dir;
 -    int frame_write_failed;
++    int progress_fd;
++    int requested_steps;
++    int reported_steps;
  } cli_state;
++
++/* D creates the file exclusively. Never open a path from the environment
++ * or write to a pipe, log or unrelated inherited descriptor. */
++static int d_progress_fd(void) {
++    const char *value = getenv("D_VIDEO_PROGRESS_FD");
++    if (!value || !*value) return -1;
++    char *end;
++    long fd = strtol(value, &end, 10);
++    struct stat file, named;
++    if (*end || fd < 3 || fd > INT_MAX ||
++        fstat((int)fd, &file) || !S_ISREG(file.st_mode) ||
++        file.st_nlink != 1 || file.st_size != 0 ||
++        lstat("progress.v1", &named) || named.st_dev != file.st_dev ||
++        named.st_ino != file.st_ino) return -1;
++    return (int)fd;
++}
++
++static void d_progress(cli_state *state, const char *phase, int completed, int total) {
++    int fd = state->progress_fd;
++    if (fd < 0) return;
++    /* CPU Euler reports both end-of-step and start-of-next. Ignore enqueue,
++     * load, preview and VAE substeps, even when their counts happen to match. */
++    if (!strcmp(phase, "denoise") && total == state->requested_steps &&
++        completed == state->reported_steps + 1 && completed <= total) {
++        char line[32];
++        int n = snprintf(line, sizeof(line), "step %d %d\n", completed, total);
++        if (n <= 0 || (size_t)n >= sizeof(line) || write(fd, line, (size_t)n) != n)
++            state->progress_fd = -1;
++        else
++            state->reported_steps = completed;
++    } else if (!strcmp(phase, "audio VAE") && completed == 0 &&
++               state->reported_steps == state->requested_steps) {
++        state->progress_fd = -1;
++        (void)write(fd, "decoding\n", sizeof("decoding\n") - 1);
++    }
++}
  
  static int cli_progress(const char *phase, int completed, int total,
-@@ -168,63 +152,6 @@
+                         void *opaque) {
+     cli_state *state = opaque;
++    int saved_errno = errno;
++    d_progress(state, phase, completed, total);
++    errno = saved_errno;
+     if (!strcmp(state->phase, phase) && state->completed == completed &&
+         state->total == total) return 0;
+     if (strcmp(state->phase, phase)) {
+@@ -168,63 +196,6 @@
      fprintf(stderr, "\r%-25s %4d/%-4d", phase, completed, total);
      if (!state->active) fputc('\n', stderr);
      fflush(stderr);
@@ -187,7 +241,7 @@
      return 0;
  }
  
-@@ -309,17 +236,15 @@
+@@ -309,17 +280,15 @@
      };
      const char *model_dir = NULL;
      const char *prompt = NULL;
@@ -198,7 +252,7 @@
      size_t reference_count = 0;
 -    cli_state cli = {{0}, 0, -1, -1, H3_TERM_NONE, 0, NULL, 0};
 -    int show = 0;
-+    cli_state cli = {{0}, 0, -1, -1};
++    cli_state cli = {.completed = -1, .total = -1, .progress_fd = -1};
      int profile = 0;
      int info = 0;
      int frames_given = 0;
@@ -207,7 +261,7 @@
      int option;
      while ((option = getopt_long(argc, argv, "d:p:o:h", options, NULL)) != -1) {
          switch (option) {
-@@ -393,7 +318,6 @@
+@@ -393,7 +362,6 @@
                  break;
              case OPT_SEED:
                  params.seed = parse_u64(optarg, "seed");
@@ -215,7 +269,7 @@
                  break;
              case OPT_FIRST: params.first_frame = optarg; break;
              case OPT_LAST: params.last_frame = optarg; break;
-@@ -451,14 +375,11 @@
+@@ -451,14 +419,11 @@
                  reference->path = optarg;
                  break;
              }
@@ -234,7 +288,7 @@
              case OPT_PROFILE: profile = 1; break;
              case OPT_INFO: info = 1; break;
              default: usage(argv[0]); return 2;
-@@ -480,11 +401,10 @@
+@@ -480,11 +445,10 @@
      }
      params.references = references;
      params.reference_count = reference_count;
@@ -250,7 +304,7 @@
      }
      if (profile) setenv("H3_PROFILE", "1", 1);
      h3_ctx *ctx = h3_load_dir(model_dir);
-@@ -497,19 +417,6 @@
+@@ -497,19 +461,8 @@
          params.output_path = output;
          params.on_progress = cli_progress;
          params.callback_opaque = &cli;
@@ -267,10 +321,12 @@
 -                params.preview_denoise = 1;
 -            }
 -        }
++        cli.requested_steps = params.steps;
++        cli.progress_fd = d_progress_fd();
          h3_result *result = h3_generate(ctx, prompt, &params);
          if (!result) {
              if (cli.active) fputc('\n', stderr);
-@@ -519,12 +426,6 @@
+@@ -519,12 +472,6 @@
          }
          h3_result_free(result);
          if (output && *output) fprintf(stderr, "h3: wrote %s\n", output);

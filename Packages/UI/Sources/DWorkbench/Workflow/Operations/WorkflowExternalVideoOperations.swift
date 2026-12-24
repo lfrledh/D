@@ -16,7 +16,7 @@ enum WorkflowExternalVideoOperations {
             .init("promptText", "提示", .text(multiline: true), .text("A small boat on a calm lake.")),
             .init("width", "宽（32 的倍数）", .integer, .integer(256)),
             .init("height", "高（32 的倍数）", .integer, .integer(256)),
-            .init("frameCount", h3 ? "帧数（5+17n，至少22）" : "帧数（8n+1）", .integer, .integer(h3 ? 22 : 9)),
+            .init("frameCount", h3 ? "帧数（5+17n，至少22）" : "帧数（8n+1）", .integer, .integer(h3 ? 56 : 49)),
             .init("frameRate", h3 ? "帧率（固定24）" : "帧率", .integer, .integer(24)),
             .init("steps", "步数", .integer, .integer(h3 ? 20 : 30)),
             .init("guidance", h3 ? "引导（固定1）" : "CFG 引导", .decimal, .decimal(h3 ? 1 : 3)),

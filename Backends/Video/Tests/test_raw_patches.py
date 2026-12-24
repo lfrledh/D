@@ -118,6 +118,7 @@ class RawPatchTests(unittest.TestCase):
             self.assertEqual(Path(env["TMPDIR"]), cwd)
             self.assertEqual(cwd.stat().st_mode & 0o077, 0)
             self.check_h3_test_targets(cwd)
+            self.check_h3_progress(cwd)
             for src in cwd.glob("*.c"):
                 self.assertNotRegex(src.read_text(), r"posix_spawn|h3_ffmpeg_|h3_ffprobe_|\bpopen\(")
             vae = (cwd / "h3_video_vae.c").read_text()
@@ -131,6 +132,22 @@ class RawPatchTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 raw.build_h3(archive, VIDEO, output)
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def check_h3_progress(self, cwd):
+        main = (cwd / "main.c").read_text()
+        self.assertIn("params.on_progress = cli_progress;", main)
+        self.assertIn("d_progress(state, phase, completed, total);", main)
+        self.assertIn('fprintf(stderr, "\\r%-25s %4d/%-4d", phase, completed, total);', main)
+        self.assertIn('!strcmp(phase, "denoise") && total == state->requested_steps', main)
+        self.assertIn("completed == state->reported_steps + 1 && completed <= total", main)
+        self.assertIn('!strcmp(phase, "audio VAE") && completed == 0', main)
+        self.assertIn("state->reported_steps == state->requested_steps", main)
+        self.assertIn('lstat("progress.v1", &named)', main)
+        dit = (cwd / "h3_dit.c").read_text().split("int h3_dit_denoise_euler_preview(", 1)[1]
+        self.assertLess(dit.index("h3_euler_velocity_step(\n                     audio_latent"),
+                        dit.index('if (ok) report(progress, progress_opaque, "denoise", step + 1'))
+        self.assertIn('h3_progress_emit(&progress, "audio VAE", 0, 7);\n    if (!h3_audio_vae_decode(',
+                      (cwd / "h3.c").read_text())
 
     def check_h3_test_targets(self, cwd):
         makefile = (cwd / "Makefile").read_text()
@@ -182,8 +199,30 @@ class RawPatchTests(unittest.TestCase):
             source = raw._target(self.root, entry["path"]).read_text()
             ast.parse(source)
             self.assertNotRegex(source, r"subprocess|find_ffmpeg|find_ffprobe|libx264|_ffmpeg_sink")
+        self.check_ltx_progress(self.root / "ltx_pipelines_mlx")
         with self.assertRaises(ValueError):
             raw.apply_ltx(self.root, VIDEO)
+
+    def check_ltx_progress(self, pipeline):
+        cli = (pipeline / "cli.py").read_text()
+        self.assertIn("def main(*, progress=None)", cli)
+        self.assertIn("pipe.generate_and_save(progress=progress, **kwargs)", cli)
+        one = (pipeline / "ti2vid_one_stage.py").read_text()
+        self.assertIn("on_step=self._stepwise_hook(F, H, W)", one)
+        self.assertIn("on_step_completed=progress.step if progress is not None else None", one)
+        self.assertLess(one.index("self._load_decoders()"), one.index("progress.decoding()"))
+        self.assertLess(one.index("progress.decoding()"), one.index("self._decode_and_save_video("))
+        loop = (pipeline / "utils/samplers.py").read_text().split("def guided_denoise_loop(", 1)[1]
+        self.assertIn("mx.eval(video, audio)\n            on_step_completed(index + 1, len(steps))", loop)
+        self.assertEqual(loop.count("_complete_step(step_idx, video_x, audio_x)"), 2)
+        # Reusing both predictions still advances Euler, without a new preview.
+        reuse = loop.index("video_x = euler_step(video_x, last_video_x0")
+        preview = loop.index("on_step(step_idx, len(steps), video_x0, sigma)")
+        self.assertIn("audio_x = euler_step(audio_x, last_audio_x0", loop[reuse:preview])
+        self.assertIn("_complete_step(step_idx, video_x, audio_x)\n            continue", loop[reuse:preview])
+        self.assertLess(preview, loop.index("video_x = euler_step(video_x, video_x0"))
+        self.assertLess(loop.index("audio_x = euler_step(audio_x, audio_x0"),
+                        loop.rindex("_complete_step(step_idx, video_x, audio_x)"))
 
 
 if __name__ == "__main__":

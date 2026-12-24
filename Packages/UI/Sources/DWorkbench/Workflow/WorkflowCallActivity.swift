@@ -6,6 +6,31 @@ public struct WorkflowProgressMessage: Equatable, Sendable {
     public let code: String
     public let arguments: [String: String]
     public init(_ code: String, _ arguments: [String: String] = [:]) { self.code = code; self.arguments = arguments }
+
+    init?(completed: Int, total: Int, candidate: (index: Int, count: Int)? = nil) {
+        guard total > 0, (0...total).contains(completed) else { return nil }
+        var values = ["completed": String(completed), "total": String(total)]
+        if let candidate {
+            values["index"] = String(candidate.index)
+            values["count"] = String(candidate.count)
+        }
+        self.init(candidate == nil ? "steps" : "candidateProgress", values)
+    }
+
+    public var steps: String? {
+        guard ["steps", "lowMemorySteps", "candidateProgress"].contains(code),
+              let completed = arguments["completed"].flatMap(Int.init),
+              let total = arguments["total"].flatMap(Int.init),
+              total > 0, (0...total).contains(completed) else { return nil }
+        return "\(completed)/\(total)"
+    }
+
+    public var isVideoPhase: Bool { ["videoLoading", "videoDecoding", "videoWriting"].contains(code) }
+
+    func applyingMemoryPolicy(_ phase: String) -> Self {
+        guard code == "steps" || code == "lowMemorySteps" else { return self }
+        return .init(phase == "lowMemoryExecution" ? "lowMemorySteps" : "steps", arguments)
+    }
 }
 
 public struct WorkflowCallActivity: Equatable, Sendable {
@@ -49,7 +74,7 @@ public struct WorkflowCallActivity: Equatable, Sendable {
     }
 
     public var stage: String {
-        if finished || phase == "cancelling" || phase == "releasing" { return phase }
+        if finished || phase == "cancelling" || phase == "releasing" || phase == "saving" { return phase }
         if waitingForReleaseID != nil { return "waitingForRelease" }
         if let runtimeState, ["releasing", "cancelling"].contains(runtimeState) { return runtimeState }
         if reasoning { return "reasoning" }
@@ -67,21 +92,35 @@ public struct WorkflowCallActivity: Equatable, Sendable {
             nodeID: context.node.id, modelIdentity: context.node.parameters["modelID"]?.string,
             phase: "preparing", elapsedSeconds: 0, finished: false)
     }
-    func update(requestID: UUID? = nil, phase: String? = nil, progress: String? = nil, message: WorkflowProgressMessage? = nil) {
+    func beginRequest(_ id: UUID, cancelling: Bool = false) {
         guard var value = current, !value.finished else { return }
-        if let requestID, value.requestID != requestID {
-            value.requestID = requestID
-            value.waitingForReleaseID = nil
-            value.runtimeState = nil
-            value.reasoning = false
+        // A pressure retry can reuse the same ID. Start a fresh display even then.
+        value.requestID = id
+        value.phase = cancelling ? "cancelling" : "preparing"
+        value.waitingForReleaseID = nil
+        value.runtimeState = nil
+        value.reasoning = false
+        if value.message?.code != "generatingCandidate" {
+            value.progress = nil
+            value.message = nil
         }
+        current = value
+    }
+    func update(requestID: UUID? = nil, phase: String? = nil, progress: String? = nil, message: WorkflowProgressMessage? = nil) {
+        if let requestID, current?.requestID != requestID { beginRequest(requestID) }
+        guard var value = current, !value.finished else { return }
         if let message, message.code == "generatingCandidate",
            let index = message.arguments["index"].flatMap(Int.init),
            let count = message.arguments["count"].flatMap(Int.init), index > 0, count >= index {
             value.candidateIndex = index
             value.candidateCount = count
+            if requestID == nil { value.requestID = nil }
+            value.phase = "preparing"
+            value.runtimeState = nil
+            value.waitingForReleaseID = nil
         }
         if let phase { value.phase = phase }
+        if message?.code == "savingResult" { value.phase = "saving" }
         if let progress { value.progress = progress; value.message = message }
         if let started {
             let elapsed = started.duration(to: .now).components

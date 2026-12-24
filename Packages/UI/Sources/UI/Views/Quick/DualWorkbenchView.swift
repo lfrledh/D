@@ -1081,6 +1081,7 @@ public struct DualWorkbenchView: View {
                                         } ?? [:])
                                         .id(chat.store.rootURL.standardizedFileURL.path)
                                         .disabled(quickOwnerIsChanging || chat.isDiscarding || chatModel.projectSession.isChangingProject)
+                                    QuickBackgroundStatus(quick: quick)
                                 } else { quickSurface }
                             }
                         } else { quickSurface }

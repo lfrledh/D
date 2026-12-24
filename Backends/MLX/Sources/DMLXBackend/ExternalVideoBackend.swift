@@ -193,6 +193,8 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             throw InferenceFailure.inputIntegrityChanged("Approved video weights changed before loading.")
         }
         let token = UUID(); try await MLXExecutionLease.shared.acquire(token); lease = token
+        try await emit(.videoPhase(.loading))
+        try Task.checkCancellation()
         if let expectedPlan, try planSeal(request).token != expectedPlan.modelIdentityToken {
             throw InferenceFailure.inputIntegrityChanged("Approved video weights changed while waiting for compute.")
         }
@@ -243,15 +245,10 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HOME": run.appendingPathComponent("cache/hf").path,
             "XDG_CACHE_HOME": run.appendingPathComponent("cache").path, "TMPDIR": run.appendingPathComponent("tmp").path,
             "LTX2_GEMMA_MAX_LENGTH": "1024"]
-        let terminal: ExternalVideoProcessResult
-        do {
-            terminal = try await ExternalVideoProcess(executable: configuration.pythonExecutable, arguments: arguments,
-                environment: environment, currentDirectory: retainedAccess?.directory ?? run,
-                timeoutSeconds: configuration.timeoutSeconds, cancellationGraceSeconds: configuration.cancellationGraceSeconds).run()
-        } catch {
-            // Transport throws only before a live process exists.
-            throw error
-        }
+        let process = ExternalVideoProcess(executable: configuration.pythonExecutable, arguments: arguments,
+            environment: environment, currentDirectory: retainedAccess?.directory ?? run,
+            timeoutSeconds: configuration.timeoutSeconds, cancellationGraceSeconds: configuration.cancellationGraceSeconds)
+        let (terminal, emissionFailure) = try await process.reporting(directory: directory, steps: video.steps, emit: emit)
         drained = terminal.fullyDrained
         guard drained else {
             quarantinedProcess = terminal
@@ -278,6 +275,7 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
             try await Task.detached { try await self.validate(expectedPlan, for: request) }.value
         }
         try finishAccessAfterDrain()
+        if let emissionFailure { throw emissionFailure }
         switch terminal.reason {
         case .cancelled: throw CancellationError()
         case .timedOut: throw InferenceFailure.backendFailed("Video generation exceeded the explicit deadline. \(terminal.stderrTail)")
@@ -330,6 +328,8 @@ public actor ExternalVideoBackend: InferenceExecutionPlanning {
         let limits = VideoMediaLimits(maximumFrameBytes: UInt64(counts.frame),
             maximumOutputBytes: min(512 * 1_048_576, UInt64(counts.total) + 16 * 1_048_576),
             timeoutSeconds: min(configuration.timeoutSeconds, 180))
+        try await emit(.videoPhase(.writing))
+        try Task.checkCancellation()
         let inspection = try await VideoArtifactWriter.encode(rgb, to: output, limits: limits, audio: audio)
         try Task.checkCancellation()
         try firstFrame?.recheck()

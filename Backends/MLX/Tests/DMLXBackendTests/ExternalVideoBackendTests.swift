@@ -7,6 +7,58 @@ import Testing
 
 @Suite("External video publication and terminal ownership (CPU fixtures)", .serialized)
 struct ExternalVideoBackendTests {
+    @Test func ltxUsesOriginalBytesForEverySolidColor() throws {
+        let colors: [[UInt8]] = [[255,255,255], [255,255,0], [0,255,255], [0,255,0],
+                                 [255,0,255], [255,0,0], [0,0,255], [0,0,0], [60,103,126]]
+        for rgb in colors {
+            let png = try ImagePNG.encode(rgb: Array(repeating: rgb, count: 64 * 64).flatMap { $0 },
+                                          width: 64, height: 64)
+            let result = try VideoConditioning.prepare(png, h3: false, cover: false, width: 256, height: 256)
+            #expect(result == png)
+            let h3 = try VideoConditioning.prepare(png, h3: true, cover: false, width: 64, height: 64)
+            #expect(h3.count == 64 * 64 * 3)
+            #expect(Array(h3.prefix(3)) == rgb)
+        }
+    }
+
+    private actor Events {
+        var values: [InferenceOutput] = []
+        func append(_ value: InferenceOutput) { values.append(value) }
+    }
+
+    @Test func orderedProgressSurvivesFullLogPipesAndRejectsUntrustedCounts() async throws {
+        for mode in ["steps", "wrong-total", "truncated", "symlink"] {
+            let fixture = try Fixture(), backend = try fixture.backend(mode: mode, access: true)
+            let events = Events()
+            let result = try await backend.execute(fixture.request()) { await events.append($0) }
+            await backend.release()
+            let artifact = try #require(result.artifacts.first)
+            var expected: [InferenceOutput] = [.videoPhase(.loading)]
+            if mode == "steps" || mode == "truncated" { expected.append(.progress(completed: 1, total: 2)) }
+            if mode == "steps" { expected += [.progress(completed: 2, total: 2), .videoPhase(.decoding)] }
+            expected += [.videoPhase(.writing), .artifact(artifact)]
+            #expect(await events.values == expected)
+            if mode == "symlink" {
+                let link = artifact.url.deletingLastPathComponent().appendingPathComponent("progress.v1")
+                #expect(try link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true)
+            }
+        }
+    }
+
+    @Test func failedStepConsumerStillDrainsBeforeReleasingCompute() async throws {
+        let fixture = try Fixture(), backend = try fixture.backend(mode: "steps-wait")
+        do {
+            _ = try await backend.execute(fixture.request()) { event in
+                if case .progress = event { throw CancellationError() }
+            }
+            Issue.record("Should have stopped on the step event")
+        } catch is CancellationError {}
+        await backend.release()
+        let next = try fixture.backend(mode: "success")
+        _ = try await next.execute(fixture.request()) { _ in }
+        await next.release()
+    }
+
     @Test func planRejectsEmptyComponentsAndChangedWeightsBeforeExecution() async throws {
         let fixture = try Fixture(), backend = try fixture.backend(mode: "success")
         let request = fixture.request()
@@ -46,7 +98,12 @@ struct ExternalVideoBackendTests {
             let fixture = try Fixture()
             let backend = try fixture.backend(mode: mode)
             await #expect(throws: (any Error).self) {
-                _ = try await backend.execute(fixture.request()) { _ in Issue.record("Unexpected publication") }
+                _ = try await backend.execute(fixture.request()) { event in
+                    switch event {
+                    case .videoPhase, .progress: break
+                    default: Issue.record("Unexpected publication")
+                    }
+                }
             }
             await backend.release()
             let runs = try FileManager.default.contentsOfDirectory(at: fixture.outputs, includingPropertiesForKeys: nil)
@@ -93,7 +150,12 @@ struct ExternalVideoBackendTests {
         let fixture = try Fixture()
         let backend = try fixture.backend(mode: "mutate-input")
         do {
-            _ = try await backend.execute(fixture.request()) { _ in Issue.record("No result after input mutation") }
+            _ = try await backend.execute(fixture.request()) { event in
+                    switch event {
+                    case .videoPhase, .progress: break
+                    default: Issue.record("No result after input mutation")
+                    }
+                }
             Issue.record("Expected protected input failure")
         } catch InferenceFailure.inputIntegrityChanged { }
         catch { Issue.record("Wrong error: \(error)") }
@@ -106,7 +168,12 @@ struct ExternalVideoBackendTests {
         let fixture = try Fixture()
         let backend = try fixture.backend(mode: "bootstrap-remainder", access: true)
         do {
-            _ = try await backend.execute(fixture.request()) { _ in Issue.record("Cleanup failure must precede publication") }
+            _ = try await backend.execute(fixture.request()) { event in
+                    switch event {
+                    case .videoPhase, .progress: break
+                    default: Issue.record("Cleanup failure must precede publication")
+                    }
+                }
             Issue.record("Expected bootstrap cleanup failure")
         } catch InferenceFailure.backendFailed { }
         catch { Issue.record("Wrong error: \(error)") }
@@ -153,8 +220,11 @@ struct ExternalVideoBackendTests {
             let frame = try fixture.frame()
             let backend = try fixture.backend(mode: mode)
             do {
-                _ = try await backend.execute(fixture.request(firstFrame: frame)) { _ in
-                    Issue.record("Changed frame must not publish")
+                _ = try await backend.execute(fixture.request(firstFrame: frame)) { event in
+                    switch event {
+                    case .videoPhase, .progress: break
+                    default: Issue.record("Changed frame must not publish")
+                    }
                 }
                 Issue.record("Expected frame integrity failure")
             } catch InferenceFailure.inputIntegrityChanged { }
@@ -235,6 +305,20 @@ private struct Fixture {
         assert float(sys.argv[sys.argv.index('--engine-timeout-seconds')+1]) == 10
         request=arg('--request'); raw=request.read_bytes(); wire=json.loads(raw)
         run=request.parent; pack=arg('--pack'); manifest=(pack/'D-VIDEO-PACK.json').read_bytes()
+        progress=run/'progress.v1'
+        if mode in ('steps','steps-wait'):
+            import time
+            sys.stdout.write('x'*350000)
+            sys.stderr.write('y'*350000)
+            with progress.open('x') as f:
+                f.write('step 1 2\nste'); f.flush()
+                time.sleep(30 if mode=='steps-wait' else 0.15)
+                f.write('p 2 2\ndecoding\n')
+        if mode=='wrong-total': progress.write_text('step 1 3\ndecoding\n')
+        if mode=='truncated': progress.write_text('step 1 2\nstep 2 2')
+        if mode=='symlink':
+            target=run/'not-progress'; target.write_text('step 1 2\nstep 2 2\ndecoding\n')
+            progress.symlink_to(target)
         if mode=='mutate-input':
             request.write_bytes(b'changed'); sys.exit(7)
         if mode in ('mutate-source','mutate-source-fail','mutate-source-wait'):

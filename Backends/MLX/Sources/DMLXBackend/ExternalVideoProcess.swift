@@ -1,5 +1,6 @@
 import Darwin
 import Dispatch
+import DInference
 import Foundation
 
 /// An owned, trusted bundled tool and the processes it starts in its inherited process group.
@@ -22,7 +23,34 @@ struct ExternalVideoProcess: Sendable {
         self.cancellationGraceSeconds = cancellationGraceSeconds
     }
 
-    func run() async throws -> ExternalVideoProcessResult {
+    /// Only the monitor owns the file descriptor. A slow UI must never stop
+    /// pipe draining, waitpid or cancellation of the process group.
+    func reporting(directory: Int32, steps: Int,
+                   emit: @escaping @Sendable (InferenceOutput) async throws -> Void
+    ) async throws -> (ExternalVideoProcessResult, (any Error)?) {
+        let (events, sink) = AsyncStream<InferenceOutput>.makeStream(bufferingPolicy: .bufferingNewest(1024))
+        let transport = Task {
+            defer { sink.finish() }
+            return try await run(progress: .init(directory: directory, total: steps, sink: sink))
+        }
+        return try await withTaskCancellationHandler {
+            var emissionFailure: (any Error)?
+            do {
+                for await event in events {
+                    try Task.checkCancellation()
+                    try await emit(event)
+                }
+            } catch {
+                emissionFailure = error
+                transport.cancel()
+            }
+            // Even when emit throws, the owner must receive the terminal drain
+            // status and perform input rechecks before propagating the error.
+            return (try await transport.value, emissionFailure)
+        } onCancel: { transport.cancel() }
+    }
+
+    func run(progress: ExternalVideoProgress? = nil) async throws -> ExternalVideoProcessResult {
         if Task.isCancelled { return Self.preCancelled }
         let cancellation = ExternalVideoCancellation()
         // This queue owns spawn, both pipe reads, waitpid, signals and the final group probe.
@@ -32,7 +60,7 @@ struct ExternalVideoProcess: Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
-                    do { continuation.resume(returning: try self.execute(cancellation: cancellation)) }
+                    do { continuation.resume(returning: try self.execute(cancellation: cancellation, progress: progress)) }
                     catch { continuation.resume(throwing: error) }
                 }
             }
@@ -46,7 +74,7 @@ struct ExternalVideoProcess: Sendable {
               stdoutTail: "", stderrTail: "")
     }
 
-    private func execute(cancellation: ExternalVideoCancellation) throws -> ExternalVideoProcessResult {
+    private func execute(cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?) throws -> ExternalVideoProcessResult {
         if cancellation.isCancelled { return Self.preCancelled }
         try validate()
         if cancellation.isCancelled { return Self.preCancelled }
@@ -117,7 +145,7 @@ struct ExternalVideoProcess: Sendable {
         stderr.closeWriter()
         return Self.monitor(pid: pid, stdout: stdout.readFD, stderr: stderr.readFD,
                             timeout: timeoutSeconds, grace: cancellationGraceSeconds,
-                            cancellation: cancellation)
+                            cancellation: cancellation, progress: progress)
     }
 
     private func validate() throws {
@@ -193,7 +221,9 @@ struct ExternalVideoProcess: Sendable {
 
     private static func monitor(pid: pid_t, stdout: Int32, stderr: Int32,
                                 timeout: Double, grace: Double,
-                                cancellation: ExternalVideoCancellation) -> ExternalVideoProcessResult {
+                                cancellation: ExternalVideoCancellation, progress: ExternalVideoProgress?) -> ExternalVideoProcessResult {
+        var channel = progress
+        defer { channel?.close() }
         let started = ProcessInfo.processInfo.systemUptime
         var out = ExternalVideoTail(), err = ExternalVideoTail()
         var outEOF = false, errEOF = false
@@ -204,6 +234,7 @@ struct ExternalVideoProcess: Sendable {
         var termAt: Double?
         var killAt: Double?
         var diagnostics: [String] = []
+        var nextProgressRead = started
 
         while true {
             let now = ProcessInfo.processInfo.systemUptime
@@ -226,11 +257,16 @@ struct ExternalVideoProcess: Sendable {
 
             if originalReason == nil && cancellation.isCancelled { originalReason = .cancelled }
             if parentStatus != nil && !waitUnknown && !readFailure && outEOF && errEOF && group == .absent {
+                if originalReason == nil { channel?.readAvailable() }
                 let reason = originalReason ?? .exited
                 return result(reason: reason, status: parentStatus, pid: pid, drained: true,
                               out: out, err: err, diagnostics: diagnostics)
             }
 
+            if originalReason == nil && now >= nextProgressRead {
+                channel?.readAvailable()
+                nextProgressRead = now + 0.08
+            }
             if originalReason == nil {
                 if now - started >= timeout { originalReason = .timedOut }
                 else if readFailure || waitUnknown || (parentStatus != nil && group != .absent) {
@@ -376,4 +412,63 @@ private struct ExternalVideoTail {
         if bytes.count > 65_536 { bytes.removeFirst(bytes.count - 65_536) }
     }
     var data: Data { bytes }
+}
+
+/// A private, append-only channel. Invalid or partial lines never advance
+/// progress. The request directory stays open until the monitor has returned.
+struct ExternalVideoProgress: Sendable {
+    let directory: Int32
+    let total: Int
+    let sink: AsyncStream<InferenceOutput>.Continuation
+    private var fd: Int32 = -1
+    private var offset = 0
+    private var pending = Data()
+    private var completed = 0
+    private var ended = false
+
+    init(directory: Int32, total: Int, sink: AsyncStream<InferenceOutput>.Continuation) {
+        self.directory = directory
+        self.total = total
+        self.sink = sink
+    }
+
+    mutating func close() {
+        if fd >= 0 { Darwin.close(fd); fd = -1 }
+        ended = true
+    }
+
+    mutating func readAvailable() {
+        guard !ended, total > 0 else { return }
+        if fd < 0 {
+            fd = openat(directory, "progress.v1", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { return }
+        }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              info.st_size >= offset, (info.st_size - 1) / 49 <= total else { close(); return }
+        guard info.st_size > offset else { return }
+        var chunk = [UInt8](repeating: 0, count: min(65536, Int(info.st_size) - offset))
+        let size = chunk.count
+        let n = Darwin.read(fd, &chunk, size)
+        guard n > 0 else { return }
+        offset += n
+        pending.append(contentsOf: chunk.prefix(n))
+        while let end = pending.firstIndex(of: 10) {
+            let line = pending[..<end]
+            guard line.count <= 48 else { close(); return }
+            if completed < total, line.elementsEqual("step \(completed + 1) \(total)".utf8) {
+                completed += 1
+                sink.yield(.progress(completed: completed, total: total))
+            } else if completed == total, line.elementsEqual("decoding".utf8) {
+                sink.yield(.videoPhase(.decoding))
+                close()
+                return
+            } else {
+                close()
+                return
+            }
+            pending.removeSubrange(...end)
+        }
+        if pending.count > 48 { close() }
+    }
 }

@@ -18,7 +18,7 @@ actor WorkflowEventCollector {
         let revision: Int
         let reasoningRevision: Int
         let text: String
-        let progress: String?
+        let progress: WorkflowProgressMessage?
         let deltaCount: Int
         let byteCount: Int
         let partialResponse: TextResponse?
@@ -34,7 +34,7 @@ actor WorkflowEventCollector {
     private var deltaCount = 0
     private var revision = 0
     private var reasoningRevision = 0
-    private var progress: String?
+    private var progress: WorkflowProgressMessage?
     private var raw = ""
     private var reasoning = ""
     private var hasPartial = false
@@ -42,7 +42,8 @@ actor WorkflowEventCollector {
 
     init(maximumBytes: Int) { self.maximumBytes = maximumBytes }
 
-    func consume(_ run: InferenceRun) async -> (any Error)? {
+    func consume(_ run: InferenceRun,
+                 onVideo: (@MainActor @Sendable (WorkflowProgressMessage) -> Void)? = nil) async -> (any Error)? {
         do {
             for try await event in run.events {
                 switch event {
@@ -67,7 +68,20 @@ actor WorkflowEventCollector {
                     if !thoughtDelta.isEmpty { reasoningRevision += 1 }
                     if !bodyDelta.isEmpty { deltaCount += 1; revision += 1 }
                 case .progress(let completed, let total):
-                    progress = "\(completed)/\(total)"; revision += 1
+                    guard let steps = WorkflowProgressMessage(completed: completed, total: total) else { continue }
+                    if let onVideo {
+                        await onVideo(steps)
+                    } else {
+                        progress = steps
+                        revision += 1
+                    }
+                case .videoPhase(let phase):
+                    guard let onVideo else { continue }
+                    switch phase {
+                    case .loading: await onVideo(.init("videoLoading"))
+                    case .decoding: await onVideo(.init("videoDecoding"))
+                    case .writing: await onVideo(.init("videoWriting"))
+                    }
                 default: break
                 }
             }

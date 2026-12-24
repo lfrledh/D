@@ -272,6 +272,11 @@ public struct QuickCreationState: Codable, Sendable, Equatable {
     @ObservationIgnored private var stopSignal: Task<Void, Never>?
     @ObservationIgnored private var executingRunID: UUID?
     public private(set) var activeRunID: UUID?
+    /// Navigation and the submitted draft can change independently.
+    public var activeCategory: QuickCategory? {
+        guard let activeRunID, let run = state.runs.last(where: { $0.id == activeRunID }) else { return nil }
+        return QuickCategory.category(for: run.draft.node.operationID)
+    }
     public let store: ProjectStore
     @ObservationIgnored private let ownsAdmittedBatch: @MainActor () -> Bool
     @ObservationIgnored private let allowsSubmission: @MainActor () -> Bool

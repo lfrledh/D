@@ -191,6 +191,8 @@ struct DInferenceCLI {
                             catch { outputFailure = error.localizedDescription }
                         }
                         thresholdReached = options.cancelAfterChunks.map { report.chunkCount >= $0 } ?? false
+                    case .videoPhase(let phase):
+                        CLIOutput.diagnostic("[\(request.id)] video \(phase)")
                     case .progress(let completed, let total):
                         report.progress.append(CLIProgress(completed: completed, total: total, elapsedSeconds: elapsed))
                         if report.firstProgressSeconds == nil { report.firstProgressSeconds = elapsed }

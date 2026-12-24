@@ -14,8 +14,8 @@ import tempfile
 
 # Pin the ordered file lists, archive identifiers and patch digests together.
 _MANIFESTS = {
-    "h3": "bca4e02a9dee80eb03c5a26c90032923d6d84ccf15b9eff54794afeb51be89b1",
-    "ltx": "ee99e6638b4d7ec894a84f24309f198e4df137dbf56bb7735aaf84c6c056be97",
+    "h3": "f3e3b5a9da9a232654bd5c1d29be12ff271aa19d16a2ffa50011f5c223906221",
+    "ltx": "082a6a3305a01498f2209e8b2fbcbf4a095a13641678fa82d0704dbc7a50158e",
 }
 _H3_ROOT = "antirez-h3.c-8974cc0"
 

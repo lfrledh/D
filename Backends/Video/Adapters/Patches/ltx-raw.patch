@@ -1102,6 +1102,12 @@
  
      return parser
  
+@@ -1040,4 +1040,4 @@
+-def main() -> None:
++def main(*, progress=None) -> None:
+     """Entry point for the ltx-2-mlx CLI."""
+     parser = _build_parser()
+     args = parser.parse_args()
 @@ -1045,6 +1045,17 @@
      if args.command is None:
          parser.print_help()
@@ -1120,3 +1126,89 @@
  
      # Resolve seed=-1 to a random value
      if hasattr(args, "seed") and args.seed < 0:
+@@ -1055,5 +1066,5 @@
+     commands = {
+-        "generate": _cmd_generate,
++        "generate": lambda args: _cmd_generate(args, progress=progress),
+         "a2v": _cmd_a2v,
+         "retake": _cmd_retake,
+         "extend": _cmd_extend,
+@@ -1090,3 +1101,3 @@
+-def _cmd_generate(args: argparse.Namespace) -> None:
++def _cmd_generate(args: argparse.Namespace, *, progress=None) -> None:
+     """Generate a video from a text prompt (and optionally a reference image)."""
+     t0 = time.time()
+@@ -1198,4 +1209,4 @@
+             kwargs["prompt_relay"] = relay
+         if args.negative_prompt is not None:
+             kwargs["negative_prompt"] = args.negative_prompt
+-        pipe.generate_and_save(**kwargs)
++        pipe.generate_and_save(progress=progress, **kwargs)
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/ti2vid_one_stage.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/ti2vid_one_stage.py
+@@ -128,5 +128,6 @@
+         video_guider_params: MultiModalGuiderParams | None = None,
+         audio_guider_params: MultiModalGuiderParams | None = None,
+         tap: callable | None = None,
++        on_step_completed=None,
+     ) -> tuple[mx.array, mx.array]:
+         """Generate video at full target resolution with dev model + CFG.
+@@ -287,6 +288,7 @@
+             video_cross_attention_mask=relay_mask(F, H, W, video_state.latent.shape[1]),
+             tap=tap,
+             on_step=self._stepwise_hook(F, H, W),
++            on_step_completed=on_step_completed,
+         )
+         if self.low_memory:
+             aggressive_cleanup()
+@@ -321,6 +323,7 @@
+         generated_keyframes: int | Sequence[int] = 0,
+         video_guider_params: MultiModalGuiderParams | None = None,
+         audio_guider_params: MultiModalGuiderParams | None = None,
++        progress=None,
+         **_unused_kwargs,
+     ) -> str:
+         """Generate dev one-stage video+audio and save to file.
+@@ -346,4 +349,5 @@
+             generated_keyframes=generated_keyframes,
+             video_guider_params=video_guider_params,
+             audio_guider_params=audio_guider_params,
++            on_step_completed=progress.step if progress is not None else None,
+         )
+@@ -361 +365,3 @@
++        if progress is not None:
++            progress.decoding()
+         result = self._decode_and_save_video(video_latent, audio_latent, output_path, frame_rate=frame_rate, seed=seed)
+--- a/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/samplers.py
++++ b/packages/ltx-pipelines-mlx/src/ltx_pipelines_mlx/utils/samplers.py
+@@ -880,5 +880,6 @@
+     tap: TapFn | None = None,
+     teacache=None,  # mlx_arsenal.diffusion.TeaCacheController-compatible
+     on_step: OnStepFn | None = None,
++    on_step_completed: Callable[[int, int], None] | None = None,
+ ) -> DenoiseOutput:
+     """Run the Euler denoising loop with multi-modal guidance (CFG/STG).
+@@ -973,3 +974,11 @@
++    def _complete_step(index, video, audio):
++        # The preview is the pre-update x0. Report only after both new
++        # latents are ready, including updates reusing the previous x0.
++        mx.async_eval(video, audio)
++        if on_step_completed is not None:
++            mx.eval(video, audio)
++            on_step_completed(index + 1, len(steps))
++
+     # Determine whether we need per-token timesteps (for conditioning masks).
+     video_uniform = _is_uniform_mask(video_state.denoise_mask)
+     audio_uniform = _is_uniform_mask(audio_state.denoise_mask)
+@@ -992,5 +1001,5 @@
+         ):
+             video_x = euler_step(video_x, last_video_x0, sigma, sigma_next)
+             audio_x = euler_step(audio_x, last_audio_x0, sigma, sigma_next)
+-            mx.async_eval(video_x, audio_x)
++            _complete_step(step_idx, video_x, audio_x)
+             continue
+@@ -1187,3 +1196,3 @@
+         # Force computation for memory efficiency
+-        mx.async_eval(video_x, audio_x)
++        _complete_step(step_idx, video_x, audio_x)
+         _step_timed(estimator, step_idx, video_x, audio_x)

@@ -124,7 +124,11 @@ public struct WorkbenchRuntimeStatus: Sendable {
 public extension WorkbenchRuntimeStatus {
     func phaseCode(for runID: UUID) -> String? {
         if activeRunID == runID {
-            if lowMemoryMethod != nil && state != .cancelling && state != .releasing { return "lowMemoryExecution" }
+            if state == .cancelling || state == .releasing || state == .saving { return state?.rawValue }
+            if let phaseCode, ["awaitingLowMemoryDecision", "cancelling", "releasing", "saving"].contains(phaseCode) {
+                return phaseCode
+            }
+            if lowMemoryMethod != nil { return "lowMemoryExecution" }
             if let phaseCode { return phaseCode }
             return state.map { $0 == .generating ? "running" : $0.rawValue }
         }

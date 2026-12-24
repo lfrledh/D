@@ -27,11 +27,83 @@ import UniformTypeIdentifiers
 }
 
 enum QuickRunStatus {
+    @MainActor private static func otherCategory(_ category: QuickCategory, detail: WorkflowProgressMessage?,
+                                                 language: UILanguageStore?) -> String {
+        let steps = detail?.steps != nil
+        let key = switch category {
+        case .video: steps ? "workflow.progress.quick.videoSteps" : "workflow.progress.quick.video"
+        case .image: steps ? "workflow.progress.quick.imageSteps" : "workflow.progress.quick.image"
+        case .audio: steps ? "workflow.progress.quick.audioSteps" : "workflow.progress.quick.audio"
+        case .text: "workflow.progress.quick.text"
+        }
+        return workflowText(language, key, arguments: detail?.arguments ?? [:])
+    }
+
+    @MainActor static func chatText(_ chat: ChatController, language: UILanguageStore?) -> String {
+        switch chat.displayPhase {
+        case .stopping, .saving, .awaitingLowMemoryDecision, .completed, .length, .stopped, .failed:
+            return workflowText(language, "chat.phase." + chat.displayPhase.rawValue)
+        default:
+            if let activity = chat.executionSnapshot, ["queued", "waitingForRelease", "releasing", "cancelling"].contains(activity.stage) {
+                return workspaceText(language, "phase." + activity.stage)
+            }
+            return otherCategory(.text, detail: nil, language: language)
+        }
+    }
+
+    @MainActor static func text(_ quick: QuickGenerationController, language: UILanguageStore?) -> String {
+        guard quick.activeRunID != nil else { return workflowProgressText(.init("savingResult"), language: language) }
+        return text(active: quick.activeCategory, visible: quick.category, activity: quick.executionSnapshot,
+                    message: quick.progressPresentation, raw: quick.phase, cancelling: quick.isCancelling, language: language)
+    }
+
+    @MainActor static func text(active: QuickCategory?, visible: QuickCategory, activity: WorkflowCallActivity?,
+                                message: WorkflowProgressMessage?, raw: String, cancelling: Bool,
+                                language: UILanguageStore?) -> String {
+        if let message, ["savingResult", "quick.ended", "phase.releasing", "phase.saving"].contains(message.code) {
+            return workflowProgressText(message, language: language)
+        }
+        if activity?.stage == "releasing" { return workspaceText(language, "phase.releasing") }
+        if cancelling { return workflowProgressText(.init("quick.cancelling"), language: language) }
+        if let message, ["quick.savingInputs", "quick.cancelling", "phase.cancelling"].contains(message.code) {
+            return workflowProgressText(message, language: language)
+        }
+        if let activity, ["queued", "waitingForRelease", "awaitingLowMemoryDecision", "cancelling", "saving"].contains(activity.stage) {
+            return workspaceText(language, "phase." + activity.stage)
+        }
+        // The activity has the outer Quick batch numbering. Only completed/total
+        // from a step event may follow the name on a different category's page.
+        let detail = activity?.message ?? message
+        if let active, active != visible {
+            return otherCategory(active, detail: detail, language: language)
+        }
+        if let detail, detail.steps != nil || detail.isVideoPhase {
+            return workflowProgressText(detail, language: language)
+        }
+        if let status = executionStageText(activity, language: language) { return status }
+        if let detail, detail.code == "generatingCandidate" { return workflowProgressText(detail, language: language) }
+        if activity?.phase == "lowMemoryExecution" { return workspaceText(language, "phase.lowMemoryExecution") }
+        return message.map { workflowProgressText($0, language: language) } ?? raw
+    }
+
     static func lowMemory(_ label: String, progress: String) -> String {
         let parts = progress.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let done = Int(parts[0]), let total = Int(parts[1]),
               total > 0, (0...total).contains(done) else { return label }
         return label + " · " + progress
+    }
+}
+
+/// Conversation mode has a separate composer and owns its own stop button.
+struct QuickBackgroundStatus: View {
+    let quick: QuickGenerationController
+    @Environment(\.dLanguageStore) private var language
+
+    var body: some View {
+        if quick.isRunning, quick.activeCategory != .text {
+            Text(QuickRunStatus.text(quick, language: language))
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
     }
 }
 
@@ -187,26 +259,7 @@ struct QuickGenerationView: View {
     }
     @Environment(\.workbenchNavigationTop) private var navigationTop
     private var runningStatus: String {
-        if quick.isRunning && quick.activeRunID == nil {
-            return workflowProgressText(.init("savingResult"), language: language)
-        }
-        if let status = executionStageText(quick.executionSnapshot, language: language) { return status }
-        if let progress = quick.progressPresentation,
-           ["generatingCandidate", "candidateProgress"].contains(progress.code),
-           let run = quick.state.runs.last(where: { $0.id == quick.activeRunID }) {
-            // The image engine sees one candidate per request. Display the frozen outer batch.
-            return workflowProgressText(.init("generatingCandidate", [
-                "index": String(run.attemptIndex ?? 1), "count": String(run.draft.attempts)
-            ]), language: language)
-        }
-        if let phase = quick.executionPhase, ["awaitingLowMemoryDecision", "lowMemoryExecution"].contains(phase) {
-            let label = workflowProgressText(.init("phase." + phase), language: language)
-            if phase == "lowMemoryExecution", quick.progressPresentation == nil {
-                return QuickRunStatus.lowMemory(label, progress: quick.phase)
-            }
-            return label
-        }
-        return quick.progressPresentation.map { workflowProgressText($0, language: language) } ?? quick.phase
+        QuickRunStatus.text(quick, language: language)
     }
 
     var body: some View {
@@ -567,6 +620,10 @@ struct QuickGenerationView: View {
             samplingFocus: samplingFocus, sidebarField: true)
             .qwenSamplingField(field, operationID: draft.node.operationID, owner: draft.id, focus: samplingFocus)
         QwenBudgetDescription(node: draft.node, field: field, raw: draft.fieldText)
+        if field.id == "frameCount" {
+            VideoDurationDescription(node: draft.node, raw: draft.fieldText)
+                .padding(.leading, WorkbenchDesign.Space.contentInset)
+        }
     }
 
     private var center: some View {
@@ -753,6 +810,9 @@ struct QuickGenerationView: View {
                           receipt.draftID == quick.draft?.id, !quick.isRunning, quick.saveIssue == nil {
                     Text(workflowText(language, receipt.created ? "chat.transfer.created" : "chat.transfer.filled"))
                         .foregroundStyle(.secondary)
+                } else if inputNotice == nil, !quick.isRunning, quick.category != .text,
+                          let chat = model.projectSession.chat, chat.isRunning, chat.activeAttemptID != nil {
+                    Text(QuickRunStatus.chatText(chat, language: language)).foregroundStyle(.secondary)
                 } else {
                     Text(inputNotice ?? "").foregroundStyle(.secondary)
                 }

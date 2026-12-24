@@ -2,10 +2,8 @@ import Accelerate
 import CoreGraphics
 import Foundation
 import ImageIO
-import os
-import VideoToolbox
 
-/// The model sees RGB, not a video file. Only LTX expects a lossy intra-frame round trip.
+/// H3 consumes scaled RGB. LTX reads the original frozen PNG without a lossy color conversion.
 enum VideoConditioning {
     static func prepare(_ data: Data, h3: Bool, cover: Bool, width: Int, height: Int) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -14,19 +12,17 @@ enum VideoConditioning {
             throw VideoMediaError.invalidInput("Cannot decode the frozen video condition.")
         }
         let w = image.width, h = image.height
-        let raster = try pixels(image, space: space)
-        if h3 {
-            return try resample(raster, w: w, h: h, width: width, height: height, cover: cover)
+        guard (1...16384).contains(w), (1...16384).contains(h),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
+            throw VideoMediaError.invalidInput("Invalid conditioning geometry or incomplete image.")
         }
-        let packed = try roundTrip(raster, w: w, h: h)
-        return try ImagePNG.encode(rgb: packed, width: w, height: h)
+        try Task.checkCancellation()
+        guard h3 else { return data }
+        return try resample(pixels(image, space: space), w: w, h: h, width: width, height: height, cover: cover)
     }
 
     private static func pixels(_ image: CGImage, space: CGColorSpace) throws -> [UInt8] {
         let w = image.width, h = image.height
-        guard (1...16384).contains(w), (1...16384).contains(h) else {
-            throw VideoMediaError.invalidInput("Invalid conditioning geometry.")
-        }
         var data = [UInt8](repeating: 0, count: w * h * 4)
         try data.withUnsafeMutableBytes { bytes in
             guard let context = CGContext(data: bytes.baseAddress, width: w, height: h,
@@ -82,90 +78,5 @@ enum VideoConditioning {
         }
         guard error == kvImageNoError else { throw VideoMediaError.encoding("Frame scaling failed: \(error).") }
         return Data(rgb(scaled, stride: rw, x: directCrop ? 0 : x, y: directCrop ? 0 : y, width: width, height: height))
-    }
-
-    private static func roundTrip(_ pixels: [UInt8], w: Int, h: Int) throws -> [UInt8] {
-        // Pad on the right and bottom only. A tiny input still needs a full macroblock.
-        let width = max(16, w + w % 2), height = max(16, h + h % 2)
-        func check(_ status: OSStatus, _ stage: String) throws {
-            guard status == noErr else { throw VideoMediaError.encoding("LTX condition \(stage) failed (\(status)).") }
-        }
-        var input: CVPixelBuffer?
-        try check(CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &input), "allocation")
-        guard let input else { throw VideoMediaError.io("Missing conditioning buffer.") }
-        try check(CVPixelBufferLockBaseAddress(input, []), "lock")
-        do {
-            defer { CVPixelBufferUnlockBaseAddress(input, []) }
-            guard let base = CVPixelBufferGetBaseAddress(input) else { throw VideoMediaError.io("Missing pixels.") }
-            let stride = CVPixelBufferGetBytesPerRow(input)
-            memset(base, 0, stride * height)
-            pixels.withUnsafeBytes { bytes in
-                for y in 0..<h {
-                    memcpy(base + y * stride, bytes.baseAddress! + y * w * 4, w * 4)
-                }
-            }
-        }
-        var compressor: VTCompressionSession?
-        let specification = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true] as CFDictionary
-        try check(VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
-            codecType: kCMVideoCodecType_H264, encoderSpecification: specification, imageBufferAttributes: nil,
-            compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &compressor), "encoder")
-        guard let compressor else { throw VideoMediaError.encoding("Missing conditioning encoder.") }
-        defer { VTCompressionSessionInvalidate(compressor) }
-        let quality = VTSessionSetProperty(compressor, key: kVTCompressionPropertyKey_Quality,
-                                           value: NSNumber(value: 0.80))
-        if quality == kVTPropertyNotSupportedErr {
-            // The Apple software encoder has no constant-quality setting.
-            try check(VTSessionSetProperty(compressor, key: kVTCompressionPropertyKey_AverageBitRate,
-                                           value: NSNumber(value: min(Int(Int32.max), max(65536, width * height * 8)))), "rate")
-        } else {
-            try check(quality, "quality")
-        }
-        try check(VTSessionSetProperty(compressor, key: kVTCompressionPropertyKey_AllowFrameReordering,
-                                       value: kCFBooleanFalse), "frame order")
-        let encoded = OSAllocatedUnfairLock<CMSampleBuffer?>(uncheckedState: nil)
-        try check(VTCompressionSessionEncodeFrame(compressor, imageBuffer: input, presentationTimeStamp: .zero,
-            duration: CMTime(value: 1, timescale: 24), frameProperties: nil, infoFlagsOut: nil) { status, _, sample in
-                if status == noErr { encoded.withLockUnchecked { $0 = sample } }
-            }, "encoding")
-        try check(VTCompressionSessionCompleteFrames(compressor, untilPresentationTimeStamp: .invalid), "flush")
-        try Task.checkCancellation()
-        guard let sample = encoded.withLockUnchecked({ $0 }), let format = CMSampleBufferGetFormatDescription(sample) else {
-            throw VideoMediaError.encoding("Missing intra-frame data.")
-        }
-        var decoder: VTDecompressionSession?
-        let attributes = [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA] as CFDictionary
-        try check(VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
-            imageBufferAttributes: attributes, outputCallback: nil, decompressionSessionOut: &decoder), "decoder")
-        guard let decoder else { throw VideoMediaError.encoding("Missing conditioning decoder.") }
-        defer { VTDecompressionSessionInvalidate(decoder) }
-        let decoded = OSAllocatedUnfairLock<CVPixelBuffer?>(uncheckedState: nil)
-        try check(VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) {
-            status, _, frame, _, _ in
-            if status == noErr { decoded.withLockUnchecked { $0 = frame } }
-        }, "decoding")
-        try check(VTDecompressionSessionWaitForAsynchronousFrames(decoder), "drain")
-        guard let frame = decoded.withLockUnchecked({ $0 }) else { throw VideoMediaError.encoding("No decoded condition.") }
-        // Consume the requested BGRA bytes directly. A CGImage round trip would
-        // apply a second transfer function to the model's already decoded input.
-        try check(CVPixelBufferLockBaseAddress(frame, .readOnly), "readback")
-        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
-        let stride = CVPixelBufferGetBytesPerRow(frame)
-        guard CVPixelBufferGetPixelFormatType(frame) == kCVPixelFormatType_32BGRA,
-              CVPixelBufferGetWidth(frame) == width, CVPixelBufferGetHeight(frame) == height,
-              stride >= 4 * width, let base = CVPixelBufferGetBaseAddress(frame) else {
-            throw VideoMediaError.encoding("Unexpected conditioning buffer.")
-        }
-        var result = [UInt8](repeating: 0, count: w * h * 3)
-        for y in 0..<h {
-            let row = (base + y * stride).assumingMemoryBound(to: UInt8.self)
-            for x in 0..<w {
-                let dst = (y * w + x) * 3
-                result[dst] = row[4 * x + 2]
-                result[dst + 1] = row[4 * x + 1]
-                result[dst + 2] = row[4 * x]
-            }
-        }
-        return result
     }
 }

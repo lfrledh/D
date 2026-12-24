@@ -140,13 +140,18 @@ class LTX25Gemma4StreamingPatchTests(unittest.TestCase):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(Path(BASELINE) / row["path"].split("/src/", 1)[1], target)
                 self.assertEqual(_sha256(target), row["before_sha256"])
-            subprocess.run(["patch", "-p1", "--batch", "--forward", "-i",
-                            str(MANIFEST.parent / "ltx-raw.patch"), "-d", str(patch_root)],
-                           check=True, capture_output=True)
+            # Use the production applicator, including its exact offsets and
+            # per-file pre/post hashes. System patch may try to relocate hunks
+            # with repeated context (e.g. samplers) or require extra context.
+            sys.path.insert(0, str(REPO / "Backends/Video/Packaging"))
+            from raw_patches import apply_ltx
             for row in raw["files"]:
                 target = site / row["path"].split("/src/", 1)[1]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(patch_root / row["path"], target)
+            apply_ltx(site, REPO / "Backends/Video")
+            for row in raw["files"]:
+                self.assertEqual(_sha256(site / row["path"].split("/src/", 1)[1]), row["after_sha256"])
             self.assertEqual(_confirm_tokenizer_patch(engine), self.manifest["commit"])
             self.assertEqual(_confirm_tokenizer_patch(engine, streaming_gemma4=True), self.manifest["commit"])
             first = site / self.manifest["files"][0]["path"].split("/src/", 1)[1]

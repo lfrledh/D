@@ -54,6 +54,14 @@ class AppVideoDriverTests(unittest.TestCase):
             #!/usr/bin/env python3
             import json, os, pathlib, sys
             args = dict(item[2:].split('=',1) for item in sys.argv[1:] if item.startswith('--') and '=' in item)
+            print('step 99 99\\ndecoding', file=sys.stderr)
+            if 'D_VIDEO_PROGRESS_FD' in os.environ:
+                fd = int(os.environ['D_VIDEO_PROGRESS_FD'])
+                assert os.path.samestat(os.fstat(fd), os.lstat('progress.v1'))
+                os.write(fd, b'step 1 2\\n')
+                assert pathlib.Path('progress.v1').read_bytes() == b'step 1 2\\n'
+                os.write(fd, b'step 2 2\\n')
+                os.write(fd, b'decoding\\n')
             pathlib.Path(args['output']).write_bytes(bytes(32 * 32 * 22 * 3))
             pathlib.Path('audio.pcm').write_bytes(bytes(29600 * 8))
             pathlib.Path('engine-observation.json').write_text(json.dumps({
@@ -183,8 +191,10 @@ class AppVideoDriverTests(unittest.TestCase):
         called = []
         module = types.ModuleType("ltx_pipelines_mlx")
         cli = types.ModuleType("ltx_pipelines_mlx.cli")
-        def main():
+        def main(*, progress):
             called.extend(sys.argv)
+            progress.step(1, 2)
+            self.assertEqual((self.task / "progress.v1").read_bytes(), b"step 1 2\n")
             print("D_LTX_GEMMA4_", end="")
             print("FIRST_BLOCK_EVALUATED", flush=True)
             self.assertIn("D_LTX_GEMMA4_FIRST_BLOCK_EVALUATED\n",
@@ -199,6 +209,75 @@ class AppVideoDriverTests(unittest.TestCase):
         index = called.index("--image")
         self.assertEqual(called[index:index + 5], ["--image", str(self.task / "first-prepared.png"), "0", "1.0", "0"])
         self.assertEqual(self._result()["frame_conditions"], {"first_prepared_frame_sha256": value["prepared_sha256"], "first_frame_sha256": value["content_sha256"]})
+        # Even successful raw output cannot synthesize missing events.
+        self.assertEqual((self.task / "progress.v1").read_bytes(), b"step 1 2\n")
+
+    def test_progress_rejects_repeats_gaps_wrong_total_and_early_decode(self):
+        path = self.task / "progress.v1"
+        with driver._progress_file(self.task, 2) as fd:
+            progress = driver._LTXProgress(fd, 2)
+            for pair in ((0, 2), (True, 2), (2, 2), (1, 3), (1, 2.0)):
+                progress.step(*pair)
+            progress.decoding()
+            self.assertEqual(path.read_bytes(), b"")
+            progress.step(1, 2)
+            progress.step(1, 2)
+            progress.decoding()
+            progress.step(2, 2)
+            progress.step(3, 2)
+            progress.decoding()
+            progress.decoding()
+        self.assertEqual(path.read_bytes(), b"step 1 2\nstep 2 2\ndecoding\n")
+
+    def test_ltx_progress_not_limited_to_h3_step_range(self):
+        with driver._progress_file(self.task, 5000) as fd:
+            self.assertIsNotNone(fd)
+            progress = driver._LTXProgress(fd, 5000)
+            for step in range(1, 5001):
+                progress.step(step, 5000)
+            progress.decoding()
+        records = (self.task / "progress.v1").read_text().splitlines()
+        self.assertEqual(len(records), 5001)
+        self.assertEqual(records[-2:], ["step 5000 5000", "decoding"])
+
+    def test_progress_bounded_and_write_failure_disables_further_writes(self):
+        with driver._progress_file(self.task, driver.MAX_PROGRESS_STEPS + 1) as fd:
+            self.assertIsNone(fd)
+        path = self.task / "progress.v1"
+        self.assertFalse(path.exists())
+        with driver._progress_file(self.task, 2) as fd:
+            for fault in (3, OSError("full")):
+                with mock.patch.object(os, "write", side_effect=[fault]) as write:
+                    progress = driver._LTXProgress(fd, 2)
+                    progress.step(1, 2)
+                    progress.step(2, 2)
+                    progress.decoding()
+                    write.assert_called_once_with(fd, b"step 1 2\n")
+        self.assertEqual(path.read_bytes(), b"")
+
+    def test_existing_progress_file_or_fifo_never_opened_for_output(self):
+        path = self.task / "progress.v1"
+        path.write_bytes(b"owned")
+        with driver._progress_file(self.task, 2) as fd:
+            self.assertIsNone(fd)
+        self.assertEqual(path.read_bytes(), b"owned")
+        path.unlink()
+        os.mkfifo(path)
+        with driver._progress_file(self.task, 2) as fd:
+            self.assertIsNone(fd)
+        self.assertTrue(stat.S_ISFIFO(path.lstat().st_mode))
+
+    def test_h3_progress_collision_drops_ambient_fd_and_preserves_candidate(self):
+        path = self.task / "progress.v1"
+        target = self.root / "owned"
+        target.write_bytes(b"original")
+        path.symlink_to(target)
+        admission, shader = self._h3_patches()
+        with admission, shader, mock.patch.dict(os.environ, {"D_VIDEO_PROGRESS_FD": "1"}):
+            self.assertEqual(driver.run(self._args()), 0)
+        self.assertIn("video_sha256", self._result())
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(target.read_bytes(), b"original")
 
     def test_ltx_log_is_bounded_but_does_not_truncate_forwarded_output(self):
         output, log = io.StringIO(), io.BytesIO()
@@ -257,6 +336,9 @@ class AppVideoDriverTests(unittest.TestCase):
         self.assertEqual(record["audio_samples"], 29600)
         self.assertFalse(record["published"])
         self.assertEqual(record["audio_sample_rate"], 32000)
+        progress = self.task / "progress.v1"
+        self.assertEqual(progress.read_bytes(), b"step 1 2\nstep 2 2\ndecoding\n")
+        self.assertEqual(stat.S_IMODE(progress.stat().st_mode), 0o600)
         self.assertIn("plain H3 diagnostic", (self.task / "engine.stdout").read_text())
         self.assertNotIn("mlx", sys.modules)
 
@@ -272,6 +354,7 @@ class AppVideoDriverTests(unittest.TestCase):
                     self.assertEqual(driver.run(self._args()), 2)
                     admit.assert_not_called()
                 self.assertFalse((self.task / "frames.rgb").exists())
+                self.assertFalse((self.task / "progress.v1").exists())
                 self.request[field] = self._request(driver.H3)[field]
 
     def test_ltx_inprocess_full_and_q8_keep_separate_identity(self):
@@ -284,9 +367,13 @@ class AppVideoDriverTests(unittest.TestCase):
                 called = []
                 module = types.ModuleType("ltx_pipelines_mlx")
                 cli = types.ModuleType("ltx_pipelines_mlx.cli")
-                def main():
+                def main(*, progress):
                     called.append(tuple(sys.argv))
                     self.assertEqual(sys.argv[1], "generate")
+                    print("step 7 7\ndecoding", flush=True)
+                    progress.step(1, 2)
+                    progress.step(2, 2)
+                    progress.decoding()
                     self._ltx_raw()
                     print("plain in-process LTX diagnostic")
                     raise SystemExit(0)
@@ -297,7 +384,7 @@ class AppVideoDriverTests(unittest.TestCase):
                      mock.patch.object(ltx_job, "_confirm_tokenizer_patch", return_value="simulated patch"), \
                      mock.patch("socket.socket.connect", side_effect=AssertionError("network forbidden")) as connect:
                     output = io.StringIO()
-                    with redirect_stdout(output):
+                    with redirect_stdout(output), mock.patch.object(driver, "MAX_LOG", 3):
                         self.assertEqual(driver.run(self._args(h3=False)), 0)
                     connect.assert_not_called()
                 self.assertEqual(len(called), 1)
@@ -305,6 +392,9 @@ class AppVideoDriverTests(unittest.TestCase):
                 self.assertEqual(admit.call_args.args[0], profile)
                 self.assertEqual(self._result()["profile"], profile)
                 self.assertEqual(self._result()["audio_sample_rate"], 48000)
+                self.assertEqual((self.task / "engine.stdout").stat().st_size, 3)
+                self.assertEqual((self.task / "progress.v1").read_bytes(), b"step 1 2\nstep 2 2\ndecoding\n")
+                (self.task / "progress.v1").unlink()
                 self.assertNotIn("mlx", sys.modules)
                 (self.task / "frames.rgb").unlink()
                 (self.task / "audio.pcm").unlink()
@@ -323,8 +413,12 @@ class AppVideoDriverTests(unittest.TestCase):
         calls = []
         module = types.ModuleType('ltx_pipelines_mlx')
         cli = types.ModuleType('ltx_pipelines_mlx.cli')
-        def main():
+        def main(*, progress):
             calls.append(tuple(sys.argv))
+            progress.step(1, 2)
+            progress.step(2, 2)
+            progress.decoding()
+            self.assertEqual((self.task / "progress.v1").read_bytes(), b"step 1 2\nstep 2 2\ndecoding\n")
             self._ltx_raw()
             return 0
         cli.main = main

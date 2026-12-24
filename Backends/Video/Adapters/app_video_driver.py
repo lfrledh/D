@@ -42,6 +42,59 @@ WIRE_FIELDS = frozenset(("schema_version", "profile", "prompt", "negative_prompt
 FRAME_FIELDS = frozenset(("file", "width", "height", "byte_count", "content_sha256", "prepared_sha256"))
 FRAME_LIMIT = 64 * 1024 * 1024
 MAX_LOG = 4 * 1024 * 1024
+# At most one line per step of the validated request, plus one for decoding.
+# Swift accepts positive machine integers. LTX has no H3-style 1000-step cap.
+MAX_PROGRESS_STEPS = sys.maxsize
+
+
+@contextmanager
+def _progress_file(run: Path, steps: int):
+    """One private descriptor for the run. Never reopen, truncate or unlink."""
+    fd = None
+    if 1 <= steps <= MAX_PROGRESS_STEPS:
+        try:
+            fd = os.open(run / "progress.v1", os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                         os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        except OSError:
+            pass
+    try:
+        yield fd
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+class _LTXProgress:
+    """Accept only a contiguous sequence matching the frozen one-stage plan."""
+    def __init__(self, fd: int, steps: int):
+        self.fd = fd
+        self.steps = steps
+        self.completed = 0
+
+    def _write(self, line: bytes):
+        if self.fd is None:
+            return
+        try:
+            if os.write(self.fd, line) == len(line):
+                return
+        except OSError:
+            pass
+        # A short write leaves an incomplete last line. Never append to it.
+        self.fd = None
+
+    def step(self, completed: int, total: int):
+        if (type(completed) is int and type(total) is int and total == self.steps
+                and completed == self.completed + 1 and completed <= total):
+            self._write(f"step {completed} {total}\n".encode("ascii"))
+            self.completed = completed
+
+    def decoding(self):
+        if self.completed == self.steps:
+            self._write(b"decoding\n")
+            self.fd = None
 
 
 def _lexical(path: str | Path, label: str) -> Path:
@@ -308,7 +361,8 @@ class _LTXLog:
         return False
 
 
-def _run_child(argv: list[str], label: str, timeout: float, run_dir: Path, environment: dict | None = None) -> dict:
+def _run_child(argv: list[str], label: str, timeout: float, run_dir: Path,
+               environment: dict | None = None, *, pass_fds: tuple[int, ...] = ()) -> dict:
     """Drain bounded logs while inheriting the Swift-owned process group."""
     stdout_path, stderr_path = (run_dir / f"{label}.stdout", run_dir / f"{label}.stderr")
     if os.path.lexists(stdout_path) or os.path.lexists(stderr_path):
@@ -327,7 +381,8 @@ def _run_child(argv: list[str], label: str, timeout: float, run_dir: Path, envir
     timed_out = False
     try:
         process = subprocess.Popen(argv, cwd=run_dir, env=environment, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, close_fds=True)
+                                   stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                   close_fds=True, pass_fds=pass_fds)
         for index, pipe in enumerate((process.stdout, process.stderr)):
             os.set_blocking(pipe.fileno(), False)
             selector.register(pipe, selectors.EVENT_READ, index)
@@ -409,7 +464,14 @@ def _execute(request: dict, *, pack: Path, run: Path,
         environment.update(H3_DIT_F32_FINAL="1",
                            H3_PROFILE="1", H3_NAX="0", H3_CPU_SAMPLER="1")
         _unchanged_frames(frames)
-        process = _run_child(plan["argv"], "engine", engine_timeout_seconds, run, environment)
+        # Only this child writes. Discard any ambient descriptor hint, even
+        # if exclusive creation fails. Swift still owns the process group.
+        environment.pop("D_VIDEO_PROGRESS_FD", None)
+        with _progress_file(run, mapped["steps"]) as fd:
+            if fd is not None:
+                environment["D_VIDEO_PROGRESS_FD"] = str(fd)
+            process = _run_child(plan["argv"], "engine", engine_timeout_seconds, run, environment,
+                                 pass_fds=() if fd is None else (fd,))
         source = {"expected_engine_source": f"antirez/h3.c@{UPSTREAM_REVISION}",
                   "engine_sha256": engine_digest, "shader_sha256": SHADER_SHA256,
                   "engine_source_cryptographically_verified": False}
@@ -440,9 +502,10 @@ def _execute(request: dict, *, pack: Path, run: Path,
         # Exclusive creation preserves any earlier diagnostic; marker flushes
         # are visible before completion without unbounded output files.
         with (run / "engine.stdout").open("xb") as log:
-            with redirect_stdout(_LTXLog(sys.stdout, log)):
+            with redirect_stdout(_LTXLog(sys.stdout, log)), _progress_file(run, plan_request["steps"]) as fd:
+                progress = _LTXProgress(fd, plan_request["steps"]) if fd is not None else None
                 try:
-                    code = ltx_main()
+                    code = ltx_main(progress=progress)
                 except SystemExit as error:
                     code = error.code
         if code not in (None, 0):

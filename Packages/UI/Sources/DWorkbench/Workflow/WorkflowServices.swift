@@ -56,7 +56,9 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     private let defaultIdentity: @MainActor (WorkflowModelKind) -> String
     private let registry: WorkflowRegistry
     private var bindings: [UUID: WorkflowModelBinding] = [:]
-    private var activeRun: InferenceRun?
+    // A pressure retry can start with the same request ID while a poll is suspended.
+    private var requestRevision = 0
+    private var activeRun: InferenceRun? { didSet { requestRevision += 1 } }
     private var pressureRetryToken: UUID?
     private var recordedExecutionStep: UUID?
     private var recordedExecutions: [InferenceExecutionRecord] = []
@@ -87,27 +89,56 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     public let activity = WorkflowCallActivityState()
     private func reportProgress(_ text: String) { activity.update(progress: text); progress(text) }
     private func reportProgress(_ message: WorkflowProgressMessage) {
-        activity.update(progress: "", message: message); progress(""); progressEvent(message)
+        // Preserve the original numeric callback for stream observers.
+        let raw = message.code == "candidateProgress" ? "" : message.steps ?? ""
+        activity.update(progress: raw, message: message)
+        progress(raw)
+        progressEvent(message)
+    }
+    private func reportGeneration(_ message: WorkflowProgressMessage, requestID: UUID) {
+        guard !cancelled, !Task.isCancelled, activeRun?.id == requestID,
+              let current = activity.current, current.requestID == requestID, !current.finished,
+              !["cancelling", "releasing", "saving"].contains(current.stage),
+              current.message?.code != "savingResult" else { return }
+        reportProgress(message.applyingMemoryPolicy(current.phase))
+    }
+    private func refreshActivity(_ status: WorkbenchRuntimeStatus, request: UUID) {
+        guard let current = activity.current, !current.finished,
+              !["cancelling", "releasing", "saving"].contains(current.phase) else { return }
+        let phase = status.phaseCode(for: request)
+        activity.update(requestID: request, phase: phase)
+        activity.observe(status, requestID: request)
+        // A generic runtime poll can change the memory badge, but cannot
+        // replace a structured event with a raw label or erase its counters.
+        guard let updated = activity.current else { return }
+        let detail = updated.message
+        let hasGeneration = detail?.isVideoPhase == true || detail?.steps != nil
+        // A queue snapshot taken before the first output can arrive after it.
+        // Retain that output while showing queue status until the next poll.
+        let superseded = ["cancelling", "releasing", "saving"].contains(updated.stage) ||
+            (detail?.isVideoPhase != true && ["loadingVAE", "decoding", "publishing"].contains(updated.stage))
+        if hasGeneration, let detail, !superseded {
+            let display = detail.applyingMemoryPolicy(updated.phase)
+            if display != detail { reportProgress(display) }
+        } else if let phase, phase != current.phase || hasGeneration {
+            reportProgress(.init("phase." + phase))
+        } else if phase == nil, let raw = status.phase(for: request), raw != current.progress {
+            reportProgress(raw)
+        }
     }
     private func activityBridge() -> Task<Void, Never> {
         Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 let request = self.activeRun?.id ?? self.textSession?.activeRequestID
+                let revision = self.requestRevision
                 let call = self.activity.current?.stepID
                 let status = await self.session.status()
                 guard !Task.isCancelled else { return }
-                guard call == self.activity.current?.stepID,
+                guard revision == self.requestRevision, call == self.activity.current?.stepID,
                       request == (self.activeRun?.id ?? self.textSession?.activeRequestID) else { continue }
-                let draining = ["cancelling", "releasing"].contains(self.activity.current?.phase ?? "")
-                let phase = draining ? nil : request.flatMap { status.phaseCode(for: $0) }
-                if let phase, phase != self.activity.current?.phase {
-                    self.reportProgress(.init("phase." + phase))
-                } else if !draining, phase == nil, let raw = request.flatMap({ status.phase(for: $0) }), raw != self.activity.current?.progress {
-                    self.reportProgress(raw)
-                }
-                self.activity.update(requestID: request, phase: phase)
-                if let request { self.activity.observe(status, requestID: request) }
+                self.activity.update()
+                if let request { self.refreshActivity(status, request: request) }
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             }
         }
@@ -342,7 +373,10 @@ struct WorkflowImageHistoryFailure: LocalizedError {
     }
     public func finish() async {
         let captured = bindings; bindings = [:]
-        if !captured.isEmpty { activity.update(phase: "releasing") }
+        if !captured.isEmpty, activity.current?.finished == false {
+            activity.update(phase: "releasing")
+            reportProgress(.init("phase.releasing"))
+        }
         for binding in captured.values { await binding.release() }
     }
     public func cancel() async {
@@ -618,15 +652,27 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         if let pressureRetry { run = try await pressureRetry.start() }
         else { run = try await session.engine.submit(request, backendID: binding.backendID) }
         activeRun = run
-        activity.update(requestID: request.id, phase: "preparing")
+        activity.beginRequest(request.id, cancelling: cancelled)
+        if !cancelled, request.input.capability != .textGeneration || pressureRetry != nil {
+            reportProgress(.init("phase.preparing"))
+        }
         if cancelled || Task.isCancelled { await run.cancel() }
         let limit = binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
             ? WorkflowTextResponseFile.maximumBytes : 1_048_576
         let collector = WorkflowEventCollector(maximumBytes: limit)
         // The actor consumes each delta independently of MainActor scheduling.
-        let consumer = Task { await collector.consume(run) }
+        // Video transitions can be shorter than a text refresh. Forward these
+        // sparse events in order and never replay them from a stale snapshot.
+        let consumer = Task { [weak self] in
+            if request.input.capability == .videoGeneration {
+                return await collector.consume(run) { [weak self] message in
+                    self?.reportGeneration(message, requestID: request.id)
+                }
+            }
+            return await collector.consume(run)
+        }
         var displayedRevision = -1, displayPublications = 0
-        var displayedProgress: String?
+        var displayedProgress: WorkflowProgressMessage?
         var displayedThought = 0
         let showThought: Bool = if case .text(let input) = request.input {
             input.thinking?.enableThinking != false && binding.textCapability?.profile == TextExecutionCapability.qwen35VLMProfile
@@ -650,11 +696,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     self?.activity.observeReasoning(thinking, requestID: request.id)
                     self?.languageReasoningChanged(request.id, thinking)
                 }
-                // Stage is observable before the first event; numeric progress is
-                // still meaningful for image/audio/video calls using this bridge.
-                let progressText = snapshot.progress ?? ""
-                if let self, !progressText.isEmpty, progressText != displayedProgress {
-                    displayedProgress = progressText; self.reportProgress(progressText)
+                if let message = snapshot.progress, message != displayedProgress {
+                    displayedProgress = message
+                    if request.input.capability == .textGeneration, let steps = message.steps {
+                        self?.reportProgress(steps)
+                    } else {
+                        self?.reportGeneration(message, requestID: request.id)
+                    }
                 }
                 if snapshot.revision != displayedRevision, let self {
                     displayedRevision = snapshot.revision
@@ -684,7 +732,13 @@ struct WorkflowImageHistoryFailure: LocalizedError {
         activity.observeReasoning(false, requestID: request.id)
         languageReasoningChanged(request.id, false)
         languagePreviewChanged(request.id, text)
-        let outcome = await run.outcome(); activeRun = nil
+        let outcome = await run.outcome()
+        // Flush sampled audio/image progress only on successful completion.
+        if case .completed = outcome, failure == nil, request.input.capability != .textGeneration,
+           let message = final.progress, message != displayedProgress {
+            reportGeneration(message, requestID: request.id)
+        }
+        activeRun = nil
         await retainExecutionRecord(run)
         let original: InferenceResult? = if case .completed(let value) = outcome { value } else { nil }
         let duration = collectionStarted.duration(to: .now).components
@@ -1283,13 +1337,16 @@ struct WorkflowImageHistoryFailure: LocalizedError {
                     try checkCancellation()
                     let run = try await session.engine.submit(request, backendID: binding.backendID)
                     activeRun = run
-                    activity.update(requestID: request.id, phase: "preparing")
+                    activity.beginRequest(request.id, cancelling: cancelled)
                     if cancelled { await run.cancel() }
                     var streamFailure: Error?
                     do {
                         for try await event in run.events {
                             if cancelled || Task.isCancelled { await run.cancel() }
-                            if case .progress(let completed, let total) = event { reportProgress(.init("candidateProgress", ["index": String(i + 1), "count": String(count), "completed": String(completed), "total": String(total)])) }
+                            if case .progress(let completed, let total) = event,
+                               let message = WorkflowProgressMessage(completed: completed, total: total, candidate: (i + 1, count)) {
+                                reportGeneration(message, requestID: request.id)
+                            }
                         }
                     } catch { streamFailure = error; await run.cancel() }
                     let outcome = await run.outcome(); activeRun = nil

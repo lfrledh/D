@@ -4,8 +4,8 @@
   "license": "MIT",
   "archive_sha256": "ce6365e2c309a34d58e075261fbdcba3f64b588b802d0cf2f667f7d312efef18",
   "apply_after": [],
-  "scope": "D-MEDIA-01: make h3, FL2VA prepared RGB24 anchors, direct and 17+5 tiled RGB24 streaming, interleaved stereo f32le at 32 kHz. Preserve terminal and float RGB parity tests with test-only linkage and sinks.",
-  "patch_sha256": "7db68038f91b2e623eb8d3dec3b8d54c1695f62ad94c2947dfb9f863bb04f738",
+  "scope": "D-MEDIA-01: make h3, FL2VA prepared RGB24 anchors, direct and 17+5 tiled RGB24 streaming, interleaved stereo f32le at 32 kHz. Preserve terminal and float RGB parity tests with test-only linkage and sinks. D-CLOSE-03: report completed denoise steps and audio decode start through the provider-owned descriptor.",
+  "patch_sha256": "d0ea263dcd0cbdeb9abd58e9a5eeaa68cba2e463d9b3c124e0ee43c03123c4e6",
   "files": [
     {
       "path": "Makefile",
@@ -15,7 +15,7 @@
     {
       "path": "main.c",
       "before_sha256": "173d0e2682b956db0e1b2e8079f922e5a7a2790c1011a885897c2fb3384c6065",
-      "after_sha256": "3407c6151975f78521bd97116236f52d77e6ed3a0a79adbc13c45c516d2e5bbc"
+      "after_sha256": "6461a0a93c0669647f7f3fe575d3752836be53f57eed99307b63cb022d19d3db"
     },
     {
       "path": "h3_cli.c",

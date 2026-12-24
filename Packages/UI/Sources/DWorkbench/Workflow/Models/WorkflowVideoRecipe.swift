@@ -15,6 +15,14 @@ public struct WorkflowVideoRecipe: Sendable {
     }
     public init(profile: ExternalVideoExecutionProfile) { self.profile = profile }
 
+    public static func isTimingField(_ id: String, operationID: String) -> Bool {
+        if id == "frameRateDenominator" { return operationID == "d.video.generate" }
+        guard id == "frameCount" || id == "frameRate" else { return false }
+        return operationID == "d.video.generate" || ExternalVideoExecutionProfile.allCases.contains {
+            WorkflowVideoRecipe(profile: $0).operationID == operationID
+        }
+    }
+
     public func request(node: WorkflowNode, prompt: String, seed: UInt64,
                         firstFrame: VideoFrameReference? = nil, lastFrame: VideoFrameReference? = nil) throws -> VideoRequest {
         let p = node.parameters
